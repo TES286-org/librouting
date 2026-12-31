@@ -4,7 +4,7 @@
 #
 # The rc.4 Windows defect: Ctrl+C killed the process through the default
 # console disposition, so the daemon never sent its session Cease and
-# never withdrew the routes it had installed — the kernel FIB kept a
+# never withdrew the routes it had installed - the kernel FIB kept a
 # silent blackhole until the next restart. This test pins the contract:
 #
 #   1. two lr-daemons (bgp,babel supervisor like the production config;
@@ -15,8 +15,8 @@
 #   3. A must exit 0, log "multi-protocol shutdown complete", withdraw
 #      EVERY kernel route it installed (its own originated network AND
 #      the route learned from B);
-#   4. B must receive the RFC 4486 §4.1 Cease / Administrative Shutdown
-#      NOTIFICATION (code 6 sub 2) — not a bare FIN — and withdraw A's
+#   4. B must receive the RFC 4486 section 4.1 Cease / Administrative Shutdown
+#      NOTIFICATION (code 6 sub 2) - not a bare FIN - and withdraw A's
 #      route immediately (no hold-timer wait).
 #
 # Linux-only lab (rootless via unshare -Urn). The kernel-route
@@ -115,8 +115,8 @@ DAEMON_B=$(lr_start_daemon "$R2" "$OUT/r2.log" --config "$OUT/b.lr" \
     --install-kernel-routes)
 
 echo "== waiting for Established + kernel installs =="
-lr_wait_log "$OUT/r1.log" "→ Established" 20
-lr_wait_log "$OUT/r2.log" "→ Established" 20
+lr_wait_log "$OUT/r1.log" "-> Established" 20
+lr_wait_log "$OUT/r2.log" "-> Established" 20
 lr_wait_kernel_route "$R1" "198.51.100.0/24" present 10 || {
     echo "FAIL: route learned from B never reached r1's kernel FIB"
     lr_ns_exec "$R1" ip route show; exit 1

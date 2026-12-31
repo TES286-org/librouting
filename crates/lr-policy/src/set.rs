@@ -1,4 +1,4 @@
-//! Named policy set — the registry binding user-defined names to
+//! Named policy set - the registry binding user-defined names to
 //! prefix-lists, AS-path filters, community lists and route-maps, plus
 //! the per-session dispatch hooks that attach route-maps to peers.
 //!
@@ -12,7 +12,7 @@
 //! behavior: entries are tried in order; the first matching entry
 //! applies its sets and its `permit` verdict; when no entry matches
 //! the route is **denied** (implicit deny). `permit`-with-no-match on
-//! the *last* entry is therefore required to accept everything else —
+//! the *last* entry is therefore required to accept everything else -
 //! exactly like `route-map X permit 100` with no `match` clause.
 
 use std::collections::BTreeMap;
@@ -79,7 +79,7 @@ impl PolicySet {
     }
 
     /// Append one entry to a registered route-map (creates it when
-    /// absent — handy for incremental config parsing).
+    /// absent - handy for incremental config parsing).
     pub fn push_route_map_entry(&mut self, name: impl Into<String>, entry: RouteMapEntry) {
         self.maps.entry(name.into()).or_default().push(entry);
     }
@@ -104,7 +104,7 @@ impl PolicySet {
 
     /// Resolve a symbolic match (list kind + name) into a concrete
     /// [`MatchCondition`]. `None` when the referenced list does not
-    /// exist — callers should treat that as a configuration error
+    /// exist - callers should treat that as a configuration error
     /// before wiring hooks.
     pub fn match_condition(&self, kind: ListKind, name: &str) -> Option<MatchCondition> {
         let id = self.list_id(kind, name)?;
@@ -152,7 +152,7 @@ impl PolicySet {
     }
 
     /// Evaluate the route-map bound to `session` in `direction`
-    /// against `route`. `None` means: no map bound — keep the route.
+    /// against `route`. `None` means: no map bound - keep the route.
     fn evaluate_bound(
         &self,
         bindings: &BTreeMap<u64, String>,
@@ -220,7 +220,7 @@ impl MatchResolver for PolicySet {
 ///
 /// let hooks = set.hooks();
 /// // Register with the router pipeline (lr-router's Router exposes
-/// // the same hook vectors via `hooks_mut()` — lr-policy cannot
+/// // the same hook vectors via `hooks_mut()` - lr-policy cannot
 /// // depend on it without a cycle, so the push lines stay callers'):
 /// // router.hooks_mut().import.push(Box::new(hooks.clone()));
 /// // router.hooks_mut().export.push(Box::new(hooks));
@@ -240,7 +240,7 @@ impl PolicyHooks {
     /// Returns `None` when the name is unknown. Used by callers that
     /// share one `PolicyHooks` for both import/export dispatch
     /// (the `ImportHook` / `ExportHook` impls) and per-network
-    /// origination route-maps (FRR `network PREFIX route-map NAME` —
+    /// origination route-maps (FRR `network PREFIX route-map NAME` -
     /// the route-map is applied at origination, not at export, so the
     /// hook chain is the wrong dispatch site for it).
     pub fn route_map(&self, name: &str) -> Option<&RouteMap> {
@@ -468,7 +468,7 @@ mod tests {
 
     /// `PolicyHooks::route_map(name)` looks up a named route-map on
     /// the underlying `PolicySet`. Used by the daemon's per-network
-    /// origination path (FRR `network PREFIX route-map NAME`) — the
+    /// origination path (FRR `network PREFIX route-map NAME`) - the
     /// hook chain is the wrong dispatch site for per-network route-
     /// maps, so the daemon shares the `PolicyHooks` with the import/
     /// export chain and looks the route-map up directly.
@@ -495,7 +495,7 @@ mod tests {
     }
 
     /// `PolicyHooks` implements `MatchResolver` by delegating to the
-    /// underlying `PolicySet` — so the daemon's per-network
+    /// underlying `PolicySet` - so the daemon's per-network
     /// origination path can pass `&hooks as &dyn MatchResolver` to
     /// `RouteMap::evaluate` without re-wrapping the resolver. Pin
     /// the delegation by binding a community-list + a route-map that

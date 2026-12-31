@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Redistribution interop: lr-daemon `[[redistribute]]` (ROADMAP-v3 D4.1)
 # bridging BGP and OSPF inside one router, with BIRD 2 playing both
-# sides — the BGP peer that injects routes and the OSPF neighbor that
+# sides - the BGP peer that injects routes and the OSPF neighbor that
 # must receive them back as AS-external LSAs (and vice versa).
 #
 #   netns r1: lr-daemon (multi-protocol bgp,ospf, AS64512, rid 1.1.1.1)
 #             veth0: 10.99.1.1/24
-#        ↑↓ BGP TCP 10.99.1.1:1179       ↑↓ OSPFv2 multicast 224.0.0.5
-#   netns r2: BIRD 2 (rid 2.2.2.2) — one daemon, two protocols
+#        <-> BGP TCP 10.99.1.1:1179       <-> OSPFv2 multicast 224.0.0.5
+#   netns r2: BIRD 2 (rid 2.2.2.2) - one daemon, two protocols
 #             veth1: 10.99.1.2/24
 #             - protocol bgp to_lr (AS64513): exports static
 #               198.51.100.0/24 toward lr
@@ -19,19 +19,19 @@
 #     [[redistribute]] source=ospf  target=bgp  allow 203.0.113.0/24
 #
 # Success criteria (all judged inside BIRD, on the wire):
-#   1. BIRD's table holds 198.51.100.0/24 from the OSPF protocol —
+#   1. BIRD's table holds 198.51.100.0/24 from the OSPF protocol -
 #      lr learned it over BGP, originated a type-5 LSA (metric 100 from
 #      the pipe's `metric` knob), BIRD's ospf installed it. The prefix
 #      must show an OSPF external route, not just the bgp one.
-#   2. BIRD's BGP protocol receives 203.0.113.0/24 back from lr —
+#   2. BIRD's BGP protocol receives 203.0.113.0/24 back from lr -
 #      BIRD originated it as OSPF external, lr learned it via OSPF and
 #      re-originated it into BGP (AS_PATH 64512).
 #   3. The allow-list is visible: 198.51.101.0/24 (BIRD static, also
-#      exported over BGP) never appears as an OSPF external — only the
+#      exported over BGP) never appears as an OSPF external - only the
 #      covered prefix crosses the pipe.
 #
 # This mirrors what BIRD's own `pipe` protocol does between two of its
-# tables — except the two protocols here run in *different* routers and
+# tables - except the two protocols here run in *different* routers and
 # the routes cross real BGP + OSPF wires in between.
 #
 # Raw OSPF sockets need CAP_NET_RAW: the lab runs inside `unshare -Urn`
@@ -68,7 +68,7 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
     fi
 fi
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -90,7 +90,7 @@ R2=$!
 cleanup() {
     kill "${LR_PID:-}" 2>/dev/null || true
     # Never `kill 0` when the pid file is missing: pid 0 signals the
-    # whole process group — the script kills itself mid-trap.
+    # whole process group - the script kills itself mid-trap.
     bird_pid=$(cat "$OUT/bird.pid" 2>/dev/null || true)
     [ -n "$bird_pid" ] && kill "$bird_pid" 2>/dev/null || true
     kill "$R1" "$R2" 2>/dev/null || true
@@ -114,7 +114,7 @@ router id 2.2.2.2;
 protocol device {}
 
 # Routes injected over BGP toward lr: 198.51.100.0/24 (piped into
-# OSPF by lr) and 198.51.101.0/24 (must stay OUT of OSPF — the
+# OSPF by lr) and 198.51.101.0/24 (must stay OUT of OSPF - the
 # allow-list check).
 protocol static bgp_static {
     ipv4;
@@ -225,11 +225,11 @@ wait_log() { # <file> <pattern> [timeout-seconds]
 }
 
 echo "== waiting for the BGP session and the OSPF adjacency =="
-wait_log "$OUT/lr.log" "→ Established" 25
+wait_log "$OUT/lr.log" "-> Established" 25
 wait_log "$OUT/lr.log" "ospf neighbor 2.2.2.2 Full (area" 25
 echo "   transport: OK (BGP Established + OSPF Full)"
 
-# --- criterion 1: BGP → OSPF pipe -----------------------------------
+# --- criterion 1: BGP -> OSPF pipe -----------------------------------
 echo "== waiting for 198.51.100.0/24 to come back through OSPF =="
 ok_fwd=1
 for i in $(seq 1 250); do
@@ -252,7 +252,7 @@ else
     ok_allow=0
 fi
 
-# --- criterion 2: OSPF → BGP pipe ------------------------------------
+# --- criterion 2: OSPF -> BGP pipe ------------------------------------
 echo "== waiting for 203.0.113.0/24 to come back through BGP =="
 ok_rev=1
 for i in $(seq 1 250); do
@@ -276,19 +276,19 @@ grep -E "redistribute|session|neighbor" "$OUT/lr.log" | head -30 || true
 
 fail=0
 if [ $ok_fwd -ne 0 ]; then
-    echo "FAIL: 198.51.100.0/24 did not come back through OSPF (bgp→ospf pipe broken)"
+    echo "FAIL: 198.51.100.0/24 did not come back through OSPF (bgp->ospf pipe broken)"
     fail=1
 fi
 if [ $ok_allow -ne 0 ]; then
-    echo "FAIL: 198.51.101.0/24 crossed into OSPF — the allow-list did not hold"
+    echo "FAIL: 198.51.101.0/24 crossed into OSPF - the allow-list did not hold"
     fail=1
 fi
 if [ $ok_rev -ne 0 ]; then
-    echo "FAIL: 203.0.113.0/24 did not come back through BGP (ospf→bgp pipe broken)"
+    echo "FAIL: 203.0.113.0/24 did not come back through BGP (ospf->bgp pipe broken)"
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: redistribution interop — BGP↔OSPF pipes verified against BIRD 2 on both wires"
+    echo "PASS: redistribution interop - BGP<->OSPF pipes verified against BIRD 2 on both wires"
 fi
 exit $fail
 INNER

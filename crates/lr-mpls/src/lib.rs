@@ -1,16 +1,16 @@
 //! MPLS label and label-stack codec (RFC 3032).
 //!
-//! This crate provides the wire-level primitives every MPLS-aware protocol
-//! in librouting needs: a [`Label`] value with its Traffic-Class and TTL,
-//! and a [`LabelStack`] that encodes and decodes both the on-the-wire
-//! 4-octet-per-entry format (RFC 3032 §2.1, used by `AF_MPLS` netlink and
-//! raw packet captures) and the 3-octet-per-entry form used inside BGP
-//! labelled NLRI (RFC 8277 §2.2/§2.3 — no TTL field).
+//! This crate provides the wire-level primitives every MPLS-aware protocol in
+//! librouting needs: a [`Label`] value with its Traffic-Class and TTL, and a
+//! [`LabelStack`] that encodes and decodes both the on-the-wire
+//! 4-octet-per-entry format (RFC 3032 section 2.1, used by `AF_MPLS` netlink
+//! and raw packet captures) and the 3-octet-per-entry form used inside BGP
+//! labelled NLRI (RFC 8277 section 2.2/section 2.3 - no TTL field).
 //!
-//! The crate has no I/O, no clock and no platform dependency — it is
+//! The crate has no I/O, no clock and no platform dependency - it is
 //! `no_std`-compatible and shares the `lr-core` conventions.
 //!
-//! ## Wire layout (RFC 3032 §2.1)
+//! ## Wire layout (RFC 3032 section 2.1)
 //!
 //! ```text
 //!  0                   1                   2                   3
@@ -20,10 +20,10 @@
 //! +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 //! ```
 //!
-//! `Label` is the 20-bit label value; `TC` (Traffic Class, formerly EXP)
-//! is 3 bits; `S` is the bottom-of-stack bit (1 on the last entry); `TTL`
-//! is 8 bits. In the 3-octet NLRI form both `TTL` and `TC` are absent —
-//! the entry is `Label(20) | Rsrv(3) | S(1)` (RFC 8277 §2.2/§2.3).
+//! `Label` is the 20-bit label value; `TC` (Traffic Class, formerly EXP) is 3
+//! bits; `S` is the bottom-of-stack bit (1 on the last entry); `TTL` is 8 bits.
+//! In the 3-octet NLRI form both `TTL` and `TC` are absent - the entry is
+//! `Label(20) | Rsrv(3) | S(1)` (RFC 8277 section 2.2/section 2.3).
 
 #![forbid(unsafe_code)]
 #![cfg_attr(not(feature = "std"), no_std)]
@@ -38,14 +38,14 @@ use core::fmt;
 
 /// A single MPLS label value with its Traffic-Class and TTL fields.
 ///
-/// The bottom-of-stack bit is *not* stored on a `Label` — it is positional
-/// (1 only on the last entry of a stack) and is therefore owned by the
-/// [`LabelStack`] container. This matches RFC 3032 §2.1, where the `S` bit
-/// is part of the encoding rather than a property of the label itself, and
+/// The bottom-of-stack bit is *not* stored on a `Label` - it is positional (1
+/// only on the last entry of a stack) and is therefore owned by the
+/// [`LabelStack`] container. This matches RFC 3032 section 2.1, where the `S`
+/// bit is part of the encoding rather than a property of the label itself, and
 /// keeps label values comparable by their 20-bit value alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Label {
-    /// 20-bit label value. Values 0–15 are reserved (RFC 3032 §2.1).
+    /// 20-bit label value. Values 0-15 are reserved (RFC 3032 section 2.1).
     pub value: u32,
     /// 3-bit Traffic Class (RFC 5462, formerly EXP).
     pub tc: u8,
@@ -54,17 +54,17 @@ pub struct Label {
 }
 
 impl Label {
-    /// Maximum legal label value (20-bit range, RFC 3032 §2.1).
+    /// Maximum legal label value (20-bit range, RFC 3032 section 2.1).
     pub const MAX_VALUE: u32 = (1 << 20) - 1;
 
-    /// IPv4 Explicit NULL (label 0, RFC 3032 §2.1).
+    /// IPv4 Explicit NULL (label 0, RFC 3032 section 2.1).
     pub const IPV4_EXPLICIT_NULL: Self = Self::new_value(0);
-    /// Router Alert Label (label 1, RFC 3032 §2.1).
+    /// Router Alert Label (label 1, RFC 3032 section 2.1).
     pub const ROUTER_ALERT: Self = Self::new_value(1);
-    /// IPv6 Explicit NULL (label 2, RFC 3032 §2.1).
+    /// IPv6 Explicit NULL (label 2, RFC 3032 section 2.1).
     pub const IPV6_EXPLICIT_NULL: Self = Self::new_value(2);
-    /// Implicit NULL (label 3, RFC 3032 §2.1). Never appears on the wire —
-    /// only in label-distribution signaling (LDP, RSVP-TE, BGP-LU).
+    /// Implicit NULL (label 3, RFC 3032 section 2.1). Never appears on the wire
+    /// -- only in label-distribution signaling (LDP, RSVP-TE, BGP-LU).
     pub const IMPLICIT_NULL: Self = Self::new_value(3);
     /// Entropy LSE Indicator (label 7, RFC 6790).
     pub const ELI: Self = Self::new_value(7);
@@ -75,7 +75,7 @@ impl Label {
     /// Extension Label (label 15, RFC 7274).
     pub const EXTENSION: Self = Self::new_value(15);
 
-    /// First label value outside the reserved range (RFC 3032 §2.1).
+    /// First label value outside the reserved range (RFC 3032 section 2.1).
     pub const FIRST_NORMAL: u32 = 16;
 
     /// Construct a label with default TC=0 and TTL=64.
@@ -83,7 +83,7 @@ impl Label {
     /// Infallible and `const`, so it can be used in constant contexts.
     /// It does *not* validate `value`: an out-of-range value is masked to
     /// 20 bits on encode. Use [`Self::try_new`] when the range must be
-    /// enforced (RFC 3032 §2.1 labels are 20 bits).
+    /// enforced (RFC 3032 section 2.1 labels are 20 bits).
     pub const fn new(value: u32) -> Self {
         Self {
             value,
@@ -95,7 +95,7 @@ impl Label {
     /// Construct a label with just the value (TC=0, TTL=0). Used for the
     /// BGP-LU 3-octet NLRI form, where TTL is absent.
     ///
-    /// Like [`Self::new`], infallible and unchecked — use [`Self::try_new`]
+    /// Like [`Self::new`], infallible and unchecked - use [`Self::try_new`]
     /// to validate the 20-bit range.
     pub const fn new_value(value: u32) -> Self {
         Self {
@@ -106,7 +106,7 @@ impl Label {
     }
 
     /// Construct a label, validating that `value` fits in the 20-bit label
-    /// range (RFC 3032 §2.1).
+    /// range (RFC 3032 section 2.1).
     ///
     /// This is the checked counterpart of the const constructors
     /// [`Self::new`] / [`Self::new_value`], which silently mask out-of-range
@@ -134,7 +134,7 @@ impl Label {
         self
     }
 
-    /// True when the label is in the reserved range (0–15).
+    /// True when the label is in the reserved range (0-15).
     pub const fn is_reserved(self) -> bool {
         self.value < Self::FIRST_NORMAL
     }
@@ -144,10 +144,10 @@ impl Label {
         value <= Self::MAX_VALUE
     }
 
-    /// Encode as a single 3-octet NLRI entry (RFC 8277 §2.2/§2.3:
-    /// `Label(20) | Rsrv(3) | S(1)` — no TTL and no TC field). The
-    /// `bottom` flag sets the S bit (bottom-of-stack). The 3 reserved bits
-    /// (bits 10-8) are always written as zero, as RFC 8277 §2.2 requires on
+    /// Encode as a single 3-octet NLRI entry (RFC 8277 section 2.2/section 2.3:
+    /// `Label(20) | Rsrv(3) | S(1)` - no TTL and no TC field). The `bottom`
+    /// flag sets the S bit (bottom-of-stack). The 3 reserved bits (bits 10-8)
+    /// are always written as zero, as RFC 8277 section 2.2 requires on
     /// transmission.
     pub const fn encode_3octet(self, bottom: bool) -> [u8; 3] {
         let byte2 = ((self.value & 0x0f) << 4) | (bottom as u32);
@@ -158,7 +158,8 @@ impl Label {
         ]
     }
 
-    /// Encode as a single 4-octet wire entry (RFC 3032 §2.1: label + TC + S
+    /// Encode as a single 4-octet wire entry (RFC 3032 section 2.1: label + TC
+    /// + S
     /// + TTL). The `bottom` flag sets the S bit.
     pub const fn encode_4octet(self, bottom: bool) -> [u8; 4] {
         let byte2 = ((self.value & 0x0f) << 4) | ((self.tc as u32 & 0x07) << 1) | (bottom as u32);
@@ -189,7 +190,7 @@ pub enum LabelStackError {
     /// The input length is not a multiple of the entry width (3 or 4 octets).
     UnevenLength,
     /// A bottom-of-stack (S) bit was set on a non-bottom entry. RFC 3032
-    /// §2.1 requires S=1 only on the bottom entry of the stack.
+    /// section 2.1 requires S=1 only on the bottom entry of the stack.
     MidStackBottom,
     /// A label value exceeded the 20-bit range. Unreachable from a valid 3-
     /// or 4-octet encoding (the value is masked on decode), but returned by
@@ -212,9 +213,9 @@ impl fmt::Display for LabelStackError {
 #[cfg(feature = "std")]
 impl std::error::Error for LabelStackError {}
 
-/// An ordered MPLS label stack (RFC 3032 §2.1).
+/// An ordered MPLS label stack (RFC 3032 section 2.1).
 ///
-/// The first element of the Vec is the *top* of the stack — the label that
+/// The first element of the Vec is the *top* of the stack - the label that
 /// is examined first when a labelled packet arrives. The bottom-of-stack
 /// bit is set automatically on the last entry when encoding and is stripped
 /// when decoding.
@@ -265,7 +266,7 @@ impl LabelStack {
     }
 
     /// True when the stack contains `label` anywhere. Note that `Label`
-    /// equality includes the TC and TTL fields — compare on `value` if
+    /// equality includes the TC and TTL fields - compare on `value` if
     /// only the 20-bit label matters.
     pub fn contains(&self, label: &Label) -> bool {
         self.labels.contains(label)
@@ -295,7 +296,7 @@ impl LabelStack {
         }
     }
 
-    /// True when every label in the stack is in the reserved range 0–15.
+    /// True when every label in the stack is in the reserved range 0-15.
     /// Reserved labels carry special semantics (explicit-null, router-alert,
     /// implicit-null, etc.) and a stack made up entirely of them typically
     /// signals a control-plane-only value.
@@ -303,9 +304,9 @@ impl LabelStack {
         !self.labels.is_empty() && self.labels.iter().all(|l| l.is_reserved())
     }
 
-    /// Encode as the on-the-wire 4-octet-per-entry form (RFC 3032 §2.1).
+    /// Encode as the on-the-wire 4-octet-per-entry form (RFC 3032 section 2.1).
     /// The S bit is set on the last entry. Returns an empty Vec for an empty
-    /// stack — callers must validate before sending.
+    /// stack - callers must validate before sending.
     pub fn encode_4octet(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.labels.len() * 4);
         let last = self.labels.len().saturating_sub(1);
@@ -315,9 +316,9 @@ impl LabelStack {
         out
     }
 
-    /// Encode as the 3-octet-per-entry NLRI form (RFC 8277 §2.2/§2.3:
-    /// `Label(20) | Rsrv(3) | S(1)` — no TTL and no TC field). The S bit is
-    /// set on the last entry; the reserved bits are written as zero.
+    /// Encode as the 3-octet-per-entry NLRI form (RFC 8277 section 2.2/section
+    /// 2.3: `Label(20) | Rsrv(3) | S(1)` - no TTL and no TC field). The S bit
+    /// is set on the last entry; the reserved bits are written as zero.
     pub fn encode_3octet(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.labels.len() * 3);
         let last = self.labels.len().saturating_sub(1);
@@ -327,7 +328,7 @@ impl LabelStack {
         out
     }
 
-    /// Decode the 4-octet-per-entry wire form (RFC 3032 §2.1). The S bit
+    /// Decode the 4-octet-per-entry wire form (RFC 3032 section 2.1). The S bit
     /// must mark the bottom entry only: an entry claiming bottom-of-stack
     /// mid-stack is rejected with [`LabelStackError::MidStackBottom`]
     /// rather than silently truncating the stack.
@@ -350,9 +351,9 @@ impl LabelStack {
             }
             labels.push(Label { value, tc, ttl });
             if bottom {
-                // RFC 3032 §2.1: S=1 marks the bottom of the stack and may
-                // only appear on the last entry. A mid-stack S bit means a
-                // malformed stack — error instead of dropping the rest.
+                // RFC 3032 section 2.1: S=1 marks the bottom of the stack and
+                // may only appear on the last entry. A mid-stack S bit means a
+                // malformed stack - error instead of dropping the rest.
                 if i + 1 < bytes.len() / 4 {
                     return Err(LabelStackError::MidStackBottom);
                 }
@@ -362,12 +363,12 @@ impl LabelStack {
         Ok(Self { labels })
     }
 
-    /// Decode the 3-octet-per-entry NLRI form (RFC 8277 §2.2/§2.3). TTL is
-    /// not carried in this form and defaults to 0. The reserved bits
-    /// (bits 10-8) are ignored on reception per RFC 8277 §2.2 — they are
-    /// *not* a Traffic Class field — so decoded labels always carry
-    /// `tc == 0`. The S bit terminates the stack: any trailing bytes after
-    /// a bottom-of-stack entry are considered part of the surrounding NLRI
+    /// Decode the 3-octet-per-entry NLRI form (RFC 8277 section 2.2/section
+    /// 2.3). TTL is not carried in this form and defaults to 0. The reserved
+    /// bits (bits 10-8) are ignored on reception per RFC 8277 section 2.2 -
+    /// they are *not* a Traffic Class field - so decoded labels always carry
+    /// `tc == 0`. The S bit terminates the stack: any trailing bytes after a
+    /// bottom-of-stack entry are considered part of the surrounding NLRI
     /// prefix, not the stack.
     pub fn decode_3octet(bytes: &[u8]) -> Result<Self, LabelStackError> {
         if bytes.is_empty() {
@@ -378,14 +379,15 @@ impl LabelStack {
         }
         let mut labels = Vec::with_capacity(bytes.len() / 3);
         for chunk in bytes.as_chunks::<3>().0 {
-            // RFC 8277 §2.2: each 3-octet entry is Label(20) | Rsrv(3) |
+            // RFC 8277 section 2.2: each 3-octet entry is Label(20) | Rsrv(3) |
             // S(1). The value reassembles as `chunk[0] << 12 | chunk[1] <<
             // 4 | chunk[2] >> 4`; the three bits between the label and the
             // S bit are reserved and MUST be ignored on reception (there is
             // no TC field here), so they are read and discarded.
             let value =
                 ((chunk[0] as u32) << 12) | ((chunk[1] as u32) << 4) | ((chunk[2] as u32) >> 4);
-            let _rsrv = (chunk[2] >> 1) & 0x07; // ignored per RFC 8277 §2.2
+            // Ignored per RFC 8277 section 2.2.
+            let _rsrv = (chunk[2] >> 1) & 0x07;
             let bottom = (chunk[2] & 0x01) != 0;
             if value > Label::MAX_VALUE {
                 return Err(LabelStackError::ValueOutOfRange(value));
@@ -446,7 +448,7 @@ mod tests {
         // Label 100, TC=0, TTL=64, bottom-of-stack.
         let l = Label::new(100).with_ttl(64);
         let enc = l.encode_4octet(true);
-        // value 100 = 0x00064 → top 20 bits of a 32-bit word
+        // value 100 = 0x00064 -> top 20 bits of a 32-bit word
         // expected: 0x00 0x06 0x41 0x40
         // (00 06 4_ | _1 0_ | _64) where 4_1 = (00 4 << 4) | (0 << 1) | 1
         assert_eq!(enc, [0x00, 0x06, 0x41, 0x40]);
@@ -487,7 +489,7 @@ mod tests {
 
     #[test]
     fn label_stack_3octet_roundtrip() {
-        // 3-octet NLRI form does not carry TTL — decode produces TTL=0.
+        // 3-octet NLRI form does not carry TTL - decode produces TTL=0.
         let s = LabelStack::from_labels([
             Label::new_value(16),
             Label::new_value(240),
@@ -514,11 +516,11 @@ mod tests {
 
     #[test]
     fn label_stack_4octet_rejects_midstack_bottom_bit() {
-        // RFC 3032 §2.1: S=1 is only legal on the bottom entry. A mid-stack
-        // S bit marks a malformed stack and must error rather than silently
-        // truncate the remaining entries.
+        // RFC 3032 section 2.1: S=1 is only legal on the bottom entry. A
+        // mid-stack S bit marks a malformed stack and must error rather than
+        // silently truncate the remaining entries.
         let mut bytes = vec![0u8; 8];
-        bytes[2] |= 0x01; // S bit on entry 0 — not the bottom entry
+        bytes[2] |= 0x01; // S bit on entry 0 - not the bottom entry
         assert_eq!(
             LabelStack::decode_4octet(&bytes).unwrap_err(),
             LabelStackError::MidStackBottom
@@ -527,8 +529,9 @@ mod tests {
 
     #[test]
     fn label_3octet_has_no_tc_field() {
-        // RFC 8277 §2.2: the NLRI label entry is Label(20) | Rsrv(3) | S(1)
-        // — there is no TC field. The reserved bits MUST be zero on the
+        // RFC 8277 section 2.2: the NLRI label entry is Label(20) | Rsrv(3) |
+        // S(1)
+        // - there is no TC field. The reserved bits MUST be zero on the
         // wire and MUST be ignored on reception.
         let l = Label::new_value(16).with_tc(7);
         let enc = l.encode_3octet(true);
@@ -537,7 +540,7 @@ mod tests {
             0,
             "reserved bits must be zero on the wire even when tc != 0"
         );
-        // value 16 → bytes 0x00 0x01 0x01 (label, zero Rsrv, S set).
+        // value 16 -> bytes 0x00 0x01 0x01 (label, zero Rsrv, S set).
         assert_eq!(enc, [0x00, 0x01, 0x01]);
         // A non-conforming sender may leave the reserved bits set; the
         // decoder must ignore them and yield tc == 0.
@@ -587,7 +590,7 @@ mod tests {
 
     #[test]
     fn label_stack_decode_count_helper() {
-        // 3-octet NLRI form does not carry TTL — decode produces TTL=0.
+        // 3-octet NLRI form does not carry TTL - decode produces TTL=0.
         let s = LabelStack::from_labels([Label::new_value(16), Label::new_value(17)]);
         let enc = s.encode_3octet();
         // Pass a longer buffer simulating trailing prefix bytes; the helper
@@ -618,9 +621,9 @@ mod tests {
 
     #[test]
     fn implicit_null_round_trips() {
-        // RFC 3032 §2.1: implicit-null (3) appears only in signaling, never
-        // on the wire; the codec must still round-trip it for distribution
-        // protocols that carry it.
+        // RFC 3032 section 2.1: implicit-null (3) appears only in signaling,
+        // never on the wire; the codec must still round-trip it for
+        // distribution protocols that carry it.
         let s = LabelStack::from_values([Label::IMPLICIT_NULL.value]);
         let enc = s.encode_3octet();
         let dec = LabelStack::decode_3octet(&enc).unwrap();

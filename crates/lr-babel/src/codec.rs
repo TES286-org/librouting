@@ -35,16 +35,16 @@ impl BabelCodec {
         let magic = self.carryover[0];
         let version = self.carryover[1];
         if magic != MAGIC || version != VERSION {
-            // RFC 8966 §4.2: packets with a wrong magic or version MUST be
-            // silently ignored — do not wedge the decoder.
+            // RFC 8966 section 4.2: packets with a wrong magic or version MUST
+            // be silently ignored - do not wedge the decoder.
             return Err(ParseError::invalid(0, "babel.header.magic"));
         }
         let body_len = u16::from_be_bytes([self.carryover[2], self.carryover[3]]) as usize;
         if body_len > MAX_DATAGRAM_BODY {
             // A body this large cannot be completed by any UDP
-            // datagram (RFC 8966 §4 carries Babel in UDP): keep
+            // datagram (RFC 8966 section 4 carries Babel in UDP): keep
             // buffering it and the decoder never drains again. Drop
-            // the partial packet now — the error clears the carryover,
+            // the partial packet now - the error clears the carryover,
             // so the next datagram starts clean.
             return Err(ParseError::bad_length(2, "babel.header.body_len"));
         }
@@ -59,10 +59,10 @@ impl BabelCodec {
     }
 
     /// Decode exactly one Babel packet from the bytes of one UDP
-    /// datagram. RFC 8966 §4: "A Babel packet MUST be sent as the body
-    /// of a UDP datagram" — one datagram carries exactly one packet,
+    /// datagram. RFC 8966 section 4: "A Babel packet MUST be sent as the body
+    /// of a UDP datagram" - one datagram carries exactly one packet,
     /// so the header's body length must fit inside the datagram, and
-    /// anything after the body is the packet trailer (§4.2: "an
+    /// anything after the body is the packet trailer (section 4.2: "an
     /// implementation MAY silently ignore the packet trailer"), not
     /// the beginning of another packet. Unlike
     /// [`decode_slice`](Self::decode_slice), no state spans calls: a
@@ -79,8 +79,8 @@ impl BabelCodec {
         let magic = datagram[0];
         let version = datagram[1];
         if magic != MAGIC || version != VERSION {
-            // RFC 8966 §4.2: packets with a wrong magic or version
-            // MUST be silently ignored — report the malformed header
+            // RFC 8966 section 4.2: packets with a wrong magic or version
+            // MUST be silently ignored - report the malformed header
             // and let the caller drop the datagram.
             return Err(ParseError::invalid(0, "babel.header.magic"));
         }
@@ -91,7 +91,7 @@ impl BabelCodec {
         let total = BODY_OFFSET + body_len;
         if total > datagram.len() {
             // The datagram ends before the body the header declares:
-            // no later datagram can complete it (§4 — one packet per
+            // no later datagram can complete it (section 4 - one packet per
             // datagram), so the packet is malformed, not partial.
             return Err(ParseError::truncated("babel.body"));
         }
@@ -126,11 +126,11 @@ impl BabelCodec {
 
     /// Pack one logical announcement (a sequence of TLVs) into one or
     /// more frames, each whose encoded body fits in `max_body_len`
-    /// octets. RFC 8966 §4 caps a Babel datagram body at 1500 − 4 = 1496
+    /// octets. RFC 8966 section 4 caps a Babel datagram body at 1500 - 4 = 1496
     /// octets; an embedder that builds a single `BabelFrame` with more
     /// TLVs than fit must split it into multiple datagrams before
     /// sending, otherwise the encoder runs out of buffer and the wire
-    /// sees an empty UDP payload — the production multi-NIC symptom
+    /// sees an empty UDP payload - the production multi-NIC symptom
     /// where tcpdump shows `babel [|babel]` for every outgoing packet
     /// on busy interfaces and the peer (BIRD, babeld) never observes a
     /// Hello/IHU, declares the neighbour dead, and re-floods every
@@ -138,19 +138,17 @@ impl BabelCodec {
     ///
     /// The split preserves TLV-level protocol invariants:
     ///
-    /// * `Hello` and `Ihu` are carried once, in the first frame, and
-    ///   are not duplicated into trailing frames. RFC 8966 §3.4 / §3.5
-    ///   only require their cadence, not their presence in every
-    ///   datagram; BIRD and babeld both ship Hellos in a single packet
-    ///   per interval.
-    /// * `RouterId` and `NextHop` are *state* TLVs: an `Update`
-    ///   inherits the most recent one *within the same packet*
-    ///   (RFC 8966 §4.5.2 / §4.6.8). Before the first `Update` in every
-    ///   trailing frame, `pack_frames` re-emits whichever of the two
-    ///   the frame does not already carry. A frame that opens with a
-    ///   `RouterId` (the split landed before a Router-Id group) still
-    ///   gets the family-matching `NextHop`; a frame that opens with a
-    ///   `NextHop` still gets the `RouterId`.
+    /// * `Hello` and `Ihu` are carried once, in the first frame, and are not
+    ///   duplicated into trailing frames. RFC 8966 section 3.4 / section 3.5
+    ///   only require their cadence, not their presence in every datagram; BIRD
+    ///   and babeld both ship Hellos in a single packet per interval.
+    /// * `RouterId` and `NextHop` are *state* TLVs: an `Update` inherits the
+    ///   most recent one *within the same packet* (RFC 8966 section 4.5.2 /
+    ///   section 4.6.8). Before the first `Update` in every trailing frame,
+    ///   `pack_frames` re-emits whichever of the two the frame does not already
+    ///   carry. A frame that opens with a `RouterId` (the split landed before a
+    ///   Router-Id group) still gets the family-matching `NextHop`; a frame
+    ///   that opens with a `NextHop` still gets the `RouterId`.
     /// * A `Pad1` or `PadN` never crosses a frame boundary; padding is
     ///   per-packet and is dropped from trailing frames (the receiver
     ///   does not require it).
@@ -200,7 +198,7 @@ fn decode_frame_body(body: &[u8]) -> Result<BabelFrame, ParseError> {
     while i < body.len() {
         let ty = body[i];
         if ty == 0 {
-            // Pad1 — single byte.
+            // Pad1 - single byte.
             tlvs.push(Tlv::pad1());
             i += 1;
             continue;
@@ -271,7 +269,7 @@ fn encode_tlv(tlv: &Tlv, out: &mut WriteBuf<'_>) -> Result<(), EncodeError> {
 
 /// The encoded wire length of one TLV: 1 octet for a `Pad1`, otherwise
 /// 2 (type + length) plus the value's length. Pad1 carries no length
-/// field; every other TLV — including `PadN` — does.
+/// field; every other TLV - including `PadN` - does.
 fn tlv_wire_len(tlv: &Tlv) -> usize {
     if tlv.kind == crate::tlv::TlvType::Pad1 && tlv.value.is_empty() {
         return 1;
@@ -279,15 +277,15 @@ fn tlv_wire_len(tlv: &Tlv) -> usize {
     2 + tlv.value.len()
 }
 
-/// The address-encoding byte (`AE` field, RFC 8966 §4.5.2) carried by
+/// The address-encoding byte (`AE` field, RFC 8966 section 4.5.2) carried by
 /// a `NextHop` TLV, or `None` for a malformed/empty body. The first
 /// value octet of a `NextHop` body is the AE; the second is reserved.
 fn next_hop_ae(tlv: &Tlv) -> Option<u8> {
     tlv.value.first().copied()
 }
 
-/// The next-hop context an `Update` needs, derived from its
-/// address-encoding byte (RFC 8966 §4.6.9; RFC 9229 §2.4 adds AE 4).
+/// The next-hop context an `Update` needs, derived from its address-encoding
+/// byte (RFC 8966 section 4.6.9; RFC 9229 section 2.4 adds AE 4).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum UpdateNextHop {
     None,
@@ -317,15 +315,15 @@ fn update_next_hop(ae: Option<u8>) -> UpdateNextHop {
 /// current frame. When the next TLV would overflow the body budget,
 /// close the current frame and open a new one. Before the first
 /// `Update` in a frame, re-emit the most recent `RouterId` TLV and the
-/// family-matching `NextHop` TLV — they are per-packet state the
+/// family-matching `NextHop` TLV - they are per-packet state the
 /// receiver needs to interpret the Update. A frame that already opens
 /// with one of them (the split can land before a Router-Id group) only
 /// gets the missing half.
 ///
-/// `Hello` and `Ihu` are never re-emitted: RFC 8966 §3.4 / §3.5 tie
-/// their cadence to the Hello interval, not to per-datagram presence.
-/// BIRD and babeld both ship exactly one Hello per interval, in the
-/// first datagram of the announcement burst.
+/// `Hello` and `Ihu` are never re-emitted: RFC 8966 section 3.4 / section 3.5
+/// tie their cadence to the Hello interval, not to per-datagram presence. BIRD
+/// and babeld both ship exactly one Hello per interval, in the first datagram
+/// of the announcement burst.
 fn pack_tlvs(tlvs: &[Tlv], max_body_len: usize) -> Vec<BabelFrame> {
     let mut frames: Vec<BabelFrame> = Vec::new();
     let mut cur = BabelFrame::empty();
@@ -348,7 +346,7 @@ fn pack_tlvs(tlvs: &[Tlv], max_body_len: usize) -> Vec<BabelFrame> {
     let mut first_in_frame = true;
 
     for tlv in tlvs {
-        // Skip Pad1/PadN at frame boundaries — padding is per-packet
+        // Skip Pad1/PadN at frame boundaries - padding is per-packet
         // and is dropped from trailing frames. Emitting it would only
         // waste budget the next real TLV needs. A padding TLV that
         // would itself overflow the frame is dropped rather than
@@ -404,8 +402,8 @@ fn pack_tlvs(tlvs: &[Tlv], max_body_len: usize) -> Vec<BabelFrame> {
 
         if is_update {
             // Re-establish the per-packet state the receiver needs for
-            // this Update. Router-Id first (§4.6.7), then the
-            // family-matching NextHop (§4.6.8). A Router-Id already in
+            // this Update. Router-Id first (section 4.6.7), then the
+            // family-matching NextHop (section 4.6.8). A Router-Id already in
             // the frame is not duplicated.
             if !frame_has_router_id {
                 if let Some(rid) = &last_router_id {
@@ -556,9 +554,9 @@ mod tests {
     /// The production bug: 200 Updates in one frame overflow the 1496
     /// byte body budget. Before `pack_frames` existed the encoder
     /// returned `BufferFull` and `unwrap_or_default()` produced an
-    /// empty `Vec` — the wire saw an empty UDP payload and tcpdump
+    /// empty `Vec` - the wire saw an empty UDP payload and tcpdump
     /// rendered it as `babel [|babel]`. After `pack_frames`, the same
-    /// announcement splits into multiple frames, each ≤ the budget,
+    /// announcement splits into multiple frames, each <= the budget,
     /// and the first frame still carries the Hello and IHU.
     #[test]
     fn pack_frames_large_announcement_splits() {
@@ -589,7 +587,7 @@ mod tests {
             .encode()
             .to_vec(),
         ));
-        // 200 IPv6 Updates, /64 prefixes — each ~22 bytes body (10 fixed
+        // 200 IPv6 Updates, /64 prefixes - each ~22 bytes body (10 fixed
         // + 8 prefix + 4 source-prefix sub-TLV placeholder for
         // source-specific routes). Realistic for a Babel router that
         // has learned a few hundred routes from its peers.
@@ -608,7 +606,7 @@ mod tests {
 
         let codec = BabelCodec::new();
         let packed = codec.pack_frames(&frame, 1496);
-        // Each frame must encode to ≤ 1500 bytes total (4 header + body).
+        // Each frame must encode to <= 1500 bytes total (4 header + body).
         for (idx, f) in packed.iter().enumerate() {
             let encoded = codec.encode_vec_sized(f).unwrap_or_else(|e| {
                 panic!(
@@ -638,7 +636,7 @@ mod tests {
         for (idx, f) in packed.iter().enumerate().skip(1) {
             let first_kind = f.body.first().map(|t| t.kind);
             if first_kind == Some(TlvType::Update) {
-                panic!("frame {idx} starts with an Update — a Router-Id must precede it");
+                panic!("frame {idx} starts with an Update - a Router-Id must precede it");
             }
         }
         // All 200 Updates plus the preamble are accounted for across
@@ -649,7 +647,7 @@ mod tests {
             .sum();
         assert_eq!(total_updates, 200, "all 200 Updates survived the split");
         // Hello and IHU appear exactly once across the split (RFC 8966
-        // §3.4/§3.5 cadence — one per interval, not per packet).
+        // section 3.4/section 3.5 cadence - one per interval, not per packet).
         let hellos: usize = packed
             .iter()
             .map(|f| f.body.iter().filter(|t| t.kind == TlvType::Hello).count())
@@ -695,7 +693,7 @@ mod tests {
         // A second Router-Id group with one Update. After splitting,
         // the trailing Update MUST sit under a Router-Id TLV (either
         // the re-emitted A or the new B, depending on where the split
-        // landed) — `pack_frames` must not strand an Update without a
+        // landed) - `pack_frames` must not strand an Update without a
         // Router-Id in its packet.
         frame
             .body
@@ -749,7 +747,7 @@ mod tests {
     /// before a Router-Id group, so the second datagram opens with a
     /// Router-Id followed by Updates. The old packer only re-emitted
     /// the NextHop when the *first* TLV of the frame was an Update, so
-    /// this frame carried AE 4 Updates with no v6 next hop — BIRD
+    /// this frame carried AE 4 Updates with no v6 next hop - BIRD
     /// aborts the whole datagram ("Update must have next hop") and the
     /// routes behind it are lost. The frame must keep the in-frame
     /// Router-Id (not duplicate the previous one) and re-emit the
@@ -767,7 +765,7 @@ mod tests {
         let rid_b = RouterIdTlv { id: [2; 8] };
         let update = |seqno: u16| {
             Update {
-                ae: 4, // IPv4-via-IPv6 (RFC 9229 §2.4)
+                ae: 4, // IPv4-via-IPv6 (RFC 9229 section 2.4)
                 flags: 0,
                 prefix_len: 32,
                 omitted: 0,
@@ -859,8 +857,8 @@ mod tests {
 
     #[test]
     fn decode_datagram_ignores_the_packet_trailer() {
-        // RFC 8966 §4.2: bytes after the declared body are the packet
-        // trailer (MAC TLVs and padding live there) — an implementation
+        // RFC 8966 section 4.2: bytes after the declared body are the packet
+        // trailer (MAC TLVs and padding live there) - an implementation
         // MAY silently ignore them.
         let mut bytes = hello_datagram();
         let body_len = u16::from_be_bytes([bytes[2], bytes[3]]);
@@ -878,12 +876,12 @@ mod tests {
     #[test]
     fn decode_datagram_rejects_a_truncated_body() {
         // A four-octet header declaring more body than the datagram
-        // carries: no later datagram can complete it (RFC 8966 §4 —
+        // carries: no later datagram can complete it (RFC 8966 section 4 -
         // one packet per datagram), so the packet is malformed.
         let forged = [MAGIC, VERSION, 0xff, 0xff];
         let mut dec = BabelCodec::new();
         assert!(dec.decode_datagram(&forged).is_err());
-        // The next, well-formed datagram decodes — nothing was parked.
+        // The next, well-formed datagram decodes - nothing was parked.
         let frame = dec.decode_datagram(&hello_datagram()).unwrap();
         assert_eq!(frame.body.len(), 1);
     }

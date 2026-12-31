@@ -17,7 +17,7 @@ use crate::filter::ast::{
 use crate::filter::lexer::{Lexer, LexerError, Token, TokenKind};
 use crate::filter::span::{LineIndex, Span};
 
-/// Parse error — always fatal. Carries the source span of the
+/// Parse error - always fatal. Carries the source span of the
 /// offending token for diagnostics (plus its 1-indexed start
 /// line/column for callers that never see the source text).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,7 +35,7 @@ pub struct ParseError {
 ///
 /// `#[non_exhaustive]` allows new variants (e.g. `UnknownOspfField`,
 /// `UnknownBabelField`) to land on `main` between releases without
-/// forcing every `match ParseErrorKind { … }` site to grow a new arm
+/// forcing every `match ParseErrorKind { ... }` site to grow a new arm
 /// at every minor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -56,7 +56,7 @@ pub enum ParseErrorKind {
     UnknownOspfField(String),
     /// An unknown `babel.<field>` reference at parse time
     /// (e.g. `babel.foo`). The field name is carried in the
-    /// `String` so the diagnostic surfaces the offending name —
+    /// `String` so the diagnostic surfaces the offending name -
     /// mirrors [`UnknownBgpField`] / [`UnknownOspfField`] for the
     /// BGP / OSPF arms. Used by the Babel arm of
     /// `try_parse_route_field` for any `babel.<field>` that does
@@ -154,9 +154,9 @@ impl From<LexerError> for ParseError {
 /// of magnitude of head-room while keeping the parser's and the
 /// evaluator's recursive walk comfortably inside the thread stack in
 /// *every* build profile (debug frames are several times fatter than
-/// release ones — the limit must be safe under `cargo test` too).
+/// release ones - the limit must be safe under `cargo test` too).
 /// Without this bound an input like `[[[[[...` (thousands of set
-/// opens) or `!!!!...` overflows the stack — found by the nightly
+/// opens) or `!!!!...` overflows the stack - found by the nightly
 /// `filter_parser` fuzz target (AddressSanitizer stack-overflow on a
 /// 3 911-byte input of nested `[`). The limit bounds parse recursion,
 /// the built AST's height (so recursive `Drop` glue is safe too) and
@@ -168,7 +168,7 @@ impl From<LexerError> for ParseError {
 /// its statement entry lands at 101.
 pub const MAX_EXPR_DEPTH: usize = 108;
 
-/// The parser — a token cursor.
+/// The parser - a token cursor.
 pub struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -177,11 +177,11 @@ pub struct Parser {
     /// (every statement descent passes through it). Bounded by
     /// [`MAX_EXPR_DEPTH`].
     depth: usize,
-    /// Offset → (line, col) table for the parsed source, attached to
+    /// Offset -> (line, col) table for the parsed source, attached to
     /// the produced [`Filter`] so evaluation errors can render
     /// positions without the source text.
     line_index: LineIndex,
-    /// Byte length of the parsed source — the EOF position.
+    /// Byte length of the parsed source - the EOF position.
     src_len: usize,
 }
 
@@ -190,7 +190,7 @@ impl Parser {
         let line_index = LineIndex::new(src);
         let src_len = src.len();
         let tokens = Lexer::new(src).tokenize().unwrap_or_else(|e| {
-            // Tokenize failed — surface a single-token Eof so the
+            // Tokenize failed - surface a single-token Eof so the
             // parser produces a clear ParseError on the first call.
             vec![Token {
                 kind: TokenKind::Eof,
@@ -253,7 +253,7 @@ impl Parser {
 
     /// Entry point: parse a filter body (with or without outer braces).
     pub fn parse_filter(&mut self, name: &str) -> Result<Filter, ParseError> {
-        // The lexer failed in `new` — surface a clean error.
+        // The lexer failed in `new` - surface a clean error.
         if self.tokens.len() == 1 {
             if let TokenKind::Eof = self.tokens[0].kind {
                 let t = &self.tokens[0];
@@ -308,7 +308,7 @@ impl Parser {
         }
         // Compile-time call validation: every call in the filter body
         // and every function body must name a built-in or a declared
-        // user function — a typo must fail at startup, not silently
+        // user function - a typo must fail at startup, not silently
         // fall through at route time.
         validate_calls(&body, &fn_names, &self.line_index)?;
         for f in &functions {
@@ -749,29 +749,28 @@ impl Parser {
                         "ext_communities" => RouteFieldKind::BgpExtCommunities,
                         "large_communities" => RouteFieldKind::BgpLargeCommunities,
                         "origin" => RouteFieldKind::BgpOrigin,
-                        // RFC 4271 §5.1.6 + RFC 4456 §8 — read-only
-                        // attributes surfaced to the filter DSL for
-                        // loop detection and aggregation-aware
-                        // policy. BIRD spells them
-                        // `bgp_atomic_aggregate`, `bgp_originator_id`,
-                        // `bgp_cluster_list`; the BIRD translator
-                        // renames them to these lr spellings.
+                        // RFC 4271 section 5.1.6 + RFC 4456 section 8 -
+                        // read-only attributes surfaced to the filter DSL for
+                        // loop detection and aggregation-aware policy. BIRD
+                        // spells them `bgp_atomic_aggregate`,
+                        // `bgp_originator_id`, `bgp_cluster_list`; the BIRD
+                        // translator renames them to these lr spellings.
                         "atomic_aggregate" => RouteFieldKind::BgpAtomicAggregate,
                         "originator_id" => RouteFieldKind::BgpOriginatorId,
                         "cluster_list" => RouteFieldKind::BgpClusterList,
-                        // RFC 9234 §3.1 — OTC ("Only To Customer")
+                        // RFC 9234 section 3.1 - OTC ("Only To Customer")
                         // surfaces as an integer (the AS number that
                         // last tagged the route). BIRD spells it
                         // `bgp_otc`; the BIRD translator renames it
                         // to `bgp.otc`.
                         "otc" => RouteFieldKind::BgpOtc,
-                        // RFC 7311 — AIGP ("Accumulated IGP Metric")
+                        // RFC 7311 - AIGP ("Accumulated IGP Metric")
                         // surfaces as an integer (the accumulated
                         // metric from the attribute's type-1 TLV).
                         // BIRD spells it `bgp_aigp`; the BIRD
                         // translator renames it to `bgp.aigp`.
                         "aigp" => RouteFieldKind::BgpAigp,
-                        // RFC 4271 §5.1.7 — AGGREGATOR is a
+                        // RFC 4271 section 5.1.7 - AGGREGATOR is a
                         // structured `(asn, speaker)` pair; the lr
                         // DSL decomposes it into two fields
                         // (`bgp.aggregator.asn`, `bgp.aggregator.speaker`).
@@ -780,7 +779,7 @@ impl Parser {
                         // `bgp.aggregator.asn` (the canonical probe
                         // for `defined()`).
                         "aggregator" => return self.parse_aggregator_field(tok.span).map(Some),
-                        // RFC 6514 §5 — PMSI Tunnel is an opaque
+                        // RFC 6514 section 5 - PMSI Tunnel is an opaque
                         // bytestring in BIRD's filter language
                         // (`EAF_TYPE_OPAQUE` + `T_ENUM_EMPTY`); the
                         // only meaningful operation is
@@ -788,7 +787,7 @@ impl Parser {
                         // route carry a PMSI Tunnel binding?").
                         // lr's DSL mirrors that surface as a
                         // read-only `Bool` field `bgp.pmsi_tunnel`
-                        // — `true` when present, `false` when
+                        // - `true` when present, `false` when
                         // absent. BIRD spells it `bgp_pmsi_tunnel`;
                         // the BIRD translator renames it to
                         // `bgp.pmsi_tunnel`.
@@ -859,22 +858,21 @@ impl Parser {
                 };
                 let kind = match field_tok.kind {
                     TokenKind::Ident(s) => match s.as_str() {
-                        // RFC 2328 §16 / RFC 5340 §4.1 — the primary
-                        // OSPF metric (the SPF cost for intra-area and
-                        // inter-area routes; cost + external metric for
-                        // type-1 external routes; cost alone for
-                        // type-2 external routes). BIRD spells it
-                        // `ospf_metric1`; the BIRD translator renames
-                        // it to `ospf.metric1`. Read-only; surfaces as
-                        // an `Int` (`0` when the route is not OSPF, so
-                        // the canonical idiom `if ospf.metric1 > 100
-                        // then reject;` no-ops on non-OSPF routes the
-                        // same way it does in BIRD).
+                        // RFC 2328 section 16 / RFC 5340 section 4.1 - the
+                        // primary OSPF metric (the SPF cost for intra-area and
+                        // inter-area routes; cost + external metric for type-1
+                        // external routes; cost alone for type-2 external
+                        // routes). BIRD spells it `ospf_metric1`; the BIRD
+                        // translator renames it to `ospf.metric1`. Read-only;
+                        // surfaces as an `Int` (`0` when the route is not OSPF,
+                        // so the canonical idiom
+                        // `if ospf.metric1 > 100 then reject;` no-ops on
+                        // non-OSPF routes the same way it does in BIRD).
                         "metric1" => RouteFieldKind::OspfMetric1,
-                        // RFC 2328 §16.4 / RFC 5340 §4.8.5 — the
+                        // RFC 2328 section 16.4 / RFC 5340 section 4.8.5 - the
                         // type-2 external OSPF metric (the E-bit-set
-                        // LSA metric the §16.4 (6) type-2 preference
-                        // ranks against — alone; the cost to the
+                        // LSA metric the section 16.4 (6) type-2 preference
+                        // ranks against - alone; the cost to the
                         // ASBR breaks the tie, and that cost lives in
                         // `ospf.metric1` for type-2 externals). BIRD
                         // spells it `ospf_metric2`; the BIRD
@@ -886,51 +884,49 @@ impl Parser {
                         // non-type-2-external routes the same way it
                         // does in BIRD).
                         "metric2" => RouteFieldKind::OspfMetric2,
-                        // RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3 /
-                        // RFC 5340 §A.4.7 T bit / RFC 8362 §3.6
-                        // External-Prefix sub-TLV 3 — the 32-bit
-                        // external route tag carried in type-5 /
-                        // type-7 AS-external-LSA bodies. BIRD spells
-                        // it `ospf_tag`; the BIRD translator renames
-                        // it to `ospf.tag`. Read-only; surfaces as an
-                        // `Int` (`0` when the route carries no tag,
-                        // so the canonical idiom `if defined(ospf.tag)
-                        // && ospf.tag == 0xdead_beef then accept;`
-                        // no-ops on routes without a tag the same way
-                        // it does in BIRD). The v2 LSA body always
-                        // carries a 4-byte tag field (zero is
-                        // well-formed per RFC 2328 §A.4.5), so a v2
-                        // external always surfaces `Some(t)` and
-                        // `defined(ospf.tag)` is true even when the
-                        // tag is zero; the v3 form's T bit
-                        // distinguishes "no tag" from "tag of zero"
-                        // — a v3 external without the T bit set
+                        // RFC 2328 section A.4.5 bullet h / RFC 3101 section
+                        // 2.3 / RFC 5340 section A.4.7 T bit / RFC 8362 section
+                        // 3.6 External-Prefix sub-TLV 3 - the 32-bit external
+                        // route tag carried in type-5 / type-7 AS-external-LSA
+                        // bodies. BIRD spells it `ospf_tag`; the BIRD
+                        // translator renames it to `ospf.tag`. Read-only;
+                        // surfaces as an `Int` (`0` when the route carries no
+                        // tag, so the canonical idiom
+                        // `if defined(ospf.tag) && ospf.tag == 0xdead_beef then accept;`
+                        // no-ops on routes without a tag the same way it does
+                        // in BIRD). The v2 LSA body always carries a 4-byte tag
+                        // field (zero is well-formed per RFC 2328 section
+                        // A.4.5), so a v2 external always surfaces `Some(t)`
+                        // and `defined(ospf.tag)` is true even when the tag is
+                        // zero; the v3 form's T bit distinguishes "no tag" from
+                        // "tag of zero"
+                        // - a v3 external without the T bit set
                         // reads as `0` / not defined.
                         "tag" => RouteFieldKind::OspfTag,
-                        // RFC 2328 §A.4 `Advertising Router` field /
-                        // RFC 5340 §A.4 the same field on every v3
-                        // LSA — the 32-bit OSPF Router-ID of the
+                        // RFC 2328 section A.4 `Advertising Router` field /
+                        // RFC 5340 section A.4 the same field on every v3
+                        // LSA - the 32-bit OSPF Router-ID of the
                         // router that originated the LSA the route
                         // was computed from (the Router-LSA's
                         // advertising router for intra-area stub
                         // routes; the Network-LSA's advertising
-                        // router — the DR — for intra-area transit
+                        // router - the DR - for intra-area transit
                         // routes; the summary-LSA's advertising
-                        // router — the ABR — for inter-area routes;
+                        // router - the ABR - for inter-area routes;
                         // the AS-external-LSA's advertising router
-                        // — the ASBR — for external routes). BIRD
+                        // - the ASBR - for external routes). BIRD
                         // spells it `ospf_router_id`; the BIRD
                         // translator renames it to `ospf.router_id`.
                         // Read-only; surfaces as an `Int` (`0` when
                         // the route carries no OSPF router-id
-                        // attribute — a non-OSPF route, or an OSPF
+                        // attribute - a non-OSPF route, or an OSPF
                         // route whose computation could not identify
                         // the originating LSA's advertising router
-                        // — so the canonical idiom
+                        // - so the canonical idiom
                         // `if defined(ospf.router_id) &&
                         // ospf.router_id == 192.0.2.1 then accept;`
                         // no-ops on non-OSPF routes the same way it
-                        // does in BIRD). RFC 2328 §3.1.b recommends
+                        // does in BIRD). RFC 2328 section 3.1.b recommends
                         // a non-zero Router-ID but does not forbid
                         // 0.0.0.0, so an OSPF route with Router-ID
                         // 0.0.0.0 reads as `0` and
@@ -965,15 +961,15 @@ impl Parser {
                 };
                 let kind = match field_tok.kind {
                     TokenKind::Ident(s) => match s.as_str() {
-                        // RFC 8966 §3.2 + §3.4.3 — the route's
+                        // RFC 8966 section 3.2 + section 3.4.3 - the route's
                         // primary Babel metric (the value the
                         // Update TLV advertised, folded into
                         // `route.preference.metric` by the Babel
                         // route computation after applying the
-                        // receiver-side link cost — the field the
+                        // receiver-side link cost - the field the
                         // decision process ranks against,
                         // lowest-metric feasible route wins per
-                        // RFC 8966 §3.5.1). BIRD spells it
+                        // RFC 8966 section 3.5.1). BIRD spells it
                         // `babel_metric`; the BIRD translator
                         // renames it to `babel.metric`. Read-only;
                         // surfaces as an `Int` (`0` when the route
@@ -982,11 +978,11 @@ impl Parser {
                         // no-ops on non-Babel routes the same way
                         // it does in BIRD).
                         "metric" => RouteFieldKind::BabelMetric,
-                        // RFC 8966 §3.2 + §4.6.9 — the route's
+                        // RFC 8966 section 3.2 + section 4.6.9 - the route's
                         // 16-bit unsigned Babel sequence number
                         // (the source's sequence number the
                         // feasibility machinery ranks against
-                        // per RFC 8966 §3.4.2). BIRD spells it
+                        // per RFC 8966 section 3.4.2). BIRD spells it
                         // `babel_seqno`; the BIRD translator
                         // renames it to `babel.seqno`. Read-only;
                         // surfaces as an `Int` (`0` when the
@@ -998,7 +994,7 @@ impl Parser {
                         // "Babel route with seqno 0" via
                         // `has_seqno`.
                         "seqno" => RouteFieldKind::BabelSeqno,
-                        // RFC 8966 §3.2 + §4.6.8 — the route's
+                        // RFC 8966 section 3.2 + section 4.6.8 - the route's
                         // 64-bit Babel Router-ID (the EUI-64-style
                         // value the route's source claims;
                         // carried in every Update TLV's Router-Id
@@ -1009,7 +1005,7 @@ impl Parser {
                         // Read-only; surfaces as an `Int` (`0`
                         // when the route is not Babel, mirroring
                         // BIRD's eattr default for an unattached
-                        // `babel_router_id` reference — though
+                        // `babel_router_id` reference - though
                         // BIRD stores the value as an opaque
                         // 8-byte bytestring under
                         // `EAF_TYPE_OPAQUE`, lr's DSL exposes it
@@ -1047,11 +1043,11 @@ impl Parser {
         Ok(Some(field))
     }
 
-    /// RFC 4271 §5.1.7 — parse the `bgp.aggregator.<field>` surface.
+    /// RFC 4271 section 5.1.7 - parse the `bgp.aggregator.<field>` surface.
     /// The `bgp.aggregator` prefix has already been consumed by
     /// [`try_parse_route_field`]; this method reads the remaining
     /// `.field` tail (`asn` or `speaker`) and dispatches to the
-    /// matching [`RouteFieldKind`]. Always compiled — the AGGREGATOR
+    /// matching [`RouteFieldKind`]. Always compiled - the AGGREGATOR
     /// attribute is a standard well-known attribute with no feature
     /// gate.
     fn parse_aggregator_field(
@@ -1094,7 +1090,7 @@ impl Parser {
     /// been consumed by [`try_parse_route_field`]; this method reads
     /// the remaining `.segment` tail and dispatches to the matching
     /// [`RouteFieldKind`]. Only compiled when the `exchange-plane`
-    /// feature is on — the `lrxp` arm in `try_parse_route_field` is
+    /// feature is on - the `lrxp` arm in `try_parse_route_field` is
     /// itself feature-gated, so a feature-less build rejects
     /// `bgp.lrxp.*` at parse time with `UnknownBgpField("lrxp")`.
     #[cfg(feature = "exchange-plane")]
@@ -1119,7 +1115,7 @@ impl Parser {
             ));
         };
         let kind = match class.as_str() {
-            // Bare predicates — no further `.<field>`.
+            // Bare predicates - no further `.<field>`.
             "verified" => {
                 self.advance();
                 return Ok(RouteField::new(RouteFieldKind::LrxpVerified));
@@ -1128,7 +1124,7 @@ impl Parser {
                 self.advance();
                 return Ok(RouteField::new(RouteFieldKind::LrxpPartialTransit));
             }
-            // Three-segment paths — `bgp.lrxp.<class>.<field>`.
+            // Three-segment paths - `bgp.lrxp.<class>.<field>`.
             "hint" | "policy" | "origin" => {
                 self.advance();
                 self.expect(TokenKind::Dot, "`.`")?;
@@ -1284,7 +1280,7 @@ impl Parser {
 
     fn parse_postfix(&mut self) -> Result<Expr, ParseError> {
         let mut expr = self.parse_primary()?;
-        // The span of the whole postfix chain (`a.b(c).d(e)`) —
+        // The span of the whole postfix chain (`a.b(c).d(e)`) -
         // extended by every `.` suffix in the loop below.
         let receiver_start = expr.span();
         // The loop has a `_ => break` inside the match, so a `while let`
@@ -1367,7 +1363,7 @@ impl Parser {
             }
             TokenKind::Prefix(p) => {
                 self.advance();
-                // Optional `{ge,le}` range — only valid inside a set
+                // Optional `{ge,le}` range - only valid inside a set
                 // literal but we accept it here too for ergonomic use.
                 if matches!(self.peek_kind(), Some(TokenKind::LBrace)) {
                     let brace_tok = self.peek().cloned().unwrap();
@@ -1505,8 +1501,8 @@ impl Parser {
             }
             TokenKind::Underscore => {
                 // The AS-path wildcard token (both spellings, `_` and
-                // `?`, per the grammar doc §1.5). Lift to a `Var("_")`
-                // which evaluates to `true` (§3.4: the AS-path `~` is
+                // `?`, per the grammar doc section 1.5). Lift to a `Var("_")`
+                // which evaluates to `true` (section 3.4: the AS-path `~` is
                 // a flat membership test with no separator pattern,
                 // so a `_` element is accepted and skipped rather
                 // than erroring).
@@ -1591,7 +1587,7 @@ impl Parser {
         }
         // Community pair: `int : int`, plus the wildcard forms
         // `int : *`, `* : int`, `* : *` used by delete / filter
-        // patterns (BIRD `f_pair` semantics — `None` = wildcard).
+        // patterns (BIRD `f_pair` semantics - `None` = wildcard).
         let wildcard_asn = matches!(tok_kind, TokenKind::Star);
         if (matches!(tok_kind, TokenKind::Int(_)) || wildcard_asn)
             && matches!(
@@ -1628,7 +1624,7 @@ impl Parser {
             // pattern. An ASN past 65535 is rejected at parse time:
             // no well-known community can hold it (the wire form is
             // two octets), so a match with the pattern could never
-            // fire and an assignment of it could never land — the
+            // fire and an assignment of it could never land - the
             // spelling is dead in both directions, and failing it at
             // parse surfaces the mistake at `config check` instead of
             // as a filter that silently passes or drops everything.
@@ -1643,7 +1639,7 @@ impl Parser {
                         return Err(self.err(
                             asn_tok.span,
                             ParseErrorKind::InvalidCommunity(format!(
-                                "{asn}:{val_text} — the AS half of an RFC 1997 \
+                                "{asn}:{val_text} - the AS half of an RFC 1997 \
                                  community is at most 65535"
                             )),
                         ));
@@ -1664,12 +1660,12 @@ impl Parser {
         // `(rt, <asn|ip>, <local>)` / `(ro, ...)` / `(soo, ...)`.
         // The global-administrator literal selects the wire form,
         // as BIRD's `f_new_ec_item` does: an IPv4 literal takes the
-        // IPv4-address-specific form (RFC 4360 §3.2), an integer
+        // IPv4-address-specific form (RFC 4360 section 3.2), an integer
         // that fits two octets takes the two-octet-AS form (RFC 4360
-        // §3.1, with a four-byte local administrator) and a larger
-        // integer takes the four-octet-AS form (RFC 5668 §2). All
-        // spell here are transitive — RT and RO are transitive
-        // communities (RFC 4360 §4/§5).
+        // section 3.1, with a four-byte local administrator) and a larger
+        // integer takes the four-octet-AS form (RFC 5668 section 2). All
+        // spell here are transitive - RT and RO are transitive
+        // communities (RFC 4360 section 4/section 5).
         if matches!(tok_kind, TokenKind::LParen) {
             let save = self.pos;
             self.advance(); // (
@@ -1692,13 +1688,13 @@ impl Parser {
                         Some(TokenKind::Int(n)) if (0..=u32::MAX as i64).contains(&n) => {
                             if n <= u16::MAX as i64 {
                                 // Two-octet AS specific, transitive
-                                // (RFC 4360 §3.1: the kind byte is
+                                // (RFC 4360 section 3.1: the kind byte is
                                 // 0x00; 0x40 would be the
                                 // non-transitive spelling).
                                 ExtendedCommunityHead::TwoOctetAs(n as u16)
                             } else {
                                 // Four-octet AS specific, transitive
-                                // (RFC 5668 §2: the kind byte is
+                                // (RFC 5668 section 2: the kind byte is
                                 // 0x02; 0x42 would be the
                                 // non-transitive spelling).
                                 ExtendedCommunityHead::FourOctetAs(n as u32)
@@ -1706,7 +1702,7 @@ impl Parser {
                         }
                         Some(TokenKind::Ip(IpAddr::V4(octets))) => {
                             // IPv4 specific, transitive (RFC 4360
-                            // §3.2: the kind byte is 0x01; 0x41
+                            // section 3.2: the kind byte is 0x01; 0x41
                             // would be the non-transitive spelling).
                             ExtendedCommunityHead::Ipv4(octets)
                         }
@@ -1786,7 +1782,7 @@ impl Parser {
                     }
                 }
             }
-            // Not an extended-community tuple — rewind and parse as
+            // Not an extended-community tuple - rewind and parse as
             // a grouped expression.
             self.pos = save;
         }
@@ -1795,14 +1791,14 @@ impl Parser {
 }
 
 /// The global-administrator half of an extended-community tuple
-/// literal — the literal's shape picks the RFC 4360 wire form, as
+/// literal - the literal's shape picks the RFC 4360 wire form, as
 /// BIRD's `f_new_ec_item` picks `ec_as2` / `ec_ip4` / `ec_as4`.
 enum ExtendedCommunityHead {
-    /// An integer that fits two octets — the two-octet-AS form.
+    /// An integer that fits two octets - the two-octet-AS form.
     TwoOctetAs(u16),
-    /// An IPv4 literal — the IPv4-address-specific form.
+    /// An IPv4 literal - the IPv4-address-specific form.
     Ipv4([u8; 4]),
-    /// A larger integer — the four-octet-AS form.
+    /// A larger integer - the four-octet-AS form.
     FourOctetAs(u32),
 }
 
@@ -1918,12 +1914,12 @@ fn validate_calls(
 
 /// Reconstruct a `(ge, le)` pair from the tokens between `{` and `}`.
 ///
-/// The documented shape (docs/filter_dsl_grammar.md §2.2) is
+/// The documented shape (docs/filter_dsl_grammar.md section 2.2) is
 /// `INTEGER [ "," [ INTEGER ] ]` plus the omitted-lower-bound form:
 /// `{N}` is sugar for `{N,N}`, `{N,}` leaves the upper bound open and
 /// `{,M}` the lower, and a range carrying no bound at all (`{}` or
 /// `{,}`) is rejected. A token that is not an integer where a bound
-/// belongs is an error — a non-integer first token used to be
+/// belongs is an error - a non-integer first token used to be
 /// swallowed silently, so `10.0.0.0/8{foo,32}` parsed as the plain
 /// `{,32}` range and `10.0.0.0/8{foo}` evaporated into a boundless
 /// set.
@@ -1956,7 +1952,7 @@ fn parse_range_from_tokens(tokens: &[Token]) -> Result<(Option<u8>, Option<u8>),
     };
     // With a lower bound present: `{N}` pins both ends; `{N,` and
     // `{N,M` continue past the comma. With the lower bound omitted,
-    // the upper bound must follow immediately (`{,M}`) — a lone comma
+    // the upper bound must follow immediately (`{,M}`) - a lone comma
     // (`{,}`) carries no bound at all.
     match (ge, iter.next()) {
         (Some(n), None) => return Ok((Some(n), Some(n))),

@@ -1,4 +1,4 @@
-//! Policy chain — ordered list of route-maps evaluated against a route.
+//! Policy chain - ordered list of route-maps evaluated against a route.
 
 use crate::action::MatchResolver;
 use crate::route_map::RouteMap;

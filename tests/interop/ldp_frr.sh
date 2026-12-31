@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # LDP interop test: lr-daemon x FRR ldpd (RFC 5036).
 #
-# Topology — two rootless network namespaces joined by a veth pair:
+# Topology - two rootless network namespaces joined by a veth pair:
 #
 #   netns r1: lr-daemon LSR-id 1.1.1.1 (10.99.1.1), binds 203.0.113.0/24 -> 24000
-#        ↑↓ LDP link Hellos to 224.0.0.2 + TCP 646 session over veth0/veth1
-#   netns r2: FRR stack — zebra + ldpd, LSR-id 10.99.1.2, link discovery
+#        <-> LDP link Hellos to 224.0.0.2 + TCP 646 session over veth0/veth1
+#   netns r2: FRR stack - zebra + ldpd, LSR-id 10.99.1.2, link discovery
 #             on veth1
 #
 # Success criteria:
 #   1. FRR ldpd and lr-daemon form an adjacency and reach Operational.
 #   2. lr learns FRR's binding for its connected network 10.99.1.0/24
-#      (implicit null — FRR's egress/PHP policy for connected FECs).
+#      (implicit null - FRR's egress/PHP policy for connected FECs).
 #   3. FRR learns lr's binding for 203.0.113.0/24 label 24000 (verified
 #      over the ldpd vty).
 #
@@ -34,7 +34,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v unshare >/dev/null 2>&1 || { echo "SKIP: unshare (util-linux) not installed"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no LDP port 646 bind"
+    echo "SKIP: unprivileged user namespaces unavailable - no LDP port 646 bind"
     exit 0
 }
 
@@ -248,7 +248,7 @@ nsenter -t "$R1" -n "$BIN" --protocol ldp --router-id 1.1.1.1 \
 LR_PID=$!
 
 # 1+2. Adjacency + session, then lr learns FRR's binding for its
-# connected network (downstream unsolicited, §3.5.9 — implicit null
+# connected network (downstream unsolicited, section 3.5.9 - implicit null
 # per FRR's egress policy for connected FECs).
 ok_lr=1
 if wait_log "$OUT/lr.log" "session up peer 10.99.1.2:0" 45; then
@@ -292,14 +292,14 @@ echo "== ldpd log (tail) =="
 tail -8 "$OUT/ldpd.log" 2>/dev/null || true
 
 kill "$LR_PID" "$LDPD_PID" "$ZEBRA_PID" 2>/dev/null || true
-# Wait for the daemons only — the netns holder jobs die in the EXIT trap.
+# Wait for the daemons only - the netns holder jobs die in the EXIT trap.
 wait "$LR_PID" "$LDPD_PID" "$ZEBRA_PID" 2>/dev/null || true
 
 fail=0
 [ $ok_lr -eq 1 ] || { echo "FAIL: lr did not learn FRR's binding"; fail=1; }
 [ $ok_frr -eq 1 ] || { echo "FAIL: FRR did not learn lr's binding"; fail=1; }
 if [ $fail -eq 0 ]; then
-    echo "PASS: LDP interop — lr-daemon x FRR ldpd, bidirectional binding exchange"
+    echo "PASS: LDP interop - lr-daemon x FRR ldpd, bidirectional binding exchange"
 fi
 exit $fail
 INNER

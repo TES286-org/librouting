@@ -1,14 +1,14 @@
-//! Loc-RIB — post-policy best routes.
+//! Loc-RIB - post-policy best routes.
 //!
 //! Per-AFI sharding. The Loc-RIB is
 //! sharded by [`NlriFamily`]: one [`RibShard`] per address family that
 //! has at least one route. The family is part of every [`RouteKey`],
 //! so the shard lookup is one `BTreeMap` descent on the (small) family
-//! map plus one descent on the shard's inner map — O(log F + log N)
+//! map plus one descent on the shard's inner map - O(log F + log N)
 //! instead of the O(log N) single-map case, where F is the family
-//! count (typically 1–3 in practice).
+//! count (typically 1-3 in practice).
 //!
-//! Multi-threaded RIB (issue #101, ROADMAP §"Scaling" — the interior
+//! Multi-threaded RIB (issue #101, ROADMAP section "Scaling" - the interior
 //! concurrency half): every shard owns its own `RwLock`, the
 //! generation counter and the history ring share one `Mutex`, and
 //! every method takes `&self`. A write locks only the written
@@ -30,13 +30,13 @@
 //! per-shard locks require: receivers widened from `&mut self` to
 //! `&self` (every existing caller compiles unchanged), and the
 //! borrow-returning readers (`best`, `paths`, the `iter_*` family)
-//! return owned values instead — a borrow cannot outlive the lock
+//! return owned values instead - a borrow cannot outlive the lock
 //! guard it came through. Cross-family iterators
 //! ([`iter_best`], [`iter_paths`], [`iter_sets`]) snapshot one shard
 //! at a time in `NlriFamily` order: within a family keys appear in
 //! [`RouteKey`] order, families in [`NlriFamily`] order. A
 //! cross-family walk is therefore a per-shard snapshot sequence,
-//! not one atomic cross-family moment — concurrent writers in two
+//! not one atomic cross-family moment - concurrent writers in two
 //! families can interleave between the shards the walk has not
 //! reached yet. The per-family walks ([`iter_best_by_family`] and
 //! siblings) are single-shard and see that shard's own lock
@@ -44,7 +44,7 @@
 //!
 //! The `&mut self` single-writer era's cross-family atomicity is
 //! preserved for callers that need it by holding the outer router
-//! write lock — the daemon's write path (import → reselect → export)
+//! write lock - the daemon's write path (import -> reselect -> export)
 //! still serialises through `Arc<RwLock<DefaultRouter>>`; the RIB
 //! interior locks are what lets the *read* side stop paying for it.
 
@@ -56,7 +56,7 @@ use lr_core::attr::Attributes;
 use lr_core::nlri::NlriFamily;
 use lr_core::rib::{Protocol, Route, RouteKey};
 
-/// Generation counter — callers can ask "what changed since generation X?"
+/// Generation counter - callers can ask "what changed since generation X?"
 #[derive(Debug, Default, Clone)]
 pub struct RibDiff {
     pub added: Vec<Route>,
@@ -67,7 +67,7 @@ pub struct RibDiff {
 /// The [`LocRib::origin_summary_more_specific`] verdict: how many
 /// more-specific keys contribute, and whether any of their best
 /// paths carried the EGP or the INCOMPLETE origin value (RFC 4271
-/// §9.2.2.2's aggregate-ORIGIN input).
+/// section 9.2.2.2's aggregate-ORIGIN input).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OriginSummary {
     /// Contributing more-specific keys.
@@ -78,7 +78,7 @@ pub struct OriginSummary {
     pub incomplete: bool,
 }
 
-/// One key's ranked path set — the value side of a shard's inner map.
+/// One key's ranked path set - the value side of a shard's inner map.
 /// The overwhelming majority of keys store exactly one path (the best
 /// path; Add-Path with one path per prefix is the default shape), so
 /// the single-path case holds the route inline in the map node: one
@@ -86,10 +86,10 @@ pub struct OriginSummary {
 /// fewer on every best-path read. Sets that keep more than one path
 /// (RFC 7911 Add-Path, ECMP) spill to the `Vec`.
 ///
-/// The first path of either arm is always the best path — the same
+/// The first path of either arm is always the best path - the same
 /// ranked-set contract the `Vec<Route>` shape held.
 enum PathSet {
-    /// Exactly one stored path — the best path, inline.
+    /// Exactly one stored path - the best path, inline.
     One(Route),
     /// Two or more ranked paths, best first.
     Many(Vec<Route>),
@@ -108,7 +108,7 @@ impl PathSet {
         }
     }
 
-    /// The best path — the set's first element.
+    /// The best path - the set's first element.
     fn first(&self) -> Option<&Route> {
         match self {
             Self::One(r) => Some(r),
@@ -124,7 +124,7 @@ impl PathSet {
         }
     }
 
-    /// The stored paths, best first — one slice-backed iterator shape
+    /// The stored paths, best first - one slice-backed iterator shape
     /// for both arms.
     fn iter(&self) -> std::slice::Iter<'_, Route> {
         match self {
@@ -133,7 +133,7 @@ impl PathSet {
         }
     }
 
-    /// The stored path with `path_id`, mutably — the single-path
+    /// The stored path with `path_id`, mutably - the single-path
     /// install entry's replacement slot.
     fn find_mut(&mut self, path_id: u32) -> Option<&mut Route> {
         match self {
@@ -161,7 +161,7 @@ impl PathSet {
         }
     }
 
-    /// The stored paths as an owned `Vec`, best first — the shape the
+    /// The stored paths as an owned `Vec`, best first - the shape the
     /// borrowed readers (`paths`, the `iter_sets` family,
     /// `sets_for_prefix`) hand out.
     fn to_vec(&self) -> Vec<Route> {
@@ -173,13 +173,13 @@ impl PathSet {
 }
 
 /// One per-family shard of the Loc-RIB. The shard owns the
-/// `RouteKey → ranked path set` map for one [`NlriFamily`]; the
+/// `RouteKey -> ranked path set` map for one [`NlriFamily`]; the
 /// family is the shard's identity, so a `RouteKey`'s family field
 /// and the shard it lives in always agree (debug-asserted on every
 /// install).
 ///
-/// The shard also keeps two running count summaries — `paths` (the
-/// total path count) and the per-protocol maps — maintained inside
+/// The shard also keeps two running count summaries - `paths` (the
+/// total path count) and the per-protocol maps - maintained inside
 /// the same write critical section as the map mutation, so the
 /// count readers ([`LocRib::paths_len`],
 /// [`LocRib::paths_len_by_protocol`],
@@ -194,11 +194,11 @@ struct RibShard {
     /// invariant `paths == inner.values().map(PathSet::len).sum()` is
     /// pinned by tests.
     paths: usize,
-    /// Stored paths grouped by `Route::protocol` — the counting
+    /// Stored paths grouped by `Route::protocol` - the counting
     /// behind `show routes count`.
     paths_by_protocol: std::collections::HashMap<Protocol, usize>,
     /// Keys grouped by the protocol of their best path (the set's
-    /// first element) — the counting behind the daemon's
+    /// first element) - the counting behind the daemon's
     /// per-protocol metrics. The invariant `values sum == inner.len()`
     /// is pinned by tests.
     keys_by_protocol: std::collections::HashMap<Protocol, usize>,
@@ -255,7 +255,7 @@ impl RibShard {
         }
     }
 
-    /// The best path's protocol for `key` in this shard, if present —
+    /// The best path's protocol for `key` in this shard, if present -
     /// the set's first element, the one non-Add-Path consumers see.
     fn best_protocol(&self, key: &RouteKey) -> Option<Protocol> {
         self.inner
@@ -296,15 +296,15 @@ impl RibHistory {
         match self.ring.front() {
             // The ring is empty only before the first push, when the
             // counter is at 0: the only answerable `gen` is 0 itself
-            // (an empty diff — nothing has changed since the start).
+            // (an empty diff - nothing has changed since the start).
             None => gen >= self.gen,
             Some((oldest, _)) => gen + 1 >= *oldest,
         }
     }
 }
 
-/// Local RIB after policy. Stores the best path per key, plus — when
-/// Add-Path (RFC 7911) keeps more than one path per prefix — the ranked
+/// Local RIB after policy. Stores the best path per key, plus - when
+/// Add-Path (RFC 7911) keeps more than one path per prefix - the ranked
 /// runner-ups behind it. The first element of each set is always the best
 /// path (the one non-Add-Path consumers see); single-path operation
 /// degenerates to one-element sets.
@@ -313,8 +313,8 @@ impl RibHistory {
 /// (see the module docs); the shard lookup rides `RouteKey::family`.
 /// A shard whose last route is uninstalled stays in the map (an empty
 /// `BTreeMap` costs nothing); `families` and the cross-family walks
-/// filter the empties out, so the landed family-set contract — every
-/// yielded family holds a live route — is preserved without a map
+/// filter the empties out, so the landed family-set contract - every
+/// yielded family holds a live route - is preserved without a map
 /// write on every withdrawal.
 ///
 /// The struct is `Send + Sync` and every method takes `&self`, so an
@@ -325,9 +325,9 @@ pub struct LocRib {
     shards: RwLock<BTreeMap<NlriFamily, Arc<RwLock<RibShard>>>>,
     history: Mutex<RibHistory>,
     /// The attribute-set intern table the RIB's stores share. The
-    /// two receive funnels — the router's import path
+    /// two receive funnels - the router's import path
     /// ([`Self::intern_attributes`], called where the Adj-RIB-In store
-    /// is fed) and the MRT feed loader — merge the bags they receive
+    /// is fed) and the MRT feed loader - merge the bags they receive
     /// onto one canonical instance per distinct attribute set, and the
     /// stores' route clones then Arc-share those instances across the
     /// Adj-RIB-In, the Loc-RIB and the Adj-RIB-Out. The mutex rides
@@ -346,7 +346,7 @@ impl LocRib {
     /// Borrow the shard for `family`, creating an empty one if the
     /// family has never been touched. The shard is cloned out as an
     /// `Arc` and the map lock is released before the caller takes the
-    /// shard lock — the lock-order rule the whole module keeps.
+    /// shard lock - the lock-order rule the whole module keeps.
     fn shard_or_insert(&self, family: NlriFamily) -> Arc<RwLock<RibShard>> {
         if let Some(shard) = self.shards.read().unwrap().get(&family) {
             return Arc::clone(shard);
@@ -381,7 +381,7 @@ impl LocRib {
     /// A re-install of an unchanged route (same key, same path_id,
     /// same content per [`Route::same_path`]) is a no-op: the
     /// generation counter is not bumped and no `RibDiff` is pushed.
-    /// `age_ms` does not count as content — every re-import refreshes
+    /// `age_ms` does not count as content - every re-import refreshes
     /// it, so a live re-announcement of an unchanged path reaches
     /// this no-op, not a replacement. OSPF / Babel runtimes call this
     /// after every SPF recompute, and a recompute that yields the same
@@ -393,7 +393,7 @@ impl LocRib {
     /// (a new path was added, or an existing path was replaced with a
     /// changed one). Returns `false` for the unchanged
     /// no-op so callers can skip the downstream `RouteInstalled`
-    /// event — without this signal, OSPF/Babel runtimes that recompute
+    /// event - without this signal, OSPF/Babel runtimes that recompute
     /// the same best path on every tick (or every Babel UPDATE
     /// re-advertisement) flood the kernel mirror with redundant
     /// `CreateIpForwardEntry2` / `ip route replace` calls (Windows
@@ -429,7 +429,7 @@ impl LocRib {
                             // `age_ms` is the one field every re-import
                             // refreshes, so an unchanged re-arrival (a
                             // live re-announcement of the same path) must
-                            // reach this no-op — the derived equality
+                            // reach this no-op - the derived equality
                             // would turn every one of them into a
                             // replacement with a spurious diff and a
                             // generation bump. The stored entry keeps its
@@ -505,15 +505,15 @@ impl LocRib {
     ///
     /// A set that is unchanged per [`Route::same_path`] elementwise
     /// (`age_ms` excepted) is a silent no-op: no replacement, no
-    /// `RibDiff`, no generation bump — the same contract
+    /// `RibDiff`, no generation bump - the same contract
     /// [`Self::install`]'s unchanged no-op holds for the single-path
     /// entry.
     ///
-    /// Diff semantics follow the best path: unchanged best → no event,
-    /// same-identifier new best → modified, different best → remove + add.
+    /// Diff semantics follow the best path: unchanged best -> no event,
+    /// same-identifier new best -> modified, different best -> remove + add.
     ///
     /// Whether the stored set for `key` is elementwise `same_path` to
-    /// `ranked` (same length, same order) — the unchanged-set predicate
+    /// `ranked` (same length, same order) - the unchanged-set predicate
     /// [`Self::install_set`] applies before storing. An empty `ranked`
     /// is never unchanged (a stored set is non-empty by construction).
     /// Callers use it to skip work an unchanged re-arrival must not
@@ -570,7 +570,7 @@ impl LocRib {
                 return;
             }
             // Count the incoming paths before the set moves into the
-            // map, uncount the replaced set after — the two walk the
+            // map, uncount the replaced set after - the two walk the
             // same critical section, so the counts and the map never
             // disagree for a reader without the write lock.
             for r in &ranked {
@@ -607,7 +607,7 @@ impl LocRib {
         self.push_history(diff);
     }
 
-    /// Merge one bag onto the canonical instance for its content — the
+    /// Merge one bag onto the canonical instance for its content - the
     /// intern surface every non-Loc-RIB store of the same routing
     /// instance uses, so the Adj-RIB-In store the router feeds and the
     /// Loc-RIB's own [`Self::install_set`] path share one bag per
@@ -621,7 +621,7 @@ impl LocRib {
     }
 
     /// Count the distinct attribute sets the intern table currently
-    /// holds a live bag for — the table's live-entry walk, not a table
+    /// holds a live bag for - the table's live-entry walk, not a table
     /// scan of the RIB. A full feed's count is the number the table
     /// deduplicated the per-route bags down to; the difference between
     /// this and `paths_len` is the sharing the interning bought.
@@ -752,7 +752,7 @@ impl LocRib {
     /// every path as a `Route` value, families in [`NlriFamily`]
     /// order and keys in [`RouteKey`] order within each. Public for
     /// the operators' whole-table consumers (the runtime API's
-    /// `routes` / `mrt` dumps) that want the snapshot exactly once —
+    /// `routes` / `mrt` dumps) that want the snapshot exactly once -
     /// `iter_paths().collect()` would allocate a second full-table
     /// `Vec` on top of this one.
     pub fn snapshot_paths(&self) -> Vec<Route> {
@@ -796,10 +796,10 @@ impl LocRib {
     }
 
     /// Stored paths per protocol, across every family, keyed by the
-    /// BIRD-style protocol name (`Route::protocol`'s `bird_name`) —
+    /// BIRD-style protocol name (`Route::protocol`'s `bird_name`) -
     /// the grouping `show routes count` prints. O(families +
     /// protocols): the shard keeps the per-protocol counts beside the
-    /// map, so the answer never walks the table — a full-table count
+    /// map, so the answer never walks the table - a full-table count
     /// query pays a per-shard read lock plus a small map merge, not a
     /// clone of every route. `Protocol::Other` values collapse into
     /// the one `"unknown"` bucket, the same name `bird_name()` gives
@@ -815,7 +815,7 @@ impl LocRib {
         out
     }
 
-    /// Keys per protocol — the best path's protocol — across every
+    /// Keys per protocol - the best path's protocol - across every
     /// family, keyed like [`Self::paths_len_by_protocol`]. The values
     /// sum to [`Self::len`]; O(families + protocols). The counting
     /// behind the daemon's per-protocol metrics gauge.
@@ -840,7 +840,7 @@ impl LocRib {
     /// The ring keeps the last [`HISTORY_DEPTH`] generations. A
     /// `gen` older than that has lost the diffs between itself and
     /// the ring's oldest entry, and a `gen` above the counter is a
-    /// question about the future — neither can be answered from the
+    /// question about the future - neither can be answered from the
     /// ring, and a partial answer would present a stale table as a
     /// current one (an empty diff reads as "nothing changed"), so
     /// the method says `None`: the caller resynchronizes with a full
@@ -872,13 +872,13 @@ impl LocRib {
 
     /// The families that currently hold at least one route, in
     /// [`NlriFamily`] order. Empty shards are filtered out by peeking
-    /// each shard's length (the shard itself stays in the map — see
+    /// each shard's length (the shard itself stays in the map - see
     /// the struct docs), so every family this yields has a non-empty
     /// shard behind it.
     ///
     /// Returns a `Vec` rather than `impl Iterator` because the family
-    /// set is small (typically 1–3 entries) and the caller usually
-    /// wants to iterate it twice or hold it across a mutation — a
+    /// set is small (typically 1-3 entries) and the caller usually
+    /// wants to iterate it twice or hold it across a mutation - a
     /// borrowed iterator would fight the `&mut self` the mutation
     /// needs.
     pub fn families(&self) -> Vec<NlriFamily> {
@@ -913,7 +913,7 @@ impl LocRib {
     }
 
     /// The whole ranked path sets of every key that names exactly
-    /// `prefix` — every family the prefix can appear in, and every
+    /// `prefix` - every family the prefix can appear in, and every
     /// source-specific (SADR) key on the prefix. A point read: one
     /// range seek per family shard (`O(log F + log N + matches)`),
     /// where a filtered [`iter_sets`](Self::iter_sets) walk pays the
@@ -980,10 +980,10 @@ impl LocRib {
     /// specific than `prefix`, in key order. Range-bounded to the
     /// address range `prefix` covers and filtered to the exact
     /// more-specific relation, so the cost is the contributing keys
-    /// plus one descent — the aggregate recompute walks its
+    /// plus one descent - the aggregate recompute walks its
     /// more-specifics through this instead of snapshotting the whole
     /// RIB (the snapshot made every re-select with a registered
-    /// aggregate O(R) and a full-table convergence O(R²)).
+    /// aggregate O(R) and a full-table convergence O(R^2)).
     ///
     /// The address range is only a pre-filter: a less-specific key
     /// whose address falls inside the covered range (including one
@@ -1012,7 +1012,7 @@ impl LocRib {
 
     /// Whether any key in one family is more specific than `prefix`:
     /// [`iter_best_more_specific`] with an early exit, for callers
-    /// that only need presence — the aggregate recompute's presence
+    /// that only need presence - the aggregate recompute's presence
     /// verdict, where walking every contributing key would otherwise
     /// cost the paths under the aggregate on every re-select.
     pub fn has_more_specific(&self, prefix: &lr_core::addr::Prefix, family: NlriFamily) -> bool {
@@ -1026,13 +1026,13 @@ impl LocRib {
     }
 
     /// The ORIGIN verdict over the best path of every more-specific
-    /// key (RFC 4271 §9.2.2.2's aggregate-ORIGIN input): how many
+    /// key (RFC 4271 section 9.2.2.2's aggregate-ORIGIN input): how many
     /// keys contribute, and whether any of their best paths carries
     /// the EGP or the INCOMPLETE origin value. A lean variant of
     /// [`iter_best_more_specific`] for callers that need this verdict
-    /// alone — no `Route` clone per contributing key, one attribute
+    /// alone - no `Route` clone per contributing key, one attribute
     /// byte read instead. `origin_tag` is the protocol's ORIGIN
-    /// attribute tag (BGP's RFC 4271 §4.3 type code); the values 1
+    /// attribute tag (BGP's RFC 4271 section 4.3 type code); the values 1
     /// and 2 are the EGP and INCOMPLETE origins.
     pub fn origin_summary_more_specific(
         &self,
@@ -1068,7 +1068,7 @@ impl LocRib {
             .unwrap_or(0)
     }
 
-    /// All changes since `gen`, filtered to one family — or `None`
+    /// All changes since `gen`, filtered to one family - or `None`
     /// under the same window rule as [`Self::diff_since`] (see that
     /// method's doc for the resynchronize contract). The history ring
     /// is cross-family (the decision process walks the whole Loc-RIB
@@ -1147,7 +1147,7 @@ impl LocRib {
 /// at the last covered address with the maximum possible source. A
 /// more-specific key's address is inside the covered range, and every
 /// key in that address range with a longer prefix is at or above the
-/// lower bound — including unmasked host bits, which order by
+/// lower bound - including unmasked host bits, which order by
 /// address.
 fn more_specific_bounds(
     prefix: &lr_core::addr::Prefix,
@@ -1190,10 +1190,10 @@ mod tests {
         // allocation. The `Many` arm (24 B) fits under the `One`
         // arm's payload, and the discriminant lands in the padding
         // `Route` already carries, so the whole enum is exactly one
-        // `Route` wide — the map node entry grows by nothing over the
+        // `Route` wide - the map node entry grows by nothing over the
         // old 24 B `Vec` field plus its side allocation's removal.
         // The pin keeps a `Route` field change that moves the number
-        // from breaking the storage story silently — the same pin the
+        // from breaking the storage story silently - the same pin the
         // Adj-RIB-In index carries.
         assert_eq!(std::mem::size_of::<Route>(), 120);
         assert_eq!(std::mem::size_of::<PathSet>(), 120);
@@ -1259,7 +1259,7 @@ mod tests {
     /// A `diff_since` outside the history window says so instead of
     /// returning a partial answer: a generation older than the ring
     /// retains has lost diffs in between, and a generation above the
-    /// counter is a question about the future — both return `None`
+    /// counter is a question about the future - both return `None`
     /// while a generation at the window's exact edge still answers.
     #[test]
     fn diff_since_rejects_generations_the_ring_does_not_cover() {
@@ -1301,15 +1301,15 @@ mod tests {
         );
     }
 
-    /// An unchanged re-arrival — the same path re-imported with only
+    /// An unchanged re-arrival - the same path re-imported with only
     /// `age_ms` refreshed, the shape every live re-announcement and
-    /// every soft-reconfiguration pass produces — is a silent no-op in
+    /// every soft-reconfiguration pass produces - is a silent no-op in
     /// both write entries: no `RibDiff`, no generation bump, and the
     /// stored entry keeps its original arrival age.
     ///
     /// The comparison is `Route::same_path`, never the derived `==`:
     /// the derived equality folds in `age_ms`, which every re-import
-    /// refreshes, so an `==`-based no-op check never fired — each
+    /// refreshes, so an `==`-based no-op check never fired - each
     /// unchanged re-arrival replaced the whole set, pushed a spurious
     /// `modified` diff and bumped the generation. The event layer
     /// already guarded on `same_path` (`Route::same_path`'s contract:
@@ -1338,7 +1338,7 @@ mod tests {
             0
         );
         // The stored entry keeps its original age: a no-op, not a
-        // refresh — the arrival age is the time the path was first
+        // refresh - the arrival age is the time the path was first
         // installed, the same reading FRR's `bgp show` gives for an
         // unchanged re-announced path.
         let stored = rib.best(&first.key).expect("the path is still there");
@@ -1357,7 +1357,7 @@ mod tests {
         let stored = rib.best(&first.key).expect("the path is still there");
         assert_eq!(stored.age_ms, 1_000);
 
-        // A real change — attributes moved, not just the clock —
+        // A real change - attributes moved, not just the clock -
         // still replaces, still diffs, still bumps the generation.
         let mut changed = first.clone();
         changed.age_ms = 90_000;
@@ -1502,10 +1502,10 @@ mod tests {
         rib.install_set(&key, vec![a.clone()]);
         let gen = rib.generation();
         rib.install_set(&key, vec![a]);
-        assert_eq!(rib.generation(), gen, "no change → no generation bump");
+        assert_eq!(rib.generation(), gen, "no change -> no generation bump");
     }
 
-    /// Single-path `install` of an unchanged route is a no-op —
+    /// Single-path `install` of an unchanged route is a no-op -
     /// no generation bump, no diff entry. Mirrors `install_set`'s
     /// unchanged-set early-return. OSPF / Babel runtimes call `install`
     /// after every SPF recompute, and a recompute that yields the
@@ -1550,7 +1550,7 @@ mod tests {
         assert_eq!(
             rib.generation(),
             gen + 1,
-            "different content → generation bump"
+            "different content -> generation bump"
         );
         assert_eq!(
             rib.best(&a.key).unwrap().preference.metric,
@@ -1697,7 +1697,7 @@ mod tests {
 
     /// `diff_since_by_family` filters the cross-family history to one
     /// family. A change in IPv4 does not appear in the IPv6 diff, and
-    /// vice versa — the family isolation the per-shard locks live on.
+    /// vice versa - the family isolation the per-shard locks live on.
     #[test]
     fn diff_since_by_family_isolates_changes() {
         let rib = LocRib::new();
@@ -1752,7 +1752,7 @@ mod tests {
 
     /// `iter_sets_by_family` yields the `(key, ranked set)` pairs for
     /// one family only. A caller walking the IPv6 shard does not
-    /// touch the IPv4 shard's memory — the payoff the sharding work
+    /// touch the IPv4 shard's memory - the payoff the sharding work
     /// exists for.
     #[test]
     fn iter_sets_by_family_is_one_shard() {
@@ -1824,7 +1824,7 @@ mod tests {
     /// A reader iterating one family while a writer installs into
     /// another family proceeds without waiting for the writer: the
     /// reader's shard lock is a different lock. The test pins the
-    /// contract by racing a v4 walk against v6 installs — the walk
+    /// contract by racing a v4 walk against v6 installs - the walk
     /// observes only v4 content regardless of the v6 writer's
     /// progress.
     #[test]
@@ -1926,17 +1926,18 @@ mod tests {
         );
     }
 
-    /// `origin_summary_more_specific` reports the RFC 4271 §9.2.2.2
+    /// `origin_summary_more_specific` reports the RFC 4271 section 9.2.2.2
     /// ORIGIN verdict over the best path of every contributing key:
     /// the count matches `iter_best_more_specific`, and the EGP and
-    /// INCOMPLETE flags surface for the best paths that carry them —
+    /// INCOMPLETE flags surface for the best paths that carry them -
     /// a non-best path's origin must not leak into the verdict, and
     /// a best path without the ORIGIN attribute contributes presence
     /// only.
     #[test]
     fn origin_summary_more_specific_reports_the_verdict() {
         let rib = LocRib::new();
-        let tag = lr_core::attr::AttrTag(1); // BGP ORIGIN (RFC 4271 §4.3)
+        // BGP ORIGIN (RFC 4271 section 4.3).
+        let tag = lr_core::attr::AttrTag(1);
         let mut igp = route([10, 0, 0, 0], 25);
         igp.attributes.insert(lr_core::attr::Attribute {
             tag,
@@ -1951,7 +1952,7 @@ mod tests {
         });
         // The INCOMPLETE key holds two Add-Path entries: the
         // INCOMPLETE one is ranked first, so it is the best path the
-        // walk reads — the second path's IGP origin must not leak
+        // walk reads - the second path's IGP origin must not leak
         // into the verdict.
         let mut incomplete_best = route([10, 0, 0, 128], 25);
         incomplete_best.path_id = 1;
@@ -1997,7 +1998,7 @@ mod tests {
     }
 
     /// `iter_best_more_specific` must yield exactly the best route of
-    /// every key more specific than the queried prefix — in key
+    /// every key more specific than the queried prefix - in key
     /// order, across source-specific keys, and across the family
     /// boundary (a v4 query never sees v6 keys and vice versa). The
     /// bounds also cover an unmasked-host-bit key and the covering
@@ -2010,15 +2011,15 @@ mod tests {
         rib.install(route([10, 0, 0, 0], 9));
         rib.install(route([10, 128, 0, 0], 9));
         rib.install(route([10, 255, 255, 255], 32));
-        // The covering prefix's own key — excluded.
+        // The covering prefix's own key - excluded.
         rib.install(route([10, 0, 0, 0], 8));
-        // A less-specific key whose address sorts inside the range —
+        // A less-specific key whose address sorts inside the range -
         // excluded by the prefix-length bound.
         rib.install(route([10, 192, 0, 0], 7));
         // Outside the range on both ends.
         rib.install(route([9, 255, 255, 255], 24));
         rib.install(route([11, 0, 0, 0], 24));
-        // Same family, different shard — never visible to a v4 query.
+        // Same family, different shard - never visible to a v4 query.
         rib.install(route_v6(
             [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
             64,
@@ -2075,7 +2076,7 @@ mod tests {
             "every v4 key is more specific than the default"
         );
 
-        // A source-specific key inside the range is reachable — the
+        // A source-specific key inside the range is reachable - the
         // bounds carry the maximum possible source.
         let mut src = route([10, 64, 0, 0], 24);
         src.key = RouteKey::with_source(
@@ -2103,7 +2104,7 @@ mod tests {
 
     /// `sets_for_prefix` answers the exact-prefix point read: every
     /// ranked set on the prefix (plain and source-specific, every
-    /// family), nothing from any other prefix — where a filtered
+    /// family), nothing from any other prefix - where a filtered
     /// `iter_sets` walk would pay the whole table.
     #[test]
     fn sets_for_prefix_is_exact_and_covers_all_sources() {
@@ -2127,7 +2128,7 @@ mod tests {
         assert_eq!(
             got,
             vec!["203.0.113.0/24/false:1", "203.0.113.0/24/true:1"],
-            "the plain key and the source-specific key, in key order — \
+            "the plain key and the source-specific key, in key order - \
              the /25 more-specific and the 198.51.100.0/24 other prefix \
              are absent"
         );
@@ -2199,7 +2200,7 @@ mod tests {
     }
 
     /// A prefix can appear in more than one family (a v4 prefix in
-    /// two SAFIs — unicast and labelled-unicast — is the wire shape);
+    /// two SAFIs - unicast and labelled-unicast - is the wire shape);
     /// the point read visits every family shard that can hold the
     /// prefix and each shard answers only its own keys. Modelled here
     /// with one v4 and one v6 shard.

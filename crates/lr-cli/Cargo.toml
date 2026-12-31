@@ -11,7 +11,7 @@ keywords = ["bgp", "routing", "cli", "daemon"]
 categories = ["network-programming"]
 
 # `bench = false` keeps the binaries' unit tests (libtest harness)
-# out of `cargo bench --workspace` — otherwise they run in bench mode
+# out of `cargo bench --workspace` - otherwise they run in bench mode
 # and reject the criterion-only flags ("Unrecognized option").
 [[bin]]
 name = "lr"
@@ -23,7 +23,7 @@ name = "lr-daemon"
 path = "src/daemon.rs"
 bench = false
 
-# `lrctl` — the operational CLI (ROADMAP-v3 D12). Connects to a running
+# `lrctl` - the operational CLI (ROADMAP-v3 D12). Connects to a running
 # `lr-daemon` over its Unix API socket and proxies the line-oriented
 # command protocol, plus a small set of client-side tools that do not
 # need the daemon (e.g. `filter compile` validates a filter body via
@@ -66,8 +66,8 @@ ureq = { version = "2", default-features = false, features = ["tls"] }
 
 # Event loop for the BGP session layer: `bgp_reactor.rs` drives
 # every established BGP session on one thread
-# with readiness events — read bytes → feed the router → drain output
-# → write — instead of one thread per socket polling a 200 ms read
+# with readiness events - read bytes -> feed the router -> drain output
+# -> write - instead of one thread per socket polling a 200 ms read
 # timeout. Registered by the listener and the connectors, which used
 # to spawn `run_peer_session` threads.
 mio = { workspace = true }
@@ -76,7 +76,7 @@ mio = { workspace = true }
 # (`CreateNamedPipeW`, `ConnectNamedPipe`, `ReadFile`, `WriteFile`,
 # `DuplicateHandle`, the token and SDDL calls that scope the pipe's
 # DACL). The `windows-sys` crate provides correct,
-# auto-generated struct layouts — the same rationale as lr-osroute's
+# auto-generated struct layouts - the same rationale as lr-osroute's
 # Windows migration. `Win32_System_Console` is the usage renderer's
 # terminal-width probe (`GetConsoleScreenBufferInfo`, the ANSI-free
 # fallback for sizing `--help` output).

@@ -5,12 +5,12 @@
 //! (1) | SAFI (1). RFC 7313 redefines the formerly reserved octet as a
 //! demarcation subtype; it does not append a BGP identifier.
 //!
-//! RFC 5291 §4 reuses the same message for ORF entries: the first four
+//! RFC 5291 section 4 reuses the same message for ORF entries: the first four
 //! octets keep the AFI/SAFI layout (the third octet is reserved and set
 //! to zero), and the body continues with a When-to-refresh octet
 //! followed by one or more `(ORF Type, Length, entries)` blocks. The
 //! presence of the fifth octet distinguishes an ORF message from a
-//! plain refresh (RFC 5291 §4).
+//! plain refresh (RFC 5291 section 4).
 
 use lr_core::addr::Prefix;
 use lr_core::nlri::NlriFamily;
@@ -25,7 +25,7 @@ pub enum RouteRefreshSubtype {
     BeginOfRib = 1,
     /// End-of-RIB marker (EoRR).
     EndOfRib = 2,
-    /// Unknown subtype — RFC 7313 §3.2 requires the message to be
+    /// Unknown subtype - RFC 7313 section 3.2 requires the message to be
     /// silently ignored, so the decoder maps unrecognized values here
     /// instead of failing.
     Unknown = 0xff,
@@ -42,7 +42,7 @@ impl RouteRefreshSubtype {
     }
 }
 
-/// RFC 5291 §4 When-to-refresh values.
+/// RFC 5291 section 4 When-to-refresh values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum OrfWhenToRefresh {
@@ -68,7 +68,7 @@ impl OrfWhenToRefresh {
     }
 }
 
-/// RFC 5291 §4 Action field (the two most significant bits of each ORF
+/// RFC 5291 section 4 Action field (the two most significant bits of each ORF
 /// entry's first octet).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -76,7 +76,7 @@ pub enum OrfAction {
     Add = 0,
     Remove = 1,
     RemoveAll = 2,
-    /// An unassigned action value. RFC 5291 §6 requires the whole
+    /// An unassigned action value. RFC 5291 section 6 requires the whole
     /// previously received ORF of that type to be removed when a field
     /// carries an unrecognized value.
     Unknown = 0xff,
@@ -93,18 +93,18 @@ impl OrfAction {
     }
 }
 
-/// RFC 5292 §3 Address Prefix ORF entry (ORF type 64).
+/// RFC 5292 section 3 Address Prefix ORF entry (ORF type 64).
 ///
 /// The wire fields are `<Sequence, Match, Length, Prefix, Minlen,
 /// Maxlen>`; `Match` lives in the common ORF-entry octet and the rest
 /// in the type-specific part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AddressPrefixOrf {
-    /// RFC 5292 §2: relative ordering of the entry. The smallest
+    /// RFC 5292 section 2: relative ordering of the entry. The smallest
     /// sequence among the matching entries decides the route
-    /// (first-match rule, §4).
+    /// (first-match rule, section 4).
     pub sequence: u32,
-    /// Action (RFC 5291 §4): Add, Remove, or RemoveAll.
+    /// Action (RFC 5291 section 4): Add, Remove, or RemoveAll.
     pub action: OrfAction,
     /// Match bit: `true` = PERMIT, `false` = DENY.
     pub permit: bool,
@@ -141,14 +141,14 @@ impl AddressPrefixOrf {
         }
     }
 
-    /// RFC 5292 §4 first-match test: the NLRI must be equal to or more
+    /// RFC 5292 section 4 first-match test: the NLRI must be equal to or more
     /// specific than the ORF prefix, then the Minlen/Maxlen table
     /// decides. An ORF entry never matches a prefix of the other
     /// address family.
     ///
     /// Table 1's first row is the trap: with both Minlen and Maxlen
     /// unspecified the match condition is `NLRI.length ==
-    /// ORF.length` — the entry's own length, not the more-specifics
+    /// ORF.length` - the entry's own length, not the more-specifics
     /// the enclosing test admits. A zero-value tuple therefore pins
     /// the entry to an exact-length match instead of widening it to
     /// every more-specific prefix.
@@ -160,13 +160,13 @@ impl AddressPrefixOrf {
             return false;
         }
         match (self.min_len, self.max_len) {
-            // (un-spec., un-spec.) — Table 1 row 1.
+            // (un-spec., un-spec.) - Table 1 row 1.
             (0, 0) => nlri.prefix_len == self.prefix.prefix_len,
-            // (specified, un-spec.) — Table 1 row 2.
+            // (specified, un-spec.) - Table 1 row 2.
             (min_len, 0) => nlri.prefix_len >= min_len,
-            // (un-spec., specified) — Table 1 row 3.
+            // (un-spec., specified) - Table 1 row 3.
             (0, max_len) => nlri.prefix_len <= max_len,
-            // (specified, specified) — Table 1 row 4.
+            // (specified, specified) - Table 1 row 4.
             (min_len, max_len) => nlri.prefix_len >= min_len && nlri.prefix_len <= max_len,
         }
     }
@@ -176,10 +176,10 @@ impl AddressPrefixOrf {
 /// as raw bytes so a decoder never has to guess their layout.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OrfEntry {
-    /// `Action = REMOVE-ALL` (RFC 5291 §4: the entry is only the
+    /// `Action = REMOVE-ALL` (RFC 5291 section 4: the entry is only the
     /// common octet).
     RemoveAll,
-    /// An Address Prefix ORF entry (type 64, RFC 5292 §3).
+    /// An Address Prefix ORF entry (type 64, RFC 5292 section 3).
     AddressPrefix(AddressPrefixOrf),
     /// An unparsed entry of an ORF type this implementation does not
     /// understand. The whole block's bytes are kept together.
@@ -195,7 +195,7 @@ pub struct OrfList {
 }
 
 impl OrfList {
-    /// The Address Prefix ORF type (RFC 5292 §2).
+    /// The Address Prefix ORF type (RFC 5292 section 2).
     pub const ADDRESS_PREFIX: u8 = 64;
 
     pub fn address_prefix(entries: Vec<AddressPrefixOrf>) -> Self {
@@ -231,7 +231,7 @@ impl OrfList {
     }
 }
 
-/// The ORF payload of a ROUTE-REFRESH message (RFC 5291 §4).
+/// The ORF payload of a ROUTE-REFRESH message (RFC 5291 section 4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrfRefresh {
     pub when: OrfWhenToRefresh,
@@ -272,7 +272,7 @@ impl RouteRefresh {
         }
     }
 
-    /// Build an ORF ROUTE-REFRESH (RFC 5291 §4). The subtype octet is
+    /// Build an ORF ROUTE-REFRESH (RFC 5291 section 4). The subtype octet is
     /// reserved in an ORF message and is set to zero on transmit.
     pub fn with_orf(family: NlriFamily, when: OrfWhenToRefresh, lists: Vec<OrfList>) -> Self {
         Self {
@@ -292,9 +292,9 @@ impl RouteRefresh {
 mod tests {
     use super::*;
 
-    /// RFC 5292 §4 Table 1 row 1: an entry with both Minlen and Maxlen
-    /// unspecified matches only the NLRI of the entry's own length —
-    /// `NLRI.length == ORF.length` — while still requiring the NLRI to
+    /// RFC 5292 section 4 Table 1 row 1: an entry with both Minlen and Maxlen
+    /// unspecified matches only the NLRI of the entry's own length -
+    /// `NLRI.length == ORF.length` - while still requiring the NLRI to
     /// be equal to or more specific than the ORF prefix.
     #[test]
     fn address_prefix_unspecified_min_and_max_is_exact_length() {
@@ -318,7 +318,7 @@ mod tests {
         assert!(!default.matches(&Prefix::new_v4([10, 0, 0, 0], 8)));
     }
 
-    /// Table 1 rows 2–4: each single-bound form tests only its own
+    /// Table 1 rows 2-4: each single-bound form tests only its own
     /// bound; the specified/specified row keeps the interval shape the
     /// bounded test below pins.
     #[test]
@@ -329,7 +329,7 @@ mod tests {
         assert!(min_only.matches(&Prefix::new_v4([10, 1, 0, 0], 16)));
         assert!(min_only.matches(&Prefix::new_v4([10, 1, 2, 0], 24)));
         assert!(min_only.matches(&Prefix::new_v4([10, 1, 2, 128], 25)));
-        // (un-spec., specified): NLRI.length <= Maxlen — the ORF prefix
+        // (un-spec., specified): NLRI.length <= Maxlen - the ORF prefix
         // itself (length 8) is inside the bound and matches.
         let max_only = AddressPrefixOrf::add(2, true, Prefix::new_v4([10, 0, 0, 0], 8), 0, 24);
         assert!(max_only.matches(&Prefix::new_v4([10, 0, 0, 0], 8)));

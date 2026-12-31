@@ -10,14 +10,14 @@ receiver, then verifies both SIDs.
 
 ```text
     SID = LOCATOR : FUNCT : ARGS
-    ─────────  ──────  ─────
-       │        │       │
-       │        │       └─ per-behavior arguments (usually 0)
-       │        └─ the behavior function (End, End.X, End.DX6, ...)
-       └─ routable prefix, distributed by RFC 9513
+    ---------  ------  -----
+       |        |       |
+       |        |       +- per-behavior arguments (usually 0)
+       |        +- the behavior function (End, End.X, End.DX6, ...)
+       +- routable prefix, distributed by RFC 9513
 ```
 
-The End SID is the locator itself; an End.X SID (RFC 9513 §9) is a
+The End SID is the locator itself; an End.X SID (RFC 9513 section 9) is a
 per-adjacency SID inside the locator.
 
 ## Configuration
@@ -38,19 +38,19 @@ ospf {
     srv6-locator "2001:db8:a:1::/48" {
         algorithm 0;         # 0 = SPF, the default
         metric 0;
-        behavior 1;          # RFC 8986 §4.1 End
+        behavior 1;          # RFC 8986 section 4.1 End
     }
 
     interface "eth0" {
         area 0;
-        # RFC 9513 §9.1: the adjacency SID. Must fall inside a locator.
+        # RFC 9513 section 9.1: the adjacency SID. Must fall inside a locator.
         srv6_end_x "2001:db8:a:1::100";
     }
 
     interface "eth1" {
         area 0;
         network_type "broadcast";
-        # RFC 9513 §9.2: base prefix for the per-neighbor LAN End.X
+        # RFC 9513 section 9.2: base prefix for the per-neighbor LAN End.X
         # SIDs; the neighbor Router-ID fills the low 32 bits, so the
         # prefix length is at most /96.
         srv6_end_x_lan "2001:db8:a:2:ffff::/96";
@@ -60,7 +60,7 @@ ospf {
 
 `sid` overrides the End SID (default: the locator with host bits
 zeroed). The four `block_len`, `node_len`, `function_len` and
-`argument_len` keys add the §10 SID Structure sub-TLV, and are
+`argument_len` keys add the section 10 SID Structure sub-TLV, and are
 all-or-none.
 
 Receiver:
@@ -70,12 +70,12 @@ protocol ospf;
 
 ospf {
     version "v3";
-    srv6_receive true;       # off by default — fail closed
+    srv6_receive true;       # off by default - fail closed
 }
 ```
 
 Both sides need `--install-kernel-routes` for the kernel mirror. The
-SRv6 side of that mirror is Linux-only — the locator routes install
+SRv6 side of that mirror is Linux-only - the locator routes install
 over Linux `seg6` / `seg6local`; on the other platforms the plain
 route mirror exists but the SRv6 family does not (see
 [`OS-INTEGRATION.md`](../OS-INTEGRATION.md)). The equivalent CLI:
@@ -96,8 +96,8 @@ the Node MSD values are configuration-file keys.
 The RI LSA carries the SRv6 Capabilities TLV, the SR-Algorithm TLV and
 the Node MSD TLV. Each Node MSD entry is a two-octet pair. The encoder
 pads the TLV to a four-octet boundary outside its declared value length
-(RFC 7770 §2.3). The receiver uses the first Node MSD TLV in an RI LSA
-(RFC 8476 §2).
+(RFC 7770 section 2.3). The receiver uses the first Node MSD TLV in an RI LSA
+(RFC 8476 section 2).
 
 The Locator LSA carries one Locator TLV per locator, each with its End
 SID.
@@ -121,7 +121,7 @@ fn main() {
         0, 0, 0, 0, 0, 0, 0, 0,
     ];
 
-    // Node MSDs: (msd_type, value) — RFC 9352 §4 types 41/42/44/45.
+    // Node MSDs: (msd_type, value) - RFC 9352 section 4 types 41/42/44/45.
     let msds: Vec<NodeMsd> = vec![(41, 16), (42, 16), (44, 16), (45, 16)];
     let ri = originate_v3_srv6_ri_lsa(
         router_id,
@@ -143,14 +143,14 @@ fn main() {
             flags: 0,
             behavior: Behavior::End as u16,
             sid: locator,     // the End SID defaults to the locator
-            structure: None,  // add Srv6SidStructure for the §10 sub-TLV
+            structure: None,  // add Srv6SidStructure for the section 10 sub-TLV
         }],
         fwd_addr: None,
         route_tag: None,
     };
     let locator_lsa = originate_v3_srv6_locator_lsa(
         router_id,
-        0,            // Link State ID — caller-chosen
+        0,            // Link State ID - caller-chosen
         &[locator_tlv],
         None,
     )
@@ -169,7 +169,7 @@ later refresh; `None` restarts the sequence space.
 
 `DefaultRouter::set_ospf_srv6_receive(true)` turns on the projection: the
 SPF run attaches locator routes with the advertising router's distance as
-the metric (RFC 9513 §5), and supported-algorithm (SPF) locators become
+the metric (RFC 9513 section 5), and supported-algorithm (SPF) locators become
 IPv6 forwarding entries. The flag is off by default, so an embedder that
 does not set it keeps the fail-closed behaviour.
 
@@ -189,9 +189,9 @@ lrctl --socket /run/lr-daemon.api status | grep srv6-endx
 srv6-endx 2001:db8:a:1::100 area=0 router=0a000002 behavior=5 alg=0 neighbor=0a000001
 ```
 
-`behavior=5` is End.X (RFC 8986 §4.2); a LAN End.X line carries a
+`behavior=5` is End.X (RFC 8986 section 4.2); a LAN End.X line carries a
 trailing `lan` plus the neighbor Router-ID that filled the low 32 bits
-(§9.2). To confirm the receiver installed a learned locator:
+(section 9.2). To confirm the receiver installed a learned locator:
 
 ```sh
 lrctl --socket /run/lr-daemon.api routes show 2001:db8:a:1::/48
@@ -204,11 +204,11 @@ default).
 
 The 3-node interop lab `tests/interop/ospf6_frr_srv6.sh` runs this
 through a real FRR `ospf6d` relay: `ospf6d` has no SRv6 support, but per
-RFC 5340 §4.2.1 it stores and re-floods U-bit-set unknown E-LSAs.
+RFC 5340 section 4.2.1 it stores and re-floods U-bit-set unknown E-LSAs.
 
 ## Reference
 
-- RFC 9513 — OSPFv3 Extensions for SRv6 (locator TLV, End and End.X SIDs)
-- RFC 8986 §4.1, §4.2 — End and End.X behaviors
-- RFC 8754 — IPv6 Segment Routing Header
-- [`../INTEROP.md`](../INTEROP.md) — the SRv6 labs
+- RFC 9513 - OSPFv3 Extensions for SRv6 (locator TLV, End and End.X SIDs)
+- RFC 8986 section 4.1, section 4.2 - End and End.X behaviors
+- RFC 8754 - IPv6 Segment Routing Header
+- [`../INTEROP.md`](../INTEROP.md) - the SRv6 labs

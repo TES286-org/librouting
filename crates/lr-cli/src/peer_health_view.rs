@@ -1,4 +1,4 @@
-//! `show peer-health` renderer — the runtime API surface for issue
+//! `show peer-health` renderer - the runtime API surface for issue
 //! #99's per-peer flap suppression.
 //!
 //! Reads the live [`lr_peer_health::PeerHealthTable`] snapshot and
@@ -42,7 +42,7 @@ use lr_router::PeerHealthLookup;
 /// exclude stale paths from ECMP / add-path.
 ///
 /// The table is shared with the import hook, the ticker thread, and
-/// the `lrctl show peer-health` renderer — all reads are `&self`
+/// the `lrctl show peer-health` renderer - all reads are `&self`
 /// through the `Mutex`. A poisoned mutex fails **open**: `tier()`
 /// returns `0` (L0, not degraded) and `is_stale()` returns `false`,
 /// so a peer-health panic does not black-hole prefixes.

@@ -1,15 +1,15 @@
-//! BGP enum conversion FFI — exposes `from_u8` / `to_u8` / `name`
+//! BGP enum conversion FFI - exposes `from_u8` / `to_u8` / `name`
 //! for the wire-form enums in `lr_bgp::error`, `lr_bgp::message`,
 //! `lr_bgp::capabilities`, `lr_bgp::path::bgp_ls`, and
 //! `lr_bgp::path::as_path`.
 //!
-//! - `lr_bgp_<enum>_from_u8(u8) -> u8` — round-trip; returns the input
-//!   when it matches a known variant, 0 otherwise (0 is never a valid
-//!   variant on the wire per RFC 4271 §6 / RFC 7752 §3.3, so it is a
-//!   safe "unknown" sentinel).
-//! - `lr_bgp_<enum>_to_u8(u8) -> u8` — identity (the wire form IS the
+//! - `lr_bgp_<enum>_from_u8(u8) -> u8` - round-trip; returns the input when it
+//!   matches a known variant, 0 otherwise (0 is never a valid variant on the
+//!   wire per RFC 4271 section 6 / RFC 7752 section 3.3, so it is a safe
+//!   "unknown" sentinel).
+//! - `lr_bgp_<enum>_to_u8(u8) -> u8` - identity (the wire form IS the
 //!   enum discriminant).
-//! - `lr_bgp_<enum>_name(u8) -> *const c_char` — returns the Display
+//! - `lr_bgp_<enum>_name(u8) -> *const c_char` - returns the Display
 //!   string for the variant, or `"unknown"` for an unknown value.
 
 use lr_bgp::capabilities::CapabilityCode;
@@ -24,7 +24,7 @@ use lr_bgp::{
 use crate::error::name_ptr;
 use crate::guarded;
 
-// ---- BgpErrorCode (RFC 4271 §6) ----
+// ---- BgpErrorCode (RFC 4271 section 6) ----
 
 #[no_mangle]
 pub extern "C" fn lr_bgp_error_code_from_u8(v: u8) -> u8 {
@@ -47,7 +47,7 @@ pub extern "C" fn lr_bgp_error_code_name(v: u8) -> *const std::os::raw::c_char {
     )
 }
 
-// ---- BgpOpenErrorSubcode (RFC 4271 §6.2) ----
+// ---- BgpOpenErrorSubcode (RFC 4271 section 6.2) ----
 
 #[no_mangle]
 pub extern "C" fn lr_bgp_open_error_subcode_from_u8(v: u8) -> u8 {
@@ -77,7 +77,7 @@ pub extern "C" fn lr_bgp_open_error_subcode_name(v: u8) -> *const std::os::raw::
     )
 }
 
-// ---- BgpUpdateErrorSubcode (RFC 4271 §6.3) ----
+// ---- BgpUpdateErrorSubcode (RFC 4271 section 6.3) ----
 
 #[no_mangle]
 pub extern "C" fn lr_bgp_update_error_subcode_from_u8(v: u8) -> u8 {
@@ -107,7 +107,7 @@ pub extern "C" fn lr_bgp_update_error_subcode_name(v: u8) -> *const std::os::raw
     )
 }
 
-// ---- BgpHeaderErrorSubcode (RFC 4271 §6.1) ----
+// ---- BgpHeaderErrorSubcode (RFC 4271 section 6.1) ----
 
 #[no_mangle]
 pub extern "C" fn lr_bgp_header_error_subcode_from_u8(v: u8) -> u8 {
@@ -163,7 +163,7 @@ pub extern "C" fn lr_bgp_cease_subcode_name(v: u8) -> *const std::os::raw::c_cha
     )
 }
 
-// ---- BgpMessageType (RFC 4271 §4.1) ----
+// ---- BgpMessageType (RFC 4271 section 4.1) ----
 
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_type_from_u8(v: u8) -> u8 {
@@ -212,7 +212,7 @@ pub extern "C" fn lr_bgp_capability_code_name(v: u8) -> *const std::os::raw::c_c
     )
 }
 
-// ---- BgpLsNlriType (RFC 7752 §3.3) ----
+// ---- BgpLsNlriType (RFC 7752 section 3.3) ----
 
 #[no_mangle]
 pub extern "C" fn lr_bgp_ls_nlri_type_from_u16(v: u16) -> u16 {
@@ -241,7 +241,7 @@ pub extern "C" fn lr_bgp_ls_nlri_type_name(v: u16) -> *const std::os::raw::c_cha
     )
 }
 
-// ---- AsPathType (RFC 4271 §5.1.2) ----
+// ---- AsPathType (RFC 4271 section 5.1.2) ----
 
 #[no_mangle]
 pub extern "C" fn lr_bgp_as_path_type_from_u8(v: u8) -> u8 {
@@ -264,9 +264,9 @@ pub extern "C" fn lr_bgp_as_path_type_name(v: u8) -> *const std::os::raw::c_char
     )
 }
 
-// ---- OriginKind (RFC 4271 §5.1.2) ----
+// ---- OriginKind (RFC 4271 section 5.1.2) ----
 
-/// Origin kind constants (RFC 4271 §5.1.2 — ORIGIN attribute):
+/// Origin kind constants (RFC 4271 section 5.1.2 - ORIGIN attribute):
 /// - 0 = Igp
 /// - 1 = Egp
 /// - 2 = Incomplete
@@ -305,11 +305,12 @@ pub extern "C" fn lr_bgp_origin_kind_name(v: u8) -> *const std::os::raw::c_char 
     )
 }
 
-// ---- CommunityKind (RFC 1997 §4 + RFC 8326 §4 + RFC 9494 §3.2/§3.3) ----
+// ---- CommunityKind (RFC 1997 section 4 + RFC 8326 section 4 + RFC 9494
+// section 3.2/section 3.3) ----
 
-/// Community kind constants (RFC 1997 §4 well-known communities +
-/// RFC 8326 §4 GRACEFUL_SHUTDOWN + RFC 9494 §3.2/§3.3 LLGR_STALE /
-/// NO_LLGR):
+/// Community kind constants (RFC 1997 section 4 well-known communities + RFC
+/// 8326 section 4 GRACEFUL_SHUTDOWN + RFC 9494 section 3.2/section 3.3
+/// LLGR_STALE / NO_LLGR):
 /// - 0 = NoExport
 /// - 1 = NoAdvertise
 /// - 2 = NoExportSubconfed
@@ -363,11 +364,11 @@ pub extern "C" fn lr_bgp_community_kind_name(v: u8) -> *const std::os::raw::c_ch
 
 // ---- RouteRefreshSubtype (RFC 2918 + RFC 7313) ----
 
-/// Route-refresh subtype constants (RFC 2918 + RFC 7313 §3):
+/// Route-refresh subtype constants (RFC 2918 + RFC 7313 section 3):
 /// - 0 = Normal
 /// - 1 = BeginOfRib (BoRR)
 /// - 2 = EndOfRib (EoRR)
-/// - 0xff = Unknown — RFC 7313 §3.2 mandates silent ignore.
+/// - 0xff = Unknown - RFC 7313 section 3.2 mandates silent ignore.
 #[no_mangle]
 pub extern "C" fn lr_bgp_route_refresh_subtype_from_u8(v: u8) -> u8 {
     use lr_bgp::message::RouteRefreshSubtype;
@@ -443,7 +444,7 @@ mod tests {
 
     #[test]
     fn ffi_update_subcode_round_trip() {
-        // RFC 4271 §4.5: 8 = Invalid NEXT_HOP, 11 = Malformed AS_PATH;
+        // RFC 4271 section 4.5: 8 = Invalid NEXT_HOP, 11 = Malformed AS_PATH;
         // a value past the registry's end (12) is unknown.
         assert_eq!(lr_bgp_update_error_subcode_from_u8(8), 8); // InvalidNextHop
         assert_eq!(lr_bgp_update_error_subcode_from_u8(11), 11); // MalformedAsPath
@@ -522,7 +523,7 @@ mod tests {
 
     #[test]
     fn ffi_community_kind_name() {
-        // GracefulShutdown (RFC 8326) — community 0xFFFF:0000.
+        // GracefulShutdown (RFC 8326) - community 0xFFFF:0000.
         let n = name(4, lr_bgp_community_kind_name);
         assert!(n.contains("GracefulShutdown"), "got: {n}");
     }

@@ -13,7 +13,7 @@ fn net(a: u32, len: u8) -> Prefix {
 /// A minimal router-LSA: `flags` byte + one p2p link to `neighbor`
 /// at `metric` (enough for both SPF and the election scan). The
 /// V/E/B/Nt bits live in the *high* byte of the 16-bit flags word
-/// (RFC 2328 §A.4.2 diagram).
+/// (RFC 2328 section A.4.2 diagram).
 fn router_lsa(rid: u32, flags: u8, neighbor: u32, metric: u16) -> Lsa {
     let mut body = Vec::new();
     body.extend_from_slice(&(u16::from(flags) << 8).to_be_bytes());
@@ -70,7 +70,7 @@ fn originate_nssa_clear_bit_omits_p() {
 
 #[test]
 fn originate_nssa_rejects_p_bit_with_zero_forwarding_address() {
-    // §2.3: a P-bit-set type-7 must carry a non-zero forwarding
+    // section 2.3: a P-bit-set type-7 must carry a non-zero forwarding
     // address; without one the LSA is not originated.
     let dest = ExternalDestination::new(net(0x0a000000, 8), 50, ExternalMetricType::Type2);
     assert!(dest.p_bit);
@@ -95,14 +95,14 @@ fn nssa_default_lsa_has_clear_p_and_zero_forwarding() {
     assert_eq!(lsa.header.link_state_id, 0);
     assert!(
         !p_bit_set(&lsa),
-        "border-router defaults are never translated (§2.4)"
+        "border-router defaults are never translated (section 2.4)"
     );
     let body = decode_as_external_body(&lsa.body).unwrap();
     assert_eq!(body.network_mask, 0);
     assert_eq!(body.metric_value(), 10);
     assert!(body.external_type2());
     assert_eq!(body.forwarding_addr, 0);
-    // A generic (internal-ASBR) default obeys the same §2.3 rule as
+    // A generic (internal-ASBR) default obeys the same section 2.3 rule as
     // every P-bit-set type-7: non-zero forwarding address required.
     let mut dest = ExternalDestination::new(net(0, 0), 10, ExternalMetricType::Type2);
     dest.p_bit = true;
@@ -111,7 +111,7 @@ fn nssa_default_lsa_has_clear_p_and_zero_forwarding() {
     let lsa = originate_nssa_lsa(1, &dest, None).unwrap();
     assert!(
         p_bit_set(&lsa),
-        "internal ASBRs may set P on a default (§2.4)"
+        "internal ASBRs may set P on a default (section 2.4)"
     );
 }
 
@@ -122,7 +122,7 @@ fn flush_ages_to_max() {
     let lsa = originate_nssa_lsa(1, &dest, None).unwrap();
     let flush = flush_nssa_lsa(&lsa).unwrap();
     assert_eq!(flush.header.ls_age, MAX_AGE_SECS);
-    // RFC 2328 §14.1: the sequence number stays put on a flush.
+    // RFC 2328 section 14.1: the sequence number stays put on a flush.
     assert_eq!(
         flush.header.ls_sequence_number,
         lsa.header.ls_sequence_number
@@ -170,8 +170,8 @@ fn nssa_routes_type2_with_forwarding_address_intra_cover() {
 
 #[test]
 fn nssa_routes_forwarding_address_needs_intra_cover() {
-    // The forwarding address is only covered by a type-3 summary —
-    // §2.5 step (3) requires an intra-area path, so the type-7 is
+    // The forwarding address is only covered by a type-3 summary -
+    // section 2.5 step (3) requires an intra-area path, so the type-7 is
     // skipped even though the summary exists.
     let mut lsdb = Lsdb::new();
     let mut dest = ExternalDestination::new(net(0xc000_0200, 24), 40, ExternalMetricType::Type2);
@@ -213,11 +213,11 @@ fn nssa_routes_type1_sums_internal_cost() {
 #[test]
 fn nssa_routes_skips_unreachable_asbr_and_ls_infinity() {
     let mut lsdb = Lsdb::new();
-    // No router-LSA for the ASBR at all → unreachable → skipped.
+    // No router-LSA for the ASBR at all -> unreachable -> skipped.
     let mut dest = ExternalDestination::new(net(0xc000_0200, 24), 40, ExternalMetricType::Type2);
     dest.p_bit = false;
     lsdb.install(originate_nssa_lsa(5, &dest, None).unwrap(), 0);
-    // LSInfinity external → skipped.
+    // LSInfinity external -> skipped.
     let mut inf =
         ExternalDestination::new(net(0xc000_0300, 24), LS_INFINITY, ExternalMetricType::Type2);
     inf.p_bit = false;
@@ -279,7 +279,7 @@ fn nssa_routes_default_install_rules_for_border_routers() {
         1
     );
 
-    // Border router: P-bit clear default skipped (§2.5 step (3))...
+    // Border router: P-bit clear default skipped (section 2.5 step (3))...
     assert_eq!(
         nssa_routes(
             &lsdb,
@@ -309,7 +309,7 @@ fn nssa_routes_default_install_rules_for_border_routers() {
     );
 
     // ...but with suppressed summaries all type-7 defaults are
-    // skipped at border routers (§2.7 — the type-3 default wins).
+    // skipped at border routers (section 2.7 - the type-3 default wins).
     assert_eq!(
         nssa_routes(
             &lsdb,
@@ -384,9 +384,9 @@ fn translator_election_with_reachability_drops_unreachable_candidate() {
 
 #[test]
 fn translator_election_with_reachability_self_not_in_set_disables_translation() {
-    // The reachability set excludes the local router itself — the
+    // The reachability set excludes the local router itself - the
     // local router is unreachable across the AS, so it cannot be a
-    // candidate, so translation is disabled (§3.1: an NSSA border
+    // candidate, so translation is disabled (section 3.1: an NSSA border
     // router that is not reachable as an ASBR over the AS's transit
     // topology cannot be the translator).
     let lsdb = Lsdb::new();
@@ -396,7 +396,7 @@ fn translator_election_with_reachability_self_not_in_set_disables_translation() 
         "an empty reachability set disables translation"
     );
     // An empty LSDB plus a set containing only the local router
-    // elects the local router — there is no competitor.
+    // elects the local router - there is no competitor.
     let reachable_self: HashSet<u32> = [3u32].into_iter().collect();
     assert!(
         is_elected_translator_with_reachability(&lsdb, 3, Some(&reachable_self)),
@@ -455,7 +455,7 @@ fn n_p_bit_position() {
     assert_eq!(router_lsa_flags::NT, 0x10);
 }
 
-/// RFC 3101 §2.5 step (2): `nssa_routes_excluding_self` skips
+/// RFC 3101 section 2.5 step (2): `nssa_routes_excluding_self` skips
 /// self-originated type-7 LSAs while keeping peers' type-7 routes;
 /// the legacy wrapper stays unfiltered.
 #[test]

@@ -1,8 +1,8 @@
 //! Two-speaker LDP E2E over real loopback sockets.
 //!
-//! Two [`LdpEngine`] instances (A on 127.0.0.1, B on 127.0.0.2 — both
+//! Two [`LdpEngine`] instances (A on 127.0.0.1, B on 127.0.0.2 - both
 //! loopback addresses on Linux) exchange targeted Hellos over UDP,
-//! establish the §2.5.4 session over TCP, exchange Address and Label
+//! establish the section 2.5.4 session over TCP, exchange Address and Label
 //! Mapping messages and run the withdrawal and keepalive-expiry
 //! lifecycles. The test is the embedder: it owns the sockets, pumps
 //! both engines and moves bytes between them.
@@ -41,8 +41,8 @@ struct Speaker {
     next_conn: u64,
     /// The peer's transport address as the engines see it: inbound
     /// datagrams are attributed to it (the RFC 7552 tests below run
-    /// both families over one loopback endpoint, so the harness — not
-    /// the kernel — supplies the family-correct source).
+    /// both families over one loopback endpoint, so the harness - not
+    /// the kernel - supplies the family-correct source).
     logical_peer: IpAddr,
 }
 
@@ -52,7 +52,7 @@ impl Speaker {
     }
 
     /// Like [`Speaker::new`] but lets the caller tweak the engine
-    /// config before the engine is constructed (e.g. RFC 5036 §2.8
+    /// config before the engine is constructed (e.g. RFC 5036 section 2.8
     /// Loop Detection settings).
     fn new_with(
         lsr_id: [u8; 4],
@@ -64,7 +64,8 @@ impl Speaker {
         let mut cfg = LdpEngineConfig::new(LdpId::new(lsr_id, 0), addr);
         cfg.targeted_peers = Vec::from([peer_addr]);
         cfg.accept_targeted = true;
-        cfg.keepalive_time = 2; // short for test pacing (§3.5.3: non-zero)
+        // Short for test pacing (section 3.5.3: non-zero).
+        cfg.keepalive_time = 2;
         cfg.targeted_hello_hold = 9; // hello every hold/3 = 3s
         cfg.interface_addresses = interface_addrs.clone();
         tweak(&mut cfg);
@@ -100,11 +101,11 @@ impl Speaker {
     }
 
     /// A dual-stack speaker: IPv4 transport plus an explicit IPv6
-    /// transport address (RFC 7552 §6.1.1 dual-stack LSR).
+    /// transport address (RFC 7552 section 6.1.1 dual-stack LSR).
     ///
     /// `interface_addrs` are the addresses the speaker advertises on
     /// SessionUp (previously the parameter was silently overridden
-    /// with a fixed IPv4 list); `prefer_ipv6` selects the §6.1.1
+    /// with a fixed IPv4 list); `prefer_ipv6` selects the section 6.1.1
     /// transport preference.
     fn new_dual_stack(
         lsr_id: [u8; 4],
@@ -133,14 +134,14 @@ impl Speaker {
 
         // Outbound UDP. A v6 logical destination other than ::1 (the
         // only host loopback address the sandbox grants) rides the
-        // ::1 endpoint — the engines only ever see the logical
+        // ::1 endpoint - the engines only ever see the logical
         // address. Same for v4: Linux binds the whole 127/8 prefix on
         // `lo` so 127.0.0.2 is loopback, but macOS only carries
         // 127.0.0.1 on `lo0` by default (an `ifconfig lo0 alias` step
         // needs root, unavailable on CI runners). Route any 127.0.0.X
         // destination through 127.0.0.1 so the test runs unchanged on
-        // both — the engines still see the logical 127.0.0.2 address
-        // (RFC 5036 §2.5.2 transport comparison still holds).
+        // both - the engines still see the logical 127.0.0.2 address
+        // (RFC 5036 section 2.5.2 transport comparison still holds).
         for (dest, bytes) in self.engine.drain_udp() {
             let real = match dest {
                 IpAddr::V6(o) if o != [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] => {
@@ -210,7 +211,7 @@ impl Speaker {
                     // The active side opens the TCP connection. The
                     // engine tells us the logical transport address
                     // (e.g. 127.0.0.2 for B); map any 127.0.0.X
-                    // destination to 127.0.0.1 — macOS only carries
+                    // destination to 127.0.0.1 - macOS only carries
                     // 127.0.0.1 on lo0 by default (see the UDP note
                     // above). The peer's TCP listener is bound to
                     // 127.0.0.1:0, so the destination port is what
@@ -383,7 +384,7 @@ fn two_speakers_full_lifecycle() {
 
     // Phase 1: discovery + session establishment, and the Address
     // messages each side sends once the session is Operational. The
-    // predicate requires both SessionUp AND AddressReceived — without
+    // predicate requires both SessionUp AND AddressReceived - without
     // the Address requirement, wait_for could return as soon as the
     // session-up event arrived but before the Address messages flowed,
     // and the assertion below would race (the macOS Apple Silicon CI
@@ -409,8 +410,8 @@ fn two_speakers_full_lifecycle() {
         has_session_up(&events, peer_a) && has_session_up(&events, peer_b),
         "both sessions must come up"
     );
-    // §2.5.2: B has the higher transport address (127.0.0.2 > 127.0.0.1),
-    // so B is the active side and initiates the TCP connection.
+    // section 2.5.2: B has the higher transport address (127.0.0.2 >
+    // 127.0.0.1), so B is the active side and initiates the TCP connection.
     assert!(events.iter().any(|e| matches!(
         e,
         EngineEvent::EstablishTransport { peer_id, .. } if *peer_id == peer_a
@@ -477,7 +478,7 @@ fn two_speakers_full_lifecycle() {
     );
 
     // Phase 3: withdrawal. A withdraws its binding; B must release it
-    // (§3.5.10.1) and drop it from the LIB.
+    // (section 3.5.10.1) and drop it from the LIB.
     a.engine
         .withdraw_mapping(Prefix::new_v4([10, 10, 0, 0], 24));
     let events = wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
@@ -540,7 +541,7 @@ fn two_speakers_full_lifecycle() {
 
 /// A PDU whose length field exceeds the negotiated Max PDU Length is a
 /// fatal error: the receiver answers with a Bad PDU Length Notification
-/// and takes the session down (§3.5.3; FRR's S_BAD_PDU_LEN path).
+/// and takes the session down (section 3.5.3; FRR's S_BAD_PDU_LEN path).
 #[test]
 fn oversized_pdu_kills_the_session() {
     let (mut a, mut b) = build_pair();
@@ -553,7 +554,7 @@ fn oversized_pdu_kills_the_session() {
 
     // Craft a PDU over the wire with a length field of 5000 octets
     // (negotiated Max PDU Length is 4096). The payload is one unknown
-    // message carrying one unknown TLV so the PDU still parses — the
+    // message carrying one unknown TLV so the PDU still parses - the
     // length check fires before message processing.
     const PDU_LEN: usize = 5000;
     let msg_len = PDU_LEN - 6 - 4;
@@ -615,7 +616,7 @@ fn frozen_peer_times_the_session_out() {
     // Freeze B: stop pumping its engine entirely. The TCP connection
     // stays open (no FIN/RST reaches A), but B stops answering
     // KeepAlives. With the negotiated KeepAlive Time of 2s, A must
-    // expire the session per §3.5.1.2.3 instead of holding it forever.
+    // expire the session per section 3.5.1.2.3 instead of holding it forever.
     let start = StdInstant::now();
     loop {
         let now = Instant::from_millis(logical_now());
@@ -641,7 +642,7 @@ fn frozen_peer_times_the_session_out() {
     assert_eq!(a.engine.lib().bindings_from(peer_b).count(), 0);
 }
 
-/// Two IPv6-only LSRs (RFC 7552 §6.1 rule 6: a single-stack LSR
+/// Two IPv6-only LSRs (RFC 7552 section 6.1 rule 6: a single-stack LSR
 /// establishes an LDPoIPv6 session per the enabled family) run the
 /// discovery -> session -> binding lifecycle entirely over IPv6.
 #[test]
@@ -679,7 +680,7 @@ fn ipv6_only_speakers_full_lifecycle() {
         has_session_up(&events, peer_a) && has_session_up(&events, peer_b),
         "both IPv6 sessions must come up"
     );
-    // §2.5.2 within IPv6: B (::2) > A (::1) — B is active and
+    // section 2.5.2 within IPv6: B (::2) > A (::1) - B is active and
     // connects to A's IPv6 transport address.
     assert!(events.iter().any(|e| matches!(
         e,
@@ -723,14 +724,14 @@ fn ipv6_only_speakers_full_lifecycle() {
     let _ = events;
 }
 
-/// RFC 7552 §6.1.1 rule 1: a dual-stack LSR discards a Hello whose
-/// Dual-Stack capability preference does not match its own — and if a
+/// RFC 7552 section 6.1.1 rule 1: a dual-stack LSR discards a Hello whose
+/// Dual-Stack capability preference does not match its own - and if a
 /// session was already in place, resets it with the fatal Transport
 /// Connection Mismatch notification (0x00000032).
 #[test]
 fn dual_stack_preference_mismatch_resets_session() {
     // A is dual-stack (v4 transport + a v6 transport, preferring
-    // LDPoIPv6 — the RFC default); B is a v4 speaker that advertises
+    // LDPoIPv6 - the RFC default); B is a v4 speaker that advertises
     // TR = LDPoIPv4.
     let mut a = Speaker::new_dual_stack(
         A_ID,
@@ -761,9 +762,9 @@ fn dual_stack_preference_mismatch_resets_session() {
     });
     assert!(has_session_up(&events, peer_a));
 
-    // Now B sends a Hello advertising TR = LDPoIPv4 — the opposite of
+    // Now B sends a Hello advertising TR = LDPoIPv4 - the opposite of
     // A's preference. A must tear the session down with the fatal
-    // notification (§6.1.1 rule 1).
+    // notification (section 6.1.1 rule 1).
     let hello = build_dual_stack_hello(B_ID, peer_a, TransportPreference::Ipv4);
     b.udp
         .send_to(&hello, dest_socket_addr(&A_TRANSPORT, a.udp_port()))
@@ -789,7 +790,7 @@ fn dual_stack_preference_mismatch_resets_session() {
     );
 }
 
-/// RFC 7552 §6.1.1 rule 3c: a peer heard in BOTH address families
+/// RFC 7552 section 6.1.1 rule 3c: a peer heard in BOTH address families
 /// without the Dual-Stack capability is a noncompliant dual-stack
 /// neighbor and must never get a session.
 #[test]
@@ -829,19 +830,19 @@ fn dual_stack_noncompliance_blocks_session() {
     );
 }
 
-/// RFC 7552 §6.1.1 rules 3a/3b: a legacy peer — one whose Hellos carry
-/// no Dual-Stack capability — holds an established single-family
+/// RFC 7552 section 6.1.1 rules 3a/3b: a legacy peer - one whose Hellos carry
+/// no Dual-Stack capability - holds an established single-family
 /// session; a Hello from the other family arriving "at any time during
 /// the life of the session" marks the peer a noncompliant dual-stack
 /// LSR: the session is reset with the fatal Dual-Stack Noncompliance
 /// notification (0x00000033), and the peer lands where rule 3c leaves
-/// it — no session while Hellos keep coming from both families.
+/// it - no session while Hellos keep coming from both families.
 #[test]
 fn legacy_session_resets_when_the_other_family_arrives() {
     use lr_ldp::engine::LdpEngineConfig as Cfg;
     // A is dual-stack (v4 transport at the high address so the
-    // §2.5.2 role decision makes A active, plus a v6 transport
-    // address); B is a legacy v4-only speaker — the rule-3a session
+    // section 2.5.2 role decision makes A active, plus a v6 transport
+    // address); B is a legacy v4-only speaker - the rule-3a session
     // rides IPv4.
     const A_HI: IpAddr = IpAddr::V4([127, 0, 0, 9]);
     let mut cfg = Cfg::new(LdpId::new(A_ID, 0), A_HI);
@@ -887,7 +888,7 @@ fn legacy_session_resets_when_the_other_family_arrives() {
     assert_eq!(a.session_state(peer_b), Some(SessionState::Operational));
 
     // The violation: B's second family shows up mid-session, still
-    // without the capability — rule 3a's "if IPv6 Hellos are also
+    // without the capability - rule 3a's "if IPv6 Hellos are also
     // received at any time during the life of the session".
     let v6_hello = hello_pdu_from(B_ID, None, Some(B_TRANSPORT_V6), None);
     a.feed_udp(now, B_TRANSPORT_V6, &v6_hello);
@@ -930,7 +931,7 @@ fn legacy_session_resets_when_the_other_family_arrives() {
             .status
             .code,
         StatusCode::DUAL_STACK_NONCOMPLIANCE,
-        "the fatal status code is Dual-Stack Noncompliance (§6.1.1)"
+        "the fatal status code is Dual-Stack Noncompliance (section 6.1.1)"
     );
     // Rule 3c's verdict holds from here: neither family's Hello
     // re-establishes a session with the now-noncompliant peer.
@@ -1007,7 +1008,7 @@ fn hello_pdu_from(
 }
 
 // ---------------------------------------------------------------------------
-// RFC 5036 §2.8 / §3.4.4.1 / A.2.6 — Loop Detection
+// RFC 5036 section 2.8 / section 3.4.4.1 / A.2.6 - Loop Detection
 // ---------------------------------------------------------------------------
 
 use lr_ldp::message::{LabelMappingMsg, LabelRequestMsg};
@@ -1054,7 +1055,7 @@ fn craft_pdu(from: [u8; 4], message: LdpMessage) -> Vec<u8> {
 }
 
 /// Inject raw bytes into speaker `a`'s session connection (the embedder
-/// write path — the engine sees the bytes on the next pump).
+/// write path - the engine sees the bytes on the next pump).
 fn inject_tcp(a: &mut Speaker, bytes: &[u8]) {
     let conn = *a.conns.keys().next().expect("session connection");
     use std::io::Write;
@@ -1138,7 +1139,7 @@ fn loop_detection_rejects_mapping_over_hop_count_limit() {
             .label_from(peer_a, &FecKey::new(Prefix::new_v4([10, 30, 0, 0], 24))),
         Some(GenericLabel(300))
     );
-    // A learns of the rejection via the §3.4.5.1.2 Label Release
+    // A learns of the rejection via the section 3.4.5.1.2 Label Release
     // carrying the Loop Detected Status TLV.
     let events_a = wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
         events.iter().any(|e| {
@@ -1225,7 +1226,7 @@ fn loop_detection_rejects_request_with_own_path_vector() {
         )),
         "A must receive the Loop Detected notification"
     );
-    // The session survives (§3.9: Loop Detected, E = 0).
+    // The session survives (section 3.9: Loop Detected, E = 0).
     assert_eq!(
         b.engine.session_state(peer_a),
         Some(SessionState::Operational)
@@ -1237,18 +1238,18 @@ fn loop_detection_rejects_request_with_own_path_vector() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 5036 §2.5.3 — connection/PDU binding + the establishment window
+// RFC 5036 section 2.5.3 - connection/PDU binding + the establishment window
 // ---------------------------------------------------------------------------
 
 /// A PDU whose sender LDP-ID does not match the session bound to the
-/// connection it arrived on is a fatal protocol error (§2.5.3: a TCP
+/// connection it arrived on is a fatal protocol error (section 2.5.3: a TCP
 /// connection carries exactly one session). Before the binding check,
 /// such a PDU was routed by its CLAIMED sender: a peer on connection 1
 /// could feed PDUs stamped with peer 2's LDP-ID into peer 2's session
 /// and poison the wrong LIB.
 #[test]
 fn foreign_sender_pdu_kills_only_the_bound_session() {
-    // A carries the higher transport address, so the §2.5.2 role
+    // A carries the higher transport address, so the section 2.5.2 role
     // decision makes A active (the foreign-PDU injection needs a
     // session A established itself).
     const A_HI: IpAddr = IpAddr::V4([127, 0, 0, 9]);
@@ -1355,12 +1356,12 @@ fn foreign_sender_pdu_kills_only_the_bound_session() {
     assert_eq!(
         notification.status.code,
         StatusCode::BAD_LDP_IDENTIFIER,
-        "the fatal status code is Bad LDP Identifier (§3.9)"
+        "the fatal status code is Bad LDP Identifier (section 3.9)"
     );
 }
 
-/// The §2.5.3 establishment window: a session registered but never
-/// reaching Operational — an Init sent to a silent peer — is torn down
+/// The section 2.5.3 establishment window: a session registered but never
+/// reaching Operational - an Init sent to a silent peer - is torn down
 /// after the window expires instead of holding the transport forever.
 #[test]
 fn establishment_window_tears_down_a_stuck_handshake() {
@@ -1384,7 +1385,7 @@ fn establishment_window_tears_down_a_stuck_handshake() {
 
     // B never answers. Keep the Hello adjacency alive across the
     // window (a refreshed Hello at 15 s) so the teardown at 16 s can
-    // only come from the establishment window — not from the
+    // only come from the establishment window - not from the
     // adjacency expiring and taking the session with it.
     a.feed_udp(
         Instant::from_millis(1_000 + 15_000),
@@ -1452,15 +1453,15 @@ fn silent_accepted_connection_is_closed_after_the_window() {
     );
 }
 
-/// RFC 5036 §3.4.3 + RFC 7552 §7.1: an Address List TLV is
+/// RFC 5036 section 3.4.3 + RFC 7552 section 7.1: an Address List TLV is
 /// single-family, so a dual-stack session with both families of
-/// interface addresses sends one Address message per family — the
+/// interface addresses sends one Address message per family - the
 /// transport family first. A single mixed-family message was either
 /// encoded with AF=2 followed by raw IPv4 bodies (illegal) or dropped
 /// wholesale by the encoder.
 #[test]
 fn dual_stack_addresses_send_one_message_per_family() {
-    // Both speakers are RFC 7552 §6.1.1 dual-stack LSRs; the transport
+    // Both speakers are RFC 7552 section 6.1.1 dual-stack LSRs; the transport
     // runs over IPv4 (both listeners bind loopback v4) while both
     // families of Hellos flow, so each side sees a compliant
     // dual-stack peer.
@@ -1504,7 +1505,7 @@ fn dual_stack_addresses_send_one_message_per_family() {
     assert!(has_session_up(&events, peer_a) && has_session_up(&events, peer_b));
 
     // B received TWO Address messages for A: the transport family
-    // (IPv4) first, then IPv6 — each single-family.
+    // (IPv4) first, then IPv6 - each single-family.
     let address_lists: Vec<&Vec<IpAddr>> = events
         .iter()
         .filter_map(|e| match e {
@@ -1533,8 +1534,8 @@ fn dual_stack_addresses_send_one_message_per_family() {
 
 #[test]
 fn malformed_version_and_length_answer_their_fatal_notifications() {
-    // RFC 5036 §3.5.1.2.1: a PDU with an unsupported protocol version
-    // or a message extending past the PDU boundary is a fatal error —
+    // RFC 5036 section 3.5.1.2.1: a PDU with an unsupported protocol version
+    // or a message extending past the PDU boundary is a fatal error -
     // the receiver answers with the matching status code (Bad Protocol
     // Version 0x80000002 / Bad Message Length 0x80000005) before it
     // closes the TCP connection, instead of a bare disconnect.
@@ -1563,7 +1564,7 @@ fn malformed_version_and_length_answer_their_fatal_notifications() {
 
     // A takes its session down with a protocol error; B observes the
     // fatal Bad Protocol Version Notification on its live session and
-    // follows §3.5.1.1 (a fatal Notification tears it down too).
+    // follows section 3.5.1.1 (a fatal Notification tears it down too).
     let events =
         wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
             events.iter().any(|e| matches!(
@@ -1624,13 +1625,13 @@ fn malformed_version_and_length_answer_their_fatal_notifications() {
 
 #[test]
 fn dod_session_maps_only_on_request() {
-    // RFC 5036 §3.5.7.1.3: "an LSR operating in Downstream on Demand
+    // RFC 5036 section 3.5.7.1.3: "an LSR operating in Downstream on Demand
     // mode SHOULD NOT be expected to send unsolicited mapping
     // advertisements. ... if the downstream LSR is operating in
     // Downstream on Demand mode, the upstream LSR is responsible for
     // requesting label mappings as needed." Both speakers propose DoD,
-    // so the session negotiates DoD (§3.5.3: agreement keeps the common
-    // mode) — and A's binding reaches B only when B asks for it.
+    // so the session negotiates DoD (section 3.5.3: agreement keeps the common
+    // mode) - and A's binding reaches B only when B asks for it.
     let tweak_dod = |cfg: &mut LdpEngineConfig| {
         cfg.advertisement = AdvertisementMode::DownstreamOnDemand;
     };
@@ -1665,7 +1666,7 @@ fn dod_session_maps_only_on_request() {
     let prefix = Prefix::new_v4([10, 200, 0, 0], 24);
     a.engine.advertise_mapping(prefix, GenericLabel(200));
 
-    // §3.5.7.1.3: B asked for nothing, so nothing arrives — pump well
+    // section 3.5.7.1.3: B asked for nothing, so nothing arrives - pump well
     // past a few keepalive rounds and confirm no mapping was learned.
     let start = StdInstant::now();
     let mut saw_mapping = false;
@@ -1685,7 +1686,7 @@ fn dod_session_maps_only_on_request() {
         "no unsolicited mapping may arrive on a DoD session"
     );
 
-    // B requests the FEC (§3.5.8: the upstream LSR is responsible for
+    // B requests the FEC (section 3.5.8: the upstream LSR is responsible for
     // requesting). The harness writes the request onto B's connection
     // as B's embedder would.
     let request = LdpMessage::LabelRequest(lr_ldp::message::LabelRequestMsg {
@@ -1715,7 +1716,7 @@ fn dod_session_maps_only_on_request() {
         .write_all(&request_bytes)
         .expect("write Label Request");
 
-    // A answers from its advertised LIB (§3.5.8.1) — the mapping
+    // A answers from its advertised LIB (section 3.5.8.1) - the mapping
     // arrives as the request's answer, not as an unsolicited push:
     // exactly one MappingLearned, with the advertised label.
     let events = wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
@@ -1738,19 +1739,19 @@ fn dod_session_maps_only_on_request() {
 
 #[test]
 fn path_vector_at_the_limit_is_a_detected_loop_not_a_forwarded_one() {
-    // RFC 5036 §3.5.3 PVLim: "If the Loop Detection procedures would
+    // RFC 5036 section 3.5.3 PVLim: "If the Loop Detection procedures would
     // require the LSR to send a Path Vector that exceeds this limit,
     // the LSR will behave as if a loop had been detected for the FEC
     // in question." A mapping whose Path Vector is already at the
     // limit (32) passes the receive-side check (A.2.6 CRa.4 judges
-    // only vectors LONGER than the limit) — but propagating it would
+    // only vectors LONGER than the limit) - but propagating it would
     // append B's own LSR Id and put 33 on the wire, which the next
     // receiver would judge looped. B delivers the verdict itself:
     // the mapping is released toward A with Loop Detected, never
     // learned, never re-advertised.
     // B runs Loop Detection (PVLim 32) with transit allocation on: a
     // FEC learned from A is propagated upstream, which is where the
-    // §3.5.3 verdict fires.
+    // section 3.5.3 verdict fires.
     let mut a = Speaker::new(
         A_ID,
         A_TRANSPORT,
@@ -1781,7 +1782,7 @@ fn path_vector_at_the_limit_is_a_detected_loop_not_a_forwarded_one() {
     });
 
     // A 32-entry Path Vector of LSRs that are not B (B's own Id would
-    // trip the receive-side check — a different verdict).
+    // trip the receive-side check - a different verdict).
     let pv: Vec<u32> = (0u32..32).map(|i| 0x0a00_0000 + i).collect();
     let prefix = Prefix::new_v4([10, 32, 0, 0], 24);
     inject_tcp(
@@ -1819,7 +1820,7 @@ fn path_vector_at_the_limit_is_a_detected_loop_not_a_forwarded_one() {
         "the PVLim reason must be reported: {events:?}"
     );
     // The looped mapping never stayed in B's LIB, and A saw the
-    // §3.4.5.1.2 release carrying the Loop Detected verdict.
+    // section 3.4.5.1.2 release carrying the Loop Detected verdict.
     wait_for(&mut a, &mut b, Duration::from_secs(5), |events| {
         events.iter().any(|e| {
             matches!(

@@ -1,31 +1,31 @@
-//! Per-node Segment Routing database built from the area LSDB — the
+//! Per-node Segment Routing database built from the area LSDB - the
 //! receiving half of RFC 8665 (slice 1 shipped the codec and the
 //! origination half).
 //!
 //! Three LSA families feed it:
 //!
-//! - **Router Information opaque LSAs** (RFC 4970 §2.3 / RFC 8665 §3,
-//!   area-scoped, Opaque Type 4): the SRGB Descriptor TLV binds the
-//!   advertising router to its Segment Routing Global Block. A node
-//!   without an SRGB is not an SR node (RFC 8665 §3.2) and never
-//!   contributes labels.
-//! - **Extended Prefix opaque LSAs** (RFC 7684 §2.1 / RFC 8665 §5,
-//!   area-scoped, Opaque Type 7): one Extended Prefix TLV per
-//!   advertised prefix, carrying the Prefix-SID sub-TLV with the SID
-//!   index and flags, and **Extended Prefix Range TLVs** (RFC 8665 §4)
-//!   — the SR Mapping Server's M-flagged prefix→SID bindings for
-//!   prefixes the server does not own (RFC 8661).
-//! - **Extended Link opaque LSAs** (RFC 7684 §3 / RFC 8665 §6,
+//! - **Router Information opaque LSAs** (RFC 4970 section 2.3 / RFC 8665
+//!   section 3, area-scoped, Opaque Type 4): the SRGB Descriptor TLV binds the
+//!   advertising router to its Segment Routing Global Block. A node without an
+//!   SRGB is not an SR node (RFC 8665 section 3.2) and never contributes
+//!   labels.
+//! - **Extended Prefix opaque LSAs** (RFC 7684 section 2.1 / RFC 8665 section
+//!   5, area-scoped, Opaque Type 7): one Extended Prefix TLV per advertised
+//!   prefix, carrying the Prefix-SID sub-TLV with the SID index and flags, and
+//!   **Extended Prefix Range TLVs** (RFC 8665 section 4) -- the SR Mapping
+//!   Server's M-flagged prefix->SID bindings for prefixes the server does not
+//!   own (RFC 8661).
+//! - **Extended Link opaque LSAs** (RFC 7684 section 3 / RFC 8665 section 6,
 //!   area-scoped, Opaque Type 8): one Extended Link TLV per
-//!   advertised link, carrying the Adj-SID / LAN Adj-SID sub-TLVs —
+//!   advertised link, carrying the Adj-SID / LAN Adj-SID sub-TLVs -
 //!   the adjacency segments.
 //!
-//! The label a receiving router derives for a prefix is the
-//! originating node's SRGB base plus the SID index (RFC 8665 §5,
-//! guarded per RFC 8665 §5; RFC 8660 §4.2). Selecting among several
-//! candidate mappings for one prefix needs SPF reachability data, so
-//! it lives with the caller ([`crate::spf::SpfResult`] consumers);
-//! this module keeps the database a pure LSDB projection.
+//! The label a receiving router derives for a prefix is the originating node's
+//! SRGB base plus the SID index (RFC 8665 section 5, guarded per RFC 8665
+//! section 5; RFC 8660 section 4.2). Selecting among several candidate mappings
+//! for one prefix needs SPF reachability data, so it lives with the caller
+//! ([`crate::spf::SpfResult`] consumers); this module keeps the database a pure
+//! LSDB projection.
 
 use std::collections::BTreeMap;
 
@@ -38,16 +38,16 @@ use crate::lsa::LsaTypeV2;
 use crate::lsdb::Lsdb;
 use lr_core::addr::{IpAddr, Prefix};
 
-/// One candidate Prefix-SID mapping for a prefix (RFC 8665 §5): who
+/// One candidate Prefix-SID mapping for a prefix (RFC 8665 section 5): who
 /// advertised it and with which SID sub-TLV.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SrPrefixMapping {
     /// Advertising router of the Extended Prefix Opaque LSA.
     pub advertising_router: u32,
-    /// RFC 7684 §2.1 route type (1 intra-area, 3 inter-area, 5 external,
+    /// RFC 7684 section 2.1 route type (1 intra-area, 3 inter-area, 5 external,
     /// 7 NSSA).
     pub route_type: u8,
-    /// RFC 7684 §2.1 N-flag: the prefix identifies the advertising node
+    /// RFC 7684 section 2.1 N-flag: the prefix identifies the advertising node
     /// itself (an SR-Node / loopback).
     pub node: bool,
     /// The Prefix-SID sub-TLV (flags, MT-ID, algorithm, SID index).
@@ -55,19 +55,19 @@ pub struct SrPrefixMapping {
 }
 
 /// One adjacency segment learned from an Extended Link Opaque LSA
-/// (RFC 8665 §6 / RFC 7684 §3): a link of the advertising router
+/// (RFC 8665 section 6 / RFC 7684 section 3): a link of the advertising router
 /// carrying one or more Adj-SIDs. An adjacency segment steers traffic
-/// over that specific link — a one-hop path (RFC 8402 §2).
+/// over that specific link - a one-hop path (RFC 8402 section 2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SrAdjSegment {
     /// Advertising router of the Extended Link Opaque LSA.
     pub advertising_router: u32,
-    /// RFC 7684 §3.1 link type (1 p2p, 2 transit).
+    /// RFC 7684 section 3.1 link type (1 p2p, 2 transit).
     pub link_type: u8,
-    /// RFC 7684 §3.1 Link ID: the neighbour's Router ID (p2p) or the
+    /// RFC 7684 section 3.1 Link ID: the neighbour's Router ID (p2p) or the
     /// DR's interface address (transit).
     pub link_id: [u8; 4],
-    /// RFC 7684 §3.1 Link Data: the advertising router's interface
+    /// RFC 7684 section 3.1 Link Data: the advertising router's interface
     /// address on the link.
     pub link_data: [u8; 4],
     /// The decoded Adj-SID / LAN Adj-SID sub-TLV.
@@ -75,10 +75,10 @@ pub struct SrAdjSegment {
 }
 
 /// One mapping-server range learned from an Extended Prefix Range TLV
-/// (RFC 8665 §4): `range_size` consecutive prefixes of `prefix_len`
+/// (RFC 8665 section 4): `range_size` consecutive prefixes of `prefix_len`
 /// bits starting at `prefix`, the first carrying SID index
-/// `sid.sid`. Per RFC 8661 §3.2.2 the covered prefixes are labelled
-/// exactly as if their owners had advertised the SIDs themselves —
+/// `sid.sid`. Per RFC 8661 section 3.2.2 the covered prefixes are labelled
+/// exactly as if their owners had advertised the SIDs themselves -
 /// the index of prefix P inside the range is
 /// `sid.sid + offset(P, prefix)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,7 +94,7 @@ pub struct SrRangeMapping {
 }
 
 /// The number of prefixes a range of `prefix_len` may cover under
-/// RFC 8665 §4: every prefix the length can express except those
+/// RFC 8665 section 4: every prefix the length can express except those
 /// inside the IPv4 multicast range 224.0.0.0/3.
 fn max_range_size(prefix_len: u8) -> u64 {
     match prefix_len {
@@ -106,7 +106,7 @@ fn max_range_size(prefix_len: u8) -> u64 {
     }
 }
 
-/// Whether `range` satisfies the RFC 8665 §4 field constraints: a
+/// Whether `range` satisfies the RFC 8665 section 4 field constraints: a
 /// nonzero size no larger than the unicast prefixes its length can
 /// express, and no multicast prefix inside the covered span.
 fn range_is_valid(range: &crate::lsa::sr::SrPrefixRangeCore) -> bool {
@@ -123,10 +123,10 @@ fn range_is_valid(range: &crate::lsa::sr::SrPrefixRangeCore) -> bool {
 }
 
 impl SrRangeMapping {
-    /// The SID index assigned to `prefix`, per RFC 8665 §4 / RFC 8661
-    /// §3.2: the advertised index plus the prefix's offset inside the
+    /// The SID index assigned to `prefix`, per RFC 8665 section 4 / RFC 8661
+    /// section 3.2: the advertised index plus the prefix's offset inside the
     /// range. `None` when `prefix` falls outside the covered span or
-    /// the range violates the §4 field constraints.
+    /// the range violates the section 4 field constraints.
     pub fn index_for(&self, prefix: &Prefix) -> Option<u32> {
         let IpAddr::V4(octets) = prefix.addr else {
             return None; // OSPFv2 maps IPv4 unicast only
@@ -153,18 +153,18 @@ impl SrRangeMapping {
 /// mapping-server range, projected straight from the LSDB.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SrDatabase {
-    /// Advertising router → its SRGB (from Router Information LSAs).
-    /// A router absent here advertised no (MPLS) SRGB — not an SR node.
+    /// Advertising router -> its SRGB (from Router Information LSAs).
+    /// A router absent here advertised no (MPLS) SRGB - not an SR node.
     pub srgbs: BTreeMap<u32, RiSrBlock>,
-    /// Prefix → candidate Prefix-SID mappings (one per advertising
+    /// Prefix -> candidate Prefix-SID mappings (one per advertising
     /// router; several routers may advertise the same prefix, e.g. an
     /// anycast segment).
     pub prefixes: BTreeMap<Prefix, Vec<SrPrefixMapping>>,
-    /// Advertising router → adjacency segments from its Extended Link
-    /// opaque LSAs (RFC 8665 §6).
+    /// Advertising router -> adjacency segments from its Extended Link
+    /// opaque LSAs (RFC 8665 section 6).
     pub links: BTreeMap<u32, Vec<SrAdjSegment>>,
     /// Mapping-server ranges from Extended Prefix Range TLVs
-    /// (RFC 8665 §4).
+    /// (RFC 8665 section 4).
     pub prefix_ranges: Vec<SrRangeMapping>,
 }
 
@@ -210,9 +210,9 @@ impl SrDatabase {
                                         continue; // range without a SID: no mapping
                                     };
                                     if !range_is_valid(&range) {
-                                        // RFC 8665 §4: Range Size MUST NOT
-                                        // exceed the unicast prefixes of the
-                                        // length. Ignore the advertisement.
+                                        // RFC 8665 section 4: Range Size MUST
+                                        // NOT exceed the unicast prefixes of
+                                        // the length. Ignore the advertisement.
                                         continue;
                                     }
                                     db.prefix_ranges.push(SrRangeMapping {
@@ -248,20 +248,20 @@ impl SrDatabase {
     /// Resolve the MPLS label to push for `prefix` given the SPF
     /// outcome: among the mappings whose algorithm is SPF (0) and whose
     /// advertising router is reachable in the SPF tree *with a
-    /// resolvable next hop*, the best candidate wins — lowest distance
+    /// resolvable next hop*, the best candidate wins - lowest distance
     /// to the advertising router, ties broken by the lowest router ID
     /// (deterministic). Returns `(label, next_hop)`.
     ///
-    /// RFC 8665 §5 PHP rule: when the winning Prefix-SID does not
+    /// RFC 8665 section 5 PHP rule: when the winning Prefix-SID does not
     /// carry the NP flag and its advertising router is directly
     /// adjacent (one hop away), this router *is* the penultimate hop
-    /// and pops instead of pushing — `None` is returned so the caller
+    /// and pops instead of pushing - `None` is returned so the caller
     /// forwards unlabeled.
     ///
     /// `None` also when no SR node advertises the prefix, the winning
     /// SID's index falls outside its originator's advertised range (the SID
     /// is discarded) or the SID carries the V/L flags (an absolute/
-    /// local label the global mapping does not apply to — the same
+    /// local label the global mapping does not apply to - the same
     /// guard [`crate::lsa::sr::remote_label`] enforces).
     pub fn label_for(
         &self,
@@ -283,7 +283,7 @@ impl SrDatabase {
                 continue; // no resolvable first hop: nothing to point the LSP at
             };
             if !self.srgbs.contains_key(&rid) {
-                continue; // originator without an SRGB is not an SR node (RFC 8665 §3.2)
+                continue; // originator without an SRGB is not an SR node (RFC 8665 section 3.2)
             };
             let better = match best {
                 None => true,
@@ -298,7 +298,7 @@ impl SrDatabase {
         let mapping = candidates
             .iter()
             .find(|m| m.advertising_router == rid && m.sid.sid == sid_index)?;
-        // PHP: NP clear + directly adjacent originator → we pop.
+        // PHP: NP clear + directly adjacent originator -> we pop.
         if mapping.sid.flags & crate::lsa::sr::sid_flags::NP == 0
             && spf.adjacent_routers.contains(&rid)
         {
@@ -308,24 +308,24 @@ impl SrDatabase {
         Some((label, next_hop))
     }
 
-    /// Resolve the label a **mapping-server range** (RFC 8665 §4) maps
+    /// Resolve the label a **mapping-server range** (RFC 8665 section 4) maps
     /// `prefix` to, given the SPF outcome. Only consulted when no
-    /// direct Prefix-SID advertisement exists for the prefix — RFC 8661
-    /// §3.2.3: direct advertisements beat SRMS mappings. Among the
+    /// direct Prefix-SID advertisement exists for the prefix - RFC 8661
+    /// section 3.2.3: direct advertisements beat SRMS mappings. Among the
     /// covering ranges the closest reachable mapping server wins
     /// (lowest router ID on ties), mirroring [`SrDatabase::label_for`].
     ///
     /// The label is the winning server's SRGB base plus the prefix's
-    /// index inside the range (`sid.sid + offset`, RFC 8665 §4) — the
+    /// index inside the range (`sid.sid + offset`, RFC 8665 section 4) - the
     /// homogeneous-SRGB-domain arithmetic the direct path uses too
-    /// (RFC 8660 §4.2). The LSP rides the *prefix's own* path, not the
+    /// (RFC 8660 section 4.2). The LSP rides the *prefix's own* path, not the
     /// path toward the server: the caller pairs this label with the
     /// route's regular next hop, unlike [`SrDatabase::label_for`],
     /// which returns the next hop itself.
     ///
     /// `None` when no reachable SR-capable server covers the prefix,
     /// the index arithmetic falls outside the advertised range (or is
-    /// not representable — the same checked discipline
+    /// not representable - the same checked discipline
     /// [`remote_label`](crate::lsa::sr::remote_label) keeps), or the
     /// SID carries the V/L flags (an absolute/local shape the global
     /// mapping does not apply to).
@@ -364,7 +364,7 @@ impl SrDatabase {
         }
         // Checked: the srgbs table comes from the RI-LSA decode path
         // (label-space validated), but the arithmetic is the same
-        // remote-label contract — refused, never wrapped.
+        // remote-label contract - refused, never wrapped.
         srgb.srgb_base.checked_add(index)
     }
 }
@@ -487,7 +487,7 @@ mod tests {
     #[test]
     fn from_lsdb_without_prefix_sid_subtlv_installs_no_mapping() {
         // RFC 7684 shape with the prefix descriptor only: the LSA is
-        // valid but carries no SID — no mapping appears.
+        // valid but carries no SID - no mapping appears.
         let mut wire = Vec::new();
         wire.extend_from_slice(&crate::lsa::sr::TLV_EXT_PREFIX.to_be_bytes());
         wire.extend_from_slice(&8u16.to_be_bytes());
@@ -518,9 +518,9 @@ mod tests {
 
     #[test]
     fn label_for_resolves_base_plus_index_via_the_spf_next_hop() {
-        // Topology: us (0x01010101) — B (0x02020202) — C (0x03030303).
+        // Topology: us (0x01010101) - B (0x02020202) - C (0x03030303).
         // C advertises the SRGB 16000/8000 and the prefix-SID
-        // 10.30.0.0/24 index 200 with NP → label 16200 via B's address.
+        // 10.30.0.0/24 index 200 with NP -> label 16200 via B's address.
         let mut lsdb = sr_db_with(
             0x03030303,
             Some((16_000, 8_000)),
@@ -556,7 +556,7 @@ mod tests {
     #[test]
     fn label_for_pops_when_penultimate_and_np_clear() {
         // Direct neighbour advertises its prefix-SID without NP: we are
-        // the penultimate hop — no label (PHP), forward unlabeled.
+        // the penultimate hop - no label (PHP), forward unlabeled.
         let mut lsdb = sr_db_with(
             0x02020202,
             Some((16_000, 8_000)),
@@ -619,7 +619,7 @@ mod tests {
             .unwrap(),
             0,
         );
-        // us —10— B (0x02020202), us —20— E (0x05050505)
+        // us -10- B (0x02020202), us -20- E (0x05050505)
         lsdb.install(
             crate::spf::tests_util::router_lsa(
                 0x01010101,
@@ -695,7 +695,7 @@ mod tests {
     fn label_for_skips_unreachable_unresolvable_and_non_sr_originators() {
         // D advertises the prefix but is unreachable (no links to it):
         // no mapping. E is reachable but advertised no SRGB: skipped.
-        // F's SID index falls outside its SRGB: discarded (§8.1).
+        // F's SID index falls outside its SRGB: discarded (section 8.1).
         let mut lsdb = Lsdb::new();
         lsdb.install(
             originate_sr_ri_lsa(0x04040404, 16_000, 8_000, None).unwrap(),
@@ -735,7 +735,7 @@ mod tests {
             .unwrap(),
             0,
         );
-        // us —10— E (0x05050505), us —10— F (0x06060606); D unreachable.
+        // us -10- E (0x05050505), us -10- F (0x06060606); D unreachable.
         lsdb.install(
             crate::spf::tests_util::router_lsa(
                 0x01010101,
@@ -762,7 +762,7 @@ mod tests {
     #[test]
     fn label_for_ignores_non_spf_algorithms() {
         // A prefix-SID for algorithm 1 (SR-TE) does not map through the
-        // SPF path — only algorithm 0 mappings resolve.
+        // SPF path - only algorithm 0 mappings resolve.
         let mut lsdb = sr_db_with(
             0x02020202,
             Some((16_000, 8_000)),
@@ -785,7 +785,7 @@ mod tests {
     }
 
     // -------------------------------------------------------------
-    // RFC 8665 §6: adjacency segments from Extended Link LSAs
+    // RFC 8665 section 6: adjacency segments from Extended Link LSAs
     // -------------------------------------------------------------
 
     use crate::lsa::sr::{adj_flags, originate_sr_link_lsa, SrAdjSidTlv, SrLinkAdvert};
@@ -887,7 +887,7 @@ mod tests {
     }
 
     // -------------------------------------------------------------
-    // RFC 8665 §4: mapping-server ranges
+    // RFC 8665 section 4: mapping-server ranges
     // -------------------------------------------------------------
 
     use crate::lsa::sr::{originate_sr_prefix_range_lsa, SrPrefixRangeCore, TLV_EXT_PREFIX_RANGE};
@@ -914,7 +914,7 @@ mod tests {
             },
         };
         // First prefix carries the advertised index; later prefixes
-        // shift by their offset (RFC 8665 §4 example 2: consecutive
+        // shift by their offset (RFC 8665 section 4 example 2: consecutive
         // /24s differ by one /24 step).
         assert_eq!(range.index_for(&prefix([10, 77, 0, 0], 24)), Some(500));
         assert_eq!(range.index_for(&prefix([10, 77, 1, 0], 24)), Some(501));
@@ -925,10 +925,10 @@ mod tests {
         assert_eq!(range.index_for(&prefix([10, 77, 0, 0], 32)), None);
     }
 
-    /// RFC 8665 §4: a range may not cover more prefixes than its
+    /// RFC 8665 section 4: a range may not cover more prefixes than its
     /// length can express (excluding 224.0.0.0/3), and a /0 range
     /// cannot cover a unicast prefix at all. Malformed ranges never
-    /// map — and never overflow the offset shift.
+    /// map - and never overflow the offset shift.
     #[test]
     fn range_index_rejects_unexpressible_and_multicast_spans() {
         let make = |len: u8, size: u16, p: [u8; 4]| SrRangeMapping {
@@ -971,7 +971,7 @@ mod tests {
     }
 
     /// The LSDB projection drops mapping-server ranges that violate
-    /// the §4 field constraints instead of publishing unusable spans.
+    /// the section 4 field constraints instead of publishing unusable spans.
     #[test]
     fn from_lsdb_ignores_invalid_mapping_ranges() {
         let sid = SrPrefixSidTlv {
@@ -1047,7 +1047,7 @@ mod tests {
 
     #[test]
     fn mapping_label_resolves_via_the_closest_server() {
-        // us —10— M1 (0x02020202) —10— M2 (0x05050505). M1 maps
+        // us -10- M1 (0x02020202) -10- M2 (0x05050505). M1 maps
         // 10.77.0.0/24 to index 100, M2 (further away) maps the same
         // prefix to index 900: the closer server wins.
         let mut lsdb = Lsdb::new();
@@ -1093,7 +1093,7 @@ mod tests {
                 2,
             ),
         );
-        // us —10— M1, us —20— M2.
+        // us -10- M1, us -20- M2.
         lsdb.install(
             crate::spf::tests_util::router_lsa(
                 0x01010101,
@@ -1208,7 +1208,7 @@ mod tests {
     #[test]
     fn range_tlv_type_is_ext_prefix_range() {
         // The mapping-server TLV rides the Extended Prefix LSA as
-        // top-level type 2 (RFC 8665 §4 / RFC 7684 §2.2).
+        // top-level type 2 (RFC 8665 section 4 / RFC 7684 section 2.2).
         assert_eq!(TLV_EXT_PREFIX_RANGE, 2);
     }
 

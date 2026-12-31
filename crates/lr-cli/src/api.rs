@@ -1,4 +1,4 @@
-//! Runtime API for `lr-daemon` — operational visibility over a Unix
+//! Runtime API for `lr-daemon` - operational visibility over a Unix
 //! stream socket (the BIRD control-socket / FRR vty pattern, kept
 //! deliberately minimal).
 //!
@@ -54,7 +54,7 @@ pub(crate) fn route_label(route: &lr_core::rib::Route) -> Option<u32> {
 /// The `help` command's reply: every command the runtime API
 /// dispatches, declared as one table and rendered by `crate::usage`.
 /// Both transports (the Unix socket and the Windows named pipe)
-/// print the same bytes, and the reply stays plain ASCII — it is a
+/// print the same bytes, and the reply stays plain ASCII - it is a
 /// wire surface.
 pub(crate) fn help_reply() -> String {
     let doc = crate::usage::usage_doc! {
@@ -95,10 +95,10 @@ pub(crate) fn help_reply() -> String {
     })
 }
 
-/// Write the `routes` dump — one line per stored path, with RFC 7911
+/// Write the `routes` dump - one line per stored path, with RFC 7911
 /// Add-Path a prefix can hold several ranked paths, distinguished by
 /// their path identifiers. Labelled routes (RFC 8277 BGP-LU, RFC 8665
-/// OSPF prefix-SIDs) append `label=<top>` — the MPLS label the kernel
+/// OSPF prefix-SIDs) append `label=<top>` - the MPLS label the kernel
 /// mirror installs, what `show mpls table` on FRR would print. BGP
 /// rows carry their live path attributes (the `show route` tail:
 /// as-path, origin, local-pref, med, communities) so an operator can
@@ -108,7 +108,7 @@ pub(crate) fn help_reply() -> String {
 /// (`routes <prefix>`): the Loc-RIB seeks the prefix instead of
 /// walking the table, so a single-prefix query costs one range seek,
 /// not the full dump a client-side filter needed. The reads go
-/// through the shared Loc-RIB handle (per-family shard locks) — an
+/// through the shared Loc-RIB handle (per-family shard locks) - an
 /// API client dumping routes never waits behind the writer's tick.
 pub(crate) fn write_routes(
     rib: &lr_rib::LocRib,
@@ -116,7 +116,7 @@ pub(crate) fn write_routes(
     prefix: Option<lr_core::addr::Prefix>,
 ) {
     // The prefix form keeps its bounded `paths_for_prefix` slice; the
-    // whole-table form streams the snapshot iterator directly — a
+    // whole-table form streams the snapshot iterator directly - a
     // collected intermediate would be a second full-table `Vec` for
     // rows the reply consumes once, in order, and nothing else.
     let routes: Box<dyn Iterator<Item = lr_core::rib::Route>> = match prefix {
@@ -144,7 +144,7 @@ pub(crate) fn write_routes(
     }
 }
 
-/// The `sessions` / `sessions directions` reply body — the one
+/// The `sessions` / `sessions directions` reply body - the one
 /// renderer both transports serve, so the Unix socket and the
 /// Windows named pipe print byte-identical rows (the documented
 /// platform promise). `directions` splits each bidirectional peer's
@@ -157,7 +157,7 @@ pub(crate) fn sessions_body(
 ) -> String {
     // The neighbour view: a bidirectional peer's two directions
     // merge into the live one's row (the collision loser's permanent
-    // Idle/Active line was operational noise — one peer, two rows,
+    // Idle/Active line was operational noise - one peer, two rows,
     // one always red). `sessions directions` splits every pair apart
     // again for the deep-dive case.
     let (summaries, idents) = {
@@ -174,9 +174,9 @@ pub(crate) fn sessions_body(
         #[cfg(feature = "exchange-plane")]
         let s = &row.summary;
         // Exchange plane (feature `exchange-plane`): per-session
-        // record stats — how many prefixes carry a verified record
+        // record stats - how many prefixes carry a verified record
         // set from this peer and how many partial-transit sets
-        // arrived (design §7). Printed only when non-zero so the
+        // arrived (design section 7). Printed only when non-zero so the
         // default output stays unchanged.
         #[cfg(feature = "exchange-plane")]
         {
@@ -197,7 +197,7 @@ pub(crate) fn sessions_body(
     body
 }
 
-/// The `session <target> <op>` write-side reply body — the one
+/// The `session <target> <op>` write-side reply body - the one
 /// implementation both transports serve. `<target>` is the configured
 /// peer name or the numeric session handle (the resolved handle the
 /// reply names), so an operator can say either on either platform.
@@ -284,7 +284,7 @@ mod session_cmd_tests {
     use crate::show::{SessionDirection, SessionIdent};
 
     /// A router with one BGP session plus a registry entry that names
-    /// it — the shape the daemon's session views resolve through.
+    /// it - the shape the daemon's session views resolve through.
     fn named_session(name: &str) -> (Arc<RwLock<DefaultRouter>>, crate::show::SessionIdents) {
         let router = Arc::new(RwLock::new(DefaultRouter::new()));
         router
@@ -309,7 +309,7 @@ mod session_cmd_tests {
     }
 
     /// The renderer both transports serve prints the documented row
-    /// shape — named, directioned — and `directions` splits the pair
+    /// shape - named, directioned - and `directions` splits the pair
     /// while the merged view reports the live row.
     #[test]
     fn sessions_body_renders_the_shared_row_shape() {
@@ -326,15 +326,15 @@ mod session_cmd_tests {
         );
     }
 
-    /// The write-side body resolves the configured peer name — the
+    /// The write-side body resolves the configured peer name - the
     /// Unix surface's own behaviour, now the one implementation both
-    /// transports call — and refuses an unknown target by name.
+    /// transports call - and refuses an unknown target by name.
     #[test]
     fn handle_session_op_resolves_the_peer_name() {
         let (router, idents) = named_session("transit-a");
         // A named target resolves to the live handle: the reply names
         // the handle the op acted on (a session that never started
-        // re-evaluates nothing — the no-op shape, but with the
+        // re-evaluates nothing - the no-op shape, but with the
         // resolved handle inside).
         let reply = handle_session_op("transit-a soft-in", &router, &idents);
         assert!(
@@ -364,7 +364,7 @@ pub struct DaemonInfo {
     pub peer_as: u32,
     pub router_id: String,
     pub config_path: Option<String>,
-    /// Resolved config dialect (`lr`, `bird`, `frr` — the TOML
+    /// Resolved config dialect (`lr`, `bird`, `frr` - the TOML
     /// dialect no longer loads, so a running daemon never carries
     /// it); `None` when the daemon was started without a config
     /// file.
@@ -383,7 +383,7 @@ pub struct ApiContext {
     /// routes count`, the `rib-entries` status line) read through the
     /// per-family shard locks instead of the router's `RwLock`, so an
     /// API client never waits behind the writer's tick. Session reads
-    /// still go through `router` — the sessions table is not sharded.
+    /// still go through `router` - the sessions table is not sharded.
     pub rib: std::sync::Arc<lr_rib::LocRib>,
     pub running: Arc<AtomicBool>,
     /// Re-apply configuration (SIGHUP equivalent); returns the log
@@ -404,7 +404,7 @@ pub struct ApiContext {
     /// `Arc<RoaStore>` the metrics endpoint already reads through
     /// [`crate::metrics::MetricsContext::roa_len`]; the RTR client
     /// thread swaps snapshots under it. `None` for daemon modes that
-    /// have no ROA store (OSPF-only, Babel-only, BMP) — `show roa`
+    /// have no ROA store (OSPF-only, Babel-only, BMP) - `show roa`
     /// then reports `roa-total 0` rather than a misleading "no
     /// data".
     pub roa_store: Option<Arc<lr_bgp::RoaStore>>,
@@ -416,13 +416,13 @@ pub struct ApiContext {
     pub peer_health_table: Option<Arc<std::sync::Mutex<lr_peer_health::PeerHealthTable>>>,
     /// Live speaker identity `(local_as, router_id)` reader. When
     /// present, every connection overlays the values it returns onto
-    /// the startup snapshot's `local_as` / `router_id` — the BGP
+    /// the startup snapshot's `local_as` / `router_id` - the BGP
     /// engine's reload updates the underlying runtime state on a
     /// speaker-identity change, and `status` must never serve the
     /// pre-reload identity. `None` for daemon modes without a
     /// reloadable identity (they serve the startup snapshot).
     pub identity: Option<Arc<dyn Fn() -> (u32, String) + Send + Sync>>,
-    /// Session handle → configured peer identity, used by the session
+    /// Session handle -> configured peer identity, used by the session
     /// views (`sessions`, `show sessions`, `show protocols`) to name
     /// sessions the way the operator configured them and to merge a
     /// bidirectional peer's two directions into one neighbour row.
@@ -473,7 +473,7 @@ mod imp {
     /// directory, `chmod 0600` the staging socket with the result
     /// checked, then publish it onto the configured path with an
     /// atomic `rename`. The staging name exists with the default umask
-    /// for a few instructions — a socket an attacker cannot name is
+    /// for a few instructions - a socket an attacker cannot name is
     /// not the exposure the mode gate exists to close, and the
     /// peer-credential gate covers any connection queued against it
     /// in the window anyway (the accept loop starts after the rename,
@@ -483,7 +483,7 @@ mod imp {
     /// staging name entirely, but the umask is process-global with no
     /// thread-local override: in a threaded process a directory
     /// another thread creates inside the window inherits the
-    /// tightened mask and loses its execute bit — unusable for its
+    /// tightened mask and loses its execute bit - unusable for its
     /// own creator (the coverage harness runs every test as a thread
     /// of one process and hit exactly that). The staging bind pays
     /// the same guarantee without touching anything shared.
@@ -493,8 +493,8 @@ mod imp {
     /// configured path can sit near the `sun_path` limit itself, and
     /// a suffix would push the staging name past it (the macOS leg
     /// refused exactly that). When even the short staging name does
-    /// not fit — a directory so deep only the configured basename
-    /// could — the bind falls back to the configured path directly
+    /// not fit - a directory so deep only the configured basename
+    /// could - the bind falls back to the configured path directly
     /// with the checked chmod, and the residual bind-to-chmod window
     /// is the price of a path that long.
     fn bind_owner_only(path: &str) -> Result<UnixListener, String> {
@@ -571,10 +571,10 @@ mod imp {
     /// the blind-unlink form took:
     ///
     /// * A live daemon serving the path (a `connect` answers) is not
-    ///   clobbered — the operator gets an error naming the live
+    ///   clobbered - the operator gets an error naming the live
     ///   socket, not a second daemon on the same endpoint.
     /// * A path that exists but is not a socket file is never
-    ///   unlinked — the daemon does not clobber a regular file or a
+    ///   unlinked - the daemon does not clobber a regular file or a
     ///   directory that happens to sit at the configured path.
     /// * A stale socket from an unclean shutdown (a `connect` is
     ///   refused) is unlinked, then the socket is bound owner-only
@@ -583,7 +583,7 @@ mod imp {
     /// Returns the listener and the owner credential the peer gate
     /// compares against: the peer credential the kernel reports for
     /// a probe connection this process makes to its own listener
-    /// (see [`own_peer_uid`]) — so a daemon that bound its sockets
+    /// (see [`own_peer_uid`]) - so a daemon that bound its sockets
     /// as root and dropped privileges still serves the pre-drop
     /// owner.
     fn bind_api_socket(path: &str) -> Result<(UnixListener, u32), String> {
@@ -621,7 +621,7 @@ mod imp {
     /// An environment that shifts one view and not the other (a
     /// container image with an idmapped `/tmp`, a runner whose user
     /// namespace does not round-trip its own file ownership) then
-    /// rejects the daemon's own clients without any attacker — the
+    /// rejects the daemon's own clients without any attacker - the
     /// gate compares a stat uid the kernel's peer-credential answer
     /// can never produce. Anchoring the gate on the credential the
     /// kernel itself reports for the daemon's identity makes the
@@ -631,7 +631,7 @@ mod imp {
     /// produce.
     fn own_peer_uid(listener: &UnixListener, path: &str) -> u32 {
         // Probe: connect this process to its own listener, accept,
-        // read the credential of the accepted end — the same surface
+        // read the credential of the accepted end - the same surface
         // `owner_peer` later reads for every real connection.
         if let Ok(probe) = UnixStream::connect(path) {
             if let Ok((accepted, _)) = listener.accept() {
@@ -642,8 +642,8 @@ mod imp {
             drop(probe);
         }
         // No probe answer: either the platform names no credential
-        // for a connected peer — the gate then stands on the file
-        // mode alone, whatever this returns — or the probe could not
+        // for a connected peer - the gate then stands on the file
+        // mode alone, whatever this returns - or the probe could not
         // complete; the effective uid is the best remaining answer
         // for this process's identity.
         unsafe { geteuid() }
@@ -654,7 +654,7 @@ mod imp {
     /// BSD lineage. `std`'s `UnixStream::peer_cred` is the same
     /// feature behind a decade of unstable gates, so the raw
     /// `getsockopt` is the stable path to the same answer. `None`
-    /// means the platform or the socket offered no credential — the
+    /// means the platform or the socket offered no credential - the
     /// caller falls back to the file-mode gate alone.
     mod peer_uid {
         use std::ffi::c_void;
@@ -671,7 +671,7 @@ mod imp {
             ) -> i32;
         }
 
-        /// Linux `struct ucred` — the `SO_PEERCRED` out-param
+        /// Linux `struct ucred` - the `SO_PEERCRED` out-param
         /// (`include/uapi/linux/socket.h`; `pid` is `__u32`). The
         /// constants are the generic Linux socket UAPI values, the
         /// same on every architecture the workspace cross-builds
@@ -712,8 +712,8 @@ mod imp {
 
         /// The `xucred` form macOS and FreeBSD fill for
         /// `LOCAL_PEERCRED` at level `SOL_LOCAL` (both define the
-        /// level as 0 and the option as 0x001 — Apple's
-        /// `bsd/sys/un.h` in xnu, FreeBSD's `sys/ucred.h` — and both
+        /// level as 0 and the option as 0x001 - Apple's
+        /// `bsd/sys/un.h` in xnu, FreeBSD's `sys/ucred.h` - and both
         /// lay the struct out as `cr_version`, `cr_uid`, `cr_ngroups`
         /// and the group array). Only `cr_uid` at offset four is
         /// read; the rest of the struct exists so the buffer length
@@ -791,7 +791,7 @@ mod imp {
     /// keeps every other user off the path; the credential gate
     /// stays mode-independent so a loosened mode (an operator
     /// `chmod` sharing the file with a group) cannot re-open the
-    /// management surface — the API's commands include `shutdown`,
+    /// management surface - the API's commands include `shutdown`,
     /// `reload` and `mrt <path>`, a file write as the daemon user.
     /// Where the kernel offers no credential the mode gate stands
     /// alone.
@@ -831,7 +831,7 @@ mod imp {
                 crate::accept_reactor::unix_accept_loop(listener, &running, |mut stream| {
                     // The owner-uid credential gate: the runtime API
                     // drives `shutdown`, `reload` and `mrt <path>`,
-                    // so the socket answers its file owner only —
+                    // so the socket answers its file owner only -
                     // the mode (0600 from the bind) is the first
                     // gate, the kernel-supplied peer credential the
                     // mode-independent second one.
@@ -897,11 +897,11 @@ mod imp {
 
     /// Shared state one API connection reads. Bundled so the serve
     /// function keeps a short parameter list as per-protocol surfaces
-    /// grow (`status_lines`, …).
+    /// grow (`status_lines`, ...).
     struct ConnDeps<'a> {
         info: &'a DaemonInfo,
         router: &'a Arc<RwLock<DefaultRouter>>,
-        /// The shared Loc-RIB handle — the RIB-dumping commands read
+        /// The shared Loc-RIB handle - the RIB-dumping commands read
         /// through the per-family shard locks, never
         /// through the router's `RwLock`.
         rib: &'a Arc<lr_rib::LocRib>,
@@ -915,13 +915,13 @@ mod imp {
         /// diagnostic instead of silent acceptance.
         shutdown: Option<&'a Arc<crate::shutdown::ShutdownController>>,
         /// Live ROA store for `show roa`. `None`
-        /// on daemon modes without a ROA store (OSPF/Babel/BMP) — the
+        /// on daemon modes without a ROA store (OSPF/Babel/BMP) - the
         /// renderer then reports `roa-total 0` instead of refusing.
         roa_store: Option<&'a Arc<lr_bgp::RoaStore>>,
         /// Peer-health table for `show peer-health`.
         /// `None` when peer-health flap suppression is off.
         peer_health_table: Option<&'a Arc<std::sync::Mutex<lr_peer_health::PeerHealthTable>>>,
-        /// Session handle → configured peer identity (the session
+        /// Session handle -> configured peer identity (the session
         /// views, `show protocols`, name-based session targets).
         session_idents: &'a crate::show::SessionIdents,
         /// Daemon-published OSPF/Babel snapshots.
@@ -942,7 +942,7 @@ mod imp {
         // Buffer each command's response and push it with a single write
         // at the bottom of the loop: per-line write syscalls let a fast
         // reader observe a half-written response (the tarpaulin run hit
-        // exactly that — `status` split after `local-as`, so the client's
+        // exactly that - `status` split after `local-as`, so the client's
         // "stop at the first quiet read" loop never saw `rib-entries`).
         let mut out = BufWriter::new(write_half);
         let mut line = String::new();
@@ -976,7 +976,7 @@ mod imp {
                         // honored as 250 ms per call on Linux (giving
                         // the nominal 10 s idle window) but on macOS
                         // SO_RCVTIMEO is not applied to AF_UNIX socket
-                        // reads the same way — `read_line` can return
+                        // reads the same way - `read_line` can return
                         // `WouldBlock` immediately, which would
                         // accumulate `idle_rounds` to the 40 cap in
                         // microseconds and close the connection out
@@ -997,7 +997,7 @@ mod imp {
             // `read_line` assembles the whole line before returning, so
             // a client that writes a multi-megabyte command with its
             // newline grows `line` without the in-loop `n` check ever
-            // running — the cap only fired for the EOF-with-partial
+            // running - the cap only fired for the EOF-with-partial
             // case. Rejecting on the assembled length bounds the
             // buffer for both shapes.
             if line.len() > MAX_CMD {
@@ -1007,7 +1007,7 @@ mod imp {
                 // (EOF-partial, or the read loop hit the cap first):
                 // discard the remainder up to and including that
                 // newline. Without the drain, everything after the
-                // rejected bytes became the next "command" — a client
+                // rejected bytes became the next "command" - a client
                 // could finish the rejected line with `shutdown` and
                 // have it run after the error reply.
                 if !line.ends_with('\n') {
@@ -1024,7 +1024,7 @@ mod imp {
                                 // Keep the buffer bounded against a
                                 // drip-feeder: once the discarded
                                 // chunk reaches the cap, drop it and
-                                // keep draining — the line is
+                                // keep draining - the line is
                                 // oversized either way.
                                 if line.len() >= MAX_CMD {
                                     continue;
@@ -1053,7 +1053,7 @@ mod imp {
             // Argument-bearing command: `mrt <path>` writes a dump of
             // the current Loc-RIB (RFC 6396 TABLE_DUMP_V2). The line is
             // trimmed before dispatch, so a bare `mrt` (and a path that
-            // is only whitespace) reaches this arm — it answers with
+            // is only whitespace) reaches this arm - it answers with
             // the usage hint, not the unknown-command reply.
             if cmd == "mrt"
                 || cmd
@@ -1070,14 +1070,14 @@ mod imp {
                 let router_id = core::str::FromStr::from_str(&deps.info.router_id)
                     .unwrap_or(lr_core::addr::RouterId::from_u32(0));
                 // Copy the RIB snapshot through the shared Loc-RIB
-                // handle (the per-family shard locks — never the
+                // handle (the per-family shard locks - never the
                 // router's writer lock) and the session summaries
                 // under the read lock, then write the file outside
                 // both: disk I/O on a hung filesystem must not stall
                 // the router (BGP hold timers expire).
                 let (routes, summaries) = {
                     let summaries = deps.router.read().unwrap().session_summaries();
-                    // The owned snapshot itself — `iter_paths()` would
+                    // The owned snapshot itself - `iter_paths()` would
                     // hand back an iterator over this same `Vec`, and
                     // collecting it back into a slice would allocate
                     // the table a second time.
@@ -1108,11 +1108,11 @@ mod imp {
                 }
                 continue;
             }
-            // `show roa` — the runtime API half of `lrctl roa list`
+            // `show roa` - the runtime API half of `lrctl roa list`
             // (ROADMAP "lrctl roa list"). Rendered
             // by the shared `roa_view` module so the Unix and Windows
-            // paths stay byte-identical. Lives ahead of the `show …`
-            // family below so it wins for `show roa` specifically —
+            // paths stay byte-identical. Lives ahead of the `show ...`
+            // family below so it wins for `show roa` specifically -
             // the family's dispatcher does not (yet) recognise `roa`
             // as a sub-command.
             if cmd == "show roa" {
@@ -1123,9 +1123,9 @@ mod imp {
                 }
                 continue;
             }
-            // `show roa count` — the summary line alone (the
+            // `show roa count` - the summary line alone (the
             // RUNBOOK's scripted-polling form). Same placement rule as
-            // `show roa`: ahead of the `show …` family so the exact
+            // `show roa`: ahead of the `show ...` family so the exact
             // match wins over the family's dispatcher.
             if cmd == "show roa count" {
                 let body = crate::roa_view::render_count(deps.roa_store);
@@ -1147,7 +1147,7 @@ mod imp {
                 }
                 continue;
             }
-            // BIRD-style `show …` family. Delegated to the
+            // BIRD-style `show ...` family. Delegated to the
             // shared `show` module so the Unix and Windows surfaces
             // render identically. `show` (no sub) maps to `show status`,
             // matching BIRD's `show` shortcut.
@@ -1169,7 +1169,7 @@ mod imp {
                     continue;
                 }
             }
-            // `routes <prefix>` — the point form of the dump: the
+            // `routes <prefix>` - the point form of the dump: the
             // Loc-RIB's exact-prefix point read answers, so only the
             // named prefix's paths cross the socket (a full `routes`
             // dump filtered client-side costs the whole table per
@@ -1187,7 +1187,7 @@ mod imp {
                 }
                 continue;
             }
-            // `session <handle> <op>` — write-side fine-grained
+            // `session <handle> <op>` - write-side fine-grained
             // operations on one session. The router core already
             // implements `soft_reconfig_inbound(h)` (FRR `clear ip
             // bgp * soft in`) and `request_route_refresh(h, family)`
@@ -1262,7 +1262,7 @@ mod imp {
                     // and tear the API thread down before the BufWriter
                     // drains. Under coverage instrumentation (where
                     // the test runs slower) the original order lost
-                    // the reply — `lrctl shutdown` saw an empty body
+                    // the reply - `lrctl shutdown` saw an empty body
                     // and the test asserted `stdout.contains("shutting
                     // down")` failed. Flushing first puts the bytes
                     // in the kernel's send buffer, which the TCP stack
@@ -1278,23 +1278,23 @@ mod imp {
                     // the kernel send RST instead of FIN, and an RST
                     // can discard the reply the client has not read
                     // yet. The drain reads raw bytes into a fixed
-                    // buffer under a total byte cap — bounded twice
+                    // buffer under a total byte cap - bounded twice
                     // over: the connection's 250 ms read timeout
                     // ends it for an idle client (one timeout,
                     // microseconds for a pipelining one, EOF for a
                     // client that already closed), and the byte cap
                     // keeps a client that streams data forever (or
-                    // one endless unterminated line — a `read_line`
+                    // one endless unterminated line - a `read_line`
                     // here would buffer that without any limit, since
                     // the line cap only counts completed lines) from
-                    // stalling the shutdown — the queue only needs a
+                    // stalling the shutdown - the queue only needs a
                     // handful of bytes.
                     const DRAIN_BYTE_CAP: usize = 64 * 1024;
                     let mut drain_scratch = [0u8; 4096];
                     let mut drained = 0usize;
                     while drained < DRAIN_BYTE_CAP {
                         match reader.read(&mut drain_scratch) {
-                            Ok(0) => break,        // EOF — the client closed its end
+                            Ok(0) => break,        // EOF - the client closed its end
                             Ok(n) => drained += n, // pipelined bytes: discard
                             Err(_) => break,       // read timeout: the queue is empty
                         }
@@ -1344,7 +1344,7 @@ mod imp {
                                 let _ = writeln!(
                                     out,
                                     "drain failed to start (state=running); \
-                                     the drain worker could not be spawned — \
+                                     the drain worker could not be spawned - \
                                      see the daemon log and retry"
                                 );
                             } else {
@@ -1379,7 +1379,7 @@ mod imp {
                             // Abort is best-effort: the worker notices
                             // on its next iteration and exits without
                             // further work. Report the before-abort
-                            // state — that's what an operator
+                            // state - that's what an operator
                             // inspecting the log wants to see, since
                             // after the call the state is always
                             // `running`.
@@ -1477,7 +1477,7 @@ mod imp {
             let ask = |conn: &mut UnixStream, cmd: &str| -> String {
                 conn.write_all(format!("{cmd}\n").as_bytes()).unwrap();
                 conn.flush().unwrap();
-                // Poll for the response with a timeout — robust under
+                // Poll for the response with a timeout - robust under
                 // CI load where the original fixed 100ms sleep was
                 // too short. Read in a loop until the socket has no
                 // more data (non-blocking read returns WouldBlock).
@@ -1529,7 +1529,7 @@ mod imp {
             let routes = ask(&mut probe, "routes");
             assert!(routes.contains("203.0.113.0/24"), "routes: {routes}");
 
-            // BIRD-style `show` family — covered end-to-end
+            // BIRD-style `show` family - covered end-to-end
             // over the same Unix socket the daemon ships in production.
             let show_status = ask(&mut probe, "show status");
             assert!(
@@ -1625,7 +1625,7 @@ mod imp {
             // commands. The test session is a BGP peer that never
             // connected (state=Idle), so:
             //  - `soft-in` returns `re-evaluated=0` (the pre-policy
-            //    Adj-RIB-In is empty — `soft_reconfig_inbound` is
+            //    Adj-RIB-In is empty - `soft_reconfig_inbound` is
             //    always callable but returns 0 when there are no
             //    routes to re-evaluate; it does not require the
             //    session to be established).
@@ -1644,7 +1644,7 @@ mod imp {
                 "session 1 refresh-in (idle): {session_refresh_in}"
             );
 
-            // `session 1 refresh-in ipv6-unicast` — explicit family,
+            // `session 1 refresh-in ipv6-unicast` - explicit family,
             // still fails because the session is Idle.
             let session_refresh_in_v6 = ask(&mut probe, "session 1 refresh-in ipv6-unicast");
             assert!(
@@ -1652,7 +1652,7 @@ mod imp {
                 "session 1 refresh-in ipv6-unicast: {session_refresh_in_v6}"
             );
 
-            // `session 1 refresh-in bogus` — unknown family.
+            // `session 1 refresh-in bogus` - unknown family.
             let session_refresh_in_bad = ask(&mut probe, "session 1 refresh-in bogus");
             assert!(
                 session_refresh_in_bad
@@ -1661,8 +1661,8 @@ mod imp {
             );
 
             // Unknown session handle. The write-side ops resolve
-            // their target first, so a typo'd handle is loud — the
-            // same error `show session 999` reports — instead of the
+            // their target first, so a typo'd handle is loud - the
+            // same error `show session 999` reports - instead of the
             // no-op success a bare `soft_reconfig_inbound(999)` used
             // to return (`Ok(0)`, silently masking the typo).
             let session_unknown_soft_in = ask(&mut probe, "session 999 soft-in");
@@ -1671,7 +1671,7 @@ mod imp {
                 "session 999 soft-in: {session_unknown_soft_in}"
             );
 
-            // A non-numeric, non-configured target — the resolver
+            // A non-numeric, non-configured target - the resolver
             // reports it as a name with no matching session.
             let session_bad_handle = ask(&mut probe, "session not-a-number soft-in");
             assert!(
@@ -1686,7 +1686,7 @@ mod imp {
                 "session bad op: {session_bad_op}"
             );
 
-            // `session` (bare, no args) — does not match the
+            // `session` (bare, no args) - does not match the
             // `session ` prefix, so it falls through to the unknown
             // command arm. This matches the daemon's dispatch shape:
             // the `session ` prefix handler only fires when there's
@@ -1707,7 +1707,7 @@ mod imp {
             let unknown = ask(&mut probe, "bogus");
             assert!(unknown.contains("error: unknown command"));
 
-            // A bare `mrt` — and a path that is only whitespace —
+            // A bare `mrt` - and a path that is only whitespace -
             // answers with the usage hint, not the unknown-command
             // reply (the line is trimmed before dispatch, so both
             // spellings reach the mrt arm).
@@ -1743,11 +1743,11 @@ mod imp {
         /// A client that pipelines commands behind `shutdown` (lrctl
         /// appends `quit` behind every command, so a reply's end is
         /// EOF) still receives the `shutting down` reply, and the
-        /// connection ends in a clean EOF — not a reset. Without the
+        /// connection ends in a clean EOF - not a reset. Without the
         /// input drain in the `shutdown` arm the server thread
         /// returned with the pipelined bytes still unread, the
         /// process then exited with a non-empty receive queue, and
-        /// the kernel sent RST — which can discard the reply the
+        /// the kernel sent RST - which can discard the reply the
         /// client has not read yet.
         #[test]
         fn api_shutdown_with_pipelined_input_replies_then_closes_cleanly() {
@@ -1771,7 +1771,7 @@ mod imp {
             conn.flush().unwrap();
 
             // Read to EOF. The reply must arrive intact and the
-            // stream must end with Ok(0) — a reset surfaces as
+            // stream must end with Ok(0) - a reset surfaces as
             // `Err(ConnectionReset)` instead.
             conn.set_nonblocking(true).unwrap();
             let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -1867,7 +1867,7 @@ mod imp {
         /// `show roa` against a daemon with a populated ROA store
         /// reports the summary line plus one line per entry in the
         /// store's canonical (sorted) order. Covers the static layer
-        /// (the common case — the test ctx seeds no RTR cache).
+        /// (the common case - the test ctx seeds no RTR cache).
         #[test]
         fn api_show_roa_lists_static_entries() {
             let dir =
@@ -1935,8 +1935,8 @@ mod imp {
             let _ = std::fs::remove_dir_all(&dir);
         }
 
-        /// `show roa count` replies with the summary line alone —
-        /// no per-entry lines — against both a populated and a
+        /// `show roa count` replies with the summary line alone -
+        /// no per-entry lines - against both a populated and a
         /// store-less daemon. The RUNBOOK documents the command as
         /// the scripted-polling form.
         #[test]
@@ -2025,7 +2025,7 @@ mod imp {
                 "names the live endpoint: {err}"
             );
 
-            // The first daemon's listener survived the refusal — its
+            // The first daemon's listener survived the refusal - its
             // socket file is still bound and still answers.
             assert!(UnixStream::connect(&path_str).is_ok());
             drop(live);
@@ -2067,7 +2067,7 @@ mod imp {
 
         /// A stale socket (an unclean shutdown's leftover, a connect
         /// away from proof) is replaced, and the published socket is
-        /// owner-only — the configured path exists only after the
+        /// owner-only - the configured path exists only after the
         /// staged socket's mode is already 0600, with no
         /// bind-to-chmod window for another local user to connect
         /// inside at that path.
@@ -2082,7 +2082,7 @@ mod imp {
             let path_str = path.to_str().unwrap().to_string();
 
             // A stale socket: bound, then dropped with no serving
-            // thread — a connect is refused, which is what an
+            // thread - a connect is refused, which is what an
             // unclean shutdown leaves behind.
             drop(UnixListener::bind(&path).expect("the stale socket binds"));
 
@@ -2101,7 +2101,7 @@ mod imp {
                 0o600,
                 "the published socket is owner-only"
             );
-            // The staged bind renamed into place — nothing named
+            // The staged bind renamed into place - nothing named
             // `*.staging` survives beside the published socket.
             let leftovers = std::fs::read_dir(&dir)
                 .unwrap()
@@ -2111,7 +2111,7 @@ mod imp {
             assert_eq!(leftovers, 0, "no staging name leaks into the directory");
 
             // The owner still gets served through the full accept
-            // path — the mode gate and the peer-credential gate both
+            // path - the mode gate and the peer-credential gate both
             // pass for the socket's own uid.
             let mut conn = UnixStream::connect(&path_str).expect("the owner connects");
             conn.write_all(b"status\n").unwrap();
@@ -2126,7 +2126,7 @@ mod imp {
 
         /// A configured path near the `sun_path` limit still binds:
         /// the staging name is a short fixed basename in the same
-        /// directory, not the configured path plus a suffix — a
+        /// directory, not the configured path plus a suffix - a
         /// suffix would push the staging name past the limit and the
         /// bind would refuse ("path must be shorter than SUN_LEN"),
         /// which is exactly what the macOS leg of the first revision
@@ -2160,7 +2160,7 @@ mod imp {
 
         /// A directory so deep that even the short staging name does
         /// not fit falls back to binding the configured path directly
-        /// with the checked chmod — the daemon starts on a
+        /// with the checked chmod - the daemon starts on a
         /// sun_path-length path instead of refusing.
         #[test]
         fn api_socket_falls_back_to_a_direct_bind_in_a_too_deep_directory() {
@@ -2206,7 +2206,7 @@ mod imp {
         /// The peer-credential gate compares the kernel-supplied peer
         /// uid against the owner credential the bind-time probe
         /// recorded: a connection from this identity passes, any
-        /// other uid is refused — the mode-independent second gate on
+        /// other uid is refused - the mode-independent second gate on
         /// the management surface. The gate pins the probe's own
         /// answer rather than the effective uid because the two can
         /// legitimately differ on an environment whose peer-
@@ -2225,7 +2225,7 @@ mod imp {
             let (listener, owner) = bind_api_socket(&path_str).expect("the socket binds");
 
             // A queued connection's peer credential carries the
-            // same identity the bind-time probe recorded — the
+            // same identity the bind-time probe recorded - the
             // gate's allowed side.
             let conn = UnixStream::connect(&path_str).expect("the owner connects");
             assert!(owner_peer(&conn, owner), "the owner passes the gate");

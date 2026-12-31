@@ -1,4 +1,4 @@
-//! `show roa` renderer — the runtime API half of `lrctl roa list`
+//! `show roa` renderer - the runtime API half of `lrctl roa list`
 //! (ROADMAP "lrctl roa list").
 //!
 //! The renderer reads the live [`lr_bgp::RoaStore`] snapshot and
@@ -11,14 +11,14 @@
 //! ```
 //!
 //! The summary line (`roa-total N static S rtr R`) is always emitted,
-//! even when the daemon has no store — `roa-total 0 static 0 rtr 0` —
+//! even when the daemon has no store - `roa-total 0 static 0 rtr 0` -
 //! so a script can rely on the line shape regardless of the daemon
 //! mode. Per-entry lines follow, sorted by `(prefix, max_length, asn)`
 //! (the canonical order the store already enforces).
 //!
 //! Provenance is rendered per-entry via [`lr_bgp::RoaStore::provenance_of`]:
 //! `source static` (config `[[roa]]` table only), `source rtr`
-//! (RFC 8210 cache only), or `source both` (present in both layers —
+//! (RFC 8210 cache only), or `source both` (present in both layers -
 //! the dedup case; the static layer survives an RTR cache reset, so
 //! it is the "primary" source for operator purposes). An entry not
 //! in either layer should not happen (the merged snapshot is the
@@ -27,7 +27,7 @@
 //!
 //! # Performance
 //!
-//! The store's read path is `Arc<RoaTable>` under a short read-lock —
+//! The store's read path is `Arc<RoaTable>` under a short read-lock -
 //! the lock is held only long enough to clone the `Arc`. The actual
 //! walk runs lock-free on the snapshot, so a `show roa` request
 //! never contends with the validation hot path.
@@ -37,7 +37,7 @@ use std::sync::Arc;
 
 use lr_bgp::{RoaStore, RoaTable};
 
-/// Render the full `show roa` body (without the trailing newline —
+/// Render the full `show roa` body (without the trailing newline -
 /// the caller adds one if needed).
 ///
 /// `None` is the daemon mode without a ROA store (OSPF/Babel/BMP/
@@ -59,7 +59,7 @@ pub fn render(roa_store: Option<&Arc<RoaStore>>) -> String {
 /// Render the `show roa count` body: the summary line alone, so a
 /// script can poll the table size without parsing the entry list.
 /// `lrctl roa count` proxies this reply; the wire shape matches the
-/// first line of [`render`] (including the `roa-total 0 …` spelling
+/// first line of [`render`] (including the `roa-total 0 ...` spelling
 /// a store-less daemon mode emits).
 pub fn render_count(roa_store: Option<&Arc<RoaStore>>) -> String {
     let Some(store) = roa_store else {
@@ -69,7 +69,7 @@ pub fn render_count(roa_store: Option<&Arc<RoaStore>>) -> String {
     render_summary(snapshot.len(), store.static_len(), store.rtr_len())
 }
 
-/// Build the summary line. Three space-separated counters — total,
+/// Build the summary line. Three space-separated counters - total,
 /// static layer, RTR layer. `static + rtr` may exceed `total` because
 /// the same entry present in both layers deduplicates into one in the
 /// merged snapshot; the summary preserves the layer counts so the
@@ -198,7 +198,7 @@ mod tests {
 
     #[test]
     fn entries_are_sorted_canonically() {
-        // Insert in reverse order — the snapshot's `entries()` is
+        // Insert in reverse order - the snapshot's `entries()` is
         // sorted, so the renderer output is stable.
         let mut b = RoaTableBuilder::new();
         b.add("198.51.100.0/24", None, 64513).unwrap();

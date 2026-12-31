@@ -120,7 +120,7 @@ def parse_function_decl(decl: str) -> dict:
     # public typedef name `lr_foo_t` for the return type (e.g.
     # `lr_srv6_sid_new` in include/lr_ffi.h). Normalize to the typedef
     # form so the downstream by_handle owner-detection picks the entry
-    # up — otherwise the wrapper generator misses the constructor.
+    # up - otherwise the wrapper generator misses the constructor.
     ret_struct_m = re.match(r"^struct\s+(Opaque\w+)\s*\*$", ret)
     if ret_struct_m:
         opaque_name = ret_struct_m.group(1)
@@ -298,7 +298,7 @@ def collect_value_structs(text: str) -> dict[str, dict]:
                 })
                 continue
             # A field the parser cannot read is a field whose bytes
-            # vanish from every generated layout — the exact drift
+            # vanish from every generated layout - the exact drift
             # class this parser exists to prevent. Fail loudly
             # instead of emitting a shorter struct.
             raise ValueError(

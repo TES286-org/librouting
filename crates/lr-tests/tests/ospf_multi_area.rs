@@ -1,6 +1,6 @@
 //! End-to-end OSPF multi-area tests: per-area LSDB sharing, ABR summary
-//! origination (RFC 2328 §12.4.3), inter-area route calculation (§16.2),
-//! the inter-area loop guard, and the summary flush lifecycle.
+//! origination (RFC 2328 section 12.4.3), inter-area route calculation (section
+//! 16.2), the inter-area loop guard, and the summary flush lifecycle.
 
 use lr_core::addr::{IpAddr, Prefix, RouterId};
 use lr_core::rib::Protocol;
@@ -16,8 +16,8 @@ const P2P: u8 = 1;
 const STUB: u8 = 3;
 
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`.
-/// The returned instance is finalized — a wire-faithful peer LSA,
-/// which the RFC 2328 §13(1) receive gate requires.
+/// The returned instance is finalized - a wire-faithful peer LSA,
+/// which the RFC 2328 section 13(1) receive gate requires.
 fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
     let mut body = Vec::new();
     body.extend_from_slice(&0u16.to_be_bytes()); // flags
@@ -68,7 +68,7 @@ fn lsu(sender: u32, area: u32, lsas: Vec<Lsa>) -> Vec<u8> {
         .encode_vec(&packet)
         .expect("encode LS-Update");
     // The codec zeroes the packet checksum; the router validates it on
-    // receive (RFC 2328 §8.2).
+    // receive (RFC 2328 section 8.2).
     assert!(lr_ospf::origination::finalize_v2_packet(&mut bytes));
     bytes
 }
@@ -86,9 +86,9 @@ fn decode_lsus(bytes: &[u8]) -> Vec<LsUpdateBody> {
     out
 }
 
-/// Drain a session and drop everything that is not an LS-Update —
+/// Drain a session and drop everything that is not an LS-Update -
 /// LS-Acks of delivered updates are expected background traffic now
-/// that the exchange driver acknowledges every LSU (RFC 2328 §13.7).
+/// that the exchange driver acknowledges every LSU (RFC 2328 section 13.7).
 fn drain_lsus(r: &mut DefaultRouter, h: SessionHandle) -> Vec<LsUpdateBody> {
     decode_lsus(&r.drain_output(h))
 }
@@ -105,7 +105,7 @@ fn abr_with_two_areas() -> (DefaultRouter, SessionHandle, SessionHandle) {
 }
 
 /// Area-1 content: our Router-LSA (P2P to R2, metric 5) and R2's Router-LSA
-/// (link back, stub 10.10.10.0/24 metric 10) → intra-area net at metric 15.
+/// (link back, stub 10.10.10.0/24 metric 10) -> intra-area net at metric 15.
 fn area1_lsas() -> Vec<Lsa> {
     vec![
         router_lsa(ROOT, vec![(0x0202_0202, 0, P2P, 5)]),
@@ -188,7 +188,7 @@ fn ospf_area_lsa_sharing_and_abr_summary() {
     assert_eq!(body.network_mask, 0xffff_ff00);
     assert_eq!(body.tos0_metric(), Some(15));
 
-    // The summary targets the backbone only — area 1 sees at most the
+    // The summary targets the backbone only - area 1 sees at most the
     // acknowledgement of what it delivered, never a summary.
     assert!(
         drain_lsus(&mut r, area1).is_empty(),
@@ -205,13 +205,13 @@ fn ospf_summary_lsa_id_collision_remap_e2e() {
     // more-specific one is remapped to its broadcast address (host bits
     // all 1). Without the remap, the second LSA would silently overwrite
     // the first under the same `(ls_type, ls_id, advertising_router)`
-    // LSDB key (RFC 2328 §12.1.6) — only one of the two routes would
+    // LSDB key (RFC 2328 section 12.1.6) - only one of the two routes would
     // survive in the area's Loc-RIB.
     let (mut r, backbone, area1) = abr_with_two_areas();
 
     // R2 carries two stub networks: 10.0.0.0/8 (mask 0xff000000) and
     // 10.0.0.0/16 (mask 0xffff0000). Both share the network address
-    // 10.0.0.0 — the collision the Appendix E algorithm targets.
+    // 10.0.0.0 - the collision the Appendix E algorithm targets.
     let area1_with_overlap = vec![
         router_lsa(ROOT, vec![(0x0202_0202, 0, P2P, 5)]),
         router_lsa(
@@ -271,7 +271,7 @@ fn ospf_summary_lsa_id_collision_remap_e2e() {
 
     // 10.0.0.0/16 is remapped to its broadcast address (0x0a00ffff =
     // 10.0.255.255) per RFC 2328 Appendix E. The body's mask is
-    // 0xffff0000 — peers can disambiguate the two LSAs by mask even
+    // 0xffff0000 - peers can disambiguate the two LSAs by mask even
     // though one LS-ID happens to be the broadcast of the other's
     // network.
     let lsa16 = summaries
@@ -296,7 +296,7 @@ fn ospf_summary_lsa_id_collision_remap_e2e() {
 #[test]
 fn ospf_inter_area_route_from_remote_abr() {
     // Backbone-only router: border router 3.3.3.3 (metric 5 away)
-    // summarizes 10.20.20.0/24 metric 7 → inter-area route at metric 12.
+    // summarizes 10.20.20.0/24 metric 7 -> inter-area route at metric 12.
     let mut r = DefaultRouter::new();
     let h = r
         .add_session(SessionConfig::ospfv2(RouterId::from_u32(ROOT), 0))
@@ -327,7 +327,7 @@ fn ospf_inter_area_loop_guard_e2e() {
     // ABR attached to areas 0, 1 and 2. 10.40.40.0/24 is learned
     // *inter-area* in area 1 (from border router 4.4.4.4). It must be
     // usable in the RIB but never re-advertised into area 2 or the
-    // backbone (RFC 2328 §12.4.3: only backbone-derived knowledge is
+    // backbone (RFC 2328 section 12.4.3: only backbone-derived knowledge is
     // summarized into non-backbone areas).
     let mut r = DefaultRouter::new();
     let h0 = r
@@ -386,8 +386,8 @@ fn ospf_inter_area_loop_guard_e2e() {
 
 #[test]
 fn ospf_summary_flush_lifecycle_e2e() {
-    // Full lifecycle: net appears in area 1 → summarized into the backbone
-    // → net disappears (Router-LSA flushed at MaxAge) → the summary is
+    // Full lifecycle: net appears in area 1 -> summarized into the backbone
+    // -> net disappears (Router-LSA flushed at MaxAge) -> the summary is
     // flushed with a MaxAge instance and the route withdraws.
     let (mut r, backbone, area1) = abr_with_two_areas();
 
@@ -444,7 +444,7 @@ fn ospf_multi_area_two_router_propagation() {
         .unwrap();
 
     // BR-Y's own Router-LSA (stub 10.30.30.0/24 metric 2) plus the link
-    // toward ABR-X — both sides see each other via P2P links.
+    // toward ABR-X - both sides see each other via P2P links.
     let y_lsas = vec![router_lsa(
         0x0303_0303,
         vec![(ROOT, 0, P2P, 3), (0x0a1e_1e00, 0xffff_ff00, STUB, 2)],

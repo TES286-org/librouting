@@ -4,7 +4,7 @@ use crate::daemon_config::parse_toml_subset;
 
 /// Every key of every section, in one file. If the converter
 /// misses a field or renders a key wrong, this round-trip fails
-/// with a field-level diff — it is the completeness oracle for
+/// with a field-level diff - it is the completeness oracle for
 /// the whole schema.
 #[test]
 fn round_trips_every_key_of_every_section() {
@@ -362,5 +362,5 @@ decay_factor_withdrawn = 0.6
     let dsl = to_dsl(&first).expect("converts");
     let mut second = DaemonConfig::with_defaults();
     parse_dsl_text(&dsl, None, &mut second).expect("rendered DSL parses");
-    assert_eq!(first, second, "IR must survive TOML → DSL → IR");
+    assert_eq!(first, second, "IR must survive TOML -> DSL -> IR");
 }

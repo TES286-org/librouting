@@ -1,10 +1,11 @@
-//! Authentication strategies for OSPF (RFC 2328 §D, RFC 5709 HMAC-SHA,
+//! Authentication strategies for OSPF (RFC 2328 section D, RFC 5709 HMAC-SHA,
 //! RFC 7166 v3 auth trailer).
 //!
-//! - [`NullAuth`] — no authentication (AuType 0).
-//! - [`SimplePassword`] — cleartext 8-byte password (AuType 1, RFC 2328 §D.2).
-//! - [`CryptoAuth`] — cryptographic auth with HMAC-SHA-1 / HMAC-SHA-256
-//!   (AuType 2, RFC 2328 §D.3 + RFC 5709). The MAC is carried in an
+//! - [`NullAuth`] - no authentication (AuType 0).
+//! - [`SimplePassword`] - cleartext 8-byte password (AuType 1, RFC 2328 section
+//!   D.2).
+//! - [`CryptoAuth`] - cryptographic auth with HMAC-SHA-1 / HMAC-SHA-256
+//!   (AuType 2, RFC 2328 section D.3 + RFC 5709). The MAC is carried in an
 //!   authentication trailer appended after the OSPF body.
 
 pub mod crypto;
@@ -15,13 +16,13 @@ pub use v3_auth::V3Auth;
 
 use core::fmt;
 
-/// OSPFv2 AuType (RFC 2328 §D.1).
+/// OSPFv2 AuType (RFC 2328 section D.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum AuType {
     Null = 0,
     SimplePassword = 1,
-    /// MD5 crypto (RFC 2328 §D.3).
+    /// MD5 crypto (RFC 2328 section D.3).
     Md5 = 2,
 }
 
@@ -35,7 +36,7 @@ impl AuType {
     }
 }
 
-/// Auth trait — let the embedder verify/insert auth data per packet.
+/// Auth trait - let the embedder verify/insert auth data per packet.
 pub trait Auth: fmt::Debug + Send + Sync {
     /// Verify the auth fields of a received packet header.
     fn verify(&self, header: &[u8], body: &[u8]) -> bool;
@@ -65,8 +66,8 @@ pub struct SimplePassword {
 
 impl SimplePassword {
     /// Build a SimplePassword from a variable-length secret. RFC 2328
-    /// §D.2 fixes the auth_data field at 8 bytes, so the secret is
-    /// zero-padded when shorter and truncated when longer — the same
+    /// section D.2 fixes the auth_data field at 8 bytes, so the secret is
+    /// zero-padded when shorter and truncated when longer - the same
     /// convention FRR's `area XY authentication message-digest` and
     /// BIRD's `password` directive apply. Empty input produces an
     /// all-zero password (a weak but wire-valid configuration; the
@@ -85,7 +86,7 @@ impl Auth for SimplePassword {
         if header.len() < 24 {
             return false;
         }
-        // The password travels in cleartext (RFC 2328 §D.2 spells no
+        // The password travels in cleartext (RFC 2328 section D.2 spells no
         // timing requirement), but it still compares in constant time
         // like every other auth secret: the local secret is no more
         // public for being sent in clear than a digest is.

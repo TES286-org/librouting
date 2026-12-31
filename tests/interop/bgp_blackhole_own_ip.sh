@@ -2,7 +2,7 @@
 # Reproduces the production scenario: lr-daemon with a static blackhole
 # for its own listener IP, BIRD as the peer. Before the fix, on Windows
 # the blackhole install would shadow local delivery and BIRD's inbound
-# SYN would never reach lr's listener — the BGP session would never
+# SYN would never reach lr's listener - the BGP session would never
 # establish. On Linux the local route wins, but the daemon's "skipping
 # blackhole install" log line proves the fix is active.
 #
@@ -144,6 +144,6 @@ if [ $ok_lr -ne 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: BIRD interop — static blackhole for own IP skipped, session established"
+    echo "PASS: BIRD interop - static blackhole for own IP skipped, session established"
 fi
 exit $fail

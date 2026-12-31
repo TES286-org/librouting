@@ -4,7 +4,7 @@
 //! The parser is a single recursive descent over the token stream of
 //! [`crate::config_dsl::lexer`]; there is no intermediate AST. Every
 //! `key value;` statement lowers *immediately* into
-//! [`crate::daemon_config::apply_config_key`] — the dispatch the
+//! [`crate::daemon_config::apply_config_key`] - the dispatch the
 //! deprecated TOML subset parser also drives, so both frontends
 //! share one fail-closed key schema and cannot drift. The block
 //! table below is the only new vocabulary: DSL block names (kebab-case,
@@ -33,15 +33,15 @@ const MAX_INCLUDE_DEPTH: usize = 16;
 /// What entering a block does to the IR.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Entry {
-    /// `[section]` — merge into the single table.
+    /// `[section]` - merge into the single table.
     Single,
-    /// `[[section]]` — push a new default spec; `identity` names the
+    /// `[[section]]` - push a new default spec; `identity` names the
     /// key the block header's argument is sugar for (if any).
     Array { identity: Option<&'static str> },
-    /// `[peer-template.<name>]` — the header argument is the template
+    /// `[peer-template.<name>]` - the header argument is the template
     /// name itself.
     Template,
-    /// `[[filter]]` — identity is the filter name and the body is
+    /// `[[filter]]` - identity is the filter name and the body is
     /// captured verbatim between braces.
     Filter,
 }
@@ -55,7 +55,7 @@ struct BlockDef {
 
 /// Resolve `(parent block name, block name)` to a block definition.
 /// `parent` is `""` at top level. Sub-blocks are only valid inside
-/// their parent — the mapping below is the whole grammar, so an
+/// their parent - the mapping below is the whole grammar, so an
 /// unknown or misplaced block name fails closed here.
 fn block_def(parent: &str, name: &str) -> Option<BlockDef> {
     let single = |section: &'static str| BlockDef {
@@ -82,7 +82,7 @@ fn block_def(parent: &str, name: &str) -> Option<BlockDef> {
         // `--shutdown-drain-rate`, `--shutdown-drain-max-wait`).
         ("", "shutdown") => Some(single("shutdown")),
         // RFC 7752 BGP-LS speaker block. A
-        // single section — keys merge in file order like `[safety]` /
+        // single section - keys merge in file order like `[safety]` /
         // `[logging]`. The CLI mirror is `--bgp-ls` + `--bgp-ls-as` /
         // `--bgp-ls-id` / `--bgp-ls-area`.
         ("", "bgp-ls") => Some(single("bgp_ls")),
@@ -92,7 +92,7 @@ fn block_def(parent: &str, name: &str) -> Option<BlockDef> {
         ("ospf", "prefix-sid") => Some(array("ospf.prefix_sid", Some("prefix"))),
         ("ospf", "mapping-server") => Some(array("ospf.mapping_server", Some("prefix"))),
         ("ospf", "srv6-locator") => Some(array("ospf.srv6_locator", Some("prefix"))),
-        // OSPFv2 authentication (RFC 2328 §D) — a single-table block
+        // OSPFv2 authentication (RFC 2328 section D) - a single-table block
         // (only one auth strategy per OSPFv2 daemon; per-area auth is
         // a follow-up). The TOML form is `[ospf.auth]`; the DSL form
         // is `ospf_auth { ... }` (underscore, matching the CLI's
@@ -124,7 +124,7 @@ fn block_def(parent: &str, name: &str) -> Option<BlockDef> {
             section: "filter",
             entry: Entry::Filter,
         }),
-        // `filter-function` — reusable functions prepended to every
+        // `filter-function` - reusable functions prepended to every
         // filter body. Same array-table shape as `[[filter]]`
         // but without the verbatim-body carve-out: the body is a normal
         // string key.
@@ -133,7 +133,7 @@ fn block_def(parent: &str, name: &str) -> Option<BlockDef> {
         ("", "redistribute") => Some(array("redistribute", None)),
         ("", "aggregate") => Some(array("aggregate", None)),
         // `bgp.roa_source`. The
-        // DSL form is a top-level flat block (no enclosing `bgp { … }`),
+        // DSL form is a top-level flat block (no enclosing `bgp { ... }`),
         // mirroring `bgp.network_route_map` above and the TOML
         // `[[bgp.roa_source]]` table. Keys dispatch through the shared
         // `apply_roa_source_key` so both frontends share the fail-closed
@@ -143,7 +143,7 @@ fn block_def(parent: &str, name: &str) -> Option<BlockDef> {
         // FRR `network PREFIX route-map NAME` qualifier applied at
         // origination. The DSL emits these as a top-level
         // `bgp.network_route_map { prefix = "..."; route_map = "..." }`
-        // block (mirrors the TOML shape — flat, no enclosing `bgp { … }`
+        // block (mirrors the TOML shape - flat, no enclosing `bgp { ... }`
         // block).
         ("", "bgp.network_route_map") => Some(array("bgp.network_route_map", None)),
         _ => None,
@@ -154,21 +154,21 @@ fn block_def(parent: &str, name: &str) -> Option<BlockDef> {
 // Unit suffix whitelist
 // ---------------------------------------------------------------------------
 
-/// What physical quantity a key's value carries — decides which unit
+/// What physical quantity a key's value carries - decides which unit
 /// suffixes are legal and their multipliers.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Scale {
-    /// seconds (s ×1, m ×60, h ×3600)
+    /// seconds (s x1, m x60, h x3600)
     Secs,
-    /// milliseconds (ms ×1, s ×1000)
+    /// milliseconds (ms x1, s x1000)
     Millis,
-    /// microseconds (us ×1, ms ×1000)
+    /// microseconds (us x1, ms x1000)
     Micros,
-    /// plain counts (k ×1000, M ×1_000_000)
+    /// plain counts (k x1000, M x1_000_000)
     Count,
 }
 
-/// The (section, key) → scale whitelist. Scoped by section where the
+/// The (section, key) -> scale whitelist. Scoped by section where the
 /// same key name carries different units in different sections:
 /// `hello_interval` is seconds under OSPF (RFC 2328) but an alias of
 /// the millisecond `hello_interval_ms` inside a Babel interface.
@@ -201,7 +201,7 @@ fn unit_scale(section: &str, key: &str) -> Option<Scale> {
 
 /// Expand a suffixed literal (`90s`) into the plain decimal string the
 /// shared dispatch expects. A suffix on a key outside the whitelist is
-/// a hard error — the DSL never guesses a unit.
+/// a hard error - the DSL never guesses a unit.
 fn expand_unit(
     section: &str,
     key: &str,
@@ -254,7 +254,7 @@ fn expand_unit(
 /// One file on the include stack: its source text, tokens, cursor and
 /// the directory relative includes resolve against. `closes_include`
 /// marks the frame whose pop ends one `include` statement's nesting
-/// level — the first frame that statement pushed (a glob include
+/// level - the first frame that statement pushed (a glob include
 /// pushes one frame per match, all belonging to one level).
 struct Frame {
     src: String,
@@ -274,7 +274,7 @@ enum Value {
     Bool(bool),
     /// Number with unit suffix.
     Suff(String, Unit),
-    /// `[a, b, …]` — string arrays only.
+    /// `[a, b, ...]` - string arrays only.
     List(Vec<Value>),
 }
 
@@ -299,7 +299,7 @@ pub(super) struct Parser<'a> {
     /// Canonical paths of the active include chain, for cycle
     /// detection (top-level file first).
     chain: Vec<PathBuf>,
-    /// Nesting depth of `include` statements currently being parsed —
+    /// Nesting depth of `include` statements currently being parsed -
     /// one level per include statement, not per spliced file (a glob
     /// include's N matches all belong to the same level). Compare
     /// against [`MAX_INCLUDE_DEPTH`] in [`Parser::parse_include`].
@@ -530,7 +530,7 @@ impl<'a> Parser<'a> {
     /// the single-file include path and the multi-file glob path.
     fn path_has_glob(path: &str) -> bool {
         // A literal backslash escapes the next char, so a `*`/`?`
-        // after a `\` is not a metacharacter — skip past the escape.
+        // after a `\` is not a metacharacter - skip past the escape.
         let bytes = path.as_bytes();
         let mut i = 0;
         while i < bytes.len() {
@@ -581,7 +581,7 @@ impl<'a> Parser<'a> {
             }
         };
         // Collect matching file paths, sorted for deterministic
-        // include order. Subdirectories are skipped — glob include
+        // include order. Subdirectories are skipped - glob include
         // is one level deep (BIRD's `include` has the same
         // restriction; the operator who wants recursion can write
         // the includes out explicitly).
@@ -610,7 +610,7 @@ impl<'a> Parser<'a> {
         }
         matches.sort();
         if matches.is_empty() {
-            // An empty glob is not an error — operators write
+            // An empty glob is not an error - operators write
             // `include "peers/*.lr";` before any peers exist and
             // expect the daemon to start cleanly. Log a warning
             // through the config's warning channel so the operator
@@ -638,7 +638,7 @@ impl<'a> Parser<'a> {
     /// glob include. The path is resolved relative to the current
     /// frame's directory (or used as-is when absolute).
     ///
-    /// Depth and cycle checks are NOT done here — the cycle check is
+    /// Depth and cycle checks are NOT done here - the cycle check is
     /// done via `self.chain` below, and the depth check lives in
     /// `parse_include` against the include-statement counter (a glob
     /// include's N matches count as one nesting level, not N). The
@@ -684,7 +684,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `name [identity] { … }` — `name` is still under the cursor
+    /// `name [identity] { ... }` - `name` is still under the cursor
     /// when called.
     fn parse_block(&mut self, parent: &str, name: &str) -> Result<(), String> {
         let header_line = self.peek().map(|t| t.line).unwrap_or(1);
@@ -728,8 +728,8 @@ impl<'a> Parser<'a> {
         // An identity argument is only accepted where the block's
         // grammar defines it (sugar for an identity key, a template
         // name, or a filter name). Silently dropping one would let
-        // `babel { key "eth0" { … } }` look interface-scoped while
-        // installing a global key (RFC 8967 §4.1); fail closed.
+        // `babel { key "eth0" { ... } }` look interface-scoped while
+        // installing a global key (RFC 8967 section 4.1); fail closed.
         if identity.is_some()
             && matches!(def.entry, Entry::Single | Entry::Array { identity: None })
         {
@@ -796,14 +796,14 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
-    /// `filter [NAME] { … }` — the body is the verbatim source text
+    /// `filter [NAME] { ... }` - the body is the verbatim source text
     /// between the braces. Brace matching rides the token stream
     /// (string- and comment-aware because the lexer already folded
     /// both into their tokens), so filter syntax such as `case`
     /// blocks, prefix ranges, `#` comments and quoted strings needs no
     /// escaping. The body lowers through the same `body` key the
     /// shared dispatch knows, escaped into the string channel that
-    /// `apply_config_key` unescapes — escape ∘ unescape is identity,
+    /// `apply_config_key` unescapes - escape then unescape is identity,
     /// so the stored body is byte-identical to the source slice.
     fn parse_filter_block(&mut self, open: Tok, identity: Option<String>) -> Result<(), String> {
         let mut depth = 0usize;
@@ -879,7 +879,7 @@ impl<'a> Parser<'a> {
             "ldp.bind" => cfg.ldp_binds.push(LdpBindSpec::default()),
             "roa" => cfg.roas.push(RoaSpec::default()),
             "filter" => cfg.filters.push(FilterSpec::default()),
-            // `[[filter_function]]` — the array-table backing the
+            // `[[filter_function]]` - the array-table backing the
             // top-level `filter-function "name" { ... }` block. The
             // shared dispatch (`apply_filter_function_key`) writes
             // `name`, `params`/`param`, `return_type` and `body`
@@ -932,7 +932,7 @@ impl<'a> Parser<'a> {
 
     /// Hand one `(section, key, value)` triple to the shared dispatch.
     /// `line` is the 1-based source line of the statement the triple
-    /// came from — the key token's line (captured before the parser
+    /// came from - the key token's line (captured before the parser
     /// consumed the statement) so the diagnostic names the statement
     /// that carries the problem, not whatever follows it. It is
     /// converted to the 0-based convention `apply_config_key`

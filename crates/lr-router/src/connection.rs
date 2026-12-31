@@ -1,4 +1,4 @@
-//! Connection abstraction — the embedder owns the transport. The router
+//! Connection abstraction - the embedder owns the transport. The router
 //! talks to its sessions through a [`Connection`] that the embedder provides.
 
 pub trait Connection {
@@ -20,7 +20,7 @@ impl MemoryConn {
     }
 
     /// Make a pair of fresh, unconnected MemoryConns. The loopback
-    /// wiring — bytes drained from one pushed into the other — is the
+    /// wiring - bytes drained from one pushed into the other - is the
     /// embedder's job ([`Connection::push_input`] on one fed from
     /// [`Connection::drain_output`] on the other); the constructor
     /// only provides the two endpoints.

@@ -10,11 +10,11 @@
 //!
 //! This test exercises the opposite side of the gate. When the
 //! binary is built WITHOUT the `exchange-plane` feature (the default
-//! release build — `crates/lr-cli/Cargo.toml` declares the feature
+//! release build - `crates/lr-cli/Cargo.toml` declares the feature
 //! off by default), an operator who writes `exchange_plane = true`
 //! (or passes `--exchange-plane-key`) is asking for a surface the
 //! binary cannot honour. The daemon must fail closed at startup
-//! rather than silently run with a half-configured plane — the
+//! rather than silently run with a half-configured plane - the
 //! `cfg(not(feature = "exchange-plane"))` arm in
 //! `daemon.rs`'s peer loop returns `ExitCode::from(2)` and logs
 //! `peer {label}: exchange_plane requested but this binary was built
@@ -69,7 +69,7 @@ fn exchange_plane_flag_fails_closed_without_feature() {
 
 /// `--exchange-plane-key` alone: a non-empty key list triggers the
 /// same fail-closed arm even when the global `exchange_plane` flag is
-/// not set. The contract is "asked for the plane, got no plane" — the
+/// not set. The contract is "asked for the plane, got no plane" - the
 /// key surface is sufficient evidence of intent.
 #[test]
 fn exchange_plane_key_fails_closed_without_feature() {
@@ -104,7 +104,7 @@ fn exchange_plane_key_fails_closed_without_feature() {
 }
 
 /// A config that asks for neither the flag nor a key must NOT trip
-/// the fail-closed gate even when the feature is off — the binary
+/// the fail-closed gate even when the feature is off - the binary
 /// runs as a plain BGP daemon. This is the regression guard: a
 /// future refactor that drops the `xp_requested` predicate onto a
 /// wrong arm would silently break the plain-daemon path, and this
@@ -147,7 +147,7 @@ fn plain_daemon_does_not_trip_exchange_plane_gate() {
 /// Spawn the daemon with `args`, wait for it to exit, assert exit
 /// code 2 (the documented fail-closed code) and return the captured
 /// log text. Panics if the daemon does not exit within 30 s or exits
-/// with the wrong code — both shapes mean the gate regressed.
+/// with the wrong code - both shapes mean the gate regressed.
 fn spawn_and_wait(tag: &str, args: &[&str]) -> String {
     spawn(tag, args, |child, log_path| {
         let deadline = Instant::now() + Duration::from_secs(30);
@@ -200,7 +200,7 @@ fn spawn_and_wait_short(tag: &str, args: &[&str]) -> String {
                 Ok(None) => {
                     if Instant::now() >= deadline {
                         // Reached the main loop without tripping the
-                        // gate — that is the success path. Kill the
+                        // gate - that is the success path. Kill the
                         // daemon and let the caller assert the log.
                         let _ = child.kill();
                         let _ = child.wait();

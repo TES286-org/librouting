@@ -5,8 +5,8 @@ Rust API in lr_babel. Each test exercises one slice of the surface
 end-to-end through the C ABI.
 
 RFC references:
-  * RFC 8966 — the Babel routing protocol.
-  * RFC 8967 — the HMAC authentication extension.
+  * RFC 8966 - the Babel routing protocol.
+  * RFC 8967 - the HMAC authentication extension.
 """
 
 from __future__ import annotations
@@ -170,7 +170,7 @@ def test_codec_pack_frames_splits_oversized_announcement():
     codec = BabelCodec.new()
     try:
         frame = BabelFrame.empty()
-        # Router-Id + 50 v6 Updates — at a 64-byte body budget the
+        # Router-Id + 50 v6 Updates - at a 64-byte body budget the
         # splitter must produce several frames, each re-emitting the
         # Router-Id before its Updates.
         rid_tlv = Tlv.new(tlv_type_from_u8(6), b"\x00\x00\x01\x02\x03\x04\x05\x06\x07\x08")
@@ -286,7 +286,7 @@ def test_route_table_insert_and_get_v4():
     assert got.metric == 100
     assert got.next_hop == bytes([10, 0, 0, 1])
     # The table marks a freshly-inserted route feasible when no
-    # prior feasibility record exists (RFC 8966 §3.5.2).
+    # prior feasibility record exists (RFC 8966 section 3.5.2).
     assert got.feasible is True
     assert got.installed is False  # install flag is not set by the table
     t.close()
@@ -483,7 +483,7 @@ def test_replay_protection_accept_strictly_higher():
     rp.close()
 
 def test_authenticated_codec_round_trip():
-    """RFC 8967 §3 — encode with a MAC key + packet counter, decode
+    """RFC 8967 section 3 - encode with a MAC key + packet counter, decode
     back with the same key + replay protection. Regression test for
     the cdef drift: the Python declarations previously described a
     DIFFERENT parameter list than the Rust entry points (a key array
@@ -520,7 +520,7 @@ def test_authenticated_codec_round_trip():
 
 
 def test_hello_timestamp_absent():
-    """The Hello timestamp accessor writes (present, ts) — the cdef
+    """The Hello timestamp accessor writes (present, ts) - the cdef
     previously declared a single `uint32_t *out`, shifting the
     register slots: the present byte landed in the ts pointer and the
     timestamp itself in an uninitialized register. A freshly built

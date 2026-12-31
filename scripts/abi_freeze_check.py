@@ -18,12 +18,12 @@ multi-line declarations cbindgen reformatted between versions. A
 comment reflow or a function declaration wrapped across lines (the
 signature itself unchanged) lights up the check even though no
 symbol changed. Since the v1.0.0 cut, cbindgen has reformatted the
-header several times — every reformat broke the gate even when the
+header several times - every reformat broke the gate even when the
 ABI itself was additive.
 
 This script is the precise replacement. For each header it:
 
-1. Strips comments (block `/* ... */` and line `// ...`) — comment
+1. Strips comments (block `/* ... */` and line `// ...`) - comment
    text is not part of the ABI contract.
 2. Joins continuation lines so a multi-line declaration (cbindgen
    wraps long signatures at 80 columns) becomes a single logical
@@ -34,19 +34,19 @@ This script is the precise replacement. For each header it:
 3. Normalises whitespace runs to a single space and trims leading /
    trailing space.
 4. Extracts the four kinds of ABI surface:
-   - `#define NAME VALUE` — preprocessor constants embedders compile
+   - `#define NAME VALUE` - preprocessor constants embedders compile
      against (e.g. `LR_ERR_NULL (-1)`).
-   - `typedef ... NAME;` — type aliases (including `typedef struct
+   - `typedef ... NAME;` - type aliases (including `typedef struct
      Foo { ... } *handle_t;` aliased pointer types).
    - `struct NAME { ... };`, `enum NAME { ... };`,
-     `union NAME { ... };` and `class NAME { ... };` — the field /
+     `union NAME { ... };` and `class NAME { ... };` - the field /
      method layout embedders rely on for `sizeof`, offsets and the
      public method surface.
-   - function declarations — anything that ends with `;`, contains
+   - function declarations - anything that ends with `;`, contains
      a `(`, and is not a typedef / struct / enum / class. For the
      C++ header, `inline RET name(params) { ... }` definitions are
      captured as `RET name(params)` (the body is implementation
-     detail — embedders depend on the signature only).
+     detail - embedders depend on the signature only).
 5. Compares the two extracted sets and reports only the symbols that
    were actually removed or whose signature changed.
 
@@ -83,7 +83,7 @@ HEADERS: Tuple[str, ...] = ("include/lr_ffi.h", "include/librouting.hpp")
 # directives, so we do not need to handle backslash continuations.
 DEFINE_RE = re.compile(r"^#define\s+([A-Za-z_][A-Za-z0-9_]*)\s+(.*)$")
 
-# A typedef line. `typedef <stuff> NAME;` — we capture the trailing
+# A typedef line. `typedef <stuff> NAME;` - we capture the trailing
 # NAME (the alias) and use the full normalised text as the signature.
 # This catches `typedef int32_t lr_session_id_t;`, `typedef struct
 # OpaqueFoo *lr_foo_t;` and `typedef struct Foo { ... } *handle_t;`
@@ -94,7 +94,7 @@ TYPEDEF_RE = re.compile(r"^typedef\s+(.*)\b([A-Za-z_][A-Za-z0-9_]*)\s*;\s*$")
 # and the tag name so `struct Foo` and `class Foo` do not collide.
 # `class` is C++ only and is the only addition over the C struct /
 # enum / union set. The `[^{]*` after the tag name accommodates a
-# C++ base-class list (`class Foo : public Bar { ... }`) — the tag
+# C++ base-class list (`class Foo : public Bar { ... }`) - the tag
 # is still captured, and the body (including the base list) is the
 # signature.
 #
@@ -125,7 +125,7 @@ FUNC_DECL_RE = re.compile(
 
 # A C++ inline function definition opener. The body is stripped
 # before the FUNC_DECL_RE check, leaving `inline RET name(params) ;`
-# — we capture `inline` here so we can strip it before normalising
+# - we capture `inline` here so we can strip it before normalising
 # the signature (the `inline` storage-class specifier is not part
 # of the ABI; what matters is the return type, name, parameters
 # and const-ness).
@@ -179,7 +179,7 @@ def strip_comments(text: str) -> str:
         if text[i : i + 2] == "/*":
             end = text.find("*/", i + 2)
             if end == -1:
-                # Unterminated comment — drop the rest. cbindgen never
+                # Unterminated comment - drop the rest. cbindgen never
                 # emits one; this is defensive.
                 break
             i = end + 2
@@ -212,7 +212,7 @@ def unwrap_namespaces(text: str) -> str:
     whitespace so the inner constructs are exposed at depth 0.
 
     Nested namespaces are handled correctly because we walk at
-    depth 0 — once we strip the outer namespace, the inner one
+    depth 0 - once we strip the outer namespace, the inner one
     becomes a top-level block we strip in the next pass. We do a
     single pass for now because the librouting header only carries
     one top-level namespace; if a future header nests namespaces,
@@ -247,7 +247,7 @@ def unwrap_namespaces(text: str) -> str:
                 elif c == "}":
                     depth -= 1
                     if depth == 0:
-                        # Drop this closing brace — it closes the
+                        # Drop this closing brace - it closes the
                         # namespace, not anything inside. Replace
                         # with a newline so the next construct starts
                         # on its own line.
@@ -287,7 +287,7 @@ def join_logical_blocks(text: str) -> List[str]:
     regex extraction. Each block is either:
     - a preprocessor directive (starts with `#`)
     - a function declaration (`RET name(params);`)
-    - a function definition (`inline RET name(params) { body }` —
+    - a function definition (`inline RET name(params) { body }` -
       the body is stripped before extraction so the signature is
       what we compare)
     - a typedef (`typedef ... NAME;`)
@@ -332,10 +332,10 @@ def strip_inline_body(block: str) -> str:
     matcher can pick it up. Returns the input unchanged for blocks
     that are not inline function definitions.
 
-    The body is implementation detail — embedders depend on the
+    The body is implementation detail - embedders depend on the
     signature (return type, name, parameters, const-ness) only.
     """
-    # Find the first `{` at brace depth 0 — that opens the body.
+    # Find the first `{` at brace depth 0 - that opens the body.
     # If there is no `{`, the block is a declaration ending in `;`
     # (already in the right shape for FUNC_DECL_RE).
     depth = 0
@@ -373,8 +373,8 @@ def strip_inline_body(block: str) -> str:
         i += 1
     # `signature = block[:open_brace_idx] + ';'`
     signature = block[:open_brace_idx].rstrip()
-    # Preserve a `const` qualifier that comes between `)` and `{` —
-    # `void Foo::bar() const { ... }` — by walking back from the
+    # Preserve a `const` qualifier that comes between `)` and `{` -
+    # `void Foo::bar() const { ... }` - by walking back from the
     # brace to capture trailing `const`. We already sliced at the
     # brace so the `const` (if any) is in the signature slice.
     return f"{signature} ;"
@@ -414,7 +414,7 @@ def extract_surface(text: str) -> AbiSurface:
             surf.structs[f"{kind} {tag}"] = block
             continue
         # A typedef line may itself be `typedef struct Foo { ... }
-        # *handle_t;` — the join step already collapsed it to one
+        # *handle_t;` - the join step already collapsed it to one
         # block. We capture the alias name and the full text as the
         # signature.
         m = TYPEDEF_RE.match(block)
@@ -422,14 +422,14 @@ def extract_surface(text: str) -> AbiSurface:
             alias = m.group(2)
             surf.typedefs[alias] = block
             continue
-        # A C++ inline function definition has a body — strip it
+        # A C++ inline function definition has a body - strip it
         # first so the signature is what we compare. The result is
         # `inline RET name(params) ;` (or `... ) const ;`), which
         # the FUNC_DECL_RE matcher handles after we drop the
         # `inline` prefix.
         candidate = strip_inline_body(block)
         # `inline` is a storage-class specifier, not part of the
-        # ABI — drop it before signature comparison so a transition
+        # ABI - drop it before signature comparison so a transition
         # from a header-only inline definition to a non-inline
         # declaration (or vice versa) does not register as a
         # signature change.
@@ -448,7 +448,7 @@ def extract_surface(text: str) -> AbiSurface:
         if m:
             name = m.group("name")
             # Reconstruct the canonical signature:
-            # `ret name(params);` — the `const` (if any) is in
+            # `ret name(params);` - the `const` (if any) is in
             # `params` because the regex captures `[^;]*` for the
             # parameter list. That is fine for the comparator: two
             # surfaces with the same `ret name(params);` form
@@ -535,9 +535,9 @@ def main(argv: List[str]) -> int:
                 print(f"      head:     {new}")
     if total:
         print(
-            f"\n::error::Breaking C ABI change since {baseline} — "
+            f"\n::error::Breaking C ABI change since {baseline} - "
             f"{total} symbol(s) removed or modified. Per "
-            "docs/RELEASE-PLAN.md §1 Tier 2, a breaking ABI change "
+            "docs/RELEASE-PLAN.md section 1 Tier 2, a breaking ABI change "
             "is a major version bump."
         )
         return 1

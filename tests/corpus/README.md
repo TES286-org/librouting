@@ -24,7 +24,7 @@ tests/corpus/
 - Every `.expected.lr` is the byte-for-byte output of
   `lr-daemon translate <dialect> <case>.conf` (stdout only).
 - Every `.expected.lr` round-trips through the daemon loader
-  (`config_dsl` parse + `finalize`) — the generated DSL is always
+  (`config_dsl` parse + `finalize`) - the generated DSL is always
   loadable.
 - `# UNMAPPED:` comments mark lines the converter cannot map. They are
   part of the contract: a line that has no lr equivalent (e.g. BIRD
@@ -53,7 +53,7 @@ Two harnesses check the corpus, sharing the same data files:
 
 ## Regenerating after an intentional converter change
 
-Both harnesses honour `LR_CORPUS_UPDATE=1` — set it to rewrite every
+Both harnesses honour `LR_CORPUS_UPDATE=1` - set it to rewrite every
 `.expected.lr` from the current converter output instead of
 diffing:
 
@@ -63,18 +63,18 @@ LR_CORPUS_UPDATE=1 cargo test -p lr-cli --bin lr-daemon translate::corpus_tests
 LR_CORPUS_UPDATE=1 ./tests/interop/translate_corpus.sh
 ```
 
-Review the diff of the regenerated files before committing — a
+Review the diff of the regenerated files before committing - a
 surprising change in a `.expected.lr` is the signal the converter
 regressed (or improved) in a way the corpus did not intend.
 
 ## Adding a case
 
-1. Pick a shape the converter maps (or should map) — a real BIRD or
+1. Pick a shape the converter maps (or should map) - a real BIRD or
    FRR idiom from a first-hand source (RFC, BIRD manual, FRR user
    guide).
 2. Add `<case>.conf` under `bird/` or `frr/`.
-3. Generate the expected output:
-   `LR_CORPUS_UPDATE=1 cargo test -p lr-cli --bin lr-daemon translate::corpus_tests`
+3. Generate the expected output: `LR_CORPUS_UPDATE=1 cargo test -p lr-cli --bin
+   lr-daemon translate::corpus_tests`
 4. Review `<case>.expected.lr`: every `# UNMAPPED:` line should be
    a genuine gap (no lr equivalent), not a line that changes behaviour
    if dropped. If it is the latter, fix the converter and regenerate.

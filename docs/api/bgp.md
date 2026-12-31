@@ -12,7 +12,7 @@ on `lr-bgp` and on `lr-router`. Labelled unicast is on by default.
 
 Layer 1, the codec. `lr_bgp::BgpCodec` is a re-export of
 `lr_bgp::codec::BgpCodec`, and `encode` comes from
-`lr_core::codec::Encoder` — not from `lr_bgp::codec`:
+`lr_core::codec::Encoder` - not from `lr_bgp::codec`:
 
 ```rust
 use lr_bgp::codec::BgpCodec;
@@ -58,12 +58,12 @@ arm/cancel a timer, install or withdraw a route, close); `feed_bytes`
 takes `&[u8]` and returns `Result<Vec<BgpAction>, ParseError>`.
 `peer.state()`, `peer.is_established()` and `peer.message_stats()` are
 the observable state. `peer.otc_withheld()` counts the routes the
-RFC 9234 §5 egress rule refused on this session — a configured role
+RFC 9234 section 5 egress rule refused on this session - a configured role
 withholding a route that already carried OTC; `DefaultRouter` turns
 the first nonzero reading into one log line per session lifetime.
 `peer.last_sent_notification()` reports the
-NOTIFICATION the FSM last queued — the RFC 4271 §4.5 error code,
-subcode and the diagnostic text from the Data field — so an
+NOTIFICATION the FSM last queued - the RFC 4271 section 4.5 error code,
+subcode and the diagnostic text from the Data field - so an
 embedder can classify a close the FSM initiated (a malformed UPDATE,
 a hold-timer expiry) without reading the wire; `DefaultRouter`
 surfaces it as the session's `last_error` kind and a log line.
@@ -89,7 +89,7 @@ import and export pipeline reads. `role_override` and `confederation`
 (RFC 5065/6793) are the other inputs.
 
 Best-path selection is a pure function over a route slice; `multipath`
-returns `Option<Vec<&Route>>` — `None` only for an empty input,
+returns `Option<Vec<&Route>>` - `None` only for an empty input,
 otherwise the best path and its equal-cost peers, capped at
 `cfg.multipath`. The members come back best-first: the first one is
 the path `select` returns, and the cap keeps the best of the
@@ -114,8 +114,8 @@ session-level knobs below.
 
 | Knob | Default | Effect |
 | --- | --- | --- |
-| `hold_time`, `keepalive` | 90 s, 0 = hold/3 | RFC 4271 §4.2 |
-| `mrai_ms` | 0 (off) | Minimum interval between UPDATEs per prefix, RFC 4271 §9.2.1.1; explicit value turns pacing on |
+| `hold_time`, `keepalive` | 90 s, 0 = hold/3 | RFC 4271 section 4.2 |
+| `mrai_ms` | 0 (off) | Minimum interval between UPDATEs per prefix, RFC 4271 section 9.2.1.1; explicit value turns pacing on |
 | `mp_families` | IPv4 unicast | Families advertised in OPEN, RFC 4760 |
 | `add_path` | false | RFC 7911 send + receive |
 | `extended_next_hop` | empty | RFC 5549 tuples `(AFI, SAFI, NH-AFI)` |
@@ -123,9 +123,9 @@ session-level knobs below.
 | `long_lived_gr`, `long_lived_stale_time` | off | RFC 9494; needs `graceful_restart` |
 | `maximum_prefix`, `_action`, `_threshold` | none, `Warn`, 75 | Per-peer prefix ceiling |
 | `default_ipv4_unicast` | true | FRR `bgp default ipv4-unicast` posture |
-| `local_as_tolerance` | 0 | AS-loop tolerance, FRR `allowas-in`, RFC 4271 §9.1.2 |
+| `local_as_tolerance` | 0 | AS-loop tolerance, FRR `allowas-in`, RFC 4271 section 9.1.2 |
 | `soft_reconfig_inbound` | false | Retain the pre-policy Adj-RIB-In |
-| `collision_group`, `locally_initiated` | `None`, false | RFC 4271 §6.8 collision resolution |
+| `collision_group`, `locally_initiated` | `None`, false | RFC 4271 section 6.8 collision resolution |
 
 `PeerConfig` carries the per-peer subset under the same names where the
 concept is shared. Three names differ: `enhanced_route_refresh` is
@@ -152,23 +152,23 @@ area)`, `::ospfv3(rid, area)` or `::babel(local_addr)`, then chain
 
 Every inbound UPDATE is graded before its routes reach the Adj-RIB-In:
 `lr_bgp::update_error::validate_update(&Update, &UpdateSession)`
-returns `UpdateVerdict::Withdraw(reason)` — every route in the message
-is withdrawn, the session stays up, the reason is logged — or
-`UpdateVerdict::Discard(attrs)` — the listed attributes are dropped
+returns `UpdateVerdict::Withdraw(reason)` - every route in the message
+is withdrawn, the session stays up, the reason is logged - or
+`UpdateVerdict::Discard(attrs)` - the listed attributes are dropped
 and processing continues. `BgpPeer` applies the verdict itself; the
 function is public for replay tooling and tests.
 
-RFC 7606 §4 splits the framing failures the same way. An attribute-list
+RFC 7606 section 4 splits the framing failures the same way. An attribute-list
 error whose Total Attribute Length still locates the NLRI (the last
-attribute overruns the list, or fewer than 3 — 4 with the Extended
-Length bit — octets remain for an attribute header) is treat-as-withdraw
+attribute overruns the list, or fewer than 3 - 4 with the Extended
+Length bit - octets remain for an attribute header) is treat-as-withdraw
 too: the codec decodes the NLRI through the declared lengths and
 `BgpCodec::decode_bgp` / `decode_slice` surface
 `BgpError::TreatAsWithdraw { update, reason, consumed }` carrying the
 salvaged message. `BgpPeer::feed_bytes` turns it into the withdrawal
 actions and keeps the session; the frame is consumed either way.
 Framing the message cannot recover from still resets the session with
-the RFC 4271 §6.3 NOTIFICATION: a Total Attribute Length too large for
+the RFC 4271 section 6.3 NOTIFICATION: a Total Attribute Length too large for
 the message, a bad Withdrawn Routes or NLRI field (Invalid Network
 Field), a repeated MP attribute, and the MP_REACH_NLRI /
 MP_UNREACH_NLRI framing failures.
@@ -200,14 +200,14 @@ and an unknown handle.
 
 The per-knob CLI flags, TOML keys and binding names are one table in
 [`compat-matrix.md`](compat-matrix.md); this list is the Rust surface.
-The remaining router methods — `set_add_path_max_paths(n)`,
+The remaining router methods - `set_add_path_max_paths(n)`,
 `set_ebgp_requires_policy(on)`, `set_session_policy(h, import, export)`,
 `add_aggregate(prefix)`, `remove_aggregate(&prefix)`,
-`originate_labeled(prefix, family, stack, next_hop)` — are described by
+`originate_labeled(prefix, family, stack, next_hop)` - are described by
 the bullets below. Two of them deserve their semantics spelled out:
 
 - **RFC 8212.** With `set_ebgp_requires_policy(true)`, an *external*
-  session — eBGP or a confederation boundary, RFC 8212 §1 — with no
+  session - eBGP or a confederation boundary, RFC 8212 section 1 - with no
   declared import policy discards every received route, and one with no
   declared export policy advertises nothing. `set_session_policy`
   declares presence per direction; the library default is off.
@@ -226,15 +226,15 @@ max-prefix, are in [`../examples/`](../examples/).
   for the session's families; it takes effect only if the peer offers it
   too. Peers that negotiated it receive every ranked path under its own
   wire path identifier (rank slot + 1); other peers see the best path.
-- **Extended next-hop / MP-BGP** (RFC 5549, RFC 8950). The 6-byte tuple
-  form `<AFI:2, SAFI:2, NH-AFI:2>` is what BIRD 2 and FRR send and
-  accept; the builders above cover the dual-stack session modes.
-  Inbound, an IPv6 next hop for IPv4 NLRI carries one of the RFC 8950
-  §3 forms — a 16-octet single address, or the 32-octet RFC 2545 §3
-  global + link-local pair (an unspecified or link-local first slot
-  forwards via the link-local second slot) — and both require the
-  `(1, 1, 2)` tuple negotiated in OPEN; without it the FSM treats
-  every route the message advertises as withdrawn (RFC 7606 §2).
+- **Extended next-hop / MP-BGP** (RFC 5549, RFC 8950). The 6-byte tuple form
+  `<AFI:2, SAFI:2, NH-AFI:2>` is what BIRD 2 and FRR send and accept; the
+  builders above cover the dual-stack session modes. Inbound, an IPv6 next hop
+  for IPv4 NLRI carries one of the RFC 8950 section 3 forms - a 16-octet single
+  address, or the 32-octet RFC 2545 section 3 global + link-local pair (an
+  unspecified or link-local first slot forwards via the link-local second slot)
+  - and both require the `(1, 1, 2)` tuple negotiated in OPEN; without it the
+  FSM treats every route the message advertises as withdrawn (RFC 7606 section
+  2).
 - **Labelled unicast** (RFC 8277, feature `labeled_unicast`, on by
   default). Add `NlriFamily::IPV4_LABELED_UNICAST` to `mp_families` and
   originate with `originate_labeled`.
@@ -242,26 +242,26 @@ max-prefix, are in [`../examples/`](../examples/).
   the restart window. After a transport failure, `DefaultRouter::tick`
   enforces each family's retention deadline. When the peer reconnects,
   the End-of-RIB marker clears the unrefreshed paths for its address
-  family. `long_lived` adds per-family stale time (RFC 9494 §4.2). The
+  family. `long_lived` adds per-family stale time (RFC 9494 section 4.2). The
   restarting side is a first-class posture: set
   `with_graceful_restart_state(true)` on the config a speaker builds
   when it resumes with its forwarding state preserved, and the OPEN
-  carries the R bit (§4.1) until every family's End-of-RIB
-  re-advertisement finished — a session re-established mid-recovery
+  carries the R bit (section 4.1) until every family's End-of-RIB
+  re-advertisement finished - a session re-established mid-recovery
   still announces the restart, a later flap does not.
-- **End-of-RIB** (RFC 4724 §2). The router sends one marker after the
+- **End-of-RIB** (RFC 4724 section 2). The router sends one marker after the
   initial routing table for each active family in its Loc-RIB pipeline.
   IPv4 unicast uses an empty UPDATE. Multiprotocol families use an
   empty MP_UNREACH_NLRI. Embedders driving a peer directly can call
   `BgpPeer::send_end_of_rib_for(family)` or the C ABI
   `lr_bgp_peer_send_end_of_rib` after sending that family's table.
-- **Multiprotocol egress** (RFC 4760 §8). Both OPEN messages must
+- **Multiprotocol egress** (RFC 4760 section 8). Both OPEN messages must
   advertise the family before the peer sends multiprotocol
   announcements, withdrawals, or End-of-RIB markers, including BGP-LS
   UPDATEs. Classic IPv4 unicast follows the local IPv4 activation
   setting. An IPv6 next hop for IPv4 unicast also requires the
-  negotiated Extended Next Hop tuple (RFC 8950 §4).
-- **Aggregation** (RFC 4271 §9.2.2.2). `add_aggregate(prefix)`
+  negotiated Extended Next Hop tuple (RFC 8950 section 4).
+- **Aggregation** (RFC 4271 section 9.2.2.2). `add_aggregate(prefix)`
   originates the aggregate while a more specific is in the Loc-RIB, with
   an empty AS_PATH, ATOMIC_AGGREGATE and AGGREGATOR, and withdraws it
   when the last specific goes away. The AGGREGATOR carries the speaker
@@ -274,7 +274,7 @@ max-prefix, are in [`../examples/`](../examples/).
   decodes the collector side and drains several messages per read. The
   per-peer header carries the session's transport peer address (the
   connected socket's remote address, which `set_session_peer_address`
-  records before the session starts — RFC 7854 §3.3's V flag marks an
+  records before the session starts - RFC 7854 section 3.3's V flag marks an
   IPv6 session, whose header then carries the full 16-byte address; an
   IPv4 session carries the address in the field's low 4 bytes, and a
   session with no address known falls back to the BGP Identifier).
@@ -282,8 +282,8 @@ max-prefix, are in [`../examples/`](../examples/).
   `MrtRecord::Rib(RibTable)` carries `prefix` and `entries`; with the
   default `bgp` feature `lr_mrt::walk_attributes(&entry)` decodes the
   path attributes into an `AttrSummary`, and `MrtRibDump::encode` writes
-  BIRD's `protocol mrt` shape. Replay a dump — or a BMP-monitored prefix
-  — with `originate_with_attributes`.
+  BIRD's `protocol mrt` shape. Replay a dump - or a BMP-monitored prefix
+  -- with `originate_with_attributes`.
 
 ### GTSM (RFC 5082)
 
@@ -292,14 +292,14 @@ drops inbound segments below the minimum, and the library never inspects
 a TTL on the wire. `Gtsm::single_hop()` arms TTL 255 in both directions
 via `arm_listener_gtsm(&listener, &gtsm)` and
 `connect_gtsm(addr, &gtsm, Duration::from_secs(5), None)`. The fourth
-argument is an optional `local` address — when supplied, the connector
+argument is an optional `local` address - when supplied, the connector
 `bind(2)`s the raw socket to it before `connect(2)` so the SYN carries
 the configured source IP alongside the high outbound TTL (BIRD
 `local <ip>` + `ttl security` parity).
 
 `Gtsm::multihop(hops)` sets the outbound TTL to `hops` and the minimum
 inbound TTL to `255 - hops + 1`. Arm the connector with the outbound TTL
-only — a minimum-TTL filter on the connector drops the SYN-ACK.
+only - a minimum-TTL filter on the connector drops the SYN-ACK.
 
 ### FRR and BIRD parity
 
@@ -311,7 +311,7 @@ only — a minimum-TTL filter on the connector drops the SYN-ACK.
 - `BestPathConfig::deterministic_router_id` (default true) is the
   inverse of FRR's `bgp bestpath compare-routerid`: true means lowest
   router ID wins (RFC 5004), false means oldest route wins.
-- Locally originated paths (`RouteOrigin::proto == 2` — network
+- Locally originated paths (`RouteOrigin::proto == 2` - network
   origination, aggregates, redistribution copies) are preferred over
   learned paths right after LOCAL_PREF, matching FRR's bestpath step 3.
   A local route whose route-map prepended AS numbers, or an aggregate
@@ -337,7 +337,7 @@ binding and the monotonic per-key sequence.
 `BgpPeer::set_exchange_plane(cfg)` advertises the capability for one
 session and `BgpPeer::exchange_plane_session()` is the result after OPEN
 (`None` when the peer did not join; the session is unaffected either
-way, RFC 5492 §3). `DefaultRouter::set_session_exchange_plane(h, cfg)`
+way, RFC 5492 section 3). `DefaultRouter::set_session_exchange_plane(h, cfg)`
 attaches it before `start_session`, `exchange_plane_records(h)` returns
 the verified records per prefix, and the daemon wires the same surface
 from `[bgp] exchange_plane` plus `exchange_plane_keys` with a per-peer
@@ -345,22 +345,22 @@ override.
 
 ## RFCs
 
-- RFC 4271 — message format, FSM, decision process, MRAI, aggregation;
-  RFC 7606 grades its §6.3 UPDATE error handling (see above).
+- RFC 4271 - message format, FSM, decision process, MRAI, aggregation;
+  RFC 7606 grades its section 6.3 UPDATE error handling (see above).
 - RFC 4456 route reflection, RFC 5065 confederations, RFC 7947 route
-  servers, RFC 9234 OTC, RFC 4271 §6.8 collision resolution.
+  servers, RFC 9234 OTC, RFC 4271 section 6.8 collision resolution.
 - RFC 4760 MP-BGP, RFC 5549 and RFC 8950 extended next-hop, RFC 7911
   Add-Path, RFC 2918 and RFC 7313 route refresh.
 - RFC 4724 graceful restart, RFC 9494 LLGR, RFC 8326 graceful shutdown.
 - RFC 8212 default eBGP policy, RFC 5004 deterministic tie-breaking,
   RFC 4784 multipath.
 - RFC 8277 labelled unicast, RFC 7854 BMP, RFC 6396 MRT, RFC 5082 GTSM,
-  RFC 5881 §5 for the single-hop TTL filter.
-- RFC 5492 — the capability-negotiation rule the exchange plane follows.
+  RFC 5881 section 5 for the single-hop TTL filter.
+- RFC 5492 - the capability-negotiation rule the exchange plane follows.
 
 ## See also
 
-- [`compat-matrix.md`](compat-matrix.md) — daemon knob names.
-- [`router.md`](router.md) — sessions, events and redistribution.
-- [`policy.md`](policy.md) — import/export hooks a BGP session runs.
-- [`../RFC_MAP.md`](../RFC_MAP.md) — the full coverage table.
+- [`compat-matrix.md`](compat-matrix.md) - daemon knob names.
+- [`router.md`](router.md) - sessions, events and redistribution.
+- [`policy.md`](policy.md) - import/export hooks a BGP session runs.
+- [`../RFC_MAP.md`](../RFC_MAP.md) - the full coverage table.

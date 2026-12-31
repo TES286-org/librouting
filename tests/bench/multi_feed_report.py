@@ -5,7 +5,7 @@ The target (see multi_feed.sh) learns one feed per configured peer and
 runs best-path selection across them. "Settled" means: every session
 Established, every session's Adj-RIB-In count and the Loc-RIB's BGP
 prefix count unchanged for SETTLE_SECONDS, and the counts inside the
-shape the accept-all import policy guarantees — every announced
+shape the accept-all import policy guarantees - every announced
 prefix lands, so the target must hold at least what the largest
 source holds, and no more than every source combined.
 """
@@ -187,7 +187,7 @@ def main() -> int:
         source_mems[api] = memory
 
     # The target exports nothing; a source whose Loc-RIB moved is the
-    # reflection loop come back — fail loudly instead of benching a
+    # reflection loop come back - fail loudly instead of benching a
     # rewritten table.
     for api, count in source_counts.items():
         if bgp_count(api) != count:

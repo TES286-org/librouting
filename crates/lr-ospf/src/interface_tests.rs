@@ -10,7 +10,7 @@ fn el(router_id: u32, ip: u32, priority: u8, stated_dr: u32, stated_bdr: u32) ->
     }
 }
 
-/// §9.4 step 2: routers that declared themselves BDR (but not DR)
+/// section 9.4 step 2: routers that declared themselves BDR (but not DR)
 /// win BDR election; step 3: self-declared DR wins DR election.
 #[test]
 fn elect_basic() {
@@ -21,13 +21,13 @@ fn elect_basic() {
     ];
     let (dr, bdr) = elect(&electors, 0x0a00_0063);
     assert_eq!(dr, 0x0a00_0001);
-    // bdr: 2 declared itself BDR; per §9.4 step 2, only routers that
-    // declared themselves BDR (and not DR) are eligible — so 2 wins
+    // bdr: 2 declared itself BDR; per section 9.4 step 2, only routers that
+    // declared themselves BDR (and not DR) are eligible - so 2 wins
     // over the higher-priority 3.
     assert_eq!(bdr, 0x0a00_0002);
 }
 
-/// §9.4 step 2 fallback: nobody declares BDR → highest priority
+/// section 9.4 step 2 fallback: nobody declares BDR -> highest priority
 /// among the non-DR-declarers, router-id breaking ties.
 #[test]
 fn elect_bdr_fallback_priority() {
@@ -37,11 +37,11 @@ fn elect_bdr_fallback_priority() {
         el(2, 0x0a00_0002, 200, 0, 0),
     ];
     let (_dr, bdr) = elect(&electors, 0x0a00_0063);
-    // 3 and 2 tie on priority → highest router-id wins.
+    // 3 and 2 tie on priority -> highest router-id wins.
     assert_eq!(bdr, 0x0a00_0003);
 }
 
-/// §9.4 step 3 fallback: nobody declares DR → DR = newly elected
+/// section 9.4 step 3 fallback: nobody declares DR -> DR = newly elected
 /// BDR (the same neighbor identity, not 0).
 #[test]
 fn elect_dr_falls_back_to_bdr() {
@@ -51,8 +51,8 @@ fn elect_dr_falls_back_to_bdr() {
     assert_eq!(dr, 0x0a00_0002, "DR must fall back to the elected BDR");
 }
 
-/// §9.4 step 4: a router that ends up claiming both DR and BDR in
-/// round 1 must re-run the election claiming itself DR — the BDR
+/// section 9.4 step 4: a router that ends up claiming both DR and BDR in
+/// round 1 must re-run the election claiming itself DR - the BDR
 /// then moves to another router (BIRD's second round in
 /// ospf_dr_election).
 #[test]
@@ -70,7 +70,7 @@ fn elect_step4_repeat_resolves_double_claim() {
     );
 }
 
-/// §9.4 step 4 must NOT fire when our status is unchanged: a DR
+/// section 9.4 step 4 must NOT fire when our status is unchanged: a DR
 /// already claiming itself stays, and the BDR is picked normally.
 #[test]
 fn elect_step4_stable_when_unchanged() {
@@ -80,13 +80,13 @@ fn elect_step4_stable_when_unchanged() {
         el(9, 0x0a00_0009, 5, 0, 0),
     ];
     // Self = router 9 (no claims): round 1 yields DR=1, BDR=2; we
-    // are neither → no repeat.
+    // are neither -> no repeat.
     let (dr, bdr) = elect(&electors, 0x0a00_0009);
     assert_eq!(dr, 0x0a00_0001);
     assert_eq!(bdr, 0x0a00_0002);
 }
 
-/// §9.4 step 1: routers with priority 0 never take part — not as
+/// section 9.4 step 1: routers with priority 0 never take part - not as
 /// DR, not as BDR, and they are excluded from the fallback pools.
 #[test]
 fn elect_excludes_priority_zero() {
@@ -101,8 +101,8 @@ fn elect_excludes_priority_zero() {
 
 /// A lone eligible router elects itself DR. The BDR is none
 /// (0.0.0.0): after the step-4 repeat the router claims itself DR,
-/// leaving nobody eligible for BDR — same outcome as BIRD's second
-/// election round (nbdr = NULL) and RFC 2328 §9.4 step 2 (the
+/// leaving nobody eligible for BDR - same outcome as BIRD's second
+/// election round (nbdr = NULL) and RFC 2328 section 9.4 step 2 (the
 /// fallback pool excludes DR-declarers).
 #[test]
 fn elect_lone_router_is_dr() {
@@ -158,12 +158,12 @@ fn fsm_enters_dr_and_backup() {
     iface.step(IfEvent::InterfaceUp);
     assert_eq!(iface.state, IfState::Waiting);
 
-    // Only we are present and eligible → we become DR.
+    // Only we are present and eligible -> we become DR.
     iface.step(IfEvent::NeighborChange { elector: vec![] });
     assert_eq!(iface.state, IfState::Dr);
     assert_eq!(iface.dr, 0x0a00_0009);
 
-    // A higher-priority router appears → it becomes DR; we drop to
+    // A higher-priority router appears -> it becomes DR; we drop to
     // Backup (we claim DR from the previous round, so the step-4
     // repeat reclassifies us as its BDR).
     iface.step(IfEvent::NeighborChange {
@@ -174,7 +174,7 @@ fn fsm_enters_dr_and_backup() {
     assert_eq!(iface.state, IfState::Backup);
 }
 
-// ---- OSPFv3 election (RFC 5340 §4.1.2 — identity = Router ID) ----
+// ---- OSPFv3 election (RFC 5340 section 4.1.2 - identity = Router ID) ----
 
 fn el3(router_id: u32, priority: u8, stated_dr: u32, stated_bdr: u32) -> V3Elector {
     V3Elector {
@@ -185,13 +185,13 @@ fn el3(router_id: u32, priority: u8, stated_dr: u32, stated_bdr: u32) -> V3Elect
     }
 }
 
-/// §9.4 steps 2/3 on Router-ID identity over a fresh two-router
-/// segment — and the convergence across rounds the claims exchange
+/// section 9.4 steps 2/3 on Router-ID identity over a fresh two-router
+/// segment - and the convergence across rounds the claims exchange
 /// produces. Round 1 at the *lower* Router ID elects router 2 into
 /// both roles (no step-4 repeat fires for a DR-Other router); the
 /// next election, run once the Hellos carry router 2's own repeat
 /// result (it claims DR, router 1 is its BDR), converges both
-/// routers on (DR=2, BDR=1) — the same two-round convergence FRR's
+/// routers on (DR=2, BDR=1) - the same two-round convergence FRR's
 /// `dr_election` produces.
 #[test]
 fn elect_v3_fresh_segment() {
@@ -227,7 +227,7 @@ fn elect_v3_priority_and_claims() {
     assert_eq!(bdr, 2, "the BDR claimant beats higher-priority router 3");
 }
 
-/// §9.4 step 4 v3 form: the router that ends up claiming both roles
+/// section 9.4 step 4 v3 form: the router that ends up claiming both roles
 /// re-runs the election so the BDR moves to the other router.
 #[test]
 fn elect_v3_step4_resolves_double_claim() {
@@ -237,7 +237,7 @@ fn elect_v3_step4_resolves_double_claim() {
     assert_eq!(bdr, 3);
 }
 
-/// Priority-0 routers are ineligible (§9.4 step 1) and a lone
+/// Priority-0 routers are ineligible (section 9.4 step 1) and a lone
 /// eligible router elects itself DR with no BDR.
 #[test]
 fn elect_v3_excludes_priority_zero_and_lone_router() {

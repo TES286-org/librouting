@@ -3,7 +3,7 @@
 #
 # Reproduces the reported Windows production topology on a Linux veth
 # pair across two user namespaces (lr's own, and a second one holding
-# the BIRD side, entered with nsenter — no /run/netns mounts needed):
+# the BIRD side, entered with nsenter - no /run/netns mounts needed):
 #
 #   lr (router-id 172.23.10.102)
 #     veth0a (dual-stack babel link): fe80::1 + 169.254.6.1/24
@@ -72,7 +72,7 @@ DECODE="$PWD/tests/interop/babel_decode.py"
 
 # ---- topology: lr's namespace + a second namespace for BIRD ----
 # The second namespace is held by a plain `unshare -n sleep` child and
-# entered with nsenter through /proc — works inside `unshare -Urn`
+# entered with nsenter through /proc - works inside `unshare -Urn`
 # without the /run/netns mount machinery `ip netns` needs.
 unshare -n sleep 600 &
 BIRD_NS=$!
@@ -111,7 +111,7 @@ sleep 0.5
 # pcap_sniff.py instead of tcpdump: tcpdump's mandatory privilege drop
 # calls initgroups()/setgroups(), which the kernel denies inside an
 # unprivileged user namespace ("Couldn't change to 'root' ... Operation
-# not permitted") — it dies before capturing a single packet. The
+# not permitted") - it dies before capturing a single packet. The
 # AF_PACKET raw socket needs only CAP_NET_RAW, which this fresh user
 # namespace grants, and emits the same classic pcap the decoder reads.
 python3 "$REPO/tests/interop/pcap_sniff.py" veth0a "$OUT/babel.pcap" 6696 2>"$OUT/sniff.log" &
@@ -158,7 +158,7 @@ protocol babel interconn {
 protocol bgp rr_hk01 {
     local as 4242420078;
     neighbor 172.23.10.102 as 4242420078;
-    # Passive: lr originates the connection (the production shape — the
+    # Passive: lr originates the connection (the production shape - the
     # peer is reachable only through the Babel-learned route). Two
     # simultaneous openers would trade RFC 4271 6.8 collisions until the
     # retry timers separate them, which is real but noisy in a test.

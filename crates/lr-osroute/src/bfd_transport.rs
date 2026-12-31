@@ -1,32 +1,32 @@
 //! BFD UDP transport (RFC 5881 single-hop, RFC 5883 multihop).
 //!
-//! BFD Control packets ride UDP between the well-known ports — this
+//! BFD Control packets ride UDP between the well-known ports - this
 //! module owns the socket model BIRD uses, so lr speakers and BIRD
 //! interoperate out of the box:
 //!
 //! - One **shared receive socket** per (address family, mode) bound
-//!   to the well-known port: 3784 single-hop (RFC 5881 §4) or 4784
-//!   multihop (RFC 5883 §5). Incoming packets are demultiplexed to
+//!   to the well-known port: 3784 single-hop (RFC 5881 section 4) or 4784
+//!   multihop (RFC 5883 section 5). Incoming packets are demultiplexed to
 //!   sessions by Your Discriminator (or by source address for
 //!   discovery packets) one layer up, in the daemon.
 //! - One **transmit socket per session** bound to an ephemeral source
 //!   port in 49152-65535, the same port for every packet of the
-//!   session (RFC 5881 §4).
+//!   session (RFC 5881 section 4).
 //! - Single-hop packets are sent with TTL/hop limit 255 and any
-//!   received packet with a TTL below 255 is discarded (RFC 5881 §5
-//!   — the GTSM-style anti-spoofing rule). Multihop packets are sent
-//!   with the default TTL and accepted at any TTL (RFC 5883 §3).
+//!   received packet with a TTL below 255 is discarded (RFC 5881 section 5
+//!   -- the GTSM-style anti-spoofing rule). Multihop packets are sent
+//!   with the default TTL and accepted at any TTL (RFC 5883 section 3).
 //!
 //! ## Platform support
 //!
 //! | Platform | TTL 255 on transmit | TTL check on receive |
 //! |----------|---------------------|----------------------|
 //! | Linux    | yes (`IP_TTL` / `IPV6_UNICAST_HOPS`) | yes (`IP_RECVTTL` / `IPV6_RECVHOPLIMIT` + `recvmsg` cmsg) |
-//! | other    | IPv4 via `set_ttl` | unavailable — packets pass through with an unknown TTL |
+//! | other    | IPv4 via `set_ttl` | unavailable - packets pass through with an unknown TTL |
 //!
 //! Echo packets (port 3785) are not used: the echo function is
 //! single-hop-only and optional, and multihop MUST NOT use it
-//! (RFC 5883 §3).
+//! (RFC 5883 section 3).
 //!
 //! ## Example
 //!
@@ -49,13 +49,13 @@
 use std::fmt;
 use std::net::{IpAddr, SocketAddr, UdpSocket};
 
-/// UDP destination port for single-hop BFD Control (RFC 5881 §4).
+/// UDP destination port for single-hop BFD Control (RFC 5881 section 4).
 pub const BFD_CONTROL_PORT: u16 = 3784;
-/// UDP destination port for multihop BFD Control (RFC 5883 §5).
+/// UDP destination port for multihop BFD Control (RFC 5883 section 5).
 pub const BFD_MULTIHOP_PORT: u16 = 4784;
-/// Lower bound of the BFD Control source-port range (RFC 5881 §4).
+/// Lower bound of the BFD Control source-port range (RFC 5881 section 4).
 pub const BFD_SOURCE_PORT_MIN: u16 = 49152;
-/// Upper bound of the BFD Control source-port range (RFC 5881 §4).
+/// Upper bound of the BFD Control source-port range (RFC 5881 section 4).
 pub const BFD_SOURCE_PORT_MAX: u16 = 65535;
 
 /// Which UDP encapsulation a session uses.
@@ -118,7 +118,7 @@ fn bind_address(local: Option<IpAddr>, port: u16) -> SocketAddr {
     SocketAddr::new(ip, port)
 }
 
-/// True when the receive-side TTL check (RFC 5881 §5) is enforced on
+/// True when the receive-side TTL check (RFC 5881 section 5) is enforced on
 /// this platform.
 pub fn ttl_check_enforced() -> bool {
     cfg!(all(feature = "std", target_os = "linux"))
@@ -126,8 +126,8 @@ pub fn ttl_check_enforced() -> bool {
 
 // Re-exported for other daemons that need the received TTL / hop
 // limit (the LDP daemon applies the same RFC 5082-style check to IPv6
-// link Hellos per RFC 7552 §5.1). On non-Linux platforms the portable
-// fallback reports an unknown hop limit and `arm_ttl_rx` is a no-op —
+// link Hellos per RFC 7552 section 5.1). On non-Linux platforms the portable
+// fallback reports an unknown hop limit and `arm_ttl_rx` is a no-op -
 // see `ttl_check_enforced`.
 #[cfg(feature = "std")]
 pub use imp::{arm_ttl_rx, recv_from_with_ttl};
@@ -222,7 +222,7 @@ mod imp {
         }
     }
 
-    /// Transmit with TTL / hop limit 255 (RFC 5881 §5).
+    /// Transmit with TTL / hop limit 255 (RFC 5881 section 5).
     pub fn arm_ttl_tx(sock: &UdpSocket, v6: bool) -> Result<(), BfdTransportError> {
         if v6 {
             set_sockopt_i32(
@@ -297,7 +297,7 @@ mod imp {
             octets.copy_from_slice(&raw[8..24]);
             let ip = std::net::Ipv6Addr::from(octets);
             // The scope id (bytes 24-27) is not representable in
-            // `SocketAddr`; link-local IPv6 BFD peers would need it —
+            // `SocketAddr`; link-local IPv6 BFD peers would need it -
             // out of scope until v6 link-local sessions are wired.
             return SocketAddr::new(IpAddr::V6(ip), port);
         }
@@ -314,7 +314,7 @@ mod imp {
     /// **little-endian** targets (x86_64, aarch64, RISC-V) because the
     /// LSB of a small `int` value lives at byte offset 0. On
     /// **big-endian** targets (s390x) the MSB lives at offset 0, so
-    /// `data[0]` reads 0 for every TTL in 0..=255 — the single-hop
+    /// `data[0]` reads 0 for every TTL in 0..=255 - the single-hop
     /// GTSM check (`ttl >= 255`) then discards every received BFD
     /// packet and the session never reaches Up.
     ///
@@ -386,7 +386,7 @@ mod imp {
         // No portable std API for receive-side TTL info (IP_RECVTTL /
         // IPV6_RECVHOPLIMIT are ancillary-message territory). The
         // GTSM hop-limit check degrades to the source-address rules
-        // only on this platform — same posture as `arm_ttl_tx`.
+        // only on this platform - same posture as `arm_ttl_tx`.
         Ok(())
     }
 
@@ -452,8 +452,8 @@ impl BfdRxSocket {
 
     /// The raw file descriptor of the underlying socket, for
     /// registration with a unix event loop (`mio::unix::SourceFd`,
-    /// manual `epoll_ctl`, etc.). The descriptor is borrowed — the
-    /// `BfdRxSocket` retains ownership — so the caller must not close
+    /// manual `epoll_ctl`, etc.). The descriptor is borrowed - the
+    /// `BfdRxSocket` retains ownership - so the caller must not close
     /// it. Available on unix only; Windows embedders keep the
     /// poll-and-sleep loop (the Windows BFD transport does not carry
     /// TTL ancillary data, so a future slice can move the socket into
@@ -467,8 +467,8 @@ impl BfdRxSocket {
     /// Non-blocking receive of one BFD Control datagram. Returns
     /// `None` when nothing is pending. In single-hop mode a datagram
     /// whose received TTL is known and below 255 is discarded here
-    /// (RFC 5881 §5); in multihop mode any TTL is accepted
-    /// (RFC 5883 §3). The TTL is returned alongside for diagnostics.
+    /// (RFC 5881 section 5); in multihop mode any TTL is accepted
+    /// (RFC 5883 section 3). The TTL is returned alongside for diagnostics.
     pub fn recv_from(
         &mut self,
         buf: &mut [u8],
@@ -479,7 +479,7 @@ impl BfdRxSocket {
         if self.mode == BfdMode::SingleHop {
             if let Some(t) = ttl {
                 if t < 255 {
-                    // RFC 5881 §5: discard — the packet cannot have
+                    // RFC 5881 section 5: discard - the packet cannot have
                     // come from the immediate neighbor.
                     return Ok(None);
                 }
@@ -490,14 +490,14 @@ impl BfdRxSocket {
 }
 
 /// The per-session transmit socket: ephemeral source port in
-/// 49152-65535 (RFC 5881 §4), TTL 255 when single-hop.
+/// 49152-65535 (RFC 5881 section 4), TTL 255 when single-hop.
 pub struct BfdTxSocket {
     sock: UdpSocket,
 }
 
 impl BfdTxSocket {
     /// Bind a session transmit socket on `local` (or the wildcard)
-    /// with a source port from the RFC 5881 §4 range.
+    /// with a source port from the RFC 5881 section 4 range.
     pub fn bind_session(local: Option<IpAddr>, mode: BfdMode) -> Result<Self, BfdTransportError> {
         // Random-ish start inside the range; walk until a port is free.
         let mut seed = std::time::SystemTime::now()
@@ -570,7 +570,7 @@ mod tests {
         };
         let tx =
             BfdTxSocket::bind_session(Some(local), BfdMode::SingleHop).expect("session tx socket");
-        // Source port inside the RFC 5881 §4 range.
+        // Source port inside the RFC 5881 section 4 range.
         let src_port = tx.local_addr().unwrap().port();
         assert!(
             (BFD_SOURCE_PORT_MIN..=BFD_SOURCE_PORT_MAX).contains(&src_port),
@@ -600,7 +600,7 @@ mod tests {
     }
 
     /// A single-hop datagram arriving with TTL < 255 is discarded
-    /// (RFC 5881 §5) — it cannot have come from the immediate
+    /// (RFC 5881 section 5) - it cannot have come from the immediate
     /// neighbor.
     #[test]
     fn single_hop_low_ttl_discarded() {
@@ -627,7 +627,7 @@ mod tests {
         assert!(rx.recv_from(&mut buf).unwrap().is_none());
     }
 
-    /// Multihop accepts any TTL (RFC 5883 §3) — a decremented TTL is
+    /// Multihop accepts any TTL (RFC 5883 section 3) - a decremented TTL is
     /// the whole point of multihop BFD.
     #[test]
     fn multihop_accepts_reduced_ttl() {
@@ -712,7 +712,7 @@ mod tests {
         assert_eq!(
             ttl, 255,
             "native-order cmsg should yield TTL=255, got {ttl} \
-             (on big-endian s390x, data[0] of 0x000000FF is 0x00 — \
+             (on big-endian s390x, data[0] of 0x000000FF is 0x00 - \
              the old data[0] read returned 0 and discarded every \
              single-hop BFD packet)"
         );

@@ -170,5 +170,5 @@ fn bmp_no_sink_no_crash() {
         Some(IpAddr::V4([192, 0, 2, 2])),
     );
     pump(&mut a, ha, &mut b, hb);
-    // No crash, no assertion — the test passes if it completes.
+    // No crash, no assertion - the test passes if it completes.
 }

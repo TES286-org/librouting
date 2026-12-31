@@ -47,7 +47,7 @@ from librouting import (  # noqa: E402
 
 
 # ----------------------------------------------------------------------
-# Constants — mirror lr_srv6::srh / lr_srv6::behavior pub consts.
+# Constants - mirror lr_srv6::srh / lr_srv6::behavior pub consts.
 # ----------------------------------------------------------------------
 
 class TestConstants:
@@ -65,15 +65,15 @@ class TestConstants:
         assert MAX_BLOCK_BITS == 128
 
     def test_padding_tlv_types(self):
-        # RFC 8754 §2.1.1/§8.2: the registry assigns Pad1 type 0 and
-        # PadN type 4 — 1-3 are reserved, so PadN is not contiguous
-        # with Pad1.
+        # RFC 8754 section 2.1.1/section 8.2: the registry assigns Pad1 type 0
+        # and PadN type 4 - 1-3 are reserved, so PadN is not contiguous with
+        # Pad1.
         assert SRH_TLV_PAD1 == 0
         assert SRH_TLV_PADN == 4
 
 
 # ----------------------------------------------------------------------
-# Sid — RFC 8754 §3.
+# Sid - RFC 8754 section 3.
 # ----------------------------------------------------------------------
 
 class TestSid:
@@ -94,7 +94,7 @@ class TestSid:
         assert str(sid) == "::"
 
     def test_from_str_canonical(self):
-        # RFC 5952 §4.2.2: a run of >= 2 zero hextets MUST be compressed
+        # RFC 5952 section 4.2.2: a run of >= 2 zero hextets MUST be compressed
         # to `::`. So `fcbb:bb00:0:0:0:0:0:1` is canonically
         # `fcbb:bb00::1`.
         sid = Sid.from_str("fcbb:bb00:0:0:0:0:0:1")
@@ -154,7 +154,7 @@ class TestSid:
         assert not sid.is_inside_locator(loc, 33)
 
     def test_is_inside_locator_rejects_wrong_length(self):
-        # New length-safety: pass 3 bytes for block_bits=32 — must reject.
+        # New length-safety: pass 3 bytes for block_bits=32 - must reject.
         sid = Sid.from_str("fcbb:bb00::1")
         loc = bytes([0xFC, 0xBB, 0xBB])  # 3 bytes, not 4
         assert not sid.is_inside_locator(loc, 32)
@@ -183,7 +183,7 @@ class TestSid:
     def test_context_manager(self):
         with Sid.from_str("fcbb:bb00::1") as sid:
             assert str(sid) == "fcbb:bb00::1"
-        # After __exit__, the handle is freed — using it again would crash;
+        # After __exit__, the handle is freed - using it again would crash;
         # we just verify the destructor ran without error.
 
     def test_repr(self):
@@ -192,7 +192,7 @@ class TestSid:
 
 
 # ----------------------------------------------------------------------
-# Locator — RFC 8754 §3.1.
+# Locator - RFC 8754 section 3.1.
 # ----------------------------------------------------------------------
 
 class TestLocator:
@@ -261,7 +261,7 @@ class TestLocator:
         assert sid.octets()[4:8] == (42).to_bytes(4, "big")
 
     def test_sid_with_index_returns_none_when_no_room(self):
-        # block_bits=120 leaves only 1 byte — no room for a 4-byte function.
+        # block_bits=120 leaves only 1 byte - no room for a 4-byte function.
         loc = Locator.new(bytes(16), 120)
         assert loc.sid_with_index(42) is None
 
@@ -281,7 +281,7 @@ class TestLocator:
 
 
 # ----------------------------------------------------------------------
-# Srh — RFC 8754 §2.
+# Srh - RFC 8754 section 2.
 # ----------------------------------------------------------------------
 
 class TestSrh:
@@ -298,9 +298,9 @@ class TestSrh:
         s2 = Sid.from_str("fcbb:bb00::2")
         srh = Srh.with_segments_left([s1, s2], 0)
         assert srh.segments_left() == 0
-        # segments_left is a WIRE index (RFC 8754 §2): SL=0 names wire
+        # segments_left is a WIRE index (RFC 8754 section 2): SL=0 names wire
         # Segment List[0], which carries the FINAL segment of the SR
-        # Policy — s2 in visit order.
+        # Policy - s2 in visit order.
         assert srh.current_destination() == s2.octets()
 
     def test_new_rejects_empty(self):
@@ -338,15 +338,15 @@ class TestSrh:
         s1 = Sid.from_str("fcbb:bb00::1")
         s2 = Sid.from_str("fcbb:bb00::2")
         srh = Srh.new([s1, s2])  # segments_left defaults to n-1 = 1
-        # RFC 8754 §4.1: at the source (SL = n-1) the current
-        # destination is the FIRST segment — the outer DA at the
+        # RFC 8754 section 4.1: at the source (SL = n-1) the current
+        # destination is the FIRST segment - the outer DA at the
         # sender, which is also first_segment().
         assert srh.current_destination() == s1.octets()
         assert srh.first_segment() == s1.octets()
 
     def test_wire_order_is_reversed_rfc_8754(self):
-        # RFC 8754 §2: "The Segment List is encoded starting from the
-        # last segment of the SR Policy" — Segment List[0] on the wire
+        # RFC 8754 section 2: "The Segment List is encoded starting from the
+        # last segment of the SR Policy" - Segment List[0] on the wire
         # carries the final segment; Segment List[Last Entry] carries
         # the first visited (the outer DA at the sender). This is the
         # order iproute2's `encap seg6 segs A,B` puts on the wire.
@@ -416,7 +416,7 @@ class TestSrh:
         assert srh.hdr_ext_len() == 4
 
     def test_len(self):
-        # `Srh.len()` mirrors the Rust `Srh::len()` — segment count, not
+        # `Srh.len()` mirrors the Rust `Srh::len()` - segment count, not
         # wire length. The wire length comes from `Srh.encode()` (whose
         # `bytes` length is the wire length).
         s1 = Sid.from_str("fcbb:bb00::1")
@@ -437,7 +437,7 @@ class TestSrh:
 
 
 # ----------------------------------------------------------------------
-# Behavior — RFC 8986 §4.
+# Behavior - RFC 8986 section 4.
 # ----------------------------------------------------------------------
 
 class TestBehavior:
@@ -461,11 +461,11 @@ class TestBehavior:
         assert Behavior.wire_value(0x0001) == 0x0001
 
     def test_is_psp(self):
-        # End (0x0001) without PSP flag — not PSP.
+        # End (0x0001) without PSP flag - not PSP.
         assert not Behavior.is_psp(0x0001)
-        # End with PSP flag (RFC 8986 §4.1 — the high byte's bit 0 is
+        # End with PSP flag (RFC 8986 section 4.1 - the high byte's bit 0 is
         # the PSP flag in the IANA registry's "End" behavior variant).
-        # The actual wire value depends on the registry — see
+        # The actual wire value depends on the registry - see
         # `crates/lr-srv6/src/behavior.rs` for the exact mapping.
         # The important invariant is that the C ABI is consistent with
         # the Rust side's `Behavior::is_psp`.
@@ -479,8 +479,8 @@ class TestBehavior:
         assert Behavior.name(0xFFFF).startswith("Unknown")
 
     def test_is_decap(self):
-        # End.DX6 (wire value 0x0012 = 18 per RFC 8986 §4.6).
-        # Whether this is decap depends on the registry — just check
+        # End.DX6 (wire value 0x0012 = 18 per RFC 8986 section 4.6).
+        # Whether this is decap depends on the registry - just check
         # the function does not crash.
         Behavior.is_decap(0x0012)
         Behavior.is_decap(0x0001)

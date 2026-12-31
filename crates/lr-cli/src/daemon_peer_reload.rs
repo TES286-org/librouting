@@ -1,4 +1,4 @@
-//! Peer-level configuration reload for the BGP engine — issue #101
+//! Peer-level configuration reload for the BGP engine - issue #101
 //! "Improving Configuration Reloading": atomic replacement of the
 //! configuration with the automatic restart of only the minimal
 //! necessary units.
@@ -8,7 +8,7 @@
 //! - **One `[[peer]]` is one unit.** A peer added, removed or changed
 //!   with session-affecting fields costs exactly that peer's
 //!   sessions: the reload stops its connector, closes its live
-//!   transports with the matching RFC 4486 §4.1 Cease subcode
+//!   transports with the matching RFC 4486 section 4.1 Cease subcode
 //!   (Peer De-configured for a removal, Administrative Reset for a
 //!   reconfiguration), removes and re-adds its router sessions, and
 //!   respawns its connector. Every other peer's Established sessions
@@ -18,64 +18,64 @@
 //!   [`LivePolicyState`](super::daemon_policy::LivePolicyState) swap
 //!   boundary; a reload re-compiles them against the post-diff
 //!   session handles and swaps. Sessions whose import policy may have
-//!   changed are soft-reconfigured (`soft_reconfig_inbound`) — the
-//!   BIRD `configure` behaviour — instead of restarted.
+//!   changed are soft-reconfigured (`soft_reconfig_inbound`) - the
+//!   BIRD `configure` behaviour - instead of restarted.
 //! - **The listener is one unit.** A listen-address change, a change
 //!   of the armed session-auth set or a change of the armed GTSM
 //!   filter replaces the listener socket: the reload builds and arms
-//!   the fresh socket first — while the old one still serves,
-//!   whenever the fresh port is free — and the reactor's attach step
+//!   the fresh socket first - while the old one still serves,
+//!   whenever the fresh port is free - and the reactor's attach step
 //!   swaps the two in one go. A fresh port another process holds
 //!   fails the reload without touching the previous listener, so the
 //!   old address never stops serving. A same-address re-arm (or a
 //!   move that reuses the old listener's own port) closes the old
-//!   socket before the bind; a failure in that window — the bind or
-//!   the reactor's attach — restores the recorded listener (address,
+//!   socket before the bind; a failure in that window - the bind or
+//!   the reactor's attach - restores the recorded listener (address,
 //!   auth set, GTSM filter) rather than leaving the daemon deaf.
 //! - **BFD sessions are per-peer units** driven through the
 //!   supervisor's command channel; the `[bfd]` timer triple re-points
 //!   every session through `BfdSession::update_timers` (RFC 5880
-//!   §6.8.3). A peer restart re-points its session to the fresh
+//!   section 6.8.3). A peer restart re-points its session to the fresh
 //!   configuration: a session whose supervision key (peer address,
 //!   local address, mode) is unchanged survives in place, any other
-//!   change — `bfd` turned off, a `bfd_multihop` flip, a re-pointed
-//!   local address — tears the old session down and builds its
+//!   change - `bfd` turned off, a `bfd_multihop` flip, a re-pointed
+//!   local address - tears the old session down and builds its
 //!   replacement.
 //! - **The speaker identity is one daemon-wide unit.** A `local_as`
 //!   or `router_id` change is applied as a restart of every peer's
-//!   sessions (RFC 4486 §4.1 Cease/4 Administrative Reset — the FRR
+//!   sessions (RFC 4486 section 4.1 Cease/4 Administrative Reset - the FRR
 //!   `router bgp <as>` re-configuration behaviour): the reload
 //!   re-points the safety net's local AS, re-reads the fresh
 //!   router-id into every rebuilt session's OPEN, rebuilds the
 //!   BGP-LS driver when it derives its AS from `local_as`, and
 //!   updates the runtime API / metrics identity snapshot so
 //!   `lrctl status` never serves a stale `local-as` line. The
-//!   daemon process itself keeps running — the unit that restarts
+//!   daemon process itself keeps running - the unit that restarts
 //!   is the session set, not the process.
 //! - **The router-global posture is one unit, replayed in place.**
-//!   The knobs startup sets once — the RFC 8212 posture, `enforce
+//!   The knobs startup sets once - the RFC 8212 posture, `enforce
 //!   -first-as`, the best-path tiebreakers (`bestpath_compare
 //!   -routerid`, `graceful_shutdown`), the Add-Path cap, the safety
-//!   net and the RFC 6811 validation hook — re-apply on every
+//!   net and the RFC 6811 validation hook - re-apply on every
 //!   SIGHUP: the plan phase diffs them against the configuration as
-//!   last applied (running every fallible step — the safety block's
-//!   finalisation, the hook's compile — before anything is touched),
+//!   last applied (running every fallible step - the safety block's
+//!   finalisation, the hook's compile - before anything is touched),
 //!   and the apply phase replays the setters, flips the
 //!   graceful-shutdown hooks' shared flag, re-arms / re-points or
 //!   removes the safety net, and replaces the validation hook in
 //!   place (its chain position is the startup one). The router-wide
 //!   setters govern every computation after the swap; the installed
-//!   best paths re-evaluate as routes change — the same mid-run
+//!   best paths re-evaluate as routes change - the same mid-run
 //!   semantics FRR's `bgp` subcommands hold.
 //!
-//! Atomicity: the reload validates everything fallible first — the
+//! Atomicity: the reload validates everything fallible first - the
 //! fresh file parses and finalizes, every peer's auth builds, every
-//! referenced route-map and filter name resolves — and only then
+//! referenced route-map and filter name resolves - and only then
 //! applies. A validation failure keeps the running configuration
 //! entirely unchanged. The apply-phase steps are infallible by
 //! construction for a finalized BGP config; the one OS-level
 //! exception, a BFD socket bind for a newly enabled `bfd = true`
-//! peer, leaves that peer's fresh sessions unbuilt and reports it —
+//! peer, leaves that peer's fresh sessions unbuilt and reports it -
 //! the peer is DOWN with the reason in the report, never silently
 //! running without fast-fail (its pre-reload sessions were already
 //! closed by the restart the `bfd` flip classified it into; retry
@@ -107,30 +107,30 @@ use crate::daemon_config::{DaemonConfig, PeerSpec};
 use crate::daemon_policy::{self, LivePolicyState, SharedPolicyState};
 
 /// Upper bound on waiting for a stopped connector thread to acknowledge
-/// its exit: the sleep slices are ≤100 ms, the dial timeout 5 s, the
-/// final flush 500 ms — 8 s covers the worst chain with margin.
+/// its exit: the sleep slices are <=100 ms, the dial timeout 5 s, the
+/// final flush 500 ms - 8 s covers the worst chain with margin.
 const CONNECTOR_EXIT_WAIT: Duration = Duration::from_secs(8);
 
 /// What a reload does with one configured peer, decided by diffing
 /// the resolved live spec against the resolved fresh spec. Peers are
-/// identified by their transport identity — `(remote, address)` — so
+/// identified by their transport identity - `(remote, address)` - so
 /// renaming a peer or reordering the `[[peer]]` table is not a
 /// restart, and changing the address a peer is reached at is a
 /// remove-plus-add.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum PeerAction {
-    /// The resolved specs are equal — nothing to do.
+    /// The resolved specs are equal - nothing to do.
     Keep,
-    /// Only policy bindings and/or the `shutdown` flag changed —
+    /// Only policy bindings and/or the `shutdown` flag changed -
     /// applied in place, no session restart.
     HotUpdate,
-    /// Session-affecting fields changed — restart this peer's
-    /// sessions (RFC 4486 §4.1 Cease/4 Administrative Reset).
+    /// Session-affecting fields changed - restart this peer's
+    /// sessions (RFC 4486 section 4.1 Cease/4 Administrative Reset).
     Restart,
-    /// The peer is no longer in the fresh config — stop it (Cease/3
+    /// The peer is no longer in the fresh config - stop it (Cease/3
     /// Peer De-configured) and remove it.
     Remove,
-    /// The peer is new in the fresh config — start it.
+    /// The peer is new in the fresh config - start it.
     Add,
 }
 
@@ -154,8 +154,8 @@ struct PeerReloadPlan {
     bfd_timers_changed: bool,
     /// The speaker identity (`local_as` / `router_id`) changed: every
     /// kept peer is restarted with the fresh identity (the sessions
-    /// carry both values — the local AS in the OPEN and the safety
-    /// net, the router-id in every OPEN — so no session can survive
+    /// carry both values - the local AS in the OPEN and the safety
+    /// net, the router-id in every OPEN - so no session can survive
     /// an identity change).
     identity_changed: bool,
 }
@@ -164,18 +164,18 @@ struct PeerReloadPlan {
 /// address. The three sets are disjoint and their order is the apply
 /// order:
 ///
-/// - `attach` — addresses the fresh table adds. The fresh socket is
+/// - `attach` - addresses the fresh table adds. The fresh socket is
 ///   built and armed while every live listener keeps serving, so an
 ///   added address never opens a window without a listener. The one
 ///   exception is an address whose kernel bind slot overlaps a
 ///   listener the same reload removes (a wildcard-to-specific move):
 ///   the old socket must close first, and a failure after that
 ///   restores it.
-/// - `rearm` — addresses both tables share whose armed identity (the
+/// - `rearm` - addresses both tables share whose armed identity (the
 ///   auth set or the GTSM filter) changed. The old socket must close
 ///   before the fresh one can bind the same address; a failure in
 ///   that window restores the recorded identity.
-/// - `detach` — addresses the fresh table drops, released only after
+/// - `detach` - addresses the fresh table drops, released only after
 ///   every attach and rearm has been attempted, so a failed step
 ///   leaves the previous table serving wherever it can.
 #[derive(Default, Debug, PartialEq, Eq)]
@@ -198,7 +198,7 @@ fn peer_identity(spec: &PeerSpec) -> (Option<&str>, Option<&str>) {
     (spec.remote.as_deref(), spec.address.as_deref())
 }
 
-/// Classify one old→new peer pair for a reload.
+/// Classify one old->new peer pair for a reload.
 ///
 /// The raw spec diff decides the hot surfaces: `name` is a log
 /// label, the policy bindings apply in place, and `shutdown` toggles
@@ -208,9 +208,9 @@ fn peer_identity(spec: &PeerSpec) -> (Option<&str>, Option<&str>) {
 ///
 /// But a spec that did not move can still resolve differently: the
 /// `[bgp]` globals every per-peer override inherits at session
-/// build — `hold_time`, `add_path`, `default_ipv4_unicast`, the
+/// build - `hold_time`, `add_path`, `default_ipv4_unicast`, the
 /// capability block, the `[bgp_ls]` family toggle, the BFD enable,
-/// the session-auth keys — may have changed under it, and the raw
+/// the session-auth keys - may have changed under it, and the raw
 /// field-by-field diff cannot see a global-only edit. The
 /// classification therefore also compares what each side *resolves
 /// to*: the [`SessionConfig`] the session would negotiate (via
@@ -286,8 +286,8 @@ pub(super) fn classify_peer_change(
     // the comparison total (the validation pass refuses the reload
     // over an unparseable id before anything is applied).
     //
-    // `shutdown` is a hot surface — the apply phase toggles the
-    // connector and the admin-down gate in place — and
+    // `shutdown` is a hot surface - the apply phase toggles the
+    // connector and the admin-down gate in place - and
     // `build_session_config` folds it into `admin_down`, so the
     // comparison normalizes it on both sides: a pure shutdown
     // toggle must stay a HotUpdate, not reclassify as a restart.
@@ -299,9 +299,9 @@ pub(super) fn classify_peer_change(
         .unwrap_or(RouterId::from_u32(0));
     let normalize = |mut p: PeerSpec| {
         p.shutdown = None;
-        // The MRAI (RFC 4271 §9.2.1.1) applies in place (see the
+        // The MRAI (RFC 4271 section 9.2.1.1) applies in place (see the
         // apply-phase pass): the interval must not reclassify an
-        // interval-only edit as a session restart — an interval change
+        // interval-only edit as a session restart - an interval change
         // is a HotUpdate, not a cold field.
         p.mrai_ms = None;
         p
@@ -341,7 +341,7 @@ pub(super) fn classify_peer_change(
     }
     // Exchange plane (feature `exchange-plane`): the key block rides
     // the OPEN (one key-block TLV per verification key), so a rotated
-    // key set re-wires every opted-in session — the same cold
+    // key set re-wires every opted-in session - the same cold
     // classification the per-peer enable flag gets. Outside the
     // feature the keys are inert (the validation pass refuses a
     // request that names them).
@@ -361,7 +361,7 @@ pub(super) fn classify_peer_change(
 }
 
 /// Build the reload plan: classify every fresh peer against the live
-/// registry and decide the listener / BFD-timer actions. Pure — no
+/// registry and decide the listener / BFD-timer actions. Pure - no
 /// mutation, no I/O; the caller validates auth and policy references
 /// next.
 fn plan_peer_reload(
@@ -420,14 +420,14 @@ fn plan_peer_reload(
     // Listener table: one plan entry per address. Addresses the
     // fresh table adds are attached while the old sockets still
     // serve; addresses both tables share are re-armed when the armed
-    // identity — the auth set, the GTSM filter or the inbound gate's
-    // source-matching strictness the listener carries — changed
+    // identity - the auth set, the GTSM filter or the inbound gate's
+    // source-matching strictness the listener carries - changed
     // (computed exactly like startup's `listener_auth` /
     // `listener_gtsm` / `strict_inbound`, from the fresh table; a
     // GTSM-only change re-arms every address: the min-TTL filter
     // lives on the listener socket, so the peer restart alone would
     // leave inbound connections filtered at the stale threshold; a
-    // strictness-only change re-arms too — the gate closure is baked
+    // strictness-only change re-arms too - the gate closure is baked
     // at the attach, so the peer restart alone would leave the
     // accept-any posture serving, which is the regression surface a
     // bare-listen daemon gaining a known-address peer opens);
@@ -480,7 +480,7 @@ fn plan_peer_reload(
 /// source-matching strictness the socket was armed with, plus the
 /// reactor slot id of the serving socket. A reload re-arms a
 /// listener when any of the identity's four configuration parts
-/// changes, and a failed re-arm restores the recorded quadruple —
+/// changes, and a failed re-arm restores the recorded quadruple -
 /// so the identity is recorded and compared as one value, never
 /// re-derived from a configuration half of it. The table holds one
 /// entry per serving address; an empty table means no listener at
@@ -495,21 +495,21 @@ pub(super) struct ArmedListener {
     pub(super) gtsm: Gtsm,
     /// The inbound gate's source-matching strictness the attach
     /// armed the gate closure with (`strict_inbound` of the
-    /// configuration the listener serves — fail-closed matching by
+    /// configuration the listener serves - fail-closed matching by
     /// peer address, or the historical accept-any form). Part of the
     /// armed identity: a reload that reshapes the peer set re-arms
     /// the listener when the strictness moves, so a bare-listen
     /// daemon that gains a known-address peer cannot keep serving
     /// the accept-any gate the startup configuration implied.
     pub(super) strict: bool,
-    /// The reactor slot id of the serving socket — the handle a later
+    /// The reactor slot id of the serving socket - the handle a later
     /// reload detaches it by. `usize::MAX` while the socket is not
     /// attached (the attach that fills it is confirmed by the
     /// reactor).
     pub(super) id: usize,
 }
 
-/// The auth configuration a shared listener must be armed with —
+/// The auth configuration a shared listener must be armed with -
 /// every inbound-capable peer's auth, which must all be identical.
 /// The rule is the one startup's `listener_auth` enforces: a
 /// heterogeneous key set is rejected, not silently first-wins, so a
@@ -546,7 +546,7 @@ fn listener_auth_of(fresh: &DaemonConfig) -> Result<TcpAuth, String> {
     Ok(first)
 }
 
-/// The GTSM filter a shared listener must be armed with — the same
+/// The GTSM filter a shared listener must be armed with - the same
 /// inbound set `listener_auth_of` walks. Heterogeneous per-peer hop
 /// counts refuse the reload, the rule startup's `listener_gtsm`
 /// enforces: the filter is one socket option on the listener, and a
@@ -593,7 +593,7 @@ pub(super) struct BgpReloadContext {
     /// rebuilt sessions are added (every OPEN the new sessions emit
     /// carries it).
     pub(super) rid: Mutex<RouterId>,
-    /// The ticker's BGP-LS driver slot — a clone of the same `Arc`
+    /// The ticker's BGP-LS driver slot - a clone of the same `Arc`
     /// the ticker polls every pass. Empty when bgp_ls is off; the
     /// reload swaps the driver in place on a speaker-identity change
     /// so the projected node descriptors follow the fresh AS without
@@ -619,20 +619,20 @@ pub(super) struct BgpReloadContext {
     /// The daemon-wide configuration as last applied (the diff base
     /// for policy-change detection). Updated by the daemon-level
     /// reload after every successful pass. The listener gate's
-    /// strictness is NOT derived from this copy — it rides the armed
+    /// strictness is NOT derived from this copy - it rides the armed
     /// identity each listener records (see [`ArmedListener::strict`])
     /// and is applied from the fresh configuration at the attach.
     pub(super) current_config: Arc<Mutex<DaemonConfig>>,
     /// The graceful-shutdown hooks' shared flag: a reload that flips
-    /// `graceful_shutdown` flips this in place — the hooks stay
+    /// `graceful_shutdown` flips this in place - the hooks stay
     /// installed (the startup installs them unconditionally) and the
-    /// §3.1/§4.1 rewrites arm or disarm around the flag.
+    /// section 3.1/section 4.1 rewrites arm or disarm around the flag.
     pub(super) gs_enabled: Arc<AtomicBool>,
-    /// The ROA store the reload's RFC 6811 hook re-arm reads — the
+    /// The ROA store the reload's RFC 6811 hook re-arm reads - the
     /// same `Arc` the startup-installed hook validates against, so
     /// the replacement and the original see one snapshot sequence.
     pub(super) roa_store: Arc<lr_bgp::RoaStore>,
-    /// RFC 4271 §6.8 collision-group allocator for sessions a reload
+    /// RFC 4271 section 6.8 collision-group allocator for sessions a reload
     /// (re)creates. A collision group must be unique per peer: two
     /// *different* peers sharing one make the resolver treat each
     /// other's OpenSent/OpenConfirm sessions as collision siblings
@@ -641,7 +641,7 @@ pub(super) struct BgpReloadContext {
     /// out `1..=N`; this counter continues from there and never
     /// reuses a value, so a reload that removes peers and restarts
     /// another cannot hand the restarted peer a group a kept peer
-    /// still owns — the naive `registry.len() + 1` does exactly that
+    /// still owns - the naive `registry.len() + 1` does exactly that
     /// once removals shift the registry length.
     pub(super) next_collision_group: AtomicU64,
 }
@@ -650,23 +650,23 @@ pub(super) struct BgpReloadContext {
 enum SafetyNetChange {
     /// Neither the block nor the local addresses it reads moved.
     Unchanged,
-    /// The fresh configuration's safety block is empty — the net
+    /// The fresh configuration's safety block is empty - the net
     /// comes out (the startup shape installs nothing for it).
     Remove,
-    /// The block (or a local address it carries) changed — the fresh
+    /// The block (or a local address it carries) changed - the fresh
     /// net replaces the installed one wholesale.
     Install(lr_policy::safety::SafetyNet),
 }
 
 /// What one SIGHUP does with the RFC 6811 validation hook.
 enum RoaChange {
-    /// Validate state and action both stand — the chain keeps its
+    /// Validate state and action both stand - the chain keeps its
     /// hook (or its absence).
     Unchanged,
     /// Validation turned off, or the fresh configuration has no ROA
-    /// data — the hook comes off the chain.
+    /// data - the hook comes off the chain.
     Remove,
-    /// Validation armed (or its action moved while armed) — the fresh
+    /// Validation armed (or its action moved while armed) - the fresh
     /// hook replaces the installed one in place, keeping its chain
     /// position, or first-installs after the route-map dispatch.
     Install(Box<dyn lr_policy::hooks::ImportHook>),
@@ -674,9 +674,9 @@ enum RoaChange {
 
 /// The router-global posture changes one SIGHUP re-applies: the
 /// knobs startup sets once and the reload previously never touched
-/// (the honest-reload gap — a SIGHUP that edited one of them
+/// (the honest-reload gap - a SIGHUP that edited one of them
 /// reported success and silently kept the startup value running).
-/// Every field carries the (old, new) pair — `None` when the knob did
+/// Every field carries the (old, new) pair - `None` when the knob did
 /// not move; the apply phase replays it and the report names the
 /// transition.
 pub(super) struct PosturePlan {
@@ -688,29 +688,29 @@ pub(super) struct PosturePlan {
     /// knob derives as "not accept-all".
     ebgp_policy: Option<(String, String)>,
     enforce_first_as: Option<(bool, bool)>,
-    /// `bestpath_compare_routerid` — the deterministic-router-id
+    /// `bestpath_compare_routerid` - the deterministic-router-id
     /// tiebreaker.
     deterministic_router_id: Option<(bool, bool)>,
-    /// `always_compare_med` — FRR `bgp always-compare-med`: the MED
+    /// `always_compare_med` - FRR `bgp always-compare-med`: the MED
     /// comparison runs across AS boundaries.
     always_compare_med: Option<(bool, bool)>,
-    /// `missing_med_as_infinity` — FRR `bgp bestpath med
+    /// `missing_med_as_infinity` - FRR `bgp bestpath med
     /// missing-as-worst`: a missing MED loses to a present one.
     missing_med_as_infinity: Option<(bool, bool)>,
-    /// `count_confed_in_path_len` — FRR `bgp bestpath as-path confed`
-    /// (RFC 5065 §5.3(3) SHOULD NOT).
+    /// `count_confed_in_path_len` - FRR `bgp bestpath as-path confed`
+    /// (RFC 5065 section 5.3(3) SHOULD NOT).
     count_confed_in_path_len: Option<(bool, bool)>,
-    /// `prefer_externals` — RFC 4271 §9.1.2.2 step (e), eBGP over
+    /// `prefer_externals` - RFC 4271 section 9.1.2.2 step (e), eBGP over
     /// iBGP.
     prefer_externals: Option<(bool, bool)>,
-    /// `compare_igp_metric` — RFC 4271 §9.1.2.2 step (f), interior
+    /// `compare_igp_metric` - RFC 4271 section 9.1.2.2 step (f), interior
     /// cost to NEXT_HOP.
     compare_igp_metric: Option<(bool, bool)>,
-    /// `prefer_next_hop_self` — lr's own tiebreak past the RFC 4271
+    /// `prefer_next_hop_self` - lr's own tiebreak past the RFC 4271
     /// (a)-(g) list (see `docs/PARITY.md`).
     prefer_next_hop_self: Option<(bool, bool)>,
-    /// `graceful_shutdown` — the §3.1/§4.1 hooks' shared flag and the
-    /// §4 best-path step move together.
+    /// `graceful_shutdown` - the section 3.1/section 4.1 hooks' shared flag and
+    /// the section 4 best-path step move together.
     graceful_shutdown: Option<(bool, bool)>,
     safety_net: SafetyNetChange,
     roa: RoaChange,
@@ -719,7 +719,7 @@ pub(super) struct PosturePlan {
     roa_action: String,
 }
 
-/// The safety net a configuration arms — `None` when its safety
+/// The safety net a configuration arms - `None` when its safety
 /// block is empty (the startup shape installs nothing for it). The
 /// net counts the AS_PATH loop check against the local AS and carries
 /// the local addresses the NEXT_HOP check rejects routes for.
@@ -749,7 +749,7 @@ pub(super) fn safety_net_of(
 
 /// Plan the router-global posture replay: diff the knobs against the
 /// configuration as last applied and run every fallible step (the
-/// safety block's finalisation, the ROA hook body's compile). Pure —
+/// safety block's finalisation, the ROA hook body's compile). Pure -
 /// nothing on the router is touched; an `Err` keeps the running
 /// posture entirely.
 fn plan_global_posture(
@@ -759,7 +759,7 @@ fn plan_global_posture(
     registry: Option<&Arc<crate::metrics::FilterMetricsRegistry>>,
 ) -> Result<PosturePlan, String> {
     // The plain knobs: each pair is `None` when the value did not
-    // move. Plain `if` spellings — the pairs are plain values, so
+    // move. Plain `if` spellings - the pairs are plain values, so
     // lazy transforms buy nothing.
     let add_path_max_paths = if current.add_path_max_paths != fresh.add_path_max_paths {
         Some((current.add_path_max_paths, fresh.add_path_max_paths))
@@ -834,7 +834,7 @@ fn plan_global_posture(
     // The safety net re-arms when the block or one of the local
     // addresses it carries moved. The local AS is deliberately NOT in
     // the comparison: a speaker-identity change re-points the
-    // installed net's AS in the identity arm of the peer reload —
+    // installed net's AS in the identity arm of the peer reload -
     // rebuilding it here too would re-report an unchanged block.
     let safety_net = if current.safety != fresh.safety
         || current.local_address != fresh.local_address
@@ -902,7 +902,7 @@ fn plan_global_posture(
 /// moved. The router-wide setters take effect for every computation
 /// after this point (future imports, future selections, future
 /// Add-Path dumps); the installed best paths re-evaluate as routes
-/// change — the same mid-run semantics FRR's `bgp` subcommands hold.
+/// change - the same mid-run semantics FRR's `bgp` subcommands hold.
 fn apply_global_posture(
     router: &Arc<RwLock<DefaultRouter>>,
     gs_enabled: &Arc<AtomicBool>,
@@ -976,7 +976,7 @@ fn apply_global_posture(
                 gs_enabled.store(new, Ordering::Relaxed);
                 moved.push(format!(
                     "graceful-shutdown {old} -> {new} \
-                 (the §3.1/§4.1 hooks' flag and the best-path step follow)"
+                 (the section 3.1/section 4.1 hooks' flag and the best-path step follow)"
                 ));
             }
             if !moved.is_empty() {
@@ -1010,7 +1010,7 @@ fn apply_global_posture(
                 }
             }
             RoaChange::Install(hook) => {
-                // Replace in place when a hook holds the slot — the
+                // Replace in place when a hook holds the slot - the
                 // fresh arm keeps the startup position (after the
                 // route-map dispatch, before the per-session filter
                 // dispatch). First installation lands in that same
@@ -1043,10 +1043,10 @@ fn apply_global_posture(
 
 impl BgpReloadContext {
     /// Plan the router-global posture replay against the fresh
-    /// configuration: the knobs startup sets once — the RFC 8212
+    /// configuration: the knobs startup sets once - the RFC 8212
     /// posture, `enforce-first-as`, the best-path tiebreakers, the
     /// Add-Path cap, the graceful-shutdown flag, the safety net, the
-    /// ROA validation hook — diffed against the configuration as
+    /// ROA validation hook - diffed against the configuration as
     /// last applied. Pure: a bad safety block or a hook build
     /// failure answers `Err` here, before anything is touched.
     pub(super) fn posture_plan(&self, fresh: &DaemonConfig) -> Result<PosturePlan, String> {
@@ -1056,7 +1056,7 @@ impl BgpReloadContext {
     }
 
     /// Apply the planned posture replay and report it: one line per
-    /// knob that moved. Infallible by construction — every fallible
+    /// knob that moved. Infallible by construction - every fallible
     /// step ran in [`Self::posture_plan`].
     pub(super) fn posture_apply(&self, plan: PosturePlan) -> Vec<String> {
         apply_global_posture(&self.router, &self.gs_enabled, plan)
@@ -1070,9 +1070,9 @@ impl BgpReloadContext {
     }
 
     /// Stop one peer's connector and live sessions with the RFC 4486
-    /// §4.1 Cease subcode the caller chose, wait for the connector
+    /// section 4.1 Cease subcode the caller chose, wait for the connector
     /// thread to acknowledge its exit, then remove the router
-    /// sessions. The registry is NOT touched — the caller owns the
+    /// sessions. The registry is NOT touched - the caller owns the
     /// entry's fate.
     ///
     /// No registry lock may be held by the caller: the reactor thread
@@ -1089,7 +1089,7 @@ impl BgpReloadContext {
     }
 
     /// [`Self::stop_peer_sessions`] with the removal choice: `false`
-    /// (the FRR `neighbor X shutdown` toggle) quiesces the peer — the
+    /// (the FRR `neighbor X shutdown` toggle) quiesces the peer - the
     /// live transports close with the Cease and the FSMs go Idle, but
     /// the router session objects stay so a later `shutdown = false`
     /// re-arms the same handles instead of dangling them.
@@ -1102,7 +1102,7 @@ impl BgpReloadContext {
     ) {
         // 1. Stop the connector: no new dials race the teardown.
         entry.stop.store(true, Ordering::Relaxed);
-        // 2. Graceful slot teardown — queues the Cease NOTIFICATION,
+        // 2. Graceful slot teardown - queues the Cease NOTIFICATION,
         //    flushes it, closes the socket, then confirms. A handle
         //    with no live slot confirms immediately; a connector
         //    blocked on its session's completion channel is woken by
@@ -1124,7 +1124,7 @@ impl BgpReloadContext {
         while entry.connector_exited.load(Ordering::Relaxed) < spawned {
             if Instant::now() >= deadline {
                 lines.push(format!(
-                    "reload: peer {}: connector did not confirm its exit in time — \
+                    "reload: peer {}: connector did not confirm its exit in time - \
                      a replacement connector is deferred to the next reload",
                     entry.label()
                 ));
@@ -1135,7 +1135,7 @@ impl BgpReloadContext {
         // 4. Remove the router sessions: Adj-RIB-In purge, bookkeeping
         //    teardown, best-path re-selection and withdrawal
         //    propagation to the surviving peers. The quiesce path
-        //    skips this — the session objects stay for the re-arm.
+        //    skips this - the session objects stay for the re-arm.
         if remove {
             let mut r = self.router.write().unwrap();
             for handle in [Some(entry.handle), entry.handle_in].into_iter().flatten() {
@@ -1157,7 +1157,7 @@ impl BgpReloadContext {
         }
     }
 
-    /// Add (or keep) one peer's BFD session — the Add path
+    /// Add (or keep) one peer's BFD session - the Add path
     /// (`old` = `None`) and the restart path both come through here.
     ///
     /// The decision table for a peer the registry already carries:
@@ -1166,7 +1166,7 @@ impl BgpReloadContext {
     ///   removed and none is built;
     /// - the fresh config keeps `bfd` and the supervision key
     ///   `(peer_ip, local_ip, mode)` is unchanged: the session
-    ///   survives the BGP restart in place — no BFD flap for a
+    ///   survives the BGP restart in place - no BFD flap for a
     ///   BGP-only reconfiguration, the session being independent of
     ///   the BGP transport;
     /// - the fresh config keeps `bfd` and the key moved (a
@@ -1233,7 +1233,7 @@ impl BgpReloadContext {
     }
 
     /// Build one peer's sessions on the live router and return its
-    /// registry entry. The spec must be validated (peer AS, auth) —
+    /// registry entry. The spec must be validated (peer AS, auth) -
     /// this is the apply phase.
     fn build_peer_entry(
         &self,
@@ -1331,13 +1331,13 @@ impl BgpReloadContext {
         // The speaker identity (local AS + router-id) is one
         // daemon-wide unit: both values ride every OPEN, the local AS
         // also anchors the safety net's AS_PATH loop check. A change
-        // is applied as a restart of every peer's sessions — the same
+        // is applied as a restart of every peer's sessions - the same
         // unit model FRR's `router bgp <as>` re-configuration follows
-        // — not a refusal.
+        // - not a refusal.
         let as_changed = fresh.local_as != current.local_as;
         let rid_changed = fresh.router_id != current.router_id;
         let identity_changed = as_changed || rid_changed;
-        // The listener identity the fresh table arms — the same
+        // The listener identity the fresh table arms - the same
         // derivation startup's arming uses (one key set and one GTSM
         // filter for every inbound peer). A heterogeneous inbound key
         // set or hop-count combination refuses the reload here,
@@ -1369,7 +1369,7 @@ impl BgpReloadContext {
         );
 
         // ---- Validation pass: everything fallible, no mutation. ----
-        // A speaker-identity reload parses the fresh router-id here —
+        // A speaker-identity reload parses the fresh router-id here -
         // the apply phase below is infallible by contract, so an
         // invalid id must refuse the whole reload before anything is
         // touched.
@@ -1390,7 +1390,7 @@ impl BgpReloadContext {
             // BFD prerequisites for the peers that will need a *new*
             // session: a first enable, a peer without one, or a
             // restart whose supervision key moved (a `bfd_multihop`
-            // flip, a re-pointed local address — the surviving
+            // flip, a re-pointed local address - the surviving
             // session's key no longer covers the fresh config).
             let needs_bfd = fresh.effective_bfd(spec)
                 && match live
@@ -1448,16 +1448,16 @@ impl BgpReloadContext {
         // mutation. Every address the plan attaches must resolve (the
         // bind itself is retried in the apply phase). No two fresh
         // addresses may share a kernel bind slot, and no attached
-        // address may overlap an address the plan *keeps* serving —
+        // address may overlap an address the plan *keeps* serving -
         // the kernel refuses the second bind of either shape, and the
         // reload reports the pair instead of half-applying a table.
         // (An attached address MAY overlap an address the same reload
-        // detaches — a wildcard-to-specific move reuses the port; the
+        // detaches - a wildcard-to-specific move reuses the port; the
         // apply phase closes the old socket first.)
         if !plan.listener.is_empty() {
             // The addresses that keep serving untouched: live entries
             // the plan neither detaches nor re-arms. A re-arm target's
-            // own entry is excluded — the same-address detach-then-bind
+            // own entry is excluded - the same-address detach-then-bind
             // shape is the point of a re-arm, not an overlap.
             let kept: Vec<&str> = live_listeners
                 .iter()
@@ -1489,7 +1489,7 @@ impl BgpReloadContext {
                     }
                 }
                 // A fresh address may not share a bind slot with an
-                // address the plan keeps serving — except an address
+                // address the plan keeps serving - except an address
                 // the same plan detaches (a wildcard-to-specific move
                 // reuses the port; the apply phase closes the old
                 // socket first).
@@ -1523,7 +1523,7 @@ impl BgpReloadContext {
                 // it: the net keeps its configured checks and local
                 // addresses, only the AS the loop check counts against
                 // moves. A daemon without a `[safety]` section has no
-                // net installed — nothing to re-point.
+                // net installed - nothing to re-point.
                 let mut r = self.router.write().unwrap();
                 if let Some(net) = r.safety_net() {
                     let mut net = net.clone();
@@ -1535,7 +1535,7 @@ impl BgpReloadContext {
                 // unified block below re-projects every node
                 // descriptor with the fresh AS (the per-area caches
                 // reset, so the next tick republishes the full NLRI
-                // set — correct, since the descriptors all changed).
+                // set - correct, since the descriptors all changed).
                 identity_report.push(format!("AS {} -> {}", current.local_as, fresh.local_as));
             }
             if rid_changed {
@@ -1556,15 +1556,15 @@ impl BgpReloadContext {
             *self.runtime.speaker_identity.write().unwrap() =
                 (fresh.local_as, fresh.router_id.clone());
             lines.push(format!(
-                "reload: speaker identity changed ({}) — every session \
-                 restarted with the fresh identity (RFC 4486 §4.1 Cease/4)",
+                "reload: speaker identity changed ({}) - every session \
+                 restarted with the fresh identity (RFC 4486 section 4.1 Cease/4)",
                 identity_report.join(", ")
             ));
         }
 
         // The `[bgp_ls]` speaker block, unified: any edit to the
-        // block — the master toggle, the pinned `as_number`, the
-        // BGP-LS ID / Instance-ID, the area list — or a `local_as`
+        // block - the master toggle, the pinned `as_number`, the
+        // BGP-LS ID / Instance-ID, the area list - or a `local_as`
         // move rebuilds the projection driver in place (the decision
         // itself lives in [`bgp_ls_driver_rebuild`]). Previously only
         // the `local_as` branch rebuilt the driver, so enabling the
@@ -1585,7 +1585,7 @@ impl BgpReloadContext {
         }
 
         // BFD timer re-point first: every surviving session picks the
-        // fresh triple up before any peer churn (RFC 5880 §6.8.3).
+        // fresh triple up before any peer churn (RFC 5880 section 6.8.3).
         if plan.bfd_timers_changed {
             self.bfd.lock().unwrap().update_timers(
                 fresh.bfd_min_tx_ms,
@@ -1599,7 +1599,7 @@ impl BgpReloadContext {
         }
 
         // Removals and restarts first (free the identities), then
-        // additions — a peer that moved address leaves the old
+        // additions - a peer that moved address leaves the old
         // identity before the new one binds.
         let mut restarted: Vec<PeerEntry> = Vec::new();
         for planned in plan.peers.iter().filter(|p| p.action == PeerAction::Remove) {
@@ -1622,14 +1622,14 @@ impl BgpReloadContext {
             let entry = &live[idx];
             self.stop_peer_sessions(entry, BgpCeaseSubcode::AdministrativeReset, &mut lines);
             lines.push(format!(
-                "reload: peer {} reconfigured — restarting its sessions \
-                 (RFC 4486 §4.1 Cease/4)",
+                "reload: peer {} reconfigured - restarting its sessions \
+                 (RFC 4486 section 4.1 Cease/4)",
                 entry.label()
             ));
             restarted.push(entry.clone());
         }
 
-        // Registry rewrite: one write lock, one pass — drop removed
+        // Registry rewrite: one write lock, one pass - drop removed
         // entries, swap hot updates' specs, drop the restarted
         // entries (their replacements are appended below).
         {
@@ -1699,7 +1699,7 @@ impl BgpReloadContext {
                                     .remove_peer(spec.label(), to_std_ip(peer_ip));
                             }
                             lines.push(format!(
-                                "reload: peer {}: {e} — the peer is DOWN; \
+                                "reload: peer {}: {e} - the peer is DOWN; \
                                  fix the configuration and reload again",
                                 spec.label()
                             ));
@@ -1708,7 +1708,7 @@ impl BgpReloadContext {
                 }
                 Err(e) => {
                     lines.push(format!(
-                        "reload: peer {}: {e} — the peer is DOWN; fix the \
+                        "reload: peer {}: {e} - the peer is DOWN; fix the \
                          configuration and reload again",
                         spec.label()
                     ));
@@ -1736,12 +1736,12 @@ impl BgpReloadContext {
                                     .unwrap()
                                     .remove_peer(spec.label(), to_std_ip(peer_ip));
                             }
-                            lines.push(format!("reload: peer {}: {e} — not added", spec.label()));
+                            lines.push(format!("reload: peer {}: {e} - not added", spec.label()));
                         }
                     }
                 }
                 Err(e) => {
-                    lines.push(format!("reload: peer {}: {e} — not added", spec.label()));
+                    lines.push(format!("reload: peer {}: {e} - not added", spec.label()));
                 }
             }
         }
@@ -1795,13 +1795,13 @@ impl BgpReloadContext {
                         self.spawn_connector_for(entry, fresh);
                     }
                     lines.push(format!(
-                        "reload: peer {} admin-up (shutdown = false) — connector started",
+                        "reload: peer {} admin-up (shutdown = false) - connector started",
                         spec.label()
                     ));
                 }
                 _ => {}
             }
-            // RFC 8212 §3 policy-presence changes on a hot update:
+            // RFC 8212 section 3 policy-presence changes on a hot update:
             // re-declare the directions.
             if let Some(entry) = &entry_now {
                 let has_import = spec.import.is_some() || spec.import_filter.is_some();
@@ -1853,7 +1853,7 @@ impl BgpReloadContext {
                 // through the fresh filter. A session that can do
                 // neither (no refresh capability negotiated, no
                 // pre-policy slice retained) keeps its Adj-RIB-In
-                // under the old policy — named in the report rather
+                // under the old policy - named in the report rather
                 // than silently absorbed.
                 let mut reconfigured = 0;
                 let mut refreshed = 0;
@@ -1874,7 +1874,7 @@ impl BgpReloadContext {
                                 // RFC 2918 refresh, one request per
                                 // family the session carries: a
                                 // dual-stack peer needs both, and the
-                                // requests must not short-circuit —
+                                // requests must not short-circuit -
                                 // refreshing only IPv4 would leave the
                                 // IPv6 Adj-RIB-In under the stale
                                 // policy. `request_route_refresh`
@@ -1896,7 +1896,7 @@ impl BgpReloadContext {
                             // stuck: with soft reconfiguration the
                             // re-import runs unconditionally, so a zero
                             // count means an empty Adj-RIB-In (nothing
-                            // to re-apply — the fresh policy governs
+                            // to re-apply - the fresh policy governs
                             // everything the peer sends next).
                             stuck += 1;
                         }
@@ -1905,13 +1905,13 @@ impl BgpReloadContext {
                 // Re-apply the egress policy too, FRR `clear soft out`
                 // semantics: re-derive each online session's
                 // Adj-RIB-Out from the Loc-RIB through the fresh
-                // export pipeline — the prior advertisements a
+                // export pipeline - the prior advertisements a
                 // tightened policy no longer permits are withdrawn,
                 // and locally originated routes (which never sat in an
                 // Adj-RIB-In, so the inbound pass above cannot reach
                 // them) follow the fresh policy immediately instead of
                 // riding whatever the next unrelated Loc-RIB change
-                // re-runs. Needs no negotiation with the peer — the
+                // re-runs. Needs no negotiation with the peer - the
                 // sender owns its Adj-RIB-Out.
                 let mut re_exported = 0;
                 {
@@ -1932,7 +1932,7 @@ impl BgpReloadContext {
                 ));
                 if stuck > 0 {
                     lines.push(format!(
-                        "reload: {stuck} session(s) could not re-apply the inbound policy — \
+                        "reload: {stuck} session(s) could not re-apply the inbound policy - \
                          no RFC 2918 route-refresh negotiated and soft-reconfig-inbound not \
                          enabled; their Adj-RIB-In follows the old policy until the peer \
                          re-advertises or the session restarts"
@@ -1941,7 +1941,7 @@ impl BgpReloadContext {
             }
         }
 
-        // RFC 4271 §9.2.1.1 MRAI: the interval applies in place — it is
+        // RFC 4271 section 9.2.1.1 MRAI: the interval applies in place - it is
         // a per-session timer, not negotiated state, so neither a
         // per-peer edit (classified HotUpdate above) nor a global-only
         // edit (classified Keep; the shape comparison normalizes the
@@ -1999,7 +1999,7 @@ impl BgpReloadContext {
             }
         }
 
-        // RFC 8326 §3.1 exemptions: recompute against the post-diff
+        // RFC 8326 section 3.1 exemptions: recompute against the post-diff
         // handles.
         {
             let mut exempt = BTreeSet::new();
@@ -2020,7 +2020,7 @@ impl BgpReloadContext {
             *self.gs_exempt.write().unwrap() = exempt;
         }
 
-        // Observability: session identity follows the handles — the
+        // Observability: session identity follows the handles - the
         // configured name, the direction inside the pair, and the pair
         // key (the outbound handle) that the neighbour views merge on.
         {
@@ -2073,7 +2073,7 @@ impl BgpReloadContext {
     }
 
     /// Apply the listener plan: attach the added addresses, re-arm
-    /// the identity-changed ones, detach the removed ones — in that
+    /// the identity-changed ones, detach the removed ones - in that
     /// order, so the removals only release their ports after every
     /// fresh socket that can exist is serving. Each step reports its
     /// own outcome; a failed step never stops the others (the same
@@ -2110,7 +2110,7 @@ impl BgpReloadContext {
         // The removals only run once at least one address the fresh
         // table wants is actually serving: a reload whose every add
         // and re-arm failed but whose removals ran anyway would leave
-        // the daemon deaf — exactly the failed-replacement shape the
+        // the daemon deaf - exactly the failed-replacement shape the
         // single-listener reload never allowed. When no fresh address
         // serves but the fresh table still wants listeners, the old
         // table keeps serving and the report says why (the add and
@@ -2125,7 +2125,7 @@ impl BgpReloadContext {
         };
         if !fresh_serves && !plan.detach.is_empty() {
             lines.push(
-                "reload: listener removals skipped — no fresh listener serves; \
+                "reload: listener removals skipped - no fresh listener serves; \
                  the previous table keeps serving"
                     .into(),
             );
@@ -2164,7 +2164,7 @@ impl BgpReloadContext {
     /// holds the port is an address whose kernel bind slot overlaps a
     /// listener the same plan removes (a wildcard-to-specific move
     /// reusing the port): `detaching` carries those addresses, and
-    /// the overlapping old sockets close before the retry — a failure
+    /// the overlapping old sockets close before the retry - a failure
     /// after that restores them, so a failed add leaves the previous
     /// table serving. A conflict no detaching listener explains (a
     /// foreign process holding the port, an address that is not
@@ -2184,9 +2184,9 @@ impl BgpReloadContext {
                 // Only a conflict one of the plan's own removals can
                 // cure: the fresh sockaddr overlaps a detaching
                 // listener's address (the same port, one of the two
-                // wildcard). Detach exactly those sockets — the
+                // wildcard). Detach exactly those sockets - the
                 // detach deregisters and closes the socket, releasing
-                // the bind slot — then retry. A failure from here on
+                // the bind slot - then retry. A failure from here on
                 // restores each closed listener from its recorded
                 // identity.
                 let overlapping: Vec<ArmedListener> = self
@@ -2210,7 +2210,7 @@ impl BgpReloadContext {
                     match self.take_armed(&old.addr) {
                         Ok(taken) => {
                             if let Err(err) = self.reactor.detach_listener(taken.id) {
-                                // The socket could not be detached —
+                                // The socket could not be detached -
                                 // put the identity back untouched.
                                 self.listeners.lock().unwrap().push(taken);
                                 detach_err = Some(format!("detach {}: {err}", old.addr));
@@ -2260,7 +2260,7 @@ impl BgpReloadContext {
     /// Re-arm one *kept* listen address whose armed identity changed:
     /// the old socket must close before the fresh one can bind the
     /// same address, so the close is first and a failure from there
-    /// on restores the recorded identity — so a failed re-arm leaves
+    /// on restores the recorded identity - so a failed re-arm leaves
     /// exactly the listener that served before it, and only a failed
     /// restore leaves the address deaf (the error says so).
     fn rearm_listener(&self, addr: &str, fresh: &DaemonConfig) -> Result<(), String> {
@@ -2276,10 +2276,10 @@ impl BgpReloadContext {
                 .attach_listener_on(l, addr, auth, gtsm, strict_inbound_rule(fresh))
                 .map_err(|e| {
                     if self.restore_listener(&old) {
-                        format!("{e} — the previous listener was restored on {addr}")
+                        format!("{e} - the previous listener was restored on {addr}")
                     } else {
                         format!(
-                            "{e} — the address {addr} has no listener now; inbound \
+                            "{e} - the address {addr} has no listener now; inbound \
                          connections are refused until a reload binds one"
                         )
                     }
@@ -2287,11 +2287,11 @@ impl BgpReloadContext {
             Err(e) => {
                 if self.restore_listener(&old) {
                     Err(format!(
-                        "{e} — the previous listener was restored on {addr}"
+                        "{e} - the previous listener was restored on {addr}"
                     ))
                 } else {
                     Err(format!(
-                        "{e} — the address {addr} has no listener now; inbound \
+                        "{e} - the address {addr} has no listener now; inbound \
                          connections are refused until a reload binds one"
                     ))
                 }
@@ -2302,7 +2302,7 @@ impl BgpReloadContext {
     /// Detach one *removed* listen address: the socket is
     /// deregistered, the port released, the armed identity dropped
     /// from the table. The other listeners keep serving untouched.
-    /// An address with no table entry confirms — the removal may
+    /// An address with no table entry confirms - the removal may
     /// already have happened (the add path's overlap exception
     /// detaches a removed wildcard early to free the bind slot), and
     /// the caller wants the port released, which it is.
@@ -2316,7 +2316,7 @@ impl BgpReloadContext {
     }
 
     /// Take one armed identity out of the table (the socket keeps
-    /// serving — the caller detaches it, or restores the entry on a
+    /// serving - the caller detaches it, or restores the entry on a
     /// failure).
     fn take_armed(&self, addr: &str) -> Result<ArmedListener, String> {
         let mut listeners = self.listeners.lock().unwrap();
@@ -2329,7 +2329,7 @@ impl BgpReloadContext {
 
     /// Restore the listeners a failed step closed early: each is
     /// re-bound and re-attached from its recorded identity. Best
-    /// effort — when one fails, its address stays deaf and the caller
+    /// effort - when one fails, its address stays deaf and the caller
     /// has already reported the failure.
     fn restore_detached(&self, closed: &[ArmedListener]) {
         for old in closed {
@@ -2338,11 +2338,11 @@ impl BgpReloadContext {
     }
 
     /// Re-bind and re-attach the listener that served before a
-    /// failed replacement: its recorded identity — the address, the
-    /// auth set and the GTSM filter the socket was armed with —
+    /// failed replacement: its recorded identity - the address, the
+    /// auth set and the GTSM filter the socket was armed with -
     /// exactly as it served before, so a failed reload leaves the
     /// previous listener serving rather than a mix of the old address
-    /// and the fresh filters. Best effort — when this fails too, the
+    /// and the fresh filters. Best effort - when this fails too, the
     /// caller reports the address as deaf (there is nothing left to
     /// serve on).
     fn restore_listener(&self, old: &ArmedListener) -> bool {
@@ -2390,11 +2390,11 @@ impl BgpReloadContext {
 
     /// Bind and arm one listener: the bounded bind retry (a racing
     /// process can hold the port), the fresh auth set and the GTSM
-    /// filter — both derived from the fresh configuration exactly as
+    /// filter - both derived from the fresh configuration exactly as
     /// the reload plan derived them, so the socket is armed with the
     /// identity the plan compared. Every fallible step of a listener
     /// replacement happens here, before the old listener is touched.
-    /// The error carries whether the bind failed on a port conflict —
+    /// The error carries whether the bind failed on a port conflict -
     /// the one failure class closing the daemon's own overlapping
     /// listener can cure.
     fn bind_armed_listener(
@@ -2427,7 +2427,7 @@ impl BgpReloadContext {
             }
         })?;
         // Arm auth + GTSM from the fresh table, exactly like startup
-        // — and exactly like the plan that decided this replacement:
+        // - and exactly like the plan that decided this replacement:
         // both derive from the fresh peer specs, so what gets armed
         // is what the plan diffed against the recorded identity.
         let inbound_auth = listener_auth_of(fresh)
@@ -2447,7 +2447,7 @@ impl BgpReloadContext {
     }
 
     /// Register the freshly built listener with the reactor and
-    /// record it as a serving listener — the address, the auth set
+    /// record it as a serving listener - the address, the auth set
     /// and the GTSM filter it was armed with, plus the reactor slot
     /// id the confirmed attach returned, as one value, so the next
     /// reload's diff sees exactly what this one armed (and a failure
@@ -2466,8 +2466,8 @@ impl BgpReloadContext {
         armed_strict: bool,
     ) -> Result<(), String> {
         // The gate's strictness is armed from the configuration this
-        // attach applies — the same generation the auth set and GTSM
-        // filter were derived from — so a reload that reshapes the
+        // attach applies - the same generation the auth set and GTSM
+        // filter were derived from - so a reload that reshapes the
         // peer set re-arms the listener with the fresh strictness
         // (the plan fires the re-arm; see `ArmedListener::strict`).
         // A restore passes the recorded strictness, so a failed
@@ -2503,8 +2503,8 @@ fn bfd_mode_of(cfg: &DaemonConfig, spec: &PeerSpec) -> lr_osroute::bfd_transport
 
 /// The supervision key a BFD session for `spec` carries under `cfg`:
 /// `(peer_ip, local_ip, mode)`. `None` when BFD's prerequisites are
-/// missing — no resolvable peer address, no local address of the
-/// peer's family — the same prerequisites [`BgpReloadContext::
+/// missing - no resolvable peer address, no local address of the
+/// peer's family - the same prerequisites [`BgpReloadContext::
 /// bfd_repoint`] refuses a peer over.
 fn bfd_supervision_key(
     cfg: &DaemonConfig,
@@ -2571,14 +2571,14 @@ fn to_std_ip(ip: lr_core::addr::IpAddr) -> std::net::IpAddr {
 }
 
 /// Whether any policy-carrying section of the configuration changed
-/// between the running config and the fresh one — the trigger for
+/// between the running config and the fresh one - the trigger for
 /// recompiling and soft-reconfiguring.
 ///
 /// The peers table counts through its policy bindings alone: the
 /// per-peer `import`/`export` route-maps and `import_filter`/
 /// `export_filter` names are what [`daemon_policy::build_live_policy_state`]
-/// binds onto each session. A purely mechanical peer edit — a rename,
-/// a `shutdown` flip, a hold-time change, an added or removed peer —
+/// binds onto each session. A purely mechanical peer edit - a rename,
+/// a `shutdown` flip, a hold-time change, an added or removed peer -
 /// changes none of those bindings (an added peer's session establishes
 /// under the fresh policy on its own; a removed peer's sessions are
 /// torn down by the plan), so answering `true` over the whole-table
@@ -2603,7 +2603,7 @@ fn policy_config_changed(current: &DaemonConfig, fresh: &DaemonConfig) -> bool {
 /// Name the `[bgp_ls]` fields that moved between the running block
 /// and the fresh one, for the projection-driver rebuild's report
 /// line. The empty string (no field moved) only appears when the
-/// caller rebuilds on a `local_as` move alone — the driver derives
+/// caller rebuilds on a `local_as` move alone - the driver derives
 /// its AS from `local_as` unless the block pins one.
 fn bgp_ls_change_report(
     current: &crate::daemon_config::BgpLsSpec,
@@ -2651,8 +2651,8 @@ fn bgp_ls_change_report(
 /// What a reload does with the ticker's BGP-LS projection-driver
 /// slot: `None` keeps the slot as it is; the pair answers install
 /// (`true`, with the report line) or remove (`false`). Any edit to
-/// the `[bgp_ls]` block — the master toggle, the pinned `as_number`,
-/// the BGP-LS ID / Instance-ID, the area list — or a `local_as` move
+/// the `[bgp_ls]` block - the master toggle, the pinned `as_number`,
+/// the BGP-LS ID / Instance-ID, the area list - or a `local_as` move
 /// rebuilds the driver (the per-area caches reset with a fresh
 /// driver, so the next ticker pass republishes the full NLRI set);
 /// a disable empties the slot so the ticker stops projecting onto
@@ -2678,14 +2678,14 @@ fn bgp_ls_driver_rebuild(
         Some((
             true,
             format!(
-                "reload: bgp-ls {what} — projection driver rebuilt; \
+                "reload: bgp-ls {what} - projection driver rebuilt; \
                  the NLRI set republishes on the next tick"
             ),
         ))
     } else if current.enabled {
         Some((
             false,
-            "reload: bgp-ls disabled — projection driver removed; \
+            "reload: bgp-ls disabled - projection driver removed; \
              the family leaves the sessions at their next restart"
                 .to_string(),
         ))
@@ -2698,8 +2698,8 @@ fn bgp_ls_driver_rebuild(
 
 /// The per-session policy bindings of a peers table, in file order:
 /// for each peer the route-map and filter names its import and export
-/// hooks resolve against. Everything else in a [`PeerSpec`] — timers,
-/// transport, capability knobs, labels, admin state — reaches the
+/// hooks resolve against. Everything else in a [`PeerSpec`] - timers,
+/// transport, capability knobs, labels, admin state - reaches the
 /// session through the peer plan, not through the policy re-apply.
 type PeerBindings<'a> = (
     Option<&'a str>,
@@ -2729,7 +2729,7 @@ mod tests {
     use lr_router::SessionHandle;
 
     /// A config with one peer whose import/export policy bindings are
-    /// spelled — the shape `policy_config_changed` discriminates on.
+    /// spelled - the shape `policy_config_changed` discriminates on.
     fn config_with_policy(import: Option<&str>, export_filter: Option<&str>) -> DaemonConfig {
         let mut cfg = DaemonConfig::with_defaults();
         cfg.peers.push(PeerSpec {
@@ -2744,7 +2744,7 @@ mod tests {
     #[test]
     fn mechanical_peer_edits_do_not_rearm_the_policy() {
         // A rename, a `shutdown` flip and a hold-time change leave the
-        // policy bindings untouched — none of them may trigger the
+        // policy bindings untouched - none of them may trigger the
         // soft re-configure / RFC 2918 full-table re-request the gate
         // drives.
         let mut current = config_with_policy(Some("RM-IN"), Some("f-out"));
@@ -2933,7 +2933,7 @@ mod tests {
     /// The RFC 6811 hook follows the validation knob and the data
     /// presence: armed validation installs the hook behind the
     /// route-map dispatch, a turning-off removes it, and an action
-    /// change replaces the hook in place — the chain position the
+    /// change replaces the hook in place - the chain position the
     /// startup installs it at.
     #[test]
     fn posture_arms_disarms_and_replaces_the_roa_hook() {
@@ -3039,7 +3039,7 @@ mod tests {
     }
 
     /// The serving table for the plan tests: one entry per address
-    /// (`None` is the empty table — no listener at all).
+    /// (`None` is the empty table - no listener at all).
     fn armed(addrs: &[&str], auth: TcpAuth, gtsm: Gtsm, strict: bool) -> Vec<ArmedListener> {
         addrs
             .iter()
@@ -3092,7 +3092,7 @@ mod tests {
         // `[bgp]` default under it moves: `hold_time` is negotiated
         // in OPEN, so a live session keeps the value it resolved at
         // boot and the peer needs a restart to renegotiate. The raw
-        // spec diff cannot see a global-only edit — this used to
+        // spec diff cannot see a global-only edit - this used to
         // answer "no network changes" and silently keep the stale
         // hold time.
         let current = DaemonConfig::with_defaults();
@@ -3108,7 +3108,7 @@ mod tests {
     #[test]
     fn global_default_change_skips_overriding_peers() {
         // A peer that pins the value itself resolves identically on
-        // both sides — the restart stays reserved for the sessions
+        // both sides - the restart stays reserved for the sessions
         // whose resolution actually moved.
         let current = DaemonConfig::with_defaults();
         let mut fresh = DaemonConfig::with_defaults();
@@ -3123,8 +3123,8 @@ mod tests {
 
     #[test]
     fn mrai_peer_edit_is_a_hot_update() {
-        // RFC 4271 §9.2.1.1: the interval is a local per-session
-        // timer, not negotiated state — an mrai-only edit must apply
+        // RFC 4271 section 9.2.1.1: the interval is a local per-session
+        // timer, not negotiated state - an mrai-only edit must apply
         // in place (the apply-phase pass), never as a session
         // restart.
         let defaults = DaemonConfig::with_defaults();
@@ -3157,7 +3157,7 @@ mod tests {
         // The session-auth keys resolve from the global `[bgp]`
         // table too: a global `md5_key` edit re-arms the listener
         // through the listener unit, and every peer's session needs
-        // the fresh key — without the restart the established
+        // the fresh key - without the restart the established
         // sessions would keep signing with the boot-time key while
         // the listener accepts the new one.
         let current = DaemonConfig::with_defaults();
@@ -3181,7 +3181,7 @@ mod tests {
     #[test]
     fn global_bgp_ls_toggle_restarts_peers() {
         // The `[bgp_ls]` master switch adds the BGP-LS family to
-        // every session that did not pin a family list — an OPEN
+        // every session that did not pin a family list - an OPEN
         // renegotiation, so those peers restart.
         let current = DaemonConfig::with_defaults();
         let mut fresh = DaemonConfig::with_defaults();
@@ -3202,7 +3202,7 @@ mod tests {
     }
 
     /// Enabling `[bgp_ls]` on a daemon that started without it
-    /// installs the projection driver — the gap the `local_as`-only
+    /// installs the projection driver - the gap the `local_as`-only
     /// rebuild left: the peers restarted to advertise the family
     /// while the ticker's slot stayed empty.
     #[test]
@@ -3243,7 +3243,7 @@ mod tests {
     }
 
     /// A `local_as` move rebuilds an enabled driver even when the
-    /// block itself did not change — the driver derives its AS from
+    /// block itself did not change - the driver derives its AS from
     /// `local_as` unless the block pins one.
     #[test]
     fn an_as_move_rebuilds_an_enabled_driver() {
@@ -3256,7 +3256,7 @@ mod tests {
             report.contains("as-number follows local-as"),
             "the report names the AS follow: {report}"
         );
-        // A disabled block on both sides never held a slot — an AS
+        // A disabled block on both sides never held a slot - an AS
         // move alone changes nothing for it.
         let off = DaemonConfig::with_defaults();
         assert!(bgp_ls_driver_rebuild(&off.bgp_ls, &off.bgp_ls, true).is_none());
@@ -3273,7 +3273,7 @@ mod tests {
             bgp_ls_driver_rebuild(&current.bgp_ls, &fresh.bgp_ls, false).expect("a removal");
         assert!(!install, "the driver leaves the ticker's slot");
         assert!(
-            report.contains("bgp-ls disabled — projection driver removed"),
+            report.contains("bgp-ls disabled - projection driver removed"),
             "the report names the removal: {report}"
         );
     }
@@ -3300,7 +3300,7 @@ mod tests {
         );
         assert_eq!(single.2, lr_osroute::bfd_transport::BfdMode::SingleHop);
 
-        // A `bfd_multihop` flip moves the key — the surviving session
+        // A `bfd_multihop` flip moves the key - the surviving session
         // no longer covers the fresh configuration.
         p.bfd_multihop = Some(true);
         let multi = bfd_supervision_key(&cfg, &p).expect("a resolvable key");
@@ -3318,7 +3318,7 @@ mod tests {
         let again = bfd_supervision_key(&cfg, &p).expect("a resolvable key");
         assert_eq!(moved, again);
 
-        // A peer without a resolvable address has no key — the
+        // A peer without a resolvable address has no key - the
         // prerequisites `bfd_repoint` refuses a peer over.
         let keyless = spec(None, None);
         assert!(bfd_supervision_key(&cfg, &keyless).is_none());
@@ -3630,7 +3630,7 @@ mod tests {
     /// gate's closure is baked at the attach, so a bare-listen daemon
     /// (accept-any gate) that gains a known-address peer must re-arm
     /// or the listener keeps accepting any source onto the first
-    /// peer's session — the surface the startup strictness fix closed,
+    /// peer's session - the surface the startup strictness fix closed,
     /// reopened through the reload path. The auth set and GTSM filter
     /// are unchanged; the strictness alone drives the re-arm.
     #[test]
@@ -3663,7 +3663,7 @@ mod tests {
             "a changed gate strictness needs a listener re-arm"
         );
         // The reverse move (a strict table dropping to the
-        // address-less form) re-arms too — the identity moves, either
+        // address-less form) re-arms too - the identity moves, either
         // direction.
         let mut addressless = fresh.clone();
         addressless.peers[0] = PeerSpec {
@@ -3716,7 +3716,7 @@ mod tests {
         );
     }
 
-    /// Heterogeneous inbound auth refuses the reload — the rule
+    /// Heterogeneous inbound auth refuses the reload - the rule
     /// startup fails closed over, so a configuration startup refuses
     /// cannot enter through a reload. The pre-fix reload silently
     /// armed the first peer's key: the second peer's inbound
@@ -3746,7 +3746,7 @@ mod tests {
             "the refusal names the rule, got: {err}"
         );
 
-        // The homogeneous set still arms — and equals what startup's
+        // The homogeneous set still arms - and equals what startup's
         // arming derives from the same table.
         let mut fresh = fresh;
         fresh.peers[1].md5_key = Some("one".into());
@@ -3756,12 +3756,12 @@ mod tests {
         );
     }
 
-    /// Heterogeneous inbound GTSM hop counts refuse the reload — the
+    /// Heterogeneous inbound GTSM hop counts refuse the reload - the
     /// rule startup fails closed over, so a configuration startup
     /// refuses cannot enter through a reload. The pre-fix reload (and
     /// startup) silently armed the first inbound peer's filter: a peer
     /// that configured `gtsm_hops` behind a first inbound peer
-    /// without GTSM got no filter and no log — the fail-open shape
+    /// without GTSM got no filter and no log - the fail-open shape
     /// the auth set already rejects.
     #[test]
     fn heterogeneous_inbound_gtsm_is_refused() {
@@ -3787,14 +3787,14 @@ mod tests {
             "the refusal names the rule, got: {err}"
         );
 
-        // The homogeneous set still arms — and equals what startup's
+        // The homogeneous set still arms - and equals what startup's
         // arming derives from the same table.
         fresh.peers[1].gtsm_hops = Some(1);
         assert_eq!(listener_gtsm_of(&fresh).unwrap(), Gtsm::single_hop());
 
         // GTSM configured on one inbound peer and absent on another is
         // the same heterogeneity (a disabled filter is not "no
-        // opinion" — it is the filter value the listener would arm).
+        // opinion" - it is the filter value the listener would arm).
         fresh.peers[1].gtsm_hops = None;
         let err = listener_gtsm_of(&fresh).expect_err("armed vs absent is a heterogeneity");
         assert!(

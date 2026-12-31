@@ -1,4 +1,4 @@
-// librouting.hpp — header-only RAII C++ wrapper around lr_ffi.h.
+// librouting.hpp - header-only RAII C++ wrapper around lr_ffi.h.
 //
 // Provides `librouting::Router`, `librouting::Bytes` and friends that own
 // C ABI handles via std::unique_ptr with custom deleters. Throws
@@ -30,7 +30,7 @@ public:
     explicit Error(std::string msg) : std::runtime_error(msg) {}
 };
 
-/// Throw `Error(what + ": " + last_error)` when `rc != 0` — the
+/// Throw `Error(what + ": " + last_error)` when `rc != 0` - the
 /// throwing one-liner behind the D5.3 policy-object wrappers.
 inline void check_rc(std::int32_t rc, const char* what) {
     if (rc != 0) {
@@ -79,7 +79,7 @@ using Router = std::unique_ptr<OpaqueRouter, detail::RouterDeleter>;
 using Bytes = std::unique_ptr<lr_bytes_t, detail::BytesDeleter>;
 
 /// RAII handle to a live ROA store (RFC 6482 / RFC 6811 / RFC 8210;
-/// ROADMAP-v3 D2.3) — static + RTR provenance layers with atomic
+/// ROADMAP-v3 D2.3) - static + RTR provenance layers with atomic
 /// snapshot swaps.
 struct RoaStoreDeleter {
     void operator()(lr_roa_store_t s) const noexcept {
@@ -126,7 +126,7 @@ inline void roa_store_apply_deltas(RoaStore& s, const std::vector<lr_roa_delta_t
     }
 }
 
-/// RFC 6811 §2 validation against the current snapshot.
+/// RFC 6811 section 2 validation against the current snapshot.
 inline std::uint8_t roa_store_validate(RoaStore& s,
                                        const std::uint8_t* addr_v4,
                                        const std::uint8_t* addr_v6,
@@ -172,7 +172,7 @@ inline std::uint64_t add_bgp_session(Router& r,
 ///
 /// - `graceful_restart` / `gr_restart_time`: RFC 4724 (seconds).
 /// - `long_lived_gr` / `llgr_stale_time`: RFC 9494 long-lived graceful
-///   restart. LLGR requires GR (RFC 9494 §4.1); it is not advertised
+///   restart. LLGR requires GR (RFC 9494 section 4.1); it is not advertised
 ///   when `graceful_restart` is false.
 /// - `llgr_max_stale_time`: local cap (seconds) on the stale time
 ///   received from the peer; 0 honours the peer's value.
@@ -201,12 +201,12 @@ inline std::uint64_t add_bgp_session_ext(Router& r,
     return h;
 }
 
-// ===== D5.1 — OSPF / OSPFv3 / Babel session management =====
+// ===== D5.1 - OSPF / OSPFv3 / Babel session management =====
 
 /// OSPF protocol version selector (LR_OSPF_V2 / LR_OSPF_V3).
 enum class OspfVersion : std::int32_t { V2 = 2, V3 = 3 };
 
-/// OSPF area kind (LR_AREA_*): Normal, RFC 2328 §3.6 stub and the
+/// OSPF area kind (LR_AREA_*): Normal, RFC 2328 section 3.6 stub and the
 /// "totally stubby" variant, RFC 3101 NSSA and the "totally NSSA"
 /// variant. The stub/NSSA kinds inject a default route with the
 /// configured metric on the area border router.
@@ -218,8 +218,8 @@ enum class OspfAreaKind : std::int32_t {
     NssaNoSummary = 4,
 };
 
-/// OSPF interface network type (RFC 2328 §9.1): point-to-point always
-/// becomes adjacent; broadcast elects a DR/BDR (§9.4, §10.4).
+/// OSPF interface network type (RFC 2328 section 9.1): point-to-point always
+/// becomes adjacent; broadcast elects a DR/BDR (section 9.4, section 10.4).
 enum class OspfNetType : std::int32_t { Ptp = 0, Broadcast = 1 };
 
 /// Add an OSPFv2 session with the library defaults (MTU 1500,
@@ -251,13 +251,13 @@ inline std::uint64_t add_ospfv3_session(Router& r,
     return h;
 }
 
-/// Add an OSPF session with the full knob set: area kind + default
-/// metric, MTU (§10.6), network type (§9.1), the §10.4 segment
-/// identities (`has_interface_ip` / `has_neighbor_ip` gate the
-/// addresses; v2 uses the IPv4 interface address, v3 the Router ID),
-/// and the RFC 5340 §A.3.1 Instance ID the session's v3 packets carry
-/// in header byte 14 (`instance_id`; ignored on the v2 path, whose
-/// same slot is the authentication AuType — 0 keeps the default).
+/// Add an OSPF session with the full knob set: area kind + default metric, MTU
+/// (section 10.6), network type (section 9.1), the section 10.4 segment
+/// identities (`has_interface_ip` / `has_neighbor_ip` gate the addresses; v2
+/// uses the IPv4 interface address, v3 the Router ID), and the RFC 5340 section
+/// A.3.1 Instance ID the session's v3 packets carry in header byte 14
+/// (`instance_id`; ignored on the v2 path, whose same slot is the
+/// authentication AuType - 0 keeps the default).
 inline std::uint64_t add_ospf_session_ext(Router& r,
                                           OspfVersion version,
                                           std::uint32_t router_id,
@@ -285,7 +285,7 @@ inline std::uint64_t add_ospf_session_ext(Router& r,
     return h;
 }
 
-/// Add one Babel interface session (RFC 8966 §4.2.1). `addr` is the
+/// Add one Babel interface session (RFC 8966 section 4.2.1). `addr` is the
 /// 4-byte IPv4 or 16-byte IPv6 local address announced in Hellos.
 inline std::uint64_t add_babel_session(Router& r,
                                        const std::vector<std::uint8_t>& addr) {
@@ -558,7 +558,7 @@ inline bool uninstall_static_v6(Router& r,
 /// install a blackhole route (a kernel p2p /32 the daemon has no
 /// gateway for). `metric` is the per-route metric within the
 /// connected protocol (lower wins); `if_id` is a small opaque
-/// stable id the daemon allocates per interface — it is carried in
+/// stable id the daemon allocates per interface - it is carried in
 /// the route's `origin.peer` field so a status renderer can
 /// attribute the route back to the interface it came from. Pass 0
 /// when the caller does not allocate per-interface ids.
@@ -624,7 +624,7 @@ inline bool uninstall_connected_v6(Router& r,
     return rc == 0;
 }
 
-// ===== D4.4 — redistribution / aggregation / damping =====
+// ===== D4.4 - redistribution / aggregation / damping =====
 
 /// Wire protocol identifiers for redistribution pipes. Mirrors
 /// `LrProtocol` in lr_ffi.h.
@@ -678,7 +678,7 @@ inline void add_redistribution_pipe(Router& r,
     }
 }
 
-/// Register an RFC 4271 §9.2.2.2 aggregate (zeroed AS_PATH +
+/// Register an RFC 4271 section 9.2.2.2 aggregate (zeroed AS_PATH +
 /// ATOMIC_AGGREGATE + AGGREGATOR while a more-specific exists).
 inline void add_aggregate(Router& r, const lr_prefix_t& prefix) {
     int rc = lr_router_add_aggregate(r.get(), &prefix);
@@ -719,7 +719,7 @@ inline std::int32_t damping_decay(Damping& d, std::uint64_t now_s) {
     return rc;
 }
 
-// ===== D5.5 — event polling =====
+// ===== D5.5 - event polling =====
 
 /// Event kind constants (mirror lr_event_kind_t / LR_EVENT_*).
 enum class EventKind : std::int32_t {
@@ -752,7 +752,7 @@ struct Event {
 
 /// Poll up to `capacity` pending router events. Events beyond the
 /// buffer are requeued (nothing is lost); transport-plane events never
-/// surface — outgoing bytes ride the drain-output data plane.
+/// surface - outgoing bytes ride the drain-output data plane.
 inline std::vector<Event> poll_events(Router& r, std::size_t capacity = 32) {
     if (capacity == 0) {
         throw Error("poll_events: capacity must be positive");
@@ -802,7 +802,7 @@ enum class SessionKind : std::int32_t {
     Babel = 4,
 };
 
-/// Lower-case ASCII name for the kind — same form as Rust's
+/// Lower-case ASCII name for the kind - same form as Rust's
 /// `SessionSummary::kind`.
 inline const char* session_kind_name(SessionKind k) {
     switch (k) {
@@ -918,7 +918,7 @@ inline std::vector<std::uint32_t> ospf_area_ids(Router& r) {
     return out;
 }
 
-/// OSPF area topology version — a monotonic counter bumped on every
+/// OSPF area topology version - a monotonic counter bumped on every
 /// *content* change of a topology LSA (types 1-5, 7). Mirrors
 /// `DefaultRouter::ospf_area_topology_version`. Throws `Error` when
 /// the area is unknown.
@@ -933,7 +933,7 @@ inline std::uint64_t ospf_area_topology_version(Router& r, std::uint32_t area_id
     return v;
 }
 
-/// One OSPF LSA projection — fixed-layout header plus the body bytes
+/// One OSPF LSA projection - fixed-layout header plus the body bytes
 /// owned by the caller (RAII through `Bytes`).
 struct OspfLsa {
     std::uint16_t ls_age = 0;
@@ -988,7 +988,7 @@ inline std::uint64_t bgp_session_identity_hash(Router& r) {
     return lr_router_bgp_session_identity_hash(r.get());
 }
 
-/// One OSPF Graceful-Restart event (RFC 3623 §3 / RFC 5187 §2).
+/// One OSPF Graceful-Restart event (RFC 3623 section 3 / RFC 5187 section 2).
 /// Mirrors lr_router::OspfGraceEvent.
 struct OspfGraceEvent {
     std::uint32_t area = 0;
@@ -1001,8 +1001,8 @@ struct OspfGraceEvent {
     bool purged = false;
 };
 
-/// Drain pending OSPF Graceful-Restart events (RFC 3623 §3 / RFC
-/// 5187 §2). Mirrors `DefaultRouter::drain_ospf_grace_events`.
+/// Drain pending OSPF Graceful-Restart events (RFC 3623 section 3 / RFC
+/// 5187 section 2). Mirrors `DefaultRouter::drain_ospf_grace_events`.
 /// Events past `capacity` stay queued for the next call.
 inline std::vector<OspfGraceEvent> drain_ospf_grace_events(Router& r,
                                                             std::size_t capacity = 32) {
@@ -1043,9 +1043,9 @@ inline std::vector<OspfGraceEvent> drain_ospf_grace_events(Router& r,
     return out;
 }
 
-// ===== D5.4 — BGP message encoders =====
+// ===== D5.4 - BGP message encoders =====
 
-/// Encode a KEEPALIVE message (RFC 4271 §4.4).
+/// Encode a KEEPALIVE message (RFC 4271 section 4.4).
 inline Bytes encode_keepalive() {
     auto b = std::make_unique<lr_bytes_t>();
     if (lr_bgp_encode_keepalive(b.get()) != 0) {
@@ -1055,7 +1055,7 @@ inline Bytes encode_keepalive() {
     return Bytes(b.release());
 }
 
-/// Encode an OPEN message (RFC 4271 §4.2). With as4 the RFC 6793
+/// Encode an OPEN message (RFC 4271 section 4.2). With as4 the RFC 6793
 /// four-octet-AS capability (code 65) is appended; an AS above 65535
 /// then travels as AS_TRANS (23456) in the 16-bit field.
 inline Bytes encode_open(std::uint32_t my_as, std::uint16_t hold_time,
@@ -1068,7 +1068,7 @@ inline Bytes encode_open(std::uint32_t my_as, std::uint16_t hold_time,
     return Bytes(b.release());
 }
 
-/// Encode a NOTIFICATION message (RFC 4271 §4.5): code + subcode and
+/// Encode a NOTIFICATION message (RFC 4271 section 4.5): code + subcode and
 /// an optional data payload.
 inline Bytes encode_notification(std::uint8_t code, std::uint8_t subcode,
                                  const std::vector<std::uint8_t>& data = {}) {
@@ -1081,7 +1081,7 @@ inline Bytes encode_notification(std::uint8_t code, std::uint8_t subcode,
     return Bytes(b.release());
 }
 
-/// Encode a withdraw-only UPDATE (RFC 4271 §4.3): every listed IPv4
+/// Encode a withdraw-only UPDATE (RFC 4271 section 4.3): every listed IPv4
 /// prefix goes into the withdrawn-routes section. IPv6 entries are
 /// rejected (the legacy NLRI section carries IPv4 only).
 inline Bytes encode_update_withdraw_v4(const std::vector<lr_prefix_t>& prefixes) {
@@ -1095,7 +1095,7 @@ inline Bytes encode_update_withdraw_v4(const std::vector<lr_prefix_t>& prefixes)
     return Bytes(b.release());
 }
 
-/// Encode an announcement UPDATE (RFC 4271 §4.3): ORIGIN + AS_PATH +
+/// Encode an announcement UPDATE (RFC 4271 section 4.3): ORIGIN + AS_PATH +
 /// NEXT_HOP attributes and the IPv4 NLRI. origin selects the ORIGIN
 /// value (0=IGP, 1=EGP, 2=INCOMPLETE); as_path is an AS_SEQUENCE in
 /// wire order (the origin AS first; empty for a locally originated
@@ -1128,7 +1128,7 @@ inline std::vector<std::uint8_t> to_vec(const Bytes& b) {
 
 // ===== BGP message inspection (parsed-form readers) =====
 //
-// `lr_bgp_decode` returns the canonical re-encoded bytes — useful for
+// `lr_bgp_decode` returns the canonical re-encoded bytes - useful for
 // differential checks but not for reading a message's fields. The
 // handles + readers below mirror the `BgpMessage` enum so an embedder
 // can decode a message once and walk its variant fields in C++.
@@ -1207,7 +1207,7 @@ inline std::size_t open_param_count(const BgpMessage& m) {
 }
 
 /// One OPEN optional parameter: type byte + raw capability payload
-/// (RFC 5492 §3 — `(code:1, length:1, value:length)` triples).
+/// (RFC 5492 section 3 - `(code:1, length:1, value:length)` triples).
 struct OpenParam {
     std::uint8_t param_type;
     std::vector<std::uint8_t> value;
@@ -1222,7 +1222,7 @@ inline OpenParam open_param_at(const BgpMessage& m, std::size_t idx) {
     return out;
 }
 
-/// NOTIFICATION reader: error code (RFC 4271 §4.5).
+/// NOTIFICATION reader: error code (RFC 4271 section 4.5).
 inline std::uint8_t notification_code(const BgpMessage& m) {
     std::uint8_t v = 0;
     check_rc(lr_bgp_message_notification_code(m.get(), &v),
@@ -1263,7 +1263,7 @@ inline std::uint8_t route_refresh_safi(const BgpMessage& m) {
 }
 
 /// ROUTE-REFRESH reader: RFC 7313 subtype (0 = Normal, 1 = BoRR,
-/// 2 = EoRR, 0xff = unknown — RFC 7313 §3.2 requires the message be
+/// 2 = EoRR, 0xff = unknown - RFC 7313 section 3.2 requires the message be
 /// silently ignored, so the decoder maps unrecognized values here).
 inline std::uint8_t route_refresh_subtype(const BgpMessage& m) {
     std::uint8_t v = 0;
@@ -1322,7 +1322,7 @@ inline lr_prefix_t update_nlri_at(const BgpMessage& m, std::size_t idx) {
     return p;
 }
 
-// ===== MP-BGP typed readers (RFC 4760 + RFC 7911) — declarations =====
+// ===== MP-BGP typed readers (RFC 4760 + RFC 7911) - declarations =====
 //
 // `update_attr_at` exposes the raw attribute bytes for MP_REACH_NLRI /
 // MP_UNREACH_NLRI (path attribute type 14 / 15); the readers below
@@ -1392,7 +1392,7 @@ inline BgpMpNlriEntry update_mp_unreach_nlri_at(const BgpMessage& m, std::size_t
     return out;
 }
 
-// ===== D5.3 — policy objects: route handle, prefix-list, route-map,
+// ===== D5.3 - policy objects: route handle, prefix-list, route-map,
 // resolver =====
 
 /// Verdict encoding for route-map entries.
@@ -1455,7 +1455,7 @@ inline std::optional<std::uint64_t> session_restart_cooldown_remaining(
     return std::nullopt;
 }
 
-/// Consume the RFC 4271 §6.8 collision-loss latch of a session.
+/// Consume the RFC 4271 section 6.8 collision-loss latch of a session.
 /// Returns `true` exactly once after the session lost a collision
 /// (its own resolver closed it, or a Cease / Connection Collision
 /// Resolution NOTIFICATION arrived) since the latch was last
@@ -1484,7 +1484,7 @@ inline bool session_was_established(Router& r, std::uint64_t session) {
     return rc == 1;
 }
 
-/// Number of paths in the Loc-RIB's Add-Path view (RFC 7911) — the
+/// Number of paths in the Loc-RIB's Add-Path view (RFC 7911) - the
 /// full multiplicity when Add-Path is configured. The companion
 /// `rib_len` returns the best-path count (one per prefix).
 inline std::int64_t rib_paths_count(Router& r) {
@@ -1519,11 +1519,11 @@ inline Route rib_path_at(Router& r, std::size_t idx) {
     return Route(raw);
 }
 
-/// Flush every Loc-RIB route — the daemon shutdown hook RFC 4271
+/// Flush every Loc-RIB route - the daemon shutdown hook RFC 4271
 /// leaves to the implementor. Queues one `RouteWithdrawn` event per
 /// Loc-RIB key (the event consumer / ticker's final drain hands them
 /// to the kernel mirror so the routes this daemon installed leave
-/// the kernel with it — BIRD's `krt` parity). Idempotent: calling
+/// the kernel with it - BIRD's `krt` parity). Idempotent: calling
 /// twice queues the withdrawals twice (the second call sees an
 /// empty Loc-RIB and queues nothing).
 inline void flush_rib_for_shutdown(Router& r) {
@@ -1536,9 +1536,9 @@ inline void flush_rib_for_shutdown(Router& r) {
 }
 
 /// Drop every route learned over the Babel session `session` and
-/// apply the withdrawal delta to Loc-RIB — the `check link`
+/// apply the withdrawal delta to Loc-RIB - the `check link`
 /// response when an interface goes operationally down (BIRD
-/// `check link yes`, RFC 8966 §A.2). The session stays alive for
+/// `check link yes`, RFC 8966 section A.2). The session stays alive for
 /// the link's return: routes re-learn from the peer's Updates when
 /// the interface comes back. A no-op for non-Babel sessions,
 /// matching the Rust trait's default.
@@ -1551,7 +1551,7 @@ inline void babel_flush_session(Router& r, std::uint64_t session) {
     }
 }
 
-/// One Babel expiry sweep (RFC 8966 §3.2.5): expire routes whose
+/// One Babel expiry sweep (RFC 8966 section 3.2.5): expire routes whose
 /// re-announcement hold time lapsed and retract everything a dead
 /// neighbour taught us, applying the Loc-RIB deltas. The transport
 /// should call this about once a second; `now_ms` is the same
@@ -1566,8 +1566,8 @@ inline void babel_gc(Router& r, std::uint64_t now_ms) {
 }
 
 /// Pin the Babel router-id this node announces on session `session`
-/// (RFC 8966 §3.3). `id` must be exactly 8 bytes (the Babel
-/// router-id, RFC 8966 §3.3.1 — the EUI-64 or any other unique
+/// (RFC 8966 section 3.3). `id` must be exactly 8 bytes (the Babel
+/// router-id, RFC 8966 section 3.3.1 - the EUI-64 or any other unique
 /// 64-bit value). A no-op for non-Babel sessions.
 inline void set_babel_own_router_id(Router& r,
                                     std::uint64_t session,
@@ -1582,13 +1582,13 @@ inline void set_babel_own_router_id(Router& r,
 
 /// Configure the reception-side link-cost parameters of Babel
 /// session `session`: the RTT penalty bounds and the maximum
-/// (RFC 8966 §A.2.4) applied on top of the txcost learned from the
+/// (RFC 8966 section A.2.4) applied on top of the txcost learned from the
 /// peer's IHU when an Update's advertised metric is folded into the
 /// local route metric, plus the interface's nominal receive cost C
-/// (RFC 8966 §A.2.1) — the rxcost the session's neighbours report
+/// (RFC 8966 section A.2.1) - the rxcost the session's neighbours report
 /// while their Hello history passes the k-out-of-j selection.
 /// `rtt_cost` 0 (babeld's default) keeps the RTT feature off;
-/// `nominal_rxcost` 0 is refused (RFC 8966 §3.4.3: the cost is
+/// `nominal_rxcost` 0 is refused (RFC 8966 section 3.4.3: the cost is
 /// strictly positive), 96 is the wired default and 256 the wireless
 /// one. The RTT bounds are microseconds. A no-op for non-Babel
 /// sessions.
@@ -1610,7 +1610,7 @@ inline void set_babel_link_cost_params(Router& r,
 }
 
 /// Tell the Babel runtime the address the peer's datagrams come
-/// from (RFC 8966 §3.5.3). `addr` must be 4 bytes (IPv4) or 16
+/// from (RFC 8966 section 3.5.3). `addr` must be 4 bytes (IPv4) or 16
 /// bytes (IPv6). The runtime is constructed with the local bind
 /// address, so the transport MUST call this per datagram or v6
 /// routes fall back to our own address as the next hop.
@@ -1632,7 +1632,7 @@ inline void babel_note_peer(Router& r,
 }
 
 /// The smoothed RTT measured toward the peer of Babel session
-/// `session` (BABEL-RTT, RFC 8966 §A.2.4). Returns the smoothed RTT
+/// `session` (BABEL-RTT, RFC 8966 section A.2.4). Returns the smoothed RTT
 /// in microseconds when a fresh sample is available,
 /// `std::nullopt` when no fresh sample exists or the session is not
 /// a Babel session.
@@ -1651,8 +1651,8 @@ inline std::optional<std::uint32_t> babel_rtt_us(Router& r,
 }
 
 /// The BABEL-RTT pair the next IHU toward the session's peer should
-/// echo — `(peer Hello timestamp, our receive time)`, valid only
-/// while the Hello is fresh (RFC 8966 §A.2.4; babeld's 1 s echo
+/// echo - `(peer Hello timestamp, our receive time)`, valid only
+/// while the Hello is fresh (RFC 8966 section A.2.4; babeld's 1 s echo
 /// window). Returns the (echo_ts, recv_us) pair in microseconds when
 /// a fresh pair is available, `std::nullopt` otherwise.
 inline std::optional<std::pair<std::uint32_t, std::uint32_t>>
@@ -1670,8 +1670,8 @@ babel_rtt_echo_pair(Router& r, std::uint64_t session, std::uint64_t now_ms) {
 }
 
 /// The current next-hop addresses the Babel peer of session
-/// `session` advertises in its Update streams — `(v4, v6)` as
-/// learned from the NextHop TLVs (RFC 8966 §4.6.4), plus the
+/// `session` advertises in its Update streams - `(v4, v6)` as
+/// learned from the NextHop TLVs (RFC 8966 section 4.6.4), plus the
 /// implicit peer-address fallbacks once a datagram has been seen.
 /// Returns a pair of optional byte arrays for a Babel session (each
 /// may individually be `std::nullopt` when the peer has not
@@ -1705,7 +1705,7 @@ babel_egress_nexthops(Router& r, std::uint64_t session) {
 }
 
 /// Take the pending "a Route Request arrived" flag (RFC 8966
-/// §3.2.6). Returns `true` exactly once after any Route Request TLV
+/// section 3.2.6). Returns `true` exactly once after any Route Request TLV
 /// (wildcard or specific) was seen on the session; the transport
 /// answers by announcing immediately instead of waiting for the
 /// periodic tick.
@@ -1720,9 +1720,9 @@ inline bool babel_take_route_request(Router& r, std::uint64_t session) {
 }
 
 /// Take the pending "a Seqno Request for our own router-id arrived"
-/// event (RFC 8966 §3.2.6.2). Returns the requested seqno exactly
+/// event (RFC 8966 section 3.2.6.2). Returns the requested seqno exactly
 /// once after a peer asked us to re-announce with (at least) that
-/// seqno — the restart-recovery path when a peer remembers a higher
+/// seqno - the restart-recovery path when a peer remembers a higher
 /// seqno than our fresh boot value. The transport bumps its
 /// announcement seqno to at least the returned value and
 /// re-announces. `std::nullopt` when no request is pending.
@@ -1825,7 +1825,7 @@ inline std::optional<std::uint32_t> med(Route& r) {
     return v;
 }
 
-/// ORIGIN values (RFC 4271 §5.1.1).
+/// ORIGIN values (RFC 4271 section 5.1.1).
 inline void set_origin(Route& r, std::uint8_t origin) {
     check_rc(lr_route_set_origin(r.get(), origin), "lr_route_set_origin");
 }
@@ -1902,7 +1902,7 @@ inline std::vector<std::uint32_t> large_communities(Route& r) {
     return out;
 }
 
-/// Build the two-octet-AS-specific form (RFC 4360 §3.1). `kind` is
+/// Build the two-octet-AS-specific form (RFC 4360 section 3.1). `kind` is
 /// normally 0x00 (transitive) or 0x40 (non-transitive).
 inline lr_ext_comm_t ext_community_two_octet_as(std::uint8_t kind, std::uint8_t subtype,
                                                 std::uint16_t asn, std::uint32_t local) {
@@ -1918,7 +1918,7 @@ inline lr_ext_comm_t ext_community_two_octet_as(std::uint8_t kind, std::uint8_t 
     return c;
 }
 
-/// Build the IPv4-address-specific form (RFC 4360 §3.2). `kind` is
+/// Build the IPv4-address-specific form (RFC 4360 section 3.2). `kind` is
 /// normally 0x01 (transitive) or 0x41 (non-transitive).
 inline lr_ext_comm_t ext_community_ipv4(std::uint8_t kind, std::uint8_t subtype,
                                         const std::uint8_t (&addr)[4], std::uint16_t local) {
@@ -1934,7 +1934,7 @@ inline lr_ext_comm_t ext_community_ipv4(std::uint8_t kind, std::uint8_t subtype,
     return c;
 }
 
-/// Build the four-octet-AS-specific form (RFC 5668 §2). `kind` is
+/// Build the four-octet-AS-specific form (RFC 5668 section 2). `kind` is
 /// normally 0x02 (transitive) or 0x42 (non-transitive).
 inline lr_ext_comm_t ext_community_four_octet_as(std::uint8_t kind, std::uint8_t subtype,
                                                  std::uint32_t asn, std::uint16_t local) {
@@ -1950,7 +1950,7 @@ inline lr_ext_comm_t ext_community_four_octet_as(std::uint8_t kind, std::uint8_t
     return c;
 }
 
-/// Build the opaque form (RFC 4360 §3.3): six opaque value octets.
+/// Build the opaque form (RFC 4360 section 3.3): six opaque value octets.
 inline lr_ext_comm_t ext_community_opaque(std::uint8_t kind, std::uint8_t subtype,
                                           const std::uint8_t (&value)[6]) {
     lr_ext_comm_t c{};
@@ -2011,22 +2011,23 @@ inline std::optional<std::uint32_t> tag(Route& r) {
 }
 
 // ---------------------------------------------------------------------------
-// Per-route BGP / Babel / OSPF attribute readers (RFC 4271 §5.1,
-// RFC 4456 §8, RFC 6514 §5, RFC 7311, RFC 9231 §4, RFC 8966 §3.2/§4.6.9,
-// RFC 2328 §16 / RFC 5340 §4.1). Mirrors the `lr_route_*` C ABI surface
-// defined in `crates/lr-ffi/src/route_attrs.rs`. Every read returns
-// `std::nullopt` when the attribute is absent so the caller can
-// distinguish "no attribute" from "attribute is zero".
+// Per-route BGP / Babel / OSPF attribute readers (RFC 4271 section 5.1, RFC
+// 4456 section 8, RFC 6514 section 5, RFC 7311, RFC 9231 section 4, RFC 8966
+// section 3.2/section 4.6.9, RFC 2328 section 16 / RFC 5340 section 4.1).
+// Mirrors the `lr_route_*` C ABI surface defined in
+// `crates/lr-ffi/src/route_attrs.rs`. Every read returns `std::nullopt` when
+// the attribute is absent so the caller can distinguish "no attribute" from
+// "attribute is zero".
 // ---------------------------------------------------------------------------
 
-/// True when the route carries an ATOMIC_AGGREGATE (RFC 4271 §5.1.6).
+/// True when the route carries an ATOMIC_AGGREGATE (RFC 4271 section 5.1.6).
 inline bool atomic_aggregate(Route& r) {
     std::uint8_t v = 0;
     check_rc(lr_route_atomic_aggregate(r.get(), &v), "lr_route_atomic_aggregate");
     return v != 0;
 }
 
-/// The ORIGINATOR_ID (RFC 4456 §8). 4-byte IPv4; `nullopt` when absent.
+/// The ORIGINATOR_ID (RFC 4456 section 8). 4-byte IPv4; `nullopt` when absent.
 inline std::optional<std::array<std::uint8_t, 4>> originator_id(Route& r) {
     std::array<std::uint8_t, 4> addr{};
     std::uint8_t present = 0;
@@ -2035,14 +2036,14 @@ inline std::optional<std::array<std::uint8_t, 4>> originator_id(Route& r) {
     return addr;
 }
 
-/// True when the route carries a CLUSTER_LIST (RFC 4456 §8).
+/// True when the route carries a CLUSTER_LIST (RFC 4456 section 8).
 inline bool has_cluster_list(Route& r) {
     std::uint8_t v = 0;
     check_rc(lr_route_has_cluster_list(r.get(), &v), "lr_route_has_cluster_list");
     return v != 0;
 }
 
-/// The CLUSTER_LIST (RFC 4456 §8) — flat 4-byte IPv4 Cluster-IDs.
+/// The CLUSTER_LIST (RFC 4456 section 8) - flat 4-byte IPv4 Cluster-IDs.
 inline std::vector<std::array<std::uint8_t, 4>> cluster_list(Route& r) {
     std::uintptr_t n = 0;
     check_rc(lr_route_cluster_list_len(r.get(), &n), "lr_route_cluster_list_len");
@@ -2053,14 +2054,14 @@ inline std::vector<std::array<std::uint8_t, 4>> cluster_list(Route& r) {
     return out;
 }
 
-/// True when the route carries an OTC attribute (RFC 9231 §4).
+/// True when the route carries an OTC attribute (RFC 9231 section 4).
 inline bool has_otc(Route& r) {
     std::uint8_t v = 0;
     check_rc(lr_route_has_otc(r.get(), &v), "lr_route_has_otc");
     return v != 0;
 }
 
-/// The OTC value (RFC 9231 §4). `nullopt` when absent.
+/// The OTC value (RFC 9231 section 4). `nullopt` when absent.
 inline std::optional<std::uint32_t> otc(Route& r) {
     std::uint32_t v = 0;
     std::uint8_t present = 0;
@@ -2085,15 +2086,16 @@ inline std::optional<std::uint64_t> aigp(Route& r) {
     return v;
 }
 
-/// True when the route carries an AGGREGATOR (RFC 4271 §5.1.7 / RFC 6793 §4).
+/// True when the route carries an AGGREGATOR (RFC 4271 section 5.1.7 / RFC 6793
+/// section 4).
 inline bool has_aggregator(Route& r) {
     std::uint8_t v = 0;
     check_rc(lr_route_has_aggregator(r.get(), &v), "lr_route_has_aggregator");
     return v != 0;
 }
 
-/// The AGGREGATOR AS number (RFC 4271 §5.1.7 / RFC 6793 §4). `nullopt`
-/// when absent.
+/// The AGGREGATOR AS number (RFC 4271 section 5.1.7 / RFC 6793 section 4).
+/// `nullopt` when absent.
 inline std::optional<std::uint32_t> aggregator_asn(Route& r) {
     std::uint32_t v = 0;
     std::uint8_t present = 0;
@@ -2102,8 +2104,8 @@ inline std::optional<std::uint32_t> aggregator_asn(Route& r) {
     return v;
 }
 
-/// The AGGREGATOR speaker IPv4 address (RFC 4271 §5.1.7 / RFC 6793 §4).
-/// `nullopt` when absent.
+/// The AGGREGATOR speaker IPv4 address (RFC 4271 section 5.1.7 / RFC 6793
+/// section 4). `nullopt` when absent.
 inline std::optional<std::array<std::uint8_t, 4>> aggregator_speaker(Route& r) {
     std::array<std::uint8_t, 4> addr{};
     std::uint8_t present = 0;
@@ -2113,14 +2115,14 @@ inline std::optional<std::array<std::uint8_t, 4>> aggregator_speaker(Route& r) {
     return addr;
 }
 
-/// True when the route carries a PMSI_TUNNEL attribute (RFC 6514 §5).
+/// True when the route carries a PMSI_TUNNEL attribute (RFC 6514 section 5).
 inline bool has_pmsi_tunnel(Route& r) {
     std::uint8_t v = 0;
     check_rc(lr_route_has_pmsi_tunnel(r.get(), &v), "lr_route_has_pmsi_tunnel");
     return v != 0;
 }
 
-/// The PMSI_TUNNEL flags (RFC 6514 §5). `nullopt` when absent.
+/// The PMSI_TUNNEL flags (RFC 6514 section 5). `nullopt` when absent.
 inline std::optional<std::uint8_t> pmsi_tunnel_flags(Route& r) {
     std::uint8_t flags = 0;
     std::uint8_t present = 0;
@@ -2129,7 +2131,7 @@ inline std::optional<std::uint8_t> pmsi_tunnel_flags(Route& r) {
     return flags;
 }
 
-/// The flat AS_SEQUENCE (RFC 4271 §5.1.2) — sets flattened in order.
+/// The flat AS_SEQUENCE (RFC 4271 section 5.1.2) - sets flattened in order.
 inline std::vector<std::uint32_t> as_sequence(Route& r) {
     std::uintptr_t n = 0;
     check_rc(lr_route_as_sequence_len(r.get(), &n), "lr_route_as_sequence_len");
@@ -2140,7 +2142,8 @@ inline std::vector<std::uint32_t> as_sequence(Route& r) {
     return out;
 }
 
-/// Replace the route's AS_PATH with a flat AS_SEQUENCE (RFC 4271 §5.1.2).
+/// Replace the route's AS_PATH with a flat AS_SEQUENCE (RFC 4271 section
+/// 5.1.2).
 inline void set_as_sequence(Route& r, const std::vector<std::uint32_t>& asns) {
     check_rc(lr_route_set_as_sequence(r.get(),
                                       asns.empty() ? nullptr : asns.data(),
@@ -2148,25 +2151,26 @@ inline void set_as_sequence(Route& r, const std::vector<std::uint32_t>& asns) {
              "lr_route_set_as_sequence");
 }
 
-/// Prepend `asn` to the route's AS_PATH (RFC 4271 §5.1.2 — the standard
+/// Prepend `asn` to the route's AS_PATH (RFC 4271 section 5.1.2 - the standard
 /// eBGP AS_PATH prepend action).
 inline void prepend_as(Route& r, std::uint32_t asn) {
     check_rc(lr_route_prepend_as(r.get(), asn), "lr_route_prepend_as");
 }
 
-/// Remove `community` from the COMMUNITIES attribute (RFC 1997 §4).
+/// Remove `community` from the COMMUNITIES attribute (RFC 1997 section 4).
 inline void remove_community(Route& r, std::uint32_t asn, std::uint16_t value) {
     check_rc(lr_route_remove_community(r.get(), asn, value), "lr_route_remove_community");
 }
 
-/// True when the route carries a Babel metric attribute (RFC 8966 §3.2).
+/// True when the route carries a Babel metric attribute (RFC 8966 section 3.2).
 inline bool has_babel_metric(Route& r) {
     std::uint8_t v = 0;
     check_rc(lr_route_has_babel_metric(r.get(), &v), "lr_route_has_babel_metric");
     return v != 0;
 }
 
-/// The Babel primary metric (RFC 8966 §3.2 + §3.4.3). `nullopt` when absent.
+/// The Babel primary metric (RFC 8966 section 3.2 + section 3.4.3). `nullopt`
+/// when absent.
 inline std::optional<std::uint32_t> babel_metric(Route& r) {
     std::uint32_t v = 0;
     std::uint8_t present = 0;
@@ -2182,7 +2186,8 @@ inline bool has_babel_seqno(Route& r) {
     return v != 0;
 }
 
-/// The Babel sequence number (RFC 8966 §3.2 + §4.6.9). `nullopt` when absent.
+/// The Babel sequence number (RFC 8966 section 3.2 + section 4.6.9). `nullopt`
+/// when absent.
 inline std::optional<std::uint16_t> babel_seqno(Route& r) {
     std::uint16_t v = 0;
     std::uint8_t present = 0;
@@ -2198,8 +2203,8 @@ inline bool has_babel_router_id(Route& r) {
     return v != 0;
 }
 
-/// The Babel router-id (RFC 8966 §3.2 + §4.6.9), 8 bytes big-endian.
-/// `nullopt` when absent.
+/// The Babel router-id (RFC 8966 section 3.2 + section 4.6.9), 8 bytes
+/// big-endian. `nullopt` when absent.
 inline std::optional<std::array<std::uint8_t, 8>> babel_router_id(Route& r) {
     std::array<std::uint8_t, 8> rid{};
     std::uint8_t present = 0;
@@ -2209,15 +2214,15 @@ inline std::optional<std::array<std::uint8_t, 8>> babel_router_id(Route& r) {
     return rid;
 }
 
-/// True when the route carries an OSPF metric1 attribute (RFC 2328 §16).
+/// True when the route carries an OSPF metric1 attribute (RFC 2328 section 16).
 inline bool has_ospf_metric1(Route& r) {
     std::uint8_t v = 0;
     check_rc(lr_route_has_ospf_metric1(r.get(), &v), "lr_route_has_ospf_metric1");
     return v != 0;
 }
 
-/// The OSPF primary metric (RFC 2328 §16 / RFC 5340 §4.1). `nullopt` when
-/// absent.
+/// The OSPF primary metric (RFC 2328 section 16 / RFC 5340 section 4.1).
+/// `nullopt` when absent.
 inline std::optional<std::uint32_t> ospf_metric1(Route& r) {
     std::uint32_t v = 0;
     std::uint8_t present = 0;
@@ -2233,8 +2238,8 @@ inline bool has_ospf_metric2(Route& r) {
     return v != 0;
 }
 
-/// The OSPF type-2 external metric (RFC 2328 §16.4 / RFC 5340 §4.8.5).
-/// `nullopt` when absent.
+/// The OSPF type-2 external metric (RFC 2328 section 16.4 / RFC 5340 section
+/// 4.8.5). `nullopt` when absent.
 inline std::optional<std::uint32_t> ospf_metric2(Route& r) {
     std::uint32_t v = 0;
     std::uint8_t present = 0;
@@ -2250,8 +2255,8 @@ inline bool has_ospf_tag(Route& r) {
     return v != 0;
 }
 
-/// The OSPF external route tag (RFC 2328 §A.4.5 / RFC 3101 §2.3 /
-/// RFC 5340 §A.4.7 T bit / RFC 8362 External-Prefix sub-TLV 3).
+/// The OSPF external route tag (RFC 2328 section A.4.5 / RFC 3101 section 2.3 /
+/// RFC 5340 section A.4.7 T bit / RFC 8362 External-Prefix sub-TLV 3).
 /// `nullopt` when absent.
 inline std::optional<std::uint32_t> ospf_tag(Route& r) {
     std::uint32_t v = 0;
@@ -2268,7 +2273,7 @@ inline bool has_ospf_router_id(Route& r) {
     return v != 0;
 }
 
-/// The OSPF advertising router (RFC 2328 §A.4 / RFC 5340 §A.4).
+/// The OSPF advertising router (RFC 2328 section A.4 / RFC 5340 section A.4).
 /// `nullopt` when absent.
 inline std::optional<std::uint32_t> ospf_router_id(Route& r) {
     std::uint32_t v = 0;
@@ -2360,7 +2365,7 @@ inline std::int32_t resolver_add_community_list(ResolverHandle& res, const char*
     return id;
 }
 
-// ===== D5.2 — Filter DSL: compile / evaluate / free =====
+// ===== D5.2 - Filter DSL: compile / evaluate / free =====
 
 /// `lr_filter_evaluate` verdicts.
 enum class FilterVerdict : std::int32_t { Accept = 0, Reject = 1, Fallthrough = 2 };
@@ -2398,7 +2403,7 @@ inline std::string filter_name(const Filter& f) {
 /// route-backed context). `reason` (optional) receives the
 /// `reject with` payload; a runtime error (undefined variable, type
 /// error, overflow) also evaluates to Reject with the error text as
-/// the reason — a broken filter fails closed.
+/// the reason - a broken filter fails closed.
 inline FilterVerdict filter_evaluate(const Filter& f, Route& r,
                                      const lr_filter_context_t* ctx = nullptr,
                                      std::string* reason = nullptr) {
@@ -2420,7 +2425,8 @@ inline FilterVerdict filter_evaluate(const Filter& f, Route& r,
 }
 
 // ---------------------------------------------------------------------------
-// MPLS Label / LabelStack (RFC 3032 §2.1, RFC 8277 §2.2/§2.3)
+// MPLS Label / LabelStack (RFC 3032 section 2.1, RFC 8277 section 2.2/section
+// 2.3)
 //
 // Mirrors the public Rust API of `lr_mpls::{Label, LabelStack}` and the
 // `lr_mpls_*` C ABI surface in `lr_ffi.h`. Each handle is RAII-owned
@@ -2454,16 +2460,16 @@ struct MplsLabelSpec {
     std::uint8_t ttl;
 };
 
-/// Construct a Label with default TC=0 and TTL=64 (RFC 3032 §2.1).
-/// Infallible — the value is masked to 20 bits on encode.
+/// Construct a Label with default TC=0 and TTL=64 (RFC 3032 section 2.1).
+/// Infallible - the value is masked to 20 bits on encode.
 inline MplsLabel make_label(std::uint32_t value) {
     auto l = lr_mpls_label_new(value);
     if (!l) throw Error("lr_mpls_label_new returned null");
     return MplsLabel(l);
 }
 
-/// Checked constructor — throws `Error` when `value` exceeds the 20-bit
-/// label range (RFC 3032 §2.1).
+/// Checked constructor - throws `Error` when `value` exceeds the 20-bit
+/// label range (RFC 3032 section 2.1).
 inline MplsLabel make_label_checked(std::uint32_t value) {
     auto l = lr_mpls_label_new_checked(value);
     if (!l) {
@@ -2485,7 +2491,8 @@ inline std::uint8_t label_tc(const MplsLabel& l) {
 inline std::uint8_t label_ttl(const MplsLabel& l) {
     return lr_mpls_label_ttl(l.get());
 }
-/// True when the label value is in the reserved range 0–15 (RFC 3032 §2.1).
+/// True when the label value is in the reserved range 0-15 (RFC 3032 section
+/// 2.1).
 inline bool label_is_reserved(const MplsLabel& l) {
     return lr_mpls_label_is_reserved(l.get()) != 0;
 }
@@ -2506,7 +2513,7 @@ inline MplsLabel label_with_ttl(MplsLabel& l, std::uint8_t ttl) {
     return MplsLabel(out);
 }
 
-/// Encode as a single 3-octet NLRI entry (RFC 8277 §2.2/§2.3:
+/// Encode as a single 3-octet NLRI entry (RFC 8277 section 2.2/section 2.3:
 /// `Label(20) | Rsrv(3) | S(1)`, no TTL and no TC field). `bottom`
 /// sets the S bit. Returns 3 bytes.
 inline std::array<std::uint8_t, 3> label_encode_3octet(const MplsLabel& l, bool bottom) {
@@ -2519,7 +2526,7 @@ inline std::array<std::uint8_t, 3> label_encode_3octet(const MplsLabel& l, bool 
     return out;
 }
 
-/// Encode as a single 4-octet wire entry (RFC 3032 §2.1: label + TC
+/// Encode as a single 4-octet wire entry (RFC 3032 section 2.1: label + TC
 /// + S + TTL). `bottom` sets the S bit. Returns 4 bytes.
 inline std::array<std::uint8_t, 4> label_encode_4octet(const MplsLabel& l, bool bottom) {
     std::array<std::uint8_t, 4> out{};
@@ -2531,7 +2538,7 @@ inline std::array<std::uint8_t, 4> label_encode_4octet(const MplsLabel& l, bool 
     return out;
 }
 
-/// Construct an empty LabelStack (RFC 3032 §2.1). Useful as a builder
+/// Construct an empty LabelStack (RFC 3032 section 2.1). Useful as a builder
 /// starting point; not a valid wire value (an MPLS frame must carry
 /// at least one label).
 inline MplsLabelStack make_label_stack() {
@@ -2549,7 +2556,7 @@ inline MplsLabelStack make_label_stack_from_values(const std::vector<std::uint32
 
 /// Build a stack from a vector of fully-specified labels.
 inline MplsLabelStack make_label_stack_from_labels(const std::vector<MplsLabelSpec>& labels) {
-    // Translate the C++ struct to the C struct — same memory layout,
+    // Translate the C++ struct to the C struct - same memory layout,
     // but `std::vector<MplsLabelSpec>` is not directly usable as a
     // `const lr_mpls_label_spec_t*` because the C struct may carry
     // padding the C++ struct does not (or vice versa). Copy into a
@@ -2564,7 +2571,7 @@ inline MplsLabelStack make_label_stack_from_labels(const std::vector<MplsLabelSp
     return MplsLabelStack(s);
 }
 
-/// Decode the 4-octet-per-entry wire form (RFC 3032 §2.1). The S bit
+/// Decode the 4-octet-per-entry wire form (RFC 3032 section 2.1). The S bit
 /// must mark the bottom entry only.
 inline MplsLabelStack decode_label_stack_4octet(const std::uint8_t* data, std::size_t len) {
     lr_mpls_label_stack_t s = nullptr;
@@ -2583,8 +2590,8 @@ inline MplsLabelStack decode_label_stack_4octet(const std::vector<std::uint8_t>&
     return decode_label_stack_4octet(bytes.data(), bytes.size());
 }
 
-/// Decode the 3-octet-per-entry NLRI form (RFC 8277 §2.2/§2.3). TTL
-/// is not carried in this form and defaults to 0.
+/// Decode the 3-octet-per-entry NLRI form (RFC 8277 section 2.2/section 2.3).
+/// TTL is not carried in this form and defaults to 0.
 inline MplsLabelStack decode_label_stack_3octet(const std::uint8_t* data, std::size_t len) {
     lr_mpls_label_stack_t s = nullptr;
     std::int32_t rc = lr_mpls_label_stack_decode_3octet(data, len, &s);
@@ -2635,7 +2642,7 @@ inline std::vector<MplsLabelSpec> label_stack_labels(const MplsLabelStack& s) {
 }
 
 /// Push a label onto the top of the stack. The label handle is
-/// consumed and freed — when the call succeeds. On refusal (a NULL
+/// consumed and freed - when the call succeeds. On refusal (a NULL
 /// stack) the FFI entry point does NOT consume the handle, so this
 /// wrapper re-takes ownership and lets the deleter free it before
 /// the error leaves the function.
@@ -2650,7 +2657,7 @@ inline void label_stack_push(MplsLabelStack& s, MplsLabel& label) {
 }
 
 /// Push a label onto the bottom of the stack. The label handle is
-/// consumed and freed — with the same refusal-path ownership as
+/// consumed and freed - with the same refusal-path ownership as
 /// [`label_stack_push`].
 inline void label_stack_push_bottom(MplsLabelStack& s, MplsLabel& label) {
     lr_mpls_label_t raw = label.release();
@@ -2673,7 +2680,7 @@ inline bool label_stack_pop(MplsLabelStack& s) {
     return rc == 1;
 }
 
-/// Encode the stack as the 4-octet-per-entry wire form (RFC 3032 §2.1).
+/// Encode the stack as the 4-octet-per-entry wire form (RFC 3032 section 2.1).
 /// The S bit is set on the last entry.
 inline Bytes label_stack_encode_4octet(const MplsLabelStack& s) {
     auto out = std::make_unique<lr_bytes_t>();
@@ -2686,7 +2693,7 @@ inline Bytes label_stack_encode_4octet(const MplsLabelStack& s) {
 }
 
 /// Encode the stack as the 3-octet-per-entry NLRI form (RFC 8277
-/// §2.2/§2.3).
+/// section 2.2/section 2.3).
 inline Bytes label_stack_encode_3octet(const MplsLabelStack& s) {
     auto out = std::make_unique<lr_bytes_t>();
     std::int32_t rc = lr_mpls_label_stack_encode_3octet(s.get(), out.get());
@@ -2698,7 +2705,7 @@ inline Bytes label_stack_encode_3octet(const MplsLabelStack& s) {
 }
 
 // ---------------------------------------------------------------------------
-// BFD Control packet (RFC 5880 §4.1)
+// BFD Control packet (RFC 5880 section 4.1)
 //
 // Mirrors the public Rust API of lr_bfd::{BfdCodec, BfdPacket, State,
 // Diagnostic, PacketFlags} and the lr_bfd_* C ABI surface.
@@ -2876,13 +2883,13 @@ inline BfdPacket decode_bfd_packet(const std::vector<std::uint8_t>& bytes) {
 }
 
 // =========================================================================
-// BFD AuthKey + AuthSection (RFC 5880 §4.2-§4.4) — RAII wrappers.
+// BFD AuthKey + AuthSection (RFC 5880 sections 4.2-4.4) - RAII wrappers.
 // Mirrors `lr_bfd::auth::{AuthKey, AuthSection}` so an embedder that
 // owns its own BFD packet encoder can build / read / free the
 // Authentication Section and the per-key secret directly.
 // =========================================================================
 
-/// BFD auth type codes (RFC 5880 §8 IANA registry).
+/// BFD auth type codes (RFC 5880 section 8 IANA registry).
 /// 1 = Simple Password, 2 = Keyed MD5, 3 = Meticulous Keyed MD5,
 /// 4 = Keyed SHA1, 5 = Meticulous Keyed SHA1.
 namespace bfd_auth_type {
@@ -2909,8 +2916,8 @@ struct BfdAuthKeyDeleter {
     }
 };
 
-/// RAII handle to one `lr_bfd::auth::AuthKey` — the per-key shared
-/// secret + key id pair (RFC 5880 §4.2).
+/// RAII handle to one `lr_bfd::auth::AuthKey` - the per-key shared
+/// secret + key id pair (RFC 5880 section 4.2).
 using BfdAuthKey = std::unique_ptr<OpaqueBfdAuthKey, BfdAuthKeyDeleter>;
 
 inline BfdAuthKey make_bfd_auth_key(std::uint8_t key_id, const std::uint8_t* secret, std::size_t len) {
@@ -2957,8 +2964,8 @@ struct BfdAuthSectionDeleter {
     }
 };
 
-/// RAII handle to one `lr_bfd::auth::AuthSection` — the wire form of
-/// the Authentication Section (RFC 5880 §4.2-§4.4).
+/// RAII handle to one `lr_bfd::auth::AuthSection` - the wire form of
+/// the Authentication Section (RFC 5880 sections 4.2-4.4).
 using BfdAuthSection = std::unique_ptr<OpaqueBfdAuthSection, BfdAuthSectionDeleter>;
 
 inline BfdAuthSection make_bfd_auth_section_simple_password(const std::uint8_t* password,
@@ -3064,17 +3071,17 @@ inline std::size_t bfd_auth_section_wire_len(const BfdAuthSection& s) {
     return lr_bfd_auth_section_wire_len(s.get());
 }
 
-// ---- BfdPacket auth integration (RFC 5880 §4.1 A bit) ----
+// ---- BfdPacket auth integration (RFC 5880 section 4.1 A bit) ----
 
 /// Install (or replace) the Authentication Section on a `BfdPacket`.
-/// The `BfdAuthSection` handle is *consumed* (released) — the boxed
+/// The `BfdAuthSection` handle is *consumed* (released) - the boxed
 /// `AuthSection` is moved into the packet. Pass a default-constructed
 /// (NULL) `BfdAuthSection` to clear the auth field.
 inline void bfd_packet_set_auth(BfdPacket& p, BfdAuthSection section) {
     lr_bfd_auth_section_t raw = section.release();
     std::int32_t rc = lr_bfd_packet_set_auth(p.get(), raw);
     if (rc != 0) {
-        // set_auth did not consume `raw` (NULL packet path) — re-take
+        // set_auth did not consume `raw` (NULL packet path) - re-take
         // ownership so the deleter frees it on the way out.
         BfdAuthSection rebound(raw);
         const char* err = lr_last_error();
@@ -3101,7 +3108,7 @@ inline std::optional<BfdAuthSection> bfd_packet_auth(const BfdPacket& p) {
 }
 
 // =========================================================================
-// BfdKeyedAuth (RFC 5880 §6.7 / §6.8.5) — RAII wrapper. Mirrors
+// BfdKeyedAuth (RFC 5880 section 6.7 / section 6.8.5) - RAII wrapper. Mirrors
 // `lr_bfd::keyed_auth::BfdKeyedAuth` plus the auth_section_for_tx /
 // sign_packet / verify_inbound entry points the embedder needs when
 // owning its own BFD packet encoder.
@@ -3167,7 +3174,7 @@ inline void bfd_keyed_auth_advance_xmit_seq(BfdKeyedAuth& a) {
 }
 
 /// Build the wire auth section to ride the next outbound packet
-/// (RFC 5880 §6.7.3 / §6.7.4): the auth type, key ID, current
+/// (RFC 5880 section 6.7.3 / section 6.7.4): the auth type, key ID, current
 /// transmit sequence and the shared key in the digest field.
 inline BfdAuthSection bfd_keyed_auth_auth_section_for_tx(const BfdKeyedAuth& a) {
     auto s = lr_bfd_keyed_auth_auth_section_for_tx(a.get());
@@ -3176,7 +3183,7 @@ inline BfdAuthSection bfd_keyed_auth_auth_section_for_tx(const BfdKeyedAuth& a) 
 }
 
 /// Sign an encoded outbound BFD Control packet in place (RFC 5880
-/// §6.7.3 / §6.7.4). The `packet` slice MUST be the full encoded
+/// section 6.7.3 / section 6.7.4). The `packet` slice MUST be the full encoded
 /// packet with the auth section's digest field carrying the shared
 /// key (as produced by `auth_section_for_tx` + `bfd_packet_encode`).
 inline void bfd_keyed_auth_sign_packet(const BfdKeyedAuth& a, std::uint8_t* packet, std::size_t len) {
@@ -3191,7 +3198,7 @@ inline void bfd_keyed_auth_sign_packet(const BfdKeyedAuth& a, std::vector<std::u
 }
 
 /// Verify an inbound BFD Control packet against this auth state
-/// (RFC 5880 §6.7.3 / §6.7.4 anti-replay + digest check). Returns
+/// (RFC 5880 section 6.7.3 / section 6.7.4 anti-replay + digest check). Returns
 /// `true` when the packet authenticates and the sequence number is
 /// within the anti-replay window (the receive state is updated in
 /// place); `false` otherwise.
@@ -3214,7 +3221,7 @@ inline bool bfd_keyed_auth_verify_inbound(BfdKeyedAuth& a,
 }
 
 // =========================================================================
-// SRv6 structured types — Sid / Locator / Srh / Behavior
+// SRv6 structured types - Sid / Locator / Srh / Behavior
 // (RFC 8754 / RFC 8986). Mirrors `lr_srv6::{Sid, Locator, Srh, Behavior}`.
 // =========================================================================
 
@@ -3240,13 +3247,13 @@ struct Srv6SrhDeleter {
 
 } // namespace detail
 
-/// RAII handle to a 128-bit SRv6 Segment Identifier (RFC 8754 §3).
+/// RAII handle to a 128-bit SRv6 Segment Identifier (RFC 8754 section 3).
 using Srv6Sid = std::unique_ptr<OpaqueSrv6Sid, detail::Srv6SidDeleter>;
 
-/// RAII handle to a locator block (RFC 8754 §3.1).
+/// RAII handle to a locator block (RFC 8754 section 3.1).
 using Srv6Locator = std::unique_ptr<OpaqueSrv6Locator, detail::Srv6LocatorDeleter>;
 
-/// RAII handle to a Segment Routing Header (RFC 8754 §2).
+/// RAII handle to a Segment Routing Header (RFC 8754 section 2).
 using Srv6Srh = std::unique_ptr<OpaqueSrv6Srh, detail::Srv6SrhDeleter>;
 
 /// SRv6 SRH error discriminant (mirrors `lr_srv6::SrhError`).
@@ -3349,12 +3356,12 @@ inline Srv6Sid make_srv6_sid_unspecified() {
     return make_srv6_sid(std::array<std::uint8_t, 16>{});
 }
 
-/// Parse a SID from the canonical IPv6 textual form (RFC 5952 §4).
+/// Parse a SID from the canonical IPv6 textual form (RFC 5952 section 4).
 ///
 /// The string view is copied into a NUL-terminated buffer first:
 /// `lr_srv6_sid_from_str` reads a C string, and a `string_view`'s
 /// `data()` is not guaranteed to point at one (a view into a config
-/// line, a parser slice) — reading past the view's end would be an
+/// line, a parser slice) - reading past the view's end would be an
 /// out-of-bounds read.
 inline Srv6Sid parse_srv6_sid(std::string_view s) {
     std::array<std::uint8_t, 16> out{};
@@ -3372,7 +3379,7 @@ inline Srv6Sid parse_srv6_sid(std::string_view s) {
 }
 
 /// Construct a SID by concatenating a locator byte string and a
-/// function/argument tail (RFC 8754 §3.1).
+/// function/argument tail (RFC 8754 section 3.1).
 inline Srv6Sid make_srv6_sid_from_locator_tail(
     const std::vector<std::uint8_t>& locator,
     const std::vector<std::uint8_t>& tail,
@@ -3405,7 +3412,7 @@ inline bool srv6_sid_is_unspecified(const Srv6Sid& s) {
     return lr_srv6_sid_is_unspecified(s.get()) != 0;
 }
 
-/// Slice the locator prefix out of the SID (RFC 8754 §3.1).
+/// Slice the locator prefix out of the SID (RFC 8754 section 3.1).
 /// Returns `(offset, length)` so the caller can borrow the slice via
 /// `srv6_sid_octets(s)[offset..offset+length]`. Returns `std::nullopt`
 /// when `locator_block_bits` exceeds 128 or is not a multiple of 8.
@@ -3418,7 +3425,8 @@ srv6_sid_locator_slice(const Srv6Sid& s, std::uint8_t locator_block_bits) {
     return std::nullopt;
 }
 
-/// True when the SID falls inside the given locator block (RFC 8754 §3.1).
+/// True when the SID falls inside the given locator block (RFC 8754 section
+/// 3.1).
 inline bool srv6_sid_is_inside_locator(
     const Srv6Sid& s,
     const std::vector<std::uint8_t>& locator,
@@ -3427,7 +3435,7 @@ inline bool srv6_sid_is_inside_locator(
         s.get(), locator.data(), locator.size(), locator_block_bits) != 0;
 }
 
-/// Render a SID as the canonical IPv6 textual form (RFC 5952 §4).
+/// Render a SID as the canonical IPv6 textual form (RFC 5952 section 4).
 inline std::string srv6_sid_to_string(const Srv6Sid& s) {
     auto octets = srv6_sid_octets(s);
     const char* p = lr_srv6_sid_to_str(octets.data());
@@ -3438,7 +3446,7 @@ inline std::string srv6_sid_to_string(const Srv6Sid& s) {
 // ---- Srv6Locator construction ----
 
 /// Construct a Locator from a 16-byte address and a bit length.
-/// The address is masked so host bits are zero (RFC 8754 §3.1).
+/// The address is masked so host bits are zero (RFC 8754 section 3.1).
 inline Srv6Locator make_srv6_locator(
     const std::array<std::uint8_t, 16>& addr, std::uint8_t block_bits) {
     if (block_bits > 128) {
@@ -3460,7 +3468,7 @@ inline Srv6Locator make_srv6_locator_from_sid(const Srv6Sid& sid, std::uint8_t b
     return Srv6Locator(l);
 }
 
-/// Parse "fcbb:bb00::/48" (RFC 5952 §4 + a /prefix suffix).
+/// Parse "fcbb:bb00::/48" (RFC 5952 section 4 + a /prefix suffix).
 ///
 /// Same NUL-termination rule as [`parse_srv6_sid`]: the view is
 /// copied into a C string before the parser sees it.
@@ -3527,7 +3535,8 @@ inline Srv6Sid srv6_locator_sid_with_index(
     return Srv6Sid(s);  // may be nullptr
 }
 
-/// Render a Locator as "<addr>/<bits>" (RFC 5952 §4 + RFC 8754 §3.1).
+/// Render a Locator as "<addr>/<bits>" (RFC 5952 section 4 + RFC 8754 section
+/// 3.1).
 inline std::string srv6_locator_to_string(const Srv6Locator& l) {
     auto addr = srv6_locator_addr(l);
     const char* p = lr_srv6_locator_to_str(addr.data(), srv6_locator_block_bits(l));
@@ -3538,11 +3547,11 @@ inline std::string srv6_locator_to_string(const Srv6Locator& l) {
 // ---- Srv6Srh construction ----
 
 /// Build an SRH from a segment list in visit order (index 0 = the
-/// first segment visited — the same order `ip route ... encap seg6
+/// first segment visited - the same order `ip route ... encap seg6
 /// segs A,B,C` takes on its command line). `segments_left` defaults
-/// to `segments.size() - 1` (RFC 8754 §4.1 — the source sets SL =
+/// to `segments.size() - 1` (RFC 8754 section 4.1 - the source sets SL =
 /// n - 1, which names the first segment on the wire list); it is a
-/// WIRE index (§2 — the wire list is the reverse of the visit order,
+/// WIRE index (section 2 - the wire list is the reverse of the visit order,
 /// Segment List[0] carries the last segment of the SR Policy).
 inline Srv6Srh make_srv6_srh(const std::vector<std::array<std::uint8_t, 16>>& segments) {
     if (segments.empty()) {
@@ -3638,7 +3647,7 @@ inline std::size_t srv6_srh_segment_count(const Srv6Srh& s) {
     return lr_srv6_srh_segment_count(s.get());
 }
 
-/// Number of segments — mirrors Rust's `Srh::len`.
+/// Number of segments - mirrors Rust's `Srh::len`.
 inline std::size_t srv6_srh_len(const Srv6Srh& s) {
     return lr_srv6_srh_len(s.get());
 }
@@ -3671,8 +3680,8 @@ inline std::vector<std::array<std::uint8_t, 16>> srv6_srh_segments(const Srv6Srh
     return out;
 }
 
-/// The first segment visited — the outer DA at the sender (RFC 8754
-/// §4.1); on the wire it sits at Segment List[Last Entry] (§2).
+/// The first segment visited - the outer DA at the sender (RFC 8754
+/// section 4.1); on the wire it sits at Segment List[Last Entry] (section 2).
 inline std::array<std::uint8_t, 16> srv6_srh_first_segment(const Srv6Srh& s) {
     std::array<std::uint8_t, 16> out{};
     if (lr_srv6_srh_first_segment(s.get(), out.data()) != 0) {
@@ -3681,10 +3690,10 @@ inline std::array<std::uint8_t, 16> srv6_srh_first_segment(const Srv6Srh& s) {
     return out;
 }
 
-/// The current destination — the WIRE Segment List[Segments Left]
-/// (RFC 8754 §4.3.1 S16); at the source (`segments_left == last_entry`)
+/// The current destination - the WIRE Segment List[Segments Left]
+/// (RFC 8754 section 4.3.1 S16); at the source (`segments_left == last_entry`)
 /// this is the first segment visited, the same SID the sender puts on
-/// the outer IPv6 header (§4.1).
+/// the outer IPv6 header (section 4.1).
 inline std::array<std::uint8_t, 16> srv6_srh_current_destination(const Srv6Srh& s) {
     std::array<std::uint8_t, 16> out{};
     if (lr_srv6_srh_current_destination(s.get(), out.data()) != 0) {
@@ -3693,7 +3702,7 @@ inline std::array<std::uint8_t, 16> srv6_srh_current_destination(const Srv6Srh& 
     return out;
 }
 
-/// The TLV bytes following the segment list (RFC 8754 §2.6).
+/// The TLV bytes following the segment list (RFC 8754 section 2.6).
 inline std::vector<std::uint8_t> srv6_srh_tlvs(const Srv6Srh& s) {
     detail::ScopedBytes b;
     if (lr_srv6_srh_tlvs(s.get(), b.get()) != 0) {
@@ -3704,7 +3713,7 @@ inline std::vector<std::uint8_t> srv6_srh_tlvs(const Srv6Srh& s) {
     return std::vector<std::uint8_t>(p, p + n);
 }
 
-/// Encode the SRH into wire bytes (RFC 8754 §2 — auto-padded to a
+/// Encode the SRH into wire bytes (RFC 8754 section 2 - auto-padded to a
 /// multiple of 8 octets). Throws `Srv6SrhErrorException` on encode failure.
 inline Bytes srv6_srh_encode(const Srv6Srh& s) {
     auto out = std::make_unique<lr_bytes_t>();
@@ -3720,7 +3729,7 @@ inline Bytes srv6_srh_encode(const Srv6Srh& s) {
     return Bytes(out.release());
 }
 
-// ---- SRv6 Behavior (RFC 8986 §4 — endpoint behaviors) ----
+// ---- SRv6 Behavior (RFC 8986 section 4 - endpoint behaviors) ----
 
 /// Parse a 16-bit wire value into `(canonical_wire, name)`.
 /// Returns `std::nullopt` when the wire value does not name a known behavior.
@@ -3771,15 +3780,16 @@ inline bool srv6_behavior_is_table_lookup(std::uint16_t wire) {
 }
 
 // =========================================================================
-// ===== lr-ospf — Link State Retransmission List / LSDB / LSA / External ===
+// ===== lr-ospf - Link State Retransmission List / LSDB / LSA / External ===
 // =========================================================================
 //
-// Mirrors the `lr_ospf` Rust crate's pub modules (RFC 2328 §13 / §13.5 /
-// §13.6 / §13.7) and the C ABI surface `lr_ospf_retransmit_*`,
-// `lr_ospf_lsdb_*`, `lr_ospf_lsa_*`, `lr_ospf_external_*` in lr_ffi.h.
-// Each RAII handle owns its underlying `Box<T>` and frees it via the
-// matching `lr_*_free` in its deleter — matches the layering the rest
-// of this header uses for BGP message / route / filter handles.
+// Mirrors the `lr_ospf` Rust crate's pub modules (RFC 2328 section 13 / section
+// 13.5 / section 13.6 / section 13.7) and the C ABI surface
+// `lr_ospf_retransmit_*`, `lr_ospf_lsdb_*`, `lr_ospf_lsa_*`,
+// `lr_ospf_external_*` in lr_ffi.h. Each RAII handle owns its underlying
+// `Box<T>` and frees it via the matching `lr_*_free` in its deleter - matches
+// the layering the rest of this header uses for BGP message / route / filter
+// handles.
 
 namespace detail {
 
@@ -3811,8 +3821,8 @@ struct OspfV3ExternalDestDeleter {
 
 } // namespace detail
 
-/// Fixed-layout 20-byte OSPF LSA header (RFC 2328 §A.4.1 for v2,
-/// RFC 5340 §A.4.2 for v3). Mirrors lr_ospf::lsa::LsaHeader.
+/// Fixed-layout 20-byte OSPF LSA header (RFC 2328 section A.4.1 for v2,
+/// RFC 5340 section A.4.2 for v3). Mirrors lr_ospf::lsa::LsaHeader.
 struct OspfLsaHeader {
     std::uint16_t ls_age;
     std::uint8_t options;
@@ -3835,13 +3845,13 @@ struct OspfLsaKey {
 
 /// RAII handle to one lr_ospf::lsa::Lsa instance (header + body).
 /// Default-constructed handles and handles returned by `OspfLsaArray::at`
-/// (a borrow) do NOT own the underlying C pointer — their destructors
+/// (a borrow) do NOT own the underlying C pointer - their destructors
 /// are no-ops. Handles constructed via `make()` or `release()`-ed from
 /// an owning handle DO own the pointer and free it on destruction.
 class OspfLsaHandle {
 public:
     OspfLsaHandle() = default;
-    /// Owning constructor — the destructor will call lr_ospf_lsa_free.
+    /// Owning constructor - the destructor will call lr_ospf_lsa_free.
     explicit OspfLsaHandle(lr_ospf_lsa_box_t ptr) : ptr_(ptr), owns_(true) {}
 
     /// Construct a new LSA from a header and a body byte vector.
@@ -3897,7 +3907,8 @@ public:
         }
         return out;
     }
-    /// Encode the LSA as 20-byte header + body (RFC 2328 §A.4 wire form).
+    /// Encode the LSA as 20-byte header + body (RFC 2328 section A.4 wire
+    /// form).
     std::vector<unsigned char> to_wire() const {
         lr_bytes_t b{};
         int rc = lr_ospf_lsa_to_wire(ptr_, &b);
@@ -3910,7 +3921,7 @@ public:
         return out;
     }
     /// Compute and store the LSA checksum and length in place
-    /// (RFC 2328 §12.1).
+    /// (RFC 2328 section 12.1).
     void finalize() {
         int rc = lr_ospf_lsa_finalize(ptr_);
         if (rc != 0) throw Error(std::string("lr_ospf_lsa_finalize: ") + lr_last_error());
@@ -3959,7 +3970,7 @@ private:
     lr_ospf_lsa_box_t ptr_ = nullptr;
     bool owns_ = false;
 
-    /// Internal borrow constructor — used by OspfLsaArray::at() to alias
+    /// Internal borrow constructor - used by OspfLsaArray::at() to alias
     /// array storage without claiming ownership. The destructor is a
     /// no-op because owns_ stays false.
     struct BorrowTag {};
@@ -3972,7 +3983,7 @@ private:
 /// RAII handle to a flat C array of LSA handles returned by poll /
 /// refresh_due / age_out. Frees the array AND every contained LSA on
 /// destruction (lr_ospf_lsa_array_free does both). Use at() to borrow
-/// individual LSAs — borrowed LSAs alias the array storage and must
+/// individual LSAs - borrowed LSAs alias the array storage and must
 /// NOT be freed separately.
 class OspfLsaArray {
 public:
@@ -4004,7 +4015,7 @@ public:
     bool empty() const noexcept { return count_ == 0; }
 
     /// Borrow the LSA at index i (no allocation, no transfer of
-    /// ownership). The returned OspfLsaHandle aliases the array storage —
+    /// ownership). The returned OspfLsaHandle aliases the array storage -
     /// the caller must NOT call release() or otherwise transfer
     /// ownership of the borrowed handle. Out-of-bounds indices
     /// return a default-constructed (empty) OspfLsaHandle. The
@@ -4086,7 +4097,7 @@ public:
         lr_ospf_lsa_hdr_array_free(p, n);
         return out;
     }
-    /// LSAs whose LS age has crossed LSRefreshTime (RFC 2328 §14.1).
+    /// LSAs whose LS age has crossed LSRefreshTime (RFC 2328 section 14.1).
     OspfLsaArray refresh_due(std::uint32_t router_id, std::uint64_t now_ms) const {
         lr_ospf_lsa_box_t* p = nullptr;
         std::uintptr_t n = 0;
@@ -4094,7 +4105,7 @@ public:
         if (rc != 0) throw Error(std::string("lr_ospf_lsdb_refresh_due: ") + lr_last_error());
         return OspfLsaArray(p, n);
     }
-    /// LSAs whose age crossed MaxAge and were flushed (RFC 2328 §14.4).
+    /// LSAs whose age crossed MaxAge and were flushed (RFC 2328 section 14.4).
     OspfLsaArray age_out(std::uint64_t now_ms) const {
         lr_ospf_lsa_box_t* p = nullptr;
         std::uintptr_t n = 0;
@@ -4109,9 +4120,9 @@ private:
 };
 
 /// RAII handle to one per-neighbor LSA retransmission list
-/// (RFC 2328 §13.5). The flood path adds LSAs; the LS-Acknowledgment
-/// handler drains them (§13.7); the poll loop re-floods aged entries
-/// (§13.6).
+/// (RFC 2328 section 13.5). The flood path adds LSAs; the LS-Acknowledgment
+/// handler drains them (section 13.7); the poll loop re-floods aged entries
+/// (section 13.6).
 class OspfRetransmitList {
 public:
     OspfRetransmitList() : ptr_(lr_ospf_retransmit_new()) {
@@ -4126,7 +4137,7 @@ public:
                                             k.link_state_id,
                                             k.advertising_router) != 0;
     }
-    /// Record `lsa` on the list stamped at `now_ms` (§13.5 step 5).
+    /// Record `lsa` on the list stamped at `now_ms` (section 13.5 step 5).
     /// Transfers ownership of the LSA handle.
     void record_flood(OspfLsaHandle lsa, std::uint64_t now_ms) {
         int rc = lr_ospf_retransmit_record_flood(ptr_.get(), lsa.release(), now_ms);
@@ -4139,8 +4150,8 @@ public:
     }
     void clear() { lr_ospf_retransmit_clear(ptr_.get()); }
 
-    /// Drain `acks` from the list (§13.7). Returns the number of
-    /// entries actually removed — useful for stray-ack diagnostics.
+    /// Drain `acks` from the list (section 13.7). Returns the number of
+    /// entries actually removed - useful for stray-ack diagnostics.
     std::size_t apply_acks(const std::vector<OspfLsaHeader>& acks) {
         if (acks.empty()) return 0;
         return lr_ospf_retransmit_apply_acks(ptr_.get(),
@@ -4148,7 +4159,7 @@ public:
             acks.size());
     }
     /// Return LSAs whose now_ms - last_sent_ms >= rxmt_interval_ms
-    /// (§13.6). The returned LSAs are NOT removed from the list; their
+    /// (section 13.6). The returned LSAs are NOT removed from the list; their
     /// last_sent_ms is bumped to now_ms.
     OspfLsaArray poll(std::uint64_t now_ms, std::uint64_t rxmt_interval_ms) {
         lr_ospf_lsa_box_t* p = nullptr;
@@ -4164,13 +4175,14 @@ private:
                     detail::OspfRetransmitListDeleter> ptr_;
 };
 
-/// External-LSA metric type — RFC 2328 §2.3.
+/// External-LSA metric type - RFC 2328 section 2.3.
 enum class OspfExternalMetricType : std::int32_t {
-    Type1 = 0,  ///< LR_OSPF_METRIC_TYPE_1 — added to the internal cost.
-    Type2 = 1,  ///< LR_OSPF_METRIC_TYPE_2 — compared only against other Type-2.
+    Type1 = 0,  ///< LR_OSPF_METRIC_TYPE_1 - added to the internal cost.
+    Type2 = 1,  ///< LR_OSPF_METRIC_TYPE_2 - compared only against other Type-2.
 };
 
-/// RAII handle to one AS-external-LSA destination (RFC 2328 §2.3 / §A.4.5).
+/// RAII handle to one AS-external-LSA destination (RFC 2328 section 2.3 /
+/// section A.4.5).
 class OspfExternalDest {
 public:
     OspfExternalDest(const unsigned char* prefix_v4,
@@ -4230,7 +4242,7 @@ private:
 };
 
 /// RAII handle to one OSPFv3 AS-external-LSA destination (RFC 5340
-/// §4.4.3.6 / §A.4.7) — the v3 counterpart of `OspfExternalDest`.
+/// section 4.4.3.6 / section A.4.7) - the v3 counterpart of `OspfExternalDest`.
 /// The v3 plane carries IPv6 prefixes only and the forwarding address
 /// is an IPv6 16-byte array (rather than a 32-bit IPv4 word), so the
 /// v2 `OspfExternalDest` handle cannot be reused.
@@ -4255,8 +4267,8 @@ public:
         return OspfV3ExternalDest(prefix, prefix_len, metric, metric_type2);
     }
 
-    /// Set the IPv6 forwarding address (RFC 5340 §A.4.7 `F` bit).
-    /// Must be a global IPv6 address — unspecified and link-local
+    /// Set the IPv6 forwarding address (RFC 5340 section A.4.7 `F` bit).
+    /// Must be a global IPv6 address - unspecified and link-local
     /// values are illegal and the router rejects the redistribute
     /// call when set. Pass 16 zero bytes to clear (use
     /// `clear_forwarding_addr()` instead for the no-arg form).
@@ -4269,7 +4281,7 @@ public:
         int rc = lr_ospf_v3_external_dest_clear_forwarding_addr(ptr_.get());
         if (rc != 0) throw Error(std::string("lr_ospf_v3_external_dest_clear_forwarding_addr: ") + lr_last_error());
     }
-    /// Set the external route tag (RFC 5340 §A.4.7 `T` bit).
+    /// Set the external route tag (RFC 5340 section A.4.7 `T` bit).
     void set_route_tag(std::uint32_t tag) {
         int rc = lr_ospf_v3_external_dest_set_route_tag(ptr_.get(), tag);
         if (rc != 0) throw Error(std::string("lr_ospf_v3_external_dest_set_route_tag: ") + lr_last_error());
@@ -4326,14 +4338,14 @@ private:
 //
 // Mirrors `crates/lr-ffi/src/router_ospf_runtime.rs` one-to-one so a
 // C++ embedder driving the daemon-equivalent runtime can configure
-// RFC 2328 §15 virtual links, redistribute external routes on the
-// v2 / v3 plane, and inspect the ASBR flag — the same surface the
+// RFC 2328 section 15 virtual links, redistribute external routes on the
+// v2 / v3 plane, and inspect the ASBR flag - the same surface the
 // daemon's OSPF module uses. The functions live here (after the
 // `OspfExternalDest` / `OspfV3ExternalDest` RAII classes) because the
 // redistribute overloads borrow the dest handle.
 
 /// Configure a virtual link to the area border router `endpoint`,
-/// riding through `transit_area` (RFC 2328 §15). Returns `true` when
+/// riding through `transit_area` (RFC 2328 section 15). Returns `true` when
 /// the link was added; `false` when OSPF is not active, the transit
 /// area is not attached, runs OSPFv3 or is a stub/NSSA area, the
 /// endpoint is this router itself, or the link already exists.
@@ -4364,7 +4376,7 @@ inline bool ospf_remove_virtual_link(Router& r, std::uint32_t transit_area,
 }
 
 /// Whether the virtual link through `transit_area` to `endpoint` is
-/// currently up (RFC 2328 §15).
+/// currently up (RFC 2328 section 15).
 inline bool ospf_virtual_link_up(Router& r, std::uint32_t transit_area,
                                  std::uint32_t endpoint) {
     int rc = lr_router_ospf_virtual_link_up(r.get(), transit_area, endpoint);
@@ -4376,8 +4388,8 @@ inline bool ospf_virtual_link_up(Router& r, std::uint32_t transit_area,
     return rc == 1;
 }
 
-/// The backbone session handle of an up virtual link (RFC 2328 §15).
-/// Returns `std::nullopt` when the link is down — the embedder wires
+/// The backbone session handle of an up virtual link (RFC 2328 section 15).
+/// Returns `std::nullopt` when the link is down - the embedder wires
 /// the transport: drain it via `drain_output` and deliver the bytes
 /// to the peer endpoint's virtual session (tunnelled through the
 /// transit area), feeding what returns the same way.
@@ -4396,12 +4408,12 @@ inline std::optional<std::uint64_t> ospf_virtual_link_session(
 }
 
 /// Redistribute one external destination on the OSPFv2 plane (RFC
-/// 2328 §12.4.3): originate a type-5 AS-external-LSA (and a type-7
+/// 2328 section 12.4.3): originate a type-5 AS-external-LSA (and a type-7
 /// NSSA-LSA in NSSA areas) into every attached OSPFv2 area. The
 /// `dest` handle is borrowed (the caller still owns it and frees it
 /// via `OspfExternalDest`'s destructor). Returns `true` when the
 /// redistribution intent was recorded; `false` when the destination's
-/// prefix is not IPv4 — use `ospf_redistribute_v3` for IPv6.
+/// prefix is not IPv4 - use `ospf_redistribute_v3` for IPv6.
 inline bool ospf_redistribute(Router& r, const OspfExternalDest& dest) {
     int rc = lr_router_ospf_redistribute(r.get(), dest.c_handle());
     if (rc < 0) {
@@ -4413,7 +4425,7 @@ inline bool ospf_redistribute(Router& r, const OspfExternalDest& dest) {
 }
 
 /// Drop the redistribution intent covering `prefix` on the OSPFv2
-/// plane (RFC 2328 §12.4.3, RFC 3101 §2.4): MaxAge-flush the
+/// plane (RFC 2328 section 12.4.3, RFC 3101 section 2.4): MaxAge-flush the
 /// self-originated type-5 / type-7 LSA from every area. Returns
 /// `true` when a matching redistribution existed and was flushed.
 inline bool ospf_unredistribute(Router& r, const lr_core_prefix_t& prefix) {
@@ -4427,7 +4439,7 @@ inline bool ospf_unredistribute(Router& r, const lr_core_prefix_t& prefix) {
 }
 
 /// Redistribute one external destination on the OSPFv3 plane (RFC
-/// 5340 §4.4.3.6). The `dest` handle is borrowed. Returns `true`
+/// 5340 section 4.4.3.6). The `dest` handle is borrowed. Returns `true`
 /// when the intent was recorded; `false` when the prefix is not
 /// IPv6 or the forwarding address is illegal.
 inline bool ospf_redistribute_v3(Router& r, const OspfV3ExternalDest& dest) {
@@ -4441,7 +4453,7 @@ inline bool ospf_redistribute_v3(Router& r, const OspfV3ExternalDest& dest) {
 }
 
 /// Drop the redistribution intent covering `prefix` on the OSPFv3
-/// plane (RFC 5340 §A.4.7).
+/// plane (RFC 5340 section A.4.7).
 inline bool ospf_unredistribute_v3(Router& r, const lr_core_prefix_t& prefix) {
     int rc = lr_router_ospf_unredistribute_v3(r.get(), prefix);
     if (rc < 0) {
@@ -4453,7 +4465,7 @@ inline bool ospf_unredistribute_v3(Router& r, const lr_core_prefix_t& prefix) {
 }
 
 /// `true` while at least one AS-external redistribution intent is
-/// recorded (the `E`-bit condition of the router-LSA flags — lets
+/// recorded (the `E`-bit condition of the router-LSA flags - lets
 /// the daemon notice the ASBR status flip and re-originate its
 /// Router-LSAs immediately). Mirrors `DefaultRouter::ospf_is_asbr`.
 inline bool ospf_is_asbr(Router& r) {
@@ -4467,18 +4479,18 @@ inline bool ospf_is_asbr(Router& r) {
 }
 
 // =========================================================================
-// ===== OSPF area type — value wrapper around `lr_ospf_area_type_t` =======
+// ===== OSPF area type - value wrapper around `lr_ospf_area_type_t` =======
 // =========================================================================
 //
-// Mirrors `lr_router::OspfAreaType` (RFC 2328 §3.6 stub areas;
+// Mirrors `lr_router::OspfAreaType` (RFC 2328 section 3.6 stub areas;
 // RFC 3101 NSSA) one-to-one. The C struct `lr_ospf_area_type_t` is
 // already `#[repr(C)]` and trivially copyable, so the C++ wrapper
-// is a thin value class with static factories — no unique_ptr, no
+// is a thin value class with static factories - no unique_ptr, no
 // deleter. The `kind` / `default_metric` fields and the reader
 // methods line up with the Rust enum's `is_stub` / `is_nssa` /
 // `is_stubby` / `no_summary` / `default_metric` accessors.
 
-/// OSPF area type policy (RFC 2328 §3.6 / RFC 3101).
+/// OSPF area type policy (RFC 2328 section 3.6 / RFC 3101).
 ///
 /// Value type wrapping `lr_ospf_area_type_t`. Construct via the
 /// static factories (`OspfAreaType::normal()`, `stub(dm)`,
@@ -4558,7 +4570,7 @@ private:
     lr_ospf_area_type_t t_{};
 };
 
-/// Set an attached OSPF area's type policy (RFC 2328 §3.6 /
+/// Set an attached OSPF area's type policy (RFC 2328 section 3.6 /
 /// RFC 3101) using the full struct-value (carries the
 /// border-router-injected default-route metric). The router refuses
 /// to convert the backbone (`area_id == 0`) to a stub / NSSA kind
@@ -4574,7 +4586,7 @@ inline bool ospf_set_area_type(Router& r, std::uint32_t area_id,
     return rc == 1;
 }
 
-/// Read one attached OSPF area's type policy (RFC 2328 §3.6 /
+/// Read one attached OSPF area's type policy (RFC 2328 section 3.6 /
 /// RFC 3101). Returns `std::nullopt` when the area is unknown (not
 /// yet attached or already torn down).
 inline std::optional<OspfAreaType> ospf_area_type(Router& r,
@@ -4594,23 +4606,23 @@ inline std::optional<OspfAreaType> ospf_area_type(Router& r,
 // ===== OSPF DR/BDR election reporting + Router-LSA flags reader ========
 // =========================================================================
 //
-// Mirrors `DefaultRouter::set_ospf_dr_state` (RFC 2328 §9.4 step 7) and
-// `DefaultRouter::ospf_router_lsa_flags` (RFC 2328 §A.4.2 V/E/B bits).
+// Mirrors `DefaultRouter::set_ospf_dr_state` (RFC 2328 section 9.4 step 7) and
+// `DefaultRouter::ospf_router_lsa_flags` (RFC 2328 section A.4.2 V/E/B bits).
 // An embedder running its own DR/BDR election over bidirectional
 // neighbors (the daemon's OSPF module, or an OSPF-speaking embedder)
 // reports the elected routers via `set_ospf_dr_state`; the reader
 // exposes the V/E/B bits the router-LSA originator should advertise
 // for a given area without having to re-derive them from the LSDB.
 
-/// Push the current DR/BDR election result (RFC 2328 §9.4) for the
+/// Push the current DR/BDR election result (RFC 2328 section 9.4) for the
 /// OSPF segment a session's interface attaches to. Mirrors
 /// `DefaultRouter::set_ospf_dr_state`. Returns `true` when the DR/BDR
-/// pair changed (the §10.4 adjacency decision was re-run for the
+/// pair changed (the section 10.4 adjacency decision was re-run for the
 /// session's neighbor), `false` when it did not.
 ///
 /// `session` is the handle returned by `add_ospf_session*` /
 /// `add_ospfv3_session`. `dr` / `bdr` are the elected routers' IP
-/// interface addresses (0.0.0.0 when none is elected — §9.4 permits a
+/// interface addresses (0.0.0.0 when none is elected - section 9.4 permits a
 /// no-DR / no-BDR outcome on a stub segment).
 ///
 /// Throws `Error` on an unknown session, a non-OSPF session, or a
@@ -4627,23 +4639,23 @@ inline bool set_ospf_dr_state(Router& r, std::uint64_t session,
     return changed != 0;
 }
 
-/// The Router-LSA body flags (RFC 2328 §A.4.2 V/E/B bits) the router
+/// The Router-LSA body flags (RFC 2328 section A.4.2 V/E/B bits) the router
 /// should advertise for `area_id`, derived from the router's current
 /// state. Mirrors `DefaultRouter::ospf_router_lsa_flags` one-to-one.
 struct OspfRouterLsaFlags {
-    /// `V` — the router is an endpoint of a virtual link whose
-    /// transit area is `area_id` (§15: the V-bit rides the transit
+    /// `V` - the router is an endpoint of a virtual link whose
+    /// transit area is `area_id` (section 15: the V-bit rides the transit
     /// area's Router-LSA).
     bool virtual_link;
-    /// `E` — at least one AS-external redistribution intent exists
-    /// (the ASBR condition — §12.4.1.1).
+    /// `E` - at least one AS-external redistribution intent exists
+    /// (the ASBR condition - section 12.4.1.1).
     bool asbr;
-    /// `B` — the router is attached to more than one OSPFv2 area
-    /// (the ABR condition — §12.4.1).
+    /// `B` - the router is attached to more than one OSPFv2 area
+    /// (the ABR condition - section 12.4.1).
     bool border;
 };
 
-/// Read the Router-LSA body flags (RFC 2328 §A.4.2 V/E/B bits) for
+/// Read the Router-LSA body flags (RFC 2328 section A.4.2 V/E/B bits) for
 /// `area_id`. Returns `std::nullopt` when `area_id` is unknown to
 /// the router (not attached); throws `Error` on a NULL router handle
 /// or a NULL output pointer.
@@ -4671,7 +4683,7 @@ inline std::optional<OspfRouterLsaFlags> ospf_router_lsa_flags(
 // =========================================================================
 //
 // Mirror `DefaultRouter::enforce_first_as` / `add_path_max_paths` /
-// `roa_validate_enabled` — the reader side of the existing setters.
+// `roa_validate_enabled` - the reader side of the existing setters.
 // Each returns the router-wide configuration value; a NULL router
 // handle falls back to the documented default (0 / 1) the router
 // constructs with, so a panic cannot be observed through these
@@ -4689,7 +4701,7 @@ inline std::uint32_t add_path_max_paths(Router& r) noexcept {
     return lr_router_add_path_max_paths(r.get());
 }
 
-/// Reader for `set_roa_validate`. Returns `true` when the RFC 6811 §2
+/// Reader for `set_roa_validate`. Returns `true` when the RFC 6811 section 2
 /// prefix-origin validation hook is installed at import time, `false`
 /// when off.
 inline bool roa_validate_enabled(Router& r) noexcept {
@@ -4697,17 +4709,19 @@ inline bool roa_validate_enabled(Router& r) noexcept {
 }
 
 // =========================================================================
-// ===== lr-osroute::seg6_route — Seg6Route / Seg6LocalRoute / Seg6Netlink ==
+// ===== lr-osroute::seg6_route - Seg6Route / Seg6LocalRoute / Seg6Netlink ==
 // =========================================================================
 //
-// Mirrors `lr_osroute::seg6_route` (RFC 8754 §2 + RFC 8986 §4 + the
-// Linux `seg6` / `seg6local` lwtunnel netlink surface). Same
-// hierarchy as the Rust crate's module split:
-//   - Seg6Route       — lr_osroute::seg6_route::Seg6Route       (RFC 8754 §2)
-//   - Seg6LocalRoute  — lr_osroute::seg6_route::Seg6LocalRoute  (RFC 8986 §4)
-//   - Seg6Netlink     — lr_osroute::seg6_route::Seg6Netlink     (NETLINK_ROUTE)
-//   - Seg6EncapMode   — lr_osroute::seg6_route::Seg6EncapMode
-//   - Seg6RouteError  — lr_osroute::seg6_route::Seg6RouteError
+// Mirrors `lr_osroute::seg6_route` (RFC 8754 section 2 + RFC 8986 section 4 +
+// the Linux `seg6` / `seg6local` lwtunnel netlink surface). Same hierarchy as
+// the Rust crate's module split:
+//   - Seg6Route       - lr_osroute::seg6_route::Seg6Route       (RFC 8754
+//     section 2)
+//   - Seg6LocalRoute  - lr_osroute::seg6_route::Seg6LocalRoute  (RFC 8986
+//     section 4)
+//   - Seg6Netlink     - lr_osroute::seg6_route::Seg6Netlink     (NETLINK_ROUTE)
+//   - Seg6EncapMode   - lr_osroute::seg6_route::Seg6EncapMode
+//   - Seg6RouteError  - lr_osroute::seg6_route::Seg6RouteError
 
 namespace detail {
 
@@ -4731,10 +4745,10 @@ struct Seg6NetlinkDeleter {
 
 } // namespace detail
 
-/// RAII handle to a `seg6` encap route (RFC 8754 §2).
+/// RAII handle to a `seg6` encap route (RFC 8754 section 2).
 using Seg6Route = std::unique_ptr<OpaqueSeg6Route, detail::Seg6RouteDeleter>;
 
-/// RAII handle to a `seg6local` endpoint route (RFC 8986 §4).
+/// RAII handle to a `seg6local` endpoint route (RFC 8986 section 4).
 using Seg6LocalRoute = std::unique_ptr<OpaqueSeg6LocalRoute, detail::Seg6LocalRouteDeleter>;
 
 /// RAII handle to a `NETLINK_ROUTE` backend for SRv6 route installation.
@@ -4786,7 +4800,7 @@ private:
 /// Throw `Seg6RouteErrorException` when the C ABI recorded a
 /// `Seg6RouteError` in the last-error string (peeked via
 /// `lr_seg6_route_err_code`). Falls back to a generic `Error` when
-/// no seg6 error is recorded (the rc was negative — `LR_ERR_*`).
+/// no seg6 error is recorded (the rc was negative - `LR_ERR_*`).
 inline void throw_seg6_err(const char* what) {
     auto code_int = lr_seg6_route_err_code();
     const char* err = lr_last_error();
@@ -4801,9 +4815,9 @@ inline void throw_seg6_err(const char* what) {
 
 // ---- Seg6Route construction + mutators ----
 
-/// Construct a `seg6` encap route (RFC 8754 §2 — the LSP head-end:
+/// Construct a `seg6` encap route (RFC 8754 section 2 - the LSP head-end:
 /// push an SRH on packets matching `prefix`). The default encap
-/// mode is `Encap`. The SRH handle is borrowed — the constructor
+/// mode is `Encap`. The SRH handle is borrowed - the constructor
 /// clones the inner SRH.
 inline Seg6Route make_seg6_route(lr_prefix_t prefix, lr_srv6_srh_t srh) {
     if (!srh) {
@@ -4842,11 +4856,11 @@ inline Seg6Route& seg6_route_set_if_index(Seg6Route& r, std::uint32_t if_index) 
 
 // ---- Seg6LocalRoute construction + mutators ----
 
-/// Construct a `seg6local` endpoint route (RFC 8986 §4 — the LSP
+/// Construct a `seg6local` endpoint route (RFC 8986 section 4 - the LSP
 /// tail-end: run `behavior` when a packet arrives addressed to
 /// `sid`). `behavior_wire` is an IANA behavior wire value (one of
-/// the `lr_srv6::Behavior` wire codes — End=1, End.X=5, End.T=9,
-/// ...). The SID handle is borrowed — the constructor reads the 16
+/// the `lr_srv6::Behavior` wire codes - End=1, End.X=5, End.T=9,
+/// ...). The SID handle is borrowed - the constructor reads the 16
 /// octets and rebuilds the `Sid`.
 inline Seg6LocalRoute make_seg6_local_route(lr_srv6_sid_t sid, std::uint16_t behavior_wire) {
     if (!sid) {
@@ -4870,7 +4884,7 @@ inline Seg6LocalRoute& seg6_local_route_set_if_index(Seg6LocalRoute& r, std::uin
     return r;
 }
 
-/// Set the IPv4 next-hop (SEG6_LOCAL_NH4 — the End.DX4 parameter).
+/// Set the IPv4 next-hop (SEG6_LOCAL_NH4 - the End.DX4 parameter).
 inline Seg6LocalRoute& seg6_local_route_set_nh4(Seg6LocalRoute& r, const std::array<std::uint8_t, 4>& nh4) {
     auto rc = lr_seg6_local_route_set_nh4(r.get(), nh4.data());
     if (rc != 0) {
@@ -4880,7 +4894,7 @@ inline Seg6LocalRoute& seg6_local_route_set_nh4(Seg6LocalRoute& r, const std::ar
     return r;
 }
 
-/// Set the IPv6 next-hop (SEG6_LOCAL_NH6 — the End.X / End.DX6
+/// Set the IPv6 next-hop (SEG6_LOCAL_NH6 - the End.X / End.DX6
 /// parameter).
 inline Seg6LocalRoute& seg6_local_route_set_nh6(Seg6LocalRoute& r, const std::array<std::uint8_t, 16>& nh6) {
     auto rc = lr_seg6_local_route_set_nh6(r.get(), nh6.data());
@@ -4892,7 +4906,7 @@ inline Seg6LocalRoute& seg6_local_route_set_nh6(Seg6LocalRoute& r, const std::ar
 }
 
 /// Set the input interface index. Builder-style. Note: no mainline
-/// kernel `seg6local` action consumes the IIF parameter today —
+/// kernel `seg6local` action consumes the IIF parameter today -
 /// the install will fail with a descriptive error until a kernel
 /// action adopts it.
 inline Seg6LocalRoute& seg6_local_route_set_iif(Seg6LocalRoute& r, std::uint32_t iif) {
@@ -4936,8 +4950,8 @@ inline Seg6LocalRoute& seg6_local_route_set_vrf_table(Seg6LocalRoute& r, std::ui
     return r;
 }
 
-/// Set the SRv6 Routing Header (SEG6_LOCAL_SRH — the End.B6.Insert /
-/// End.B6.Encaps parameter). The SRH handle is borrowed — the
+/// Set the SRv6 Routing Header (SEG6_LOCAL_SRH - the End.B6.Insert /
+/// End.B6.Encaps parameter). The SRH handle is borrowed - the
 /// setter clones the inner SRH. Builder-style.
 inline Seg6LocalRoute& seg6_local_route_set_srh(Seg6LocalRoute& r, lr_srv6_srh_t srh) {
     if (!srh) {
@@ -4965,7 +4979,7 @@ inline Seg6Netlink make_seg6_netlink() {
     return Seg6Netlink(n);
 }
 
-/// Install a `seg6` encap route (RFC 8754 §2 — the LSP head-end:
+/// Install a `seg6` encap route (RFC 8754 section 2 - the LSP head-end:
 /// push an SRH on packets matching `prefix`).
 inline void seg6_netlink_add_seg6_route(Seg6Netlink& n, const Seg6Route& route) {
     if (!route) {
@@ -4986,7 +5000,7 @@ inline void seg6_netlink_delete_seg6_route(Seg6Netlink& n, lr_prefix_t prefix) {
     }
 }
 
-/// Install a `seg6local` endpoint route (RFC 8986 §4 — the LSP
+/// Install a `seg6local` endpoint route (RFC 8986 section 4 - the LSP
 /// tail-end: run `behavior` when a packet arrives addressed to
 /// `sid`).
 inline void seg6_netlink_add_seg6local_route(Seg6Netlink& n, const Seg6LocalRoute& route) {
@@ -5001,7 +5015,7 @@ inline void seg6_netlink_add_seg6local_route(Seg6Netlink& n, const Seg6LocalRout
 
 /// Delete a `seg6local` endpoint route by SID (the same minimal
 /// prefix-shaped delete as `seg6_netlink_delete_seg6_route`, against
-/// the local table — seg6local rows are /128 SIDs).
+/// the local table - seg6local rows are /128 SIDs).
 inline void seg6_netlink_delete_seg6local_route(Seg6Netlink& n, lr_srv6_sid_t sid) {
     if (!sid) {
         throw Error("seg6_netlink_delete_seg6local_route: sid is null");
@@ -5013,7 +5027,7 @@ inline void seg6_netlink_delete_seg6local_route(Seg6Netlink& n, lr_srv6_sid_t si
 }
 
 /// Read the most recent request bytes (the diagnostic for "the
-/// kernel rejected this and I need to see what \"this\" was" —
+/// kernel rejected this and I need to see what \"this\" was" -
 /// hex-dump it on failure and compare against a reference
 /// implementation's bytes). Returns an empty vector when no
 /// request has been sent yet.
@@ -5052,42 +5066,42 @@ inline std::vector<std::uint8_t> seg6_netlink_last_response_bytes(Seg6Netlink& n
 }
 
 // ---------------------------------------------------------------------------
-// RTR client (RFC 8210 §6-§8 RPKI-Router protocol state machine).
+// RTR client (RFC 8210 sections 6-8 RPKI-Router protocol state machine).
 //
 // Mirrors the public Rust API of `lr_bgp::rtr::client::{RtrClient,
-// ClientStep, RoaDelta, RouterKeyDelta, AspaDelta}` —
+// ClientStep, RoaDelta, RouterKeyDelta, AspaDelta}` -
 // transport-agnostic state machine: the embedder owns the TCP
 // connection, the clock and the live ROA table; the C++ `RtrClient`
 // owns the protocol (one session, one authoritative ROA snapshot).
 // RAII frees the underlying `lr_rtr_client_t` on destruction.
 // ---------------------------------------------------------------------------
 
-/// One ROA record delta of a completed RTR sync (RFC 8210 §5.6 /
-/// §5.7). Mirrors `lr_bgp::rtr::client::RoaDelta`.
+/// One ROA record delta of a completed RTR sync (RFC 8210 section 5.6 /
+/// section 5.7). Mirrors `lr_bgp::rtr::client::RoaDelta`.
 struct RoaDelta {
     bool announce;
     lr_roa_entry_t entry;
 };
 
-/// One BGPsec Router Key entry (RFC 8210 §5.10). The wire identity is
+/// One BGPsec Router Key entry (RFC 8210 section 5.10). The wire identity is
 /// `(ski, asn)`; the SPKI blob is the full DER `subjectPublicKeyInfo`
 /// the cache vouches for. The C++ projection copies the SPKI into a
 /// `std::vector<std::uint8_t>` so the value is owned and freed on
-/// destruction — no manual lifetime bookkeeping is needed.
+/// destruction - no manual lifetime bookkeeping is needed.
 struct RouterKeyEntry {
     std::array<std::uint8_t, 20> ski;
     std::uint32_t asn;
     std::vector<std::uint8_t> subject_public_key_info;
 };
 
-/// One Router Key delta of a completed RTR sync (RFC 8210 §5.10).
+/// One Router Key delta of a completed RTR sync (RFC 8210 section 5.10).
 /// Mirrors `lr_bgp::rtr::client::RouterKeyDelta`.
 struct RouterKeyDelta {
     bool announce;
     RouterKeyEntry entry;
 };
 
-/// One ASPA record (RFC 8210 §5.11, SIDROPS ASPA profile). The wire
+/// One ASPA record (RFC 8210 section 5.11, SIDROPS ASPA profile). The wire
 /// identity is `customer_asn`; the providers are the cache-attested
 /// provider ASNs in ascending order (the Rust side canonicalises to a
 /// `BTreeSet<u32>` so wire order does not affect equality).
@@ -5096,14 +5110,14 @@ struct AspaEntry {
     std::vector<std::uint32_t> providers;
 };
 
-/// One ASPA delta of a completed RTR sync (RFC 8210 §5.11). Mirrors
+/// One ASPA delta of a completed RTR sync (RFC 8210 section 5.11). Mirrors
 /// `lr_bgp::rtr::client::AspaDelta`.
 struct AspaDelta {
     bool announce;
     AspaEntry entry;
 };
 
-/// `ClientStep` projection — what the embedder should do after one
+/// `ClientStep` projection - what the embedder should do after one
 /// protocol step. Owns the wire bytes (`send`), the ROA deltas
 /// (`roa_deltas`), the Router Key deltas (`router_key_deltas`), the
 /// ASPA deltas (`aspa_deltas`) and the diagnostic log lines
@@ -5135,7 +5149,7 @@ public:
     /// True when the transport connection should be closed.
     bool drop() const noexcept { return step_.drop != 0; }
     /// True when the last synced data exceeded its expire interval
-    /// without a successful poll (§6) — validation on it must stop.
+    /// without a successful poll (section 6) - validation on it must stop.
     bool expired() const noexcept { return step_.expired != 0; }
 
     /// Wire bytes to transmit. Returns an empty vector when the
@@ -5174,14 +5188,14 @@ public:
     }
 
     /// Number of BGPsec Router Key deltas in this step (RFC 8210
-    /// §5.10 — zero unless `synced`, always zero for v0 caches).
+    /// section 5.10 - zero unless `synced`, always zero for v0 caches).
     std::size_t router_key_delta_count() const noexcept {
         return step_.router_key_delta_count;
     }
     /// Read one Router Key delta by index. Out-of-bounds indices
     /// return std::nullopt. The SPKI bytes are copied into the
     /// returned `RouterKeyEntry::subject_public_key_info` vector, so
-    /// the value is owned and freed on destruction — the caller does
+    /// the value is owned and freed on destruction - the caller does
     /// not need to track the step's lifetime past the call.
     std::optional<RouterKeyDelta> router_key_delta_at(std::size_t i) const {
         if (i >= step_.router_key_delta_count) return std::nullopt;
@@ -5211,7 +5225,7 @@ public:
         return out;
     }
 
-    /// Number of ASPA deltas in this step (RFC 8210 §5.11 — zero
+    /// Number of ASPA deltas in this step (RFC 8210 section 5.11 - zero
     /// unless `synced`, always zero for v0/v1 caches).
     std::size_t aspa_delta_count() const noexcept {
         return step_.aspa_delta_count;
@@ -5219,7 +5233,7 @@ public:
     /// Read one ASPA delta by index. Out-of-bounds indices return
     /// std::nullopt. The provider ASNs are copied into the returned
     /// `AspaEntry::providers` vector, so the value is owned and
-    /// freed on destruction — the caller does not need to track the
+    /// freed on destruction - the caller does not need to track the
     /// step's lifetime past the call.
     std::optional<AspaDelta> aspa_delta_at(std::size_t i) const {
         if (i >= step_.aspa_delta_count) return std::nullopt;
@@ -5277,11 +5291,11 @@ public:
         return out;
     }
 
-    /// Borrow the underlying C struct (advanced use — lifetime
+    /// Borrow the underlying C struct (advanced use - lifetime
     /// stays bound to this `RtrClientStep`).
     const lr_rtr_client_step_t& raw() const noexcept { return step_; }
 
-    /// Take ownership of the underlying C struct (advanced use —
+    /// Take ownership of the underlying C struct (advanced use -
     /// the caller becomes responsible for `lr_rtr_client_step_free`).
     lr_rtr_client_step_t release() noexcept {
         auto out = step_;
@@ -5316,7 +5330,7 @@ struct RtrClientDeleter {
     }
 };
 
-/// RAII handle to one RTR client state machine (RFC 8210 §6-§8).
+/// RAII handle to one RTR client state machine (RFC 8210 sections 6-8).
 class RtrClient {
 public:
     RtrClient() : ptr_(lr_rtr_client_new()) {
@@ -5329,12 +5343,12 @@ public:
     lr_rtr_client_t get() const noexcept { return ptr_.get(); }
     lr_rtr_client_t release() noexcept { return ptr_.release(); }
 
-    /// Protocol version in use (post-§7 downgrade).
+    /// Protocol version in use (post-section 7 downgrade).
     std::uint8_t version() const noexcept {
         return lr_rtr_client_version(ptr_.get());
     }
     /// The remembered session ID, or std::nullopt until the first
-    /// Cache Response (RFC 8210 §8.2).
+    /// Cache Response (RFC 8210 section 8.2).
     std::optional<std::uint16_t> session_id() const {
         std::uint16_t v = 0;
         if (lr_rtr_client_session_id(ptr_.get(), &v) == 0) return std::nullopt;
@@ -5363,23 +5377,23 @@ public:
         out.resize(n);
         return out;
     }
-    /// §6 timing intervals (refresh, retry, expire — seconds).
+    /// section 6 timing intervals (refresh, retry, expire - seconds).
     std::tuple<std::uint32_t, std::uint32_t, std::uint32_t> intervals() const {
         std::uint32_t r = 0, re = 0, e = 0;
         int rc = lr_rtr_client_intervals(ptr_.get(), &r, &re, &e);
         if (rc != 0) throw Error("lr_rtr_client_intervals failed");
         return {r, re, e};
     }
-    /// Override the initial §6 intervals. The embedder calls this
+    /// Override the initial section 6 intervals. The embedder calls this
     /// once at construction from its configuration; a v1+ cache
-    /// replaces all three from every End-of-Data PDU (§6).
+    /// replaces all three from every End-of-Data PDU (section 6).
     void set_intervals(std::uint32_t refresh,
                        std::uint32_t retry,
                        std::uint32_t expire) {
         int rc = lr_rtr_client_set_intervals(ptr_.get(), refresh, retry, expire);
         if (rc != 0) throw Error("lr_rtr_client_set_intervals failed");
     }
-    /// Bytes to transmit when the transport comes up (§8.1): a
+    /// Bytes to transmit when the transport comes up (section 8.1): a
     /// Serial Query when the client remembers an unexpired session,
     /// a Reset Query otherwise.
     std::vector<std::uint8_t> on_connect() {
@@ -5391,17 +5405,17 @@ public:
         lr_bytes_free(&out);
         return buf;
     }
-    /// Run the §6 timing rules at `now_ms`. Returns the projection
-    /// of "what to do next" — see `RtrClientStep`.
+    /// Run the section 6 timing rules at `now_ms`. Returns the projection
+    /// of "what to do next" - see `RtrClientStep`.
     RtrClientStep poll(std::uint64_t now_ms) {
         lr_rtr_client_step_t s{};
         int rc = lr_rtr_client_poll(ptr_.get(), now_ms, &s);
         if (rc != 0) throw Error("lr_rtr_client_poll failed");
         return RtrClientStep::adopt(s);
     }
-    /// Decode one RTR PDU from `data` and feed it to the client
-    /// (RFC 8210 §5 / §8.2 — the receive-side entry point). Returns
-    /// the same projection as `poll`.
+    /// Decode one RTR PDU from `data` and feed it to the client (RFC 8210
+    /// section 5 / section 8.2 - the receive-side entry point). Returns the
+    /// same projection as `poll`.
     RtrClientStep on_pdu_raw(const std::uint8_t* data, std::size_t len, std::uint64_t now_ms) {
         lr_rtr_client_step_t s{};
         int rc = lr_rtr_client_on_pdu_raw(ptr_.get(),
@@ -5426,7 +5440,7 @@ private:
 };
 
 // ===========================================================================
-// RIB storage — Loc-RIB / Adj-RIB-In / Adj-RIB-Out / cross-protocol mux.
+// RIB storage - Loc-RIB / Adj-RIB-In / Adj-RIB-Out / cross-protocol mux.
 //
 // Mirrors the public Rust API of lr_rib::{LocRib, AdjRibIn, AdjRibOut,
 // RibMux, RouteSelector} and the C ABI surface in crates/lr-ffi/src/rib.rs
@@ -5434,7 +5448,7 @@ private:
 // lr_route_selector_*).
 //
 // RFC references:
-//   - RFC 4271 §9: the RIB model (Adj-RIB-In, Loc-RIB, Adj-RIB-Out).
+//   - RFC 4271 section 9: the RIB model (Adj-RIB-In, Loc-RIB, Adj-RIB-Out).
 //   - RFC 7911: Add-Path keeps more than one path per prefix in Loc-RIB.
 //   - RFC 8277: labeled-unicast uses a source-prefix in the key.
 // ===========================================================================
@@ -5462,7 +5476,7 @@ struct RibMuxDeleter {
 ///
 /// The first exception is latched into `pending` and every later
 /// invocation is a no-op; the trampoline's caller rethrows it after
-/// the FFI call returns — `rethrow_pending(pending)` is the one-line
+/// the FFI call returns - `rethrow_pending(pending)` is the one-line
 /// tail every wrapper needs.
 template <typename Invoke>
 inline void guarded_callback(std::exception_ptr& pending, Invoke&& f) {
@@ -5512,7 +5526,7 @@ struct RouteOrigin {
 /// Generation-based delta returned from LocRib::diff_since. Only the
 /// three counts are surfaced through the C ABI today. `history_lost`
 /// marks a `since_gen` older than the 16-generation history ring
-/// retains: the counts describe nothing — resynchronize with a full
+/// retains: the counts describe nothing - resynchronize with a full
 /// walk (`iter_best`) and take a fresh generation.
 struct RibDiff {
     std::size_t added = 0;
@@ -5607,7 +5621,7 @@ inline lr_route_origin_t to_lr_route_origin(const RouteOrigin& o) {
 }
 } // namespace detail
 
-/// RAII handle to one lr_rib::LocRib (RFC 4271 §9.1). The Loc-RIB
+/// RAII handle to one lr_rib::LocRib (RFC 4271 section 9.1). The Loc-RIB
 /// holds the routes after import policy and best-path selection.
 class LocRib {
 public:
@@ -5642,7 +5656,7 @@ public:
         return rc == 1;
     }
     /// Install a ranked set of paths for a key (RFC 7911 Add-Path).
-    /// The handles are *consumed* — the Loc-RIB takes ownership and
+    /// The handles are *consumed* - the Loc-RIB takes ownership and
     /// frees them; pass the vector by value (`std::move(paths)`).
     void install_set(const RouteKey& k, std::vector<Route> routes) {
         if (routes.empty()) throw Error("install_set: at least one route required");
@@ -5653,7 +5667,7 @@ public:
         }
         int rc = lr_loc_rib_install_set(ptr_.get(), &ck, handles.data(), routes.size());
         if (rc < 0) {
-            // Nothing was consumed — the wrappers keep ownership.
+            // Nothing was consumed - the wrappers keep ownership.
             throw Error(std::string("lr_loc_rib_install_set: ") + lr_last_error());
         }
         // The call consumed every handle: relinquish without freeing.
@@ -5691,7 +5705,7 @@ public:
         return Route(out);
     }
     /// Walk every best route in the Loc-RIB. The callback receives a
-    /// *borrowed* route handle — the caller must NOT free it. An
+    /// *borrowed* route handle - the caller must NOT free it. An
     /// exception thrown by the callback is caught at the trampoline
     /// (it never unwinds across the C boundary), the callback is not
     /// invoked again, and the exception rethrows from this method
@@ -5703,7 +5717,7 @@ public:
         auto trampoline = +[](lr_route_t route, void* user) {
             auto* c = static_cast<Ctx*>(user);
             // The handle is borrowed (the Loc-RIB owns it for the
-            // walk) — no RAII wrapper, an escaping exception must not
+            // walk) - no RAII wrapper, an escaping exception must not
             // free it on the way out.
             detail::guarded_callback(c->pending, [&] { (*c->f)(route); });
         };
@@ -5767,7 +5781,7 @@ private:
     std::unique_ptr<OpaqueLocRib, detail::LocRibDeleter> ptr_;
 };
 
-/// RAII handle to one lr_rib::AdjRibIn (RFC 4271 §9). The Adj-RIB-In
+/// RAII handle to one lr_rib::AdjRibIn (RFC 4271 section 9). The Adj-RIB-In
 /// holds the pre-policy routes received from each peer, keyed by
 /// (origin, RouteKey, path_id).
 class AdjRibIn {
@@ -5880,7 +5894,7 @@ private:
     std::unique_ptr<OpaqueAdjRibIn, detail::AdjRibInDeleter> ptr_;
 };
 
-/// RAII handle to one lr_rib::AdjRibOut (RFC 4271 §9). The Adj-RIB-Out
+/// RAII handle to one lr_rib::AdjRibOut (RFC 4271 section 9). The Adj-RIB-Out
 /// holds the routes advertised to each peer, keyed by
 /// (dest, RouteKey, tx_path_id).
 class AdjRibOut {
@@ -5893,7 +5907,7 @@ public:
     bool empty() const noexcept { return lr_adj_rib_out_is_empty(ptr_.get()) != 0; }
 
     /// Advertise one route to a destination. The route handle is
-    /// *not* consumed — the Adj-RIB-Out stores a clone.
+    /// *not* consumed - the Adj-RIB-Out stores a clone.
     void advertise(const RouteOrigin& dest, const Route& route, std::uint32_t tx_path_id = 0) {
         int rc = lr_adj_rib_out_advertise(ptr_.get(), dest.peer,
                                             static_cast<std::int32_t>(dest.protocol),
@@ -6015,8 +6029,8 @@ private:
     std::unique_ptr<OpaqueAdjRibOut, detail::AdjRibOutDeleter> ptr_;
 };
 
-/// RAII handle to one lr_rib::RibMux — the cross-protocol mux (RFC
-/// 4271 §9 + the admin-distance model the daemon uses to merge BGP /
+/// RAII handle to one lr_rib::RibMux - the cross-protocol mux (RFC
+/// 4271 section 9 + the admin-distance model the daemon uses to merge BGP /
 /// OSPF / Babel routes into one FIB).
 class RibMux {
 public:
@@ -6081,7 +6095,7 @@ private:
     std::unique_ptr<OpaqueRibMux, detail::RibMuxDeleter> ptr_;
 };
 
-/// BIRD/FRR best-path selector (RFC 4271 §9.1).
+/// BIRD/FRR best-path selector (RFC 4271 section 9.1).
 class RouteSelector {
 public:
     /// Apply the BIRD/FRR best-path selector to a flat array of route
@@ -6091,7 +6105,7 @@ public:
         if (routes.empty()) return -1;
         return lr_route_selector_select(routes.data(), routes.size());
     }
-    /// Apply the BGP-specific best-path selector (RFC 4271 §9.1).
+    /// Apply the BGP-specific best-path selector (RFC 4271 section 9.1).
     static std::int64_t select_bgp(const std::vector<lr_route_t>& routes) {
         if (routes.empty()) return -1;
         return lr_route_selector_select_bgp(routes.data(), routes.size());
@@ -6111,14 +6125,14 @@ public:
 };
 
 // =========================================================================
-// Attributes — generic ordered attribute set + apply_set_checked surface.
+// Attributes - generic ordered attribute set + apply_set_checked surface.
 //
 // Mirrors `crates/lr-ffi/src/attributes.rs` (lr_attributes_* C ABI) and
 // `crates/lr-ffi/src/policy_chain.rs` (lr_apply_set_checked / error name).
 // The Rust crate split mirrors:
-//   - Attributes     — lr_core::attr::Attributes (BTreeMap by tag)
-//   - apply_set_checked — lr_policy::action::apply_set_checked
-//   - ApplySetError  — lr_policy::action::ApplySetError (RequiresBgpFeature)
+//   - Attributes     - lr_core::attr::Attributes (BTreeMap by tag)
+//   - apply_set_checked - lr_policy::action::apply_set_checked
+//   - ApplySetError  - lr_policy::action::ApplySetError (RequiresBgpFeature)
 //
 // The C++ shapes follow the existing RAII pattern (unique_ptr with
 // custom deleter, std::optional<T> for Rust Option<T>, throw Error on
@@ -6209,7 +6223,7 @@ inline void apply_set_checked(lr_route_t route, SetActionKind kind,
 /// `lr_core::attr::Attributes` so a C++ embedder can build, populate
 /// and read a typed-attribute container using the same surface the
 /// Rust crate exposes. The container is a BTreeMap keyed by 8-bit tag
-/// — insertion replaces any existing entry for the same tag, iteration
+/// -- insertion replaces any existing entry for the same tag, iteration
 /// order is ascending by tag.
 class Attributes {
 public:
@@ -6252,7 +6266,7 @@ public:
 
     /// Read a 4-byte big-endian unsigned integer attribute. Returns 0
     /// when the tag is absent or the value is not exactly 4 bytes long
-    /// — use `get` when the distinction matters.
+    /// -- use `get` when the distinction matters.
     std::uint32_t get_u32_be(std::uint8_t tag) const noexcept {
         return lr_attributes_get_u32_be(ptr_.get(), tag);
     }
@@ -6318,7 +6332,7 @@ private:
 };
 
 // =========================================================================
-// Babel — RFC 8966 (the Babel routing protocol) + RFC 8967 (HMAC auth).
+// Babel - RFC 8966 (the Babel routing protocol) + RFC 8967 (HMAC auth).
 // =========================================================================
 
 namespace detail {
@@ -6436,9 +6450,9 @@ namespace babel_mac {
     constexpr std::int32_t Blake2s128 = 2;
 } // namespace babel_mac
 
-/// BabelRouteKey mirrors `lr_babel::route::RouteKey` — destination
+/// BabelRouteKey mirrors `lr_babel::route::RouteKey` - destination
 /// prefix + optional source prefix + 8-byte router identifier
-/// (RFC 8966 §3.1).
+/// (RFC 8966 section 3.1).
 struct BabelRouteKey {
     std::vector<std::uint8_t> destination_addr;  // 4 or 16 bytes
     std::uint8_t destination_prefix_len = 0;
@@ -6449,8 +6463,8 @@ struct BabelRouteKey {
     bool is_source_specific() const noexcept { return !source_addr.empty(); }
 };
 
-/// BabelRoute mirrors `lr_babel::route::BabelRoute` — the per-destination
-/// route entry (RFC 8966 §3.2).
+/// BabelRoute mirrors `lr_babel::route::BabelRoute` - the per-destination
+/// route entry (RFC 8966 section 3.2).
 struct BabelRoute {
     BabelRouteKey key;
     std::uint16_t seqno = 0;
@@ -6460,7 +6474,7 @@ struct BabelRoute {
     bool installed = false;
 };
 
-// ---- TLV — RFC 8966 §4.3 ----
+// ---- TLV - RFC 8966 section 4.3 ----
 
 /// RAII handle to a single Babel TLV.
 class BabelTlv {
@@ -6474,9 +6488,9 @@ public:
         if (!p) throw Error(std::string("lr_babel_tlv_new: ") + lr_last_error());
         return BabelTlv(p);
     }
-    /// Build a Pad1 TLV (RFC 8966 §4.6.1).
+    /// Build a Pad1 TLV (RFC 8966 section 4.6.1).
     static BabelTlv pad1() { return BabelTlv(lr_babel_tlv_pad1()); }
-    /// Build a PadN TLV (RFC 8966 §4.6.2).
+    /// Build a PadN TLV (RFC 8966 section 4.6.2).
     static BabelTlv pad_n(std::size_t n) { return BabelTlv(lr_babel_tlv_pad_n(n)); }
 
     std::uint8_t kind() const noexcept { return lr_babel_tlv_kind(ptr_.get()); }
@@ -6500,7 +6514,7 @@ private:
     std::unique_ptr<OpaqueBabelTlv, detail::BabelTlvDeleter> ptr_;
 };
 
-// ---- BabelFrame — RFC 8966 §4.1 ----
+// ---- BabelFrame - RFC 8966 section 4.1 ----
 
 /// RAII handle to a Babel frame body.
 class BabelFrame {
@@ -6511,7 +6525,7 @@ public:
     /// Build an empty frame.
     static BabelFrame empty() { return BabelFrame(lr_babel_frame_new_empty()); }
     /// Build a frame from a flat list of TLVs. The TLV handles are
-    /// *consumed* — release() them before passing in — when the call
+    /// *consumed* - release() them before passing in - when the call
     /// succeeds; on refusal it consumes none, so every released handle
     /// is re-taken and freed here.
     static BabelFrame from_tlvs(std::vector<BabelTlv> tlvs) {
@@ -6583,7 +6597,7 @@ private:
     std::unique_ptr<OpaqueBabelFrame, detail::BabelFrameDeleter> ptr_;
 };
 
-// ---- BabelCodec — RFC 8966 §4.3 + RFC 8967 ----
+// ---- BabelCodec - RFC 8966 section 4.3 + RFC 8967 ----
 
 class BabelCodec {
 public:
@@ -6621,7 +6635,7 @@ private:
     std::unique_ptr<OpaqueBabelCodec, detail::BabelCodecDeleter> ptr_;
 };
 
-// ---- BabelRouteTable — RFC 8966 §3.5 ----
+// ---- BabelRouteTable - RFC 8966 section 3.5 ----
 
 /// RAII handle to a BabelRouteTable. The table tracks feasibility
 /// state per destination and yields the lowest-metric feasible route
@@ -6781,7 +6795,7 @@ private:
     std::unique_ptr<OpaqueBabelRouteTable, detail::BabelRouteTableDeleter> ptr_;
 };
 
-// ---- BabelNeighbor — RFC 8966 §3.4 ----
+// ---- BabelNeighbor - RFC 8966 section 3.4 ----
 
 class BabelNeighbor {
 public:
@@ -6817,7 +6831,7 @@ private:
     std::unique_ptr<OpaqueBabelNeighbor, detail::BabelNeighborDeleter> ptr_;
 };
 
-// ---- MacKey — RFC 8967 §2.1 ----
+// ---- MacKey - RFC 8967 section 2.1 ----
 
 class BabelMacKey {
 public:
@@ -6855,7 +6869,7 @@ private:
     std::unique_ptr<OpaqueBabelMacKey, detail::BabelMacKeyDeleter> ptr_;
 };
 
-// ---- PseudoHeader — RFC 8967 §4.2 ----
+// ---- PseudoHeader - RFC 8967 section 4.2 ----
 
 class BabelPseudoHeader {
 public:
@@ -6898,7 +6912,7 @@ private:
     std::unique_ptr<OpaqueBabelPseudoHeader, detail::BabelPseudoHeaderDeleter> ptr_;
 };
 
-// ---- PacketCounter — RFC 8967 §3.2 ----
+// ---- PacketCounter - RFC 8967 section 3.2 ----
 
 class BabelPacketCounter {
 public:
@@ -6927,7 +6941,7 @@ private:
     std::unique_ptr<OpaqueBabelPacketCounter, detail::BabelPacketCounterDeleter> ptr_;
 };
 
-// ---- ReplayProtection — RFC 8967 §3.3 ----
+// ---- ReplayProtection - RFC 8967 section 3.3 ----
 
 class BabelReplayProtection {
 public:
@@ -6947,7 +6961,7 @@ private:
     std::unique_ptr<OpaqueBabelReplayProtection, detail::BabelReplayProtectionDeleter> ptr_;
 };
 
-// ---- Message constructors — RFC 8966 §4.6 ----
+// ---- Message constructors - RFC 8966 section 4.6 ----
 
 class BabelHello {
 public:
@@ -7141,19 +7155,20 @@ private:
     std::unique_ptr<OpaqueBabelSeqnoRequest, detail::BabelSeqnoRequestDeleter> ptr_;
 };
 
-// ---- Free function helpers — metric helpers (RFC 8966 §A.2.4 / §3.1 / §3.2.2) ----
+// ---- Free function helpers - metric helpers
+// (RFC 8966 section A.2.4 / section 3.1 / section 3.2.2) ----
 
-/// RTT-based extra link cost (RFC 8966 §A.2.4, BABEL-RTT).
+/// RTT-based extra link cost (RFC 8966 section A.2.4, BABEL-RTT).
 inline std::uint16_t babel_rtt_penalty(std::uint32_t rtt_us, std::uint32_t rtt_min_us,
                                        std::uint32_t rtt_max_us, std::uint16_t max_penalty) {
     return lr_babel_rtt_penalty(rtt_us, rtt_min_us, rtt_max_us, max_penalty);
 }
-/// Sum a list of per-link metric values (RFC 8966 §3.1).
+/// Sum a list of per-link metric values (RFC 8966 section 3.1).
 inline std::uint32_t babel_route_metric_sum(const std::vector<std::uint32_t>& link_metrics) {
     if (link_metrics.empty()) return 0;
     return lr_babel_route_metric_sum(link_metrics.data(), link_metrics.size());
 }
-/// Feasibility condition (RFC 8966 §3.2.2).
+/// Feasibility condition (RFC 8966 section 3.2.2).
 inline bool babel_feasible(std::uint16_t route_seqno, std::uint32_t route_metric,
                            std::uint16_t feasible_seqno, std::uint32_t feasible_metric) {
     return lr_babel_feasible(route_seqno, route_metric,
@@ -7161,7 +7176,7 @@ inline bool babel_feasible(std::uint16_t route_seqno, std::uint32_t route_metric
 }
 
 // =========================================================================
-// BGP Path Attributes — RFC 4271 §5.1 PathAttributes container.
+// BGP Path Attributes - RFC 4271 section 5.1 PathAttributes container.
 //
 // Mirrors `crates/lr-ffi/src/bgp_path.rs` (lr_bgp_path_attrs_* C ABI)
 // plus the minimal lr_bgp_large_community / lr_bgp_as_path helpers
@@ -7194,7 +7209,7 @@ struct BgpAsPathDeleter {
 };
 } // namespace detail
 
-/// RAII handle to a boxed PathAttributes set (RFC 4271 §5.1).
+/// RAII handle to a boxed PathAttributes set (RFC 4271 section 5.1).
 using BgpPathAttrsHandle = std::unique_ptr<OpaqueBgpPathAttrs, detail::BgpPathAttrsDeleter>;
 /// RAII handle to one RFC 8097 Large Community (three 32-bit fields).
 using BgpLargeCommunityHandle = std::unique_ptr<OpaqueBgpLargeCommunity, detail::BgpLargeCommunityDeleter>;
@@ -7203,7 +7218,7 @@ using BgpLargeCommunityHandle = std::unique_ptr<OpaqueBgpLargeCommunity, detail:
 /// follow-up commit; this RAII wrapper only owns the handle's lifetime.
 using BgpAsPathHandle = std::unique_ptr<OpaqueBgpAsPath, detail::BgpAsPathDeleter>;
 
-/// IANA BGP path attribute type codes (RFC 4271 §5.1 + extensions).
+/// IANA BGP path attribute type codes (RFC 4271 section 5.1 + extensions).
 /// Mirrors `lr_bgp::path::AttrType` so a C++ caller can drive
 /// `bgp_path_attrs_get` / `bgp_path_attrs_remove` / `bgp_path_attrs_at`
 /// with the same constants the C ABI and the Rust crate use.
@@ -7226,7 +7241,7 @@ enum class BgpAttrType : std::uint8_t {
     Aigp              = 26,
     LargeCommunities  = 32,
     Otc               = 35,
-    // librouting-private tags — never transmitted on the wire;
+    // librouting-private tags - never transmitted on the wire;
     // used by the Loc-RIB / policy DSL to carry metadata the
     // best-path selector reads.
     LrOspfMetric2     = 253,
@@ -7248,19 +7263,20 @@ enum class BgpNextHopKind : std::uint8_t {
     V4              = 0,
     V6              = 1,  // RFC 2545 V6Global (16-byte next-hop).
     V4OverV6        = 2,  // RFC 5549 IPv4-over-IPv6.
-    V6LinkLocal     = 3,  // RFC 2545 §2 link-local only (16 bytes).
-    V6GlobalLinkLocal = 4,  // RFC 2545 §2 global + link-local (32 bytes).
+    V6LinkLocal     = 3,  // RFC 2545 section 2 link-local only (16 bytes).
+    // RFC 2545 section 2 global + link-local (32 bytes).
+    V6GlobalLinkLocal = 4,
 };
 
-/// ORIGIN attribute values (RFC 4271 §5.1.1).
+/// ORIGIN attribute values (RFC 4271 section 5.1.1).
 enum class BgpOrigin : std::uint8_t {
     Igp         = 0,
     Egp         = 1,
     Incomplete  = 2,
 };
 
-/// One IPv4/IPv6 next-hop value (RFC 4271 §5.1.3 / RFC 4760 §3 /
-/// RFC 5549 IPv4-over-IPv6). `addr` is always 16 bytes — the first
+/// One IPv4/IPv6 next-hop value (RFC 4271 section 5.1.3 / RFC 4760 section 3 /
+/// RFC 5549 IPv4-over-IPv6). `addr` is always 16 bytes - the first
 /// 4 bytes are used when `kind == BgpNextHopKind::V4`. `present` is
 /// `true` when the attribute is set on the underlying PathAttributes.
 struct BgpNextHop {
@@ -7286,7 +7302,7 @@ inline BgpPathAttrsHandle make_bgp_path_attrs() {
 }
 
 /// Number of typed attribute readers wired on this set (the
-/// `PathAttributes::len` counter — distinct from `count`, which is
+/// `PathAttributes::len` counter - distinct from `count`, which is
 /// the raw attribute count including unknown / unparsed entries).
 inline std::size_t bgp_path_attrs_len(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_len(a.get());
@@ -7298,7 +7314,7 @@ inline bool bgp_path_attrs_is_empty(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_is_empty(a.get()) != 0;
 }
 
-/// Raw attribute count — the number of entries in the underlying
+/// Raw attribute count - the number of entries in the underlying
 /// ordered map, including unknown / unparsed attributes the typed
 /// readers do not surface.
 inline std::size_t bgp_path_attrs_count(const BgpPathAttrsHandle& a) {
@@ -7357,9 +7373,9 @@ inline void bgp_path_attrs_insert_raw(const BgpPathAttrsHandle& a,
         "lr_bgp_path_attrs_insert_raw");
 }
 
-// ---- RFC 4271 §5.1 — well-known mandatory + discretionary ----
+// ---- RFC 4271 section 5.1 - well-known mandatory + discretionary ----
 
-/// Read the ORIGIN attribute (RFC 4271 §5.1.1). Returns `std::nullopt`
+/// Read the ORIGIN attribute (RFC 4271 section 5.1.1). Returns `std::nullopt`
 /// when absent.
 inline std::optional<BgpOrigin> bgp_path_attrs_origin(const BgpPathAttrsHandle& a) {
     std::uint8_t out = 0;
@@ -7368,33 +7384,34 @@ inline std::optional<BgpOrigin> bgp_path_attrs_origin(const BgpPathAttrsHandle& 
     return std::nullopt;
 }
 
-/// Read the MULTI_EXIT_DISC attribute (RFC 4271 §5.1.4).
+/// Read the MULTI_EXIT_DISC attribute (RFC 4271 section 5.1.4).
 inline std::optional<std::uint32_t> bgp_path_attrs_med(const BgpPathAttrsHandle& a) {
     std::uint32_t out = 0;
     if (lr_bgp_path_attrs_med(a.get(), &out)) return out;
     return std::nullopt;
 }
 
-/// Read the LOCAL_PREF attribute (RFC 4271 §5.1.5).
+/// Read the LOCAL_PREF attribute (RFC 4271 section 5.1.5).
 inline std::optional<std::uint32_t> bgp_path_attrs_local_pref(const BgpPathAttrsHandle& a) {
     std::uint32_t out = 0;
     if (lr_bgp_path_attrs_local_pref(a.get(), &out)) return out;
     return std::nullopt;
 }
 
-/// Set the LOCAL_PREF attribute (RFC 4271 §5.1.5). Throws on FFI error.
+/// Set the LOCAL_PREF attribute (RFC 4271 section 5.1.5). Throws on FFI error.
 inline void bgp_path_attrs_set_local_pref(const BgpPathAttrsHandle& a,
                                            std::uint32_t value) {
     check_rc(lr_bgp_path_attrs_set_local_pref(a.get(), value),
              "lr_bgp_path_attrs_set_local_pref");
 }
 
-/// True when the ATOMIC_AGGREGATE attribute is present (RFC 4271 §5.1.6).
+/// True when the ATOMIC_AGGREGATE attribute is present (RFC 4271 section
+/// 5.1.6).
 inline bool bgp_path_attrs_atomic_aggregate(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_atomic_aggregate(a.get()) != 0;
 }
 
-/// Read the AGGREGATOR attribute (RFC 4271 §5.1.7). Returns
+/// Read the AGGREGATOR attribute (RFC 4271 section 5.1.7). Returns
 /// `(asn, speaker)` or `std::nullopt` when absent.
 inline std::optional<std::pair<std::uint32_t, std::uint32_t>>
 bgp_path_attrs_aggregator(const BgpPathAttrsHandle& a) {
@@ -7404,7 +7421,7 @@ bgp_path_attrs_aggregator(const BgpPathAttrsHandle& a) {
     return std::nullopt;
 }
 
-/// Read the NEXT_HOP attribute (RFC 4271 §5.1.3). The returned
+/// Read the NEXT_HOP attribute (RFC 4271 section 5.1.3). The returned
 /// BgpNextHop carries `present=false` when the attribute is absent.
 inline BgpNextHop bgp_path_attrs_next_hop(const BgpPathAttrsHandle& a) {
     lr_bgp_next_hop_t c{};
@@ -7418,12 +7435,12 @@ inline BgpNextHop bgp_path_attrs_next_hop(const BgpPathAttrsHandle& a) {
     return out;
 }
 
-/// MP_REACH_NLRI next-hop on a `BgpMessage` (RFC 4760 §3 + RFC 5549 +
+/// MP_REACH_NLRI next-hop on a `BgpMessage` (RFC 4760 section 3 + RFC 5549 +
 /// RFC 2545 link-local form). Declared alongside the message-level
 /// readers in the early UPDATE section but defined here because it
 /// returns `BgpNextHop`. `kind = BgpNextHopKind::V6GlobalLinkLocal`
 /// exposes only the global half in `addr`; the link-local half is
-/// dropped (matches the `bgp_path_attrs_mp_reach` behaviour — embedders
+/// dropped (matches the `bgp_path_attrs_mp_reach` behaviour - embedders
 /// that need both halves read the raw attribute bytes via
 /// `update_attr_at` for the MP_REACH_NLRI index).
 inline BgpNextHop update_mp_reach_next_hop(const BgpMessage& m) {
@@ -7437,31 +7454,31 @@ inline BgpNextHop update_mp_reach_next_hop(const BgpMessage& m) {
     return out;
 }
 
-// ---- RFC 4271 §5.1.2 + RFC 6793 — AS_PATH ----
+// ---- RFC 4271 section 5.1.2 + RFC 6793 - AS_PATH ----
 
-/// Read the AS_PATH attribute (RFC 4271 §5.1.2). Returns a RAII
+/// Read the AS_PATH attribute (RFC 4271 section 5.1.2). Returns a RAII
 /// handle (caller frees via scope exit) or `nullptr` when absent.
 inline BgpAsPathHandle bgp_path_attrs_as_path(const BgpPathAttrsHandle& a) {
     return BgpAsPathHandle(lr_bgp_path_attrs_as_path(a.get()));
 }
 
 /// Read the AS_PATH attribute in the explicit 2-byte or 4-byte AS
-/// form (RFC 6793 §4 — when `asn4` is true the path carries 4-byte
+/// form (RFC 6793 section 4 - when `asn4` is true the path carries 4-byte
 /// AS numbers). Returns `nullptr` when absent.
 inline BgpAsPathHandle bgp_path_attrs_as_path_wire(const BgpPathAttrsHandle& a,
                                                    bool asn4) {
     return BgpAsPathHandle(lr_bgp_path_attrs_as_path_wire(a.get(), asn4 ? 1 : 0));
 }
 
-/// Read the AS4_PATH attribute (RFC 6793 §3). Returns `nullptr` when
+/// Read the AS4_PATH attribute (RFC 6793 section 3). Returns `nullptr` when
 /// absent.
 inline BgpAsPathHandle bgp_path_attrs_as4_path(const BgpPathAttrsHandle& a) {
     return BgpAsPathHandle(lr_bgp_path_attrs_as4_path(a.get()));
 }
 
-// ---- RFC 4456 — Route Reflection ----
+// ---- RFC 4456 - Route Reflection ----
 
-/// Read the ORIGINATOR_ID attribute (RFC 4456 §5).
+/// Read the ORIGINATOR_ID attribute (RFC 4456 section 5).
 inline std::optional<std::uint32_t>
 bgp_path_attrs_originator_id(const BgpPathAttrsHandle& a) {
     std::uint32_t out = 0;
@@ -7469,13 +7486,13 @@ bgp_path_attrs_originator_id(const BgpPathAttrsHandle& a) {
     return std::nullopt;
 }
 
-/// True when the CLUSTER_LIST attribute is present (RFC 4456 §8).
+/// True when the CLUSTER_LIST attribute is present (RFC 4456 section 8).
 inline bool bgp_path_attrs_has_cluster_list(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_has_cluster_list(a.get()) != 0;
 }
 
-/// Read the CLUSTER_LIST attribute (RFC 4456 §8) as the raw byte
-/// stream — one 4-byte cluster-id per entry, in network byte order.
+/// Read the CLUSTER_LIST attribute (RFC 4456 section 8) as the raw byte
+/// stream - one 4-byte cluster-id per entry, in network byte order.
 /// Returns an empty vector when absent.
 inline std::vector<std::uint8_t>
 bgp_path_attrs_cluster_list(const BgpPathAttrsHandle& a) {
@@ -7484,10 +7501,10 @@ bgp_path_attrs_cluster_list(const BgpPathAttrsHandle& a) {
     return to_vec(Bytes(b.release()));
 }
 
-// ---- RFC 1997 / 4360 / 8097 — Communities ----
+// ---- RFC 1997 / 4360 / 8097 - Communities ----
 
 /// Read the COMMUNITIES attribute (RFC 1997) as a vector of u32
-/// values — each `asn<<16 | value`. Returns an empty vector when
+/// values - each `asn<<16 | value`. Returns an empty vector when
 /// absent.
 inline std::vector<std::uint32_t>
 bgp_path_attrs_communities(const BgpPathAttrsHandle& a) {
@@ -7600,7 +7617,7 @@ inline void bgp_path_attrs_insert_large_community(const BgpPathAttrsHandle& a,
              "lr_bgp_path_attrs_insert_large_community");
 }
 
-// ---- RFC 7311 / 8124 — AIGP ----
+// ---- RFC 7311 / 8124 - AIGP ----
 
 inline bool bgp_path_attrs_has_aigp(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_has_aigp(a.get()) != 0;
@@ -7611,7 +7628,7 @@ inline std::optional<std::uint64_t> bgp_path_attrs_aigp(const BgpPathAttrsHandle
     return std::nullopt;
 }
 
-// ---- RFC 9655 — OTC (Only To Customer) ----
+// ---- RFC 9655 - OTC (Only To Customer) ----
 
 inline bool bgp_path_attrs_has_otc(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_has_otc(a.get()) != 0;
@@ -7622,13 +7639,13 @@ inline std::optional<std::uint32_t> bgp_path_attrs_otc(const BgpPathAttrsHandle&
     return std::nullopt;
 }
 
-// ---- RFC 6514 — PMSI Tunnel ----
+// ---- RFC 6514 - PMSI Tunnel ----
 
 inline bool bgp_path_attrs_has_pmsi_tunnel(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_has_pmsi_tunnel(a.get()) != 0;
 }
 
-// ---- RFC 8277 — MPLS Label Stack ----
+// ---- RFC 8277 - MPLS Label Stack ----
 
 inline MplsLabelStack bgp_path_attrs_label_stack(const BgpPathAttrsHandle& a) {
     return MplsLabelStack(lr_bgp_path_attrs_label_stack(a.get()));
@@ -7641,7 +7658,7 @@ inline void bgp_path_attrs_set_label_stack(const BgpPathAttrsHandle& a,
 
 // ---- MP-BGP (RFC 4760) ----
 
-/// MP_REACH_NLRI attribute (RFC 4760 §3) parsed into a struct.
+/// MP_REACH_NLRI attribute (RFC 4760 section 3) parsed into a struct.
 struct BgpMpReach {
     std::uint16_t family_afi;
     std::uint8_t  family_safi;
@@ -7649,7 +7666,7 @@ struct BgpMpReach {
     std::vector<std::uint8_t> nlri_bytes;
 };
 
-/// MP_UNREACH_NLRI attribute (RFC 4760 §3) parsed into a struct.
+/// MP_UNREACH_NLRI attribute (RFC 4760 section 3) parsed into a struct.
 struct BgpMpUnreach {
     std::uint16_t family_afi;
     std::uint8_t  family_safi;
@@ -7694,7 +7711,7 @@ bgp_path_attrs_mp_unreach(const BgpPathAttrsHandle& a) {
     return out;
 }
 
-// ---- OSPF redistrib (RFC 4577 §3) ----
+// ---- OSPF redistrib (RFC 4577 section 3) ----
 
 inline void bgp_path_attrs_set_ospf_metric2(const BgpPathAttrsHandle& a,
                                             std::uint32_t metric) {
@@ -7758,7 +7775,7 @@ inline bool bgp_path_attrs_has_babel_router_id(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_has_babel_router_id(a.get()) != 0;
 }
 
-// ---- IGP metric (RFC 4271 §9.1.2.2 step (e)) ----
+// ---- IGP metric (RFC 4271 section 9.1.2.2 step (e)) ----
 
 inline void bgp_path_attrs_set_igp_metric(const BgpPathAttrsHandle& a,
                                            std::uint32_t metric) {
@@ -7775,9 +7792,9 @@ inline bool bgp_path_attrs_has_igp_metric(const BgpPathAttrsHandle& a) {
     return lr_bgp_path_attrs_has_igp_metric(a.get()) != 0;
 }
 
-// ---- Peer source address (RFC 4271 §6.3) ----
+// ---- Peer source address (RFC 4271 section 6.3) ----
 
-/// Set the peer-source-address attribute (RFC 4271 §6.3). `addr`
+/// Set the peer-source-address attribute (RFC 4271 section 6.3). `addr`
 /// must be 4 bytes for IPv4 or 16 bytes for IPv6; throws
 /// `Error` on a length mismatch or FFI failure.
 inline void bgp_path_attrs_set_peer_source_address(const BgpPathAttrsHandle& a,
@@ -7792,7 +7809,7 @@ inline void bgp_path_attrs_set_peer_source_address(const BgpPathAttrsHandle& a,
         addr.data(), is_ipv6 ? 1 : 0), "lr_bgp_path_attrs_set_peer_source_address");
 }
 
-/// Read the peer-source-address attribute (RFC 4271 §6.3). Returns
+/// Read the peer-source-address attribute (RFC 4271 section 6.3). Returns
 /// `(addr, is_ipv6)` or `std::nullopt` when absent.
 inline std::optional<std::pair<std::vector<std::uint8_t>, bool>>
 bgp_path_attrs_peer_source_address(const BgpPathAttrsHandle& a) {
@@ -7868,7 +7885,7 @@ struct MemoryConnDeleter {
 // `lr_ip_addr_from_v4_bytes`). The boxed handle is exposed as
 // `BoxedIpAddr` below; the value-type inline struct is `IpAddress`.
 
-/// Repr-C IP address — v4 or v6. The C ABI stores it as a 1-byte
+/// Repr-C IP address - v4 or v6. The C ABI stores it as a 1-byte
 /// is_ipv6 flag + 16 octets (IPv4 occupies the last 4 in
 /// ::ffff:a.b.c.d form).
 class IpAddress {
@@ -7927,9 +7944,9 @@ inline bool operator==(const IpAddress& a, const IpAddress& b) {
     return a.is_ipv4() == b.is_ipv4() && a.octets() == b.octets();
 }
 
-// ---- BoxedIpAddr (RFC 4291 §2.5.5.2 IPv4-mapped IPv6) ----
+// ---- BoxedIpAddr (RFC 4291 section 2.5.5.2 IPv4-mapped IPv6) ----
 //
-// The C ABI has a second IpAddr surface — boxed `IpAddr *` returned
+// The C ABI has a second IpAddr surface - boxed `IpAddr *` returned
 // by `lr_ip_addr_from_v4_bytes` / `lr_ip_addr_from_v6_bytes` /
 // `lr_ip_addr_from_bytes`, freed via `lr_ip_addr_free`. This is the
 // surface that supports `lr_ip_addr_to_ipv4_mapped` and the
@@ -7975,7 +7992,7 @@ inline BoxedIpAddr ip_addr_to_ipv4_mapped(const BoxedIpAddr& a) {
 }
 
 // Convert an IPv4-mapped IPv6 address back to the plain IPv4 address
-// it carries — the inverse of ip_addr_to_ipv4_mapped. Only the mapped
+// it carries - the inverse of ip_addr_to_ipv4_mapped. Only the mapped
 // form converts; the deprecated IPv4-compatible form (::a.b.c.d) and
 // every other IPv6 value return an empty handle.
 inline BoxedIpAddr ip_addr_to_ipv4_unmapped(const BoxedIpAddr& a) {
@@ -8081,7 +8098,7 @@ inline std::uint32_t protocol_default_admin_distance(std::uint8_t proto) {
     return lr_protocol_default_admin_distance(proto);
 }
 
-// Protocol constant enum — mirrors LR_PROTOCOL_* in lr_ffi.h.
+// Protocol constant enum - mirrors LR_PROTOCOL_* in lr_ffi.h.
 namespace protocol {
 constexpr std::uint8_t bgp = 0;
 constexpr std::uint8_t ospfv2 = 1;
@@ -8683,7 +8700,7 @@ inline bool policy_value_truthy(FilterValueKind value_kind) {
     return lr_policy_value_truthy(static_cast<std::int32_t>(value_kind)) != 0;
 }
 
-/// Precedence of a filter binary operator — higher binds tighter
+/// Precedence of a filter binary operator - higher binds tighter
 /// (BIRD grammar layering); 0 for an unknown id.
 inline std::uint8_t policy_binary_op_precedence(std::int32_t op) {
     return lr_policy_binary_op_precedence(op);
@@ -8694,7 +8711,7 @@ inline std::uint8_t policy_binary_op_precedence(FilterBinaryOp op) {
 }
 
 /// True when the route field is assignable in the filter DSL
-/// (`bgp.local_pref = 100;`) — the exact predicate the parser
+/// (`bgp.local_pref = 100;`) - the exact predicate the parser
 /// enforces on assignment targets.
 inline std::uint8_t policy_route_field_is_settable(std::int32_t kind) {
     return lr_policy_route_field_is_settable(kind);
@@ -9096,12 +9113,12 @@ struct OspfExternalDestDeleter {
 using OspfExternalDestHandle = std::unique_ptr<OpaqueOspfExternalDest, OspfExternalDestDeleter>;
 
 struct OspfExternalRouteDeleter {
-    void operator()(lr_ospf_external_route_t /*h*/) const noexcept { /* no free — owned by parent */ }
+    void operator()(lr_ospf_external_route_t /*h*/) const noexcept { /* no free - owned by parent */ }
 };
 using OspfExternalRouteHandle = std::unique_ptr<OpaqueOspfExternalRoute, OspfExternalRouteDeleter>;
 
 struct OspfExternalRouteV3Deleter {
-    void operator()(lr_ospf_external_route_v3_t /*h*/) const noexcept { /* no free — owned by parent */ }
+    void operator()(lr_ospf_external_route_v3_t /*h*/) const noexcept { /* no free - owned by parent */ }
 };
 using OspfExternalRouteV3Handle = std::unique_ptr<OpaqueOspfExternalRouteV3, OspfExternalRouteV3Deleter>;
 
@@ -9166,7 +9183,7 @@ struct OspfPacketDeleter {
 using OspfPacketHandle = std::unique_ptr<OpaqueOspfPacket, OspfPacketDeleter>;
 
 struct OspfRestartTrackerDeleter {
-    void operator()(lr_ospf_restart_tracker_t /*h*/) const noexcept { /* no free — owned by parent */ }
+    void operator()(lr_ospf_restart_tracker_t /*h*/) const noexcept { /* no free - owned by parent */ }
 };
 using OspfRestartTrackerHandle = std::unique_ptr<OpaqueOspfRestartTracker, OspfRestartTrackerDeleter>;
 
@@ -12056,7 +12073,7 @@ inline std::int32_t state_change_fields(BfdSessionEventHandle const& h, std::uin
 }
 
 // lr_bfd_session_set_keyed_auth: the `auth` handle is consumed by the C ABI
-// on success — do not free it after this call.
+// on success - do not free it after this call.
 inline std::int32_t set_keyed_auth(BfdSessionHandle const& h, lr_bfd_keyed_auth_t auth) {
     std::int32_t rc = lr_bfd_session_set_keyed_auth(h.get(), auth);
     if (rc < 0) throw Error(std::string("lr_bfd_session_set_keyed_auth failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));

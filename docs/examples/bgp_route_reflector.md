@@ -2,9 +2,9 @@
 
 A route reflector is an iBGP speaker that re-advertises routes learned
 from one client to its other clients, so the cluster does not need a
-full iBGP mesh. The daemon configures it per peer — `route_reflector_client`
+full iBGP mesh. The daemon configures it per peer - `route_reflector_client`
 marks a client, and the `[bgp] route_reflector_cluster_id` key carries the
-cluster id (see [`lr-daemon-reference.md`](../lr-daemon-reference.md)) —
+cluster id (see [`lr-daemon-reference.md`](../lr-daemon-reference.md)) -
 while this page shows the `PeerConfig` fields an embedder sets. Read it
 if you are wiring iBGP into your own event loop.
 
@@ -60,7 +60,7 @@ fn main() {
 `route_reflector_client` only on the sessions where the peer is your
 client and `route_reflector.enabled = true` on the speaker itself:
 the reflection attributes are stamped only when *both* are set, per
-RFC 4456 §3 (a non-reflector with an accidentally set `rr_client` flag
+RFC 4456 section 3 (a non-reflector with an accidentally set `rr_client` flag
 must not stamp ORIGINATOR_ID / CLUSTER_LIST, because no cluster is
 defined for the local speaker).
 
@@ -68,16 +68,16 @@ defined for the local speaker).
 
 `BgpPeer::advertise` (in `lr-bgp::advertise`) stamps two optional
 non-transitive attributes on every route it sends to an
-`route_reflector_client` peer, per RFC 4456 §3:
+`route_reflector_client` peer, per RFC 4456 section 3:
 
-1. `ORIGINATOR_ID` — the local BGP identifier, added only when the route
+1. `ORIGINATOR_ID` - the local BGP identifier, added only when the route
    does not carry one already.
-2. `CLUSTER_LIST` — the effective cluster id prepended to the existing
+2. `CLUSTER_LIST` - the effective cluster id prepended to the existing
    list.
 
 `lr_bgp::role::cluster::cluster_list_has_loop` returns true when a
 received `CLUSTER_LIST` already contains the local cluster id, which is
-the RFC 4456 §10 loop condition; drop the route when it does.
+the RFC 4456 section 10 loop condition; drop the route when it does.
 
 ## Check
 
@@ -94,6 +94,6 @@ The behaviour is pinned by the route-reflector tests in
 
 ## Reference
 
-- RFC 4456 — BGP Route Reflection
-- [`bgp_roles_otc.md`](bgp_roles_otc.md) — the OTC attribute on the same
+- RFC 4456 - BGP Route Reflection
+- [`bgp_roles_otc.md`](bgp_roles_otc.md) - the OTC attribute on the same
   egress path

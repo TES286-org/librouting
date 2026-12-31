@@ -1,12 +1,12 @@
-//! RFC 2328 §10.4 adjacency gating on broadcast segments.
+//! RFC 2328 section 10.4 adjacency gating on broadcast segments.
 //!
-//! The daemon runs the §9.4 DR/BDR election and pushes the elected
+//! The daemon runs the section 9.4 DR/BDR election and pushes the elected
 //! pair into each session via `set_ospf_dr_state`; these tests drive
 //! the router side directly: a bidirectional neighbor must stay at
 //! 2-Way until the elected DR/BDR relationship makes the adjacency
 //! viable, must advance to ExStart (queuing the initial DBD) when it
 //! does, and must demote back to 2-Way when the DR/BDR relationship
-//! goes away (§9.4 step 7).
+//! goes away (section 9.4 step 7).
 
 use lr_core::addr::{Prefix, RouterId};
 use lr_router::{DefaultRouter, OspfNetworkType, RouterInstance, SessionConfig, SessionHandle};
@@ -18,7 +18,7 @@ fn broadcast_config(our_rid: [u8; 4], our_ip: u32, peer_ip: u32) -> SessionConfi
         .with_ospf_neighbor_ip(peer_ip)
 }
 
-/// A Hello from `peer_rid` (at `peer_ip` claims) listing us — §9.5.4.
+/// A Hello from `peer_rid` (at `peer_ip` claims) listing us - section 9.5.4.
 fn hello_bytes(peer_rid: [u8; 4], lists_us: bool) -> Vec<u8> {
     let pkt = lr_ospf::packet::OspfPacket {
         header: lr_ospf::packet::OspfHeader {
@@ -60,9 +60,9 @@ fn ospf_session_state(r: &DefaultRouter, h: SessionHandle) -> String {
         .to_string()
 }
 
-/// §10.4 + §9.4: without an elected DR (the interface is Waiting), a
-/// bidirectional neighbor on a broadcast segment must stay at 2-Way —
-/// no DBD is emitted.
+/// section 10.4 + section 9.4: without an elected DR (the interface is
+/// Waiting), a bidirectional neighbor on a broadcast segment must stay at 2-Way
+/// -- no DBD is emitted.
 #[test]
 fn broadcast_stays_two_way_before_election() {
     let mut r = DefaultRouter::new();
@@ -77,7 +77,7 @@ fn broadcast_stays_two_way_before_election() {
     assert!(r.drain_output(h).is_empty(), "no DBD without a DR");
 }
 
-/// When the neighbor is the elected DR, the §10.4 gate opens: the
+/// When the neighbor is the elected DR, the section 10.4 gate opens: the
 /// session advances to ExStart and the initial DBD is queued.
 #[test]
 fn broadcast_adjacent_when_neighbor_is_dr() {
@@ -94,12 +94,12 @@ fn broadcast_adjacent_when_neighbor_is_dr() {
     assert_eq!(ospf_session_state(&r, h), "ExStart");
     assert!(
         !r.drain_output(h).is_empty(),
-        "entering ExStart queues the initial DBD (§10.3)"
+        "entering ExStart queues the initial DBD (section 10.3)"
     );
 }
 
 /// When we ourselves are the elected DR, every bidirectional neighbor
-/// is adjacent (§10.4: "the router itself is the Designated Router").
+/// is adjacent (section 10.4: "the router itself is the Designated Router").
 #[test]
 fn broadcast_adjacent_when_we_are_dr() {
     let mut r = DefaultRouter::new();
@@ -112,8 +112,8 @@ fn broadcast_adjacent_when_we_are_dr() {
     assert_eq!(ospf_session_state(&r, h), "ExStart");
 }
 
-/// §9.4 step 7 / §10.3: a DR/BDR relationship change re-runs the §10.4
-/// decision — a neighbor that no longer qualifies demotes back to
+/// section 9.4 step 7 / section 10.3: a DR/BDR relationship change re-runs the
+/// section 10.4 decision - a neighbor that no longer qualifies demotes back to
 /// 2-Way (BIRD's INM_ADJOK demotion).
 #[test]
 fn broadcast_demotes_when_dr_relationship_dies() {
@@ -153,7 +153,7 @@ fn set_ospf_dr_state_fail_closed() {
 }
 
 /// Point-to-point behavior is unchanged: bidirectional neighbors
-/// always adjoint (§10.4), with no DR knowledge needed.
+/// always adjoint (section 10.4), with no DR knowledge needed.
 #[test]
 fn point_to_point_adjacent_without_dr() {
     let mut r = DefaultRouter::new();
@@ -166,8 +166,8 @@ fn point_to_point_adjacent_without_dr() {
 }
 
 /// A DBD arriving while we are a DR-Other at 2-Way with another
-/// DR-Other must not open the exchange (§10.6 via BIRD's INM_2WAYREC —
-/// the DBD fires 2-Way Received, and the §10.4 decision then refuses).
+/// DR-Other must not open the exchange (section 10.6 via BIRD's INM_2WAYREC -
+/// the DBD fires 2-Way Received, and the section 10.4 decision then refuses).
 #[test]
 fn broadcast_dbd_does_not_bypass_the_gate() {
     let mut r = DefaultRouter::new();
@@ -193,7 +193,7 @@ fn broadcast_dbd_does_not_bypass_the_gate() {
         body: lr_ospf::packet::OspfBody::DbDesc(lr_ospf::packet::DbDescBody {
             mtu: 1500,
             options: 0x02,
-            flags: 0x07, // I|M|MS — the master's initial DBD
+            flags: 0x07, // I|M|MS - the master's initial DBD
             dd_seq: 0x1234_5678,
             lsa_headers: vec![],
         }),
@@ -204,12 +204,12 @@ fn broadcast_dbd_does_not_bypass_the_gate() {
     assert_eq!(
         ospf_session_state(&r, h),
         "2-Way",
-        "the §10.4 gate must hold even against DBDs"
+        "the section 10.4 gate must hold even against DBDs"
     );
 }
 
-/// The SPF consumes Network-LSAs (§12.4.2) and derives the transit
-/// network's own prefix (LS ID masked by the network mask) — the
+/// The SPF consumes Network-LSAs (section 12.4.2) and derives the transit
+/// network's own prefix (LS ID masked by the network mask) - the
 /// broadcast counterpart of a stub link.
 #[test]
 fn network_lsa_derives_transit_prefix_route() {
@@ -312,11 +312,11 @@ fn ospf_neighbor_transitions_surface_as_peer_state_change() {
         .add_session(broadcast_config([1, 1, 1, 1], 0x0a63_0101, 0x0a63_0102))
         .unwrap();
     let _ = r.poll_events();
-    // First Hello: the neighbor sees us. RFC 2328 §10.2 fires
-    // HelloReceived (Down → Init) and 2-WayReceived (Init → 2-Way)
+    // First Hello: the neighbor sees us. RFC 2328 section 10.2 fires
+    // HelloReceived (Down -> Init) and 2-WayReceived (Init -> 2-Way)
     // for the same packet, so both transitions surface on the next
     // poll. The broadcast segment has not elected a DR yet, so the
-    // §10.4 gate keeps us at 2-Way (no ExStart).
+    // section 10.4 gate keeps us at 2-Way (no ExStart).
     r.feed_input(h, &hello_bytes([2, 2, 2, 2], true)).unwrap();
     let events = peer_state_transitions(&mut r);
     assert!(
@@ -328,7 +328,7 @@ fn ospf_neighbor_transitions_surface_as_peer_state_change() {
         "2-Way transition must surface with the first listing Hello, got: {events:?}",
     );
     // A further Hello that still lists us produces no new
-    // transition — the neighbor is already at 2-Way.
+    // transition - the neighbor is already at 2-Way.
     r.feed_input(h, &hello_bytes([2, 2, 2, 2], true)).unwrap();
     let events = peer_state_transitions(&mut r);
     assert!(
@@ -337,9 +337,9 @@ fn ospf_neighbor_transitions_surface_as_peer_state_change() {
     );
 }
 
-/// The §9.4 step 7 / §10.3 path through `set_ospf_dr_state` (the
-/// daemon's election reports the neighbor as DR) opens the §10.4 gate
-/// and transitions 2-Way → ExStart — the same transition the Hello path
+/// The section 9.4 step 7 / section 10.3 path through `set_ospf_dr_state` (the
+/// daemon's election reports the neighbor as DR) opens the section 10.4 gate
+/// and transitions 2-Way -> ExStart - the same transition the Hello path
 /// can fire, but reached from a different call site that used to discard
 /// the FSM actions too.
 #[test]
@@ -349,12 +349,12 @@ fn ospf_dr_election_transition_to_exstart_surfaces() {
         .add_session(broadcast_config([1, 1, 1, 1], 0x0a63_0101, 0x0a63_0102))
         .unwrap();
     let _ = r.poll_events();
-    // Two Hellos to reach 2-Way (the §10.4 gate is still closed).
+    // Two Hellos to reach 2-Way (the section 10.4 gate is still closed).
     r.feed_input(h, &hello_bytes([2, 2, 2, 2], true)).unwrap();
     r.feed_input(h, &hello_bytes([2, 2, 2, 2], true)).unwrap();
     let _ = peer_state_transitions(&mut r);
-    // The daemon's election reports the neighbor (10.99.1.2) as DR —
-    // §9.4 step 7 advances 2-Way → ExStart.
+    // The daemon's election reports the neighbor (10.99.1.2) as DR -
+    // section 9.4 step 7 advances 2-Way -> ExStart.
     r.set_ospf_dr_state(h, 0x0a63_0102, 0).unwrap();
     let events = peer_state_transitions(&mut r);
     assert!(

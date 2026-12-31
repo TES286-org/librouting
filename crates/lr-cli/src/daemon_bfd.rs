@@ -5,34 +5,34 @@
 //! liveness into the BGP session:
 //!
 //! - **BFD Down (after having been Up)** tears the BGP session down
-//!   immediately — the BGP reactor notices the shared flag on its
+//!   immediately - the BGP reactor notices the shared flag on its
 //!   next maintenance sweep instead of waiting out the hold timer.
 //!   This mirrors BIRD's `bgp_bfd_notify` (`bfd on` in a BGP
 //!   protocol).
 //! - The outbound connector holds off reconnecting while BFD is down
-//!   *after it has been up at least once* — no connect storms into a
+//!   *after it has been up at least once* - no connect storms into a
 //!   dead path, but a peer that never runs BFD still connects (BIRD
 //!   parity: a BFD session stuck in Down never kills BGP).
 //!
 //! Socket model (matching `lr_osroute::bfd_transport`, which matches
 //! BIRD): one shared receive socket per `(local address, mode)` on
-//! 3784/4784, one transmit socket per session with an RFC 5881 §4
+//! 3784/4784, one transmit socket per session with an RFC 5881 section 4
 //! ephemeral source port. Incoming datagrams are demultiplexed by
 //! Your Discriminator, falling back to the source address for
-//! discovery packets (RFC 5883 §4.1 single-session-per-address-pair).
+//! discovery packets (RFC 5883 section 4.1 single-session-per-address-pair).
 //!
 //! ## Event loop
 //!
 //! On unix the supervisor thread owns one `mio::Poll` registered to
 //! every rx socket (via `mio::unix::SourceFd`) plus a `mio::Waker`
 //! the command channel and the `running` flag check arm on wakeup.
-//! The poll timeout is the earliest session timer deadline —
-//! `BfdSession::next_deadline` — so an idle session sleeps until
+//! The poll timeout is the earliest session timer deadline -
+//! `BfdSession::next_deadline` - so an idle session sleeps until
 //! either a datagram arrives, a command lands or the next TX/detection
 //! timer fires, instead of waking ten times a second on a fixed 10 ms
 //! cadence. Windows keeps the original poll-and-sleep loop
 //! (`mio::unix::SourceFd` has no Windows equivalent, and the Windows
-//! BFD transport has no TTL ancillary data to preserve — a future
+//! BFD transport has no TTL ancillary data to preserve - a future
 //! slice can move the socket into `mio::net::UdpSocket` directly once
 //! that path lands).
 //!
@@ -43,7 +43,7 @@
 //! loop thread. A configuration reload adds a BFD session for a peer
 //! whose `bfd` turned on, removes the session of a peer that went
 //! away (or turned `bfd` off), and re-points every session's timers
-//! when the operator tunes `[bfd]` — each through the same command
+//! when the operator tunes `[bfd]` - each through the same command
 //! channel the loop already wakes on. The thread spawns lazily on the
 //! first supervised peer, so a daemon started without BFD peers pays
 //! nothing until a reload enables one.
@@ -78,8 +78,8 @@ pub(crate) struct BfdFlags {
     pub up: Arc<AtomicBool>,
     /// True while the BFD session is administratively down. The BGP
     /// strict-mode gate treats AdminDown like Up (draft
-    /// draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.1) while Established
-    /// sessions ignore it (§8.7.1), so the reactor needs the
+    /// draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5.1) while Established
+    /// sessions ignore it (section 8.7.1), so the reactor needs the
     /// distinction rather than folding it into `up`.
     pub admin_down: Arc<AtomicBool>,
     /// True once the BFD session has been Up at least once (used to
@@ -101,7 +101,7 @@ impl BfdFlags {
 struct BfdPeer {
     label: String,
     peer_ip: IpAddr,
-    /// The local address the session's sockets are bound to — the
+    /// The local address the session's sockets are bound to - the
     /// `(local_ip, mode)` key that maps back to the shared rx slot.
     local_ip: IpAddr,
     mode: BfdMode,
@@ -111,7 +111,7 @@ struct BfdPeer {
 }
 
 /// One shared receive socket slot. Slots are `Option` so the token of
-/// a live slot never changes when another is emptied — the mio Token
+/// a live slot never changes when another is emptied - the mio Token
 /// is the slot index.
 struct RxSlot {
     local_ip: IpAddr,
@@ -143,7 +143,7 @@ enum BfdCommand {
         peer_ip: std::net::IpAddr,
         reply: SyncSender<bool>,
     },
-    /// Re-point every session's timers (RFC 5880 §6.8.3 poll
+    /// Re-point every session's timers (RFC 5880 section 6.8.3 poll
     /// sequences where required). A `detect_mult` change is applied
     /// on the next packet exchange; the interval changes ride
     /// `BfdSession::update_timers`.
@@ -154,9 +154,9 @@ enum BfdCommand {
     },
 }
 
-/// RFC 5880 §4.1 encodes the transmit/receive intervals as u32
+/// RFC 5880 section 4.1 encodes the transmit/receive intervals as u32
 /// *microseconds*. A millisecond value whose product cannot fit that
-/// field saturates at the largest representable interval — never at
+/// field saturates at the largest representable interval - never at
 /// ~0, which is where the previous u32 `ms * 1000` wrapped for
 /// anything above ~4_294_967 ms and turned a typo'd config into a
 /// transmit storm. The config layer rejects values this large with a
@@ -184,7 +184,7 @@ struct SupervisorState {
     /// the mio Token minus one, so a freed slot's token stays retired.
     rx_sockets: Vec<Option<RxSlot>>,
     peers: Vec<BfdPeer>,
-    /// Local discriminator → peer index. Rebuilt whenever the peers
+    /// Local discriminator -> peer index. Rebuilt whenever the peers
     /// vector changes shape.
     by_disc: HashMap<u32, usize>,
     /// Next unique local discriminator. Monotonic across removals so
@@ -267,7 +267,7 @@ impl SupervisorState {
             .any(|p| p.local_ip == slot.local_ip && p.mode == slot.mode)
     }
 
-    /// Add one supervised session, idempotent in `(label, peer_ip)` —
+    /// Add one supervised session, idempotent in `(label, peer_ip)` -
     /// the key [`Self::remove_peer`] matches. A session whose
     /// `(local_ip, mode)` also match is returned as-is: a re-add must
     /// not duplicate the session or reset its liveness. A session
@@ -320,7 +320,7 @@ impl SupervisorState {
             desired_min_tx_interval: ms_to_us_interval(self.min_tx_ms),
             required_min_rx_interval: ms_to_us_interval(self.min_rx_ms),
             required_min_echo_interval: 0,
-            // RFC 5881 §3: single-hop sessions are Active on both
+            // RFC 5881 section 3: single-hop sessions are Active on both
             // sides; multihop runs fine with one Active side too.
             role: SessionRole::Active,
             auth_key: None,
@@ -381,11 +381,11 @@ impl SupervisorState {
         (true, effect)
     }
 
-    /// Re-point every session's timers (RFC 5880 §6.8.3). The detect
+    /// Re-point every session's timers (RFC 5880 section 6.8.3). The detect
     /// multiplier rides the same re-point: it is not a negotiated
-    /// interval, so it does not join the §6.8.3 Poll sequencing — the
+    /// interval, so it does not join the section 6.8.3 Poll sequencing - the
     /// next packet each session transmits carries it, and the peer's
-    /// §6.8.4 detection time follows from the packet it holds last.
+    /// section 6.8.4 detection time follows from the packet it holds last.
     fn update_timers(
         &mut self,
         min_tx_ms: u32,
@@ -477,7 +477,7 @@ impl BfdSupervisor {
 
     /// Spawn the loop thread on first use. The `mio::Poll` (unix) is
     /// created here, on the caller's thread, so the `Waker` clone the
-    /// handle keeps shares the loop's registry — the same shape
+    /// handle keeps shares the loop's registry - the same shape
     /// `BgpReactor::spawn` uses.
     fn ensure_thread(&mut self) -> Result<(), String> {
         if self.tx.is_some() {
@@ -497,7 +497,7 @@ impl BfdSupervisor {
         let waker_for_thread = Arc::clone(&waker);
         // A failed spawn is an Err from here, not a silent half-open
         // handle: recording the channel as live would send every later
-        // `add_peer` into it with nobody consuming — each paying the
+        // `add_peer` into it with nobody consuming - each paying the
         // 5 s command-reply timeout and reporting "did not answer in
         // time" while the real cause is that the loop never started.
         // Leaving `self.tx` None keeps `ensure_thread` re-runnable:
@@ -635,7 +635,7 @@ const WAKER_TOKEN: Token = Token(usize::MAX);
 /// cadence). Mirrors `daemon_ospf::ospf_debug_enabled`. The trace
 /// records themselves go through `log_debug!` / `log_trace!`, which
 /// the per-component severity filter (`--log-target bfd=debug` /
-/// `=trace`) gates a second time — the env var is the cheap pre-check,
+/// `=trace`) gates a second time - the env var is the cheap pre-check,
 /// the severity filter is the real gate.
 fn bfd_debug_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -643,7 +643,7 @@ fn bfd_debug_enabled() -> bool {
 }
 
 /// Apply one command against the state. Returns the rx-slot effects
-/// the caller must run (mio registration is the loop's to do — the
+/// the caller must run (mio registration is the loop's to do - the
 /// registry lives there).
 fn handle_command(
     state: &mut SupervisorState,
@@ -678,7 +678,7 @@ fn handle_command(
 
 /// Run the rx-slot effects: register a freshly bound rx socket with
 /// the poll (unix) or deregister and drop an emptied one. The Windows
-/// loop passes no registry — its poll walks the slot table, so both
+/// loop passes no registry - its poll walks the slot table, so both
 /// effects reduce to the drop.
 fn apply_rx_effects(
     state: &mut SupervisorState,
@@ -720,7 +720,7 @@ fn apply_rx_effects(
     }
 }
 
-/// The mio event loop — one `Poll` for every rx socket plus a `Waker`
+/// The mio event loop - one `Poll` for every rx socket plus a `Waker`
 /// for commands and shutdown. An idle session sleeps until either a
 /// datagram arrives (readable event), a command lands (Waker) or the
 /// next session timer fires (poll timeout = earliest `next_deadline`
@@ -734,7 +734,7 @@ fn run_mio_loop(
     mut poll: Poll,
     waker: Arc<Waker>,
 ) {
-    // Switch every rx socket to non-blocking before registration —
+    // Switch every rx socket to non-blocking before registration -
     // mio's readable edge does not pair with a blocking recv.
     for slot in state.rx_sockets.iter_mut().flatten() {
         if let Err(e) = slot.rx.set_nonblocking(true) {
@@ -751,7 +751,7 @@ fn run_mio_loop(
     // Register each rx socket with a unique token. The token is the
     // slot index + 1 (0 reserved for WAKER via usize::MAX); demux
     // maps the token back to the rx_sockets slot. `SourceFd` borrows
-    // the fd — the `BfdRxSocket` retains ownership — so the
+    // the fd - the `BfdRxSocket` retains ownership - so the
     // registration is read-only on the socket side; the `&mut
     // SourceFd` is just the shape mio's `register` requires.
     use mio::unix::SourceFd;
@@ -777,7 +777,7 @@ fn run_mio_loop(
     let _watcher = thread::Builder::new()
         .name("lr-bfd-waker".into())
         .spawn(move || {
-            // Spin at a coarse 50 ms cadence — this thread only fires
+            // Spin at a coarse 50 ms cadence - this thread only fires
             // on shutdown, so the cost is one syscall per wakeup.
             while running_clone.load(Ordering::Relaxed) {
                 thread::sleep(Duration::from_millis(50));
@@ -803,13 +803,13 @@ fn run_mio_loop(
         // Recompute `now` after the poll returns: the datagrams the
         // readable events report arrived *during* the poll, so their
         // arrival time is the post-poll instant. BFD's detection
-        // timer (RFC 5880 §6.8.4) is anchored to the arrival time of
-        // the last packet — `feed_bytes(now, ...)` arms `detect_ms`
+        // timer (RFC 5880 section 6.8.4) is anchored to the arrival time of
+        // the last packet - `feed_bytes(now, ...)` arms `detect_ms`
         // off `now`. Passing the pre-poll `now` would arm the timer
         // `timeout` ms early (up to the poll ceiling), so a healthy
         // session would time out `timeout` ms before its real
         // detection time. With default timers (100 ms tx, 300 ms
-        // detection) a 50 ms poll delay is a 17% premature timeout —
+        // detection) a 50 ms poll delay is a 17% premature timeout -
         // a real false-positive window on slow or loaded runners.
         // The tick pass below reuses the same `now` so one iteration
         // applies one consistent time across packet processing and
@@ -860,7 +860,7 @@ fn run_mio_loop(
         // packet may have armed a timer due now, and the timeout
         // itself means a timer has fired. Ticking every iteration
         // keeps the FSM and the wire in lockstep. `now` is the
-        // post-poll instant — the same time the packet drain used.
+        // post-poll instant - the same time the packet drain used.
         for p in state.peers.iter_mut() {
             let evs = p.session.tick(now);
             apply_events(p, evs);
@@ -890,7 +890,7 @@ fn compute_mio_timeout(peers: &[BfdPeer], now: Instant) -> Duration {
 
 /// Map a mio `Token` back to the `rx_sockets` index it was registered
 /// with. Returns `None` for the WAKER token and any out-of-range
-/// value (defensive — a stale event after deregistration).
+/// value (defensive - a stale event after deregistration).
 #[cfg(target_family = "unix")]
 fn token_to_rx_index(t: Token) -> Option<usize> {
     let idx = t.0;
@@ -900,7 +900,7 @@ fn token_to_rx_index(t: Token) -> Option<usize> {
     idx.checked_sub(1)
 }
 
-/// The Windows poll-and-sleep loop — the original 10 ms cadence.
+/// The Windows poll-and-sleep loop - the original 10 ms cadence.
 /// `mio::unix::SourceFd` has no Windows equivalent, so the Windows
 /// path keeps the shape the unix path replaced. A future slice can
 /// move the socket into `mio::net::UdpSocket` directly (the Windows
@@ -949,7 +949,7 @@ fn run_poll_loop(
 
 /// Drain one rx socket until EAGAIN, demultiplexing and feeding the
 /// matched session. Shared by both loop shapes so the demux logic
-/// (Your Discriminator → peer index, source-address fallback for
+/// (Your Discriminator -> peer index, source-address fallback for
 /// discovery packets) is defined once.
 fn drain_rx_socket(
     rx: &mut BfdRxSocket,
@@ -975,7 +975,7 @@ fn drain_rx_socket(
             if bfd_debug_enabled() {
                 log_debug!(
                     Component::Bfd,
-                    "drop: short BFD datagram ({} bytes) from {} — \
+                    "drop: short BFD datagram ({} bytes) from {} - \
                      header is 12 bytes",
                     n,
                     src
@@ -987,7 +987,7 @@ fn drain_rx_socket(
         let idx = if your_disc != 0 {
             by_disc.get(&your_disc).copied()
         } else {
-            // Discovery packet (RFC 5883 §4.1): match by source
+            // Discovery packet (RFC 5883 section 4.1): match by source
             // address, single session per peer. The source is
             // canonicalized first: a dual-stack receive socket
             // reports IPv4 senders in the mapped form, which must
@@ -1077,10 +1077,10 @@ fn flush_peer(p: &mut BfdPeer) {
 mod tests {
     use super::*;
 
-    /// RFC 5880 §4.1's u32-microsecond conversion: the usual
+    /// RFC 5880 section 4.1's u32-microsecond conversion: the usual
     /// millisecond values multiply through exactly, a zero floor at
     /// one millisecond, and an unrepresentable value saturates at
-    /// the largest interval the wire field can name — never at ~0,
+    /// the largest interval the wire field can name - never at ~0,
     /// where the previous u32 `ms * 1000` wrapped for anything above
     /// 4_294_967 ms and armed a continuous transmit storm.
     #[test]
@@ -1113,7 +1113,7 @@ mod tests {
     /// fallback path) yields the cap.
     ///
     /// This test builds a `BfdPeer` with a session that has not been
-    /// started — `next_deadline` returns `None` — and asserts the cap
+    /// started - `next_deadline` returns `None` - and asserts the cap
     /// fires. A started session would arm a timer, but the deadline
     /// computation itself is pure arithmetic over the queue head, so
     /// the cap path is the only thing this test needs to exercise
@@ -1143,7 +1143,7 @@ mod tests {
         assert_eq!(
             timeout,
             Duration::from_millis(POLL_TIMEOUT_CAP_MS),
-            "empty peers → cap"
+            "empty peers -> cap"
         );
         // Sanity: the session accessor agrees with the empty-peers
         // fallback path (both report no deadline).
@@ -1174,8 +1174,8 @@ mod tests {
             .expect("add_peer starts the session");
         // The session starts in Down (the FSM's initial state), but a
         // loopback peer whose peer_ip equals local_ip feeds its own
-        // BFD packets back to its rx socket — on a fast runner the
-        // Down → Init → Up transition can complete before this
+        // BFD packets back to its rx socket - on a fast runner the
+        // Down -> Init -> Up transition can complete before this
         // assertion runs. The flag's job is to be a live liveness
         // signal the BGP reactor reads; its value at this exact
         // instant is not part of the membership contract under test.
@@ -1223,14 +1223,14 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         panic!(
-            "supervisor did not release `running` within 2 s of shutdown — \
+            "supervisor did not release `running` within 2 s of shutdown - \
              strong_count = {} (Waker may not be firing)",
             running_weak.strong_count()
         );
     }
 
     /// The mio loop's Waker must wake the supervisor within the
-    /// watcher thread's 50 ms cadence on shutdown — otherwise the
+    /// watcher thread's 50 ms cadence on shutdown - otherwise the
     /// daemon hangs on exit for up to the detection time. This test
     /// spawns a real supervisor over a loopback rx socket with no
     /// peer (the session never leaves Down, so no traffic), then
@@ -1265,7 +1265,7 @@ mod tests {
         drop(supervisor);
         // Give the supervisor a moment to enter the mio loop and the
         // watcher thread to start polling. The session may or may not
-        // reach Up (the loopback tx→rx path can self-feed if the
+        // reach Up (the loopback tx->rx path can self-feed if the
         // kernel delivers the packet); the Waker test does not depend
         // on the session state, only on the supervisor thread exiting
         // promptly when `running` goes false.
@@ -1290,13 +1290,13 @@ mod tests {
             thread::sleep(Duration::from_millis(20));
         }
         panic!(
-            "supervisor did not release `running` within 2 s of shutdown — \
+            "supervisor did not release `running` within 2 s of shutdown - \
              strong_count = {} (Waker may not be firing)",
             running_weak.strong_count()
         );
     }
 
-    /// `add_peer` is idempotent in `(label, peer_ip)` — the key
+    /// `add_peer` is idempotent in `(label, peer_ip)` - the key
     /// `remove_peer` matches: a re-add of the same supervision key
     /// returns the session it finds (the liveness flags are the same
     /// Arcs, not a fresh Down set), and a key that moved replaces the
@@ -1344,7 +1344,7 @@ mod tests {
 
         // A key that moved replaces: the multihop add lands while no
         // session exists, then a single-hop add for the same
-        // (label, peer_ip) replaces it — one session, fresh flags.
+        // (label, peer_ip) replaces it - one session, fresh flags.
         let multi = BfdPeerSpec {
             mode: BfdMode::Multihop,
             ..single.clone()

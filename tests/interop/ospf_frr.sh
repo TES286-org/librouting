@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # OSPF interop with FRR 10 ospfd: real Database Description / LS-Request
-# exchange (RFC 2328 §7.2) over a veth pair, one network namespace per
+# exchange (RFC 2328 section 7.2) over a veth pair, one network namespace per
 # router.
 #
 #   netns r1: lr-daemon router-id 1.1.1.1
 #             veth0: 10.99.1.1/24 (transit) + 10.99.2.1/24 (stub net A)
-#        ↑↓ OSPFv2 multicast 224.0.0.5 — Hello / DBD / LSR / LSU / LSAck
+#        <-> OSPFv2 multicast 224.0.0.5 - Hello / DBD / LSR / LSU / LSAck
 #   netns r2: FRR stack (zebra + ospfd), router-id 2.2.2.2, ptp on veth1
 #             veth1: 10.99.1.2/24 (transit) + 10.99.3.1/24 (stub net B)
 #
@@ -44,7 +44,7 @@ command -v unshare >/dev/null 2>&1 || {
     exit 0
 }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 

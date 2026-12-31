@@ -1,10 +1,10 @@
 //! Addressing primitives shared across BGP, OSPF and Babel.
 //!
-//! - [`Prefix`] — IPv4/IPv6 network prefix (address + prefix length)
-//! - [`IpNet`] — network with explicit host bits zeroed
-//! - [`IpAddr`] — IPv4 or IPv6 address
-//! - [`Asn`] — Autonomous System Number (2-byte or 4-byte unified)
-//! - [`RouterId`] — 32-bit router identifier
+//! - [`Prefix`] - IPv4/IPv6 network prefix (address + prefix length)
+//! - [`IpNet`] - network with explicit host bits zeroed
+//! - [`IpAddr`] - IPv4 or IPv6 address
+//! - [`Asn`] - Autonomous System Number (2-byte or 4-byte unified)
+//! - [`RouterId`] - 32-bit router identifier
 //! - Communities live in [`super::attr`]
 
 use core::fmt;
@@ -47,8 +47,8 @@ impl IpAddr {
         }
     }
 
-    /// True when the address is an IPv4 multicast address (224.0.0.0/4) or
-    /// an IPv6 multicast address (ff00::/8). Used by, e.g., RFC 9467 §3.1
+    /// True when the address is an IPv4 multicast address (224.0.0.0/4) or an
+    /// IPv6 multicast address (ff00::/8). Used by, e.g., RFC 9467 section 3.1
     /// to pick the multicast vs unicast packet-counter field, and by OSPF /
     /// Babel transports to classify packet destinations.
     #[inline]
@@ -113,9 +113,9 @@ impl IpAddr {
     }
 
     /// The plain IPv4 address an IPv4-mapped IPv6 address carries
-    /// (`::ffff:a.b.c.d`, RFC 4291 §2.5.5.2), or `None` for every
-    /// other value — an IPv4 address is not mapped onto itself, and
-    /// the deprecated IPv4-compatible form (`::a.b.c.d`, §2.5.5.1)
+    /// (`::ffff:a.b.c.d`, RFC 4291 section 2.5.5.2), or `None` for every
+    /// other value - an IPv4 address is not mapped onto itself, and
+    /// the deprecated IPv4-compatible form (`::a.b.c.d`, section 2.5.5.1)
     /// does not convert. The inverse of [`IpAddr::to_ipv4_mapped`].
     ///
     /// A dual-stack socket reports IPv4 endpoints in the mapped form,
@@ -229,9 +229,9 @@ fn parse_ipv4_strict(s: &str) -> Option<[u8; 4]> {
     Some(out)
 }
 
-/// Parse an IPv6 address in any standard textual form (RFC 4291 §2.2),
+/// Parse an IPv6 address in any standard textual form (RFC 4291 section 2.2),
 /// including the `::` shorthand. Mixed `::ffff:1.2.3.4` form is accepted
-/// only with the dotted quad in the final position (RFC 4291 §2.2.3).
+/// only with the dotted quad in the final position (RFC 4291 section 2.2.3).
 fn parse_ipv6(s: &str) -> Option<[u8; 16]> {
     // Split on "::" (at most one occurrence).
     let (left, right) = if let Some(idx) = s.find("::") {
@@ -250,7 +250,7 @@ fn parse_ipv6(s: &str) -> Option<[u8; 16]> {
         right.split(':').collect()
     };
 
-    // Reject malformed input (e.g. ":::" → pieces with empty strings).
+    // Reject malformed input (e.g. ":::" -> pieces with empty strings).
     if left_groups.iter().any(|g| g.is_empty()) && !left.is_empty() {
         return None;
     }
@@ -330,7 +330,7 @@ fn parse_hextet(g: &str) -> Option<u16> {
 }
 
 fn to_ipv6_string(b: &[u8; 16]) -> String {
-    // RFC 4291 §2.2.3: IPv4-mapped addresses render with a dotted quad.
+    // RFC 4291 section 2.2.3: IPv4-mapped addresses render with a dotted quad.
     if b[0..10] == [0; 10] && b[10..12] == [0xff, 0xff] {
         let mut head = String::new();
         // The 5 zero groups compress to "::"; then "ffff" + the quad.
@@ -340,7 +340,8 @@ fn to_ipv6_string(b: &[u8; 16]) -> String {
         return head;
     }
 
-    // Compress the longest run of zero groups into "::" (RFC 5952 §4.2.3).
+    // Compress the longest run of zero groups into "::" (RFC 5952 section
+    // 4.2.3).
     let groups: [u16; 8] = [
         u16::from_be_bytes([b[0], b[1]]),
         u16::from_be_bytes([b[2], b[3]]),
@@ -398,7 +399,7 @@ fn to_ipv6_string(b: &[u8; 16]) -> String {
 }
 
 /// A network prefix: address + prefix length. The host bits may or may not be
-/// zeroed — callers normalize via [`Prefix::normalized`] (or
+/// zeroed - callers normalize via [`Prefix::normalized`] (or
 /// [`Prefix::network`] when the bare network address is what they need).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Prefix {
@@ -453,7 +454,7 @@ impl Prefix {
                 let rem_bits = pl % 8;
                 // Bytes *after* `full_bytes` are pure host bits and get
                 // zeroed unconditionally. The byte *at* `full_bytes`
-                // (when `rem_bits > 0`) is a partial-byte boundary —
+                // (when `rem_bits > 0`) is a partial-byte boundary -
                 // its high `rem_bits` bits are network bits and must
                 // be preserved; only the low `8 - rem_bits` bits are
                 // host bits. So we zero from `full_bytes + 1` when
@@ -461,7 +462,7 @@ impl Prefix {
                 // place to clear only the host bits. Zeroing
                 // `full_bytes` here (the previous implementation) and
                 // then AND-ing with the mask left the byte at 0x00,
-                // dropping the partial-byte network bits — see the
+                // dropping the partial-byte network bits - see the
                 // proptest regression in `lr-policy/tests/proptest.rs`
                 // (`prefix_network_idempotent` and
                 // `prefix_network_is_contained`).
@@ -484,8 +485,8 @@ impl Prefix {
     }
 
     /// The canonical form: `self` with the address bits past
-    /// `prefix_len` cleared. Two spellings of the same network —
-    /// `10.0.1.0/23` and the non-canonical `10.0.1.1/23` — normalize
+    /// `prefix_len` cleared. Two spellings of the same network -
+    /// `10.0.1.0/23` and the non-canonical `10.0.1.1/23` - normalize
     /// to equal values, so a table keyed on the result cannot hold
     /// both. Idempotent: an already-canonical prefix maps to itself.
     pub fn normalized(self) -> Self {
@@ -495,7 +496,7 @@ impl Prefix {
         }
     }
 
-    /// The highest address the prefix covers — every host bit set
+    /// The highest address the prefix covers - every host bit set
     /// (the network broadcast for IPv4). The exact upper end of the
     /// covered range, the counterpart of [`Prefix::network`]; a
     /// prefix-length at or above the family ceiling covers only its
@@ -782,7 +783,7 @@ mod tests {
         assert!(!p.contains(&"11.0.0.1".parse().unwrap()));
     }
 
-    /// A leading '+' must not be accepted as a prefix length — the
+    /// A leading '+' must not be accepted as a prefix length - the
     /// same rejection the IPv4 octet and IPv6 hextet parsers apply
     /// (`Prefix::from_str` used to let Rust's integer parse accept
     /// "+8" where every other component of the grammar refuses it).
@@ -875,7 +876,7 @@ mod tests {
         let n = p.network();
         assert_eq!(n.to_string(), "0:2::");
 
-        // /33 case — byte 4 boundary. 2001:db8:1:2:: has byte 4 = 0x01.
+        // /33 case - byte 4 boundary. 2001:db8:1:2:: has byte 4 = 0x01.
         // For /33, byte 4 holds 1 network bit + 7 host bits. Network
         // form must keep bit 0 (the network bit) of byte 4 only.
         // 0x01 & 0x80 = 0x00. So network is 2001:db8:1::.
@@ -938,7 +939,7 @@ mod tests {
         assert_eq!(r.as_u32(), 0x01020304);
     }
 
-    /// RFC 4291 §2.2.3 mixed IPv4-mapped IPv6 form must parse, and
+    /// RFC 4291 section 2.2.3 mixed IPv4-mapped IPv6 form must parse, and
     /// malformed inputs (quad not last, trailing junk) must be rejected.
     #[test]
     fn ipv6_mixed_form() {
@@ -966,7 +967,8 @@ mod tests {
         assert!("1.2.3.4".parse::<IpAddr>().is_ok());
     }
 
-    /// RFC 4291 §2.2 allows one to four hexadecimal digits per IPv6 group.
+    /// RFC 4291 section 2.2 allows one to four hexadecimal digits per IPv6
+    /// group.
     #[test]
     fn ipv6_hextets_require_one_to_four_hex_digits() {
         for invalid in [
@@ -1000,8 +1002,8 @@ mod tests {
         let unspecified6: IpAddr = "::".parse().unwrap();
         assert_eq!(unspecified6.to_ipv4_unmapped(), None);
 
-        // Canonical spelling: mapped collapses, everything else —
-        // including the IPv4-compatible form — is unchanged.
+        // Canonical spelling: mapped collapses, everything else -
+        // including the IPv4-compatible form - is unchanged.
         assert_eq!(mapped.canonical(), v4);
         assert_eq!(v4.canonical(), v4);
         assert_eq!(compat.canonical(), compat);

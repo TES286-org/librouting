@@ -2,13 +2,13 @@
 # Babel wildcard-retraction withdraw-reason regression (end-to-end).
 #
 # The production-report defect: a BIRD peer whose BGP upstreams
-# disconnected sent a wildcard retraction (RFC 8966 §4.6.9 — AE 0,
+# disconnected sent a wildcard retraction (RFC 8966 section 4.6.9 - AE 0,
 # metric 0xFFFF). lr's `apply_update` flushed the route table on this
 # signal but returned without setting `last_withdraw_reason`, so
 # `handle_frame` fell back to the misleading "babel best-path
 # displacement" string. The operator (correctly) concluded the
 # message was wrong: with one upstream, no "best-path election" can
-# produce zero paths — the actual cause is an explicit peer-side
+# produce zero paths - the actual cause is an explicit peer-side
 # retraction.
 #
 # This test crafts the stimulus bytes with `babel_send.py` (the
@@ -31,7 +31,7 @@
 #   3. The log does NOT contain the misleading `babel best-path
 #      displacement` fallback for this withdrawal.
 #
-# Loopback + user namespace — no reference daemon.
+# Loopback + user namespace - no reference daemon.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -66,16 +66,16 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 ip link set lo up
 ip addr add 127.0.0.1/8 dev lo 2>/dev/null || true
-# Add a second loopback address so the test can send FROM 127.0.0.2 —
+# Add a second loopback address so the test can send FROM 127.0.0.2 -
 # the daemon's babel reception filters out datagrams whose source IP
 # is one of its own interface addresses (the self-loop guard), so a
-# packet from 127.0.0.1 → 127.0.0.1 is dropped. 127.0.0.2 is in the
+# packet from 127.0.0.1 -> 127.0.0.1 is dropped. 127.0.0.2 is in the
 # 127.0.0.0/8 loopback range (Linux delivers it locally) but is NOT
 # the daemon's bind address, so the daemon accepts the frame as a
 # genuine peer datagram.
 ip addr add 127.0.0.2/32 dev lo 2>/dev/null || true
 
-# The daemon's babel port — pick a high port to avoid collisions with
+# The daemon's babel port - pick a high port to avoid collisions with
 # a system babeld the test host might be running.
 PORT=16696
 # A documentation prefix the test teaches + retracts. /24 so the
@@ -116,7 +116,7 @@ fi
 echo "daemon bound babel port $PORT"
 
 # Helper: send a babel frame from 127.0.0.2:$PORT to 127.0.0.1:$PORT.
-# The source port MUST equal the babel port (RFC 8966 §4.1) — the
+# The source port MUST equal the babel port (RFC 8966 section 4.1) - the
 # daemon filters on this. SO_REUSEADDR lets the source socket share
 # the port with the daemon's babel sockets.
 send_frame() {
@@ -148,7 +148,7 @@ for _ in $(seq 1 100); do
     sleep 0.1
 done
 if ! grep -q "route installed 10.99.4.0/$PLEN" "$OUT/daemon.log" 2>/dev/null; then
-    echo "FAIL: the route was never installed — babel did not converge?"
+    echo "FAIL: the route was never installed - babel did not converge?"
     echo "--- daemon log ---"; cat "$OUT/daemon.log" || true
     exit 1
 fi

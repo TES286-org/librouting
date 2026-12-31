@@ -1,4 +1,4 @@
-//! lr-bgp `PeerConfig` FFI — the per-peer configuration type behind
+//! lr-bgp `PeerConfig` FFI - the per-peer configuration type behind
 //! `BgpPeer::new`, as an opaque C handle.
 //!
 //! Mirrors the public Rust API of `lr_bgp::peer::PeerConfig` so an
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn lr_bgp_peer_config_peer_as(c: lr_bgp_peer_config_t) -> 
 }
 
 /// Read the local BGP identifier as a 32-bit value (network byte
-/// order — write `*out`'s bytes back to a `RouterId::from_v4` to
+/// order - write `*out`'s bytes back to a `RouterId::from_v4` to
 /// reconstruct).
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_config_local_bgp_id(
@@ -133,9 +133,9 @@ pub unsafe extern "C" fn lr_bgp_peer_config_local_bgp_id(
     )
 }
 
-/// Read the proposed hold time (seconds). 0 disables the Hold
-/// Timer (RFC 4271 §4.4: no periodic KEEPALIVEs; §8: the HoldTimer
-/// is not started) — it does not defer to the peer's value.
+/// Read the proposed hold time (seconds). 0 disables the Hold Timer (RFC 4271
+/// section 4.4: no periodic KEEPALIVEs; section 8: the HoldTimer is not
+/// started) - it does not defer to the peer's value.
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_config_hold_time(c: lr_bgp_peer_config_t) -> u16 {
     guarded(
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn lr_bgp_peer_config_is_ebgp(c: lr_bgp_peer_config_t) -> 
 }
 
 /// Read the keepalive interval derived from hold_time (RFC 4271
-/// §10 — `hold_time / 3` when `keepalive == 0`).
+/// section 10 - `hold_time / 3` when `keepalive == 0`).
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_peer_config_keepalive_interval(c: lr_bgp_peer_config_t) -> u16 {
     guarded(
@@ -308,8 +308,8 @@ pub unsafe extern "C" fn lr_bgp_peer_config_peer_role(c: lr_bgp_peer_config_t) -
 }
 
 /// Set the hold time (seconds). The negotiated Hold Timer is the
-/// smaller of the two OPENs' values (RFC 4271 §4.2). 0 disables the
-/// Hold Timer entirely (§4.4: no periodic KEEPALIVEs) — it does not
+/// smaller of the two OPENs' values (RFC 4271 section 4.2). 0 disables the
+/// Hold Timer entirely (section 4.4: no periodic KEEPALIVEs) - it does not
 /// defer to the peer's value.
 ///
 /// # Safety

@@ -98,7 +98,7 @@ fn session_params_default_shape() {
 
 #[test]
 fn dual_stack_capability_roundtrip() {
-    // RFC 7552 §6.1.1 Figure 5: value = TR in the top nibble, the
+    // RFC 7552 section 6.1.1 Figure 5: value = TR in the top nibble, the
     // rest zero; LDPoIPv6 is the default (0110).
     let v6 = DualStackCapability {
         preference: TransportPreference::Ipv6,
@@ -130,7 +130,7 @@ fn dual_stack_capability_rejects_unknown_tr() {
 
 #[test]
 fn transport_preference_defaults_to_ipv6() {
-    // RFC 7552 §6.1.1: "The default preference is LDPoIPv6".
+    // RFC 7552 section 6.1.1: "The default preference is LDPoIPv6".
     assert_eq!(
         TransportPreference::default_preference(),
         TransportPreference::Ipv6
@@ -139,14 +139,14 @@ fn transport_preference_defaults_to_ipv6() {
 
 #[test]
 fn rfc7552_status_codes() {
-    // §6.1.1: both are sent as fatal notifications.
+    // section 6.1.1: both are sent as fatal notifications.
     assert!(StatusCode::TRANSPORT_CONNECTION_MISMATCH.is_fatal());
     assert_eq!(StatusCode::TRANSPORT_CONNECTION_MISMATCH.data(), 0x32);
     assert!(StatusCode::DUAL_STACK_NONCOMPLIANCE.is_fatal());
     assert_eq!(StatusCode::DUAL_STACK_NONCOMPLIANCE.data(), 0x33);
 }
 
-/// RFC 5036 §3.4.1 pads the Prefix to a byte boundary. A peer that
+/// RFC 5036 section 3.4.1 pads the Prefix to a byte boundary. A peer that
 /// pads the last octet differently still names the same FEC: the
 /// decoder clears the padding so a padded Label Mapping and a
 /// canonical Label Withdraw or Release address one binding.
@@ -160,7 +160,7 @@ fn fec_element_prefix_decode_clears_padding() {
     assert_eq!(off, 7);
     assert_eq!(el, FecElement::Prefix(Prefix::new_v4([10, 1, 2, 0], 23)));
 
-    // The IPv6 arm holds the same contract: 2001:db8::[..ff]/64 —
+    // The IPv6 arm holds the same contract: 2001:db8::[..ff]/64 -
     // byte 8's bits are past the /64 boundary.
     let mut v6 = vec![0x02, 0x00, 0x02, 64];
     v6.extend_from_slice(&[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0xff]);

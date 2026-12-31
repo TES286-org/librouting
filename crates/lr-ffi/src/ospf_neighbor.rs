@@ -1,4 +1,4 @@
-//! OSPF neighbor + interface FSM FFI (RFC 2328 §10, §9.4).
+//! OSPF neighbor + interface FSM FFI (RFC 2328 section 10, section 9.4).
 //!
 //! Mirrors the public Rust API of `lr_ospf::neighbor::{OspfNeighbor,
 //! NeighborEvent, NeighborState}` and `lr_ospf::interface::
@@ -9,19 +9,19 @@
 //!
 //! # Surface
 //!
-//! - `lr_ospf_neighbor_new` — construct an `OspfNeighbor` for a
+//! - `lr_ospf_neighbor_new` - construct an `OspfNeighbor` for a
 //!   given router-id.
-//! - `lr_ospf_neighbor_free` — drop the handle (safe on NULL).
-//! - `lr_ospf_neighbor_state` — read the current FSM state as one of
+//! - `lr_ospf_neighbor_free` - drop the handle (safe on NULL).
+//! - `lr_ospf_neighbor_state` - read the current FSM state as one of
 //!   the `LR_OSPF_NEIGHBOR_STATE_*` constants.
-//! - `lr_ospf_neighbor_step_hello_seen` — drive the FSM with the
-//!   `HelloSeen` event (RFC 2328 §10.5).
-//! - `lr_ospf_neighbor_step_one_way` — drive with `OneWay` (§10.2
-//!   `1-WayReceived` — a Hello whose neighbour list omits us; the
+//! - `lr_ospf_neighbor_step_hello_seen` - drive the FSM with the
+//!   `HelloSeen` event (RFC 2328 section 10.5).
+//! - `lr_ospf_neighbor_step_one_way` - drive with `OneWay` (section 10.2
+//!   `1-WayReceived` - a Hello whose neighbour list omits us; the
 //!   adjacency demotes to Init).
-//! - `lr_ospf_neighbor_step_adj_ok` — drive with `AdjOk`
-//!   (§10.4 — decide whether to become adjacent).
-//! - `lr_ospf_neighbor_step_kill` — drive with `Kill` (§10.1 —
+//! - `lr_ospf_neighbor_step_adj_ok` - drive with `AdjOk`
+//!   (section 10.4 - decide whether to become adjacent).
+//! - `lr_ospf_neighbor_step_kill` - drive with `Kill` (section 10.1 -
 //!   tear down the adjacency).
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
@@ -98,7 +98,7 @@ unsafe fn unbox_neighbor(r: lr_ospf_neighbor_t) -> Option<Box<OspfNeighbor>> {
 // ---- OspfNeighbor surface ----
 
 /// Construct an `OspfNeighbor` for the given router-id (RFC 2328
-/// §10.1 — the neighbor starts in Down state).
+/// section 10.1 - the neighbor starts in Down state).
 #[no_mangle]
 pub extern "C" fn lr_ospf_neighbor_new(router_id: u32) -> lr_ospf_neighbor_t {
     guarded(
@@ -138,7 +138,7 @@ pub unsafe extern "C" fn lr_ospf_neighbor_state(r: lr_ospf_neighbor_t) -> i32 {
     )
 }
 
-/// Drive the FSM with `HelloSeen` (RFC 2328 §10.5 — a Hello listing
+/// Drive the FSM with `HelloSeen` (RFC 2328 section 10.5 - a Hello listing
 /// us as seen arrived from this neighbor).
 ///
 /// Returns the new state as one of the `LR_OSPF_NEIGHBOR_STATE_*`
@@ -165,7 +165,7 @@ pub unsafe extern "C" fn lr_ospf_neighbor_step_hello_seen(
     )
 }
 
-/// Drive the FSM with `AdjOk` (RFC 2328 §10.4 — decide whether to
+/// Drive the FSM with `AdjOk` (RFC 2328 section 10.4 - decide whether to
 /// become adjacent). `proceed` is 1 to start adjacency, 0 to break it.
 ///
 /// # Safety
@@ -186,11 +186,11 @@ pub unsafe extern "C" fn lr_ospf_neighbor_step_adj_ok(r: lr_ospf_neighbor_t, pro
     )
 }
 
-/// Drive the FSM with `OneWay` (RFC 2328 §10.2 `1-WayReceived` — a
+/// Drive the FSM with `OneWay` (RFC 2328 section 10.2 `1-WayReceived` - a
 /// Hello arrived whose neighbour list omits us). A neighbour at
 /// 2-Way or greater demotes to Init; Init and Down stay unchanged.
 /// The caller clears the exchange lists (the FSM cannot reach them
-/// — see the Rust `OspfRuntime::handle_packet` for the driver-side
+/// -- see the Rust `OspfRuntime::handle_packet` for the driver-side
 /// companion).
 ///
 /// Returns the new state as one of the `LR_OSPF_NEIGHBOR_STATE_*`
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn lr_ospf_neighbor_step_one_way(r: lr_ospf_neighbor_t) ->
     )
 }
 
-/// Drive the FSM with `Kill` (RFC 2328 §10.1 — tear down the
+/// Drive the FSM with `Kill` (RFC 2328 section 10.1 - tear down the
 /// adjacency). The neighbor returns to Down.
 ///
 /// # Safety
@@ -244,19 +244,19 @@ mod tests {
             LR_OSPF_NEIGHBOR_STATE_DOWN,
         );
 
-        // First HelloSeen transitions Down → Init.
+        // First HelloSeen transitions Down -> Init.
         let st = unsafe { lr_ospf_neighbor_step_hello_seen(n, 0, 0, 1) };
         assert_eq!(st, LR_OSPF_NEIGHBOR_STATE_INIT);
 
-        // Second HelloSeen transitions Init → TwoWay.
+        // Second HelloSeen transitions Init -> TwoWay.
         let st = unsafe { lr_ospf_neighbor_step_hello_seen(n, 0, 0, 1) };
         assert_eq!(st, LR_OSPF_NEIGHBOR_STATE_TWO_WAY);
 
-        // AdjOk { proceed: true } transitions TwoWay → ExStart.
+        // AdjOk { proceed: true } transitions TwoWay -> ExStart.
         let st = unsafe { lr_ospf_neighbor_step_adj_ok(n, 1) };
         assert_eq!(st, LR_OSPF_NEIGHBOR_STATE_EX_START);
 
-        // OneWay demotes ExStart → Init (RFC 2328 §10.2).
+        // OneWay demotes ExStart -> Init (RFC 2328 section 10.2).
         let st = unsafe { lr_ospf_neighbor_step_one_way(n) };
         assert_eq!(st, LR_OSPF_NEIGHBOR_STATE_INIT);
 

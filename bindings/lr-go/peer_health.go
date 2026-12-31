@@ -1,5 +1,5 @@
 // Package librouting hand-written helpers for the PeerHealthTable
-// surface (issue #99 — peer-level BGP flap suppression).
+// surface (issue #99 - peer-level BGP flap suppression).
 //
 // The generated layer in generated.go exposes
 // `NewPeerHealthTable(cfg *C.lr_peer_health_config_t)` and the

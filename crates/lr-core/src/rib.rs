@@ -1,7 +1,7 @@
 //! RIB trait surface. The implementation lives in `lr-rib`.
 //!
-//! Definitions follow RFC 4271 §9 (Adj-RIB-In, Adj-RIB-Out, Loc-RIB) and add
-//! `RibMux` for cross-protocol merging by admin distance.
+//! Definitions follow RFC 4271 section 9 (Adj-RIB-In, Adj-RIB-Out, Loc-RIB) and
+//! add `RibMux` for cross-protocol merging by admin distance.
 
 use crate::addr::Prefix;
 use crate::nlri::NlriFamily;
@@ -24,10 +24,10 @@ pub struct RouteOrigin {
 ///
 /// A router allocates session handles from a counter starting at 1, and
 /// its egress gates compare a route's `origin.peer` against those handles
-/// (the RFC 4271 §9.1.3 split horizon: a route a session supplied is not
-/// advertised back to it). A fabricator of synthetic routes — the MRT
+/// (the RFC 4271 section 9.1.3 split horizon: a route a session supplied is not
+/// advertised back to it). A fabricator of synthetic routes - the MRT
 /// feed loader, which stamps the dump's peer-index number onto each route
-/// it builds — must therefore keep its identifiers out of that counter's
+/// it builds - must therefore keep its identifiers out of that counter's
 /// range: an index that happens to equal a live session's handle makes
 /// the split horizon withhold the route from that session, silently. Any
 /// peer value at or above this base is a synthetic origin; a daemon would
@@ -76,8 +76,8 @@ pub enum Protocol {
 /// The BGP administrative-distance split FRR applies per route kind
 /// (`bgpd/bgp_route.c` `bgp_distance_apply` over `lib/frrdistance.h`):
 /// a route learned over a plain eBGP session carries 20; a route
-/// learned over iBGP — or over a confederation session, which FRR's
-/// `peer_sort` grades with the internal branch — carries 200; and a
+/// learned over iBGP - or over a confederation session, which FRR's
+/// `peer_sort` grades with the internal branch - carries 200; and a
 /// locally originated route (`network`, aggregates, redistribution)
 /// carries 200. [`Protocol::default_admin_distance`] answers the
 /// eBGP value for [`Protocol::Bgp`], the single value FRR's zebra
@@ -97,7 +97,7 @@ impl Protocol {
         match self {
             Self::Connected => 0,
             Self::Static => 1,
-            // The eBGP arm of the BGP split — see
+            // The eBGP arm of the BGP split - see
             // [`BGP_ADMIN_DISTANCE_EBGP`].
             Self::Bgp => BGP_ADMIN_DISTANCE_EBGP,
             Self::Ospfv2 | Self::Ospfv3 => 110,
@@ -130,8 +130,8 @@ impl Protocol {
 
     /// True when `name` selects this protocol in the `show route
     /// protocol <name>` filter: either the BIRD-style spelling
-    /// ([`Protocol::bird_name`]) or the daemon's own spelling — the
-    /// `proto=` value the `routes` line prints (`Bgp`, `Ospfv2`, …).
+    /// ([`Protocol::bird_name`]) or the daemon's own spelling - the
+    /// `proto=` value the `routes` line prints (`Bgp`, `Ospfv2`, ...).
     /// An operator who just read `proto=Bgp` off a `routes` dump can
     /// paste that token into the selector and get an answer instead
     /// of a silently empty view. `Other` routes answer the BIRD
@@ -188,13 +188,12 @@ pub struct Route {
     /// by this speaker it is the identifier this speaker assigned for the
     /// egress session.
     pub path_id: u32,
-    /// Operator-assigned route tag (RFC 4271 §9.1.2 path attribute space;
-    /// OSPF external/NSSA LSAs carry it as the 32-bit External Route Tag
-    /// per RFC 2328 §A.4.5 / RFC 3101 §2.3). `None` means no tag is
-    /// attached. Set by the `SetTag` policy action and consulted by the
-    /// OSPF external-LSA origination path; cross-protocol redistribution
-    /// pipes also use this field to carry the source protocol's tag
-    /// through.
+    /// Operator-assigned route tag (RFC 4271 section 9.1.2 path attribute
+    /// space; OSPF external/NSSA LSAs carry it as the 32-bit External Route Tag
+    /// per RFC 2328 section A.4.5 / RFC 3101 section 2.3). `None` means no tag
+    /// is attached. Set by the `SetTag` policy action and consulted by the OSPF
+    /// external-LSA origination path; cross-protocol redistribution pipes also
+    /// use this field to carry the source protocol's tag through.
     pub tag: Option<u32>,
 }
 
@@ -203,7 +202,7 @@ impl Route {
     /// but `age_ms`, the arrival timestamp.
     ///
     /// The RIB differentials compare paths with this, so a re-arrival
-    /// with unchanged attributes is a no-op — FRR's `bgp_update` takes
+    /// with unchanged attributes is a no-op - FRR's `bgp_update` takes
     /// the same shape: an unchanged route re-enters neither the
     /// decision-process events nor Adj-RIB-Out. `age_ms` is excluded
     /// because every re-import refreshes it (a soft reconfiguration,
@@ -249,7 +248,7 @@ mod tests {
             assert!(proto.matches_selector(daemon), "{proto:?} / {daemon}");
             let upper = bird.to_uppercase();
             assert!(!proto.matches_selector(&upper), "{proto:?} / {upper}");
-            // Every other protocol's spelling — either surface — must
+            // Every other protocol's spelling - either surface - must
             // not select this protocol's routes.
             for (other, other_bird, other_daemon) in table {
                 if other == proto {

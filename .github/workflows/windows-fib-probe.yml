@@ -1,22 +1,22 @@
-# Windows FIB probe (manual, on demand) — the wedge-tolerant evidence
+# Windows FIB probe (manual, on demand) - the wedge-tolerant evidence
 # machine for the windows_route_table kernel-gated suite.
 #
 # WHY THIS SHAPE. The four #[ignore]d tests (the FIB-semantics matrix,
 # the ifindex-resolution probe, and the two assertive regressions)
 # wedged the every-push CI job on SIXTEEN consecutive runs
-# (36125163593 … 36217837148) across every harness shape ever tried:
+# (36125163593 ... 36217837148) across every harness shape ever tried:
 # plain `timeout N cargo test`, file-stdio children, an in-binary
 # kernel-mode TerminateProcess watchdog, timestamped transcripts,
 # bash-level taskkill //F //T tree kills, compiling from PowerShell,
 # running the test binary directly from bash, console-less
 # CREATE_NO_WINDOW grandchildren, and finally a pure-PowerShell step
-# with detached launches and bounded WaitForExit budgets — after which
+# with detached launches and bounded WaitForExit budgets - after which
 # the pwsh loop provably finished (bounded at 4 x 360 s) and the
 # runner STILL could not finalise the step for 37+ minutes. The
 # mechanism that fits every observation: a process wedged in an
 # UNINTERRUPTIBLE kernel call (netio) is marked for death by
 # TerminateProcess but never actually reaped, and the runner's
-# step-finalisation waits on it — nothing at the workflow layer can
+# step-finalisation waits on it - nothing at the workflow layer can
 # fix that. The every-push job therefore no longer runs these tests
 # (see ci.yml's windows-interop note); this workflow is where they
 # live, structured so that a wedge costs ONE job, never the evidence:
@@ -31,12 +31,12 @@
 #   mode self-watchdog exit 70, timestamped PROBE lines) are inside.
 #
 # The committed transcripts are the deliverable: the last timestamped
-# PROBE line of a wedged test names the exact call site that hung —
+# PROBE line of a wedged test names the exact call site that hung -
 # the data needed to fix the kernel-level hang itself (tracked in
 # issue #29, https://github.com/TES286-org/librouting/issues/29).
 #
 # ROOT CAUSE FOUND AND FIXED (issue #29): this matrix's run 36228391549
-# isolated the wedge to the WMI staging path — the two tests that
+# isolated the wedge to the WMI staging path - the two tests that
 # staged their APIPA environment through PowerShell's
 # New-NetIPAddress (the WMI/NDIS provider path) are exactly the two
 # that wedged, while the two talking to netio directly finished in
@@ -48,7 +48,7 @@
 # stays as the on-demand, per-test evidence machine for any future
 # kernel-level audit of the Windows FIB semantics.
 #
-# Dispatch it on a disposable branch (NOT main — the transcripts are
+# Dispatch it on a disposable branch (NOT main - the transcripts are
 # committed back to the dispatched ref):
 #
 #   gh workflow run windows-fib-probe.yml --ref probe/windows-audit
@@ -81,13 +81,13 @@ jobs:
         with:
           shared-key: "windows-fib-probe"
       - name: Compile the Windows route-table test binary
-        # PowerShell (the default shell) — the only cargo shape that
+        # PowerShell (the default shell) - the only cargo shape that
         # has never wedged on these runners.
         timeout-minutes: 15
         run: cargo test -p lr-osroute --test windows_route_table --no-run
       - name: Run the test (detached, bounded)
         # Pure PowerShell: the test launches DETACHED (own hidden
-        # console, stdio to files — nothing the runner waits on is
+        # console, stdio to files - nothing the runner waits on is
         # shared with it), and the only wait is WaitForExit(<budget>),
         # bounded even against a kernel-limbo process. An expired
         # budget kills the process; a survivor that refuses to die is
@@ -115,7 +115,7 @@ jobs:
             Start-Sleep -Seconds 5
             Get-Content $log -ErrorAction SilentlyContinue
             Get-Content "$log.err" -ErrorAction SilentlyContinue
-            Write-Host "=== $t rc=124 (420s budget exceeded — killed/abandoned detached) ==="
+            Write-Host "=== $t rc=124 (420s budget exceeded - killed/abandoned detached) ==="
             exit 124
           }
           Get-Content $log -ErrorAction SilentlyContinue
@@ -123,7 +123,7 @@ jobs:
           Write-Host "=== $t rc=$($p.ExitCode) (0 ok / 70 in-binary watchdog) ==="
           exit $p.ExitCode
       - name: Commit the probe transcript back to the ref
-        # ALWAYS runs — the transcript of a wedged/failed test is the
+        # ALWAYS runs - the transcript of a wedged/failed test is the
         # deliverable. Sibling matrix jobs push concurrently to the
         # same ref; rebase-retry absorbs the collisions.
         if: ${{ always() && !endsWith(github.ref, '/main') }}
@@ -132,7 +132,7 @@ jobs:
         run: |
           t='${{ matrix.test }}'
           grep '^PROBE|' "target/windows-route-table-$t.log" > "probe-results-$t.md" 2>/dev/null \
-            || echo "no PROBE lines captured (test wedged before first output — or compile failed)" > "probe-results-$t.md"
+            || echo "no PROBE lines captured (test wedged before first output - or compile failed)" > "probe-results-$t.md"
           {
             echo ""
             echo "## rc marker"

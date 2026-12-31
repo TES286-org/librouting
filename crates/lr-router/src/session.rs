@@ -1,4 +1,4 @@
-//! Sessions — one per peer/neighbor/adjacency.
+//! Sessions - one per peer/neighbor/adjacency.
 
 use lr_core::addr::{Asn, RouterId};
 
@@ -15,7 +15,7 @@ pub enum SessionKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SessionHandle(pub u64);
 
-/// OSPF area type policy (RFC 2328 §3.6 stub areas; RFC 3101 NSSA).
+/// OSPF area type policy (RFC 2328 section 3.6 stub areas; RFC 3101 NSSA).
 ///
 /// Attached to a session via [`SessionConfig::ospfv2`] +
 /// [`SessionConfig::with_ospf_area_type`]; the first session attaching
@@ -26,7 +26,7 @@ pub struct SessionHandle(pub u64);
 pub enum OspfAreaType {
     /// Regular area: type-3/type-4 summaries and type-5 externals flow.
     Normal,
-    /// Stub area (RFC 2328 §3.6): no type-5 or type-4 LSAs enter; the
+    /// Stub area (RFC 2328 section 3.6): no type-5 or type-4 LSAs enter; the
     /// border routers inject a type-3 summary default (`0.0.0.0/0`)
     /// with `default_metric`. `no_summary` additionally suppresses all
     /// other type-3 summaries ("totally stubby").
@@ -37,9 +37,9 @@ pub enum OspfAreaType {
     /// Not-So-Stubby area (RFC 3101): like stub, but internal ASBRs
     /// may redistribute externals as area-scoped type-7 LSAs, which the
     /// elected border router translates into type-5s for the rest of
-    /// the AS (§3.2). The border-router default is a type-7 LSA while
+    /// the AS (section 3.2). The border-router default is a type-7 LSA while
     /// summaries are imported, or a type-3 summary default with
-    /// `no_summary` ("totally NSSA", §2.7).
+    /// `no_summary` ("totally NSSA", section 2.7).
     Nssa {
         default_metric: u32,
         no_summary: bool,
@@ -48,7 +48,7 @@ pub enum OspfAreaType {
 
 impl OspfAreaType {
     /// A stub area with the given default-route metric (summaries
-    /// imported — the RFC 2328 default).
+    /// imported - the RFC 2328 default).
     pub fn stub(default_metric: u32) -> Self {
         Self::Stub {
             default_metric,
@@ -66,7 +66,7 @@ impl OspfAreaType {
     }
 
     /// An NSSA with the given default-route metric (summaries
-    /// imported — the RFC 3101 §2.7 default).
+    /// imported - the RFC 3101 section 2.7 default).
     pub fn nssa(default_metric: u32) -> Self {
         Self::Nssa {
             default_metric,
@@ -113,20 +113,20 @@ impl OspfAreaType {
     }
 }
 
-/// OSPF interface network type (RFC 2328 §9.1/§9.4). Determines how
-/// adjacencies form on the segment: point-to-point links always become
-/// adjacent, broadcast segments elect a DR/BDR and only become adjacent
-/// with them (§10.4).
+/// OSPF interface network type (RFC 2328 section 9.1/section 9.4). Determines
+/// how adjacencies form on the segment: point-to-point links always become
+/// adjacent, broadcast segments elect a DR/BDR and only become adjacent with
+/// them (section 10.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OspfNetworkType {
-    /// RFC 2328 §9.1 point-to-point: every bidirectional neighbor
-    /// becomes adjacent (the historical lr behavior — matches the
+    /// RFC 2328 section 9.1 point-to-point: every bidirectional neighbor
+    /// becomes adjacent (the historical lr behavior - matches the
     /// `type ptp` BIRD/FRR configurations the interop labs pin).
     PointToPoint,
-    /// RFC 2328 §9.1 broadcast: the segment elects a DR/BDR
-    /// (§9.4) and adjacencies follow §10.4. Hellos carry the elected
-    /// DR/BDR IP interface addresses (§A.3.2) and the DR originates
-    /// the Network-LSA (§12.4.2).
+    /// RFC 2328 section 9.1 broadcast: the segment elects a DR/BDR (section
+    /// 9.4) and adjacencies follow section 10.4. Hellos carry the elected
+    /// DR/BDR IP interface addresses (section A.3.2) and the DR originates the
+    /// Network-LSA (section 12.4.2).
     Broadcast,
 }
 
@@ -143,14 +143,14 @@ impl OspfNetworkType {
 ///
 /// `#[non_exhaustive]` allows new fields (e.g. `route_reflector_client`,
 /// `route_reflector`, `peer_address`) to land on `main` between releases
-/// without forcing every literal `SessionConfig { … }` site to add the
+/// without forcing every literal `SessionConfig { ... }` site to add the
 /// new field at every minor. The `bgp` / `ospfv2` constructors stay the
 /// source of truth for new fields; the FFI surface constructs via
 /// `SessionConfig::bgp(..).with_*(..)` for new fields, falling back to
 /// `SessionConfig { known_fields, ..SessionConfig::bgp(0, 0, 0) }` for
 /// the raw FFI struct-expression form (the `..Default::default()` is
 /// not available because `SessionConfig` does not implement `Default`
-/// — it has no single zero value across `kind`/`local_as`/`peer_as`).
+/// -- it has no single zero value across `kind`/`local_as`/`peer_as`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SessionConfig {
@@ -180,7 +180,7 @@ pub struct SessionConfig {
     /// Maximum restart duration advertised to the peer, in seconds.
     pub graceful_restart_time: u16,
     /// The speaker restarted with its forwarding state preserved
-    /// (RFC 4724 §4.1): the OPEN carries the R bit until every
+    /// (RFC 4724 section 4.1): the OPEN carries the R bit until every
     /// family's End-of-RIB re-advertisement finished. Propagated to
     /// [`lr_bgp::PeerConfig::graceful_restart_state`].
     pub graceful_restart_state: bool,
@@ -189,10 +189,10 @@ pub struct SessionConfig {
     /// RFC 4724 restart window elapses. Requires `graceful_restart`.
     pub long_lived_gr: bool,
     /// Long-Lived Stale Time (seconds) advertised per address family
-    /// (RFC 9494 §3.1).
+    /// (RFC 9494 section 3.1).
     pub long_lived_stale_time: u32,
     /// Optional local cap (seconds) applied to the LLGR stale time
-    /// received from peers (RFC 9494 §4.2: received timers SHOULD be
+    /// received from peers (RFC 9494 section 4.2: received timers SHOULD be
     /// modifiable by local configuration). `None` = honour the peer.
     pub llgr_max_stale_time: Option<u32>,
     /// Minimum interval between UPDATE advertisements for one prefix.
@@ -222,33 +222,33 @@ pub struct SessionConfig {
     /// (next-hop-self) and as the local identity for Babel/OSPF runtimes.
     pub local_address: Option<lr_core::addr::IpAddr>,
     /// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self` /
-    /// `next hop keep`: the per-session NEXT_HOP egress policy layered
-    /// over the topological role's RFC 4271 §5.1.3/§10 default. See
+    /// `next hop keep`: the per-session NEXT_HOP egress policy layered over the
+    /// topological role's RFC 4271 section 5.1.3/section 10 default. See
     /// `lr_bgp::NextHopPolicy`.
     pub next_hop_policy: lr_bgp::NextHopPolicy,
     /// OSPF area ID (0 = backbone).
     pub area_id: u32,
-    /// OSPF area type policy (stub/NSSA, RFC 2328 §3.6 + RFC 3101).
+    /// OSPF area type policy (stub/NSSA, RFC 2328 section 3.6 + RFC 3101).
     pub ospf_area_type: OspfAreaType,
-    /// OSPF interface MTU advertised in DBD packets (RFC 2328 §10.6 —
+    /// OSPF interface MTU advertised in DBD packets (RFC 2328 section 10.6 -
     /// peers reject DBDs announcing a larger MTU). The daemon fills
     /// this from the kernel interface.
     pub ospf_mtu: u16,
-    /// OSPF interface network type (RFC 2328 §9.4). `PointToPoint`
+    /// OSPF interface network type (RFC 2328 section 9.4). `PointToPoint`
     /// (the default) always becomes adjacent with every bidirectional
-    /// neighbor; `Broadcast` gates adjacency on the §10.4 DR/BDR
+    /// neighbor; `Broadcast` gates adjacency on the section 10.4 DR/BDR
     /// relationship driven by the election results pushed via
     /// `DefaultRouter::set_ospf_dr_state`.
     pub ospf_network_type: OspfNetworkType,
-    /// Our own segment identity (RFC 2328 §12.4.1.2 transit-link Link
-    /// Data on v2 — the IPv4 interface address; RFC 5340 §4.1.2 on v3 —
-    /// the Router ID). This is the value the §10.4 adjacency decision
+    /// Our own segment identity (RFC 2328 section 12.4.1.2 transit-link Link
+    /// Data on v2 - the IPv4 interface address; RFC 5340 section 4.1.2 on v3 -
+    /// the Router ID). This is the value the section 10.4 adjacency decision
     /// compares against the elected DR/BDR when deciding whether *we*
     /// are one of them. `None` = the embedder has not supplied one
-    /// (§10.4 treats us as DR-Other).
+    /// (section 10.4 treats us as DR-Other).
     pub ospf_interface_ip: Option<u32>,
     /// The neighbor's segment identity (the v2 interface address / the
-    /// v3 Router ID) — what a received Hello's DR/BDR fields are
+    /// v3 Router ID) - what a received Hello's DR/BDR fields are
     /// compared against when deciding whether the *neighbor* is DR/BDR.
     pub ospf_neighbor_ip: Option<u32>,
     /// RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR
@@ -264,15 +264,15 @@ pub struct SessionConfig {
     /// runtime clamps a 0 ms value to 1 ms so the poll loop cannot
     /// busy-spin on `saturating_sub(now, last) >= 0`.
     pub ospf_rxmt_interval_ms: u64,
-    /// RFC 5340 §A.3.1 Instance ID (FRR `ipv6 ospf6 instance-id`,
+    /// RFC 5340 section A.3.1 Instance ID (FRR `ipv6 ospf6 instance-id`,
     /// BIRD `instance id`): the value this session's OSPFv3 packets
     /// carry in the header's byte 14 so several OSPF communities can
-    /// share one link. OSPFv3 only — under v2 the same header slot is
+    /// share one link. OSPFv3 only - under v2 the same header slot is
     /// the AuType the authentication layer writes. The default 0
     /// matches every interface that never configured an instance
-    /// (RFC 5340 §4.2.2). The embedder keeps the receive side honest:
+    /// (RFC 5340 section 4.2.2). The embedder keeps the receive side honest:
     /// it drops packets whose Instance ID does not match the receiving
-    /// interface (§4.2.2).
+    /// interface (section 4.2.2).
     pub ospf_instance_id: u8,
     /// Per-peer maximum-prefix limit (BIRD `maximum prefix`, FRR
     /// `maximum-prefix`). `None` = no limit.
@@ -284,19 +284,19 @@ pub struct SessionConfig {
     /// Re-establishment cooldown (seconds) for the `Restart` action.
     /// `0` keeps `Restart` equivalent to `Teardown`.
     pub maximum_prefix_restart_time: u32,
-    /// RFC 4271 §6.8 connection-collision group: BGP sessions sharing a
+    /// RFC 4271 section 6.8 connection-collision group: BGP sessions sharing a
     /// group number are collision candidates. When an OPEN advances one
     /// of them out of OpenSent, the router examines the group siblings
-    /// (§6.8: OpenConfirm MUST, OpenSent MAY — FRR parity) and closes
+    /// (section 6.8: OpenConfirm MUST, OpenSent MAY - FRR parity) and closes
     /// the losing transport with a Cease / Connection Collision
     /// Resolution NOTIFICATION (RFC 4486 subcode 7). `None` (the
-    /// default) excludes a session from collision resolution entirely —
+    /// default) excludes a session from collision resolution entirely -
     /// single-transport peers never collide.
     pub collision_group: Option<u64>,
-    /// §6.8 TCP initiator role: `true` for a session whose transport the
+    /// section 6.8 TCP initiator role: `true` for a session whose transport the
     /// local system connected out on, `false` for an accepted (passive)
-    /// transport. The §6.8 convention — retain the connection initiated
-    /// by the speaker with the higher BGP Identifier — is a statement
+    /// transport. The section 6.8 convention - retain the connection initiated
+    /// by the speaker with the higher BGP Identifier - is a statement
     /// about transport roles, which the router core cannot observe on
     /// its own (it is transport-agnostic), so the embedder supplies it.
     /// Only meaningful together with `collision_group`.
@@ -307,7 +307,7 @@ pub struct SessionConfig {
     /// [`crate::DefaultRouter::add_session`]; the reflection path in
     /// `lr_bgp::advertise` stamps ORIGINATOR_ID + CLUSTER_LIST only when
     /// *both* this flag and [`Self::route_reflector`].`enabled` are set
-    /// (RFC 4456 §3).
+    /// (RFC 4456 section 3).
     pub route_reflector_client: bool,
     /// Route-reflector configuration for the local speaker (RFC 4456).
     /// Propagated to [`lr_bgp::PeerConfig::route_reflector`] by
@@ -316,19 +316,19 @@ pub struct SessionConfig {
     /// setting `enabled = true` activates the per-speaker reflection
     /// posture used together with [`Self::route_reflector_client`].
     pub route_reflector: lr_bgp::role::RouteReflectorConfig,
-    /// The configured peer transport source IP address — the peer
+    /// The configured peer transport source IP address - the peer
     /// whose transport this session runs over. The router instance
     /// attaches this address to every BGP route learned from the
     /// session under the private
     /// [`lr_bgp::path::AttrType::LrPeerSourceAddress`] tag at
     /// InstallRoute time; the best-path comparator's step 8 (lr's
-    /// tiebreak past the RFC 4271 §9.1.2.2 (a)-(g) list) then
-    /// compares the route's `next_hop` to the peer source — a
+    /// tiebreak past the RFC 4271 section 9.1.2.2 (a)-(g) list) then
+    /// compares the route's `next_hop` to the peer source - a
     /// route whose NEXT_HOP matches its peer source is the route
     /// the peer originated, winning over one the peer re-advertises.
     ///
     /// `None` (the default) when the embedder has not configured a
-    /// peer transport address — FFI sessions, test scaffolds, or
+    /// peer transport address - FFI sessions, test scaffolds, or
     /// redistributed BGP routes whose transport origin is not
     /// known. The comparator's step 8 ties through to the remaining
     /// tiebreakers in that case.
@@ -338,7 +338,7 @@ pub struct SessionConfig {
     /// (no outbound dial), the listener refuses inbound SYNs from
     /// this peer's address, and a peer that was already Established
     /// is torn down with a Cease NOTIFICATION carrying subcode 2
-    /// "Administrative Shutdown" (RFC 4486 §3, RFC 8203 §2).
+    /// "Administrative Shutdown" (RFC 4486 section 3, RFC 8203 section 2).
     /// Propagated to [`lr_bgp::PeerConfig::admin_down`] by
     /// [`crate::DefaultRouter::add_session`]. Default `false`.
     pub admin_down: bool,
@@ -346,7 +346,7 @@ pub struct SessionConfig {
     /// [`lr_bgp::PeerConfig::extended_message`] by
     /// [`crate::DefaultRouter::add_session`]; the codec raises the
     /// per-message length ceiling to 65535 octets when negotiated.
-    /// Default `false` (the codec stays at the RFC 4271 §4.1 4096
+    /// Default `false` (the codec stays at the RFC 4271 section 4.1 4096
     /// ceiling).
     pub extended_message: bool,
     /// RFC 9234 BGP Role capability. Propagated to
@@ -386,15 +386,14 @@ pub struct SessionConfig {
     /// Propagated to [`lr_bgp::PeerConfig::paths_limit`].
     pub paths_limit: Vec<(u16, u8, u16)>,
     /// What to do when an inbound Add-Path path exceeds the local
-    /// PATHS-LIMIT (draft-ietf-idr-addpath-paths-limit-00 §4/§5).
+    /// PATHS-LIMIT (draft-ietf-idr-addpath-paths-limit-00 section 4/section 5).
     /// Propagated to
     /// [`lr_bgp::PeerConfig::paths_limit_action`].
     pub paths_limit_action: lr_bgp::PathsLimitAction,
-    /// Wire value for the "Maximum Number of Paths Reached" Cease
-    /// subcode (draft-ietf-idr-addpath-paths-limit-00 §4/§7.2 — the
-    /// IANA value is still TBD, so the operator picks it). `None`
-    /// keeps the §5 graceful handling even with the `Teardown`
-    /// action. Propagated to
+    /// Wire value for the "Maximum Number of Paths Reached" Cease subcode
+    /// (draft-ietf-idr-addpath-paths-limit-00 section 4/section 7.2 - the IANA
+    /// value is still TBD, so the operator picks it). `None` keeps the section
+    /// 5 graceful handling even with the `Teardown` action. Propagated to
     /// [`lr_bgp::PeerConfig::paths_limit_cease_subcode`].
     pub paths_limit_cease_subcode: Option<u8>,
     /// Link-Local Next Hop capability
@@ -417,7 +416,7 @@ pub struct SessionConfig {
     /// RFC 9234 OTC role override. When `Some(role)`, propagated to
     /// [`lr_bgp::PeerConfig::otc_role`] by
     /// [`crate::DefaultRouter::add_session`]; the OTC attribute path
-    /// (RFC 9234 §5) uses this role for ingress/egress decisions. The
+    /// (RFC 9234 section 5) uses this role for ingress/egress decisions. The
     /// daemon sets this from the same `[bgp] bgp_role` / `peer.bgp_role`
     /// config that drives the BGP Role capability (code 9), so the
     /// two stay in sync; an explicit FFI-set `PeerConfig::otc_role`
@@ -446,11 +445,11 @@ impl SessionConfig {
             long_lived_gr: false,
             long_lived_stale_time: 0,
             llgr_max_stale_time: None,
-            // RFC 4271 §9.2.1.1 *suggests* 30 s for eBGP and 5 s for
+            // RFC 4271 section 9.2.1.1 *suggests* 30 s for eBGP and 5 s for
             // iBGP, but both references ship no pacing: FRR's
             // `neighbor PEER advertisement-interval` defaults to 0 and
             // BIRD does not implement MRAI at all (its roadmap tracks
-            // it as a missing feature). The default matches them — a
+            // it as a missing feature). The default matches them - a
             // paced lr peer re-advertises a steady-state change up to
             // 30 s later than either, and pays one pacing anchor per
             // advertised prefix per session they never allocate.
@@ -459,7 +458,7 @@ impl SessionConfig {
             mrai_ms: 0,
             // Advertise MP-BGP for IPv4 unicast (RFC 4760). Modern
             // speakers (BIRD 2, FRR) require the capability to match one
-            // of their channels — without it BIRD refuses the session
+            // of their channels - without it BIRD refuses the session
             // with "Required capability missing".
             mp_families: vec![lr_core::nlri::NlriFamily::IPV4_UNICAST],
             // W2.1: FRR `bgp default ipv4-unicast` defaults to on. The
@@ -563,7 +562,7 @@ impl SessionConfig {
     }
 
     /// Advertise the PATHS-LIMIT capability
-    /// (draft-ietf-idr-addpath-paths-limit-00 §3) and cap the number
+    /// (draft-ietf-idr-addpath-paths-limit-00 section 3) and cap the number
     /// of Add-Path paths accepted per prefix at `limit` for `family`.
     /// A zero limit is ignored (the draft's sentinel). Effective only
     /// when Add-Path is negotiated for the family.
@@ -574,14 +573,13 @@ impl SessionConfig {
         self
     }
 
-    /// Set what happens when an inbound Add-Path path exceeds the
-    /// local PATHS-LIMIT (draft-ietf-idr-addpath-paths-limit-00
-    /// §4/§5): the default discards the excess paths (§5 graceful
-    /// handling); `Teardown` terminates the peering with the
-    /// §4 "Maximum Number of Paths Reached" Cease NOTIFICATION. The
-    /// teardown needs a wire value for the subcode —
-    /// [`Self::with_paths_limit_cease_subcode`] — because the draft's
-    /// IANA registration is still TBD (§7.2); without one the
+    /// Set what happens when an inbound Add-Path path exceeds the local
+    /// PATHS-LIMIT (draft-ietf-idr-addpath-paths-limit-00 section 4/section 5):
+    /// the default discards the excess paths (section 5 graceful handling);
+    /// `Teardown` terminates the peering with the section 4 "Maximum Number of
+    /// Paths Reached" Cease NOTIFICATION. The teardown needs a wire value for
+    /// the subcode - [`Self::with_paths_limit_cease_subcode`] - because the
+    /// draft's IANA registration is still TBD (section 7.2); without one the
     /// enforcement stays on the graceful path.
     pub fn with_paths_limit_action(mut self, action: lr_bgp::PathsLimitAction) -> Self {
         self.paths_limit_action = action;
@@ -589,17 +587,17 @@ impl SessionConfig {
     }
 
     /// Set the wire value for the "Maximum Number of Paths Reached"
-    /// Cease subcode (draft-ietf-idr-addpath-paths-limit-00 §4).
+    /// Cease subcode (draft-ietf-idr-addpath-paths-limit-00 section 4).
     /// Operators on the `Teardown` action set the value their peer
     /// and lr agreed on; the default flips to the IANA-assigned
-    /// number once the registry entry lands (§7.2).
+    /// number once the registry entry lands (section 7.2).
     pub fn with_paths_limit_cease_subcode(mut self, subcode: u8) -> Self {
         self.paths_limit_cease_subcode = Some(subcode);
         self
     }
 
     /// Advertise RFC 5549 Extended Next-Hop with the canonical
-    /// `(1, 1, 2)` tuple — IPv4 unicast NLRI resolved over an IPv6
+    /// `(1, 1, 2)` tuple - IPv4 unicast NLRI resolved over an IPv6
     /// next-hop. Effective only when the peer also offers the capability.
     /// Idempotent: calling twice adds the tuple once.
     pub fn with_extended_next_hop(mut self) -> Self {
@@ -632,7 +630,7 @@ impl SessionConfig {
         self
     }
 
-    /// Declare the RFC 4724 §4.1 restart state: the speaker restarted
+    /// Declare the RFC 4724 section 4.1 restart state: the speaker restarted
     /// with its forwarding state preserved, so the OPEN carries the R
     /// bit until every family's End-of-RIB re-advertisement finished.
     /// Set by the embedder when it resumes with the FIB intact; leave
@@ -651,7 +649,7 @@ impl SessionConfig {
         self
     }
 
-    /// Cap the LLGR stale time received from peers (RFC 9494 §4.2).
+    /// Cap the LLGR stale time received from peers (RFC 9494 section 4.2).
     pub fn with_llgr_max_stale_time(mut self, cap_secs: u32) -> Self {
         self.llgr_max_stale_time = Some(cap_secs);
         self
@@ -684,9 +682,9 @@ impl SessionConfig {
     /// attaches this address to every BGP route learned from the
     /// session under the private
     /// `LrPeerSourceAddress` attribute tag; the best-path comparator's
-    /// step 8 (lr's tiebreak past the RFC 4271 §9.1.2.2 (a)-(g) list)
+    /// step 8 (lr's tiebreak past the RFC 4271 section 9.1.2.2 (a)-(g) list)
     /// then compares the route's `next_hop` to the peer source
-    /// — a route whose NEXT_HOP matches its peer source is the route
+    /// -- a route whose NEXT_HOP matches its peer source is the route
     /// the peer originated (IGP cost zero by construction), winning
     /// over one the peer re-advertises.
     pub fn with_peer_address(mut self, addr: lr_core::addr::IpAddr) -> Self {
@@ -695,7 +693,7 @@ impl SessionConfig {
     }
 
     /// Set the OSPF area type policy (stub/NSSA) of the area this
-    /// session attaches to (RFC 2328 §3.6, RFC 3101). Ignored for
+    /// session attaches to (RFC 2328 section 3.6, RFC 3101). Ignored for
     /// non-OSPF sessions.
     pub fn with_ospf_area_type(mut self, area_type: OspfAreaType) -> Self {
         self.ospf_area_type = area_type;
@@ -730,38 +728,38 @@ impl SessionConfig {
         self
     }
 
-    /// Set the OSPF interface MTU (RFC 2328 §10.6).
+    /// Set the OSPF interface MTU (RFC 2328 section 10.6).
     pub fn with_ospf_mtu(mut self, mtu: u16) -> Self {
         self.ospf_mtu = mtu;
         self
     }
 
-    /// Set the OSPF interface network type (RFC 2328 §9.4). Broadcast
-    /// segments gate adjacency on the elected DR/BDR (§10.4) and take
-    /// part in Network-LSA origination (§12.4.2) on the daemon side.
+    /// Set the OSPF interface network type (RFC 2328 section 9.4). Broadcast
+    /// segments gate adjacency on the elected DR/BDR (section 10.4) and take
+    /// part in Network-LSA origination (section 12.4.2) on the daemon side.
     pub fn with_ospf_network_type(mut self, network: OspfNetworkType) -> Self {
         self.ospf_network_type = network;
         self
     }
 
     /// Set our own identity on the OSPF segment: the IPv4 interface
-    /// address on v2 (§10.4 identity and transit-link Link Data,
-    /// §12.4.1.2) or the Router ID on v3 (RFC 5340 §4.1.2).
+    /// address on v2 (section 10.4 identity and transit-link Link Data,
+    /// section 12.4.1.2) or the Router ID on v3 (RFC 5340 section 4.1.2).
     pub fn with_ospf_interface_ip(mut self, ip: u32) -> Self {
         self.ospf_interface_ip = Some(ip);
         self
     }
 
     /// Set the neighbor's identity on the OSPF segment (the v2
-    /// interface address / the v3 Router ID — what the elected DR/BDR
-    /// is compared against, §10.4).
+    /// interface address / the v3 Router ID - what the elected DR/BDR
+    /// is compared against, section 10.4).
     pub fn with_ospf_neighbor_ip(mut self, ip: u32) -> Self {
         self.ospf_neighbor_ip = Some(ip);
         self
     }
 
     /// Set the RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`,
-    /// FRR `retransmit-interval`) in milliseconds — the gap at which
+    /// FRR `retransmit-interval`) in milliseconds - the gap at which
     /// the OSPF exchange driver retransmits an unacknowledged DBD,
     /// LS-Request or LSA-Update. A 0 ms value is clamped to 1 ms so
     /// the poll loop cannot busy-spin on a 0 ms `saturating_sub`
@@ -773,14 +771,14 @@ impl SessionConfig {
         self
     }
 
-    /// RFC 5340 §A.3.1 Instance ID for an OSPFv3 session (FRR
+    /// RFC 5340 section A.3.1 Instance ID for an OSPFv3 session (FRR
     /// `ipv6 ospf6 instance-id`, BIRD `instance id`): the value every
     /// packet this session emits carries in the header's byte 14, so
     /// several OSPF communities can share one link without reading
-    /// each other's traffic. No-op for OSPFv2 and Babel sessions —
+    /// each other's traffic. No-op for OSPFv2 and Babel sessions -
     /// under v2 the same header slot is the authentication AuType.
     /// The default 0 is what every interface that never configured an
-    /// instance runs (RFC 5340 §4.2.2).
+    /// instance runs (RFC 5340 section 4.2.2).
     pub fn with_ospf_instance_id(mut self, instance_id: u8) -> Self {
         if matches!(self.kind, SessionKind::Ospfv3) {
             self.ospf_instance_id = instance_id;
@@ -788,11 +786,11 @@ impl SessionConfig {
         self
     }
 
-    /// Mark this BGP session as a route-reflector client (RFC 4456 §3).
+    /// Mark this BGP session as a route-reflector client (RFC 4456 section 3).
     /// Sets [`Self::route_reflector_client`] = `true`; the reflection
     /// path also requires [`Self::route_reflector`]`.`[`enabled`]
     /// = `true` on the local speaker, which the builder does NOT
-    /// flip implicitly (per RFC 4456 §3, the two flags are
+    /// flip implicitly (per RFC 4456 section 3, the two flags are
     /// independent so a non-reflector with an accidentally set
     /// `rr_client` flag does not stamp reflection attributes).
     ///
@@ -830,8 +828,8 @@ impl SessionConfig {
     /// passive (no outbound dial), the listener refuses inbound SYNs
     /// from this peer's address, and a peer that was already
     /// Established is torn down with a Cease NOTIFICATION carrying
-    /// subcode 2 "Administrative Shutdown" (RFC 4486 §3, RFC 8203
-    /// §2). Pass `false` to undo a previously-set shutdown (FRR `no
+    /// subcode 2 "Administrative Shutdown" (RFC 4486 section 3, RFC 8203
+    /// section 2). Pass `false` to undo a previously-set shutdown (FRR `no
     /// neighbor X shutdown`, BIRD `disabled no`).
     ///
     /// No-op for OSPF / Babel sessions (the daemon consults the
@@ -908,7 +906,7 @@ impl SessionConfig {
     /// machinery as [`Self::ospfv2`], marked `Ospfv3` so the area runs
     /// v3 end to end (16-byte packet headers, 16-bit v3 LSA types,
     /// IPv6 route publication). Router IDs stay 32-bit; interfaces need
-    /// no address at all — Hellos ride IPv6 link-local multicast.
+    /// no address at all - Hellos ride IPv6 link-local multicast.
     pub fn ospfv3(router_id: RouterId, area_id: u32) -> Self {
         let mut cfg = Self::ospfv2(router_id, area_id);
         cfg.kind = SessionKind::Ospfv3;
@@ -1003,7 +1001,7 @@ pub struct SessionStats {
     /// direction). Zero before the first transition.
     pub last_transition_at_ms: u64,
     /// Total number of state transitions since session creation
-    /// (monotonic — never reset, even across BGP session
+    /// (monotonic - never reset, even across BGP session
     /// re-establishment, matching FRR `NeighborCaps`/BIRD `state
     /// changes` parity).
     pub state_transitions: u64,
@@ -1018,7 +1016,7 @@ pub struct SessionStats {
     /// peer (BGP only; zero for OSPF/Babel which do not use
     /// KEEPALIVE). Updated by the router core's `feed_input_at`
     /// path when the `PeerMessageStats::keepalive_received` counter
-    /// advances — the router observes the counter delta rather
+    /// advances - the router observes the counter delta rather
     /// than threading a timestamp through the FSM's `feed_bytes`,
     /// so the FSM's public API stays unchanged.
     ///
@@ -1036,10 +1034,10 @@ pub struct SessionStats {
 ///
 /// `#[non_exhaustive]` allows new variants (e.g. `OspfKill`,
 /// `OspfSeqMismatch`, `OspfBadLsa`) to land on `main` between
-/// releases without forcing every `match SessionErrorKind { … }`
+/// releases without forcing every `match SessionErrorKind { ... }`
 /// site to grow a new arm at every minor. The discriminant values
 /// are stable across releases (the `#[repr(u8)]` is part of the
-/// wire format) — new variants are appended to the end.
+/// wire format) - new variants are appended to the end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(u8)]
 #[non_exhaustive]
@@ -1047,44 +1045,44 @@ pub enum SessionErrorKind {
     /// No error observed since the last session reset (the default).
     #[default]
     None = 0,
-    /// RFC 4271 §6.6 NOTIFICATION received from the peer.
+    /// RFC 4271 section 6.6 NOTIFICATION received from the peer.
     NotificationReceived = 1,
     /// The transport closed without an explicit NOTIFICATION
     /// (TCP reset, EOF, connect timeout).
     TransportClosed = 2,
-    /// RFC 4271 §6.5 hold-timer expiry.
+    /// RFC 4271 section 6.5 hold-timer expiry.
     HoldTimerExpired = 3,
     /// A wire codec error made the peer unrecoverable.
     ParseError = 4,
     /// The session was closed by operator action (`ManualStop`,
     /// `lrctl shutdown`, max-prefix teardown).
     Manual = 5,
-    /// Anything not enumerated above — the FSM reports a Close
+    /// Anything not enumerated above - the FSM reports a Close
     /// without further classification.
     Other = 6,
-    /// OSPF neighbour killed by an unrecoverable mismatch (RFC 2328
-    /// §10.6 — AdjOk? / §10.3 — Hello parameter mismatch). The OSPF
-    /// equivalent of `NotificationReceived`: the peer was reachable
-    /// but the adjacency cannot come up because of a Hello / option
-    /// mismatch that the FSM does not recover from.
+    /// OSPF neighbour killed by an unrecoverable mismatch (RFC 2328 section
+    /// 10.6 - AdjOk? / section 10.3 - Hello parameter mismatch). The OSPF
+    /// equivalent of `NotificationReceived`: the peer was reachable but the
+    /// adjacency cannot come up because of a Hello / option mismatch that the
+    /// FSM does not recover from.
     OspfKill = 7,
-    /// OSPF DBD sequence mismatch (RFC 2328 §10.9 / Fig. 12). The
+    /// OSPF DBD sequence mismatch (RFC 2328 section 10.9 / Fig. 12). The
     /// exchange FSM restarts the adjacency from ExStart; the kind
     /// records the last mismatch rather than counting every restart
     /// (the restart counter lives in `SessionStats::state_transitions`).
     OspfSeqMismatch = 8,
-    /// OSPF received a malformed or inconsistent LSA in an LS-Update
-    /// or LS-Request (RFC 2328 §13.7 / §A.3 — Bad LSA event). The peer
-    /// is reset; the offending LSA is dropped from the LSDB and the
+    /// OSPF received a malformed or inconsistent LSA in an LS-Update or
+    /// LS-Request (RFC 2328 section 13.7 / section A.3 - Bad LSA event). The
+    /// peer is reset; the offending LSA is dropped from the LSDB and the
     /// adjacency re-floods from the ExStart state.
     OspfBadLsa = 9,
     /// BFD reported Down for a session with BFD configured. The FSM
-    /// sends Cease / BFD Down (6/10, RFC 9384 §4.1) and the peer's
+    /// sends Cease / BFD Down (6/10, RFC 9384 section 4.1) and the peer's
     /// routes are purged rather than retained under graceful restart:
     /// the forwarding path failed, so keeping them would blackhole
-    /// traffic (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.7.2).
+    /// traffic (draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.7.2).
     BfdDown = 10,
-    /// OSPF `1-WayReceived` (RFC 2328 §10.2): the neighbour's Hellos
+    /// OSPF `1-WayReceived` (RFC 2328 section 10.2): the neighbour's Hellos
     /// no longer list us, so the two-way communication the adjacency
     /// was built on is gone. The neighbour FSM demotes from 2-Way or
     /// greater to `Init` and the exchange lists are cleared; the
@@ -1095,7 +1093,7 @@ pub enum SessionErrorKind {
 
 impl SessionErrorKind {
     /// Stable wire name for the BIRD-style `show` output. The string
-    /// is part of the operator-visible protocol — do not rename it
+    /// is part of the operator-visible protocol - do not rename it
     /// without bumping the major version.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -1128,7 +1126,7 @@ impl SessionStats {
     }
 
     /// Record an error cause at the given logical time. Idempotent
-    /// across consecutive calls with the same kind — only the
+    /// across consecutive calls with the same kind - only the
     /// timestamp advances.
     pub fn record_error(&mut self, kind: SessionErrorKind, now_ms: u64) {
         self.last_error = kind;
@@ -1146,7 +1144,7 @@ impl SessionStats {
     }
 }
 
-/// Operational summary of one session — the introspection view behind
+/// Operational summary of one session - the introspection view behind
 /// management surfaces (`lr-daemon` runtime API, FFI dumps, bindings).
 ///
 /// Produced by [`crate::DefaultRouter::session_summaries`]; fields outside
@@ -1173,7 +1171,7 @@ pub struct SessionSummary {
     pub adj_rib_in_len: usize,
     /// UPDATE messages received from the peer (BGP only; 0 for
     /// OSPF/Babel, whose update mechanisms are not BGP UPDATEs).
-    /// Monotonic across session re-establishment — see
+    /// Monotonic across session re-establishment - see
     /// [`lr_bgp::PeerMessageStats`].
     pub updates_received: u64,
     /// UPDATE messages sent to the peer (BGP only; 0 for OSPF/Babel).
@@ -1195,7 +1193,7 @@ pub struct SessionSummary {
     /// transition count, last error kind + time.
     pub stats: SessionStats,
     /// Uptime of the most recent establishment (ms since it latched,
-    /// on the router's logical clock — zero when the session never
+    /// on the router's logical clock - zero when the session never
     /// established). The value is computed at snapshot time so every
     /// consumer that renders an "uptime" reads a growing age instead
     /// of re-deriving it from the `stats` timestamps.

@@ -1,13 +1,13 @@
-//! OSPFv3 LSA bodies (RFC 5340 §A.4) and self-origination helpers.
+//! OSPFv3 LSA bodies (RFC 5340 section A.4) and self-origination helpers.
 //!
 //! OSPFv3 moves the IPv6 prefixes out of the Router-LSA: the Router-LSA
 //! (0x2001) describes only *connectivity* between routers and transit
 //! networks, the Link-LSA (0x0008) carries each router's link-local
 //! address and its prefixes on one link, and the Intra-Area-Prefix-LSA
 //! (0x2009) attaches the actual prefixes to a Router- or Network-LSA.
-//! The per-LSA wire shapes implemented here match RFC 5340 §A.4.3
-//! (router), §A.4.4 (network), §A.4.9 (link) and §A.4.10
-//! (intra-area-prefix) — verified byte-for-byte against FRR's
+//! The per-LSA wire shapes implemented here match RFC 5340 section A.4.3
+//! (router), section A.4.4 (network), section A.4.9 (link) and section A.4.10
+//! (intra-area-prefix) - verified byte-for-byte against FRR's
 //! `ospf6_lsa.h` structs (`ospf6_router_lsdesc`, `ospf6_link_lsa`,
 //! `ospf6_intra_prefix_lsa`, `ospf6_prefix`).
 
@@ -15,31 +15,31 @@ use crate::abr::next_sequence;
 use crate::lsa::{Lsa, LsaHeader};
 use lr_core::addr::{IpAddr, Prefix};
 
-/// Router-LSA (0x2001) — area scope.
+/// Router-LSA (0x2001) - area scope.
 pub const LS_TYPE_ROUTER: u16 = 0x2001;
-/// Network-LSA (0x2002) — area scope.
+/// Network-LSA (0x2002) - area scope.
 pub const LS_TYPE_NETWORK: u16 = 0x2002;
-/// Inter-Area-Prefix-LSA (0x2003) — area scope.
+/// Inter-Area-Prefix-LSA (0x2003) - area scope.
 pub const LS_TYPE_INTER_PREFIX: u16 = 0x2003;
-/// Inter-Area-Router-LSA (0x2004) — area scope.
+/// Inter-Area-Router-LSA (0x2004) - area scope.
 pub const LS_TYPE_INTER_ROUTER: u16 = 0x2004;
-/// AS-External-LSA (0x4005) — AS scope.
+/// AS-External-LSA (0x4005) - AS scope.
 pub const LS_TYPE_AS_EXTERNAL: u16 = 0x4005;
-/// NSSA-LSA (0x2007) — area scope (RFC 5340 §4.4.3.6 / RFC 3101 §2.4).
-/// The body is byte-identical to the AS-External-LSA body
-/// ([`V3AsExternalBody`]); only the LSA type's scope and the
-/// selection rules differ (the forwarding address must be covered by
-/// an intra-area path, the ASBR must be reachable within the NSSA
-/// itself, and the type-7 default's P-bit governs border-router
-/// install rules — see [`crate::nssa::nssa_routes_v3`]).
+/// NSSA-LSA (0x2007) - area scope (RFC 5340 section 4.4.3.6 / RFC 3101 section
+/// 2.4). The body is byte-identical to the AS-External-LSA body
+/// ([`V3AsExternalBody`]); only the LSA type's scope and the selection rules
+/// differ (the forwarding address must be covered by an intra-area path, the
+/// ASBR must be reachable within the NSSA itself, and the type-7 default's
+/// P-bit governs border-router install rules - see
+/// [`crate::nssa::nssa_routes_v3`]).
 pub const LS_TYPE_NSSA: u16 = 0x2007;
-/// Link-LSA (0x0008) — link scope.
+/// Link-LSA (0x0008) - link scope.
 pub const LS_TYPE_LINK: u16 = 0x0008;
-/// Intra-Area-Prefix-LSA (0x2009) — area scope.
+/// Intra-Area-Prefix-LSA (0x2009) - area scope.
 pub const LS_TYPE_INTRA_PREFIX: u16 = 0x2009;
 
-/// Router-LSA bits (RFC 5340 §A.4.3): the first body byte is
-/// `0|Nt|x|V|E|B` — the router-type bits, *not* capability flags.
+/// Router-LSA bits (RFC 5340 section A.4.3): the first body byte is
+/// `0|Nt|x|V|E|B` - the router-type bits, *not* capability flags.
 /// The V6 and R capabilities ride the 24-bit Options word (see the
 /// [`OSPF_V3_OPT_*`] constants); a speaker that wants to signal
 /// "IPv6-capable" sets `OSPF_V3_OPT_V6` there, never a bits-byte
@@ -50,55 +50,55 @@ pub const ROUTER_BIT_E: u8 = 0x02;
 /// Router-LSA bits: the router is an endpoint of a fully adjacent
 /// virtual link using the described area as transit (V is for
 /// virtual link endpoint). A receiver also reads this bit to set the
-/// area's TransitCapability (RFC 2328 §16.1 step 2 carried into
-/// RFC 5340 §4.8).
+/// area's TransitCapability (RFC 2328 section 16.1 step 2 carried into
+/// RFC 5340 section 4.8).
 pub const ROUTER_BIT_V: u8 = 0x04;
 /// Router-LSA bits: an NSSA border router unconditionally translating
 /// type-7 LSAs into type-5 LSAs (Nt is for NSSA translation).
 pub const ROUTER_BIT_NT: u8 = 0x10;
 
-/// OSPFv3 Options-word bits (RFC 5340 §A.2), the 24-bit field that
+/// OSPFv3 Options-word bits (RFC 5340 section A.2), the 24-bit field that
 /// follows the router-type byte in Router-LSAs (and rides Hello and
 /// Database Description packets). LSA-relevant to the SPF: a
 /// Router-LSA whose V6 or R option is clear excludes the router from
-/// the IPv6 calculation per §4.8.1 (erratum 2078).
+/// the IPv6 calculation per section 4.8.1 (erratum 2078).
 pub const OSPF_V3_OPT_V6: u32 = 0x01;
 /// Options-word bits: AS-external-LSA flooding capability (clear in
 /// stub and NSSA areas).
 pub const OSPF_V3_OPT_E: u32 = 0x02;
 /// Options-word bits: multicast capability (the bit OSPFv2 called MC;
-/// RFC 5340 §A.2 marks it reserved as "x" for OSPFv3).
+/// RFC 5340 section A.2 marks it reserved as "x" for OSPFv3).
 pub const OSPF_V3_OPT_MC: u32 = 0x04;
 /// Options-word bits: type-7 LSA handling capability (NSSA).
 pub const OSPF_V3_OPT_N: u32 = 0x08;
-/// Options-word bits: the originator is an active router — a router
+/// Options-word bits: the originator is an active router - a router
 /// whose Router-LSA carries this bit clear participates in topology
 /// distribution but is excluded from transit during the SPF
-/// calculation (RFC 5340 §2.5, §4.8.1 erratum 2078).
+/// calculation (RFC 5340 section 2.5, section 4.8.1 erratum 2078).
 pub const OSPF_V3_OPT_R: u32 = 0x10;
 /// Options-word bits: demand-circuit capability.
 pub const OSPF_V3_OPT_DC: u32 = 0x20;
 
-/// Router-LSA link types (RFC 5340 §A.4.3). Unlike v2 there is no stub
+/// Router-LSA link types (RFC 5340 section A.4.3). Unlike v2 there is no stub
 /// type: stub prefixes ride Intra-Area-Prefix-LSAs.
 pub const LINK_TYPE_POINTTOPOINT: u8 = 1;
-/// Transit network link — the neighbor side is the elected DR.
+/// Transit network link - the neighbor side is the elected DR.
 pub const LINK_TYPE_TRANSIT: u8 = 2;
-/// Virtual link (treated as point-to-point, RFC 5340 §4.8.2).
+/// Virtual link (treated as point-to-point, RFC 5340 section 4.8.2).
 pub const LINK_TYPE_VIRTUAL: u8 = 4;
 
-/// Prefix options (RFC 5340 §A.4.1): no unicast forwarding.
+/// Prefix options (RFC 5340 section A.4.1): no unicast forwarding.
 pub const PREFIX_OPT_NU: u8 = 0x01;
 /// Prefix options: a local address of the advertising router.
 pub const PREFIX_OPT_LA: u8 = 0x02;
 /// Prefix options: multicast-capable.
 pub const PREFIX_OPT_MC: u8 = 0x04;
-/// Prefix options: propagate (NSSA → stub advertisement, §A.4.1).
+/// Prefix options: propagate (NSSA -> stub advertisement, section A.4.1).
 pub const PREFIX_OPT_P: u8 = 0x08;
 
 /// One IPv6 prefix as encoded in Link-LSAs, Intra-Area-Prefix-LSAs,
-/// Inter-Area-Prefix-LSAs and AS-External-LSAs (RFC 5340 §A.4.1):
-/// `PrefixLength(1) | PrefixOptions(1) | 2-byte word | address` — the
+/// Inter-Area-Prefix-LSAs and AS-External-LSAs (RFC 5340 section A.4.1):
+/// `PrefixLength(1) | PrefixOptions(1) | 2-byte word | address` - the
 /// address occupies ceil(len/32) 4-byte words, zero-padded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct V3Prefix {
@@ -107,7 +107,7 @@ pub struct V3Prefix {
     /// [`PREFIX_OPT_*`] bits.
     pub options: u8,
     /// The 2-byte trailing word: the metric for inter-area-prefix and
-    /// AS-external prefixes, zero elsewhere (§A.4.1).
+    /// AS-external prefixes, zero elsewhere (section A.4.1).
     pub metric: u16,
     /// The IPv6 address, network byte order, host bits zeroed.
     pub addr: [u8; 16],
@@ -115,15 +115,15 @@ pub struct V3Prefix {
 
 impl V3Prefix {
     /// The on-wire size of the address bytes for `prefix_len`:
-    /// ceil(len/32) × 4 (§A.4.1 "the fewest possible 32-bit words").
+    /// ceil(len/32) x 4 (section A.4.1 "the fewest possible 32-bit words").
     pub fn addr_bytes_len(prefix_len: u8) -> usize {
         (prefix_len as usize).div_ceil(32) * 4
     }
 
     /// Encode into `out` (appended). The address is truncated to the
-    /// wire size — host bits are the caller's responsibility.
+    /// wire size - host bits are the caller's responsibility.
     ///
-    /// A `prefix_len` above 128 encodes the full 16 address bytes —
+    /// A `prefix_len` above 128 encodes the full 16 address bytes -
     /// the decoder (and the RFC) reject such a prefix; the encoder
     /// never panics on out-of-range input. Every in-tree constructor
     /// validates the length; this clamp keeps a library embedder's
@@ -166,7 +166,7 @@ impl V3Prefix {
     }
 }
 
-/// One link description in a Router-LSA (RFC 5340 §A.4.3): 16 bytes —
+/// One link description in a Router-LSA (RFC 5340 section A.4.3): 16 bytes -
 /// `type(1) | 0(1) | metric(2) | Interface ID(4) | Neighbor Interface
 /// ID(4) | Neighbor Router ID(4)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -186,12 +186,12 @@ pub struct V3RouterLink {
     pub neighbor_router_id: u32,
 }
 
-/// Router-LSA body (RFC 5340 §A.4.3): `bits(1) | options(3) | links`.
+/// Router-LSA body (RFC 5340 section A.4.3): `bits(1) | options(3) | links`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct V3RouterLsaBody {
     /// [`ROUTER_BIT_*`] flags.
     pub bits: u8,
-    /// 24-bit options (RFC 5340 §A.2).
+    /// 24-bit options (RFC 5340 section A.2).
     pub options: u32,
     pub links: Vec<V3RouterLink>,
 }
@@ -200,7 +200,7 @@ impl V3RouterLsaBody {
     pub fn encode(&self, out: &mut Vec<u8>) {
         out.push(self.bits);
         out.extend_from_slice(&self.options.to_be_bytes()[1..4]);
-        // No link-count field (RFC 5340 §A.4.3): descriptors run to the
+        // No link-count field (RFC 5340 section A.4.3): descriptors run to the
         // end of the LSA, the receiver derives the count from the length.
         for l in &self.links {
             out.push(l.link_type);
@@ -253,16 +253,16 @@ impl V3RouterLsaBody {
     }
 }
 
-/// Network-LSA body (RFC 5340 §A.4.4): `0(1) | options(3) | Router IDs`.
+/// Network-LSA body (RFC 5340 section A.4.4): `0(1) | options(3) | Router IDs`.
 /// The Link State ID of the LSA is the DR's Interface ID on the network;
 /// there is no netmask (the network's prefix rides an Intra-Area-Prefix
 /// LSA referencing this LSA).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct V3NetworkLsaBody {
-    /// 24-bit options (RFC 5340 §A.2).
+    /// 24-bit options (RFC 5340 section A.2).
     pub options: u32,
     /// The Router IDs of every fully adjacent router on the network,
-    /// DR included (§4.4.3.2).
+    /// DR included (section 4.4.3.2).
     pub routers: Vec<u32>,
 }
 
@@ -295,22 +295,22 @@ impl V3NetworkLsaBody {
     }
 }
 
-/// Link-LSA body (RFC 5340 §A.4.9): `priority(1) | options(3) |
+/// Link-LSA body (RFC 5340 section A.4.9): `priority(1) | options(3) |
 /// link-local(16) | #prefixes(4) | prefixes`. The LSA's Link State ID is
 /// the Interface ID of the advertising router's interface on the link;
 /// link-scoped flooding makes the (advertising router, interface ID)
 /// pair the unique key the SPF uses to resolve a neighbor's link-local
-/// address (§4.4.3.4).
+/// address (section 4.4.3.4).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct V3LinkLsaBody {
     /// Router priority for DR election on the link.
     pub priority: u8,
-    /// 24-bit options the router wants for the link (§4.4.3.4).
+    /// 24-bit options the router wants for the link (section 4.4.3.4).
     pub options: u32,
-    /// The router's link-local address on the link — the value every
+    /// The router's link-local address on the link - the value every
     /// IPv6 next hop toward this router resolves to.
     pub link_local: [u8; 16],
-    /// The router's prefixes on the link (metric word zero, §A.4.1).
+    /// The router's prefixes on the link (metric word zero, section A.4.1).
     pub prefixes: Vec<V3Prefix>,
 }
 
@@ -350,10 +350,10 @@ impl V3LinkLsaBody {
     }
 }
 
-/// Intra-Area-Prefix-LSA body (RFC 5340 §A.4.10): `#prefixes(2) |
+/// Intra-Area-Prefix-LSA body (RFC 5340 section A.4.10): `#prefixes(2) |
 /// ref LS type(2) | ref LS ID(4) | ref Adv Router(4) | prefixes`. The
 /// referenced LSA is a Router-LSA (the router's own interface prefixes,
-/// §4.4.3.5) or a Network-LSA (the network's prefix, originated by the
+/// section 4.4.3.5) or a Network-LSA (the network's prefix, originated by the
 /// DR).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct V3IntraAreaPrefixBody {
@@ -364,7 +364,7 @@ pub struct V3IntraAreaPrefixBody {
     pub ref_ls_id: u32,
     /// The referenced LSA's Advertising Router.
     pub ref_adv_router: u32,
-    /// The prefixes (metric word zero, §A.4.1).
+    /// The prefixes (metric word zero, section A.4.1).
     pub prefixes: Vec<V3Prefix>,
 }
 
@@ -403,13 +403,13 @@ impl V3IntraAreaPrefixBody {
     }
 }
 
-/// Inter-Area-Router-LSA body (RFC 5340 §A.4.6): `0 | options(3) |
+/// Inter-Area-Router-LSA body (RFC 5340 section A.4.6): `0 | options(3) |
 /// 0 | metric(3) | Destination Router ID`. The body describes one
 /// destination router (an ASBR) reachable in another area; the Options
-/// field mirrors the destination's own Router-LSA options (§4.4.3.5).
+/// field mirrors the destination's own Router-LSA options (section 4.4.3.5).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct V3InterAreaRouterBody {
-    /// 24-bit options of the destination router (§A.2).
+    /// 24-bit options of the destination router (section A.2).
     pub options: u32,
     /// 24-bit metric of the path to the destination.
     pub metric: u32,
@@ -438,9 +438,9 @@ impl V3InterAreaRouterBody {
     }
 }
 
-/// AS-External-LSA flag bits (RFC 5340 §A.4.7) — the top byte of the
+/// AS-External-LSA flag bits (RFC 5340 section A.4.7) - the top byte of the
 /// 32-bit flags+metric word. Distinct from the v2 layout, where the E
-/// bit is the top bit of the word (RFC 2328 §A.4.5): FRR's
+/// bit is the top bit of the word (RFC 2328 section A.4.5): FRR's
 /// `ospf6_asbr.h` pins E=0x04000000 / F=0x02000000 / T=0x01000000.
 pub const AS_EXT_BIT_E: u32 = 0x0400_0000;
 /// AS-External-LSA flags: a forwarding address follows the prefix.
@@ -451,23 +451,23 @@ pub const AS_EXT_BIT_T: u32 = 0x0100_0000;
 /// `OSPF6_EXT_PATH_METRIC_MAX`).
 pub const AS_EXT_METRIC_MASK: u32 = 0x00ff_ffff;
 
-/// AS-External-LSA body (RFC 5340 §A.4.7): `E|F|T | metric(3) |
+/// AS-External-LSA body (RFC 5340 section A.4.7): `E|F|T | metric(3) |
 /// prefix` with the prefix's trailing 16-bit word carrying the
 /// Referenced LS Type (not a metric), then the optional forwarding
 /// address (16 bytes), external route tag (4 bytes) and referenced
-/// Link State ID (4 bytes) — each present if and only if its bit is
+/// Link State ID (4 bytes) - each present if and only if its bit is
 /// set (F, T) or the referenced LS type is non-zero.
 ///
 /// The forwarding address is a *global* IPv6 address: unspecified and
-/// link-local values are illegal (§A.4.7).
+/// link-local values are illegal (section A.4.7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct V3AsExternalBody {
     /// The external metric type: `true` = type 2 (E bit set).
     pub e_bit: bool,
     /// 24-bit metric of the external route.
     pub metric: u32,
-    /// The advertised prefix (§A.4.1); the prefix's trailing 16-bit
-    /// word carries the Referenced LS Type — [`V3Prefix::metric`] here.
+    /// The advertised prefix (section A.4.1); the prefix's trailing 16-bit
+    /// word carries the Referenced LS Type - [`V3Prefix::metric`] here.
     pub prefix: V3Prefix,
     /// The global IPv6 forwarding address (F bit); `None` forwards to
     /// the ASBR.
@@ -475,7 +475,8 @@ pub struct V3AsExternalBody {
     /// The external route tag (T bit).
     pub route_tag: Option<u32>,
     /// The referenced LSA's Link State ID, present if and only if the
-    /// Referenced LS Type is non-zero (reserved — should stay 0, §4.4.3.6).
+    /// Referenced LS Type is non-zero (reserved - should stay 0, section
+    /// 4.4.3.6).
     pub referenced_ls_id: Option<u32>,
 }
 
@@ -544,9 +545,9 @@ impl V3AsExternalBody {
         };
         // The Referenced Link State ID is present if and only if the
         // Referenced LS Type (the prefix's trailing word) is non-zero
-        // (§A.4.7); the referenced-LSA mechanism is reserved and the
+        // (section A.4.7); the referenced-LSA mechanism is reserved and the
         // type should be 0, so a nonzero value is tolerated (decoded,
-        // ignored by the calculation — §4.4.3.6) but never dropped.
+        // ignored by the calculation - section 4.4.3.6) but never dropped.
         let referenced_ls_id = if prefix.metric != 0 {
             if off + 4 > b.len() {
                 return None;
@@ -577,7 +578,7 @@ pub(crate) fn v3_lsa(
     let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
-            // v3 LSA headers carry no options byte (RFC 5340 §A.4.2).
+            // v3 LSA headers carry no options byte (RFC 5340 section A.4.2).
             options: 0,
             ls_type,
             link_state_id,
@@ -592,21 +593,22 @@ pub(crate) fn v3_lsa(
     lsa
 }
 
-/// Originate the router's own Router-LSA for an area (RFC 5340 §4.4.3.2).
+/// Originate the router's own Router-LSA for an area (RFC 5340 section
+/// 4.4.3.2).
 ///
 /// `bits` carries the [`ROUTER_BIT_*`] flags (a regular IPv6 router sets
 /// V6, plus B/E as applicable); `options` is the 24-bit word the body
 /// advertises (usually [`crate::packet::OSPF_V3_OPTIONS_DEFAULT`]).
-/// `links` are the §A.4.3 link descriptions built from the router's
+/// `links` are the section A.4.3 link descriptions built from the router's
 /// adjacencies. The Link State ID is 0 (one Router-LSA per area).
 /// `prev_seq` carries the current instance's sequence for
 /// re-origination; the returned LSA is finalized. `None` = sequence
-/// space exhausted (§12.1.2).
+/// space exhausted (section 12.1.2).
 ///
 /// For routers with enough adjacencies that the resulting LSA would
 /// exceed the IPv6 MTU, originate additional fragments via
 /// [`originate_v3_router_lsa_fragment`] with monotonically increasing
-/// `ls_id` values (1, 2, …). RFC 5340 §4.4.2 lets a router originate
+/// `ls_id` values (1, 2, ...). RFC 5340 section 4.4.2 lets a router originate
 /// multiple Router-LSAs per area, disambiguated by the Link State ID;
 /// the receiver merges them into one virtual vertex (see
 /// `V3Topology::from_lsdb`).
@@ -621,21 +623,21 @@ pub fn originate_v3_router_lsa(
 }
 
 /// Originate one fragment of the router's own Router-LSA for an area
-/// (RFC 5340 §4.4.2 / §4.4.3.2).
+/// (RFC 5340 section 4.4.2 / section 4.4.3.2).
 ///
 /// `ls_id` is the fragment number (0 for the first fragment, 1 for the
-/// second, …). A router with fewer than approximately 30 interfaces
+/// second, ...). A router with fewer than approximately 30 interfaces
 /// originates a single fragment with `ls_id = 0` via
 /// [`originate_v3_router_lsa`]; routers with more adjacencies split the
 /// link list across multiple fragments so each fits inside the IPv6 MTU
-/// (RFC 5340 §A.4.3 — no Router-LSA may exceed the area's MTU; IPv6
-/// forbids fragmentation on the wire, §A.1). The `bits` and `options`
+/// (RFC 5340 section A.4.3 - no Router-LSA may exceed the area's MTU; IPv6
+/// forbids fragmentation on the wire, section A.1). The `bits` and `options`
 /// fields MUST be identical across all fragments the router originates
-/// for the same area (RFC 5340 §4.4.2 — a receiver merges the fragments
+/// for the same area (RFC 5340 section 4.4.2 - a receiver merges the fragments
 /// into one virtual vertex, taking the first fragment's bits/options).
 /// `prev_seq` carries the current instance's sequence for
 /// re-origination; the returned LSA is finalized. `None` = sequence
-/// space exhausted (§12.1.2).
+/// space exhausted (section 12.1.2).
 pub fn originate_v3_router_lsa_fragment(
     router_id: u32,
     ls_id: u32,
@@ -656,8 +658,8 @@ pub fn originate_v3_router_lsa_fragment(
 }
 
 /// Originate a Network-LSA for a transit segment where this router is
-/// the DR (RFC 5340 §4.4.3.2). `dr_interface_id` is our Interface ID on
-/// the segment — the Link State ID (§A.4.4); `attached_routers` lists
+/// the DR (RFC 5340 section 4.4.3.2). `dr_interface_id` is our Interface ID on
+/// the segment - the Link State ID (section A.4.4); `attached_routers` lists
 /// every fully adjacent router *including ourselves*. `None` = sequence
 /// space exhausted.
 pub fn originate_v3_network_lsa(
@@ -683,7 +685,7 @@ pub fn originate_v3_network_lsa(
     ))
 }
 
-/// Originate a Link-LSA for one interface (RFC 5340 §4.4.3.4 — "a
+/// Originate a Link-LSA for one interface (RFC 5340 section 4.4.3.4 - "a
 /// router MUST originate a separate Link-LSA for each attached link").
 /// `interface_id` is the Link State ID; `link_local` is our link-local
 /// address on the link (the address neighbors resolve their next hops
@@ -711,10 +713,10 @@ pub fn originate_v3_link_lsa(
 }
 
 /// Originate an Intra-Area-Prefix-LSA attaching `prefixes` to the
-/// referenced Router- or Network-LSA (RFC 5340 §4.4.3.5). `ls_id` is
-/// this LSA's own Link State ID — a router may originate several
+/// referenced Router- or Network-LSA (RFC 5340 section 4.4.3.5). `ls_id` is
+/// this LSA's own Link State ID - a router may originate several
 /// Intra-Area-Prefix-LSAs per area, disambiguated by the Link State ID
-/// (§4.4.3.5 recommends numbering them 1, 2, …). `None` = sequence
+/// (section 4.4.3.5 recommends numbering them 1, 2, ...). `None` = sequence
 /// space exhausted.
 pub fn originate_v3_intra_area_prefix_lsa(
     router_id: u32,
@@ -738,13 +740,13 @@ pub fn originate_v3_intra_area_prefix_lsa(
 }
 
 /// Originate an OSPFv3 inter-area-router-LSA (type 0x2004) for an AS
-/// boundary router (RFC 5340 §A.4.6). The ABR re-advertises the
+/// boundary router (RFC 5340 section A.4.6). The ABR re-advertises the
 /// location of an ASBR reachable in another area, exactly like the v2
 /// type-4 summary-ASBR-LSA; `options` mirrors the destination router's
-/// own Router-LSA options (§4.4.3.5).
+/// own Router-LSA options (section 4.4.3.5).
 ///
-/// `ls_id` is the 32-bit link-state ID the ABR assigns to this LSA —
-/// unlike v2 it carries no addressing semantics (§4.4.3.5); the
+/// `ls_id` is the 32-bit link-state ID the ABR assigns to this LSA -
+/// unlike v2 it carries no addressing semantics (section 4.4.3.5); the
 /// destination's Router ID travels in the body. Reference
 /// implementations pin it to the destination router ID, which is also
 /// this crate's convention. `None` = sequence space exhausted.
@@ -768,12 +770,12 @@ pub fn originate_v3_inter_area_router_lsa(
 }
 
 /// One externally redistributed destination on the OSPFv3 plane
-/// (RFC 5340 §4.4.3.6) — the v3 counterpart of the v2
+/// (RFC 5340 section 4.4.3.6) - the v3 counterpart of the v2
 /// [`crate::external::ExternalDestination`].
 ///
 /// The metric is capped just below LSInfinity (`0x00ff_ffff`). The
-/// forwarding address, when present, MUST be a global IPv6 address —
-/// unspecified and link-local values are illegal (§A.4.7); `None`
+/// forwarding address, when present, MUST be a global IPv6 address -
+/// unspecified and link-local values are illegal (section A.4.7); `None`
 /// forwards traffic to the ASBR itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct V3ExternalDestination {
@@ -801,11 +803,11 @@ impl V3ExternalDestination {
 }
 
 /// Originate an OSPFv3 AS-external-LSA (type 0x4005) for `dest`
-/// (RFC 5340 §A.4.7). `ls_id` is the 32-bit link-state ID the ASBR
-/// assigns to this LSA — it carries no addressing semantics (§4.4.3.6)
+/// (RFC 5340 section A.4.7). `ls_id` is the 32-bit link-state ID the ASBR
+/// assigns to this LSA - it carries no addressing semantics (section 4.4.3.6)
 /// and must be stable across re-origination for one prefix. The
 /// prefix's Referenced LS Type word stays 0 (the referenced-LSA
-/// mechanism is reserved, §4.4.3.6). Returns `None` for non-IPv6
+/// mechanism is reserved, section 4.4.3.6). Returns `None` for non-IPv6
 /// destinations or when the sequence space is exhausted.
 pub fn originate_v3_as_external_lsa(
     router_id: u32,
@@ -825,7 +827,7 @@ pub fn originate_v3_as_external_lsa(
             prefix: V3Prefix {
                 prefix_len: dest.prefix.prefix_len,
                 options: 0,
-                metric: 0, // Referenced LS Type — reserved, stays 0
+                metric: 0, // Referenced LS Type - reserved, stays 0
                 addr: octets,
             },
             forwarding_addr: dest.forwarding_addr,
@@ -838,17 +840,17 @@ pub fn originate_v3_as_external_lsa(
     Some(v3_lsa(LS_TYPE_AS_EXTERNAL, ls_id, router_id, seq, body))
 }
 
-/// Originate an OSPFv3 NSSA-LSA (RFC 5340 §4.4.3.6 / RFC 3101 §2.4, LS
-/// type 0x2007) for `dest`. The body is byte-identical to the v3
-/// AS-External-LSA body ([`V3AsExternalBody`]) — only the LSA type
-/// differs (area-scope vs AS-scope) and the P-bit's location: v3 LSA
-/// headers carry no options byte (RFC 5340 §A.4.2), so the NSSA
-/// propagate (P) bit rides in the prefix-options byte (the
-/// [`PREFIX_OPT_P`] bit, RFC 5340 §A.4.1.1).
+/// Originate an OSPFv3 NSSA-LSA (RFC 5340 section 4.4.3.6 / RFC 3101 section
+/// 2.4, LS type 0x2007) for `dest`. The body is byte-identical to the v3
+/// AS-External-LSA body ([`V3AsExternalBody`]) - only the LSA type differs
+/// (area-scope vs AS-scope) and the P-bit's location: v3 LSA headers carry no
+/// options byte (RFC 5340 section A.4.2), so the NSSA propagate (P) bit rides
+/// in the prefix-options byte (the [`PREFIX_OPT_P`] bit, RFC 5340 section
+/// A.4.1.1).
 ///
 /// `p_bit = true` requests the area's border routers to translate this
-/// LSA into a type-5 (RFC 3101 §2.4); a P-bit-set type-7 must carry a
-/// non-zero forwarding address (§2.3), so `None` returns when `p_bit`
+/// LSA into a type-5 (RFC 3101 section 2.4); a P-bit-set type-7 must carry a
+/// non-zero forwarding address (section 2.3), so `None` returns when `p_bit`
 /// is set but `dest.forwarding_addr` is `None`. Returns `None` for
 /// non-IPv6 destinations or when the sequence space is exhausted.
 ///
@@ -864,8 +866,8 @@ pub fn originate_v3_nssa_lsa(
     let IpAddr::V6(octets) = dest.prefix.network() else {
         return None; // the v3 external plane advertises IPv6 prefixes
     };
-    // §2.3: a P-bit-set type-7 must carry a non-zero forwarding
-    // address — otherwise the LSA is not originated at all.
+    // section 2.3: a P-bit-set type-7 must carry a non-zero forwarding
+    // address - otherwise the LSA is not originated at all.
     if p_bit && dest.forwarding_addr.is_none() {
         return None;
     }
@@ -878,7 +880,7 @@ pub fn originate_v3_nssa_lsa(
             prefix: V3Prefix {
                 prefix_len: dest.prefix.prefix_len,
                 options: if p_bit { PREFIX_OPT_P } else { 0 },
-                metric: 0, // Referenced LS Type — reserved, stays 0
+                metric: 0, // Referenced LS Type - reserved, stays 0
                 addr: octets,
             },
             forwarding_addr: dest.forwarding_addr,

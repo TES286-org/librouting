@@ -2,7 +2,7 @@
 //! (FRR `neighbor X shutdown` / BIRD `disabled`).
 //!
 //! A peer with `shutdown = true` set in its `[[peer]]` block:
-//!  * keeps the daemon's outbound connector passive — no TCP SYN ever
+//!  * keeps the daemon's outbound connector passive - no TCP SYN ever
 //!    leaves the local speaker;
 //!  * makes the listener refuse inbound SYNs from that peer's
 //!    address with a `peer X admin-down` log line.
@@ -161,7 +161,7 @@ fn shutdown_true_keeps_connector_passive() {
         &["admin-down (shutdown = true); connector stays passive"],
     );
 
-    // Give the connector ample time to dial if it ever would — the
+    // Give the connector ample time to dial if it ever would - the
     // happy path (shutdown = false) reaches Established in well under
     // 5 s. A 5 s wait with no Established line is a strong signal the
     // connector stayed passive.
@@ -256,7 +256,7 @@ fn shutdown_true_refuses_inbound_syns() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// `shutdown = false` is the explicit un-shutdown — the peer behaves
+/// `shutdown = false` is the explicit un-shutdown - the peer behaves
 /// exactly as if the key were absent. Sanity check that the new field
 /// did not silently flip the default-on posture for a peer that
 /// explicitly opts back in (FRR `no neighbor X shutdown`, BIRD
@@ -308,9 +308,9 @@ fn shutdown_false_is_un_shutdown() {
     let a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "false-a");
 
     // `shutdown = false` must NOT trigger the admin-down startup line
-    // and the session must establish normally — i.e. the explicit
+    // and the session must establish normally - i.e. the explicit
     // false is the same as the absent key.
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
     let a_text = std::fs::read_to_string(&a.log).unwrap_or_default();
     assert!(

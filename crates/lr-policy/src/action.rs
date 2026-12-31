@@ -5,9 +5,9 @@
 //! [`SetAction::PrependAs`] and [`SetAction::AddCommunity`]) apply
 //! through `lr-bgp`'s typed path-attribute accessors, which are a
 //! mandatory dependency of this crate. [`apply_set_checked`] keeps
-//! its `Result` shape for the frozen C ABI — the
+//! its `Result` shape for the frozen C ABI - the
 //! `LR_APPLY_SET_ERROR_*` discriminants in the FFI map its error
-//! variant — but no current action can fail: the variant is
+//! variant - but no current action can fail: the variant is
 //! retained the same way the FFI's reserved codes are, and the
 //! historical no-BGP build that produced it never compiled. The
 //! legacy [`apply_set`] keeps its infallible signature for
@@ -60,8 +60,8 @@ pub fn evaluate_match(m: &MatchCondition, route: &Route, resolver: &dyn MatchRes
 ///
 /// The enum exists for the frozen C ABI: the FFI's
 /// `LR_APPLY_SET_ERROR_*` discriminants map it. No variant is
-/// constructible in the current build — `lr-bgp` is a mandatory
-/// dependency, so every [`SetAction`] applies — the same
+/// constructible in the current build - `lr-bgp` is a mandatory
+/// dependency, so every [`SetAction`] applies - the same
 /// reserved-code status the FFI's `LR_APPLY_SET_ERROR_NOT_WIRED`
 /// carries.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +89,7 @@ impl fmt::Display for ApplySetError {
 impl std::error::Error for ApplySetError {}
 
 impl SetAction {
-    /// `&'static str` name of the variant — used for diagnostics in
+    /// `&'static str` name of the variant - used for diagnostics in
     /// [`ApplySetError`] and the `tracing::warn!` line emitted by
     /// [`apply_set`] when it drops an action.
     pub fn name(&self) -> &'static str {
@@ -113,7 +113,7 @@ impl SetAction {
 /// (with a `tracing::warn!`).
 pub fn apply_set_checked(action: &SetAction, route: &mut Route) -> Result<(), ApplySetError> {
     match action {
-        // LOCAL_PREF is a BGP path attribute (RFC 4271 §5.1.5), not the
+        // LOCAL_PREF is a BGP path attribute (RFC 4271 section 5.1.5), not the
         // cross-protocol admin distance; the two must not be conflated.
         SetAction::SetLocalPref(v) => crate::bgp::set_local_pref(route, *v),
         SetAction::SetMed(v) => crate::bgp::set_med(route, *v),
@@ -123,7 +123,7 @@ pub fn apply_set_checked(action: &SetAction, route: &mut Route) -> Result<(), Ap
             // RFC 1997 communities carry a 2-byte AS number; a larger
             // ASN cannot be encoded. The daemon's route-map parser
             // rejects the value at parse time, so this arm only fires
-            // for an embedder constructing the action directly — and
+            // for an embedder constructing the action directly - and
             // the drop is logged rather than silent, because a
             // programmatic typo deserves the same visibility a config
             // typo gets.
@@ -236,7 +236,7 @@ mod tests {
 
     /// A 4-byte ASN cannot ride an RFC 1997 community: the action is
     /// a no-op on the route (and logs a warning naming the dropped
-    /// value — the daemon's route-map parser rejects the spelling at
+    /// value - the daemon's route-map parser rejects the spelling at
     /// parse time, so the log is the embedder's only signal).
     #[test]
     fn add_community_with_4byte_asn_is_a_logged_noop() {
@@ -263,7 +263,7 @@ mod tests {
 
     #[test]
     fn set_action_name_covers_every_variant() {
-        // Pin the name() contract — every variant must produce a
+        // Pin the name() contract - every variant must produce a
         // non-empty `&'static str`. The fail-closed no-bg path
         // (below) and the `tracing::warn!` line in `apply_set`
         // rely on this string being non-empty for diagnostics.

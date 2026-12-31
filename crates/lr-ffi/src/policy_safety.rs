@@ -7,18 +7,18 @@
 //!
 //! # Surface
 //!
-//! - `lr_safety_net_new` — construct a `SafetyNet` for a given local
-//!   AS (RFC 4271 §9.1.4 safety checks).
-//! - `lr_safety_net_with_local_addr` — set the local source address
+//! - `lr_safety_net_new` - construct a `SafetyNet` for a given local
+//!   AS (RFC 4271 section 9.1.4 safety checks).
+//! - `lr_safety_net_with_local_addr` - set the local source address
 //!   (for martian / source-alias checks).
-//! - `lr_safety_net_check` — check one route; returns 0 = OK, 1 =
+//! - `lr_safety_net_check` - check one route; returns 0 = OK, 1 =
 //!   violation (the violation is recorded in the last-error string).
-//! - `lr_safety_net_free` — drop the handle (safe on NULL).
+//! - `lr_safety_net_free` - drop the handle (safe on NULL).
 //!
-//! - `lr_policy_set_bind_import` / `_bind_export` — bind a route-map
+//! - `lr_policy_set_bind_import` / `_bind_export` - bind a route-map
 //!   to a session's import / export path on an existing
 //!   `lr_resolver_t` (the PolicySet handle).
-//! - `lr_policy_set_validate` — validate the PolicySet's bindings;
+//! - `lr_policy_set_validate` - validate the PolicySet's bindings;
 //!   returns 0 = OK, 1 = invalid (recorded in the last-error
 //!   string with the session handle).
 //!
@@ -72,7 +72,7 @@ fn violation_msg(v: &SafetyViolation) -> String {
 
 // ---- SafetyNet surface ----
 
-/// Construct a `SafetyNet` for the given local AS (RFC 4271 §9.1.4
+/// Construct a `SafetyNet` for the given local AS (RFC 4271 section 9.1.4
 /// safety checks). The local AS is used for AS-path loop detection.
 ///
 /// Returns NULL on a panic.
@@ -111,7 +111,7 @@ pub unsafe extern "C" fn lr_safety_net_with_local_addr(
                 a.copy_from_slice(unsafe { std::slice::from_raw_parts(addr_v6, 16) });
                 IpAddr::V6(a)
             } else {
-                // No address provided — return the SafetyNet unchanged.
+                // No address provided - return the SafetyNet unchanged.
                 return box_safety_net(*s);
             };
             box_safety_net(s.with_local_addr(addr))
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn lr_safety_net_with_local_addr(
 }
 
 /// Check one route against the safety net. `is_ebgp` selects the
-/// eBGP-specific checks (RFC 4271 §9.1.2 — the AS_PATH must not
+/// eBGP-specific checks (RFC 4271 section 9.1.2 - the AS_PATH must not
 /// contain the local AS, the NEXT_HOP must not be the local address,
 /// etc.).
 ///
@@ -180,12 +180,12 @@ pub unsafe extern "C" fn lr_safety_net_free(r: lr_safety_net_t) {
 // exposes it as accessor functions so the embedder can build / mutate
 // the config without copying the whole struct.
 
-/// `LR_LIST_KIND_*` constants — mirrors [`lr_policy::set::ListKind`].
+/// `LR_LIST_KIND_*` constants - mirrors [`lr_policy::set::ListKind`].
 pub const LR_LIST_KIND_PREFIX: i32 = 0;
 pub const LR_LIST_KIND_AS_PATH: i32 = 1;
 pub const LR_LIST_KIND_COMMUNITY: i32 = 2;
 
-/// `LR_SAFETY_VIOLATION_*` constants — discriminant for
+/// `LR_SAFETY_VIOLATION_*` constants - discriminant for
 /// [`SafetyViolation`] returned by [`lr_safety_net_check_violation`].
 pub const LR_SAFETY_VIOLATION_AS_LOOP: i32 = 1;
 pub const LR_SAFETY_VIOLATION_INVALID_NEXT_HOP: i32 = 2;
@@ -516,7 +516,7 @@ pub unsafe extern "C" fn lr_resolver_route_map_count(r: lr_resolver_t) -> usize 
 /// up to `cap` NUL-terminated UTF-8 strings into `out_buf` (each
 /// pointer points into a single contiguous buffer of `cap` bytes
 /// total). Writes the matching string offsets into `out_offsets` /
-/// `out_lens`. Returns the total number of route-maps (>= 0) — a
+/// `out_lens`. Returns the total number of route-maps (>= 0) - a
 /// return value greater than `cap` means the buffer was too small.
 ///
 /// The caller should size the buffer by calling
@@ -643,7 +643,7 @@ fn i32_to_list_kind(v: i32) -> Option<lr_policy::set::ListKind> {
 //
 // The existing lr_resolver_* API covers construction + adding lists
 // + adding route-map entries. The binding / validate surface is
-// missing — this section fills that gap.
+// missing - this section fills that gap.
 
 /// Borrow a `lr_resolver_t` (PolicySet) as `&mut PolicySet`.
 ///
@@ -726,7 +726,7 @@ pub unsafe extern "C" fn lr_policy_set_bind_export(
     )
 }
 
-/// Validate the PolicySet's bindings — returns 0 when the set is
+/// Validate the PolicySet's bindings - returns 0 when the set is
 /// internally consistent, 1 when a binding references a route-map
 /// that does not exist (the offending session + reason are recorded
 /// in the last-error string), negative on error.
@@ -761,7 +761,7 @@ mod tests {
     use crate::policy_objects::lr_route_new_v4;
 
     fn build_route(prefix: [u8; 4], plen: u8, _asn: u32) -> crate::handle::lr_route_t {
-        // Reuse the existing route constructor — it builds a Route
+        // Reuse the existing route constructor - it builds a Route
         // with the given prefix and protocol = Bgp.
         unsafe {
             lr_route_new_v4(prefix.as_ptr(), plen, 0 /* Bgp */)
@@ -778,7 +778,7 @@ mod tests {
         let r = build_route([10, 0, 0, 0], 24, 64513);
         let rc = unsafe { lr_safety_net_check(s, r, 1) };
         // The route may or may not pass depending on whether the
-        // safety net's defaults consider it a martian — but the
+        // safety net's defaults consider it a martian - but the
         // return code must be 0 (pass) or 1 (violation), never
         // negative.
         assert!(rc == 0 || rc == 1, "rc = {rc}");
@@ -813,7 +813,7 @@ mod tests {
 
     #[test]
     fn ffi_policy_set_validate_on_fresh_set() {
-        // A fresh resolver (PolicySet) has no bindings — validate
+        // A fresh resolver (PolicySet) has no bindings - validate
         // returns 0.
         let r = crate::policy_objects::lr_resolver_new();
         assert!(!r.is_null());
@@ -861,7 +861,7 @@ mod tests {
     #[test]
     fn ffi_safety_net_config_bool_round_trip() {
         let s = lr_safety_net_new(64512);
-        // Default reject_as_loop is true → field 0 → 1.
+        // Default reject_as_loop is true -> field 0 -> 1.
         assert_eq!(unsafe { lr_safety_net_config_get_bool(s, 0) }, 1);
         // Disable it.
         let rc = unsafe { lr_safety_net_config_set_bool(s, 0, 0) };
@@ -1006,7 +1006,7 @@ mod tests {
         // The simplest shape: use lr_route_map_new + lr_resolver_* to
         // register one. We'll just verify the count goes up.
         // Note: existing FFI does not expose add_route_map by name;
-        // the count surface is what we're testing — 0 on fresh.
+        // the count surface is what we're testing - 0 on fresh.
 
         // route_map_names returns 0 on a fresh resolver.
         let mut buf = vec![0u8; 256];

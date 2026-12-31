@@ -1,15 +1,15 @@
-//! `cargo bench -p lr-peer-health --bench account_event` — measure
+//! `cargo bench -p lr-peer-health --bench account_event` - measure
 //! the per-event and per-tick cost of the flap-suppression table.
 //!
 //! Three scales: 10 sessions (a small edge router), 100 (an IXP
 //! edge), 1 000 (a route server). Each session is pre-trained with a
 //! calm baseline, then:
 //!
-//! * `account_update` — one steady-state UPDATE event on a
+//! * `account_update` - one steady-state UPDATE event on a
 //!   round-robin peer. The event path runs the state machine and
 //!   refreshes the aggregate counters; before the per-tier census it
 //!   also walked the whole session table twice per event.
-//! * `tick` — one tick over every session. Before the census the
+//! * `tick` - one tick over every session. Before the census the
 //!   tick walked the whole table once per session (quadratic in the
 //!   session count) plus once at the end.
 //!
@@ -26,7 +26,7 @@ fn trained_table(sessions: u64) -> PeerHealthTable {
     let mut cfg = PeerHealthConfig::default();
     cfg.rollout = RolloutMode::Full;
     let mut t = PeerHealthTable::new(cfg);
-    // Seed each session with ten events a second apart — enough for a
+    // Seed each session with ten events a second apart - enough for a
     // baseline without approaching any window budget.
     for peer in 0..sessions {
         for i in 0..10u64 {
@@ -82,7 +82,7 @@ criterion_main!(benches);
 
 /// The churn shape the windows exist to observe: a full-table feed
 /// lands one UPDATE event per route on the SAME session inside one
-/// window — the vec the detection queries walk grows to the burst
+/// window - the vec the detection queries walk grows to the burst
 /// size. The window queries used to scan it linearly (four scans per
 /// event), which was quadratic in the burst size and made the table
 /// its own bottleneck exactly during the churn it measures; the
@@ -99,7 +99,7 @@ fn bench_burst_account(c: &mut Criterion) {
                 let mut t = PeerHealthTable::new(cfg);
                 let mut now_ms = 100_000u64;
                 for i in 0..burst {
-                    // Same peer, same millisecond — the worst case for
+                    // Same peer, same millisecond - the worst case for
                     // the window queries (nothing ages out mid-burst).
                     t.account_update(1, NlriFamily::IPV4_UNICAST, now_ms);
                     now_ms += i % 7; // sub-millisecond spread, in-order

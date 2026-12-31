@@ -17,15 +17,15 @@ use crate::filter::span::{LineIndex, Span};
 /// / `export_filter`) and the body AST.
 #[derive(Debug, Clone)]
 pub struct Filter {
-    /// Filter name — the key the operator references from peers.
+    /// Filter name - the key the operator references from peers.
     pub name: String,
-    /// Body — the top-level statement list.
+    /// Body - the top-level statement list.
     pub body: FilterBody,
     /// User-defined functions declared before the
     /// body. BIRD-syntax `function name(params) { ... }`; callable
     /// from anywhere in this filter.
     pub functions: Vec<FunctionDecl>,
-    /// Byte-offset → (line, col) translation table for the source
+    /// Byte-offset -> (line, col) translation table for the source
     /// this filter was parsed from. Carried so evaluation-time errors
     /// (which only have spans) can render `line:col` without keeping
     /// the source text alive.
@@ -33,7 +33,7 @@ pub struct Filter {
 }
 
 /// A user-defined function: `function name(a, b) -> ret { ... }`.
-/// The DSL is dynamically typed, so `return_type` is documentation —
+/// The DSL is dynamically typed, so `return_type` is documentation -
 /// parsed when present, never enforced.
 #[derive(Debug, Clone)]
 pub struct FunctionDecl {
@@ -53,7 +53,7 @@ pub struct FilterBody {
     pub stmts: Vec<Stmt>,
 }
 
-/// A statement — the imperative side of the DSL.
+/// A statement - the imperative side of the DSL.
 ///
 /// Every variant carries the byte [`Span`] of the source it was
 /// parsed from (first token through last token). Spans feed
@@ -74,44 +74,44 @@ pub enum Stmt {
         arms: Vec<CaseArm>,
         span: Span,
     },
-    /// `let name = expr;` — introduce a new variable in scope.
+    /// `let name = expr;` - introduce a new variable in scope.
     Let {
         name: String,
         value: Expr,
         span: Span,
     },
-    /// `name = expr;` — reassign a variable introduced by `let`.
+    /// `name = expr;` - reassign a variable introduced by `let`.
     Assign {
         name: String,
         value: Expr,
         span: Span,
     },
-    /// `route.attr = expr;` — write a settable route attribute.
+    /// `route.attr = expr;` - write a settable route attribute.
     AssignRouteField {
         field: RouteField,
         value: Expr,
         span: Span,
     },
-    /// `route.attr += expr;` — append to a settable list-like
+    /// `route.attr += expr;` - append to a settable list-like
     /// attribute (currently only `bgp.communities`).
     AppendRouteField {
         field: RouteField,
         value: Expr,
         span: Span,
     },
-    /// `expr;` — evaluate the expression for side effects (e.g. a
+    /// `expr;` - evaluate the expression for side effects (e.g. a
     /// method call like `bgp.as_path.prepend(65001)`).
     Expr(Expr, Span),
-    /// A nested block `{ ... }` — introduces a new scope.
+    /// A nested block `{ ... }` - introduces a new scope.
     Block(Vec<Stmt>, Span),
-    /// `return expr;` / `return;` — exit the enclosing user-defined
+    /// `return expr;` / `return;` - exit the enclosing user-defined
     /// function with the value (bare `return;` and falling off the
     /// end of a body yield `false`). At filter top level `return`
     /// terminates the filter without a verdict (Fallthrough).
     Return(Option<Expr>, Span),
-    /// `accept;` — terminate the filter with `Accept`.
+    /// `accept;` - terminate the filter with `Accept`.
     Accept(Span),
-    /// `reject;` or `reject "reason";` — terminate with `Reject(reason)`.
+    /// `reject;` or `reject "reason";` - terminate with `Reject(reason)`.
     Reject(Option<Expr>, Span),
 }
 
@@ -143,7 +143,7 @@ pub struct CaseArm {
     pub body: Vec<Stmt>,
 }
 
-/// An expression — the functional side of the DSL.
+/// An expression - the functional side of the DSL.
 ///
 /// Every variant carries the byte [`Span`] of the source it was
 /// parsed from. Spans feed evaluation-time diagnostics; the
@@ -153,7 +153,7 @@ pub struct CaseArm {
 pub enum Expr {
     /// A literal value: integer, string, IP, prefix, boolean, ASN.
     Lit(Value, Span),
-    /// A variable reference — looked up in the current scope.
+    /// A variable reference - looked up in the current scope.
     Var(String, Span),
     /// A route field access: `net`, `bgp.local_pref`, `proto`, etc.
     RouteField(RouteField, Span),
@@ -163,7 +163,7 @@ pub enum Expr {
         args: Vec<Expr>,
         span: Span,
     },
-    /// `defined(expr)` / `exists(expr)` — true when the inner route
+    /// `defined(expr)` / `exists(expr)` - true when the inner route
     /// attribute is present on the route or the variable exists in
     /// scope. Unlike a plain read, `defined` never collapses an
     /// absent attribute to its default (0 / false / empty): BIRD
@@ -194,13 +194,13 @@ pub enum Expr {
     /// `~` for prefix / AS-path / community membership.
     Set(Vec<Expr>, Span),
     /// A prefix with optional range: `10.0.0.0/8{16,24}`. The
-    /// range is `[ge, le]` — BIRD's `{minlen, maxlen}` syntax. A
+    /// range is `[ge, le]` - BIRD's `{minlen, maxlen}` syntax. A
     /// missing bound opens the range: no `ge` starts at the prefix's
     /// own length, no `le` runs to the family maximum, so a bare
     /// item (`10.0.0.0/8`) covers the prefix and every
-    /// more-specific — the opposite of BIRD's own plain item, which
+    /// more-specific - the opposite of BIRD's own plain item, which
     /// is an exact-length match (see `docs/filter_dsl_grammar.md`
-    /// §3.4 and the BIRD translator's prefix-set pass, which pins a
+    /// section 3.4 and the BIRD translator's prefix-set pass, which pins a
     /// translated plain BIRD item to `{len,len}` for exactly that
     /// reason).
     PrefixSet {
@@ -307,48 +307,48 @@ impl PartialEq for Expr {
 
 impl Eq for Expr {}
 
-/// A literal value — what every expression reduces to at evaluation
+/// A literal value - what every expression reduces to at evaluation
 /// time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Value {
-    /// 64-bit signed integer — covers BGP local-pref, MED, prefix
+    /// 64-bit signed integer - covers BGP local-pref, MED, prefix
     /// lengths, AS numbers (the DSL treats AS as integers; the
     /// evaluator narrows to u32 when calling into `lr-bgp`).
     Int(i64),
-    /// Boolean — `true` / `false`.
+    /// Boolean - `true` / `false`.
     Bool(bool),
-    /// String literal — e.g. a reject reason or a protocol name.
+    /// String literal - e.g. a reject reason or a protocol name.
     Str(String),
-    /// An IP address — `bgp.next_hop`, `bgp.local_address`, etc.
+    /// An IP address - `bgp.next_hop`, `bgp.local_address`, etc.
     Ip(IpAddr),
-    /// A prefix — `net`, `prefix.set`, etc.
+    /// A prefix - `net`, `prefix.set`, etc.
     Prefix(Prefix),
-    /// An ASN — `bgp.as_path.first`, `bgp.origin`, etc.
+    /// An ASN - `bgp.as_path.first`, `bgp.origin`, etc.
     Asn(Asn),
-    /// An AS_PATH — a flat sequence of AS numbers (sets flattened).
+    /// An AS_PATH - a flat sequence of AS numbers (sets flattened).
     AsPath(Vec<Asn>),
-    /// A community set — list of `(asn, value)` pairs.
+    /// A community set - list of `(asn, value)` pairs.
     Communities(Vec<(Asn, u16)>),
     /// One community *pattern* element from a set literal used by
     /// `delete` / `filter`: `65000:*`, `*:100` or `*:*`. `None`
     /// component = wildcard (BIRD `filter/config.Y` `f_pair` patterns).
     CommPattern { asn: Option<u32>, val: Option<u16> },
-    /// A large-community set (RFC 8092) — `(global, data1, data2)`
+    /// A large-community set (RFC 8092) - `(global, data1, data2)`
     /// triples, e.g. `bgp.large_communities += [ 64512:100:200 ]`.
     LargeCommunities(Vec<(u32, u32, u32)>),
-    /// An extended-community set (RFC 4360) — typed records, e.g.
+    /// An extended-community set (RFC 4360) - typed records, e.g.
     /// `bgp.ext_communities += [ (rt, 64512, 100) ]`. The tuple
     /// spelling in the source selects the wire form (two-octet AS,
     /// IPv4 or four-octet AS, as BIRD's `f_new_ec_item` does), and
     /// matching is wire-exact on the whole 8-byte record.
     ExtCommunities(Vec<ExtendedCommunity>),
-    /// A generic set — used for prefix sets and AS-path sets in
+    /// A generic set - used for prefix sets and AS-path sets in
     /// membership tests (`net ~ [ 10.0.0.0/8, 192.0.2.0/24 ]`).
     /// Each element retains its original type (Prefix, Asn, Int).
     Set(Vec<Value>),
-    /// A protocol kind — `proto == "bgp"`.
+    /// A protocol kind - `proto == "bgp"`.
     Protocol(Protocol),
-    /// A ROA state — `roa.state`.
+    /// A ROA state - `roa.state`.
     RoaState(RoaStateLit),
 }
 
@@ -480,36 +480,36 @@ pub enum BinaryOp {
     Mul,
     Div,
     Mod,
-    /// `==` — equality.
+    /// `==` - equality.
     Eq,
-    /// `!=` — inequality.
+    /// `!=` - inequality.
     Ne,
     Lt,
     Le,
     Gt,
     Ge,
-    /// `&&` — logical AND (short-circuit).
+    /// `&&` - logical AND (short-circuit).
     And,
-    /// `||` — logical OR (short-circuit).
+    /// `||` - logical OR (short-circuit).
     Or,
-    /// `&` — bitwise AND on integers.
+    /// `&` - bitwise AND on integers.
     BitAnd,
-    /// `|` — bitwise OR on integers.
+    /// `|` - bitwise OR on integers.
     BitOr,
-    /// `^` — bitwise XOR on integers.
+    /// `^` - bitwise XOR on integers.
     BitXor,
-    /// `<<` — left shift.
+    /// `<<` - left shift.
     Shl,
-    /// `>>` — arithmetic right shift.
+    /// `>>` - arithmetic right shift.
     Shr,
-    /// `~` — set membership / regex match.
+    /// `~` - set membership / regex match.
     Match,
-    /// `!~` — negation of `~`.
+    /// `!~` - negation of `~`.
     NotMatch,
 }
 
 impl BinaryOp {
-    /// Precedence level — higher binds tighter. Matches BIRD's
+    /// Precedence level - higher binds tighter. Matches BIRD's
     /// `filter/config.Y` rule layering.
     pub fn precedence(self) -> u8 {
         match self {
@@ -531,7 +531,7 @@ impl BinaryOp {
         }
     }
 
-    /// Right-associative operators (currently none — the DSL has no
+    /// Right-associative operators (currently none - the DSL has no
     /// `**` exponent). Left-associativity is the default in
     /// [`crate::filter::parser::Parser::parse_binary`].
     pub fn right_associative(self) -> bool {
@@ -546,7 +546,7 @@ pub enum UnaryOp {
     Neg,
 }
 
-/// A route field reference — what `bgp.local_pref`, `net`,
+/// A route field reference - what `bgp.local_pref`, `net`,
 /// `bgp.as_path`, etc. compile down to. The evaluator matches on
 /// this enum to dispatch to the typed accessor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -568,62 +568,62 @@ impl RouteField {
 /// `LrxpVerified`, `LrxpPartialTransit`, `LrxpHintRank`,
 /// `LrxpHintDampFom`, `UnknownOspfField`, `UnknownBabelField`) to
 /// land on `main` between releases without forcing every
-/// `match RouteFieldKind { … }` site to grow a new arm at every
+/// `match RouteFieldKind { ... }` site to grow a new arm at every
 /// minor. The `Other` catch-all remains for forward-compat with
 /// user-defined filter DSL extensions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RouteFieldKind {
-    /// `net` — the route's prefix. Read-only.
+    /// `net` - the route's prefix. Read-only.
     Net,
-    /// `proto` — the route's protocol kind (BGP, OSPF, Babel, ...).
+    /// `proto` - the route's protocol kind (BGP, OSPF, Babel, ...).
     /// Read-only.
     Proto,
-    /// `source` — the route's source. Read-only.
+    /// `source` - the route's source. Read-only.
     Source,
-    /// `bgp.local_pref` — the BGP LOCAL_PREF path attribute.
+    /// `bgp.local_pref` - the BGP LOCAL_PREF path attribute.
     /// Settable via `bgp.local_pref = N;`.
     BgpLocalPref,
-    /// `bgp.med` — the BGP MULTI_EXIT_DISC path attribute.
+    /// `bgp.med` - the BGP MULTI_EXIT_DISC path attribute.
     /// Settable.
     BgpMed,
-    /// `bgp.next_hop` — the BGP NEXT_HOP. Settable.
+    /// `bgp.next_hop` - the BGP NEXT_HOP. Settable.
     BgpNextHop,
-    /// `bgp.as_path` — the BGP AS_PATH (read-only as a sequence;
+    /// `bgp.as_path` - the BGP AS_PATH (read-only as a sequence;
     /// use `bgp.as_path.prepend(asn)` to mutate).
     BgpAsPath,
-    /// `bgp.communities` — the BGP community set. Appendable via
+    /// `bgp.communities` - the BGP community set. Appendable via
     /// `bgp.communities += [ asn:value ];`.
     BgpCommunities,
-    /// `bgp.ext_communities` — the RFC 4360 extended-community set.
+    /// `bgp.ext_communities` - the RFC 4360 extended-community set.
     BgpExtCommunities,
-    /// `bgp.large_communities` — the RFC 8092 large-community set.
+    /// `bgp.large_communities` - the RFC 8092 large-community set.
     BgpLargeCommunities,
-    /// `bgp.origin` — the BGP ORIGIN attribute.
+    /// `bgp.origin` - the BGP ORIGIN attribute.
     BgpOrigin,
-    /// `bgp.atomic_aggregate` — RFC 4271 §5.1.6, a length-zero
+    /// `bgp.atomic_aggregate` - RFC 4271 section 5.1.6, a length-zero
     /// marker; `true` when present, `false` when absent. Read-only.
     BgpAtomicAggregate,
-    /// `bgp.originator_id` — RFC 4456 §8, the 4-byte BGP Identifier
+    /// `bgp.originator_id` - RFC 4456 section 8, the 4-byte BGP Identifier
     /// of the originator of a route-reflected route, surfaced as an
     /// `IpAddr::V4`. Read-only; `Bool(false)` when absent (mirrors
     /// `bgp.next_hop`'s absent representation so `defined()` is the
     /// presence probe).
     BgpOriginatorId,
-    /// `bgp.cluster_list` — RFC 4456 §8, the reflection-path
+    /// `bgp.cluster_list` - RFC 4456 section 8, the reflection-path
     /// sequence of 4-byte CLUSTER_IDs surfaced as a `Set` of
     /// `IpAddr::V4` values (the form BIRD's `clist` membership test
     /// `~` consumes). Read-only; an absent attribute reads as an
     /// empty `Set`.
     BgpClusterList,
-    /// `bgp.otc` — RFC 9234 §3.1, the 4-byte "Only To Customer"
+    /// `bgp.otc` - RFC 9234 section 3.1, the 4-byte "Only To Customer"
     /// attribute carrying the AS number that last tagged the route
     /// for customer-only propagation. Read-only; surfaces as an
     /// `Int` (`0` when absent or set to zero). The
     /// `defined(bgp.otc)` predicate distinguishes "absent" from
     /// "set to zero" via `has_otc`.
     BgpOtc,
-    /// `bgp.aigp` — RFC 7311, the Accumulated IGP Metric attribute
+    /// `bgp.aigp` - RFC 7311, the Accumulated IGP Metric attribute
     /// (path attribute type 26, optional non-transitive). The value
     /// field is a TLV stream whose type-1 TLV carries an 8-byte
     /// accumulated metric; the field surfaces that metric as an
@@ -632,7 +632,7 @@ pub enum RouteFieldKind {
     /// width). Read-only; the `defined(bgp.aigp)` predicate
     /// distinguishes "absent" from "set to zero" via `has_aigp`.
     BgpAigp,
-    /// `bgp.aggregator.asn` — RFC 4271 §5.1.7, the AS number of the
+    /// `bgp.aggregator.asn` - RFC 4271 section 5.1.7, the AS number of the
     /// BGP speaker that performed route aggregation. The attribute
     /// is optional transitive; the stored form is the canonical
     /// 4-byte-AS encoding (ingress reconciles AS4_AGGREGATOR, type
@@ -643,7 +643,7 @@ pub enum RouteFieldKind {
     /// `speaker` are present together or absent together, so the
     /// presence probe is faithful on either field.
     BgpAggregatorAsn,
-    /// `bgp.aggregator.speaker` — RFC 4271 §5.1.7, the IPv4 address
+    /// `bgp.aggregator.speaker` - RFC 4271 section 5.1.7, the IPv4 address
     /// of the BGP speaker that performed route aggregation. Surfaces
     /// as an `IpAddr::V4` (`Bool(false)` sentinel when absent,
     /// mirroring `bgp.next_hop` / `bgp.originator_id` so a direct
@@ -652,7 +652,7 @@ pub enum RouteFieldKind {
     /// (the `speaker` field's own `defined()` reports the same
     /// presence, but `asn` is the canonical probe).
     BgpAggregatorSpeaker,
-    /// `bgp.pmsi_tunnel` — RFC 6514 §5, the P-Multicast Service
+    /// `bgp.pmsi_tunnel` - RFC 6514 section 5, the P-Multicast Service
     /// Interface Tunnel attribute (path attribute type 22,
     /// optional transitive). The attribute carries the
     /// provider-tunnel binding a BGP UPDATE advertises for an
@@ -666,10 +666,10 @@ pub enum RouteFieldKind {
     /// distinguishes "absent" from "present but malformed" via
     /// `has_pmsi_tunnel`.
     BgpPmsiTunnel,
-    /// `ospf.metric1` — RFC 2328 §16 / RFC 5340 §4.1, the primary
+    /// `ospf.metric1` - RFC 2328 section 16 / RFC 5340 section 4.1, the primary
     /// OSPF metric (the SPF cost for intra-area and inter-area
     /// routes; the cost-plus-external-metric for type-1 external
-    /// routes; the cost alone for type-2 external routes — the
+    /// routes; the cost alone for type-2 external routes - the
     /// field the OSPF decision process ranks against). Read-only;
     /// surfaces as an `Int` (`0` when the route is not OSPF, so a
     /// BIRD-style `if ospf_metric1 > 100 then reject;` no-ops on
@@ -679,57 +679,57 @@ pub enum RouteFieldKind {
     /// BIRD spells it `ospf_metric1`; the BIRD translator renames
     /// it to `ospf.metric1`.
     OspfMetric1,
-    /// `ospf.metric2` — RFC 2328 §16.4 / RFC 5340 §4.8.5, the
+    /// `ospf.metric2` - RFC 2328 section 16.4 / RFC 5340 section 4.8.5, the
     /// type-2 external OSPF metric (the E-bit-set LSA metric the
-    /// §16.4 (6) type-2 preference ranks against — alone; the
+    /// section 16.4 (6) type-2 preference ranks against - alone; the
     /// cost to the ASBR breaks the tie, and that cost lives in
     /// `ospf.metric1` for type-2 externals in lr's
     /// `preference.metric` model). Read-only; surfaces as an
-    /// `Int` (`0` when the route is not a type-2 external — i.e.
+    /// `Int` (`0` when the route is not a type-2 external - i.e.
     /// a non-OSPF route, an OSPF intra-area / inter-area route,
-    /// or an OSPF type-1 external route — mirroring BIRD's eattr
+    /// or an OSPF type-1 external route - mirroring BIRD's eattr
     /// default for an unattached `ospf_metric2` reference). The
     /// `defined(ospf.metric2)` predicate distinguishes "not a
     /// type-2 external" from "type-2 external with metric 0"
     /// via `has_metric2`. BIRD spells it `ospf_metric2`; the
     /// BIRD translator renames it to `ospf.metric2`.
     OspfMetric2,
-    /// `ospf.tag` — RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3 /
-    /// RFC 5340 §A.4.7 T bit / RFC 8362 §3.6 External-Prefix
+    /// `ospf.tag` - RFC 2328 section A.4.5 bullet h / RFC 3101 section 2.3 /
+    /// RFC 5340 section A.4.7 T bit / RFC 8362 section 3.6 External-Prefix
     /// sub-TLV 3, the 32-bit external route tag carried in
     /// type-5 / type-7 AS-external-LSA bodies. Read-only;
-    /// surfaces as an `Int` (`0` when the route carries no tag —
+    /// surfaces as an `Int` (`0` when the route carries no tag -
     /// a non-OSPF route, an OSPF intra-area / inter-area route,
-    /// or a v3 external without the T bit set — mirroring
+    /// or a v3 external without the T bit set - mirroring
     /// BIRD's eattr default for an unattached `ospf_tag`
     /// reference). The `defined(ospf.tag)` predicate
     /// distinguishes "no tag" from "tag of zero" via `has_tag`.
     /// The v2 LSA body always carries a 4-byte tag field (zero
-    /// is well-formed per RFC 2328 §A.4.5), so a v2 external
+    /// is well-formed per RFC 2328 section A.4.5), so a v2 external
     /// always surfaces `Some(t)` and `defined(ospf.tag)` is
     /// true even when the tag is zero; the v3 form's T bit
-    /// distinguishes "no tag" from "tag of zero" — a v3
+    /// distinguishes "no tag" from "tag of zero" - a v3
     /// external without the T bit set reads as `0` / not
     /// defined. BIRD spells it `ospf_tag`; the BIRD translator
     /// renames it to `ospf.tag`.
     OspfTag,
-    /// `ospf.router_id` — RFC 2328 §A.4 `Advertising Router`
-    /// field / RFC 5340 §A.4 the same field on every v3 LSA, the
+    /// `ospf.router_id` - RFC 2328 section A.4 `Advertising Router`
+    /// field / RFC 5340 section A.4 the same field on every v3 LSA, the
     /// 32-bit OSPF Router-ID of the router that originated the
     /// LSA the route was computed from (the Router-LSA's
     /// advertising router for intra-area stub routes; the
-    /// Network-LSA's advertising router — the DR — for
+    /// Network-LSA's advertising router - the DR - for
     /// intra-area transit routes; the summary-LSA's advertising
-    /// router — the ABR — for inter-area routes; the
-    /// AS-external-LSA's advertising router — the ASBR — for
+    /// router - the ABR - for inter-area routes; the
+    /// AS-external-LSA's advertising router - the ASBR - for
     /// external routes). Read-only; surfaces as an `Int` (`0`
-    /// when the route carries no OSPF router-id attribute — a
+    /// when the route carries no OSPF router-id attribute - a
     /// non-OSPF route, or an OSPF route whose computation could
-    /// not identify the originating LSA's advertising router —
+    /// not identify the originating LSA's advertising router -
     /// mirroring BIRD's eattr default for an unattached
     /// `ospf_router_id` reference). The `defined(ospf.router_id)`
     /// predicate distinguishes "no attribute" from "attribute
-    /// present but zero" via `has_router_id`. RFC 2328 §3.1.b
+    /// present but zero" via `has_router_id`. RFC 2328 section 3.1.b
     /// recommends a non-zero Router-ID but does not forbid
     /// 0.0.0.0, so an OSPF route with Router-ID 0.0.0.0 reads
     /// as `0` for `ospf.router_id == 0` and
@@ -737,34 +737,31 @@ pub enum RouteFieldKind {
     /// `ospf_router_id`; the BIRD translator renames it to
     /// `ospf.router_id`.
     OspfRouterId,
-    /// `babel.metric` — RFC 8966 §3.2 + §3.4.3, the route's primary
-    /// Babel metric (the value the Update TLV advertised, folded
-    /// into `route.preference.metric` by the Babel route
-    /// computation after applying the receiver-side link cost —
-    /// the field the decision process ranks against, lowest-
-    /// metric feasible route wins per RFC 8966 §3.5.1). Read-only;
-    /// surfaces as an `Int` (`0` when the route is not Babel, so
-    /// the canonical idiom `if babel.metric > 100 then reject;`
-    /// no-ops on non-Babel routes the same way it does in BIRD).
-    /// The `defined(babel.metric)` predicate distinguishes
-    /// "non-Babel route" from "Babel route with metric 0" via
-    /// `has_metric`. BIRD spells it `babel_metric`; the BIRD
-    /// translator renames it to `babel.metric`. The same shape
-    /// `ospf.metric1` exposes for OSPF (both read a struct field,
-    /// no BTreeMap lookup, no allocation); the peephole pass's
-    /// `BranchFieldIntCmp` fast path fuses `babel.metric == N` /
-    /// `> N` / etc. comparisons the same way it fuses
-    /// `ospf.metric1` / `bgp.local_pref` / `bgp.med` / `bgp.otc`.
+    /// `babel.metric` - RFC 8966 section 3.2 + section 3.4.3, the route's
+    /// primary Babel metric (the value the Update TLV advertised, folded into
+    /// `route.preference.metric` by the Babel route computation after applying
+    /// the receiver-side link cost - the field the decision process ranks
+    /// against, lowest- metric feasible route wins per RFC 8966 section 3.5.1).
+    /// Read-only; surfaces as an `Int` (`0` when the route is not Babel, so the
+    /// canonical idiom `if babel.metric > 100 then reject;` no-ops on non-Babel
+    /// routes the same way it does in BIRD). The `defined(babel.metric)`
+    /// predicate distinguishes "non-Babel route" from "Babel route with metric
+    /// 0" via `has_metric`. BIRD spells it `babel_metric`; the BIRD translator
+    /// renames it to `babel.metric`. The same shape `ospf.metric1` exposes for
+    /// OSPF (both read a struct field, no BTreeMap lookup, no allocation); the
+    /// peephole pass's `BranchFieldIntCmp` fast path fuses `babel.metric == N`
+    /// / `> N` / etc. comparisons the same way it fuses `ospf.metric1` /
+    /// `bgp.local_pref` / `bgp.med` / `bgp.otc`.
     BabelMetric,
-    /// `babel.seqno` — RFC 8966 §3.2 + §4.6.9, the route's 16-bit
+    /// `babel.seqno` - RFC 8966 section 3.2 + section 4.6.9, the route's 16-bit
     /// unsigned Babel sequence number (the source's sequence
     /// number the feasibility machinery ranks against per RFC
-    /// 8966 §3.4.2). Read-only; surfaces as an `Int` (`0` when
+    /// 8966 section 3.4.2). Read-only; surfaces as an `Int` (`0` when
     /// the route is not Babel, mirroring BIRD's eattr default
     /// for an unattached `babel_seqno` reference). The
     /// `defined(babel.seqno)` predicate distinguishes "non-Babel
     /// route" from "Babel route with seqno 0" via `has_seqno`
-    /// (RFC 8966 §3.1 treats 0 as a valid sequence number — the
+    /// (RFC 8966 section 3.1 treats 0 as a valid sequence number - the
     /// wrapping arithmetic `(seqno as i16).wrapping_sub(...)`
     /// ranks against it the same as any other value). BIRD
     /// spells it `babel_seqno`; the BIRD translator renames it
@@ -776,13 +773,13 @@ pub enum RouteFieldKind {
     /// `> N` / etc. comparisons the same way it fuses
     /// `ospf.metric2` / `ospf.tag` / `ospf.router_id`.
     BabelSeqno,
-    /// `babel.router_id` — RFC 8966 §3.2 + §4.6.8, the route's
+    /// `babel.router_id` - RFC 8966 section 3.2 + section 4.6.8, the route's
     /// 64-bit Babel Router-ID (the EUI-64-style value the
     /// route's source claims; carried in every Update TLV's
     /// Router-Id TLV so the receiver pairs the route with its
     /// source). Read-only; surfaces as an `Int` (`0` when the
     /// route is not Babel, mirroring BIRD's eattr default for
-    /// an unattached `babel_router_id` reference — though BIRD
+    /// an unattached `babel_router_id` reference - though BIRD
     /// stores the value as an opaque 8-byte bytestring under
     /// `EAF_TYPE_OPAQUE`, lr's DSL exposes it as a 64-bit
     /// `Int` for the canonical `defined(babel.router_id)`
@@ -806,55 +803,55 @@ pub enum RouteFieldKind {
     /// same way it fuses `ospf.router_id` / `ospf.metric2` /
     /// `ospf.tag`.
     BabelRouterId,
-    /// `bgp.lrxp.verified` — issue #81, true when the route carries a
+    /// `bgp.lrxp.verified` - issue #81, true when the route carries a
     /// verified LRXP record set (tag-checked at ingress). Read-only;
     /// `false` when the route carries no LRXP attribute (the non-LRXP
     /// peer fallback), partial-transit forwarding material, or a
     /// malformed store. The single bool an operator gates on when a
     /// policy should apply only to LRXP-carrying routes.
     LrxpVerified,
-    /// `bgp.lrxp.partial_transit` — issue #81, true when the route
+    /// `bgp.lrxp.partial_transit` - issue #81, true when the route
     /// carries partial-transit LRXP forwarding material (the
-    /// attribute crossed a non-lr hop, design §7). Read-only.
+    /// attribute crossed a non-lr hop, design section 7). Read-only.
     LrxpPartialTransit,
-    /// `bgp.lrxp.hint.rank` — issue #81 / design §5.1, the sender's
+    /// `bgp.lrxp.hint.rank` - issue #81 / design section 5.1, the sender's
     /// best-path rank for this path among its alternates (1 = the
     /// path the sender itself uses). Read-only; `0` when the route
     /// carries no verified hint record (the non-LRXP peer fallback).
     LrxpHintRank,
-    /// `bgp.lrxp.hint.damp_fom` — issue #81 / design §5.1, the
+    /// `bgp.lrxp.hint.damp_fom` - issue #81 / design section 5.1, the
     /// sender's route-flap figure of merit (0 when damping is off).
     /// Read-only; `0` when absent.
     LrxpHintDampFom,
-    /// `bgp.lrxp.hint.igp_cost` — issue #81 / design §5.1, the
+    /// `bgp.lrxp.hint.igp_cost` - issue #81 / design section 5.1, the
     /// sender's IGP cost to this path's next hop. Read-only; `0` when
     /// absent.
     LrxpHintIgpCost,
-    /// `bgp.lrxp.policy.role` — issue #81 / design §5.2, the sender's
+    /// `bgp.lrxp.policy.role` - issue #81 / design section 5.2, the sender's
     /// RFC 9234 role claim for this session (advisory). Read-only;
     /// `255` (unspecified) when absent.
     LrxpPolicyRole,
-    /// `bgp.lrxp.policy.import_digest` — issue #81 / design §5.2, the
+    /// `bgp.lrxp.policy.import_digest` - issue #81 / design section 5.2, the
     /// sender's SipHash-2-4 import-filter digest as a lowercase hex
     /// string. Read-only; empty string when absent.
     LrxpPolicyImportDigest,
-    /// `bgp.lrxp.policy.export_digest` — issue #81 / design §5.2, the
+    /// `bgp.lrxp.policy.export_digest` - issue #81 / design section 5.2, the
     /// sender's SipHash-2-4 export-filter digest as a lowercase hex
     /// string. Read-only; empty string when absent.
     LrxpPolicyExportDigest,
-    /// `bgp.lrxp.origin.origin_as` — issue #81 / design §5.3, the
+    /// `bgp.lrxp.origin.origin_as` - issue #81 / design section 5.3, the
     /// origin AS the attestation authorises. Read-only; `0` when
     /// absent.
     LrxpOriginAs,
-    /// `bgp.lrxp.origin.max_valid_len` — issue #81 / design §5.3, the
+    /// `bgp.lrxp.origin.max_valid_len` - issue #81 / design section 5.3, the
     /// maximum prefix length the origin authorises. Read-only; `0`
     /// when absent.
     LrxpOriginMaxValidLen,
-    /// `bgp.lrxp.origin.expiry` — issue #81 / design §5.3, the
+    /// `bgp.lrxp.origin.expiry` - issue #81 / design section 5.3, the
     /// absolute timestamp after which the record expires. Read-only;
     /// `0` when absent.
     LrxpOriginExpiry,
-    /// `roa.state` — the RFC 6811 validation outcome for the
+    /// `roa.state` - the RFC 6811 validation outcome for the
     /// route's prefix + origin AS. Read-only.
     RoaState,
 }

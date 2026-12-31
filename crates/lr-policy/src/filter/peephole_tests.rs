@@ -12,7 +12,7 @@ fn field(kind: RouteFieldKind) -> RouteField {
 /// `let a = 6; let b = 7; if a * b == 42 then accept; reject;`
 /// folds all the way to `Push(6); StoreVar(a); Push(7);
 /// StoreVar(b); Accept; Reject` (the dead `Push`/`StoreVar`
-/// pairs remain — dead-store elimination is a later phase).
+/// pairs remain - dead-store elimination is a later phase).
 #[test]
 fn folds_let_constants_through_arithmetic_and_comparison() {
     let code = vec![
@@ -47,7 +47,7 @@ fn folds_let_constants_through_arithmetic_and_comparison() {
     assert_eq!(opt, expected);
 }
 
-/// `if true then accept; reject;` folds to `Accept; Reject` —
+/// `if true then accept; reject;` folds to `Accept; Reject` -
 /// the constant `true` is a literal Push, not a `let` constant.
 #[test]
 fn folds_constant_true_branch_to_accept() {
@@ -63,7 +63,7 @@ fn folds_constant_true_branch_to_accept() {
 }
 
 /// `if false then accept; reject;` folds to `Jump(reject); accept;
-/// reject;` — the dead-branch pass turns `Push(Bool(false));
+/// reject;` - the dead-branch pass turns `Push(Bool(false));
 /// JumpIfFalse(X)` into `Jump(X)`, skipping the `Accept`. The
 /// unreachable `Accept` stays in the code array (dead-code
 /// elimination is a later phase); the VM never executes it.
@@ -87,7 +87,7 @@ fn folds_constant_false_branch_to_reject() {
     assert_eq!(opt, expected);
 }
 
-/// `1 / 0` must NOT fold — the runtime DivByZero error must
+/// `1 / 0` must NOT fold - the runtime DivByZero error must
 /// surface exactly as the unoptimised code surfaces it.
 #[test]
 fn does_not_fold_division_by_zero() {
@@ -113,7 +113,7 @@ fn does_not_fold_division_by_zero() {
     );
 }
 
-/// `i64::MIN * -1` overflows — must NOT fold.
+/// `i64::MIN * -1` overflows - must NOT fold.
 #[test]
 fn does_not_fold_arithmetic_overflow() {
     let min = i64::MIN;
@@ -137,7 +137,7 @@ fn does_not_fold_arithmetic_overflow() {
     );
 }
 
-/// `1 << 64` is a BadShift — must NOT fold.
+/// `1 << 64` is a BadShift - must NOT fold.
 #[test]
 fn does_not_fold_bad_shift() {
     let code = vec![
@@ -192,7 +192,7 @@ fn folds_neg_on_int_literal() {
     );
 }
 
-/// `i64::MIN; Neg` overflows — must NOT fold.
+/// `i64::MIN; Neg` overflows - must NOT fold.
 #[test]
 fn does_not_fold_neg_overflow() {
     let min = i64::MIN;
@@ -237,7 +237,7 @@ fn threads_chained_unconditional_jumps() {
 }
 
 /// Constant propagation is invalidated at control-flow joins:
-/// `let a = 1; JumpIfFalse(X); LoadVar(a)` — after the
+/// `let a = 1; JumpIfFalse(X); LoadVar(a)` - after the
 /// `JumpIfFalse`, the constant map is cleared, so the
 /// `LoadVar(a)` stays a `LoadVar` (not propagated to
 /// `Push(1)`).
@@ -278,7 +278,7 @@ fn invalidates_constants_at_control_flow_join() {
 /// Constant propagation does not cross a jump *landing point*
 /// either: `JumpIfFalse(4); Push(2); StoreVar(x); [4] LoadVar(x)`
 /// is the shape a bare `then` statement compiles to (`if c then
-/// let x = 2;` binds `x` in the enclosing scope — no `PushScope`).
+/// let x = 2;` binds `x` in the enclosing scope - no `PushScope`).
 /// The false path jumps straight to the `LoadVar`, so the constant
 /// recorded by the fall-through `StoreVar` must not reach it: the
 /// optimized VM would read `2` where the interpreter reports an
@@ -310,7 +310,7 @@ fn does_not_propagate_constants_across_jump_landing_point() {
     );
 }
 
-/// `if bgp.local_pref > 100 then accept; reject;` — the canonical
+/// `if bgp.local_pref > 100 then accept; reject;` - the canonical
 /// import-policy shape and the documented `#19` hotspot. P6 fuses
 /// the four-instruction pattern `LoadField(int); Push(Int(c));
 /// Bin(Cmp); JumpIf*(t)` into one `BranchFieldIntCmp { .. }`
@@ -344,7 +344,7 @@ fn fuses_local_pref_branch_pattern() {
 
 /// The fusion pass only fires on the four int-typed fields.
 /// `if proto == "bgp" then accept; reject;` reads the `Proto`
-/// field which returns `Value::Str(_)` — `is_int_field` rejects
+/// field which returns `Value::Str(_)` - `is_int_field` rejects
 /// it, and the unfused four-instruction sequence stays.
 #[test]
 fn does_not_fuse_non_int_field_branch() {
@@ -357,7 +357,7 @@ fn does_not_fuse_non_int_field_branch() {
         Instr::Reject { from_stack: false },
     ];
     let opt = optimize(code.clone());
-    // Pass-through — no fold, no fusion.
+    // Pass-through - no fold, no fusion.
     assert_eq!(opt, code);
 }
 
@@ -379,18 +379,18 @@ fn does_not_fuse_non_comparison_op() {
         Instr::Reject { from_stack: false },
     ];
     let opt = optimize(code.clone());
-    // Pass-through — no fold, no fusion.
+    // Pass-through - no fold, no fusion.
     assert_eq!(opt, code);
 }
 
 /// The fusion pass refuses to fire when an external jump lands
 /// inside the four-instruction pattern. The `Push(Int(c))` at
-/// index 1 is the target of an external `Jump(1)` at the end —
+/// index 1 is the target of an external `Jump(1)` at the end -
 /// fusing it would skip the stack push the external jump expects.
 #[test]
 fn does_not_fuse_when_jump_lands_in_pattern() {
     // LoadField(0); Push(Int(100))(1); Bin(Gt)(2); JumpIfFalse(5)(3);
-    // Accept(4); Reject(5); Jump(1)(6) — the trailing Jump
+    // Accept(4); Reject(5); Jump(1)(6) - the trailing Jump
     // targets `Push`, blocking the fuse.
     let code = vec![
         Instr::LoadField(field(RouteFieldKind::BgpLocalPref)),
@@ -412,7 +412,7 @@ fn does_not_fuse_when_jump_lands_in_pattern() {
 /// `jump_if_true: true` so the VM inverts the comparison's
 /// result correctly. The fused `target` is the
 /// `Reject`'s new index (1) after the pattern's four
-/// instructions collapse to one — the pass's old-to-new
+/// instructions collapse to one - the pass's old-to-new
 /// index map rewrites the original `JumpIfTrue(4)` target
 /// through the consumed-instruction remap.
 #[test]
@@ -438,7 +438,7 @@ fn fuses_jump_if_true_direction() {
     assert_eq!(opt, expected);
 }
 
-/// Empty filter — optimize is a no-op.
+/// Empty filter - optimize is a no-op.
 #[test]
 fn no_op_on_empty_code() {
     let code: Vec<Instr> = vec![];

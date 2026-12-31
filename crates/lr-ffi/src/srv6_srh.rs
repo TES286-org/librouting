@@ -1,10 +1,10 @@
-//! lr-srv6 gap-closure FFI — `Srh` opaque handle + builder methods +
+//! lr-srv6 gap-closure FFI - `Srh` opaque handle + builder methods +
 //! `Sid` / `Locator` FromStr / Display.
 //!
-//! Issue #92 — gap closure: the SRH FFI exposed only the flat-bytes
+//! Issue #92 - gap closure: the SRH FFI exposed only the flat-bytes
 //! `lr_srv6_encode_srh` / `_decode_srh` codec pair. The structured
 //! `Srh` struct (with builder methods for `next_header`, `flags`,
-//! `tag`, `tlvs`, `segments_left`) was unreachable from C — a C
+//! `tag`, `tlvs`, `segments_left`) was unreachable from C - a C
 //! embedder could encode a basic SRH but could not set any of the
 //! header fields beyond the segment list. This batch reifies the
 //! SRH as an opaque handle so the full builder surface is available.
@@ -29,12 +29,12 @@ const LR_ERR_NULL: i32 = LrError::Null as i32;
 /// Shared hostile-count gate for the SRH constructors: the caller
 /// takes `count` straight from C, and the constructors build a slice
 /// of `count * 16` bytes plus a `Vec` with capacity `count`. The
-/// constructors reject a larger count up front — a hostile count
+/// constructors reject a larger count up front - a hostile count
 /// would otherwise multiply-wrap the slice length or abort inside
 /// `Vec::with_capacity` (uncatchable under `panic = "abort"`,
 /// defeating the negative-return contract).
 ///
-/// The wire maximum is `LR_SRV6_MAX_SEGMENTS` (RFC 8754 §2: the list
+/// The wire maximum is `LR_SRV6_MAX_SEGMENTS` (RFC 8754 section 2: the list
 /// length must round-trip `Hdr Ext Len`). Byte-length overflow and an
 /// over-maximum count produce distinct messages: only the latter
 /// names the segment maximum, so `lr_srv6_srh_last_err_code` maps it
@@ -95,12 +95,12 @@ unsafe fn borrow_srh_mut(s: lr_srv6_srh_t) -> Option<&'static mut Srh> {
 }
 
 // =========================================================================
-// Srh opaque handle (RFC 8754 §2 — IPv6 Segment Routing Header)
+// Srh opaque handle (RFC 8754 section 2 - IPv6 Segment Routing Header)
 // =========================================================================
 
 /// Construct an SRH from a flat array of SID bytes. Each SID is 16
 /// bytes; `data` must be `count * 16` bytes long. `segments_left`
-/// defaults to `count - 1` (RFC 8754 §4.2 — the sender's view).
+/// defaults to `count - 1` (RFC 8754 section 4.2 - the sender's view).
 ///
 /// Returns NULL on a panic, on an SRH construction error (empty
 /// segment list, too many segments, segments_left out of range) or
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn lr_srv6_srh_new(data: *const u8, count: usize) -> lr_sr
     )
 }
 
-/// Construct an SRH with an explicit `segments_left` (RFC 8754 §4.2).
+/// Construct an SRH with an explicit `segments_left` (RFC 8754 section 4.2).
 /// `segments_left_present = 0` defaults to `count - 1`.
 ///
 /// # Safety
@@ -188,7 +188,7 @@ pub unsafe extern "C" fn lr_srv6_srh_new_with_segments_left(
     )
 }
 
-/// Set the Next Header field (RFC 8200 §2). Builder-style — returns
+/// Set the Next Header field (RFC 8200 section 2). Builder-style - returns
 /// 0 on success. The handle is modified in place.
 ///
 /// # Safety
@@ -209,7 +209,7 @@ pub unsafe extern "C" fn lr_srv6_srh_set_next_header(srh: lr_srv6_srh_t, next_he
     )
 }
 
-/// Set the SRH flags byte (RFC 8754 §2.1 — currently only OAM/HMAC
+/// Set the SRH flags byte (RFC 8754 section 2.1 - currently only OAM/HMAC
 /// bits are defined).
 ///
 /// # Safety
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn lr_srv6_srh_set_flags(srh: lr_srv6_srh_t, flags: u8) ->
     )
 }
 
-/// Set the SRH tag field (RFC 8754 §2.4 — opaque to the data plane).
+/// Set the SRH tag field (RFC 8754 section 2.4 - opaque to the data plane).
 ///
 /// # Safety
 /// `srh` must be a valid handle.
@@ -246,7 +246,7 @@ pub unsafe extern "C" fn lr_srv6_srh_set_tag(srh: lr_srv6_srh_t, tag: u16) -> i3
     )
 }
 
-/// Set the SRH TLVs (RFC 8754 §2.5 — variable-length TLV bytes
+/// Set the SRH TLVs (RFC 8754 section 2.5 - variable-length TLV bytes
 /// appended after the segment list).
 ///
 /// # Safety
@@ -283,7 +283,7 @@ pub unsafe extern "C" fn lr_srv6_srh_next_header(srh: lr_srv6_srh_t) -> u8 {
     )
 }
 
-/// Read the segments_left field (RFC 8754 §2.3 — index of the
+/// Read the segments_left field (RFC 8754 section 2.3 - index of the
 /// current destination in the segment list). Returns 0 on a NULL
 /// handle.
 #[no_mangle]
@@ -294,7 +294,7 @@ pub unsafe extern "C" fn lr_srv6_srh_segments_left(srh: lr_srv6_srh_t) -> u8 {
     )
 }
 
-/// Read the last_entry field (RFC 8754 §2.3 — index of the last
+/// Read the last_entry field (RFC 8754 section 2.3 - index of the last
 /// segment in the list). Returns 0 on a NULL handle.
 #[no_mangle]
 pub unsafe extern "C" fn lr_srv6_srh_last_entry(srh: lr_srv6_srh_t) -> u8 {
@@ -382,8 +382,8 @@ pub unsafe extern "C" fn lr_srv6_srh_tlvs(srh: lr_srv6_srh_t, out: *mut lr_bytes
 }
 
 /// Read the first segment (the destination address the sender puts on
-/// the outer IPv6 header — RFC 8754 §4.1; on the wire it sits at
-/// Segment List[Last Entry], §2) into `*out` (16 bytes). Returns 0 on
+/// the outer IPv6 header - RFC 8754 section 4.1; on the wire it sits at
+/// Segment List[Last Entry], section 2) into `*out` (16 bytes). Returns 0 on
 /// success,
 /// `LR_ERR_NULL` on a NULL handle or NULL `out`, `LR_ERR_INVALID_HANDLE`
 /// when the SRH has no segments.
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn lr_srv6_srh_first_segment(srh: lr_srv6_srh_t, out: *mut
 }
 
 /// Encode the SRH into a freshly-allocated `lr_bytes_t` (RFC 8754
-/// §2 wire form — 8-octet fixed header + segment list + TLVs). The
+/// section 2 wire form - 8-octet fixed header + segment list + TLVs). The
 /// caller owns the bytes and must free them via `lr_bytes_free`.
 ///
 /// # Safety
@@ -461,12 +461,12 @@ pub unsafe extern "C" fn lr_srv6_srh_free(srh: lr_srv6_srh_t) {
 // Sid / Locator FromStr + Display (RFC 4291 textual form)
 // =========================================================================
 
-/// Parse a NUL-terminated IPv6 address string (RFC 4291 §2.2 textual
+/// Parse a NUL-terminated IPv6 address string (RFC 4291 section 2.2 textual
 /// form, the same input `Sid::from_str` accepts) into a `Sid` (16-byte
 /// octet array).
 ///
 /// # Returns
-/// - `0` on success — the 16 raw bytes are written to `out`.
+/// - `0` on success - the 16 raw bytes are written to `out`.
 /// - `LR_ERR_NULL` (-1) on a NULL `s` or `out`.
 /// - `LR_ERR_BAD_UTF8` (-3) when `s` is not valid UTF-8.
 /// - `LR_ERR_PANIC` (-4) on a panic inside the parser.
@@ -478,7 +478,7 @@ pub unsafe extern "C" fn lr_srv6_srh_free(srh: lr_srv6_srh_t) {
 ///   - `4` = `WrongLength`
 ///
 /// Use [`lr_srv6_sid_parse_error_name`] to render the discriminant as
-/// the variant name. Mirrors `Sid::from_str` in `lr_srv6::sid` — the
+/// the variant name. Mirrors `Sid::from_str` in `lr_srv6::sid` - the
 /// discriminants are stable across the C ABI surface.
 ///
 /// # Safety
@@ -503,7 +503,7 @@ pub unsafe extern "C" fn lr_srv6_sid_from_str(s: *const std::os::raw::c_char, ou
                 }
                 Err(e) => {
                     // Map the SidParseError variant to its discriminant code
-                    // (1..=4 — see `lr_srv6_sid_parse_error_name`). The C ABI
+                    // (1..=4 - see `lr_srv6_sid_parse_error_name`). The C ABI
                     // return type stays `i32` so positive values signal a
                     // parse-error variant, while negative values carry the
                     // generic LrError codes.
@@ -560,7 +560,7 @@ pub unsafe extern "C" fn lr_srv6_sid_to_str(sid: *const u8) -> *const std::os::r
 }
 
 /// Parse a NUL-terminated `<addr>/<block_bits>` string (RFC 4291 +
-/// RFC 8754 §3.1 textual form) into a `Locator`. Writes the 16-byte
+/// RFC 8754 section 3.1 textual form) into a `Locator`. Writes the 16-byte
 /// address to `out_addr` and the block_bits to `*out_block_bits`.
 ///
 /// # Returns
@@ -578,7 +578,7 @@ pub unsafe extern "C" fn lr_srv6_sid_to_str(sid: *const u8) -> *const std::os::r
 ///
 /// Use [`lr_srv6_locator_parse_error_name`] to render the discriminant
 /// as the variant name. Mirrors `Locator::from_str` in
-/// `lr_srv6::locator` — the discriminants are stable across the C ABI
+/// `lr_srv6::locator` - the discriminants are stable across the C ABI
 /// surface.
 ///
 /// # Safety
@@ -623,12 +623,11 @@ pub unsafe extern "C" fn lr_srv6_locator_from_str(
     )
 }
 
-/// Format a `Locator` (16 raw address bytes + block_bits) as the
-/// canonical RFC 5952 §4 + RFC 8754 §3.1 `<addr>/<bits>` form. The
-/// address portion is rendered through `Sid`'s `Display` impl so the
-/// output matches `Locator::Display` in `lr_srv6::locator` exactly —
-/// runs of >= 2 zero hextets are compressed to `::`, leading zeros
-/// inside each hextet are dropped.
+/// Format a `Locator` (16 raw address bytes + block_bits) as the canonical RFC
+/// 5952 section 4 + RFC 8754 section 3.1 `<addr>/<bits>` form. The address
+/// portion is rendered through `Sid`'s `Display` impl so the output matches
+/// `Locator::Display` in `lr_srv6::locator` exactly - runs of >= 2 zero hextets
+/// are compressed to `::`, leading zeros inside each hextet are dropped.
 ///
 /// Returns a thread-local pointer (valid until the next call to
 /// `lr_srv6_sid_to_str` / `lr_srv6_locator_to_str` on this thread).
@@ -674,12 +673,12 @@ use core::str::FromStr;
 
 // ---- SRv6 Srh accessors ----
 
-/// Read the SRH's `current_destination` — the SID the packet is
+/// Read the SRH's `current_destination` - the SID the packet is
 /// currently forwarded to: the WIRE `Segment List[Segments Left]`
-/// (RFC 8754 §4.3.1 S16), which in the builder's visit-order storage
+/// (RFC 8754 section 4.3.1 S16), which in the builder's visit-order storage
 /// is `segments[len - 1 - segments_left]`. At the source
-/// (`segments_left == last_entry`) that is the first segment visited —
-/// the outer DA at the sender (§4.1). Writes the 16-byte SID to
+/// (`segments_left == last_entry`) that is the first segment visited -
+/// the outer DA at the sender (section 4.1). Writes the 16-byte SID to
 /// `*out`. Returns 0 on
 /// success, 1 when the SRH has no segments, `LR_ERR_NULL` on a NULL
 /// handle / pointer.
@@ -730,7 +729,7 @@ pub unsafe extern "C" fn lr_srv6_srh_is_empty(srh: lr_srv6_srh_t) -> u8 {
     )
 }
 
-/// `Hdr Ext Len` field (RFC 8754 §2.1 — the routing extension
+/// `Hdr Ext Len` field (RFC 8754 section 2.1 - the routing extension
 /// header's length in 8-octet units, excluding the first 8 octets).
 #[no_mangle]
 pub unsafe extern "C" fn lr_srv6_srh_hdr_ext_len(srh: lr_srv6_srh_t) -> u8 {
@@ -856,7 +855,7 @@ mod tests {
 
     /// `count` comes straight from C. A count whose `count * 16` byte
     /// length wraps, or one above the wire maximum, used to reach
-    /// `from_raw_parts` / `Vec::with_capacity` — the wrapped length
+    /// `from_raw_parts` / `Vec::with_capacity` - the wrapped length
     /// trusted an OOB read, and the huge capacity aborted the process
     /// (uncatchable under `panic = "abort"`). Both constructors now
     /// answer NULL with the count named in the last-error string.
@@ -865,7 +864,7 @@ mod tests {
         let one_sid = sid_bytes("fcbb:bb00::1");
         // A count whose byte length does not fit a usize (near the
         // top of the range): checked_mul rejects it before any slice
-        // or Vec is built. `data` points at one valid SID — the call
+        // or Vec is built. `data` points at one valid SID - the call
         // must not read anything.
         let srh = unsafe { lr_srv6_srh_new(one_sid.as_ptr(), usize::MAX) };
         assert!(srh.is_null());

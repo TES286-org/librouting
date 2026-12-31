@@ -1,4 +1,4 @@
-//! ROA loader — format parsers for Route Origin Authorization sources
+//! ROA loader - format parsers for Route Origin Authorization sources
 //!.
 //!
 //! The loader recognises four on-the-wire formats. Two are pure parsers
@@ -6,7 +6,7 @@
 //!
 //! | Format | Description | Reference |
 //! | --- | --- | --- |
-//! | `native` | TOML `[[roa]]` array-of-tables, mirrors the daemon's `roa { … }` config block | [`parse_native`] |
+//! | `native` | TOML `[[roa]]` array-of-tables, mirrors the daemon's `roa { ... }` config block | [`parse_native`] |
 //! | `bird` | BIRD 2 `roa table` body, `roa PREFIX max N as N;` per line | [`parse_bird`] |
 //!
 //! The other two are **transform formats**: they run an operator-supplied
@@ -29,7 +29,7 @@
 //! `native` is the canonical lr shape: a TOML subset restricted to
 //! `[[roa]]` array-of-tables with `prefix`, `max_length` (or
 //! `max_len`), and `asn` (or `origin_as`) keys. `bird` accepts the
-//! body of a BIRD `roa table NAME { ... }` block — the same lines
+//! body of a BIRD `roa table NAME { ... }` block - the same lines
 //! one would `include "/path/to/file.roa";`.
 //!
 //! # Why jq / awk expressions, not fixed parsers
@@ -50,17 +50,18 @@
 //! `awk` one-liner (`{ printf "roa %s max %s as %s;\n", $2, $3, $1 }`)
 //! turns every possible ROA source shape into a one-line config entry.
 //! The transform programs output BIRD-format lines, which the existing
-//! [`parse_bird`] parser handles — the same parser that accepts BIRD's
+//! [`parse_bird`] parser handles - the same parser that accepts BIRD's
 //! own `roa table` fragments.
 //!
 //! # RFC references
 //!
-//! * RFC 6482 — A Profile for Resource Certificate Lists (ROA object)
-//! * RFC 6811 §2 — prefix-origin validation algorithm
-//! * RFC 8210 — RPKI-Router Transport Protocol (the live update side)
-//! * <https://bird.nic.cz/doc/bird-2.16.2.html> §6 — BIRD `roa table` syntax
-//! * <https://stedolan.github.io/jq/manual/> — jq program syntax
-//! * <https://www.gnu.org/software/gawk/manual/gawk.html> — awk program syntax
+//! * RFC 6482 - A Profile for Resource Certificate Lists (ROA object)
+//! * RFC 6811 section 2 - prefix-origin validation algorithm
+//! * RFC 8210 - RPKI-Router Transport Protocol (the live update side)
+//! * <https://bird.nic.cz/doc/bird-2.16.2.html> section 6 - BIRD `roa table`
+//!   syntax
+//! * <https://stedolan.github.io/jq/manual/> - jq program syntax
+//! * <https://www.gnu.org/software/gawk/manual/gawk.html> - awk program syntax
 //!
 //! # Performance
 //!
@@ -68,7 +69,7 @@
 //! parser splits on whitespace without allocating a `Vec<String>` per line.
 //! A 200k-entry BIRD file parses in well under a second on commodity
 //! hardware. The `jq` / `awk` transform formats add one process spawn
-//! per load — negligible for a source that refreshes every 3600 s.
+//! per load - negligible for a source that refreshes every 3600 s.
 
 use core::str::FromStr;
 
@@ -83,17 +84,17 @@ use crate::roa::{RoaEntry, RoaError};
 /// `awk` are **transform formats**: they run an operator-supplied program
 /// (see `daemon_roa_loader::run_jq` / `run_awk`) whose stdout is parsed
 /// as BIRD-format lines. Calling [`parse`] with `Jq` or `Awk` returns
-/// [`RoaLoaderError::TransformFormatDirect`] — the transform step must
+/// [`RoaLoaderError::TransformFormatDirect`] - the transform step must
 /// happen before the bytes reach the pure parser.
 ///
 /// `from_extension` infers the format from a path's extension when
 /// the operator does not pin one explicitly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoaFormat {
-    /// TOML `[[roa]]` array-of-tables — the canonical lr ROA shape
-    /// the daemon's `roa { … }` config block uses.
+    /// TOML `[[roa]]` array-of-tables - the canonical lr ROA shape
+    /// the daemon's `roa { ... }` config block uses.
     Native,
-    /// BIRD 2 `roa table` body — `roa PREFIX max N as N;` lines.
+    /// BIRD 2 `roa table` body - `roa PREFIX max N as N;` lines.
     /// Also the canonical **intermediate format** that `jq` / `awk`
     /// transform programs are expected to emit.
     Bird,
@@ -112,7 +113,7 @@ pub enum RoaFormat {
 }
 
 impl RoaFormat {
-    /// Lowercase wire name — `"native"`, `"bird"`, `"jq"`, `"awk"`.
+    /// Lowercase wire name - `"native"`, `"bird"`, `"jq"`, `"awk"`.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Native => "native",
@@ -172,7 +173,7 @@ pub enum RoaLoaderError {
     #[error("line {line_no}: bad prefix '{prefix}'")]
     BadPrefix { line_no: usize, prefix: String },
     /// A single record's `max_length` is out of range or below the
-    /// prefix length (RFC 6482 §3.3 invariant).
+    /// prefix length (RFC 6482 section 3.3 invariant).
     #[error("{0}")]
     InvalidEntry(#[from] RoaError),
     /// A single record's `asn` did not parse.
@@ -192,7 +193,7 @@ pub enum RoaLoaderError {
     /// [`parse`] function. The transform step runs in the daemon's
     /// loader thread (`daemon_roa_loader::run_jq` / `run_awk`),
     /// *before* the bytes reach this parser. Calling `parse` with a
-    /// transform format is a programming error — the caller must run
+    /// transform format is a programming error - the caller must run
     /// the transform first and pass the resulting BIRD text with
     /// [`RoaFormat::Bird`].
     #[error("transform format '{0}' cannot be parsed directly; run the jq/awk program first and parse its output as 'bird'")]
@@ -201,7 +202,7 @@ pub enum RoaLoaderError {
 
 /// Parse a buffer of the given format into ROA entries.
 ///
-/// Only `Native` and `Bird` are handled here — they are pure parsers
+/// Only `Native` and `Bird` are handled here - they are pure parsers
 /// that run directly on the source bytes. `Jq` and `Awk` are transform
 /// formats that require an operator-supplied program; the daemon's
 /// loader thread runs the program and passes its stdout back through
@@ -216,9 +217,9 @@ pub fn parse(text: &str, format: RoaFormat) -> Result<Vec<RoaEntry>, RoaLoaderEr
     }
 }
 
-/// Parse a native lr ROA file — a TOML subset restricted to `[[roa]]`
+/// Parse a native lr ROA file - a TOML subset restricted to `[[roa]]`
 /// array-of-tables. The schema is the same shape the daemon's
-/// `roa { … }` config block uses:
+/// `roa { ... }` config block uses:
 ///
 /// ```toml
 /// [[roa]]
@@ -233,7 +234,7 @@ pub fn parse(text: &str, format: RoaFormat) -> Result<Vec<RoaEntry>, RoaLoaderEr
 /// shape this narrow, and the daemon config reader stays its own
 /// parser in `lr-cli`.
 ///
-/// `prefix` is required (RFC 6482 §3.1 — a ROA without a prefix is
+/// `prefix` is required (RFC 6482 section 3.1 - a ROA without a prefix is
 /// meaningless). A `[[roa]]` block that sets `asn` but omits `prefix`
 /// is rejected at finalize time: the parser cannot default to
 /// `0.0.0.0/0` because that would silently authorise the entire IPv4
@@ -260,7 +261,7 @@ pub fn parse_native(text: &str) -> Result<Vec<RoaEntry>, RoaLoaderError> {
                 current = Some((None, None, None));
                 continue;
             }
-            // Unknown array-of-table — flush the current entry (if
+            // Unknown array-of-table - flush the current entry (if
             // any) and ignore the block. Forward compatibility: the
             // daemon's `[[peer]]` tables appear in the same file
             // without breaking ROA loading.
@@ -270,21 +271,21 @@ pub fn parse_native(text: &str) -> Result<Vec<RoaEntry>, RoaLoaderError> {
             continue;
         }
         if line.starts_with('[') && line.ends_with(']') {
-            // Plain `[section]` — not a ROA entry. Flush + skip.
+            // Plain `[section]` - not a ROA entry. Flush + skip.
             if let Some((p, ml, asn)) = current.take() {
                 entries.push(finalize_entry(p, ml, asn, line_no)?);
             }
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
-            // Not a key=value line and not a section header — skip
+            // Not a key=value line and not a section header - skip
             // silently (forward compat).
             continue;
         };
         let key = key.trim();
         let value = unquote_toml_value(value);
         let Some((ref mut prefix, ref mut max_length, ref mut asn)) = current else {
-            // Keys outside a [[roa]] table — ignore (the daemon's
+            // Keys outside a [[roa]] table - ignore (the daemon's
             // other top-level keys like `[bgp] local_as = ...` are
             // valid in the same file).
             continue;
@@ -310,7 +311,7 @@ pub fn parse_native(text: &str) -> Result<Vec<RoaEntry>, RoaLoaderError> {
                     asn: value.to_string(),
                 })?);
             }
-            _ => { /* unknown key in a [[roa]] table — ignore */ }
+            _ => { /* unknown key in a [[roa]] table - ignore */ }
         }
     }
     if let Some((p, ml, asn)) = current {
@@ -322,7 +323,7 @@ pub fn parse_native(text: &str) -> Result<Vec<RoaEntry>, RoaLoaderError> {
 /// Strip one pair of surrounding quotes from a TOML scalar value.
 ///
 /// Handles both basic (`"..."`) and literal (`'...'`) string forms
-/// per TOML §"Strings". A value without surrounding quotes is returned
+/// per TOML section "Strings". A value without surrounding quotes is returned
 /// unchanged (bare values like `true` and `123` are accepted). Unlike
 /// `str::trim_matches('"')`, this strips at most one matching pair, so
 /// a value like `"hello\"world"` is correctly stripped to `hello\"world`
@@ -367,11 +368,11 @@ fn strip_comment(raw: &str) -> &str {
 
 /// Build a `RoaEntry` from the parsed `(prefix, max_length, asn)`
 /// triple. `prefix = None` (the `[[roa]]` block omitted the `prefix`
-/// key) is a build error — RFC 6482 §3.1 requires the `prefix` field
+/// key) is a build error - RFC 6482 section 3.1 requires the `prefix` field
 /// and the parser must not default to `0.0.0.0/0` (which would
 /// silently authorise the entire IPv4 unicast space for the configured
 /// ASN). `max_length = None` means "exact prefix" (the common case);
-/// `asn = None` is a build error (RFC 6482 §3.2 requires it).
+/// `asn = None` is a build error (RFC 6482 section 3.2 requires it).
 fn finalize_entry(
     prefix: Option<Prefix>,
     max_length: Option<u8>,
@@ -380,12 +381,12 @@ fn finalize_entry(
 ) -> Result<RoaEntry, RoaLoaderError> {
     let prefix = prefix.ok_or_else(|| RoaLoaderError::Missing {
         line_no,
-        message: "[[roa]] without 'prefix' (RFC 6482 §3.1 — would default to 0.0.0.0/0)"
+        message: "[[roa]] without 'prefix' (RFC 6482 section 3.1 - would default to 0.0.0.0/0)"
             .to_string(),
     })?;
     let asn = asn.ok_or_else(|| RoaLoaderError::Missing {
         line_no,
-        message: "[[roa]] without 'asn' (RFC 6482 §3.2)".to_string(),
+        message: "[[roa]] without 'asn' (RFC 6482 section 3.2)".to_string(),
     })?;
     let entry = match max_length {
         Some(ml) => {
@@ -396,7 +397,7 @@ fn finalize_entry(
     Ok(entry)
 }
 
-/// Parse a BIRD ROA file — the body of a `roa table NAME { ... }`
+/// Parse a BIRD ROA file - the body of a `roa table NAME { ... }`
 /// block. Accepts the two line shapes BIRD 2 / 3 document:
 ///
 /// ```text
@@ -405,7 +406,7 @@ fn finalize_entry(
 /// ```
 ///
 /// The trailing `;` is optional (some operators strip it when
-/// `include`-ing fragments). `max N` is optional — when omitted the
+/// `include`-ing fragments). `max N` is optional - when omitted the
 /// entry authorises only the exact prefix (mirroring BIRD's default
 /// and lr's `RoaEntry::exact`).
 ///
@@ -440,13 +441,13 @@ pub fn parse_bird(text: &str) -> Result<Vec<RoaEntry>, RoaLoaderError> {
         let is_v6 = match kind {
             "roa" => false,
             "roa6" => true,
-            // Unknown line — skip silently (forward compat: a future
+            // Unknown line - skip silently (forward compat: a future
             // BIRD keyword would not break ROA loading).
             _ => continue,
         };
         let _ = is_v6; // prefix parsing infers family from the literal.
                        // The next token is the prefix unless it is a known BIRD
-                       // keyword (`max`/`as`) — those appearing first means the
+                       // keyword (`max`/`as`) - those appearing first means the
                        // entry is missing its prefix.
         let next = tokens.next().unwrap_or("");
         let prefix_str = if next == "max" || next == "as" || next.is_empty() {
@@ -486,7 +487,7 @@ pub fn parse_bird(text: &str) -> Result<Vec<RoaEntry>, RoaLoaderError> {
                         asn: v.to_string(),
                     })?);
                 }
-                _ => { /* unknown token — ignore (forward compat) */ }
+                _ => { /* unknown token - ignore (forward compat) */ }
             }
         }
         entries.push(finalize_entry(Some(prefix), max_length, asn, line_no)?);
@@ -494,7 +495,7 @@ pub fn parse_bird(text: &str) -> Result<Vec<RoaEntry>, RoaLoaderError> {
     Ok(entries)
 }
 
-/// Parse the BIRD ASN literal — `123`, `AS123`, `as123`. The `AS`
+/// Parse the BIRD ASN literal - `123`, `AS123`, `as123`. The `AS`
 /// prefix is the BIRD 2 canonical form (and what Routinator's JSON
 /// emits); bare digits are accepted for convenience.
 fn parse_bird_asn(s: &str) -> Result<u32, ()> {

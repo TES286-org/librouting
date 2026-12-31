@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# OSPFv3 SRv6 LAN End.X SID origination + reception (RFC 9513 §9.2,
+# OSPFv3 SRv6 LAN End.X SID origination + reception (RFC 9513 section 9.2,
 # riding the RFC 8362 E-Router-LSA): three lr-daemons on one bridge
-# broadcast segment, all running `extended_lsas`. The §9.4 election
+# broadcast segment, all running `extended_lsas`. The section 9.4 election
 # lands r3 (3.3.3.3) as DR, r2 (2.2.2.2) as BDR and r1 (1.1.1.1) as
-# DR-Other — the role that exercises both §9 forms at once:
+# DR-Other - the role that exercises both section 9 forms at once:
 #
 #   netns r1: lr-daemon 1.1.1.1 (DR-Other, the SRv6 originator)
 #   netns r2: lr-daemon 2.2.2.2 (BDR, plain)
 #   netns r3: lr-daemon 3.3.3.3 (DR, plain)
-#        ↕ OSPFv3 multicast (ff02::5) over the shared bridge segment
+#        <-> OSPFv3 multicast (ff02::5) over the shared bridge segment
 #
-# r1's Full set on the segment is {r3 (DR), r2 (BDR)} — RFC 2328 §A.4
+# r1's Full set on the segment is {r3 (DR), r2 (BDR)} - RFC 2328 section A.4
 # keeps DR-Others at 2-Way with each other. r1's transit Router-Link
 # TLV therefore carries:
-#   - the plain End.X sub-TLV (§9.1) for the DR adjacency:
+#   - the plain End.X sub-TLV (section 9.1) for the DR adjacency:
 #     srv6_end_x = 2001:db8:a:1::100
-#   - one LAN End.X sub-TLV (§9.2) per Full BDR/DR-Other neighbor,
+#   - one LAN End.X sub-TLV (section 9.2) per Full BDR/DR-Other neighbor,
 #     derived from srv6_end_x_lan = 2001:db8:a:1:ffff::/96 as
 #     base | Router-ID: 2001:db8:a:1:ffff:0:202:202 for r2.
 #
@@ -24,12 +24,12 @@
 #      with both peers; the E-Router-LSA with sub-TLVs breaks nothing).
 #   2. Routes converge over the E-LSA topology: r1 installs both
 #      peers' loopbacks, r2 installs r1's.
-#   3. r3 (the DR) projects the §9.1 End.X SID:
-#      `srv6-endx 2001:db8:a:1::100 ... neighbor=03030303` — no
+#   3. r3 (the DR) projects the section 9.1 End.X SID:
+#      `srv6-endx 2001:db8:a:1::100 ... neighbor=03030303` - no
 #      `lan` marker (the plain form).
-#   4. r2 (the BDR) projects the §9.2 LAN End.X SID:
+#   4. r2 (the BDR) projects the section 9.2 LAN End.X SID:
 #      `srv6-endx 2001:db8:a:1:ffff:0:202:202 ... neighbor=02020202
-#      lan` — the derived per-neighbor SID with the LAN marker.
+#      lan` - the derived per-neighbor SID with the LAN marker.
 #   5. r1 self-projects both SIDs.
 #
 # Rootless: runs inside `unshare -Urn`; skips gracefully without user
@@ -49,7 +49,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed (API queries)"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -171,9 +171,9 @@ nsenter -t "$NR3" -n "$BIN" --log-target rib=debug --log-target osroute=debug --
     >"$OUT/r3.log" 2>&1 &
 DAEMON_R3=$!
 
-# r1 joins LAST: the segment's §9.4 election settles r3 (DR) / r2
+# r1 joins LAST: the segment's section 9.4 election settles r3 (DR) / r2
 # (BDR) between the plain routers before the SRv6 originator appears,
-# so r1's first election already sees the full elector set — no
+# so r1's first election already sees the full elector set - no
 # interim DR windows whose transitional E-Router-LSA shapes would
 # race the assertions (the steady-state shapes are what the lab
 # pins).
@@ -217,7 +217,7 @@ wait_log "$OUT/r1.log" "route installed 2001:db8:3::/64" 30
 wait_log "$OUT/r2.log" "route installed 2001:db8:1::/64" 30
 echo "PASS: the E-LSA topology carries the routes through the network vertex"
 
-echo "== runtime API: r3 (the DR) projects the plain §9.1 End.X (no lan marker) =="
+echo "== runtime API: r3 (the DR) projects the plain section 9.1 End.X (no lan marker) =="
 STATUS3=""
 for ((i = 0; i < 250; i++)); do
     STATUS3=$(api_cmd "$OUT/r3.ctl" status)
@@ -236,9 +236,9 @@ echo "$STATUS3" | grep -F "srv6-endx 2001:db8:a:1::100" | grep -qF "neighbor=030
 echo "$STATUS3" | grep -F "srv6-endx 2001:db8:a:1::100" | grep -qF " lan" && {
     echo "-- r3 status --"; echo "$STATUS3"; exit 1;
 }
-echo "PASS: r3 projects the §9.1 End.X SID for its DR adjacency (neighbor=r3, no lan)"
+echo "PASS: r3 projects the section 9.1 End.X SID for its DR adjacency (neighbor=r3, no lan)"
 
-echo "== runtime API: r2 (the BDR) projects the §9.2 LAN End.X (derived per-neighbor SID) =="
+echo "== runtime API: r2 (the BDR) projects the section 9.2 LAN End.X (derived per-neighbor SID) =="
 STATUS2=""
 for ((i = 0; i < 250; i++)); do
     STATUS2=$(api_cmd "$OUT/r2.ctl" status)
@@ -254,7 +254,7 @@ echo "$STATUS2" | grep -F "srv6-endx 2001:db8:a:1:ffff:0:202:202" | grep -qF "ne
 echo "$STATUS2" | grep -F "srv6-endx 2001:db8:a:1:ffff:0:202:202" | grep -qF " lan" || {
     echo "-- r2 status --"; echo "$STATUS2"; exit 1;
 }
-echo "PASS: r2 projects the §9.2 LAN End.X SID (base | Router-ID, lan marker)"
+echo "PASS: r2 projects the section 9.2 LAN End.X SID (base | Router-ID, lan marker)"
 
 echo "== runtime API: r1 self-projects both SIDs =="
 STATUS1=""
@@ -270,7 +270,7 @@ echo "$STATUS1" | grep -qF "srv6-endx 2001:db8:a:1::100" || {
 echo "$STATUS1" | grep -qF "srv6-endx 2001:db8:a:1:ffff:0:202:202" || {
     echo "-- r1 status --"; echo "$STATUS1"; exit 1;
 }
-echo "PASS: r1 self-projects both the §9.1 and §9.2 SIDs"
+echo "PASS: r1 self-projects both the section 9.1 and section 9.2 SIDs"
 
-echo "ALL OSPFv3 LAN END.X (RFC 9513 §9.2 / RFC 8362) INTEROP CHECKS PASSED"
+echo "ALL OSPFv3 LAN END.X (RFC 9513 section 9.2 / RFC 8362) INTEROP CHECKS PASSED"
 INNER

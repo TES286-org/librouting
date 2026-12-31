@@ -6,12 +6,12 @@
 //! capabilities the daemon config surface (`[[redistribute]]`,
 //! `[[aggregate]]`, `[damping]`) wires at start-up:
 //!
-//! * [`lr_router_add_redistribution_pipe`] — install a
+//! * [`lr_router_add_redistribution_pipe`] - install a
 //!   [`RedistributionPipe`](lr_router::redistribution::RedistributionPipe)
 //!   (BIRD `pipe` / FRR `redistribute`).
-//! * [`lr_router_add_aggregate`] / [`lr_router_remove_aggregate`] —
-//!   RFC 4271 §9.2.2.2 aggregates.
-//! * [`lr_router_set_damping`] — install the RFC 2439 damping import
+//! * [`lr_router_add_aggregate`] / [`lr_router_remove_aggregate`] -
+//!   RFC 4271 section 9.2.2.2 aggregates.
+//! * [`lr_router_set_damping`] - install the RFC 2439 damping import
 //!   hook and hand back a shared [`lr_damping_t`] handle the embedder
 //!   drives with [`lr_damping_decay`] (the daemon's
 //!   `lr-damping-decay` thread is the in-process analogue).
@@ -71,7 +71,7 @@ impl LrProtocol {
 
     /// Map a `LrProtocol` to the `RouteOrigin::proto` `u32` value the
     /// daemon uses (the same numeric id the C ABI's `LR_PROTO_*`
-    /// constants advertise — `0` for BGP, `1` for OSPFv2, etc.).
+    /// constants advertise - `0` for BGP, `1` for OSPFv2, etc.).
     pub(crate) fn to_proto_u32(self) -> u32 {
         self as i32 as u32
     }
@@ -103,7 +103,7 @@ impl LrMetricPolicy {
 
 /// One IPv4/IPv6 prefix (embedder-side). IPv4 addresses go in the
 /// first four bytes of `addr` with `is_ipv6 = 0`; IPv6 uses all
-/// sixteen bytes with `is_ipv6 = 1` — the same convention as
+/// sixteen bytes with `is_ipv6 = 1` - the same convention as
 /// `lr_roa_entry_t`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -164,7 +164,7 @@ pub fn make_prefix(prefix_v4: *const u8, prefix_v6: *const u8, prefix_len: u8) -
     }
 }
 
-/// RFC 2439 §4.7 damping tunables. Mirrors
+/// RFC 2439 section 4.7 damping tunables. Mirrors
 /// `lr_damping::DampingConfig` field-for-field.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn lr_router_add_redistribution_pipe(
     )
 }
 
-/// Register an RFC 4271 §9.2.2.2 aggregate. The aggregate is
+/// Register an RFC 4271 section 9.2.2.2 aggregate. The aggregate is
 /// originated while a more-specific exists and withdrawn when the
 /// last one disappears. Returns 0 on success, -1 / -2 / -3 on
 /// null / invalid-handle / malformed-prefix.
@@ -357,7 +357,7 @@ pub unsafe extern "C" fn lr_router_remove_aggregate(
 /// tunables and return a shared [`lr_damping_t`] handle. The embedder
 /// drives decay with [`lr_damping_decay`] (the in-process analogue of
 /// the daemon's `lr-damping-decay` thread) and frees the handle with
-/// [`lr_damping_destroy`]. Installing damping twice replaces nothing —
+/// [`lr_damping_destroy`]. Installing damping twice replaces nothing -
 /// the second hook simply chains after the first; call this once per
 /// router.
 ///

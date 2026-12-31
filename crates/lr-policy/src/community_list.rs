@@ -1,10 +1,10 @@
-//! Community list — matches a set of communities (RFC 1997).
+//! Community list - matches a set of communities (RFC 1997).
 //!
 //! Semantics follow the FRR/BIRD *standard community list*: entries are
 //! evaluated in order; a route matches an entry when **any** of the
 //! route's communities appears in the entry, and that entry's
 //! `permit` decides. When no entry matches the list is an implicit
-//! deny (`false`) — the safe default for operator-written lists.
+//! deny (`false`) - the safe default for operator-written lists.
 //!
 //! Typed attribute decoding comes from `lr-bgp` (a mandatory
 //! dependency of this crate).

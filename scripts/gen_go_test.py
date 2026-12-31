@@ -8,7 +8,7 @@ are easy to get wrong mechanically:
 - a handle-returning entry point gets a runtime finalizer exactly
   when the C side hands over ownership;
 - a borrowed return (the C side keeps ownership) renders WITHOUT a
-  finalizer, with a doc comment that names the owner — GC freeing a
+  finalizer, with a doc comment that names the owner - GC freeing a
   borrowed handle would double-free once the owner is freed too;
 - every table entry (consumed params, borrowed returns) names a real
   symbol in scripts/abi.json, so the tables cannot drift from the ABI.
@@ -54,7 +54,7 @@ def _chain_method(table):
 
 
 def test_bool_parameter_casts_through_cgo():
-    """A `bool` parameter crosses through the CGO name — `C.bool(x)`
+    """A `bool` parameter crosses through the CGO name - `C.bool(x)`
     is `_Ctype__Bool(x)`; Go's own `bool(x)` does not convert to it.
     The gap surfaced when a regeneration ran over an entry point
     whose committed wrapper had been hand-corrected.
@@ -136,7 +136,7 @@ def test_borrowed_set_matches_the_generated_abi():
 def test_session_config_with_chainers_render_borrowed():
     """Every `lr_session_config_with_*` entry point returns the SAME
     handle it mutated (the header's "Returns the same handle"), so its
-    wrapper must carry no finalizer — the receiver's own finalizer is
+    wrapper must carry no finalizer - the receiver's own finalizer is
     the only owner. A finalizer here freed the receiver's handle a
     second time once both wrappers were collected."""
     _reset_globals()
@@ -176,7 +176,7 @@ def test_alias_handle_frees_through_the_aliased_type():
     """`lr_ospf_nssa_route_vec_t` is a C typedef of
     `lr_ospf_external_route_vec_t`: the producer allocates the aliased
     type, so the alias frees through the aliased type's destructor.
-    The alias's own method list carries no free — without the alias
+    The alias's own method list carries no free - without the alias
     fallback the struct's `destroy()` was a no-op and every
     `OspfNssaRoutes` call leaked the whole vec."""
     own_methods = [{
@@ -202,7 +202,7 @@ def test_alias_handle_frees_through_the_aliased_type():
         alias_methods,
     )
     assert "C.lr_ospf_external_route_vec_free(x.ptr)" in text, text
-    # Without the alias methods the fallback stays a no-op — the
+    # Without the alias methods the fallback stays a no-op - the
     # caller must supply them.
     text = m.render_struct_and_free(
         "lr_ospf_nssa_route_vec_t",
@@ -233,7 +233,7 @@ def test_every_session_config_chainer_is_registered_borrowed():
     """Invariant stronger than the render check: EVERY
     `lr_session_config_with_*` entry point in the ABI is a
     same-handle chainer (the Rust implementation returns the receiver),
-    so each one must be registered in BORROWED_RETURNS — an unregistered
+    so each one must be registered in BORROWED_RETURNS - an unregistered
     chainer renders with a finalizer and double-frees the receiver's
     handle once both wrappers are collected."""
     _reset_globals()

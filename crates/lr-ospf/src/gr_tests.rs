@@ -27,7 +27,7 @@ fn clamp_grace_period_matches_rfc3623() {
     assert_eq!(clamp_grace_period(0), 1);
     assert_eq!(clamp_grace_period(60), 60);
     assert_eq!(clamp_grace_period(1_800), 1_800);
-    // §2.1: never longer than LSRefreshTime.
+    // section 2.1: never longer than LSRefreshTime.
     assert_eq!(clamp_grace_period(3_600), MAX_GRACE_PERIOD_SECS);
     assert_eq!(clamp_grace_period(u32::MAX), MAX_GRACE_PERIOD_SECS);
 }
@@ -45,7 +45,7 @@ fn helper_enters_on_full_adjacency() {
 
 #[test]
 fn helper_refuses_not_full() {
-    // §3.1 (1)
+    // section 3.1 (1)
     let body = lsa_body(120);
     let mut h = HelperEntry::default();
     let mut c = check(&body, 0, 1_000);
@@ -59,7 +59,7 @@ fn helper_refuses_not_full() {
 
 #[test]
 fn helper_refuses_expired_age() {
-    // §3.1 (3): LS age must be < the grace period.
+    // section 3.1 (3): LS age must be < the grace period.
     let body = lsa_body(30);
     let mut h = HelperEntry::default();
     assert_eq!(
@@ -74,7 +74,7 @@ fn helper_refuses_expired_age() {
 
 #[test]
 fn helper_refuses_policy_disabled() {
-    // §3.1 (4)
+    // section 3.1 (4)
     let body = lsa_body(120);
     let mut h = HelperEntry::default();
     let mut c = check(&body, 0, 0);
@@ -87,7 +87,7 @@ fn helper_refuses_policy_disabled() {
 
 #[test]
 fn helper_refuses_while_self_restarting() {
-    // §3.1 (5)
+    // section 3.1 (5)
     let body = lsa_body(120);
     let mut h = HelperEntry::default();
     let mut c = check(&body, 0, 0);
@@ -100,7 +100,7 @@ fn helper_refuses_while_self_restarting() {
 
 #[test]
 fn helper_remaining_grace_subtracts_age() {
-    // §3.1 (3): a period of 120 s at age 20 leaves 100 s.
+    // section 3.1 (3): a period of 120 s at age 20 leaves 100 s.
     let body = lsa_body(120);
     let mut h = HelperEntry::default();
     let t = h.on_grace_lsa(check(&body, 20, 5_000));
@@ -109,7 +109,7 @@ fn helper_remaining_grace_subtracts_age() {
 
 #[test]
 fn helper_refresh_extends_period() {
-    // §3.1 exception: an already-helping router updates its timer.
+    // section 3.1 exception: an already-helping router updates its timer.
     let body = lsa_body(60);
     let mut h = HelperEntry::default();
     let t1 = h.on_grace_lsa(check(&body, 0, 1_000));
@@ -126,7 +126,7 @@ fn helper_refresh_extends_period() {
 
 #[test]
 fn helper_timeout_fires_on_deadline() {
-    // §3.2 (2)
+    // section 3.2 (2)
     let body = lsa_body(5);
     let mut h = HelperEntry::default();
     h.on_grace_lsa(check(&body, 0, 0));
@@ -139,7 +139,7 @@ fn helper_timeout_fires_on_deadline() {
 
 #[test]
 fn helper_flush_exits() {
-    // §3.2 (1)
+    // section 3.2 (1)
     let body = lsa_body(60);
     let mut h = HelperEntry::default();
     h.on_grace_lsa(check(&body, 0, 0));
@@ -150,7 +150,7 @@ fn helper_flush_exits() {
 
 #[test]
 fn helper_topology_change_exits() {
-    // §3.2 (3)
+    // section 3.2 (3)
     let body = lsa_body(60);
     let mut h = HelperEntry::default();
     h.on_grace_lsa(check(&body, 0, 0));
@@ -168,7 +168,7 @@ fn helper_records_last_period() {
 
 #[test]
 fn restart_tracker_success_when_all_adjacencies_back() {
-    // §2.2 (1)
+    // section 2.2 (1)
     let mut t = RestartTracker::new(60, 0);
     assert!(t.recovering());
     t.set_pre_restart_adjacencies(vec![0x0a00_0001, 0x0a00_0002]);
@@ -178,13 +178,13 @@ fn restart_tracker_success_when_all_adjacencies_back() {
     t.observe_adjacency(0x0a00_0002, Some(true));
     assert_eq!(t.poll(3_000), Some(RestartOutcome::AdjacenciesRestablished));
     assert!(!t.recovering());
-    // Latched: §2.3 runs once.
+    // Latched: section 2.3 runs once.
     assert_eq!(t.poll(4_000), Some(RestartOutcome::AdjacenciesRestablished));
 }
 
 #[test]
 fn restart_tracker_inconsistent_lsa_exits() {
-    // §2.2 (2)
+    // section 2.2 (2)
     let mut t = RestartTracker::new(60, 0);
     t.set_pre_restart_adjacencies(vec![1]);
     t.observe_adjacency(1, Some(false)); // Full but no back-link
@@ -193,7 +193,7 @@ fn restart_tracker_inconsistent_lsa_exits() {
 
 #[test]
 fn restart_tracker_timeout_exits() {
-    // §2.2 (3)
+    // section 2.2 (3)
     let mut t = RestartTracker::new(5, 0);
     t.set_pre_restart_adjacencies(vec![1]);
     assert_eq!(t.poll(4_999), None);

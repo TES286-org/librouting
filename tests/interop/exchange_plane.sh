@@ -3,14 +3,14 @@
 # peers with BIRD 2, which does not advertise the capability.
 #
 #   lr-daemon (AS64512, --exchange-plane, originates 203.0.113.0/24)
-#        ↑↓ TCP on 127.0.0.1
+#        <-> TCP on 127.0.0.1
 #   BIRD 2     (AS64513, exports static 198.51.100.0/24, passive listener)
 #
-# The RFC 5492 §3 transparent fallback: BIRD treats the unknown
+# The RFC 5492 section 3 transparent fallback: BIRD treats the unknown
 # capability as inert, the plane never activates, and the session plus
 # routing behave exactly like the plain interop test. Success criteria:
 #   1. The BGP session reaches Established on both sides.
-#   2. Routes flow in both directions (203.0.113.0/24 ↔ 198.51.100.0/24).
+#   2. Routes flow in both directions (203.0.113.0/24 <-> 198.51.100.0/24).
 #   3. No exchange-plane records surface anywhere (the negotiation
 #      never activated).
 #
@@ -133,10 +133,10 @@ if [ $ok_lr -ne 0 ]; then
     fail=1
 fi
 if grep -q "exchange-plane: session" "$OUT/lr.log"; then
-    echo "FAIL: records surfaced on a session with a non-lr peer — the fallback broke"
+    echo "FAIL: records surfaced on a session with a non-lr peer - the fallback broke"
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: exchange-plane fallback gate — plane on, BIRD plain, routing unaffected"
+    echo "PASS: exchange-plane fallback gate - plane on, BIRD plain, routing unaffected"
 fi
 exit $fail

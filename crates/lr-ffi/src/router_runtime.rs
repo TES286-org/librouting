@@ -1,4 +1,4 @@
-//! `RouterInstance` trait method exposure — the per-session hooks the
+//! `RouterInstance` trait method exposure - the per-session hooks the
 //! daemon uses for BGP FSM state inspection, Babel runtime control and
 //! graceful shutdown that were previously unreachable from the C ABI
 //! (the trait's default no-op implementations kept mock
@@ -10,14 +10,14 @@
 //! driving the daemon-equivalent runtime can:
 //!
 //! - inspect the BGP FSM state of a session by *handle*
-//!   ([`lr_router_session_peer_state`]) — the index-based
+//!   ([`lr_router_session_peer_state`]) - the index-based
 //!   `lr_router_session_summary_at` already exists, but a transport
 //!   that owns a single `SessionHandle` previously had to walk the
 //!   whole summary list to find its own row;
 //! - read the max-prefix `Restart` cooldown remaining for a session
 //!   so the outbound connector can keep the backoff (BIRD `restart
 //!   time` / FRR `bgp maximum-prefix restart <secs>` parity);
-//! - consume the RFC 4271 §6.8 collision-loss latch so the connector
+//! - consume the RFC 4271 section 6.8 collision-loss latch so the connector
 //!   does not redial into a peer that already holds a live session;
 //! - ask whether the *current* transport incarnation ever reached
 //!   Established (so a handshake that died at OpenConfirm keeps the
@@ -29,7 +29,7 @@
 //!   `set_babel_own_router_id`, `set_babel_link_cost_params`,
 //!   `babel_note_peer`, `babel_rtt_us`, `babel_rtt_echo`,
 //!   `babel_egress_nexthops`, `babel_take_route_request`,
-//!   `babel_take_own_seqno_request`) — these are the per-session
+//!   `babel_take_own_seqno_request`) - these are the per-session
 //!   knobs RFC 8966 / RFC 8967 expect a Babel speaker to honor and the
 //!   ones the daemon's per-interface Babel loop already turns.
 //!
@@ -58,7 +58,7 @@ use crate::handle::{lock_router, lr_route_t, lr_router_t};
 /// The index-based [`lr_router_session_summary_at`] already exposes
 /// the same string, but a transport that owns a single session
 /// handle previously had to walk the whole summary list to find its
-/// own row — the handle-keyed reader makes the common-case O(1).
+/// own row - the handle-keyed reader makes the common-case O(1).
 ///
 /// Returns a NUL-terminated UTF-8 string (the FSM state name), or
 /// NULL when the router handle is invalid, the session is unknown,
@@ -70,7 +70,7 @@ use crate::handle::{lock_router, lr_route_t, lr_router_t};
 /// caller MUST NOT free the pointer.
 ///
 /// # Safety
-/// `r` must be a valid `lr_router_t` (or NULL — NULL returns NULL
+/// `r` must be a valid `lr_router_t` (or NULL - NULL returns NULL
 /// rather than panicking).
 #[no_mangle]
 pub unsafe extern "C" fn lr_router_session_peer_state(
@@ -135,10 +135,10 @@ pub unsafe extern "C" fn lr_router_session_restart_cooldown_remaining(
     )
 }
 
-/// Consume the §6.8 collision-loss latch of a session: returns 1 when
-/// the session lost an RFC 4271 §6.8 collision — its own resolver
+/// Consume the section 6.8 collision-loss latch of a session: returns 1 when
+/// the session lost an RFC 4271 section 6.8 collision - its own resolver
 /// closed it, or a Cease / Connection Collision Resolution
-/// NOTIFICATION (RFC 4486 subcode 7) arrived — since the latch was
+/// NOTIFICATION (RFC 4486 subcode 7) arrived - since the latch was
 /// last consumed (or the session last started). Returns 0 when no
 /// collision was lost since the last call, negative on error. The
 /// latch is consumed on read: a subsequent call returns 0 until the
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn lr_router_take_collision_lost(r: lr_router_t, session: 
 /// Established. Returns 1 when the session reached Established at
 /// least once on the current transport, 0 otherwise, negative on
 /// error. Used by embedders to reset reconnect backoff only after a
-/// genuinely working session — a handshake that died at OpenConfirm
+/// genuinely working session - a handshake that died at OpenConfirm
 /// must keep the exponential backoff growing.
 ///
 /// # Safety
@@ -193,7 +193,7 @@ pub unsafe extern "C" fn lr_router_session_was_established(r: lr_router_t, sessi
 /// ([`RouterInstance::rib_paths_snapshot`]). The default
 /// `lr_router_rib_len` returns the best-path count (one per prefix);
 /// this reader returns the full multiplicity count when Add-Path is
-/// configured (RFC 7911 §2 — "the BGP speaker MAY advertise more than
+/// configured (RFC 7911 section 2 - "the BGP speaker MAY advertise more than
 /// one path per destination"). Returns the count, or negative on
 /// error.
 ///
@@ -225,7 +225,7 @@ pub extern "C" fn lr_router_rib_paths_count(r: lr_router_t) -> i64 {
 /// (-2) on an invalid router, `LR_ERR_OTHER` (-6) on out-of-range
 /// index (the last-error string carries the index and the count).
 ///
-/// Routes are returned in `rib_paths_snapshot` order — the same order
+/// Routes are returned in `rib_paths_snapshot` order - the same order
 /// `lr_router_rib_dump` walks. The clone is unavoidable across the
 /// C ABI: the inner `&Route` cannot outlive the router lock that
 /// guards the Loc-RIB, so the entry point hands the caller an owned
@@ -255,7 +255,7 @@ pub unsafe extern "C" fn lr_router_rib_path_at(
                 Some(route) => {
                     // `rib_paths_snapshot` returns `Vec<Route>` (owned
                     // clones out of the per-family shard locks), so
-                    // `snap.get(idx)` is `Option<&Route>` — a single
+                    // `snap.get(idx)` is `Option<&Route>` - a single
                     // dereference before the clone into the boxed
                     // handle.
                     let boxed = Box::new(route.clone());
@@ -277,17 +277,17 @@ pub unsafe extern "C" fn lr_router_rib_path_at(
 
 // ---- Lifecycle ---------------------------------------------------------
 
-/// Flush every Loc-RIB route — the daemon shutdown hook RFC 4271
+/// Flush every Loc-RIB route - the daemon shutdown hook RFC 4271
 /// leaves to the implementor. Queues one `RouteWithdrawn` event per
 /// Loc-RIB key (the event consumer / ticker's final drain hands them
 /// to the kernel mirror so the routes this daemon installed leave
-/// the kernel with it — BIRD's `krt` parity). Returns 0 on success,
+/// the kernel with it - BIRD's `krt` parity). Returns 0 on success,
 /// `LR_ERR_INVALID_HANDLE` (-2) on an invalid router.
 ///
 /// Idempotent: calling twice queues the withdrawals twice (the second
 /// call sees an empty Loc-RIB and queues nothing). The intended
-/// sequence is `flush_rib_for_shutdown` → `drain_output` per session
-/// → `lr_router_destroy`.
+/// sequence is `flush_rib_for_shutdown` -> `drain_output` per session
+/// -> `lr_router_destroy`.
 ///
 /// # Safety
 /// `r` must be a valid `lr_router_t`.
@@ -309,10 +309,10 @@ pub unsafe extern "C" fn lr_router_flush_rib_for_shutdown(r: lr_router_t) -> i32
 // ---- Babel runtime hooks (RFC 8966 / RFC 8967) -------------------------
 
 /// Drop every route learned over the Babel session `h` and apply the
-/// withdrawal delta to Loc-RIB — the `check link` response when an
+/// withdrawal delta to Loc-RIB - the `check link` response when an
 /// interface goes operationally down (BIRD `check link yes`,
-/// RFC 8966 §A.2). Returns 0 on success (incl. when the session is not
-/// a Babel session — the no-op matches the Rust trait's default),
+/// RFC 8966 section A.2). Returns 0 on success (incl. when the session is not
+/// a Babel session - the no-op matches the Rust trait's default),
 /// `LR_ERR_INVALID_HANDLE` (-2) on an invalid router.
 ///
 /// The session stays alive for the link's return: routes re-learn
@@ -335,7 +335,7 @@ pub unsafe extern "C" fn lr_router_babel_flush_session(r: lr_router_t, session: 
     )
 }
 
-/// One Babel expiry sweep (RFC 8966 §3.2.5): expire routes whose
+/// One Babel expiry sweep (RFC 8966 section 3.2.5): expire routes whose
 /// re-announcement hold time lapsed and retract everything a dead
 /// neighbour taught us, applying the Loc-RIB deltas. Returns 0 on
 /// success, `LR_ERR_INVALID_HANDLE` (-2) on an invalid router. The
@@ -360,8 +360,8 @@ pub unsafe extern "C" fn lr_router_babel_gc(r: lr_router_t, now_ms: u64) -> i32 
 }
 
 /// Pin the Babel router-id this node announces on session `h`
-/// (RFC 8966 §3.3). Updates that echo it back — a peer re-advertising
-/// our own claims — are then ignored, exactly like BIRD's
+/// (RFC 8966 section 3.3). Updates that echo it back - a peer re-advertising
+/// our own claims - are then ignored, exactly like BIRD's
 /// `babel_handle_update` self-router-id guard. Returns 0 on success
 /// (incl. non-Babel session, matching the trait's no-op default),
 /// `LR_ERR_INVALID_HANDLE` (-2) on an invalid router, `LR_ERR_NULL`
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn lr_router_babel_gc(r: lr_router_t, now_ms: u64) -> i32 
 ///
 /// # Safety
 /// `r` must be a valid `lr_router_t`. `id` must point to 8 readable
-/// bytes (the Babel router-id, RFC 8966 §3.3.1 — the EUI-64 or any
+/// bytes (the Babel router-id, RFC 8966 section 3.3.1 - the EUI-64 or any
 /// other unique 64-bit value).
 #[no_mangle]
 pub unsafe extern "C" fn lr_router_set_babel_own_router_id(
@@ -397,15 +397,15 @@ pub unsafe extern "C" fn lr_router_set_babel_own_router_id(
 }
 
 /// Configure the reception-side link-cost parameters of Babel session
-/// `h`: the RTT penalty bounds and the maximum (RFC 8966 §A.2.4)
+/// `h`: the RTT penalty bounds and the maximum (RFC 8966 section A.2.4)
 /// applied on top of the txcost learned from the peer's IHU when an
 /// Update's advertised metric is folded into the local route metric,
-/// plus the interface's nominal receive cost C (RFC 8966 §A.2.1 —
+/// plus the interface's nominal receive cost C (RFC 8966 section A.2.1 -
 /// babeld's `ifp->cost`, BIRD's `cf->rxcost`), the rxcost the
 /// session's neighbours report while their Hello history passes the
 /// k-out-of-j selection. `rtt_cost` 0 (babeld's default) keeps the
 /// RTT feature off; `nominal_rxcost` 0 is refused (a zero cost would
-/// make every link free, against the §3.4.3 "cost is strictly
+/// make every link free, against the section 3.4.3 "cost is strictly
 /// positive" MUST) and 0xFFFF disables the session's links (a
 /// receive cost of INFINITY never passes the cost computation).
 /// Returns 0 on success (incl. non-Babel session),
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn lr_router_set_babel_link_cost_params(
             if nominal_rxcost == 0 {
                 set_last_error(
                     "lr_router_set_babel_link_cost_params: nominal_rxcost must be > 0 \
-                     (RFC 8966 §3.4.3: the cost is strictly positive)"
+                     (RFC 8966 section 3.4.3: the cost is strictly positive)"
                         .to_string(),
                 );
                 return LR_ERR_OTHER;
@@ -455,8 +455,8 @@ pub unsafe extern "C" fn lr_router_set_babel_link_cost_params(
 }
 
 /// Tell the Babel runtime the address the peer's datagrams come from.
-/// RFC 8966 §3.5.3: an Update with no preceding NextHop TLV resolves
-/// its next hop to the *sender* — BIRD relies on this and omits the
+/// RFC 8966 section 3.5.3: an Update with no preceding NextHop TLV resolves
+/// its next hop to the *sender* - BIRD relies on this and omits the
 /// v6 NextHop TLV for its own announcements. The runtime is
 /// constructed with the local bind address, so the transport MUST
 /// call this per datagram or v6 routes fall back to our own address
@@ -509,7 +509,7 @@ pub unsafe extern "C" fn lr_router_babel_note_peer(
 }
 
 /// The smoothed RTT measured toward the peer of Babel session `h`
-/// (BABEL-RTT, RFC 8966 §A.2.4), when a fresh sample exists. Returns 1
+/// (BABEL-RTT, RFC 8966 section A.2.4), when a fresh sample exists. Returns 1
 /// when a sample is available (the caller's `*out_us` is set to the
 /// smoothed RTT in microseconds), 0 when no fresh sample exists or the
 /// session is not a Babel session, negative on error.
@@ -547,10 +547,10 @@ pub unsafe extern "C" fn lr_router_babel_rtt_us(
 }
 
 /// The BABEL-RTT pair the next IHU toward the session's peer should
-/// echo — `(peer Hello timestamp, our receive time)`, valid only
-/// while the Hello is fresh (RFC 8966 §A.2.4; babeld's 1 s echo
+/// echo - `(peer Hello timestamp, our receive time)`, valid only
+/// while the Hello is fresh (RFC 8966 section A.2.4; babeld's 1 s echo
 /// window). Returns 1 when a fresh echo pair is available (the
-/// caller's `*out_echo_ts` and `*out_recv_us` are set — the peer's
+/// caller's `*out_echo_ts` and `*out_recv_us` are set - the peer's
 /// Hello timestamp and our receive time, both in microseconds),
 /// 0 when no fresh pair exists or the session is not a Babel session,
 /// negative on error.
@@ -592,13 +592,13 @@ pub unsafe extern "C" fn lr_router_babel_rtt_echo(
 }
 
 /// The current next-hop addresses the Babel peer of session `h`
-/// advertises in its Update streams — `(AE 1 v4, AE 2/3 v6)` as
-/// learned from the NextHop TLVs (RFC 8966 §4.6.4), plus the
+/// advertises in its Update streams - `(AE 1 v4, AE 2/3 v6)` as
+/// learned from the NextHop TLVs (RFC 8966 section 4.6.4), plus the
 /// implicit peer-address fallbacks once a datagram has been seen.
 ///
 /// The egress interface for every route learned on the session is
 /// the session's own interface (babeld installs kernel routes with
-/// `neigh->ifp`; BIRD resolves through the neighbour's iface) —
+/// `neigh->ifp`; BIRD resolves through the neighbour's iface) -
 /// *not* whatever interface the kernel's own next-hop resolution
 /// prefers. Embedders that mirror the Loc-RIB into the kernel FIB
 /// use these addresses to pin the egress interface per next hop,
@@ -608,10 +608,10 @@ pub unsafe extern "C" fn lr_router_babel_rtt_echo(
 ///
 /// Returns 0 on success (the `*out_v4_present` / `*out_v6_present`
 /// flags are set to 1 / 0; when 1, the corresponding address buffer
-/// is filled — 4 bytes for v4, 16 bytes for v6). Returns
+/// is filled - 4 bytes for v4, 16 bytes for v6). Returns
 /// `LR_ERR_NULL` (-1) on a NULL output pointer, `LR_ERR_INVALID_HANDLE`
 /// (-2) on an invalid router, 1 when the session is not a Babel
-/// session or the runtime has no next-hop information — the output
+/// session or the runtime has no next-hop information - the output
 /// buffers are zeroed in that case so the caller can distinguish
 /// "session not Babel" from "Babel session with no next hops yet".
 ///
@@ -680,7 +680,7 @@ pub unsafe extern "C" fn lr_router_babel_egress_nexthops(
 }
 
 /// Take the pending "a Route Request arrived" flag (RFC 8966
-/// §3.2.6): returns 1 exactly once after any Route Request TLV
+/// section 3.2.6): returns 1 exactly once after any Route Request TLV
 /// (wildcard or specific) was seen on session `h`. The transport
 /// answers by announcing immediately instead of waiting for the
 /// periodic tick. Returns 0 when no request is pending, 1 when one
@@ -703,11 +703,11 @@ pub unsafe extern "C" fn lr_router_babel_take_route_request(r: lr_router_t, sess
 }
 
 /// Take the pending "a Seqno Request for *our own* router-id arrived"
-/// event (RFC 8966 §3.2.6.2): returns 1 exactly once after a peer
+/// event (RFC 8966 section 3.2.6.2): returns 1 exactly once after a peer
 /// asked us to re-announce with (at least) the seqno the caller's
-/// `*out_seqno` is set to — the restart-recovery path when a peer
+/// `*out_seqno` is set to - the restart-recovery path when a peer
 /// remembers a higher seqno than our fresh boot value. The transport
-/// bumps its announcement seqno by exactly one (§3.8.1.2: a node
+/// bumps its announcement seqno by exactly one (section 3.8.1.2: a node
 /// MUST NOT increase its sequence number by more than 1 in reaction
 /// to a single seqno request) and re-announces.
 /// Returns 0 when no request is pending, 1 when one was consumed,
@@ -745,11 +745,11 @@ pub unsafe extern "C" fn lr_router_babel_take_own_seqno_request(
 }
 
 /// One unicast Seqno Request the router decided to send: the target
-/// neighbour plus the request itself. Two sources produce one — a
+/// neighbour plus the request itself. Two sources produce one - a
 /// request received on another interface that the router forwards
-/// toward the origin (RFC 8966 §3.8.1.2; the hop count arrives already
+/// toward the origin (RFC 8966 section 3.8.1.2; the hop count arrives already
 /// decremented), and a request the router generated on an infeasible
-/// update (§3.8.2.2; `fd.seqno + 1`, hop count 127). Repr-C mirror of
+/// update (section 3.8.2.2; `fd.seqno + 1`, hop count 127). Repr-C mirror of
 /// `lr_babel::message::SeqnoRequest` plus its target; the embedder
 /// frames and sends it unicast on the target's transport.
 #[repr(C)]
@@ -757,7 +757,7 @@ pub unsafe extern "C" fn lr_router_babel_take_own_seqno_request(
 pub struct lr_babel_unicast_seqno_request_t {
     /// The neighbour to send the request to.
     pub target: lr_ip_addr_t,
-    /// The destination's address encoding (RFC 8966 §4.1.4): 1 = IPv4,
+    /// The destination's address encoding (RFC 8966 section 4.1.4): 1 = IPv4,
     /// 2 = IPv6, 3 = link-local IPv6, 4 = IPv4-via-IPv6.
     pub ae: u8,
     /// The destination prefix length in bits.
@@ -779,20 +779,20 @@ pub struct lr_babel_unicast_seqno_request_t {
 }
 
 /// Take the pending Acknowledgment Requests received on session
-/// `session` (RFC 8966 §3.3: "every Babel speaker MUST be able to
+/// `session` (RFC 8966 section 3.3: "every Babel speaker MUST be able to
 /// reply to such a request"), at most `cap` of them: the pairs taken
 /// are written to `out_peers` / `out_opaques` and their count to
 /// `*out_count`. A short read (`*out_count < cap`) means the queue is
-/// drained; a full read leaves any remainder pending — a caller with
+/// drained; a full read leaves any remainder pending - a caller with
 /// a fixed buffer loops until a read comes back short. Answer each
 /// request with an Acknowledgment TLV echoing the opaque value, sent
 /// unicast to the peer before the requested interval elapses
-/// (§4.6.3/§4.6.4). Returns 0 on success, negative on error.
+/// (section 4.6.3/section 4.6.4). Returns 0 on success, negative on error.
 ///
 /// # Safety
 /// `r` must be a valid `lr_router_t`. `out_peers` must point to `cap`
 /// writable `lr_ip_addr_t` slots, `out_opaques` to `cap` writable
-/// `uint16_t` slots, and `out_count` to a writable `size_t` — all
+/// `uint16_t` slots, and `out_count` to a writable `size_t` - all
 /// non-null when `cap > 0`; `out_count` must always be non-null.
 #[no_mangle]
 pub unsafe extern "C" fn lr_router_babel_take_ack_requests(
@@ -835,11 +835,11 @@ pub unsafe extern "C" fn lr_router_babel_take_ack_requests(
 }
 
 /// Take the pending Seqno Requests the router decided to forward
-/// (RFC 8966 §3.8.1.2), at most `cap` of them: the entries taken are
+/// (RFC 8966 section 3.8.1.2), at most `cap` of them: the entries taken are
 /// written to `out` and their count to `*out_count`. The short-read
 /// contract is [`lr_router_babel_take_ack_requests`]'s. Send each
-/// unicast to its `target` on the session's transport — a forwarded
-/// request MUST NOT go to a multicast address (§4.6.11).
+/// unicast to its `target` on the session's transport - a forwarded
+/// request MUST NOT go to a multicast address (section 4.6.11).
 /// Returns 0 on success, negative on error.
 ///
 /// # Safety
@@ -901,13 +901,13 @@ pub unsafe extern "C" fn lr_router_babel_take_seqno_forwards(
 }
 
 /// Take the pending Seqno Requests the router generated on an
-/// infeasible update (RFC 8966 §3.8.2.2), at most `cap` of them: the
+/// infeasible update (RFC 8966 section 3.8.2.2), at most `cap` of them: the
 /// entries taken are written to `out` and their count to `*out_count`.
 /// The short-read contract is
 /// [`lr_router_babel_take_ack_requests`]'s. Send each unicast to its
-/// `target` on the session's transport — the request asks the origin
+/// `target` on the session's transport - the request asks the origin
 /// for the feasibility distance's seqno + 1 and MUST NOT go to a
-/// multicast address (§4.6.11).
+/// multicast address (section 4.6.11).
 /// Returns 0 on success, negative on error.
 ///
 /// # Safety

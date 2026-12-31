@@ -1,14 +1,14 @@
-"""Babel routing protocol — frame codec, route table, neighbor FSM, auth.
+"""Babel routing protocol - frame codec, route table, neighbor FSM, auth.
 
-Mirrors the Rust crate ``lr_babel`` (RFC 8966 — the Babel routing
-protocol; plus RFC 8967 — the HMAC authentication extension). The
+Mirrors the Rust crate ``lr_babel`` (RFC 8966 - the Babel routing
+protocol; plus RFC 8967 - the HMAC authentication extension). The
 module layers Python classes on top of the C ABI in
 ``crates/lr-ffi/src/babel*.rs`` so an embedder can:
 
 * build a Babel frame from scratch (``BabelFrame`` + ``Tlv``),
 * decode a received frame and walk its TLVs,
-* drive a route table (``BabelRouteTable``) — insert / withdraw /
-  expire / lookup / iterate (RFC 8966 §3.5),
+* drive a route table (``BabelRouteTable``) - insert / withdraw /
+  expire / lookup / iterate (RFC 8966 section 3.5),
 * feed a neighbor FSM (``BabelNeighbor``) Hello / IHU TLVs and read
   the RTT estimate,
 * construct MAC keys + pseudo-headers + replay-protection state
@@ -32,7 +32,7 @@ The Python class hierarchy mirrors the Rust module split:
     lr_babel::metric::rtt_penalty / route_metric / feasible ->
         rtt_penalty / route_metric_sum / feasible (free functions)
 
-Resources are released via ``__del__`` finalizers — the Python-side
+Resources are released via ``__del__`` finalizers - the Python-side
 equivalent of the Go runtime.SetFinalizer and the C++ RAII wrapper.
 """
 
@@ -61,7 +61,7 @@ def _check_rc(rc: int, what: str) -> None:
         raise LrError(f"{what} failed (rc={rc}): {last_error()}")
 
 
-# ---- TLV type constants (RFC 8966 §4.4 — Table 1) ----
+# ---- TLV type constants (RFC 8966 section 4.4 - Table 1) ----
 
 TLV_PAD1 = 0
 TLV_PADN = 1
@@ -78,13 +78,13 @@ TLV_TSPC = 11
 TLV_HMAC = 12
 TLV_UNSUPPORTED = 255
 
-# Address Encoding (AE) — RFC 8966 §4.4.4 + RFC 8967 §4.1
+# Address Encoding (AE) - RFC 8966 section 4.4.4 + RFC 8967 section 4.1
 AE_WILDCARD = 0
 AE_IPV4 = 1
 AE_IPV6 = 2
 AE_IPV6_LINK_LOCAL = 3
 
-# MAC algorithm constants — mirror `BabelMacAlgorithm` in lr_babel::auth.
+# MAC algorithm constants - mirror `BabelMacAlgorithm` in lr_babel::auth.
 MAC_HMAC_SHA256 = 1
 MAC_BLAKE2S128 = 2
 
@@ -121,13 +121,13 @@ def _addr_buf(size: int) -> ffi.CData:
 
 
 # =========================================================================
-# Tlv — RFC 8966 §4.4 — the atomic unit of a Babel frame body.
+# Tlv - RFC 8966 section 4.4 - the atomic unit of a Babel frame body.
 # =========================================================================
 
 
 class Tlv:
-    """A single Babel TLV — the atomic unit of a Babel frame body
-    (RFC 8966 §4.4). The handle owns a Rust ``Tlv`` and is freed by
+    """A single Babel TLV - the atomic unit of a Babel frame body
+    (RFC 8966 section 4.4). The handle owns a Rust ``Tlv`` and is freed by
     ``__del__`` / ``close``. The constructor variants mirror the
     Rust ``Tlv::new`` / ``Tlv::pad1`` / ``Tlv::pad_n``."""
 
@@ -190,7 +190,7 @@ class Tlv:
 
 def tlv_type_to_u8(kind: int) -> int:
     """Convert a high-level TLV kind enum value to its wire byte
-    (RFC 8966 §4.4 — Table 1). Identity — kept for ABI symmetry
+    (RFC 8966 section 4.4 - Table 1). Identity - kept for ABI symmetry
     with ``tlv_type_from_u8``."""
     return int(get_lib().lr_babel_tlv_type_to_u8(int(kind)))
 
@@ -201,7 +201,7 @@ def tlv_type_from_u8(wire: int) -> int:
 
 
 def tlv_type_name(wire: int) -> str:
-    """Human-readable name for a wire TLV type byte (RFC 8966 §4.4 — Table 1)."""
+    """Human-readable name for a wire TLV type byte (RFC 8966 section 4.4 - Table 1)."""
     s = get_lib().lr_babel_tlv_type_name(int(wire))
     if s == ffi.NULL:
         return ""
@@ -209,12 +209,12 @@ def tlv_type_name(wire: int) -> str:
 
 
 # =========================================================================
-# BabelFrame — RFC 8966 §4.1 — the Babel protocol frame body.
+# BabelFrame - RFC 8966 section 4.1 - the Babel protocol frame body.
 # =========================================================================
 
 
 class BabelFrame:
-    """A Babel protocol frame body (RFC 8966 §4.1) — a flat list of TLVs.
+    """A Babel protocol frame body (RFC 8966 section 4.1) - a flat list of TLVs.
 
     The handle owns a Rust ``BabelFrame`` and is freed by ``__del__``
     / ``close``. Construct empty, from a flat list of ``Tlv`` handles,
@@ -235,7 +235,7 @@ class BabelFrame:
     @classmethod
     def __wrap_borrowed__(cls, f) -> "BabelFrame":
         """Wrap a borrowed ``lr_babel_frame_t`` WITHOUT taking
-        ownership: ``__del__`` does not free it — the owner (the
+        ownership: ``__del__`` does not free it - the owner (the
         frame array it came from) still holds the handle (see the
         ownership prose next to ``lr_babel_frame_array_at`` in
         ``include/lr_ffi.h``)."""
@@ -260,7 +260,7 @@ class BabelFrame:
         return cls(get_lib().lr_babel_frame_new_from_tlvs(arr, len(tlvs)))
 
     def push_tlv(self, tlv: Tlv) -> None:
-        """Append one TLV (consumes the ``Tlv`` handle — do not reuse
+        """Append one TLV (consumes the ``Tlv`` handle - do not reuse
         the Python object after this call)."""
         rc = get_lib().lr_babel_frame_push_tlv(self._f, tlv._t)
         _check_rc(rc, "BabelFrame.push_tlv")
@@ -297,7 +297,7 @@ class BabelFrame:
 
     def encode(self) -> bytes:
         """Encode the frame to its on-the-wire representation
-        (RFC 8966 §4.2 — the magic + body fields)."""
+        (RFC 8966 section 4.2 - the magic + body fields)."""
         b = ffi.new("lr_bytes_t*")
         rc = get_lib().lr_babel_encode_frame(self._f, b)
         _check_rc(rc, "BabelFrame.encode")
@@ -327,7 +327,7 @@ class BabelFrame:
 
 def decode_frame(data: bytes) -> BabelFrame:
     """Decode a raw Babel wire frame into a ``BabelFrame`` (RFC 8966
-    §4.2 — magic + body fields). The caller owns the returned frame
+    section 4.2 - magic + body fields). The caller owns the returned frame
     and must free it via ``close`` / the GC."""
     if not isinstance(data, (bytes, bytearray)):
         raise LrError("decode_frame expects bytes")
@@ -340,13 +340,13 @@ def decode_frame(data: bytes) -> BabelFrame:
 
 
 # =========================================================================
-# BabelCodec — RFC 8966 §4.3 — the streaming codec for frames + auth.
+# BabelCodec - RFC 8966 section 4.3 - the streaming codec for frames + auth.
 # =========================================================================
 
 
 class BabelCodec:
-    """A streaming codec for Babel frames (RFC 8966 §4.3) and the
-    authenticated codec extension (RFC 8967 §3). The handle owns a
+    """A streaming codec for Babel frames (RFC 8966 section 4.3) and the
+    authenticated codec extension (RFC 8967 section 3). The handle owns a
     Rust ``BabelCodec`` and is freed by ``__del__`` / ``close``."""
 
     __slots__ = ("_c", "_freed")
@@ -387,7 +387,7 @@ class BabelCodec:
 
     def pack_frames(self, frame: BabelFrame, max_body_len: int = 1496) -> list:
         """Split one logical announcement into packet-sized frames
-        (RFC 8966 §4 caps a Babel datagram body at 1500 − 4 = 1496
+        (RFC 8966 section 4 caps a Babel datagram body at 1500 - 4 = 1496
         octets). The Hello and IHU stay in the first frame; every
         trailing frame whose first payload TLV is an Update re-emits
         the most recent Router-Id and family-matching NextHop so the
@@ -434,7 +434,7 @@ class BabelCodec:
     def decode_authenticated_slice(self, data: bytes, pseudo_header: "PseudoHeader",
                                    keys: Sequence["MacKey"],
                                    replay: "ReplayProtection") -> BabelFrame:
-        """Decode an authenticated Babel frame slice (RFC 8967 §3).
+        """Decode an authenticated Babel frame slice (RFC 8967 section 3).
 
         Verifies the HMAC TLVs against `keys` and the packet counter
         through `replay`; on success returns a newly-allocated
@@ -461,11 +461,11 @@ class BabelCodec:
 
     def encode_authenticated(self, frame: BabelFrame, pseudo_header: "PseudoHeader",
                              key: "MacKey", counter: "PacketCounter") -> bytes:
-        """Encode an authenticated Babel frame (RFC 8967 §3).
+        """Encode an authenticated Babel frame (RFC 8967 section 3).
 
         Appends one HMAC TLV computed with `key` and advances
         `counter` (the nonce source); returns the wire bytes. The
-        C ABI takes a single key handle and a packet-counter handle —
+        C ABI takes a single key handle and a packet-counter handle -
         the earlier signature (a key array) never matched the Rust
         entry point and passed garbage in the register slots."""
         b = ffi.new("lr_bytes_t*")
@@ -498,15 +498,15 @@ class BabelCodec:
 
 
 # =========================================================================
-# RouteKey + BabelRoute — RFC 8966 §3.2 — the per-destination route key
+# RouteKey + BabelRoute - RFC 8966 section 3.2 - the per-destination route key
 # and the route entry (seqno + metric + next-hop + feasible/installed flags).
 # =========================================================================
 
 
 @dataclass(frozen=True)
 class BabelRouteKey:
-    """A Babel route key (RFC 8966 §3.1): destination prefix + optional
-    source prefix (RFC 8966 §3.1, source-specific routing) + the
+    """A Babel route key (RFC 8966 section 3.1): destination prefix + optional
+    source prefix (RFC 8966 section 3.1, source-specific routing) + the
     8-byte router identifier of the source.
 
     The destination / source prefixes are stored as ``(addr, prefix_len)``
@@ -525,7 +525,7 @@ class BabelRouteKey:
 
 @dataclass(frozen=True)
 class BabelRoute:
-    """A Babel route entry (RFC 8966 §3.2): the route's key + seqno +
+    """A Babel route entry (RFC 8966 section 3.2): the route's key + seqno +
     metric + next-hop + feasibility + install flags. Frozen so the
     dataclass can be safely hashed when used as a dict key."""
 
@@ -657,12 +657,12 @@ def _route_to_c(r: BabelRoute):
 
 
 # =========================================================================
-# BabelRouteTable — RFC 8966 §3.5 — the per-neighbor route store.
+# BabelRouteTable - RFC 8966 section 3.5 - the per-neighbor route store.
 # =========================================================================
 
 
 class BabelRouteTable:
-    """A per-neighbor Babel route table (RFC 8966 §3.5). Routes are
+    """A per-neighbor Babel route table (RFC 8966 section 3.5). Routes are
     keyed by ``BabelRouteKey``; the table tracks feasibility state per
     destination and returns the lowest-metric feasible route per
     destination via ``best_routes``. Mirrors
@@ -687,7 +687,7 @@ class BabelRouteTable:
     def insert(self, route: BabelRoute, *, interval_cs: int = 0, now_ms: int = 0) -> None:
         """Insert (or refresh) a route. When ``interval_cs`` and
         ``now_ms`` are non-zero, the route's hold-deadline is pushed
-        out by ``hold_ms(interval_cs)`` (RFC 8966 §3.2.5)."""
+        out by ``hold_ms(interval_cs)`` (RFC 8966 section 3.2.5)."""
         h = _route_to_c(route)
         try:
             if interval_cs == 0 and now_ms == 0:
@@ -710,7 +710,7 @@ class BabelRouteTable:
 
     def expire(self, now_ms: int) -> int:
         """Expire routes whose re-announcement hold time lapsed (RFC
-        8966 §3.2.5). Returns the number of routes withdrawn."""
+        8966 section 3.2.5). Returns the number of routes withdrawn."""
         return int(get_lib().lr_babel_route_table_expire(self._t, int(now_ms)))
 
     def contains(self, key: BabelRouteKey) -> bool:
@@ -723,7 +723,7 @@ class BabelRouteTable:
     def get(self, key: BabelRouteKey) -> Optional[BabelRoute]:
         """Look up the route stored under ``key``. Returns ``None``
         when the key is not present. The returned ``BabelRoute`` is a
-        snapshot copied out of the table — the table's internal
+        snapshot copied out of the table - the table's internal
         storage is not pinned."""
         h = _route_key_to_c(key)
         try:
@@ -758,7 +758,7 @@ class BabelRouteTable:
 
     def iter_best(self) -> Iterator[BabelRoute]:
         """Iterate the best (lowest-metric feasible) route per
-        destination (RFC 8966 §3.5 — the routes eligible for FIB
+        destination (RFC 8966 section 3.5 - the routes eligible for FIB
         install). Yields snapshots copied out of the table."""
         collected: List[BabelRoute] = []
 
@@ -800,14 +800,14 @@ def _ffi_callback(typ: str):
 
 
 # =========================================================================
-# BabelNeighbor — RFC 8966 §3.4 — the per-neighbor FSM (Hello/IHU feed).
+# BabelNeighbor - RFC 8966 section 3.4 - the per-neighbor FSM (Hello/IHU feed).
 # =========================================================================
 
 
 class BabelNeighbor:
-    """A Babel neighbor FSM (RFC 8966 §3.4) — feeds Hello / IHU TLVs,
+    """A Babel neighbor FSM (RFC 8966 section 3.4) - feeds Hello / IHU TLVs,
     tracks the neighbor's rxcost and the round-trip-time estimate
-    (RFC 8966 §3.4.3 — the RTT is valid for ``RTT_VALIDITY_MS`` after
+    (RFC 8966 section 3.4.3 - the RTT is valid for ``RTT_VALIDITY_MS`` after
     the last timestamped Hello/IHU pair)."""
 
     __slots__ = ("_n", "_freed")
@@ -865,12 +865,12 @@ class BabelNeighbor:
 
 
 # =========================================================================
-# Auth helpers — RFC 8967 — MAC keys, pseudo-headers, replay protection.
+# Auth helpers - RFC 8967 - MAC keys, pseudo-headers, replay protection.
 # =========================================================================
 
 
 class MacKey:
-    """A Babel MAC key (RFC 8967 §2.1) — algorithm + secret bytes."""
+    """A Babel MAC key (RFC 8967 section 2.1) - algorithm + secret bytes."""
 
     __slots__ = ("_k", "_freed")
 
@@ -940,7 +940,7 @@ class MacKey:
 
 
 class PseudoHeader:
-    """A Babel pseudo-header (RFC 8967 §4.2) — the address-family
+    """A Babel pseudo-header (RFC 8967 section 4.2) - the address-family
     + src/dst address + src/dst port tuple hashed into the MAC."""
 
     __slots__ = ("_p", "_freed")
@@ -1006,7 +1006,7 @@ class PseudoHeader:
 
 
 class PacketCounter:
-    """A per-source packet counter (RFC 8967 §3.2) — used by the
+    """A per-source packet counter (RFC 8967 section 3.2) - used by the
     nonce source to produce monotonically-increasing indices."""
 
     __slots__ = ("_c", "_freed")
@@ -1061,7 +1061,7 @@ class PacketCounter:
 
 class ReplayProtection:
     """Replay-protection state for the inbound direction (RFC 8967
-    §3.3) — tracks the highest counter value seen so far per index."""
+    section 3.3) - tracks the highest counter value seen so far per index."""
 
     __slots__ = ("_r", "_freed")
 
@@ -1103,15 +1103,15 @@ class ReplayProtection:
 
 
 # =========================================================================
-# Babel message constructors — RFC 8966 §4.4 — individual TLV builders
+# Babel message constructors - RFC 8966 section 4.4 - individual TLV builders
 # with structured fields. Each is a thin RAII handle that knows how to
 # encode itself to its on-the-wire form.
 # =========================================================================
 
 
 class Hello:
-    """A Hello TLV (RFC 8966 §3.4.1 + §4.4.5) — seqno + interval +
-    unicast flag + optional timestamp (RFC 8966 §3.4.3)."""
+    """A Hello TLV (RFC 8966 section 3.4.1 + section 4.4.5) - seqno + interval +
+    unicast flag + optional timestamp (RFC 8966 section 3.4.3)."""
 
     __slots__ = ("_h", "_freed")
 
@@ -1177,7 +1177,7 @@ class Hello:
 
 
 class Ihu:
-    """An IHU (I Heard You) TLV (RFC 8966 §3.4.2 + §4.4.6) — ae +
+    """An IHU (I Heard You) TLV (RFC 8966 section 3.4.2 + section 4.4.6) - ae +
     rxcost + interval + address."""
 
     __slots__ = ("_h", "_freed")
@@ -1213,7 +1213,7 @@ class Ihu:
         is_v6 = self.ae == AE_IPV6 or self.ae == AE_IPV6_LINK_LOCAL
         if is_v6:
             return bytes(out[i] for i in range(16))
-        # IPv4 rides the last 4 bytes of the 16-byte buffer — the
+        # IPv4 rides the last 4 bytes of the 16-byte buffer - the
         # same v4-mapped layout the route-key / next-hop accessors
         # use (_addr_to_py).
         return bytes(out[12 + i] for i in range(4))
@@ -1247,7 +1247,7 @@ class Ihu:
 
 
 class AckReq:
-    """An Acknowledgment Request TLV (RFC 8966 §3.3 + §4.4.7) —
+    """An Acknowledgment Request TLV (RFC 8966 section 3.3 + section 4.4.7) -
     nonce + interval."""
 
     __slots__ = ("_a", "_freed")
@@ -1284,7 +1284,7 @@ class AckReq:
 
 
 class Ack:
-    """An Acknowledgment TLV (RFC 8966 §3.3 + §4.4.8) — the
+    """An Acknowledgment TLV (RFC 8966 section 3.3 + section 4.4.8) - the
     16-bit opaque value the responder echoes back from the AckReq."""
 
     __slots__ = ("_a", "_freed")
@@ -1330,7 +1330,7 @@ class Ack:
 
 
 class NextHop:
-    """A Next Hop TLV (RFC 8966 §4.4.9) — AE + address. Carries the
+    """A Next Hop TLV (RFC 8966 section 4.4.9) - AE + address. Carries the
     next-hop address for the *following* Update TLVs in the same
     frame."""
 
@@ -1392,7 +1392,7 @@ class NextHop:
 
 
 class BabelRouterId:
-    """A Babel Router-Id TLV (RFC 8966 §4.4.10) — the 8-byte router
+    """A Babel Router-Id TLV (RFC 8966 section 4.4.10) - the 8-byte router
     identifier in effect for the *following* Update TLVs in the same
     frame.
 
@@ -1444,7 +1444,8 @@ RouterId = BabelRouterId
 
 
 class RouteRequest:
-    """A Route Request TLV (RFC 8966 §3.3.1 + §4.4.11). The wildcard
+    """A Route Request TLV (RFC 8966 section 3.3.1 + section 4.4.11). The
+    wildcard
     form requests every destination the peer knows."""
 
     __slots__ = ("_r", "_freed")
@@ -1473,7 +1474,7 @@ class RouteRequest:
 
 
 class SeqnoRequest:
-    """A Seqno Request TLV (RFC 8966 §3.3.2 + §4.4.12) — asks the
+    """A Seqno Request TLV (RFC 8966 section 3.3.2 + section 4.4.12) - asks the
     peer to re-announce a specific (prefix, seqno) tuple. The
     hop-count limits propagation through the mesh."""
 
@@ -1488,7 +1489,7 @@ class SeqnoRequest:
             router_id: bytes, hop_count: int = 255) -> "SeqnoRequest":
         """Build a Seqno Request for the given ``prefix`` (4 or 16
         bytes), the requested ``seqno``, the 8-byte ``router_id`` of
-        the requesting router, and the ``hop_count`` (default 255 —
+        the requesting router, and the ``hop_count`` (default 255 -
         the maximum TTL)."""
         if len(prefix) == 4:
             v4 = _addr_ptr(prefix)
@@ -1526,12 +1527,13 @@ class SeqnoRequest:
 
 
 # =========================================================================
-# Free functions — metric helpers (RFC 8966 §A.2.4 / §3.1 / §3.2.2).
+# Free functions - metric helpers (RFC 8966 section A.2.4 / section 3.1 /
+# section 3.2.2).
 # =========================================================================
 
 
 def rtt_penalty(rtt_us: int, rtt_min_us: int, rtt_max_us: int, max_penalty: int) -> int:
-    """The RTT-based extra link cost (RFC 8966 §A.2.4, BABEL-RTT): a
+    """The RTT-based extra link cost (RFC 8966 section A.2.4, BABEL-RTT): a
     linear ramp from 0 at ``rtt_min_us`` to ``max_penalty`` at
     ``rtt_max_us``, clamped at ``max_penalty`` above it. A
     ``max_penalty == 0`` disables the feature."""
@@ -1540,7 +1542,7 @@ def rtt_penalty(rtt_us: int, rtt_min_us: int, rtt_max_us: int, max_penalty: int)
 
 
 def route_metric_sum(link_metrics: Sequence[int]) -> int:
-    """Sum a list of per-link metric values (RFC 8966 §3.1 — the
+    """Sum a list of per-link metric values (RFC 8966 section 3.1 - the
     total route metric is the sum of the link costs along the path)."""
     if not link_metrics:
         return 0
@@ -1552,7 +1554,7 @@ def route_metric_sum(link_metrics: Sequence[int]) -> int:
 
 def feasible(route_seqno: int, route_metric: int,
              feasible_seqno: int, feasible_metric: int) -> bool:
-    """The Babel feasibility condition (RFC 8966 §3.2.2): a route is
+    """The Babel feasibility condition (RFC 8966 section 3.2.2): a route is
     feasible iff its (seqno, metric) pair is strictly better than
     the current best-known feasible metric for the same source."""
     return bool(get_lib().lr_babel_feasible(int(route_seqno), int(route_metric),

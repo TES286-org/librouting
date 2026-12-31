@@ -1,10 +1,10 @@
-//! Event-driven accept loops for the daemon's management listeners —
+//! Event-driven accept loops for the daemon's management listeners -
 //! the runtime API's Unix socket and the metrics endpoint's TCP
 //! listener.
 //!
 //! Before this module both listeners ran the same poll-and-sleep loop:
 //! a `set_nonblocking(true)` listener polled with `accept()` and
-//! slept 100 ms between empty results — ten wakeups a second per
+//! slept 100 ms between empty results - ten wakeups a second per
 //! listener while idle, and an inbound connection waited out up to
 //! 100 ms of that sleep before the daemon served it.
 //!
@@ -13,15 +13,15 @@
 //! - the listener is registered READABLE; a readable event drains the
 //!   accept queue until `WouldBlock`, handing each accepted stream to
 //!   the caller's connection handler unchanged;
-//! - a `mio::Waker` — owned by a small watcher thread that polls the
-//!   daemon's `running` flag at the old loop's own 100 ms cadence —
+//! - a `mio::Waker` - owned by a small watcher thread that polls the
+//!   daemon's `running` flag at the old loop's own 100 ms cadence -
 //!   fires once on shutdown, so the accept loop exits within the
 //!   latency class it had before, without the loop itself polling;
 //! - a 1 s poll ceiling bounds a missed wake (waker loss, shutdown
-//!   racing the registration) — the loop re-checks `running` itself
+//!   racing the registration) - the loop re-checks `running` itself
 //!   each time it wakes;
 //! - a hard `accept` error (EMFILE, ENFILE, ENOBUFS) backs the queue
-//!   off 100 ms and re-arms the registration when the window closes —
+//!   off 100 ms and re-arms the registration when the window closes -
 //!   mio reports readiness edge-triggered, so the connection whose
 //!   accept failed produces no further event and would otherwise stay
 //!   queued until an unrelated connection arrived.
@@ -61,7 +61,7 @@ const POLL_CEILING: Duration = Duration::from_secs(1);
 /// this deadline instead of spinning on an error that cannot clear.
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
 
-/// The cadence the shutdown watcher polls `running` at — the same
+/// The cadence the shutdown watcher polls `running` at - the same
 /// latency class the poll-and-sleep loop offered. Each tick is one
 /// atomic load instead of an `accept` syscall.
 const SHUTDOWN_WATCH_MS: Duration = Duration::from_millis(100);
@@ -90,7 +90,7 @@ impl AcceptSource for MioTcpListener {
                 // read timeouts, so clear the flag through the
                 // borrowed-socket reference before the hand-off. A
                 // left-over non-blocking socket reads as `WouldBlock`
-                // the moment the request line has not landed yet —
+                // the moment the request line has not landed yet -
                 // the connection thread would close without a
                 // response and the client sees a reset.
                 let _ = SockRef::from(&stream).set_nonblocking(false);
@@ -233,7 +233,7 @@ fn drain_accepts<L: AcceptSource>(
 }
 
 /// Watch `running` at the poll-and-sleep loop's old cadence and wake
-/// the reactor once when it clears — one atomic load per tick, no
+/// the reactor once when it clears - one atomic load per tick, no
 /// `accept` syscall. The reactor's poll ceiling catches the case where
 /// the wake is lost.
 fn spawn_shutdown_watcher(running: &Arc<AtomicBool>, waker: Waker, name: &'static str) {
@@ -261,7 +261,7 @@ pub(crate) fn tcp_accept_loop(
 
 /// The runtime API's accept loop: a Unix domain listener on a
 /// `mio::Poll`. Windows serves the API over named pipes with a
-/// blocking `ConnectNamedPipe` accept — already event-driven, no
+/// blocking `ConnectNamedPipe` accept - already event-driven, no
 /// poll-and-sleep loop to retire.
 #[cfg(unix)]
 pub(crate) fn unix_accept_loop(
@@ -397,7 +397,7 @@ mod tests {
 
     /// A client connects while the loop idles inside `poll`: the
     /// readable event wakes it immediately and the connection handler
-    /// runs — proven by the echo the handler writes back.
+    /// runs - proven by the echo the handler writes back.
     #[test]
     fn tcp_loop_serves_a_connection_from_an_idle_poll() {
         let running = Arc::new(AtomicBool::new(true));

@@ -2,7 +2,7 @@
 //!
 //! `serde_json` is not pulled in to keep the `lrctl` binary's
 //! dependency surface small (the same stance the metrics module
-//! takes on HTTP — hand-rolled rather than `hyper`). The shapes
+//! takes on HTTP - hand-rolled rather than `hyper`). The shapes
 //! `lrctl` emits are narrow:
 //!
 //! - `null`, `bool`, integer, float, string
@@ -22,7 +22,7 @@
 ///
 /// Insertion-ordered objects (the order in which `JObject::push`
 /// was called) so a JSON output for `status` is rendered in the
-/// same order the daemon emits its key=value lines — an operator
+/// same order the daemon emits its key=value lines - an operator
 /// grepping for `"router-id"` after `"local-as"` finds them in the
 /// same shape across the line-oriented and JSON forms.
 ///
@@ -30,9 +30,9 @@
 /// daemon's status lines may grow a fractional field in the future
 /// (e.g. `cpu-percent 12.3` or `load-average 1.5`). The `Float`
 /// variant lets `push_typed` surface such a value as a JSON number
-/// instead of falling back to a `Str` — and the writer guards the
-/// non-finite cases (`NaN`, `±Infinity`) the JSON grammar forbids
-/// (ECMA-404 §9) by emitting `null`, matching ECMAScript's
+/// instead of falling back to a `Str` - and the writer guards the
+/// non-finite cases (`NaN`, `+/-Infinity`) the JSON grammar forbids
+/// (ECMA-404 section 9) by emitting `null`, matching ECMAScript's
 /// `JSON.stringify(Infinity)` / `JSON.stringify(NaN)`.
 #[derive(Debug, Clone)]
 pub enum JValue {
@@ -43,8 +43,8 @@ pub enum JValue {
     /// A fractional number. Constructed by `push_typed` when the
     /// value parses as `f64` but not as an integer (i.e. it carries
     /// a decimal point or an exponent). Non-finite values (`NaN`,
-    /// `±Infinity`) are never constructed by `push_typed` (the parser
-    /// falls back to `Str`), but the writer still guards the wire —
+    /// `+/-Infinity`) are never constructed by `push_typed` (the parser
+    /// falls back to `Str`), but the writer still guards the wire -
     /// see the `write_compact` arm for `Float`.
     Float(f64),
     Str(String),
@@ -82,8 +82,8 @@ impl JObject {
         self
     }
     /// Convenience: push a floating-point value. Used for fractional
-    /// status fields (`cpu-percent`, `load-average`, …) once the
-    /// daemon emits one. Non-finite values (`NaN`, `±Infinity`) are
+    /// status fields (`cpu-percent`, `load-average`, ...) once the
+    /// daemon emits one. Non-finite values (`NaN`, `+/-Infinity`) are
     /// accepted here for symmetry with `push_uint` / `push_bool`, but
     /// the writer guards them at the wire (it emits `null`).
     pub fn push_float<K: Into<String>>(&mut self, key: K, value: f64) -> &mut Self {
@@ -157,8 +157,8 @@ impl JValue {
                 let _ = write!(out, "{n}");
             }
             JValue::Float(f) => {
-                // JSON (ECMA-404 §9) admits only finite numbers —
-                // `NaN` / `±Infinity` are not legal in a JSON document.
+                // JSON (ECMA-404 section 9) admits only finite numbers -
+                // `NaN` / `+/-Infinity` are not legal in a JSON document.
                 // ECMAScript's `JSON.stringify` maps them to `null`;
                 // mirror that here so a `JValue::Float(f64::NAN)` (which
                 // `push_typed` never constructs but a direct call to
@@ -277,7 +277,7 @@ fn push_indent(out: &mut String, n: usize) {
 }
 
 /// Escape a string for inclusion in a JSON string literal. The
-/// JSON spec (`rfc8259 §7`) defines the escapes for `"`, `\`, and
+/// JSON spec (`rfc8259 section 7`) defines the escapes for `"`, `\`, and
 /// the control characters; `/` is left alone (the spec allows
 /// escaping it but does not require it). Output goes to `out`
 /// rather than returning a `String` so the caller can amortise
@@ -355,16 +355,16 @@ mod tests {
         assert_eq!(JValue::Bool(false).to_json(), "false");
     }
 
-    // ---- `JValue::Float` — the previously-dead-code path the
+    // ---- `JValue::Float` - the previously-dead-code path the
     // `push_typed` change below now reaches. The write arms must
     // produce JSON-grammar-conformant output for finite values and
-    // degrade to `null` for `NaN` / `±Infinity` (ECMA-404 §9 forbids
+    // degrade to `null` for `NaN` / `+/-Infinity` (ECMA-404 section 9 forbids
     // non-finite numbers; ECMAScript's `JSON.stringify` does the same
     // `null`-mapping).
 
     #[test]
     fn float_finite_renders_as_json_number() {
-        // Plain fractional value — the canonical "cpu-percent=12.3"
+        // Plain fractional value - the canonical "cpu-percent=12.3"
         // case the docstring points at.
         assert_eq!(JValue::Float(12.3).to_json(), "12.3");
         // Whole-number floats render without a trailing `.0` (Rust's
@@ -382,7 +382,7 @@ mod tests {
 
     #[test]
     fn float_non_finite_renders_as_null() {
-        // `NaN` and `±Infinity` are not legal JSON numbers; the
+        // `NaN` and `+/-Infinity` are not legal JSON numbers; the
         // writer maps them to `null` so a `JValue::Float(f64::NAN)`
         // (which `push_typed` never constructs but a direct
         // `push_float` call might) does not produce invalid JSON.
@@ -399,7 +399,7 @@ mod tests {
     fn push_float_round_trips_through_object() {
         // The convenience helper on `JObject` constructs a `Float`
         // entry the same way `push_uint` / `push_bool` do for their
-        // shapes — the resulting JSON carries the value as a number,
+        // shapes - the resulting JSON carries the value as a number,
         // not a quoted string.
         let mut o = JObject::new();
         o.push_float("cpu-percent", 12.3)
@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn push_float_non_finite_emits_null_through_object() {
-        // The object helper does not pre-reject non-finite values —
+        // The object helper does not pre-reject non-finite values -
         // the writer does, so a caller that builds a Float from a
         // pre-validated source can still hand a non-finite value
         // without crashing the serializer. This mirrors what
@@ -421,7 +421,7 @@ mod tests {
         assert_eq!(JValue::Object(o).to_json(), r#"{"x":null}"#);
     }
 
-    // ---- `JArray::len` — the previously-dead-code accessor. The
+    // ---- `JArray::len` - the previously-dead-code accessor. The
     // `push_typed` change below now uses it to short-circuit the
     // empty-array case, and the unit test here pins the contract.
 
@@ -435,7 +435,7 @@ mod tests {
         assert!(!a.is_empty());
         a.push(JValue::UInt(2)).push(JValue::UInt(3));
         assert_eq!(a.len(), 3);
-        // A nested empty array still counts as one item — `len`
+        // A nested empty array still counts as one item - `len`
         // counts top-level entries, not transitively.
         a.push(JValue::Array(JArray::new()));
         assert_eq!(a.len(), 4);

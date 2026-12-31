@@ -16,7 +16,7 @@ func TestNewRouter(t *testing.T) {
 	if r == nil {
 		t.Fatal("nil router")
 	}
-	// GC finalizer should clean up — explicit destroy is also OK.
+	// GC finalizer should clean up - explicit destroy is also OK.
 	r.ptr = nil // suppress duplicate free in finalizer
 }
 
@@ -76,13 +76,13 @@ func TestEncodeSRv6SRH(t *testing.T) {
 	if len(srh) != 40 {
 		t.Fatalf("expected 40-byte SRH, got %d", len(srh))
 	}
-	// Routing Type at offset 2 = 4 (RFC 8754 §2; IANA "IPv6 Routing
-	// Types" registry — 43 is the Routing header's Next Header value,
+	// Routing Type at offset 2 = 4 (RFC 8754 section 2; IANA "IPv6 Routing
+	// Types" registry - 43 is the Routing header's Next Header value,
 	// a different field at a different layer).
 	if srh[2] != 4 {
 		t.Fatalf("expected Routing Type 4, got %d", srh[2])
 	}
-	// Decode back — the returned bytes are the segment list concatenated.
+	// Decode back - the returned bytes are the segment list concatenated.
 	decoded, err := DecodeSRv6SRH(srh)
 	if err != nil {
 		t.Fatalf("DecodeSRv6SRH: %v", err)
@@ -180,12 +180,12 @@ func TestDataPlane(t *testing.T) {
 	r.ptr = nil
 }
 
-// TestRouterSessionCloseSubcodes verifies the RFC 4486 §4.1 Cease
+// TestRouterSessionCloseSubcodes verifies the RFC 4486 section 4.1 Cease
 // subcode of the administrative close family: ShutdownSession queues
 // Cease/2 (Administrative Shutdown), ResetSession Cease/4
 // (Administrative Reset, the configuration-reload semantics for a
 // reconfigured peer) and DeconfigureSession Cease/3 (Peer
-// De-configured, a peer removed at runtime) — the wire-level contract
+// De-configured, a peer removed at runtime) - the wire-level contract
 // the daemon's per-unit reload drives through the same router API.
 func TestRouterSessionCloseSubcodes(t *testing.T) {
 	for _, tc := range []struct {
@@ -381,7 +381,7 @@ func TestRfc8212(t *testing.T) {
 	}
 	// soft_reconfig_inbound on a session with the flag off is a
 	// no-op (returns 0). An unknown session is also a no-op (returns
-	// 0) — the pre-policy RIB is empty for that origin.
+	// 0) - the pre-policy RIB is empty for that origin.
 	n, err := r.SoftReconfigInbound(h)
 	if err != nil {
 		t.Fatalf("SoftReconfigInbound: %v", err)
@@ -458,7 +458,7 @@ func TestRoaStoreLifecycle(t *testing.T) {
 		t.Fatalf("Validate without origin = %d, want RoaNotFound", state)
 	}
 
-	// One announce delta + a duplicate: RFC 8210 §5.6 coalescing.
+	// One announce delta + a duplicate: RFC 8210 section 5.6 coalescing.
 	deltas := []RoaDelta{
 		{Announce: true, Entry: RoaEntry{Addr: []byte{192, 0, 2, 0}, PrefixLen: 24, MaxLength: 24, ASN: 64512}},
 		{Announce: true, Entry: RoaEntry{Addr: []byte{192, 0, 2, 0}, PrefixLen: 24, MaxLength: 24, ASN: 64512}},
@@ -566,7 +566,7 @@ func TestOSPFAndBabelSessions(t *testing.T) {
 	if _, err := r.AddOSPFSession(0x0a000002, 5); err == nil {
 		t.Fatal("router-id mismatch must fail")
 	}
-	// The backbone (area 0) can never be a stub (RFC 2328 §3.6).
+	// The backbone (area 0) can never be a stub (RFC 2328 section 3.6).
 	if _, err := r.AddOSPFSessionExt(OspfV2, 0x0a000001, 0, AreaStub, 1000, 1500,
 		NetPtp, false, 0, false, 0, 0); err == nil {
 		t.Fatal("backbone stub must fail")
@@ -726,7 +726,7 @@ func TestStaticRouteLifecycle(t *testing.T) {
 // the connected-route surface (BIRD `protocol direct`, FRR
 // `redistribute connected`). It installs three connected routes,
 // asserts the Loc-RIB carries them, uninstalls them one at a time,
-// and asserts repeated uninstall is an idempotent no-op — exactly
+// and asserts repeated uninstall is an idempotent no-op - exactly
 // the contract TestStaticRouteLifecycle pins for the static surface.
 func TestConnectedRouteLifecycle(t *testing.T) {
 	r, err := NewRouter()
@@ -842,7 +842,7 @@ func TestBGPMessageEncoders(t *testing.T) {
 }
 
 // TestBgpMessageMpReachReaders pins the typed MP_REACH_NLRI / MP_UNREACH_NLRI
-// readers on BgpMessage (RFC 4760 §3 / §4). The C ABI has no
+// readers on BgpMessage (RFC 4760 section 3 / section 4). The C ABI has no
 // `lr_bgp_encode_update_mp_reach_v6` helper, so the byte sequences
 // are hard-coded from the Rust encoder (see codec.rs inline tests
 // `mp_reach_round_trip_ipv6` / `mp_unreach_round_trip_ipv6` for the
@@ -1115,7 +1115,7 @@ func TestPolicyObjects(t *testing.T) {
 		t.Fatalf("LargeCommunities: got %v, %v", lc, err)
 	}
 	// Non-transitive four-octet-AS route target: kind 0x42, AS
-	// 64512, local 5 (RFC 5668 §2 with the RFC 4360 §3.1
+	// 64512, local 5 (RFC 5668 section 2 with the RFC 4360 section 3.1
 	// non-transitive bit).
 	if err := rt.AddExtCommunity(ExtCommunityFourOctetAS(0x42, 0x02, 64512, 5)); err != nil {
 		t.Fatalf("AddExtCommunity: %v", err)
@@ -1130,7 +1130,7 @@ func TestPolicyObjects(t *testing.T) {
 	if ec[0].Transitive() {
 		t.Fatalf("kind 0x42 must read as non-transitive")
 	}
-	// The two-octet-AS form keeps the RFC 4360 §3.1 wire layout.
+	// The two-octet-AS form keeps the RFC 4360 section 3.1 wire layout.
 	rt2 := ExtCommunityTwoOctetAS(0x00, 0x02, 65000, 100)
 	if rt2.Value != [6]byte{0xFD, 0xE8, 0, 0, 0, 100} {
 		t.Fatalf("two-octet-AS wire form: got %v", rt2.Value)
@@ -1311,11 +1311,11 @@ func TestRouteAttributeReadersAndReplacers(t *testing.T) {
 }
 
 func TestRouteD5_4AttributeReaders(t *testing.T) {
-	// Round-trip coverage for the D5.4 per-route BGP / Babel /
-	// OSPF attribute readers (RFC 4271 §5.1 / RFC 4456 §8 /
-	// RFC 6514 §5 / RFC 7311 / RFC 9231 §4 / RFC 8966 §3.2/§4.6.9 /
-	// RFC 2328 §16 / RFC 5340 §4.1) that mirror the lr_route_* C
-	// ABI surface in crates/lr-ffi/src/route_attrs.rs.
+	// Round-trip coverage for the D5.4 per-route BGP / Babel / OSPF attribute
+	// readers (RFC 4271 section 5.1 / RFC 4456 section 8 / RFC 6514 section 5 /
+	// RFC 7311 / RFC 9231 section 4 / RFC 8966 section 3.2/section 4.6.9 / RFC
+	// 2328 section 16 / RFC 5340 section 4.1) that mirror the lr_route_* C ABI
+	// surface in crates/lr-ffi/src/route_attrs.rs.
 	rt, err := NewRouteV4([4]byte{203, 0, 113, 0}, 24, ProtoBgp)
 	if err != nil {
 		t.Fatalf("NewRouteV4: %v", err)
@@ -1445,7 +1445,7 @@ func TestRouteD5_4AttributeReaders(t *testing.T) {
 		t.Fatalf("OspfRouterID default: ok=%v, err=%v", ok, err)
 	}
 
-	// LRXP exchange-plane readers (design §4–§5). The lr_route_lrxp_*
+	// LRXP exchange-plane readers (design sections 4-5). The lr_route_lrxp_*
 	// C ABI surface is always compiled; without the exchange-plane
 	// feature every reader returns the "absent / 0 / false" defaults
 	// a route with no LRXP attribute would yield.
@@ -1539,7 +1539,7 @@ func TestFilterDSL(t *testing.T) {
 
 func TestFilterDSLOspfMetric1(t *testing.T) {
 	// `ospf.metric1` reads route.Preference.Metric for OSPF routes
-	// and 0 for non-OSPF routes (RFC 2328 §16 / RFC 5340 §4.1).
+	// and 0 for non-OSPF routes (RFC 2328 section 16 / RFC 5340 section 4.1).
 	high, err := Compile("go-ospf-high",
 		"if defined(ospf.metric1) && ospf.metric1 > 100 then reject; accept;")
 	if err != nil {
@@ -1593,7 +1593,8 @@ func TestFilterDSLOspfMetric1(t *testing.T) {
 			verdict, err, FilterAccept)
 	}
 
-	// OSPFv3 also surfaces the metric (RFC 5340 §4.1 mirrors OSPFv2 §16).
+	// OSPFv3 also surfaces the metric (RFC 5340 section 4.1 mirrors OSPFv2 section
+	// 16).
 	ospf3, err := NewRouteV6([16]byte{0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0,
 		0, 0, 0, 0, 0, 0, 0, 1}, 64, ProtoOspf3)
 	if err != nil {
@@ -1617,10 +1618,10 @@ func TestFilterDSLOspfMetric1(t *testing.T) {
 
 func TestFilterDSLOspfMetric2(t *testing.T) {
 	// `ospf.metric2` reads the private `LrOspfMetric2`
-	// path-attribute tag (RFC 2328 §16.4 / RFC 5340 §4.8.5) the
+	// path-attribute tag (RFC 2328 section 16.4 / RFC 5340 section 4.8.5) the
 	// OSPF route computation attaches to type-2 external routes.
-	// The binding exercises the FFI surface — Go → C ABI → Rust
-	// filter eval → `lr-policy::ospf::metric2` accessor — so a
+	// The binding exercises the FFI surface - Go -> C ABI -> Rust
+	// filter eval -> `lr-policy::ospf::metric2` accessor - so a
 	// regression in any layer surfaces here.
 	//
 	// The "present" path (a route carrying the `LrOspfMetric2`
@@ -1631,7 +1632,7 @@ func TestFilterDSLOspfMetric2(t *testing.T) {
 	// integration test (which populates the attribute via the
 	// OSPF route computation, the only producer). The binding
 	// cannot reach that path because the C ABI does not expose
-	// a setter for the `LrOspfMetric2` tag — embedders read the
+	// a setter for the `LrOspfMetric2` tag - embedders read the
 	// field but never inject it; the OSPF daemon is the only
 	// producer. The binding test pins the "absent" path (the
 	// FFI surface, the parser, the protocol-kind fast path, and
@@ -1650,7 +1651,7 @@ func TestFilterDSLOspfMetric2(t *testing.T) {
 	}
 	defer readZero.Free()
 
-	// An OSPFv2 route without the `LrOspfMetric2` attribute —
+	// An OSPFv2 route without the `LrOspfMetric2` attribute -
 	// i.e. an intra-area, inter-area or type-1 external route
 	// (the OSPF route computation only attaches the tag for
 	// type-2 externals). `defined(ospf.metric2)` is false, so
@@ -1666,7 +1667,7 @@ func TestFilterDSLOspfMetric2(t *testing.T) {
 	if err := ospf.SetMetric(200); err != nil {
 		t.Fatalf("SetMetric: %v", err)
 	}
-	// `preference.metric` is 200 — `ospf.metric2` must NOT read
+	// `preference.metric` is 200 - `ospf.metric2` must NOT read
 	// it (the attribute is absent). `defined()` short-circuits.
 	verdict, _, err := rejectHigh.Evaluate(ospf)
 	if err != nil || verdict != FilterAccept {
@@ -1679,7 +1680,7 @@ func TestFilterDSLOspfMetric2(t *testing.T) {
 			verdict, err, FilterAccept)
 	}
 
-	// OSPFv3 mirrors OSPFv2 (RFC 5340 §4.8.5 mirrors §16.4) —
+	// OSPFv3 mirrors OSPFv2 (RFC 5340 section 4.8.5 mirrors section 16.4) -
 	// same absence-handling default.
 	ospf3, err := NewRouteV6([16]byte{0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0,
 		0, 0, 0, 0, 0, 0, 0, 1}, 64, ProtoOspf3)
@@ -1711,7 +1712,7 @@ func TestFilterDSLOspfMetric2(t *testing.T) {
 	// (the protocol-kind fast path rejects non-OSPF routes
 	// before the attribute lookup), so the `&&` short-circuits
 	// and the route is accepted. The protocol-kind fast path is
-	// the same shape `ospf.metric1` exposes — defensive, in
+	// the same shape `ospf.metric1` exposes - defensive, in
 	// case a non-OSPF route somehow carries the attribute (the
 	// OSPF route computation never attaches the tag to a
 	// non-OSPF route, but a hand-crafted test route that
@@ -1732,19 +1733,18 @@ func TestFilterDSLOspfMetric2(t *testing.T) {
 }
 
 func TestFilterDSLOspfTag(t *testing.T) {
-	// `ospf.tag` reads the route's external route tag (RFC 2328
-	// §A.4.5 bullet h / RFC 3101 §2.3 / RFC 5340 §A.4.7 T bit /
-	// RFC 8362 §3.6 External-Prefix sub-TLV 3) the OSPF route
-	// computation populates from the LSA's tag for external
-	// routes. The binding exercises the FFI surface — Go → C ABI
-	// → Rust filter eval → `lr-policy::ospf::tag` accessor — so
-	// a regression in any layer surfaces here.
+	// `ospf.tag` reads the route's external route tag (RFC 2328 section A.4.5
+	// bullet h / RFC 3101 section 2.3 / RFC 5340 section A.4.7 T bit / RFC 8362
+	// section 3.6 External-Prefix sub-TLV 3) the OSPF route computation populates
+	// from the LSA's tag for external routes. The binding exercises the FFI
+	// surface - Go -> C ABI -> Rust filter eval -> `lr-policy::ospf::tag` accessor
+	// - so a regression in any layer surfaces here.
 	//
 	// Unlike `ospf.metric2` (whose `LrOspfMetric2` attribute has
-	// no C ABI setter — the OSPF daemon is the only producer),
+	// no C ABI setter - the OSPF daemon is the only producer),
 	// `ospf.tag` reads the existing `Route::tag` field, which
 	// the C ABI exposes via `lr_route_set_tag`. The binding can
-	// therefore exercise both the "absent" path (no tag set —
+	// therefore exercise both the "absent" path (no tag set -
 	// the default for an intra-area / inter-area OSPF route)
 	// and the "present" path (a tag set via `SetTag`,
 	// mirroring what `ospf_recompute` attaches for an external
@@ -1762,7 +1762,7 @@ func TestFilterDSLOspfTag(t *testing.T) {
 	}
 	defer readZero.Free()
 
-	// An OSPFv2 route without a tag — i.e. an intra-area /
+	// An OSPFv2 route without a tag - i.e. an intra-area /
 	// inter-area route (the OSPF route computation leaves
 	// `Route::tag = None` for those). `defined(ospf.tag)` is
 	// false, so the `&&` short-circuits and the route is
@@ -1788,7 +1788,7 @@ func TestFilterDSLOspfTag(t *testing.T) {
 			verdict, err, FilterAccept)
 	}
 
-	// An OSPFv2 route with a tag set via `SetTag` — mirrors
+	// An OSPFv2 route with a tag set via `SetTag` - mirrors
 	// the shape `ospf_recompute` attaches for an external route
 	// whose LSA carried a tag. `defined(ospf.tag)` is true; the
 	// canonical idiom `if defined(ospf.tag) && ospf.tag ==
@@ -1822,9 +1822,9 @@ func TestFilterDSLOspfTag(t *testing.T) {
 	}
 
 	// A v2 external with the default zero tag is "present but
-	// zero" — `defined(ospf.tag)` is true (the v2 LSA body
+	// zero" - `defined(ospf.tag)` is true (the v2 LSA body
 	// always carries a 4-byte tag, zero being well-formed per
-	// RFC 2328 §A.4.5), and `ospf.tag == 0` reads 0.
+	// RFC 2328 section A.4.5), and `ospf.tag == 0` reads 0.
 	ospfZeroTag, err := NewRouteV4([4]byte{203, 0, 113, 0}, 24, ProtoOspf)
 	if err != nil {
 		t.Fatalf("NewRouteV4 ospfZeroTag: %v", err)
@@ -1857,8 +1857,8 @@ func TestFilterDSLOspfTag(t *testing.T) {
 			verdict, err, FilterReject)
 	}
 
-	// OSPFv3 mirrors OSPFv2 (RFC 5340 §A.4.7 T bit mirrors
-	// §A.4.5) — the v3 form surfaces `Some(t)` when the T bit
+	// OSPFv3 mirrors OSPFv2 (RFC 5340 section A.4.7 T bit mirrors
+	// section A.4.5) - the v3 form surfaces `Some(t)` when the T bit
 	// is set, so a `SetTag` call mirrors the T-bit-set case.
 	ospf3Tagged, err := NewRouteV6([16]byte{0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0,
 		0, 0, 0, 0, 0, 0, 0, 1}, 64, ProtoOspf3)
@@ -1907,7 +1907,7 @@ func TestFilterDSLOspfTag(t *testing.T) {
 	// the `&&` short-circuits and the route is accepted. The
 	// `SetTag` call is the legitimate case where `Route::tag`
 	// carries an operator-assigned tag for OSPF redistribution
-	// — `ospf.tag` on the BGP route still reads as `0` /
+	// - `ospf.tag` on the BGP route still reads as `0` /
 	// not-defined because the protocol-kind fast path rejects
 	// non-OSPF routes.
 	bgp, err := NewRouteV4([4]byte{203, 0, 113, 0}, 24, ProtoBgp)
@@ -1941,12 +1941,12 @@ func TestFilterDSLOspfTag(t *testing.T) {
 
 func TestFilterDSLOspfRouterId(t *testing.T) {
 	// `ospf.router_id` reads the private `LrOspfRouterId`
-	// path-attribute tag (RFC 2328 §A.4 `Advertising Router`
-	// field / RFC 5340 §A.4 the same field on every v3 LSA) the
+	// path-attribute tag (RFC 2328 section A.4 `Advertising Router`
+	// field / RFC 5340 section A.4 the same field on every v3 LSA) the
 	// OSPF route computation attaches to every OSPFv2 / OSPFv3
 	// route with a known originating LSA. The binding exercises
-	// the FFI surface — Go → C ABI → Rust filter eval →
-	// `lr-policy::ospf::router_id` accessor — so a regression in
+	// the FFI surface - Go -> C ABI -> Rust filter eval ->
+	// `lr-policy::ospf::router_id` accessor - so a regression in
 	// any layer surfaces here.
 	//
 	// The "present" path (a route carrying the `LrOspfRouterId`
@@ -1957,7 +1957,7 @@ func TestFilterDSLOspfRouterId(t *testing.T) {
 	// integration test (which populates the attribute via the
 	// OSPF route computation, the only producer). The binding
 	// cannot reach that path because the C ABI does not expose
-	// a setter for the `LrOspfRouterId` tag — embedders read the
+	// a setter for the `LrOspfRouterId` tag - embedders read the
 	// field but never inject it; the OSPF daemon is the only
 	// producer. The binding test pins the "absent" path (the
 	// FFI surface, the parser, the protocol-kind fast path, and
@@ -1977,10 +1977,10 @@ func TestFilterDSLOspfRouterId(t *testing.T) {
 	}
 	defer readZero.Free()
 
-	// An OSPFv2 route without the `LrOspfRouterId` attribute —
+	// An OSPFv2 route without the `LrOspfRouterId` attribute -
 	// i.e. a synthetic test route (the OSPF route computation
 	// would attach the attribute for every received OSPF route
-	// per RFC 2328 §A.4). `defined(ospf.router_id)` is false, so
+	// per RFC 2328 section A.4). `defined(ospf.router_id)` is false, so
 	// the `&&` short-circuits and the route is accepted;
 	// `ospf.router_id == 0` reads the unwrap_or(0) default
 	// (mirrors BIRD's eattr default for an unattached
@@ -1993,7 +1993,7 @@ func TestFilterDSLOspfRouterId(t *testing.T) {
 	if err := ospf.SetMetric(200); err != nil {
 		t.Fatalf("SetMetric: %v", err)
 	}
-	// `preference.metric` is 200 — `ospf.router_id` must NOT
+	// `preference.metric` is 200 - `ospf.router_id` must NOT
 	// read it (the attribute is absent). `defined()` short-circuits.
 	verdict, _, err := rejectFromSpecific.Evaluate(ospf)
 	if err != nil || verdict != FilterAccept {
@@ -2006,7 +2006,7 @@ func TestFilterDSLOspfRouterId(t *testing.T) {
 			verdict, err, FilterAccept)
 	}
 
-	// OSPFv3 mirrors OSPFv2 (RFC 5340 §A.4 mirrors §A.4) — same
+	// OSPFv3 mirrors OSPFv2 (RFC 5340 section A.4 mirrors section A.4) - same
 	// absence-handling default.
 	ospf3, err := NewRouteV6([16]byte{0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0,
 		0, 0, 0, 0, 0, 0, 0, 1}, 64, ProtoOspf3)
@@ -2038,7 +2038,7 @@ func TestFilterDSLOspfRouterId(t *testing.T) {
 	// (the protocol-kind fast path rejects non-OSPF routes
 	// before the attribute lookup), so the `&&` short-circuits
 	// and the route is accepted. The protocol-kind fast path is
-	// the same shape `ospf.metric1` / `ospf.metric2` expose —
+	// the same shape `ospf.metric1` / `ospf.metric2` expose -
 	// defensive, in case a non-OSPF route somehow carries the
 	// attribute (the OSPF route computation never attaches the
 	// tag to a non-OSPF route, but a hand-crafted test route
@@ -2060,12 +2060,12 @@ func TestFilterDSLOspfRouterId(t *testing.T) {
 
 func TestFilterDSLBabelMetric(t *testing.T) {
 	// `babel.metric` reads route.Preference.Metric for Babel routes
-	// and 0 for non-Babel routes (RFC 8966 §3.2 + §3.4.3 — the
+	// and 0 for non-Babel routes (RFC 8966 section 3.2 + section 3.4.3 - the
 	// value the Update TLV advertised, folded into
 	// route.Preference.Metric by the Babel route computation
 	// after applying the receiver-side link cost). The binding
-	// exercises the full path — Go → C ABI → Rust filter eval →
-	// `lr-policy::babel::metric` accessor — so a regression in
+	// exercises the full path - Go -> C ABI -> Rust filter eval ->
+	// `lr-policy::babel::metric` accessor - so a regression in
 	// any layer surfaces here.
 	rejectHigh, err := Compile("go-babel-high",
 		"if defined(babel.metric) && babel.metric > 100 then reject; accept;")
@@ -2144,12 +2144,12 @@ func TestFilterDSLBabelMetric(t *testing.T) {
 
 func TestFilterDSLBabelSeqno(t *testing.T) {
 	// `babel.seqno` reads the private `LrBabelSeqno`
-	// path-attribute tag (RFC 8966 §3.2 + §4.6.9 — the 16-bit
+	// path-attribute tag (RFC 8966 section 3.2 + section 4.6.9 - the 16-bit
 	// unsigned sequence number carried in every Update TLV)
 	// the Babel route computation attaches to every Babel
 	// route it publishes. The binding exercises the FFI
-	// surface — Go → C ABI → Rust filter eval →
-	// `lr-policy::babel::seqno` accessor — so a regression
+	// surface - Go -> C ABI -> Rust filter eval ->
+	// `lr-policy::babel::seqno` accessor - so a regression
 	// in any layer surfaces here.
 	//
 	// The "present" path (a route carrying the `LrBabelSeqno`
@@ -2161,7 +2161,7 @@ func TestFilterDSLBabelSeqno(t *testing.T) {
 	// integration test (which populate the attribute via the Babel
 	// route computation, the only producer). The binding
 	// cannot reach that path because the C ABI does not
-	// expose a setter for the `LrBabelSeqno` tag — embedders
+	// expose a setter for the `LrBabelSeqno` tag - embedders
 	// read the field but never inject it; the Babel daemon
 	// is the only producer. The binding test pins the
 	// "absent" path (the FFI surface, the parser, the
@@ -2217,13 +2217,13 @@ func TestFilterDSLBabelSeqno(t *testing.T) {
 
 func TestFilterDSLBabelRouterId(t *testing.T) {
 	// `babel.router_id` reads the private `LrBabelRouterId`
-	// path-attribute tag (RFC 8966 §3.2 + §4.6.8 — the
+	// path-attribute tag (RFC 8966 section 3.2 + section 4.6.8 - the
 	// 64-bit EUI-64-style Router-ID carried in every
 	// Update TLV's Router-Id TLV) the Babel route
 	// computation attaches to every Babel route it
-	// publishes. The binding exercises the FFI surface —
-	// Go → C ABI → Rust filter eval →
-	// `lr-policy::babel::router_id` accessor — so a
+	// publishes. The binding exercises the FFI surface -
+	// Go -> C ABI -> Rust filter eval ->
+	// `lr-policy::babel::router_id` accessor - so a
 	// regression in any layer surfaces here.
 	//
 	// The "present" path (a route carrying the
@@ -2235,7 +2235,7 @@ func TestFilterDSLBabelRouterId(t *testing.T) {
 	// integration test (which populate the attribute via the Babel
 	// route computation, the only producer). The binding
 	// cannot reach that path because the C ABI does not
-	// expose a setter for the `LrBabelRouterId` tag —
+	// expose a setter for the `LrBabelRouterId` tag -
 	// embedders read the field but never inject it; the
 	// Babel daemon is the only producer. The binding test
 	// pins the "absent" path (the FFI surface, the parser,
@@ -2774,7 +2774,7 @@ func TestRtrClientFreshClientReaders(t *testing.T) {
 		t.Fatalf("Intervals after SetIntervals = (%d,%d,%d), want (100,60,600)", r, re, e)
 	}
 
-	// on_connect emits a Reset Query (8 bytes, RFC 8210 §5.3).
+	// on_connect emits a Reset Query (8 bytes, RFC 8210 section 5.3).
 	bytes, err := c.OnConnect()
 	if err != nil {
 		t.Fatalf("OnConnect: %v", err)
@@ -2832,7 +2832,7 @@ func TestRtrClientFreshClientReaders(t *testing.T) {
 
 // TestRtrClientStepRoaDeltasAfterFullSync drives one Cache Response
 // PDU through OnPduRaw, then verifies that the step returned by
-// the subsequent Poll reflects the not-yet-synced state — the
+// the subsequent Poll reflects the not-yet-synced state - the
 // full-wire test that exercises End-of-Data with two ROA deltas
 // lives in the Rust FFI test suite
 // (`ffi_rtr_client_step_roa_deltas_after_full_sync`), since the
@@ -2846,7 +2846,7 @@ func TestRtrClientStepRoaDeltasAfterFullSync(t *testing.T) {
 	}
 	defer c.Close()
 
-	// RFC 8210 §5.4 Cache Response: version 1, type 3, length 8,
+	// RFC 8210 section 5.4 Cache Response: version 1, type 3, length 8,
 	// session ID 0x00ff.
 	cacheResp := []byte{
 		0x01,       // version 1
@@ -2859,7 +2859,7 @@ func TestRtrClientStepRoaDeltasAfterFullSync(t *testing.T) {
 		t.Fatalf("OnPduRaw(CacheResponse): %v", err)
 	}
 
-	// poll after the cache response — still no deltas (we have not
+	// poll after the cache response - still no deltas (we have not
 	// hit End of Data yet).
 	step, err := c.Poll(1_500)
 	if err != nil {
@@ -2901,7 +2901,7 @@ func TestRtrClientStepRoaDeltasAfterFullSync(t *testing.T) {
 // TestRtrClientStepRouterKeyAndAspaDataclassShape pins the
 // dataclass shape of the new RouterKeyEntry / RouterKeyDelta /
 // AspaEntry / AspaDelta types so a refactor that drops a field
-// breaks the test. The test does not need a wire PDU — the values
+// breaks the test. The test does not need a wire PDU - the values
 // are constructed directly and the field accessors are exercised
 // in the round-trip helpers (the full-wire test lives in the Rust
 // FFI suite `ffi_rtr_client_step_router_key_and_aspa_deltas_after_v2_sync`).
@@ -2968,7 +2968,7 @@ func TestPolicyIntrospectionConstants(t *testing.T) {
 		t.Fatalf("RouteFieldIsSettable(Net) = (%d, %v), want (0, nil)", v, err)
 	}
 
-	// Operator precedence: BIRD grammar layering — `&&` binds
+	// Operator precedence: BIRD grammar layering - `&&` binds
 	// tighter than `||`; `*` binds tighter than `+`.
 	orP, err := p.BinaryOpPrecedence(BinaryOpOr)
 	if err != nil {
@@ -3011,7 +3011,7 @@ func TestPolicyIntrospectionConstants(t *testing.T) {
 // list registration: the per-entry communities arrays are copied into
 // C memory for the duration of the call. Storing a Go-heap pointer
 // inside the Go-allocated entry array trips cgo's "Go pointer to Go
-// pointer" check, and the call panicked before the FFI ever ran — the
+// pointer" check, and the call panicked before the FFI ever ran - the
 // function was unusable. The registered list must also match the
 // communities it was handed, for both the multi-element and the empty
 // entry shapes.

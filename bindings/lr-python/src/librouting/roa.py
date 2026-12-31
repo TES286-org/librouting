@@ -2,8 +2,8 @@
 ROADMAP-v3 D2.3).
 
 `RoaStore` wraps the C `lr_roa_store_t`: a thread-safe ROA database
-with two provenance layers — static configuration entries and RTR
-cache entries — and atomic whole-table snapshot swaps. Validation
+with two provenance layers - static configuration entries and RTR
+cache entries - and atomic whole-table snapshot swaps. Validation
 reads run lock-free against a snapshot. Feed it from your own RTR
 client or configuration loader; the daemon's `[bgp.rpki]` thread uses
 the same store under the hood.
@@ -16,7 +16,7 @@ import ipaddress
 from ._ffi import ffi, get_lib
 from .router import LrError, last_error
 
-# RFC 6811 §2 validation outcomes (match the C LR_ROA_* constants).
+# RFC 6811 section 2 validation outcomes (match the C LR_ROA_* constants).
 ROA_VALID = 0
 ROA_NOT_FOUND = 1
 ROA_INVALID = 2
@@ -37,7 +37,7 @@ def _fill_entry(dst, prefix: str, max_length: int, asn: int) -> None:
     if max_length < net.prefixlen:
         raise LrError(
             f"{prefix}: max_length {max_length} < prefix length {net.prefixlen} "
-            "(RFC 6482 §3.3)"
+            "(RFC 6482 section 3.3)"
         )
     packed = net.network_address.packed
     dst.is_ipv6 = 0 if net.version == 4 else 1
@@ -50,7 +50,7 @@ def _fill_entry(dst, prefix: str, max_length: int, asn: int) -> None:
 
 class RoaStore:
     """A live ROA database: static + RTR layers, atomic snapshot swaps,
-    RFC 6811 §2 validation."""
+    RFC 6811 section 2 validation."""
 
     def __init__(self):
         ptr = get_lib().lr_roa_store_new()
@@ -72,12 +72,12 @@ class RoaStore:
 
     def replace_static(self, entries) -> None:
         """Atomically replace the static (configuration) layer with
-        ``entries`` — a list of ``(prefix, max_length, asn)`` tuples.
+        ``entries`` - a list of ``(prefix, max_length, asn)`` tuples.
         ``max_length = 0`` means exact-prefix authorization. RTR-learned
         entries are preserved. A malformed entry fails the whole call
         atomically (nothing is applied)."""
         if not entries:
-            # An empty list clears the layer — the C contract is
+            # An empty list clears the layer - the C contract is
             # "NULL with len 0".
             rc = get_lib().lr_roa_store_replace_static(self._ptr, ffi.NULL, 0)
             if rc != 0:
@@ -91,11 +91,11 @@ class RoaStore:
             raise LrError(f"lr_roa_store_replace_static failed (rc={rc}): {last_error()}")
 
     def apply_deltas(self, deltas) -> None:
-        """Apply one completed sync's delta batch atomically — a list of
+        """Apply one completed sync's delta batch atomically - a list of
         ``(announce, prefix, max_length, asn)`` tuples where ``announce``
         is truthy for announcements and falsy for withdrawals.
         Duplicates coalesce and unknown withdrawals are no-ops (the
-        RFC 8210 §5.6 / §12 code-6 semantics)."""
+        RFC 8210 section 5.6 / section 12 code-6 semantics)."""
         if not deltas:
             return
         c_deltas = ffi.new("lr_roa_delta_t[]", len(deltas))
@@ -107,7 +107,7 @@ class RoaStore:
             raise LrError(f"lr_roa_store_apply_deltas failed (rc={rc}): {last_error()}")
 
     def clear_rtr(self) -> None:
-        """Withdraw every RTR-learned entry — the RFC 8210 §6
+        """Withdraw every RTR-learned entry - the RFC 8210 section 6
         data-expiry and cache-change response. Static entries survive."""
         rc = get_lib().lr_roa_store_clear_rtr(self._ptr)
         if rc != 0:
@@ -117,7 +117,7 @@ class RoaStore:
         return int(get_lib().lr_roa_store_len(self._ptr))
 
     def validate(self, prefix: str, origin_as: int | None) -> int:
-        """RFC 6811 §2 validation: return one of ``ROA_VALID``,
+        """RFC 6811 section 2 validation: return one of ``ROA_VALID``,
         ``ROA_NOT_FOUND``, ``ROA_INVALID``. ``origin_as = None`` (no
         AS_PATH) validates as ``ROA_NOT_FOUND``."""
         net = _parse_network(prefix)

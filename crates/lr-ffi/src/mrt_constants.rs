@@ -1,5 +1,5 @@
-//! MRT constants FFI — `msg_type`, `tdv2_subtype`, `bgp4mp_subtype`
-//! (RFC 6396 §4.3 / §4.4 / §8050 §4).
+//! MRT constants FFI - `msg_type`, `tdv2_subtype`, `bgp4mp_subtype`
+//! (RFC 6396 section 4.3 / section 4.4 / section 8050 section 4).
 //!
 //! Mirrors `lr_mrt::{msg_type, tdv2_subtype, bgp4mp_subtype}` so a C
 //! embedder can compare the values returned by `lr_mrt_record_type`
@@ -7,20 +7,20 @@
 
 #![allow(dead_code)]
 
-// ---- MRT record types (RFC 6396 §4 — u16 wire values) ----
+// ---- MRT record types (RFC 6396 section 4 - u16 wire values) ----
 
-/// Legacy TABLE_DUMP (v1) — superseded by `TABLE_DUMP_V2`. Decodes as
+/// Legacy TABLE_DUMP (v1) - superseded by `TABLE_DUMP_V2`. Decodes as
 /// `MrtRecord::Unknown`.
 pub const LR_MRT_MSG_TYPE_TABLE_DUMP: u16 = 12;
-/// TABLE_DUMP_V2 — peer index tables and per-prefix RIB records.
+/// TABLE_DUMP_V2 - peer index tables and per-prefix RIB records.
 pub const LR_MRT_MSG_TYPE_TABLE_DUMP_V2: u16 = 13;
-/// BGP4MP — BGP message and state-change log (2-byte AS).
+/// BGP4MP - BGP message and state-change log (2-byte AS).
 pub const LR_MRT_MSG_TYPE_BGP4MP: u16 = 16;
 /// BGP4MP with microsecond timestamps.
 pub const LR_MRT_MSG_TYPE_BGP4MP_ET: u16 = 17;
 
-// ---- TABLE_DUMP_V2 subtypes (RFC 6396 §4.3; RFC 8050 §5.2 / RFC
-// 6397 §8 for the additions) ----
+// ---- TABLE_DUMP_V2 subtypes (RFC 6396 section 4.3; RFC 8050 section 5.2 / RFC
+// 6397 section 8 for the additions) ----
 
 pub const LR_MRT_TDV2_PEER_INDEX_TABLE: u16 = 1;
 pub const LR_MRT_TDV2_RIB_IPV4_UNICAST: u16 = 2;
@@ -28,31 +28,31 @@ pub const LR_MRT_TDV2_RIB_IPV4_MULTICAST: u16 = 3;
 pub const LR_MRT_TDV2_RIB_IPV6_UNICAST: u16 = 4;
 pub const LR_MRT_TDV2_RIB_IPV6_MULTICAST: u16 = 5;
 pub const LR_MRT_TDV2_RIB_GENERIC: u16 = 6;
-/// RFC 6397 §8: geo-located peer table (not modeled; `Unknown`).
+/// RFC 6397 section 8: geo-located peer table (not modeled; `Unknown`).
 pub const LR_MRT_TDV2_GEO_PEER_TABLE: u16 = 7;
-/// RFC 8050 §4.1: per-entry Path Identifier.
+/// RFC 8050 section 4.1: per-entry Path Identifier.
 pub const LR_MRT_TDV2_RIB_IPV4_UNICAST_ADDPATH: u16 = 8;
 pub const LR_MRT_TDV2_RIB_IPV4_MULTICAST_ADDPATH: u16 = 9;
 pub const LR_MRT_TDV2_RIB_IPV6_UNICAST_ADDPATH: u16 = 10;
 pub const LR_MRT_TDV2_RIB_IPV6_MULTICAST_ADDPATH: u16 = 11;
-/// RFC 8050 §4.2: entries unchanged; path id in the Add-Path NLRI.
+/// RFC 8050 section 4.2: entries unchanged; path id in the Add-Path NLRI.
 pub const LR_MRT_TDV2_RIB_GENERIC_ADDPATH: u16 = 12;
 
-// ---- BGP4MP subtypes (RFC 6396 §4.4) ----
+// ---- BGP4MP subtypes (RFC 6396 section 4.4) ----
 
 pub const LR_MRT_BGP4MP_STATE_CHANGE: u16 = 0;
 pub const LR_MRT_BGP4MP_MESSAGE: u16 = 1;
-/// Deprecated pre-publication layout (Zebra `BGP4MP_ENTRY`) — decodes
+/// Deprecated pre-publication layout (Zebra `BGP4MP_ENTRY`) - decodes
 /// as `MrtRecord::Unknown`.
 pub const LR_MRT_BGP4MP_ENTRY: u16 = 2;
-/// Deprecated pre-publication layout (Zebra `BGP4MP_SNAPSHOT`) —
+/// Deprecated pre-publication layout (Zebra `BGP4MP_SNAPSHOT`) -
 /// decodes as `MrtRecord::Unknown`.
 pub const LR_MRT_BGP4MP_SNAPSHOT: u16 = 3;
 pub const LR_MRT_BGP4MP_MESSAGE_AS4: u16 = 4;
 pub const LR_MRT_BGP4MP_STATE_CHANGE_AS4: u16 = 5;
-/// RFC 6396 §4.4.5: locally generated message; MESSAGE layout.
+/// RFC 6396 section 4.4.5: locally generated message; MESSAGE layout.
 pub const LR_MRT_BGP4MP_MESSAGE_LOCAL: u16 = 6;
-/// RFC 6396 §4.4.6: locally generated message; MESSAGE_AS4 layout.
+/// RFC 6396 section 4.4.6: locally generated message; MESSAGE_AS4 layout.
 pub const LR_MRT_BGP4MP_MESSAGE_AS4_LOCAL: u16 = 7;
 
 #[cfg(test)]
@@ -69,8 +69,8 @@ mod tests {
 
     #[test]
     fn ffi_tdv2_subtypes_match_rfc() {
-        // RFC 6396 §4.3 base values; RFC 8050 §5.2 registers the
-        // Add-Path subtypes at 8-12; RFC 6397 §8 registers 7 as
+        // RFC 6396 section 4.3 base values; RFC 8050 section 5.2 registers the
+        // Add-Path subtypes at 8-12; RFC 6397 section 8 registers 7 as
         // GEO_PEER_TABLE. The pre-correction constants ran the
         // Add-Path block one low, so an add-path RIB record was
         // stamped with GEO_PEER_TABLE's subtype and real dumps on

@@ -1,24 +1,24 @@
 //! Fletcher checksums used by OSPF.
 //!
-//! OSPF protects every LSA with the "Fletcher checksum" defined in
-//! RFC 2328 §C.4 (inherited from RFC 905 Annex B): a Fletcher-16 over the
-//! LSA content, with the two `ls_age` bytes excluded and the checksum
-//! field itself zeroed during computation. Inserting the computed pair
-//! into the checksum field makes both running sums congruent to zero,
-//! which is exactly the property [`ospf_lsa_checksum_ok`] verifies.
+//! OSPF protects every LSA with the "Fletcher checksum" defined in RFC 2328
+//! section C.4 (inherited from RFC 905 Annex B): a Fletcher-16 over the LSA
+//! content, with the two `ls_age` bytes excluded and the checksum field itself
+//! zeroed during computation. Inserting the computed pair into the checksum
+//! field makes both running sums congruent to zero, which is exactly the
+//! property [`ospf_lsa_checksum_ok`] verifies.
 //!
 //! Fletcher-32 is provided for general use (e.g. checksum-protected
 //! payloads elsewhere in the protocol stack).
 
 /// Byte offset of the LSA checksum field within a serialized LSA
-/// (RFC 2328 §A.4.1 header layout).
+/// (RFC 2328 section A.4.1 header layout).
 pub const LSA_CHECKSUM_OFFSET: usize = 16;
 
-/// Compute the RFC 2328 §C.4 LSA checksum.
+/// Compute the RFC 2328 section C.4 LSA checksum.
 ///
-/// `lsa` must be the complete serialized LSA — the 20-byte header
-/// followed by the body. Bytes 0–1 (`ls_age`) are excluded from the sum
-/// and the checksum field at bytes 16–17 is treated as zero, exactly as
+/// `lsa` must be the complete serialized LSA - the 20-byte header
+/// followed by the body. Bytes 0-1 (`ls_age`) are excluded from the sum
+/// and the checksum field at bytes 16-17 is treated as zero, exactly as
 /// the RFC prescribes. The returned `u16` is in wire order:
 /// `((x as u8) << 8) | (y as u8)`.
 ///
@@ -37,7 +37,7 @@ pub fn ospf_lsa_checksum(lsa: &[u8]) -> u16 {
 
 /// Verify an LSA's embedded checksum: both running Fletcher sums over the
 /// LSA content (age excluded, checksum bytes included) must be congruent
-/// to zero modulo 255 (RFC 2328 §C.4).
+/// to zero modulo 255 (RFC 2328 section C.4).
 pub fn ospf_lsa_checksum_ok(lsa: &[u8]) -> bool {
     if lsa.len() < LSA_CHECKSUM_OFFSET + 2 {
         return false;
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn checksum_sums_to_zero_various_shapes() {
-        // Exercise several lengths and body patterns — the zero-sum
+        // Exercise several lengths and body patterns - the zero-sum
         // property must hold regardless of content parity.
         for len in [0usize, 1, 4, 8, 11] {
             let body: Vec<u8> = (0..len).map(|i| (i * 37 + 5) as u8).collect();
@@ -171,7 +171,7 @@ mod tests {
         let sum = ospf_lsa_checksum(&lsa);
         lsa[16..18].copy_from_slice(&sum.to_be_bytes());
         assert!(ospf_lsa_checksum_ok(&lsa));
-        // Flip one body bit — verification must fail.
+        // Flip one body bit - verification must fail.
         lsa[20] ^= 0x01;
         assert!(!ospf_lsa_checksum_ok(&lsa));
     }

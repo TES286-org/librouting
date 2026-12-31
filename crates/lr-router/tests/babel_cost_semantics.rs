@@ -1,10 +1,10 @@
-//! Router-level Babel link-cost semantics (RFC 8966 §3.4): the
+//! Router-level Babel link-cost semantics (RFC 8966 section 3.4): the
 //! k-out-of-j Hello-history gate and the IHU hold timer together govern
 //! a neighbour's cost. A dead link withdraws its routes from the
 //! Loc-RIB well before the route hold time; a brief blip (the history
-//! still holds ≥ 75% received) does not flap; a recovered link
+//! still holds >= 75% received) does not flap; a recovered link
 //! re-points its routes without a relearn; and a cheaper IHU improves
-//! the metric with no withdrawal — an install-only Loc-RIB delta.
+//! the metric with no withdrawal - an install-only Loc-RIB delta.
 
 use lr_babel::message::{Hello, Ihu, NextHop, RouterId as RouterIdTlv, Update};
 use lr_babel::tlv::{Tlv, TlvType};
@@ -21,7 +21,7 @@ fn babel_session(r: &mut DefaultRouter, local: IpAddr) -> lr_router::SessionHand
 }
 
 /// One daemon-shaped announcement frame with explicit Hello seqno,
-/// IHU rxcost and IHU interval — the wire shape `lr-daemon` and BIRD
+/// IHU rxcost and IHU interval - the wire shape `lr-daemon` and BIRD
 /// both emit (Hello + IHU + Router-Id + Next Hop + Update).
 fn announce_frame(
     hello_seqno: u16,
@@ -71,7 +71,7 @@ fn announce_frame(
     lr_babel::BabelCodec::new().encode_vec(&frame).unwrap()
 }
 
-/// A Hello-only frame — the shape a peer sends between its (rarer)
+/// A Hello-only frame - the shape a peer sends between its (rarer)
 /// IHUs.
 fn hello_frame(seqno: u16, interval_cs: u16) -> Vec<u8> {
     let mut frame = lr_babel::BabelFrame::empty();
@@ -82,7 +82,7 @@ fn hello_frame(seqno: u16, interval_cs: u16) -> Vec<u8> {
     lr_babel::BabelCodec::new().encode_vec(&frame).unwrap()
 }
 
-/// An IHU-only frame — the shape a peer retunes its advertised receive
+/// An IHU-only frame - the shape a peer retunes its advertised receive
 /// cost with.
 fn ihu_frame(rxcost: u16, interval_cs: u16) -> Vec<u8> {
     let mut frame = lr_babel::BabelFrame::empty();
@@ -109,17 +109,17 @@ fn babel_metric(r: &DefaultRouter) -> u32 {
 }
 
 /// A neighbour whose Hello history fails the k-out-of-j selection
-/// (RFC 8966 §A.2.1, < 75% of the window received) has an infinite cost
-/// (§3.4.3: "if no Hello TLVs of either kind were received recently,
-/// then the cost is infinite") — its routes leave the Loc-RIB on the
+/// (RFC 8966 section A.2.1, < 75% of the window received) has an infinite cost
+/// (section 3.4.3: "if no Hello TLVs of either kind were received recently,
+/// then the cost is infinite") - its routes leave the Loc-RIB on the
 /// next sweep, well before their own hold time. A history that is
-/// merely thinning (still ≥ 75%) keeps them: a brief blip does not
+/// merely thinning (still >= 75%) keeps them: a brief blip does not
 /// flap. A Hello that refills the history past the threshold re-points
 /// the cached routes without a relearn.
 ///
 /// The pre-fix behaviour this replaces: the cost ignored the Hello
 /// history entirely, and the sweep compared the post-expiry rxcost
-/// against the recomputed cost — so a link that just went dead compared
+/// against the recomputed cost - so a link that just went dead compared
 /// as "recovered" and its routes stayed selected for the whole 30 s
 /// route hold, forwarding over the dead link (babeld unselects them
 /// immediately; BIRD flushes the neighbour).
@@ -143,7 +143,7 @@ fn babel_gc_withdraws_a_dead_link_and_reinstalls_on_recovery() {
     assert_eq!(babel_metric(&r), 192, "advert 96 + txcost 96");
 
     // t = 20 s: three Hello slots expired (17.5, 18.5, 19.5), 13 of 16
-    // received — the k-out-of-j threshold (12/16 = 75%) still passes.
+    // received - the k-out-of-j threshold (12/16 = 75%) still passes.
     // The route stays: a brief blip must not flap.
     r.babel_gc(20_000);
     assert_eq!(
@@ -152,8 +152,8 @@ fn babel_gc_withdraws_a_dead_link_and_reinstalls_on_recovery() {
         "a brief blip (13/16 received) keeps the route"
     );
 
-    // t = 22 s: five slots expired, 11 of 16 received — below the
-    // threshold, the cost is INFINITY (§3.4.3) and the sweep marks the
+    // t = 22 s: five slots expired, 11 of 16 received - below the
+    // threshold, the cost is INFINITY (section 3.4.3) and the sweep marks the
     // neighbour's routes unreachable. They leave the Loc-RIB now, 24 s
     // before the route hold would have expired them.
     r.babel_gc(22_000);
@@ -163,13 +163,13 @@ fn babel_gc_withdraws_a_dead_link_and_reinstalls_on_recovery() {
         "a dead link (11/16 received) withdraws its routes before the hold time"
     );
 
-    // t = 24..35 s: the peer comes back — Hello + IHU every second, no
-    // Update (the cached route must return on its own). §3.4.1: the
+    // t = 24..35 s: the peer comes back - Hello + IHU every second, no
+    // Update (the cached route must return on its own). section 3.4.1: the
     // node recomputes the cost after every Hello. The five missed
     // slots have to age out of the 16-slot window first: the 12th
     // consecutive Hello pushes the history back to 12 of 16, the cost
     // is finite again and the cached route re-enters the best set
-    // without a fresh Update (babeld/BIRD's window behaves the same —
+    // without a fresh Update (babeld/BIRD's window behaves the same -
     // a link that missed 5 of 16 does not recover on one Hello).
     for i in 0..12u16 {
         let seqno = 22 + i;
@@ -192,32 +192,32 @@ fn babel_gc_withdraws_a_dead_link_and_reinstalls_on_recovery() {
     assert_eq!(babel_metric(&r), 192);
 }
 
-/// A neighbour whose IHU hold time lapses (RFC 8966 §3.4.2: "When a
+/// A neighbour whose IHU hold time lapses (RFC 8966 section 3.4.2: "When a
 /// neighbour's IHU timer expires, the neighbour's txcost is set to
 /// infinity") loses its routes on the next sweep even while its Hellos
-/// keep arriving — the txcost is the other half of the §3.4.3 cost. A
-/// fresh IHU re-points the routes immediately (§3.4.2: the txcost
+/// keep arriving - the txcost is the other half of the section 3.4.3 cost. A
+/// fresh IHU re-points the routes immediately (section 3.4.2: the txcost
 /// update recomputes the cost and runs route selection).
 #[test]
 fn babel_gc_expires_a_stale_ihu_and_reinstalls_on_a_fresh_one() {
     let mut r = DefaultRouter::new();
     let a = babel_session(&mut r, IpAddr::V4([127, 10, 0, 2]));
     // One announcement at t = 1 s with a 3 s IHU interval (hold
-    // 3.5 × 3 s = 10.5 s) and a 1 s Hello interval.
+    // 3.5 x 3 s = 10.5 s) and a 1 s Hello interval.
     r.feed_input_at(a, &announce_frame(1, 100, 96, 300, 7, 96), 1_000, 0)
         .unwrap();
     assert_eq!(babel_route_count(&r), 1);
     assert_eq!(babel_metric(&r), 192);
 
-    // Hellos keep arriving at 2..12 s — the history stays full — but
+    // Hellos keep arriving at 2..12 s - the history stays full - but
     // no further IHU does.
     for seqno in 2..=12u16 {
         r.feed_input_at(a, &hello_frame(seqno, 100), u64::from(seqno) * 1_000, 0)
             .unwrap();
     }
 
-    // t = 13 s: the IHU hold time lapsed at 11.5 s. The sweep resets the
-    // txcost to INFINITY (§3.4.2) — the cost follows (§3.4.3) and the
+    // t = 13 s: the IHU hold time lapsed at 11.5 s. The sweep resets the txcost
+    // to INFINITY (section 3.4.2) - the cost follows (section 3.4.3) and the
     // route leaves the Loc-RIB although every Hello arrived on time.
     r.babel_gc(13_000);
     assert_eq!(
@@ -237,7 +237,7 @@ fn babel_gc_expires_a_stale_ihu_and_reinstalls_on_a_fresh_one() {
 }
 
 /// A cheaper IHU improves a retained route's metric without withdrawing
-/// it — an install-only Loc-RIB delta. §3.4.2: the txcost update
+/// it - an install-only Loc-RIB delta. section 3.4.2: the txcost update
 /// recomputes the cost and runs route selection; `diff` must carry the
 /// changed metric into the Loc-RIB or the improvement would stay
 /// invisible until the next full re-announcement (the pre-fix
@@ -252,7 +252,7 @@ fn babel_ihu_cost_change_propagates_an_install_only_delta() {
         .unwrap();
     assert_eq!(babel_metric(&r), 192);
 
-    // The peer's rxcost toward us drops to 48 — the same Update still
+    // The peer's rxcost toward us drops to 48 - the same Update still
     // holds, only the link got cheaper. The metric improves to
     // 96 + 48 = 144 with no withdrawal in between.
     r.feed_input_at(a, &ihu_frame(48, 300), 2_000, 0).unwrap();
@@ -267,7 +267,7 @@ fn babel_ihu_cost_change_propagates_an_install_only_delta() {
         "the improved metric must reach the Loc-RIB (install-only delta)"
     );
 
-    // And a costlier IHU worsens it the same way — still no withdrawal
+    // And a costlier IHU worsens it the same way - still no withdrawal
     // while the metric stays finite.
     r.feed_input_at(a, &ihu_frame(150, 300), 3_000, 0).unwrap();
     assert_eq!(babel_route_count(&r), 1);

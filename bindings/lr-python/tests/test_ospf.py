@@ -1,4 +1,4 @@
-"""Tests for the OSPF structured-type Python binding — mirrors
+"""Tests for the OSPF structured-type Python binding - mirrors
 lr-ospf's LinkStateRetransmissionList, Lsdb, Lsa box, and external
 destination tests in crates/lr-ffi/src/ospf_*.rs.
 """
@@ -96,7 +96,7 @@ def test_retransmit_list_apply_acks():
     try:
         l.record_flood(_make_lsa(0xa, 0xa), 0)
         l.record_flood(_make_lsa(0xb, 0xa), 0)
-        # Ack only the first LSA — §13.7 clears an entry when the ack
+        # Ack only the first LSA - section 13.7 clears an entry when the ack
         # names the same instance (sequence, checksum, MaxAge class)
         # that is pending, not merely the same LSA identity.
         acks = [
@@ -115,7 +115,7 @@ def test_retransmit_list_apply_acks():
 
 
 def test_retransmit_list_apply_acks_stray():
-    """§13.7 step 5: a stray ack is silently accepted (0 removed)."""
+    """section 13.7 step 5: a stray ack is silently accepted (0 removed)."""
     l = librouting.OspfRetransmitList.new()
     try:
         l.record_flood(_make_lsa(0xa, 0xa), 0)
@@ -137,13 +137,13 @@ def test_retransmit_list_poll_timing():
     l = librouting.OspfRetransmitList.new()
     try:
         l.record_flood(_make_lsa(0xa, 0xa), 1_000)
-        # Poll at 1.5s — interval 5s not elapsed, no retransmit.
+        # Poll at 1.5s - interval 5s not elapsed, no retransmit.
         arr = l.poll(1_500, 5_000)
         try:
             assert len(arr) == 0
         finally:
             arr.close()
-        # Poll at 6s — interval elapsed, expect 1 LSA.
+        # Poll at 6s - interval elapsed, expect 1 LSA.
         arr = l.poll(6_000, 5_000)
         try:
             assert len(arr) == 1
@@ -152,7 +152,7 @@ def test_retransmit_list_poll_timing():
             assert borrowed.key().link_state_id == 0xa
         finally:
             arr.close()
-        # Poll again at 10.999s — should NOT re-emit (last_sent_ms was bumped to 6s).
+        # Poll again at 10.999s - should NOT re-emit (last_sent_ms was bumped to 6s).
         arr = l.poll(10_999, 5_000)
         try:
             assert len(arr) == 0
@@ -179,7 +179,7 @@ def test_lsdb_install_get_remove():
         rc = d.install(lsa, 0)
         assert rc == 1, f"first install rc={rc}, want 1 (New)"
         assert len(d) == 1
-        # Get returns a clone — caller frees it.
+        # Get returns a clone - caller frees it.
         got = d.get(librouting.OspfLsaKey(1, 0xa, 0xa))
         try:
             assert got is not None
@@ -227,7 +227,7 @@ def test_external_dest_prefix_round_trip_v4():
     """``OspfExternalDest.prefix()`` returns the full 16-octet buffer.
 
     The auto-generated wrapper this replaces allocated a one-element
-    ``uint8_t *`` for a C side that writes 16 bytes — a 15-byte heap
+    ``uint8_t *`` for a C side that writes 16 bytes - a 15-byte heap
     overflow on every call, and the returned octets truncated to the
     first one.
     """
@@ -277,7 +277,7 @@ def test_external_dest_v4():
 def test_context_manager_closes_handle():
     with librouting.OspfRetransmitList.new() as l:
         assert len(l) == 0
-    # After exit, the handle is closed — verify the underlying pointer
+    # After exit, the handle is closed - verify the underlying pointer
     # is null by attempting a fresh operation that would crash if it
     # weren't.
     assert l.is_empty()  # is_empty on a NULL handle returns 1 (treated as "empty").
@@ -362,13 +362,13 @@ def test_ospf_virtual_link_lifecycle():
     assert r.ospf_virtual_link_session(1, 0xC0A80002) is None
     # remove.
     assert r.ospf_remove_virtual_link(1, 0xC0A80002) is True
-    # remove again — no-op.
+    # remove again - no-op.
     assert r.ospf_remove_virtual_link(1, 0xC0A80002) is False
 
 
 def test_ospf_virtual_link_across_stub_area_refused():
     # area_kind=1 is a stub area; virtual links cannot cross stub
-    # areas (RFC 2328 §15).
+    # areas (RFC 2328 section 15).
     r = _router_with_ospf_area(area_id=2, area_kind=1, default_metric=100)
     assert r.ospf_add_virtual_link(2, 0xC0A80002) is False
 
@@ -424,7 +424,7 @@ def test_ospf_redistribute_v3_rejects_link_local_forwarding_addr():
     dest = librouting.OspfV3ExternalDest.new_v6(pfx, 48, 100, type2=False)
     try:
         dest.set_forwarding_addr(ll_fa)
-        # The router rejects link-local FA per RFC 5340 §A.4.7.
+        # The router rejects link-local FA per RFC 5340 section A.4.7.
         assert r.ospf_redistribute_v3(dest) is False
     finally:
         dest.close()
@@ -438,7 +438,7 @@ def test_ospf_redistribute_v2_rejects_v6_prefix_via_dest_handle():
     ])
     # OspfExternalDest.new_v6 succeeds at construction (the C ABI
     # accepts the v6 prefix pointer), but the v2 redistribute plane
-    # only carries IPv4 prefixes — passing a v6 dest returns False.
+    # only carries IPv4 prefixes - passing a v6 dest returns False.
     dest = librouting.OspfExternalDest.new_v6(
         pfx, 48, 100, librouting.EXTERNAL_METRIC_TYPE1,
     )
@@ -546,7 +546,7 @@ def test_ospf_set_area_type_round_trips_default_metric():
 
 
 def test_ospf_router_lsa_flags_reader_round_trip():
-    # Mirrors `DefaultRouter::ospf_router_lsa_flags` (RFC 2328 §A.4.2
+    # Mirrors `DefaultRouter::ospf_router_lsa_flags` (RFC 2328 section A.4.2
     # V/E/B bits). Empty area reads back V=0/E=0/B=0; unknown area
     # reads back None; redistribute flips the E-bit on.
     r = _router_with_ospf_area(area_id=1, area_kind=0, default_metric=0)
@@ -574,7 +574,7 @@ def test_ospf_router_lsa_flags_reader_round_trip():
 
 
 def test_set_ospf_dr_state_round_trip():
-    # Mirrors `DefaultRouter::set_ospf_dr_state` (RFC 2328 §9.4 step 7).
+    # Mirrors `DefaultRouter::set_ospf_dr_state` (RFC 2328 section 9.4 step 7).
     # The no-op push (dr=bdr=0, matching the runtime's initialised
     # state) returns changed=False; a real first push returns
     # changed=True; the same pair again returns changed=False; an
@@ -624,7 +624,7 @@ def test_router_readers_round_trip():
 
 # ---------------------------------------------------------------------------
 # C ABI smoke for the v3 SRv6 locator route-type / internal-cost accessors
-# (issue #92 — RFC 9513 §5). Mirrors the Rust-side FFI tests in
+# (issue #92 - RFC 9513 section 5). Mirrors the Rust-side FFI tests in
 # crates/lr-ffi/src/ospf_spf.rs::ffi_spf_v3_locator_route_type_and_internal_cost_handle_oob.
 # The high-level Python binding does not yet wrap the v3 SPF surface as a
 # dedicated class; the test exercises the C ABI surface directly through
@@ -641,9 +641,9 @@ def test_ospf_spf_v3_locator_route_type_and_internal_cost_handle_oob():
         r = lib.lr_ospf_spf_v3_run(lsdb, 0x01020304)
         assert r != ffi.NULL
         try:
-            # Empty LSDB ⇒ zero locators. The new accessors mirror the
+            # Empty LSDB => zero locators. The new accessors mirror the
             # existing C ABI null-safety contract: 0 for route_type (a
-            # value never used by RFC 9513 §7.1 route types 1-6) and
+            # value never used by RFC 9513 section 7.1 route types 1-6) and
             # 2**64-1 for internal_cost (the LR_ERR_INVALID_HANDLE
             # shape used elsewhere in the C ABI).
             assert lib.lr_ospf_spf_v3_locator_count(r) == 0
@@ -675,7 +675,7 @@ def test_ospf_spf_v3_locator_route_type_and_internal_cost_handle_null():
     ), "NULL handle returns the u64::MAX sentinel for internal_cost"
 
 
-# RFC 9513 §7.1 Route Type constants — must mirror the C ABI defines
+# RFC 9513 section 7.1 Route Type constants - must mirror the C ABI defines
 # `LR_OSPF_LOCATOR_ROUTE_TYPE_*` and the Rust constants in
 # `lr_ospf::lsa::srv6::locator_route_type`. Pinning them in Python
 # catches an accidental renumbering of either surface.
@@ -689,7 +689,7 @@ def test_ospf_locator_route_type_constants_match_c_abi():
     # CFFI's dlopen mode reads them as Python attributes on the lib
     # object (the `#define` value lands in the cdef's preprocessor
     # namespace). The constants cover every route type the SRv6
-    # Locator TLV may carry per RFC 9513 §7.1.
+    # Locator TLV may carry per RFC 9513 section 7.1.
     assert lib.LR_OSPF_LOCATOR_ROUTE_TYPE_INTRA_AREA == 1
     assert lib.LR_OSPF_LOCATOR_ROUTE_TYPE_INTER_AREA == 2
     assert lib.LR_OSPF_LOCATOR_ROUTE_TYPE_AS_EXTERNAL_1 == 3
@@ -699,9 +699,9 @@ def test_ospf_locator_route_type_constants_match_c_abi():
 
 
 class TestOspfNeighborStepOneWay:
-    """The neighbor FSM step surface — the OneWay demotion (RFC 2328
-    §10.2 `1-WayReceived`) is new on the C ABI, so the generated
-    method gets a runtime check: the chain Down → Init → 2-Way →
+    """The neighbor FSM step surface - the OneWay demotion (RFC 2328
+    section 10.2 `1-WayReceived`) is new on the C ABI, so the generated
+    method gets a runtime check: the chain Down -> Init -> 2-Way ->
     ExStart must demote to Init on OneWay, OneWay in Init is a
     no-op, and Kill still returns to Down. The states carry the
     LR_OSPF_NEIGHBOR_STATE_* wire values (1=Down, 3=Init, 4=2-Way,
@@ -719,11 +719,11 @@ class TestOspfNeighborStepOneWay:
         n.step_adj_ok(1)
         assert n.state() == 5  # ExStart
 
-        # OneWay demotes ExStart → Init (RFC 2328 §10.2).
+        # OneWay demotes ExStart -> Init (RFC 2328 section 10.2).
         n.step_one_way()
         assert n.state() == 3  # Init
 
-        # OneWay in Init is a no-op (§10.2: no state change).
+        # OneWay in Init is a no-op (section 10.2: no state change).
         n.step_one_way()
         assert n.state() == 3  # Init
 

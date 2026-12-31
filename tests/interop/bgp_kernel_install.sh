@@ -1,27 +1,27 @@
 #!/usr/bin/env bash
-# BGP kernel-install interop — the portable "real usage" verification:
+# BGP kernel-install interop - the portable "real usage" verification:
 # a BGP-learned route must be LEARNED, INSTALLED into the kernel FIB,
 # used by the OS's forwarding DECISION, survive real data FORWARDING,
 # and be withdrawn on TEARDOWN.
 #
 # The same five-step contract runs on every primary platform:
 #
-#   Linux   — two namespaces + veth pair (rootless via unshare -Urn):
+#   Linux   - two namespaces + veth pair (rootless via unshare -Urn):
 #             full five steps; the FORWARD ping is locally-originated
 #             traffic delivered on the peer's loopback stub, which
 #             needs no ip_forward, so it works in the rootless CI job.
-#   macOS   — two daemons on 127.0.0.1 / 127.0.0.2 loopback under
+#   macOS   - two daemons on 127.0.0.1 / 127.0.0.2 loopback under
 #             sudo (the BSD route(4) socket needs root): LEARNED +
 #             INSTALLED + DECISION + TEARDOWN; the single host has no
 #             second network stack, so packet transit cannot be proven
 #             (the Linux netns path and the QEMU VM cover FORWARD).
-#   Windows — same loopback shape in an Administrator Git-Bash shell
+#   Windows - same loopback shape in an Administrator Git-Bash shell
 #             (the IP-Helper backend installs via CreateIpForwardEntry2):
 #             LEARNED + INSTALLED + DECISION + TEARDOWN.
 #
 # Topology (Linux netns form):
 #   netns r1: lr-daemon AS64512, 10.98.1.1/24, originates 203.0.113.0/24
-#        ↑↓ eBGP over TCP
+#        <-> eBGP over TCP
 #   netns r2: lr-daemon AS64513, 10.98.1.2/24, originates 198.51.100.0/24
 #
 # Topology (macOS/Windows single-host form):
@@ -29,12 +29,12 @@
 #   daemon B: AS64513, originates 198.51.100.0/24
 #   Both run --install-kernel-routes over a local TCP session. The
 #   next hops are platform-adaptive (see the GW_A/GW_B selection in
-#   the script): macOS uses 127.0.0.5/127.0.0.6 — the safety net only
+#   the script): macOS uses 127.0.0.5/127.0.0.6 - the safety net only
 #   rejects the exact 127.0.0.1 martian, and the BSD route socket
 #   accepts 127/8 gateways on lo0; Windows uses the runner's primary
 #   IPv4, because CreateIpForwardEntry2 rejects 127/8 next hops
 #   outright (error 87). A's route 198.51.100.0/24 points at GW_B and
-#   B's 203.0.113.0/24 at GW_A — a next hop equal to a local address
+#   B's 203.0.113.0/24 at GW_A - a next hop equal to a local address
 #   makes the OS deliver locally, so the FIB install + lookup + teardown
 #   chain is fully real even though both daemons share one stack.
 #
@@ -85,8 +85,8 @@ DAEMON_B=$(lr_start_daemon "$R2" "$OUT/r2.log" \
 
 # --- 1. LEARNED: session + bidirectional route propagation ---
 echo "== 1. LEARNED: waiting for Established + route propagation =="
-lr_wait_log "$OUT/r1.log" "session #1 → Established" 20
-lr_wait_log "$OUT/r2.log" "session #1 → Established" 20
+lr_wait_log "$OUT/r1.log" "session #1 -> Established" 20
+lr_wait_log "$OUT/r2.log" "session #1 -> Established" 20
 lr_wait_log "$OUT/r1.log" "route installed 198.51.100.0/24" 20
 lr_wait_log "$OUT/r2.log" "route installed 203.0.113.0/24" 20
 echo "   PASS: eBGP session established + routes exchanged (Loc-RIB)"
@@ -124,17 +124,17 @@ lr_disable_rp_filter "$R2" all
 lr_disable_rp_filter "$R2" "$VETH_R2"
 sleep 0.5
 if lr_verify_ping "$R2" 203.0.113.1 1 3; then
-    echo "   PASS: r2 → r1 stub IP delivered via the BGP route"
+    echo "   PASS: r2 -> r1 stub IP delivered via the BGP route"
 else
-    echo "FAIL: r2 → 203.0.113.1 ping did not get a reply"
+    echo "FAIL: r2 -> 203.0.113.1 ping did not get a reply"
     lr_ns_exec "$R1" ip route show
     lr_ns_exec "$R2" ip route show
     exit 1
 fi
 if lr_verify_ping "$R1" 198.51.100.1 1 3; then
-    echo "   PASS: r1 → r2 stub IP delivered via the BGP route"
+    echo "   PASS: r1 -> r2 stub IP delivered via the BGP route"
 else
-    echo "FAIL: r1 → 198.51.100.1 ping did not get a reply"
+    echo "FAIL: r1 -> 198.51.100.1 ping did not get a reply"
     exit 1
 fi
 echo "   PASS: real data delivery via BGP-installed routes"
@@ -153,11 +153,11 @@ echo "   PASS: kernel route withdrawn"
 
 echo
 echo "BGP kernel-install interop: PASS (Linux netns, all five steps)"
-echo "  1. LEARNED   — eBGP session + route exchange (Loc-RIB)"
-echo "  2. INSTALLED — kernel FIB carries the BGP routes"
-echo "  3. DECISION  — ip route get uses the BGP gateway"
-echo "  4. FORWARD   — real ICMP packets delivered via the routes"
-echo "  5. TEARDOWN  — peer loss withdraws the kernel route"
+echo "  1. LEARNED   - eBGP session + route exchange (Loc-RIB)"
+echo "  2. INSTALLED - kernel FIB carries the BGP routes"
+echo "  3. DECISION  - ip route get uses the BGP gateway"
+echo "  4. FORWARD   - real ICMP packets delivered via the routes"
+echo "  5. TEARDOWN  - peer loss withdraws the kernel route"
 INNER
     ;;
 
@@ -297,7 +297,7 @@ darwin | windows)
     echo "   PASS: kernel route withdrawn"
 
     # B was crash-killed: its own installed route (203.0.113.0/24 via
-    # $GW_A) goes stale — crash semantics, nobody withdraws it. Stop A
+    # $GW_A) goes stale - crash semantics, nobody withdraws it. Stop A
     # gracefully and clean up any leftovers explicitly.
     if [ "$OS" = darwin ]; then
         lr_daemon_kill_elevated "$PID_A" TERM
@@ -319,11 +319,11 @@ darwin | windows)
 
     echo
     echo "BGP kernel-install interop: PASS ($OS loopback, steps 1-3 + 5)"
-    echo "  1. LEARNED   — eBGP session + route exchange (Loc-RIB)"
-    echo "  2. INSTALLED — kernel FIB carries the BGP routes"
-    echo "  3. DECISION  — OS route lookup uses the BGP gateway"
-    echo "  4. FORWARD   — proven on Linux (netns + QEMU VM harness)"
-    echo "  5. TEARDOWN  — peer loss withdraws the kernel route"
+    echo "  1. LEARNED   - eBGP session + route exchange (Loc-RIB)"
+    echo "  2. INSTALLED - kernel FIB carries the BGP routes"
+    echo "  3. DECISION  - OS route lookup uses the BGP gateway"
+    echo "  4. FORWARD   - proven on Linux (netns + QEMU VM harness)"
+    echo "  5. TEARDOWN  - peer loss withdraws the kernel route"
     ;;
 
 *)

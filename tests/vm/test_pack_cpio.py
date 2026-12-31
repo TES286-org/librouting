@@ -1,10 +1,10 @@
-"""Unit tests for tests/vm/pack_cpio.py — the initramfs packer.
+"""Unit tests for tests/vm/pack_cpio.py - the initramfs packer.
 
 The packer emits newc hardlink groups for identical regular files (the
 guest userland of a single-binary-coreutils distro would otherwise pack
 into hundreds of duplicated megabytes). These tests pin the archive
-shape — one data entry per content group, zero-size duplicates sharing
-the group's inode, the group's size in nlink — and replay the kernel's
+shape - one data entry per content group, zero-size duplicates sharing
+the group's inode, the group's size in nlink - and replay the kernel's
 initramfs extraction (init/initramfs.c `maybe_link()` + `do_name()`) to
 check the tree the guest actually receives.
 

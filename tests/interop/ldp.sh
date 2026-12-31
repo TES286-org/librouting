@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # LDP two-daemon interop test: real multicast link discovery over a veth pair.
 #
-# Topology — each LSR in its own network namespace joined by a veth pair:
+# Topology - each LSR in its own network namespace joined by a veth pair:
 #
-#   netns r1: lr-daemon LSR-id 1.1.1.1, binds 203.0.113.0/24 → label 24000
+#   netns r1: lr-daemon LSR-id 1.1.1.1, binds 203.0.113.0/24 -> label 24000
 #             stub 203.0.113.1 on lo (dataplane phase)
 #             veth0: 10.99.1.1/24
-#        ↑↓ LDP link Hellos to 224.0.0.2 (TTL 1), TCP 646 session
-#   netns r2: lr-daemon LSR-id 2.2.2.2, binds 198.51.100.0/24 → label 16
+#        <-> LDP link Hellos to 224.0.0.2 (TTL 1), TCP 646 session
+#   netns r2: lr-daemon LSR-id 2.2.2.2, binds 198.51.100.0/24 -> label 16
 #             stub 198.51.100.1 on lo (dataplane phase)
 #             veth1: 10.99.1.2/24
 #
@@ -20,9 +20,9 @@
 #      198.51.100.0/24, r2 mirrors both, and a real ICMP echo crosses
 #      the LSP (r2 pushes 24000 toward the learned FEC, r1 pops and
 #      delivers locally).
-#   4. r3 (3.3.3.3) joins behind r2 binding 192.0.2.0/24 → 20000: r2 —
-#      the transit LSR — allocates its own label for the FEC and
-#      re-advertises it upstream to r1 (RFC 5036 §3.5.7.1.1, DU +
+#   4. r3 (3.3.3.3) joins behind r2 binding 192.0.2.0/24 -> 20000: r2 -
+#      the transit LSR - allocates its own label for the FEC and
+#      re-advertises it upstream to r1 (RFC 5036 section 3.5.7.1.1, DU +
 #      independent control); with kernel MPLS a real ICMP echo crosses
 #      the THREE-LSR LSP (r1 pushes r2's transit label, r2 swaps to
 #      20000, r3 pops and delivers locally).
@@ -32,11 +32,11 @@
 #      withdrawing the learned bindings and their kernel encap route.
 #
 # LDP uses port 646, which is privileged: the whole lab runs inside
-# `unshare -Urn` (user + network namespace) where binding is allowed —
+# `unshare -Urn` (user + network namespace) where binding is allowed -
 # rootless, exactly what CI does. Environments without unprivileged user
 # namespaces (or without iproute2) SKIP gracefully.
 #
-# NOTE: log matching uses POSIX `grep -qF` — CI images do not guarantee
+# NOTE: log matching uses POSIX `grep -qF` - CI images do not guarantee
 # `rg` on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -58,12 +58,12 @@ command -v nsenter >/dev/null 2>&1 || {
     exit 0
 }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no LDP port 646 bind"
+    echo "SKIP: unprivileged user namespaces unavailable - no LDP port 646 bind"
     exit 0
 }
 
 # The MPLS sysctl tree (/proc/sys/net/mpls) exists only once the
-# `mpls_router` module is loaded — a host-level operation. Try to load
+# `mpls_router` module is loaded - a host-level operation. Try to load
 # it via root/sudo (CI runners have passwordless sudo); a host without
 # the module just skips the dataplane phase.
 if [ ! -e /proc/sys/net/mpls/platform_labels ]; then
@@ -91,7 +91,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 if [ "$MPLS" -eq 1 ]; then
     echo "== dataplane phase enabled (kernel MPLS sysctls present) =="
 else
-    echo "== kernel MPLS unavailable — control-plane phases only =="
+    echo "== kernel MPLS unavailable - control-plane phases only =="
 fi
 
 echo "== building the two-LSR lab (veth pair, one netns per router) =="
@@ -177,7 +177,7 @@ wait_log_re() { # <file> <regex> [timeout-seconds]
 # Poll `ip route show <prefix>` inside namespace <pid> until it matches
 # <egrep-pattern>, up to [timeout-seconds] (default 10). The daemon
 # installs LSP encap routes asynchronously after the binding propagates
-# through the sessions — a single-shot check races the install and flakes
+# through the sessions - a single-shot check races the install and flakes
 # (observed: r3's return-direction encap missing 4 ms after the transit
 # swap landed).
 wait_kernel_route() { # <pid> <prefix> <egrep-pattern> [timeout-seconds]
@@ -212,16 +212,17 @@ wait_log "$OUT/r1.log" "session up peer 2.2.2.2:0" || exit 1
 wait_log "$OUT/r2.log" "session up peer 1.1.1.1:0" || exit 1
 echo "PASS: link-Hello adjacency + LDP session established both ways"
 
-# 2. Bindings exchanged in both directions (§3.5.9 downstream unsolicited).
+# 2. Bindings exchanged in both directions (section 3.5.9 downstream
+#    unsolicited).
 wait_log "$OUT/r1.log" "mapping learned 198.51.100.0/24 label 16" || exit 1
 wait_log "$OUT/r2.log" "mapping learned 203.0.113.0/24 label 24000" || exit 1
 echo "PASS: FEC-label bindings exchanged in both directions"
 
 # ---------------------------------------------------------------------------
-# Phase 3: kernel dataplane ([ldp] install_kernel — gated on mpls_router).
+# Phase 3: kernel dataplane ([ldp] install_kernel - gated on mpls_router).
 # ---------------------------------------------------------------------------
 if [ "$MPLS" -ne 1 ]; then
-    echo "SKIP: phase 3 (dataplane) — load mpls_router to exercise it"
+    echo "SKIP: phase 3 (dataplane) - load mpls_router to exercise it"
 else
     echo "== asserting the mirrored LSP state in both daemons =="
     if ! grep -qF "in-label 24000 -> pop (local delivery) for 203.0.113.0/24" "$OUT/r1.log"; then
@@ -257,11 +258,11 @@ else
         nsenter -t "$R1" -n ip route show 198.51.100.0/24
         exit 1
     fi
-    echo "PASS: phase 3a — kernel LSP state matches the LIB on both sides"
+    echo "PASS: phase 3a - kernel LSP state matches the LIB on both sides"
 
     echo "== pinging through the LSP (r2 -> label 24000 -> r1 -> stub) =="
     if nsenter -t "$R2" -n ping -c 3 -W 2 203.0.113.1 >"$OUT/ping.log" 2>&1; then
-        echo "PASS: phase 3b — end-to-end labelled ping"
+        echo "PASS: phase 3b - end-to-end labelled ping"
     else
         echo "FAIL: ping through the LSP failed:"
         cat "$OUT/ping.log"
@@ -278,7 +279,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Phase 3c: transit LSR (RFC 5036 §3.5.7.1.1). r2 — the middle LSR —
+# Phase 3c: transit LSR (RFC 5036 section 3.5.7.1.1). r2 - the middle LSR -
 # allocates its own label for the FEC r3 advertises and re-advertises
 # it upstream to r1; killing r3 tears the transit LSP down in r2 and
 # withdraws the FEC from r1.
@@ -316,9 +317,9 @@ if [ "$MPLS" -eq 1 ]; then
     echo "PASS: transit swap mirrored into the kernel (${R2_TRANSIT} -> 20000)"
 
     # r1's ingress half: push the transit label toward r2 (the Hello
-    # source — r2's transport address is its loopback 2.2.2.2, which is
+    # source - r2's transport address is its loopback 2.2.2.2, which is
     # not an LSP next hop). The encap install trails the mapping-learned
-    # log line by a moment — poll instead of racing it.
+    # log line by a moment - poll instead of racing it.
     if ! wait_kernel_route "$R1" "192.0.2.0/24" "encap mpls"; then
         echo "FAIL: kernel route in r1 lacks the MPLS encap for the transit FEC:"
         nsenter -t "$R1" -n ip route show 192.0.2.0/24
@@ -328,8 +329,8 @@ if [ "$MPLS" -eq 1 ]; then
 
     # r3's return-direction LSP: the reply to a ping sourced from
     # r1's stub (203.0.113.1) rides r3's encap route for the FEC r1
-    # originated — the two unidirectional LSPs make the round trip. The
-    # binding still has to propagate r1 -> r2 -> r3 when this runs —
+    # originated - the two unidirectional LSPs make the round trip. The
+    # binding still has to propagate r1 -> r2 -> r3 when this runs -
     # poll until the encap lands instead of racing it.
     if ! wait_kernel_route "$R3" "203.0.113.0/24" "encap mpls"; then
         echo "FAIL: kernel route in r3 lacks the return-direction MPLS encap:"
@@ -385,5 +386,5 @@ if [ "$MPLS" -eq 1 ]; then
     echo "PASS: session teardown reverts the kernel encap route"
 fi
 
-echo "PASS: LDP two-daemon interop — multicast discovery, session, bindings, dataplane, teardown"
+echo "PASS: LDP two-daemon interop - multicast discovery, session, bindings, dataplane, teardown"
 INNER

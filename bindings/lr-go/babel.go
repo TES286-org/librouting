@@ -1,24 +1,30 @@
-// Babel routing protocol — frame codec, route table, neighbor FSM, auth.
+// Babel routing protocol - frame codec, route table, neighbor FSM, auth.
 //
-// Mirrors the Rust crate `lr_babel` (RFC 8966 — the Babel routing
-// protocol; plus RFC 8967 — the HMAC authentication extension) and
+// Mirrors the Rust crate `lr_babel` (RFC 8966 - the Babel routing
+// protocol; plus RFC 8967 - the HMAC authentication extension) and
 // the C ABI surface in `lr_ffi.h` (the `lr_babel_*` entry points).
 //
 // # API hierarchy
 //
 // The Go surface mirrors the Rust crate's module split:
-//   - BabelFrame        — lr_babel::BabelFrame       (RFC 8966 §4.1)
-//   - Tlv               — lr_babel::tlv::Tlv          (RFC 8966 §4.4)
-//   - BabelCodec        — lr_babel::codec::BabelCodec (RFC 8966 §4.3 + RFC 8967)
-//   - BabelRoute        — lr_babel::route::BabelRoute (RFC 8966 §3.2)
-//   - BabelRouteKey     — lr_babel::route::RouteKey   (RFC 8966 §3.1)
-//   - BabelRouteTable   — lr_babel::route::BabelRouteTable (RFC 8966 §3.5)
-//   - BabelNeighbor     — lr_babel::neighbor::BabelNeighbor (RFC 8966 §3.4)
-//   - MacKey            — lr_babel::auth::BabelMacKey (RFC 8967 §2.1)
-//   - PseudoHeader      — lr_babel::auth::BabelPseudoHeader (RFC 8967 §4.2)
-//   - PacketCounter     — lr_babel::auth::BabelPacketCounter (RFC 8967 §3.2)
-//   - ReplayProtection   — lr_babel::auth::BabelReplayProtection (RFC 8967 §3.3)
-//   - Hello/Ihu/AckReq/Ack/NextHop/RouterId/RouteRequest/SeqnoRequest — lr_babel::message::*
+//   - BabelFrame        - lr_babel::BabelFrame       (RFC 8966 section 4.1)
+//   - Tlv               - lr_babel::tlv::Tlv          (RFC 8966 section 4.4)
+//   - BabelCodec        - lr_babel::codec::BabelCodec (RFC 8966 section 4.3 +
+//     RFC 8967)
+//   - BabelRoute        - lr_babel::route::BabelRoute (RFC 8966 section 3.2)
+//   - BabelRouteKey     - lr_babel::route::RouteKey   (RFC 8966 section 3.1)
+//   - BabelRouteTable   - lr_babel::route::BabelRouteTable (RFC 8966 section
+//     3.5)
+//   - BabelNeighbor     - lr_babel::neighbor::BabelNeighbor (RFC 8966 section
+//     3.4)
+//   - MacKey            - lr_babel::auth::BabelMacKey (RFC 8967 section 2.1)
+//   - PseudoHeader      - lr_babel::auth::BabelPseudoHeader (RFC 8967 section
+//     4.2)
+//   - PacketCounter     - lr_babel::auth::BabelPacketCounter (RFC 8967 section
+//     3.2)
+//   - ReplayProtection   - lr_babel::auth::BabelReplayProtection (RFC 8967
+//     section 3.3)
+//   - Hello/Ihu/AckReq/Ack/NextHop/RouterId/RouteRequest/SeqnoRequest - lr_babel::message::*
 //
 // Each type owns its C ABI handle and frees it via a finalizer when
 // the Go value leaves scope. Use Free() for explicit teardown.
@@ -46,11 +52,11 @@ import (
 )
 
 // ----------------------------------------------------------------------
-// Constants — TLV type codes (RFC 8966 §4.4 Table 1) + AE values +
+// Constants - TLV type codes (RFC 8966 section 4.4 Table 1) + AE values +
 // MAC algorithm constants.
 // ----------------------------------------------------------------------
 
-// TLV type codes (RFC 8966 §4.4 — Table 1).
+// TLV type codes (RFC 8966 section 4.4 - Table 1).
 const (
 	BabelTlvTypePad1         = 0
 	BabelTlvTypePadN         = 1
@@ -68,7 +74,7 @@ const (
 	BabelTlvTypeUnsupported  = 255
 )
 
-// Address Encoding (AE) — RFC 8966 §4.4.4 + RFC 8967 §4.1.
+// Address Encoding (AE) - RFC 8966 section 4.4.4 + RFC 8967 section 4.1.
 const (
 	BabelAEWildcard      = 0
 	BabelAEIPv4          = 1
@@ -76,7 +82,7 @@ const (
 	BabelAEIPv6LinkLocal = 3
 )
 
-// MAC algorithm constants — mirror `BabelMacAlgorithm` in lr_babel::auth.
+// MAC algorithm constants - mirror `BabelMacAlgorithm` in lr_babel::auth.
 const (
 	BabelMacHMACSHA256 = 1
 	BabelMacBlake2s128 = 2
@@ -152,7 +158,7 @@ func babelAddrToC(addr []byte) (unsafe.Pointer, error) {
 }
 
 // ----------------------------------------------------------------------
-// Tlv — RFC 8966 §4.4 — the atomic unit of a Babel frame body.
+// Tlv - RFC 8966 section 4.4 - the atomic unit of a Babel frame body.
 // ----------------------------------------------------------------------
 
 // Tlv is an owned handle to a Babel TLV.
@@ -176,14 +182,14 @@ func NewBabelTlv(kind uint8, value []byte) (*Tlv, error) {
 	return t, nil
 }
 
-// BabelTlvPad1 returns a Pad1 TLV (RFC 8966 §4.4.1 — single byte).
+// BabelTlvPad1 returns a Pad1 TLV (RFC 8966 section 4.4.1 - single byte).
 func BabelTlvPad1() *Tlv {
 	t := &Tlv{ptr: C.lr_babel_tlv_pad1()}
 	runtime.SetFinalizer(t, (*Tlv).destroy)
 	return t
 }
 
-// BabelTlvPadN returns a PadN TLV (RFC 8966 §4.4.2 — n zero bytes).
+// BabelTlvPadN returns a PadN TLV (RFC 8966 section 4.4.2 - n zero bytes).
 func BabelTlvPadN(n int) *Tlv {
 	t := &Tlv{ptr: C.lr_babel_tlv_pad_n(C.size_t(n))}
 	runtime.SetFinalizer(t, (*Tlv).destroy)
@@ -221,7 +227,7 @@ func (t *Tlv) destroy() {
 }
 
 // BabelTlvTypeToU8 converts a TLV type enum value to its wire byte
-// (identity — kept for ABI symmetry with FromU8).
+// (identity - kept for ABI symmetry with FromU8).
 func BabelTlvTypeToU8(kind uint8) uint8 {
 	return uint8(C.lr_babel_tlv_type_to_u8(C.uint8_t(kind)))
 }
@@ -242,7 +248,7 @@ func BabelTlvTypeName(wire uint8) string {
 }
 
 // ----------------------------------------------------------------------
-// BabelFrame — RFC 8966 §4.1.
+// BabelFrame - RFC 8966 section 4.1.
 // ----------------------------------------------------------------------
 
 // BabelFrame is an owned handle to a Babel frame body (a flat list of TLVs).
@@ -259,7 +265,7 @@ func NewBabelFrame() *BabelFrame {
 }
 
 // NewBabelFrameFromTlvs builds a frame from a flat slice of TLV
-// handles. The frame takes ownership of the TLV handles — they must
+// handles. The frame takes ownership of the TLV handles - they must
 // not be reused after this call.
 func NewBabelFrameFromTlvs(tlvs []*Tlv) (*BabelFrame, error) {
 	if len(tlvs) == 0 {
@@ -297,7 +303,7 @@ func DecodeBabelFrame(data []byte) (*BabelFrame, error) {
 	return f, nil
 }
 
-// PushTlv appends one TLV (consumes the Tlv handle — do not reuse).
+// PushTlv appends one TLV (consumes the Tlv handle - do not reuse).
 func (f *BabelFrame) PushTlv(t *Tlv) error {
 	rc := C.lr_babel_frame_push_tlv(f.ptr, t.ptr)
 	if rc != 0 {
@@ -364,7 +370,7 @@ func (f *BabelFrame) destroy() {
 }
 
 // ----------------------------------------------------------------------
-// BabelCodec — RFC 8966 §4.3 + RFC 8967.
+// BabelCodec - RFC 8966 section 4.3 + RFC 8967.
 // ----------------------------------------------------------------------
 
 // BabelCodec is an owned handle to a streaming Babel codec.
@@ -418,7 +424,7 @@ func (c *BabelCodec) EncodeVec(f *BabelFrame) ([]byte, error) {
 
 // PackFrames splits one logical announcement into packet-sized
 // frames, each whose encoded body fits in maxBodyLen octets (RFC
-// 8966 §4 caps a Babel datagram body at 1500 − 4 = 1496). The Hello
+// 8966 section 4 caps a Babel datagram body at 1500 - 4 = 1496). The Hello
 // and IHU stay in the first frame; every trailing frame whose first
 // payload TLV is an Update re-emits the most recent Router-Id and
 // family-matching NextHop so the receiver applies the Update with
@@ -438,7 +444,7 @@ func (c *BabelCodec) PackFramesSplit(f *BabelFrame, maxBodyLen int) ([]*BabelFra
 	for i := uintptr(0); i < n; i++ {
 		p := C.lr_babel_frame_array_at(array, C.uintptr_t(i))
 		if p == nil {
-			// Should not happen — but if it does, free what we
+			// Should not happen - but if it does, free what we
 			// have collected so far and surface the error.
 			for _, fr := range out {
 				fr.Free()
@@ -508,7 +514,7 @@ func (c *BabelCodec) destroy() {
 }
 
 // ----------------------------------------------------------------------
-// BabelRouteKey + BabelRoute — RFC 8966 §3.1 / §3.2.
+// BabelRouteKey + BabelRoute - RFC 8966 section 3.1 / section 3.2.
 // ----------------------------------------------------------------------
 
 // BabelRouteKey is the (destination prefix, optional source prefix,
@@ -649,7 +655,7 @@ func babelRouteFromC(h C.lr_babel_route_t) BabelRoute {
 }
 
 // ----------------------------------------------------------------------
-// BabelRouteTable — RFC 8966 §3.5.
+// BabelRouteTable - RFC 8966 section 3.5.
 // ----------------------------------------------------------------------
 
 // BabelRouteTable is an owned handle to a per-neighbor Babel route
@@ -679,14 +685,14 @@ func (t *BabelRouteTable) IsEmpty() bool {
 }
 
 // Insert inserts a route. With non-zero interval_cs/now_ms the
-// route's hold deadline is pushed out (RFC 8966 §3.2.5).
+// route's hold deadline is pushed out (RFC 8966 section 3.2.5).
 func (t *BabelRouteTable) Insert(r BabelRoute) error {
 	return t.InsertTimed(r, 0, 0)
 }
 
 // InsertTimed inserts (or refreshes) a route, optionally pushing the
 // route's hold-deadline out by hold_ms(interval_cs) measured from
-// now_ms (RFC 8966 §3.2.5). When interval_cs == 0 and now_ms == 0
+// now_ms (RFC 8966 section 3.2.5). When interval_cs == 0 and now_ms == 0
 // the call degenerates to the un-timed Insert path. Mirrors the C
 // ABI's lr_babel_route_table_insert_timed entry point.
 func (t *BabelRouteTable) InsertTimed(r BabelRoute, intervalCs uint16, nowMs uint64) error {
@@ -864,7 +870,7 @@ func go_lr_babel_route_iter_cb(route C.lr_babel_route_t, user unsafe.Pointer) C.
 }
 
 // ----------------------------------------------------------------------
-// BabelNeighbor — RFC 8966 §3.4.
+// BabelNeighbor - RFC 8966 section 3.4.
 // ----------------------------------------------------------------------
 
 // BabelNeighbor is an owned handle to a per-neighbor Babel FSM.
@@ -932,10 +938,10 @@ func (n *BabelNeighbor) destroy() {
 }
 
 // ----------------------------------------------------------------------
-// MacKey + PseudoHeader + PacketCounter + ReplayProtection — RFC 8967.
+// MacKey + PseudoHeader + PacketCounter + ReplayProtection - RFC 8967.
 // ----------------------------------------------------------------------
 
-// MacKey is an owned handle to a Babel MAC key (RFC 8967 §2.1).
+// MacKey is an owned handle to a Babel MAC key (RFC 8967 section 2.1).
 type MacKey struct {
 	ptr   C.lr_babel_mac_key_t
 	freed bool
@@ -1022,7 +1028,8 @@ func (k *MacKey) destroy() {
 	k.freed = true
 }
 
-// PseudoHeader is an owned handle to a Babel pseudo-header (RFC 8967 §4.2).
+// PseudoHeader is an owned handle to a Babel pseudo-header (RFC 8967 section
+// 4.2).
 type PseudoHeader struct {
 	ptr   C.lr_babel_pseudo_header_t
 	freed bool
@@ -1189,7 +1196,7 @@ func (r *ReplayProtection) destroy() {
 }
 
 // ----------------------------------------------------------------------
-// Babel message constructors — RFC 8966 §4.4.
+// Babel message constructors - RFC 8966 section 4.4.
 // ----------------------------------------------------------------------
 
 // BabelHello is an owned handle to a Hello TLV.
@@ -1553,10 +1560,11 @@ func (r *BabelSeqnoRequest) destroy() {
 }
 
 // ----------------------------------------------------------------------
-// Free function helpers — metric helpers (RFC 8966 §A.2.4 / §3.1 / §3.2.2).
+// Free function helpers - metric helpers (RFC 8966 section A.2.4 / section 3.1
+// / section 3.2.2).
 // ----------------------------------------------------------------------
 
-// BabelRttPenalty is the RTT-based extra link cost (RFC 8966 §A.2.4).
+// BabelRttPenalty is the RTT-based extra link cost (RFC 8966 section A.2.4).
 func BabelRttPenalty(rttUS, rttMinUS, rttMaxUS uint32, maxPenalty uint16) uint16 {
 	return uint16(C.lr_babel_rtt_penalty(C.uint32_t(rttUS), C.uint32_t(rttMinUS),
 		C.uint32_t(rttMaxUS), C.uint16_t(maxPenalty)))
@@ -1574,7 +1582,8 @@ func BabelRouteMetricSum(linkMetrics []uint32) uint32 {
 	return uint32(C.lr_babel_route_metric_sum(&arr[0], C.size_t(len(arr))))
 }
 
-// BabelFeasible reports the Babel feasibility condition (RFC 8966 §3.2.2).
+// BabelFeasible reports the Babel feasibility condition (RFC 8966 section
+// 3.2.2).
 func BabelFeasible(routeSeqno uint16, routeMetric uint32,
 	feasibleSeqno uint16, feasibleMetric uint32) bool {
 	return C.lr_babel_feasible(C.uint16_t(routeSeqno), C.uint32_t(routeMetric),

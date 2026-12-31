@@ -1,46 +1,46 @@
 //! RFC 7606 revised error handling for BGP UPDATE messages.
 //!
-//! RFC 4271 §6.3 answered every attribute defect with a session reset.
+//! RFC 4271 section 6.3 answered every attribute defect with a session reset.
 //! RFC 7606 grades the response by what the speaker still trusts:
 //!
-//! - *session reset* — the framing is broken and the NLRI cannot be
+//! - *session reset* - the framing is broken and the NLRI cannot be
 //!   located; the codec raises these while parsing (the Malformed
 //!   Attribute List / Invalid Network Field NOTIFICATIONs, and the
 //!   MP_REACH_NLRI / MP_UNREACH_NLRI framing failures the FSM checks
 //!   before it consults this module). An attribute-list framing
 //!   error whose Total Attribute Length still locates the NLRI is
-//!   *not* in this class: RFC 7606 §4 makes it treat-as-withdraw and
+//!   *not* in this class: RFC 7606 section 4 makes it treat-as-withdraw and
 //!   the codec salvages the message.
-//! - *treat-as-withdraw* — the attribute is one a route's validity
+//! - *treat-as-withdraw* - the attribute is one a route's validity
 //!   depends on, so every route the message advertises is withdrawn
 //!   from the Adj-RIB-In while the session stays up.
-//! - *attribute discard* — the attribute never affects route
+//! - *attribute discard* - the attribute never affects route
 //!   selection, so it is dropped and the message continues.
 //!
 //! [`validate_update`] implements the attribute-level half: flag
 //! conflicts, malformed values, unrecognized well-known attributes and
 //! missing mandatory attributes. When several defects are found the
-//! strongest action wins (RFC 7606 §3h: treat-as-withdraw outranks
+//! strongest action wins (RFC 7606 section 3h: treat-as-withdraw outranks
 //! attribute discard).
 //!
 //! Two deliberate divergences from the 2006 base text, both shared by
 //! BIRD and FRRouting:
 //!
-//! - An unrecognized well-known attribute (RFC 4271 §6.3 subcode 2)
+//! - An unrecognized well-known attribute (RFC 4271 section 6.3 subcode 2)
 //!   is treated as withdraw, not a session reset. A distant speaker
 //!   can forge one; the session should survive it (the reasoning
 //!   draft-scudder-idr-optional-transitive codified).
-//! - The RFC 7606 §5.2 escalation — session reset when a defective
-//!   message carries no reachable NLRI — is applied by the codec at
-//!   the salvage point (§4 defects with no locatable NLRI reset the
+//! - The RFC 7606 section 5.2 escalation - session reset when a defective
+//!   message carries no reachable NLRI - is applied by the codec at
+//!   the salvage point (section 4 defects with no locatable NLRI reset the
 //!   session) but not by this module: a value defect found here is
 //!   graded on an NLRI the codec already located, and withdrawing the
-//!   routes of a message that carries none is a no-op — the shape
+//!   routes of a message that carries none is a no-op - the shape
 //!   BIRD takes (FRRouting resets instead; both readings satisfy
-//!   the §5.2 MUST because the no-op cannot strand a stale route).
+//!   the section 5.2 MUST because the no-op cannot strand a stale route).
 //!
 //! A malformed AS4_PATH or AS4_AGGREGATOR is an attribute discard
-//! (RFC 6793 §6); the FSM's AS_PATH normalization already drops the
+//! (RFC 6793 section 6); the FSM's AS_PATH normalization already drops the
 //! attribute when its decoder rejects it.
 
 use crate::message::update::Update;
@@ -51,11 +51,11 @@ use crate::path::{well_known, AttrType};
 pub struct UpdateSession {
     /// True on an iBGP session. ORIGINATOR_ID and CLUSTER_LIST are
     /// iBGP-only attributes: from an external peer they are discarded
-    /// (RFC 4456 §8) — and a confederation-external peer is external
+    /// (RFC 4456 section 8) - and a confederation-external peer is external
     /// for them, the attributes being scoped to the member-AS.
     pub internal: bool,
     /// True when the peer sits in a neighboring member AS of the same
-    /// confederation. RFC 5065 §5.2 lifts the restriction against
+    /// confederation. RFC 5065 section 5.2 lifts the restriction against
     /// sending LOCAL_PREF to exactly this direction, so the attribute
     /// is accepted from a confederation-external peer the way an
     /// iBGP one accepts it.
@@ -69,23 +69,23 @@ pub struct UpdateSession {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateVerdict {
     /// Process the message after dropping these attributes
-    /// (RFC 7606 §2 "attribute discard").
+    /// (RFC 7606 section 2 "attribute discard").
     Discard(Vec<AttrType>),
     /// Treat every route the message advertises as withdrawn
-    /// (RFC 7606 §2 "treat-as-withdraw"). The string is the log line
-    /// RFC 7606 §6 asks for.
+    /// (RFC 7606 section 2 "treat-as-withdraw"). The string is the log line
+    /// RFC 7606 section 6 asks for.
     Withdraw(&'static str),
 }
 
 /// The Optional/Transitive flag pair the attribute's specification
-/// assigns (RFC 4271 §5.1 for the base set). `None` for private code
-/// points — which never appear on the wire, the codec's ingress
-/// filter maps them to [`AttrType::Other`] — and for codes this
+/// assigns (RFC 4271 section 5.1 for the base set). `None` for private code
+/// points - which never appear on the wire, the codec's ingress
+/// filter maps them to [`AttrType::Other`] - and for codes this
 /// library does not model; an unmodeled code is only checked for the
-/// Optional bit (RFC 4271 §6.3 "Unrecognized Well-known Attribute").
+/// Optional bit (RFC 4271 section 6.3 "Unrecognized Well-known Attribute").
 const fn expected_flags(ty: AttrType) -> Option<(bool, bool)> {
     match ty {
-        // Well-known: not optional, transitive (RFC 4271 §5.1).
+        // Well-known: not optional, transitive (RFC 4271 section 5.1).
         AttrType::Origin
         | AttrType::AsPath
         | AttrType::NextHop
@@ -115,7 +115,7 @@ const fn expected_flags(ty: AttrType) -> Option<(bool, bool)> {
 }
 
 /// RFC 7607: AS 0 is reserved; an AS_PATH (or AS4_PATH) that carries
-/// it is malformed. Checked on every session kind — the RFC states
+/// it is malformed. Checked on every session kind - the RFC states
 /// the rule without an internal/external qualifier.
 fn as_path_carries_as_zero(path: &crate::path::AsPath) -> bool {
     path.segments
@@ -125,7 +125,7 @@ fn as_path_carries_as_zero(path: &crate::path::AsPath) -> bool {
 
 /// RFC 7607 for the AGGREGATOR: the leading AS field must not be zero.
 /// The length was already checked by the caller, so the slice is in
-/// range; `asn4` selects the 4-byte form (RFC 6793 §2) against the
+/// range; `asn4` selects the 4-byte form (RFC 6793 section 2) against the
 /// legacy 2-byte form.
 fn aggregator_as_is_zero(value: &[u8], asn4: bool) -> bool {
     if asn4 {
@@ -135,16 +135,16 @@ fn aggregator_as_is_zero(value: &[u8], asn4: bool) -> bool {
     }
 }
 
-/// Grade the attribute defects of one UPDATE (RFC 4271 §6.3 as revised
-/// by RFC 7606 §3 and §7).
+/// Grade the attribute defects of one UPDATE (RFC 4271 section 6.3 as revised
+/// by RFC 7606 section 3 and section 7).
 ///
 /// The mandatory-attribute rules only apply to a message that carries
-/// reachable NLRI (RFC 4271 §6.3 checks ORIGIN, AS_PATH and NEXT_HOP
+/// reachable NLRI (RFC 4271 section 6.3 checks ORIGIN, AS_PATH and NEXT_HOP
 /// "in an UPDATE message that carries NLRI"); a withdrawal, an
 /// End-of-RIB marker or an attribute-only message passes without
 /// them. The well-known NEXT_HOP is only mandatory for the legacy
-/// IPv4 NLRI section — an MP_REACH_NLRI-only message carries its next
-/// hop inside the attribute (RFC 4760 §3, reclassifying NEXT_HOP as
+/// IPv4 NLRI section - an MP_REACH_NLRI-only message carries its next
+/// hop inside the attribute (RFC 4760 section 3, reclassifying NEXT_HOP as
 /// effectively discretionary).
 pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
     let attrs = &u.attributes;
@@ -155,7 +155,7 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
     let mut discard: Vec<AttrType> = Vec::new();
     let mut withdraw: Option<&'static str> = None;
 
-    // RFC 7606 §3h: a treat-as-withdraw finding outranks every
+    // RFC 7606 section 3h: a treat-as-withdraw finding outranks every
     // attribute discard found before or after it.
     let mut flag_withdraw = |reason| {
         if withdraw.is_none() {
@@ -165,21 +165,21 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
 
     for attr in attrs.iter() {
         let ty = attr.attr_type;
-        // Flag conflicts (RFC 7606 §3c) and unrecognized well-known
-        // attributes (RFC 4271 §6.3).
+        // Flag conflicts (RFC 7606 section 3c) and unrecognized well-known
+        // attributes (RFC 4271 section 6.3).
         match expected_flags(ty) {
             Some((optional, transitive)) => {
                 if ty == AttrType::Aigp && attr.flags.transitive() {
-                    // RFC 7311 §3.2: an AIGP attribute carrying the
+                    // RFC 7311 section 3.2: an AIGP attribute carrying the
                     // Transitive bit is malformed and discarded, not
-                    // treated as withdraw like a generic §3c flag
+                    // treated as withdraw like a generic section 3c flag
                     // conflict.
                     discard.push(ty);
                 } else if attr.flags.optional() != optional || attr.flags.transitive() != transitive
                 {
                     flag_withdraw(
                         "attribute flags conflict with the attribute's specification \
-                         (RFC 7606 §3c)",
+                         (RFC 7606 section 3c)",
                     );
                 }
             }
@@ -189,14 +189,14 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                     // without the Optional bit, is by definition an
                     // unrecognized well-known attribute.
                     flag_withdraw(
-                        "unrecognized well-known attribute (RFC 4271 §6.3); \
+                        "unrecognized well-known attribute (RFC 4271 section 6.3); \
                          treating the message as withdrawn",
                     );
                 }
             }
         }
 
-        // Value checks (RFC 7606 §7, matching the FRRouting and BIRD
+        // Value checks (RFC 7606 section 7, matching the FRRouting and BIRD
         // handlers attribute by attribute).
         let len = attr.value.len();
         let malformed = match ty {
@@ -204,8 +204,8 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
             AttrType::AsPath => {
                 // Syntactic validity at the negotiated width: unknown
                 // segment type, overrun, underrun or a zero-length
-                // segment (RFC 7606 §7.2). An empty attribute is a
-                // valid AS_PATH (RFC 7606 §4).
+                // segment (RFC 7606 section 7.2). An empty attribute is a
+                // valid AS_PATH (RFC 7606 section 4).
                 if attr.value.is_empty() {
                     false
                 } else {
@@ -221,7 +221,7 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                             // the AS number of zero in the AS_PATH ...
                             // MUST be considered as malformed and be
                             // handled by the procedures specified in
-                            // [RFC7606]" — the AS_PATH arm of those
+                            // [RFC7606]" - the AS_PATH arm of those
                             // procedures is treat-as-withdraw.
                             if as_path_carries_as_zero(&path) {
                                 flag_withdraw("AS_PATH carries AS 0 (RFC 7607)");
@@ -231,18 +231,17 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                     }
                 }
             }
-            // RFC 4271 §5.1.3: the well-known NEXT_HOP is exactly four
-            // octets. The 16/32-octet IPv6 forms belong to MP_REACH_NLRI
-            // (RFC 4760 §3, RFC 8950 §3), never to this attribute. A
-            // four-octet value still has to name a valid IPv4 host
-            // address (§6.3): 0.0.0.0/8 and 224.0.0.0/4 never can
-            // (see [`crate::path::is_martian_v4`] for the set —
-            // 127.0.0.0/8 stays admissible as the loopback-lab
-            // transport, 240.0.0.0/4 per the reclamation drafts).
-            // §6.3's Invalid NEXT_HOP NOTIFICATION is one of the
-            // session-reset cases RFC 7606 §5.2(e) reclassifies to
-            // treat-as-withdraw, so a martian here withdraws the
-            // message's routes and keeps the session.
+            // RFC 4271 section 5.1.3: the well-known NEXT_HOP is exactly four
+            // octets. The 16/32-octet IPv6 forms belong to MP_REACH_NLRI (RFC
+            // 4760 section 3, RFC 8950 section 3), never to this attribute. A
+            // four-octet value still has to name a valid IPv4 host address
+            // (section 6.3): 0.0.0.0/8 and 224.0.0.0/4 never can (see
+            // [`crate::path::is_martian_v4`] for the set - 127.0.0.0/8 stays
+            // admissible as the loopback-lab transport, 240.0.0.0/4 per the
+            // reclamation drafts). section 6.3's Invalid NEXT_HOP NOTIFICATION
+            // is one of the session-reset cases RFC 7606 section 5.2(e)
+            // reclassifies to treat-as-withdraw, so a martian here withdraws
+            // the message's routes and keeps the session.
             AttrType::NextHop => {
                 if len != 4 {
                     true
@@ -254,9 +253,9 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
             }
             AttrType::MultiExitDisc => len != 4,
             AttrType::LocalPref => {
-                // RFC 4271 §5.1.5: ignored from an external peer —
+                // RFC 4271 section 5.1.5: ignored from an external peer -
                 // unless the peer is in a neighboring member AS of the
-                // same confederation, where RFC 5065 §5.2 lifts the
+                // same confederation, where RFC 5065 section 5.2 lifts the
                 // restriction and the attribute carries the
                 // confederation-wide metric.
                 if session.internal || session.confederation {
@@ -267,7 +266,7 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                 }
             }
             AttrType::AtomicAggregate => {
-                // RFC 7606 §7.6: the attribute never affects selection,
+                // RFC 7606 section 7.6: the attribute never affects selection,
                 // so a body is discarded, not fatal.
                 if len != 0 {
                     discard.push(ty);
@@ -275,11 +274,11 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                 false
             }
             AttrType::Aggregator => {
-                // RFC 7606 §7.7 + RFC 6793 §2: informational only —
-                // attribute discard, at the negotiated AS width. RFC
-                // 7607 grades an AS 0 in the field the same way: RFC
-                // 7606 §3f sends AGGREGATOR defects to attribute
-                // discard, so the UPDATE itself stands.
+                // RFC 7606 section 7.7 + RFC 6793 section 2: informational only
+                // - attribute discard, at the negotiated AS width. RFC 7607
+                // grades an AS 0 in the field the same way: RFC 7606 section 3f
+                // sends AGGREGATOR defects to attribute discard, so the UPDATE
+                // itself stands.
                 if len != if session.asn4 { 8 } else { 6 }
                     || aggregator_as_is_zero(&attr.value, session.asn4)
                 {
@@ -292,7 +291,7 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                 if session.internal {
                     len != 4
                 } else {
-                    // RFC 4456 §8: discarded from an external peer.
+                    // RFC 4456 section 8: discarded from an external peer.
                     discard.push(ty);
                     false
                 }
@@ -301,7 +300,7 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                 if session.internal {
                     len == 0 || len % 4 != 0
                 } else {
-                    // RFC 4456 §8: discarded from an external peer.
+                    // RFC 4456 section 8: discarded from an external peer.
                     discard.push(ty);
                     false
                 }
@@ -310,7 +309,7 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
             AttrType::LargeCommunities => len == 0 || len % 12 != 0,
             AttrType::Otc => len != 4,
             AttrType::As4Path => {
-                // RFC 6793 §6: a malformed AS4_PATH is discarded, and
+                // RFC 6793 section 6: a malformed AS4_PATH is discarded, and
                 // the FSM's normalization drops it either way. RFC
                 // 7607 routes AS 0 in the AS4_PATH through the same
                 // attribute discard.
@@ -332,7 +331,7 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                 }
             }
             AttrType::As4Aggregator => {
-                // RFC 7607 + RFC 6793 §6: an AS4_AGGREGATOR carrying
+                // RFC 7607 + RFC 6793 section 6: an AS4_AGGREGATOR carrying
                 // AS 0 is malformed and lands in the same attribute
                 // discard as the length defect.
                 if len != 8
@@ -348,14 +347,14 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
                 false
             }
             AttrType::Aigp => {
-                // RFC 7311 §3.2: a malformed AIGP attribute is
-                // "quietly ignored and not passed along" — the
+                // RFC 7311 section 3.2: a malformed AIGP attribute is
+                // "quietly ignored and not passed along" - the
                 // attribute discard action, not treat-as-withdraw.
                 // The typed decoder rejects a truncated TLV header, a
                 // length that runs past the attribute, and a type-1
                 // TLV whose value is not 8 octets. The maximum metric
                 // 0xffff... is not useful for selection, so RFC 7311
-                // §3.2 says it SHOULD be discarded the same way.
+                // section 3.2 says it SHOULD be discarded the same way.
                 match well_known::Aigp::decode(&attr.value) {
                     None => discard.push(ty),
                     Some(a) if a.metric() == u64::MAX => discard.push(ty),
@@ -366,20 +365,20 @@ pub fn validate_update(u: &Update, session: &UpdateSession) -> UpdateVerdict {
             _ => false,
         };
         if malformed {
-            flag_withdraw("malformed attribute value (RFC 7606 §7)");
+            flag_withdraw("malformed attribute value (RFC 7606 section 7)");
         }
     }
 
-    // Missing well-known mandatory attributes (RFC 7606 §3d).
+    // Missing well-known mandatory attributes (RFC 7606 section 3d).
     if reachable_nlri {
         if attrs.get(AttrType::Origin).is_none() {
-            flag_withdraw("missing mandatory ORIGIN attribute (RFC 7606 §3d)");
+            flag_withdraw("missing mandatory ORIGIN attribute (RFC 7606 section 3d)");
         }
         if attrs.get(AttrType::AsPath).is_none() {
-            flag_withdraw("missing mandatory AS_PATH attribute (RFC 7606 §3d)");
+            flag_withdraw("missing mandatory AS_PATH attribute (RFC 7606 section 3d)");
         }
         if legacy_nlri && attrs.get(AttrType::NextHop).is_none() {
-            flag_withdraw("missing mandatory NEXT_HOP attribute (RFC 7606 §3d)");
+            flag_withdraw("missing mandatory NEXT_HOP attribute (RFC 7606 section 3d)");
         }
     }
 
@@ -455,16 +454,16 @@ mod tests {
         assert_eq!(v, UpdateVerdict::Discard(vec![]));
     }
 
-    /// RFC 4271 §6.3 via RFC 7606 §5.2(e): a NEXT_HOP that is not a
-    /// valid IPv4 host address — 0.0.0.0/8 or 224.0.0.0/4 — treats
-    /// every route in the message as withdrawn while the session
-    /// stays up (see `is_martian_v4` for the set; BIRD has no
-    /// decode-time check at all). The length defect (not four
-    /// octets) shares the arm, so both shapes land here.
+    /// RFC 4271 section 6.3 via RFC 7606 section 5.2(e): a NEXT_HOP that is not
+    /// a valid IPv4 host address - 0.0.0.0/8 or 224.0.0.0/4 - treats every
+    /// route in the message as withdrawn while the session stays up (see
+    /// `is_martian_v4` for the set; BIRD has no decode-time check at all). The
+    /// length defect (not four octets) shares the arm, so both shapes land
+    /// here.
     #[test]
     fn martian_next_hop_is_treated_as_withdraw() {
         for bad in [
-            [0, 0, 0, 0],   // 0.0.0.0 — "this network"
+            [0, 0, 0, 0],   // 0.0.0.0 - "this network"
             [0, 0, 0, 1],   // 0.0.0.0/8
             [224, 0, 0, 1], // multicast
             [239, 255, 255, 254],
@@ -482,7 +481,7 @@ mod tests {
             );
             assert_eq!(
                 v,
-                UpdateVerdict::Withdraw("malformed attribute value (RFC 7606 §7)"),
+                UpdateVerdict::Withdraw("malformed attribute value (RFC 7606 section 7)"),
                 "NEXT_HOP {:?} must treat the message as withdrawn",
                 bad
             );
@@ -491,17 +490,17 @@ mod tests {
 
     /// The complement of the martian set: 240.0.0.0/4 stays a usable
     /// next hop (the reserved-block reclamation direction FRRouting
-    /// follows — its `ipv4_unicast_valid` accepts class E), the
+    /// follows - its `ipv4_unicast_valid` accepts class E), the
     /// loopback block stays admissible as the loopback-lab transport,
     /// and the ordinary unicast addresses of course pass.
     #[test]
     fn class_e_loopback_and_unicast_next_hops_pass() {
         for good in [
             [1, 1, 1, 1],
-            [127, 0, 0, 1], // loopback — the lab transport
+            [127, 0, 0, 1], // loopback - the lab transport
             [127, 0, 0, 2],
             [192, 0, 2, 1],
-            [240, 0, 0, 1], // 240.0.0.0/4 — usable per FRR
+            [240, 0, 0, 1], // 240.0.0.0/4 - usable per FRR
             [255, 255, 255, 254],
         ] {
             let mut attrs = valid_announcement(true);
@@ -580,9 +579,9 @@ mod tests {
         );
     }
 
-    /// RFC 7607 + RFC 7606 §3f/§7.7: an AGGREGATOR carrying AS 0 is an
-    /// attribute discard — the UPDATE stands without the attribute
-    /// (FRR's `bgp_attr_aggregator` logs and does not store it).
+    /// RFC 7607 + RFC 7606 section 3f/section 7.7: an AGGREGATOR carrying AS 0
+    /// is an attribute discard - the UPDATE stands without the attribute (FRR's
+    /// `bgp_attr_aggregator` logs and does not store it).
     #[test]
     fn aggregator_with_as_zero_is_attribute_discard() {
         let mut attrs = valid_announcement(true);
@@ -616,7 +615,7 @@ mod tests {
         assert_eq!(v, UpdateVerdict::Discard(vec![AttrType::Aggregator]));
     }
 
-    /// RFC 7607 + RFC 6793 §6: AS 0 in the AS4_PATH is an attribute
+    /// RFC 7607 + RFC 6793 section 6: AS 0 in the AS4_PATH is an attribute
     /// discard, the UPDATE processed further.
     #[test]
     fn as4_path_with_as_zero_is_attribute_discard() {
@@ -639,7 +638,7 @@ mod tests {
         assert_eq!(v, UpdateVerdict::Discard(vec![AttrType::As4Path]));
     }
 
-    /// RFC 7607 + RFC 6793 §6: AS 0 in the AS4_AGGREGATOR is an
+    /// RFC 7607 + RFC 6793 section 6: AS 0 in the AS4_AGGREGATOR is an
     /// attribute discard.
     #[test]
     fn as4_aggregator_with_as_zero_is_attribute_discard() {
@@ -720,7 +719,7 @@ mod tests {
             UpdateVerdict::Withdraw(_)
         ));
         // MP_REACH-only: the next hop rides the attribute, so the
-        // well-known NEXT_HOP is not required (RFC 4760 §3).
+        // well-known NEXT_HOP is not required (RFC 4760 section 3).
         let mut mp = attrs;
         mp.insert(attr(
             AttrType::MpReachNlri,
@@ -751,7 +750,7 @@ mod tests {
     fn unrecognized_well_known_attribute_is_treated_as_withdraw() {
         let mut attrs = valid_announcement(true);
         // Code 99 is unassigned; arriving without the Optional bit it
-        // is an unrecognized well-known attribute (RFC 4271 §6.3).
+        // is an unrecognized well-known attribute (RFC 4271 section 6.3).
         attrs.insert(attr(AttrType::Other(99), WK, &[1, 2, 3]));
         let u = update(attrs, &[203]);
         assert!(matches!(
@@ -788,7 +787,7 @@ mod tests {
     #[test]
     fn flag_conflicts_are_treated_as_withdraw() {
         // ORIGIN with the Optional bit set conflicts with its
-        // well-known flag assignment (RFC 4271 §5.1).
+        // well-known flag assignment (RFC 4271 section 5.1).
         let mut attrs = valid_announcement(true);
         attrs.insert(attr(AttrType::Origin, OT, &[0]));
         let u = update(attrs, &[203]);
@@ -820,8 +819,8 @@ mod tests {
         ));
     }
 
-    /// RFC 7311 §3.2: a malformed AIGP attribute is discarded and the
-    /// UPDATE continues. This overrides the generic §3c flag conflict
+    /// RFC 7311 section 3.2: a malformed AIGP attribute is discarded and the
+    /// UPDATE continues. This overrides the generic section 3c flag conflict
     /// (treat-as-withdraw) for an AIGP attribute carrying the
     /// Transitive bit.
     #[test]
@@ -854,7 +853,7 @@ mod tests {
         );
 
         // The maximum metric cannot be increased or compared, so
-        // RFC 7311 §3.2 says it SHOULD be discarded.
+        // RFC 7311 section 3.2 says it SHOULD be discarded.
         let mut attrs = valid_announcement(true);
         attrs.insert(attr(
             AttrType::Aigp,
@@ -888,7 +887,7 @@ mod tests {
         );
     }
 
-    /// RFC 7752 §3.3 defines the BGP-LS Attribute (type 29) as optional
+    /// RFC 7752 section 3.3 defines the BGP-LS Attribute (type 29) as optional
     /// non-transitive. A compliant UPDATE must pass the flag check, and
     /// the optional-transitive form must be rejected as a flag conflict.
     #[test]
@@ -924,7 +923,7 @@ mod tests {
                 ),
                 UpdateVerdict::Withdraw(_)
             ),
-            "the optional-transitive form conflicts with RFC 7752 §3.3"
+            "the optional-transitive form conflicts with RFC 7752 section 3.3"
         );
     }
 
@@ -1033,9 +1032,9 @@ mod tests {
         ));
     }
 
-    /// RFC 5065 §5.2: a peer in a neighboring member AS of the same
-    /// confederation may send LOCAL_PREF — the attribute is accepted
-    /// (with its length still enforced), while the RFC 4456 §8
+    /// RFC 5065 section 5.2: a peer in a neighboring member AS of the same
+    /// confederation may send LOCAL_PREF - the attribute is accepted
+    /// (with its length still enforced), while the RFC 4456 section 8
     /// reflection attributes stay member-AS-scoped and are discarded
     /// from the same session.
     #[test]
@@ -1071,7 +1070,7 @@ mod tests {
             UpdateVerdict::Withdraw(_)
         ));
         // ORIGINATOR_ID / CLUSTER_LIST from the same session: still
-        // discarded (RFC 4456 §8 — scoped to the member-AS).
+        // discarded (RFC 4456 section 8 - scoped to the member-AS).
         let mut attrs = valid_announcement(true);
         attrs.insert(attr(AttrType::OriginatorId, ONT, &[10, 0, 0, 1]));
         attrs.insert(attr(AttrType::ClusterList, ONT, &[10, 0, 0, 1]));

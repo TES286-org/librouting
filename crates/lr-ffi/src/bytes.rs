@@ -1,4 +1,4 @@
-//! `lr_bytes_t` helpers — free + clone + length.
+//! `lr_bytes_t` helpers - free + clone + length.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): on panic `lr_bytes_free` becomes a no-op, and

@@ -41,7 +41,7 @@ export LD_LIBRARY_PATH="$PWD/target/release"   # macOS: DYLD_LIBRARY_PATH
 ```
 
 There is no environment variable that makes the binding locate the
-library by itself — unlike the Python binding, which has
+library by itself - unlike the Python binding, which has
 `LIBROUTING_LIB`.
 
 ## A first program
@@ -112,14 +112,14 @@ if err != nil {
   `UninstallStaticV4`, `UninstallStaticV6` and `RequestRouteRefresh`
   return `(bool, error)`, where `false` with a nil error means the prefix
   was not locally originated (or the peer did not negotiate route
-  refresh) — an idempotent no-op.
+  refresh) - an idempotent no-op.
 - **A count is not a failure.** `SoftReconfigInbound` returns
   `(int64, error)`, `RibLen` returns `(int64, error)` and
   `(*Damping).Decay` returns `(int, error)`. Test the `error`, not the
   number.
 - **`ABIVersion()` returns the packed ABI version** of the linked
   library, for the startup check described in
-  [`../ffi_design.md`](../ffi_design.md) §10.
+  [`../ffi_design.md`](../ffi_design.md) section 10.
 
 ## Resource management
 
@@ -138,7 +138,7 @@ scope eventually releases its native state. Two consequences:
 
 Because the FFI destroy contract forbids destroying a handle while
 another call is in flight
-([`../ffi_design.md`](../ffi_design.md) §5), a finalizer that fires while
+([`../ffi_design.md`](../ffi_design.md) section 5), a finalizer that fires while
 you are still using the router through another reference is a
 use-after-free. Keep the `*Router` reachable for as long as any session
 handle is in use.
@@ -146,10 +146,10 @@ handle is in use.
 ### Same-handle returns and destructor spellings
 
 The `(*SessionConfig).With*` chainers (`WithAddPath`,
-`WithExtendedNextHop`, `WithMraiMs`, …) mutate the receiver and return
+`WithExtendedNextHop`, `WithMraiMs`, ...) mutate the receiver and return
 the same C handle, so the returned wrapper carries no finalizer: the
-receiver's own finalizer stays the single owner. Chaining is safe —
-`cfg.WithAddPath().WithMraiMs(30000)` holds one handle — but only the
+receiver's own finalizer stays the single owner. Chaining is safe -
+`cfg.WithAddPath().WithMraiMs(30000)` holds one handle - but only the
 wrapper you started from owns it; do not call `Free` on a chained
 wrapper.
 
@@ -162,9 +162,9 @@ later GC cannot release a second time.
 
 ## Running the tests
 
-`bindings/lr-go/librouting_test.go` exercises the lifecycle — router,
+`bindings/lr-go/librouting_test.go` exercises the lifecycle - router,
 sessions, the RFC 8212 posture, Add-Path, labelled origination, the ROA
-store, damping, policy objects and the filter DSL — against the real
+store, damping, policy objects and the filter DSL - against the real
 library. It is the fastest way to check an installation:
 
 ```sh

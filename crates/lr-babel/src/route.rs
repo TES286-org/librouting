@@ -1,5 +1,5 @@
-//! Babel route table (RFC 8966 §3.2). Implements Adj-RIB-In feasibility tracking
-//! per source and selects best routes per destination.
+//! Babel route table (RFC 8966 section 3.2). Implements Adj-RIB-In feasibility
+//! tracking per source and selects best routes per destination.
 
 use std::collections::BTreeMap;
 
@@ -27,7 +27,7 @@ pub struct BabelRoute {
     pub installed: bool,
 }
 
-/// Route expiry bookkeeping (RFC 8966 §3.2.5) — reception metadata the
+/// Route expiry bookkeeping (RFC 8966 section 3.2.5) - reception metadata the
 /// route itself does not carry: the interval the origin's Update
 /// announced and when its last re-announcement was seen. Kept on the
 /// side so [`BabelRoute`]'s equality (the Loc-RIB diff key) stays purely
@@ -39,29 +39,29 @@ struct RouteTiming {
 }
 
 /// This implementation's route hold time for an announced interval, in
-/// milliseconds: `max(interval_cs × 60, 30_000)` — 6× the Update
+/// milliseconds: `max(interval_cs x 60, 30_000)` - 6x the Update
 /// interval with a 30 s floor. `interval_cs` is the Babel Update TLV's
-/// interval value (centiseconds), so `interval_cs / 100` seconds × 6.
+/// interval value (centiseconds), so `interval_cs / 100` seconds x 6.
 ///
-/// The references: RFC 8966 §3.5.3 requires the expiry timer to reset
+/// The references: RFC 8966 section 3.5.3 requires the expiry timer to reset
 /// to "a small multiple of the interval value included in the update"
-/// and Appendix B's suggested default is 3.5× ("Route Expiry time: 3.5
-/// times the advertised update interval") — BIRD's
+/// and Appendix B's suggested default is 3.5x ("Route Expiry time: 3.5
+/// times the advertised update interval") - BIRD's
 /// `BABEL_ROUTE_EXPIRY_FACTOR` implements exactly that; babeld goes
-/// one step further at 4.5× with a 15 s floor (`MAX((4 * interval) /
-/// 100 + interval / 50, 15)` in route.c). The 6× / 30 s here is a
+/// one step further at 4.5x with a 15 s floor (`MAX((4 * interval) /
+/// 100 + interval / 50, 15)` in route.c). The 6x / 30 s here is a
 /// deliberate margin beyond both: lr installs routes into the kernel
 /// FIB directly (no separate route cache to mask a gap), and on
-/// tunnel interfaces (WireGuard and friends) a single lost Update —
-/// a latency spike, a brief reordering — must not expire the route
+/// tunnel interfaces (WireGuard and friends) a single lost Update -
+/// a latency spike, a brief reordering - must not expire the route
 /// into a batch withdrawal + re-install cycle, the "flaky Babel"
 /// symptom. RFC 8966 lets a speaker pick a larger value; the trade is
 /// slower staleness detection on a silent origin.
 ///
 /// babeld's `route_old` (the route nearing expiry) reads the same
 /// horizon: past 7/8 of the hold time a route is "old" for the
-/// §3.8.2.2 seqno-request decision, which is why this function is
-/// public — the router's Babel runtime needs the horizon.
+/// section 3.8.2.2 seqno-request decision, which is why this function is
+/// public - the router's Babel runtime needs the horizon.
 pub fn hold_ms(interval_cs: u16) -> u64 {
     (u64::from(interval_cs) * 60).max(30_000)
 }
@@ -69,7 +69,7 @@ pub fn hold_ms(interval_cs: u16) -> u64 {
 /// The key naming a source whose feasibility distance the table
 /// tracks: the destination prefix, the source prefix when the route
 /// is source-specific, and the router-id that originated the claim
-/// (RFC 8966 §3.5.2's source is the (router-id, prefix) pair — two
+/// (RFC 8966 section 3.5.2's source is the (router-id, prefix) pair - two
 /// origins announcing the same destination are two sources with
 /// independent feasibility distances).
 type SourceKey = (Prefix, Option<Prefix>, [u8; 8]);
@@ -81,7 +81,7 @@ pub struct BabelRouteTable {
     routes: BTreeMap<RouteKey, BabelRoute>,
     /// Best-known feasible (seqno, metric) per source ([`SourceKey`]).
     feasible: BTreeMap<SourceKey, (u16, u32)>,
-    /// Expiry clock per route (RFC 8966 §3.2.5).
+    /// Expiry clock per route (RFC 8966 section 3.2.5).
     timing: BTreeMap<RouteKey, RouteTiming>,
 }
 
@@ -95,13 +95,13 @@ impl BabelRouteTable {
     }
 
     /// Insert one route together with its reception time and the
-    /// interval its Update announced (RFC 8966 §3.2.5): an exact
+    /// interval its Update announced (RFC 8966 section 3.2.5): an exact
     /// re-announcement of the same claim (same source, same seqno, same
-    /// metric) is a *refresh* — it must not re-enter the feasibility
+    /// metric) is a *refresh* - it must not re-enter the feasibility
     /// machinery, but it does push the expiry deadline out (the
     /// re-announcement is what keeps the route alive).
     ///
-    /// Per RFC 8966 §3.5.2, an infeasible update MUST be ignored: it
+    /// Per RFC 8966 section 3.5.2, an infeasible update MUST be ignored: it
     /// must not displace an existing feasible route. This implementation
     /// keeps the feasible entry and skips the infeasible one, so
     /// `best_routes()` and `diff()` never turn a still-reachable prefix
@@ -109,13 +109,13 @@ impl BabelRouteTable {
     /// updates entirely (and optionally sends a unicast seqno request);
     /// this mirrors that.
     ///
-    /// A retraction (metric `0xFFFF`, §3.5.5) never meets that gate: a
+    /// A retraction (metric `0xFFFF`, section 3.5.5) never meets that gate: a
     /// retraction the feasibility distance rejected would leave the
     /// stale route in place forever, so retractions are always
     /// admissible (babeld's `update_feasible`: "Retractions are always
     /// feasible"). babeld's `update_source` returns early on an INFINITY
     /// metric, so a retraction does not move the feasibility distance,
-    /// and `route->time` only refreshes for a finite refmetric — the
+    /// and `route->time` only refreshes for a finite refmetric - the
     /// retracted entry keeps the deadline its last finite announcement
     /// set and expires on it. `best_routes()` skips retracted entries:
     /// they stay in the table (reachable via `get`/`iter`) until they
@@ -149,13 +149,13 @@ impl BabelRouteTable {
             Some((fs, fm)) => retraction || feasible(route.seqno, route.metric, fs, fm),
             None => true,
         };
-        // RFC 8966 §3.5.2: an infeasible update is ignored — it must
+        // RFC 8966 section 3.5.2: an infeasible update is ignored - it must
         // not displace an existing feasible route. The feasibility
         // distance stays unchanged so a future feasible update from
         // the same source can still be accepted. The caller (the
         // router's Babel runtime) is responsible for sending a
         // unicast seqno request when the infeasible update is from
-        // the same neighbour as an existing route — babeld parity.
+        // the same neighbour as an existing route - babeld parity.
         if !is_feasible {
             return;
         }
@@ -201,14 +201,14 @@ impl BabelRouteTable {
         self.routes.remove(key);
         self.timing.remove(key);
         if selected_successor {
-            // RFC 8966 §3.5.1: an update from the currently selected
+            // RFC 8966 section 3.5.1: an update from the currently selected
             // next-hop is feasible irrespective of the feasibility
             // distance. A table instance represents one neighbor, so after
             // that successor retracts its route, forget this instance's FD
             // for the retracted claim's source; otherwise the same
             // (seqno, metric) cannot return when a link flaps and the
             // implementation spuriously starves forever. The FD belongs
-            // to the source — other origins' feasibility distances are
+            // to the source - other origins' feasibility distances are
             // not this origin's to lose.
             self.feasible
                 .remove(&(key.destination, source, key.router_id));
@@ -216,10 +216,10 @@ impl BabelRouteTable {
     }
 
     /// Expire the routes whose re-announcement hold time lapsed
-    /// (RFC 8966 §3.2.5): every Update refreshes the hold deadline of
+    /// (RFC 8966 section 3.2.5): every Update refreshes the hold deadline of
     /// its claim; once `hold_ms(interval_cs)` elapses without a
     /// refresh, the route is withdrawn. `hold_ms` returns
-    /// `max(interval_cs × 60, 30_000)` ms — see its docstring for
+    /// `max(interval_cs x 60, 30_000)` ms - see its docstring for
     /// the rationale. Returns the withdrawn keys so the caller can
     /// publish the retraction delta.
     pub fn expire(&mut self, now_ms: u64) -> Vec<RouteKey> {
@@ -244,8 +244,8 @@ impl BabelRouteTable {
     }
 
     /// Select the best (lowest-metric) feasible route per destination.
-    /// A retracted entry (metric INFINITY) is never selected — babeld's
-    /// `route_acceptable` refuses it for FIB install — but it stays in
+    /// A retracted entry (metric INFINITY) is never selected - babeld's
+    /// `route_acceptable` refuses it for FIB install - but it stays in
     /// the table via `get`/`iter` until its hold time lapses.
     pub fn best_routes(&self) -> Vec<&BabelRoute> {
         let mut by_dst: BTreeMap<(Prefix, Option<Prefix>), &BabelRoute> = BTreeMap::new();
@@ -309,7 +309,7 @@ mod tests {
         // First route with seqno 5 metric 100
         t.insert(make_route(5, 100, [1; 8]));
         // The same source re-advertises with seqno 4 (older). Per
-        // RFC 8966 §3.5.2, this infeasible update MUST be ignored —
+        // RFC 8966 section 3.5.2, this infeasible update MUST be ignored -
         // it must not displace the existing feasible route nor be stored
         // in the table as infeasible (the previous behaviour caused
         // `best_routes()` to skip it, producing a spurious withdrawal
@@ -322,8 +322,8 @@ mod tests {
         assert!(routes[0].1.feasible);
     }
 
-    /// RFC 8966 §3.5.2: the feasibility distance belongs to the
-    /// source — the (router-id, prefix) pair that originated the
+    /// RFC 8966 section 3.5.2: the feasibility distance belongs to the
+    /// source - the (router-id, prefix) pair that originated the
     /// claim. Two origins announcing the same destination prefix are
     /// two sources with independent feasibility distances: a
     /// high-seqno update from origin B must not price origin A's
@@ -332,9 +332,9 @@ mod tests {
     #[test]
     fn feasibility_distance_is_per_source_router_id() {
         let mut t = BabelRouteTable::new();
-        // Origin A claims seqno 5, metric 100 — feasible, FD(A) = (5, 100).
+        // Origin A claims seqno 5, metric 100 - feasible, FD(A) = (5, 100).
         t.insert(make_route(5, 100, [1; 8]));
-        // Origin B claims the same destination with seqno 5000 —
+        // Origin B claims the same destination with seqno 5000 -
         // feasible (its first claim), FD(B) = (5000, 100).
         t.insert(make_route(5000, 100, [2; 8]));
         // Origin A advances to seqno 6. Measured against FD(A) = (5, 100)
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(best[0].seqno, 6);
         assert!(best[0].feasible);
 
-        // Origin B's route is still held too — withdrawing A's claim
+        // Origin B's route is still held too - withdrawing A's claim
         // exposes it, not an empty table.
         let a_key = make_route(5, 100, [1; 8]).key;
         t.withdraw(&a_key);
@@ -361,15 +361,15 @@ mod tests {
 
     /// A first claim from a source the table has never seen carries no
     /// feasibility distance, so it is feasible whatever seqno other
-    /// origins for the same destination have reached — including an
+    /// origins for the same destination have reached - including an
     /// older seqno (the source's own sequence starts wherever its
-    /// first observed Update says, RFC 8966 §3.5.2).
+    /// first observed Update says, RFC 8966 section 3.5.2).
     #[test]
     fn a_new_sources_first_claim_is_feasible_at_any_seqno() {
         let mut t = BabelRouteTable::new();
         // Origin A has reached seqno 5000.
         t.insert(make_route(5000, 100, [1; 8]));
-        // Origin B announces seqno 4 — an unknown source, so no FD
+        // Origin B announces seqno 4 - an unknown source, so no FD
         // prices it; the claim installs.
         t.insert(make_route(4, 50, [2; 8]));
         let routes = t.iter().collect::<Vec<_>>();
@@ -380,10 +380,10 @@ mod tests {
         assert_eq!(t.best_routes()[0].key.router_id, [2; 8]);
     }
 
-    /// RFC 8966 §3.5.2: an infeasible update must not displace an
+    /// RFC 8966 section 3.5.2: an infeasible update must not displace an
     /// existing feasible route. The production report showed routes
-    /// flapping — install, withdraw ("best-path displacement"),
-    /// re-install — because a worse-metric update from the same
+    /// flapping - install, withdraw ("best-path displacement"),
+    /// re-install - because a worse-metric update from the same
     /// neighbour overwrote the feasible route with an infeasible one.
     /// This test pins the fix: the feasible route stays, the worse
     /// update is ignored, and `best_routes()` continues to return it.
@@ -399,7 +399,7 @@ mod tests {
 
         // The neighbour re-advertises with the same seqno but a worse
         // metric (e.g. RTT cost spiked). This is infeasible per
-        // RFC 8966 §3.5.1 (seqno == FD.seqno AND metric >= FD.metric).
+        // RFC 8966 section 3.5.1 (seqno == FD.seqno AND metric >= FD.metric).
         let worse = BabelRoute {
             key: key.clone(),
             seqno: 100,
@@ -418,12 +418,12 @@ mod tests {
     /// A feasible update with a strictly higher seqno DOES displace
     /// the existing route (the FD is updated, the new route is
     /// installed). This is the normal route-refresh path and must
-    /// still work after the §3.5.2 fix.
+    /// still work after the section 3.5.2 fix.
     #[test]
     fn newer_seqno_displaces_older() {
         let mut t = BabelRouteTable::new();
         t.insert(make_route(100, 192, [1; 8]));
-        // Same router-id, same destination, strictly higher seqno → feasible.
+        // Same router-id, same destination, strictly higher seqno -> feasible.
         let mut newer = make_route(101, 200, [1; 8]);
         newer.metric = 200;
         t.insert(newer);
@@ -433,11 +433,11 @@ mod tests {
         assert_eq!(best[0].metric, 200);
     }
 
-    /// RFC 8966 §3.5.5: metric INFINITY is a retraction, and a
+    /// RFC 8966 section 3.5.5: metric INFINITY is a retraction, and a
     /// retraction is always admissible (babeld's `update_feasible`:
     /// "Retractions are always feasible"). The C ABI surface drives
-    /// this table directly — the router runtime intercepts
-    /// retractions before its cache — so a retraction the feasibility
+    /// this table directly - the router runtime intercepts
+    /// retractions before its cache - so a retraction the feasibility
     /// distance rejected here would strand the stale route in the
     /// table forever: no `best_routes` displacement, no expiry
     /// acceleration, the destination stays advertised.
@@ -477,7 +477,7 @@ mod tests {
         t.insert_timed(r, 300, 1_000);
 
         // The retraction arrives at t+5 s; the hold deadline stays at
-        // t+30 s (300 cs × 6 = 18 s, below the 30 s floor).
+        // t+30 s (300 cs x 6 = 18 s, below the 30 s floor).
         t.insert_timed(
             make_route(100, u32::from(METRIC_INFINITY), [1; 8]),
             300,
@@ -506,7 +506,7 @@ mod tests {
     /// `update_source` returns early on an INFINITY metric). The
     /// source's distance stays at its last finite claim, so a
     /// same-seqno worse-metric update after the retraction is still
-    /// priced infeasible — and a higher-seqno update still passes.
+    /// priced infeasible - and a higher-seqno update still passes.
     #[test]
     fn retraction_does_not_move_the_feasibility_distance() {
         let mut t = BabelRouteTable::new();
@@ -532,7 +532,7 @@ mod tests {
         assert_eq!(t.best_routes().len(), 1);
     }
 
-    /// RFC 8966 §3.2.5: a route expires when its hold time (6× the
+    /// RFC 8966 section 3.2.5: a route expires when its hold time (6x the
     /// announced interval, babeld's formula) lapses without a
     /// re-announcement, and a refresh keeps it alive.
     #[test]
@@ -540,8 +540,8 @@ mod tests {
         let mut t = BabelRouteTable::new();
         let r = make_route(1, 100, [1; 8]);
         let key = r.key.clone();
-        // Announced interval 300 cs → hold 30 s (the 30 s floor applies
-        // since 6 × 3s = 18s < 30s).
+        // Announced interval 300 cs -> hold 30 s (the 30 s floor applies
+        // since 6 x 3s = 18s < 30s).
         t.insert_timed(r, 300, 1_000);
         // Not yet: 29 999 ms of age is inside the hold.
         assert!(t.expire(1_000 + 29_999).is_empty());

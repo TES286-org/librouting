@@ -1,4 +1,4 @@
-//! Route attribute accessors across the C ABI — fills the gaps left by
+//! Route attribute accessors across the C ABI - fills the gaps left by
 //! `crates/lr-ffi/src/policy_objects.rs` (the original D5.3 surface).
 //!
 //! Mirrors the public Rust API of:
@@ -27,7 +27,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -62,7 +62,7 @@ unsafe fn borrow_route(r: lr_route_t) -> Option<&'static Route> {
 /// `r` must have been produced by `lr_route_new_v4` / `lr_route_new_v6`
 /// and not be freed while the returned reference is live. The handle is
 /// `*mut`, so the borrow checker cannot help enforce the no-race
-/// contract — the embedder must.
+/// contract - the embedder must.
 unsafe fn borrow_route_mut(r: lr_route_t) -> Option<&'static mut Route> {
     if r.is_null() {
         return None;
@@ -70,10 +70,10 @@ unsafe fn borrow_route_mut(r: lr_route_t) -> Option<&'static mut Route> {
     Some(unsafe { &mut *(r as *mut Route) })
 }
 
-// ---- BGP ATOMIC_AGGREGATE (RFC 4271 §5.1.6) ----
+// ---- BGP ATOMIC_AGGREGATE (RFC 4271 section 5.1.6) ----
 
 /// True when the route carries an ATOMIC_AGGREGATE attribute (RFC 4271
-/// §5.1.6). Writes `1` to `*out` when present, `0` when absent. Returns
+/// section 5.1.6). Writes `1` to `*out` when present, `0` when absent. Returns
 /// `LR_ERR_NULL` (-1) on a NULL handle.
 ///
 /// # Safety
@@ -95,9 +95,9 @@ pub unsafe extern "C" fn lr_route_atomic_aggregate(route: lr_route_t, out: *mut 
     )
 }
 
-// ---- BGP ORIGINATOR_ID (RFC 4456 §8) ----
+// ---- BGP ORIGINATOR_ID (RFC 4456 section 8) ----
 
-/// The route's ORIGINATOR_ID (RFC 4456 §8) — writes the 4-byte IPv4
+/// The route's ORIGINATOR_ID (RFC 4456 section 8) - writes the 4-byte IPv4
 /// address to `*out_addr` and `1` to `*out_present` when the attribute
 /// is present; `0` to `*out_present` when absent.
 ///
@@ -131,9 +131,9 @@ pub unsafe extern "C" fn lr_route_originator_id(
     )
 }
 
-// ---- BGP CLUSTER_LIST (RFC 4456 §8) ----
+// ---- BGP CLUSTER_LIST (RFC 4456 section 8) ----
 
-/// True when the route carries a CLUSTER_LIST attribute (RFC 4456 §8).
+/// True when the route carries a CLUSTER_LIST attribute (RFC 4456 section 8).
 /// Writes `1` to `*out` when present, `0` when absent.
 ///
 /// # Safety
@@ -221,7 +221,7 @@ pub unsafe extern "C" fn lr_route_cluster_list_at(
 // ---- BGP OTC (RFC 9231) ----
 
 /// True when the route carries an OTC (Only To Customer) attribute
-/// (RFC 9231 §4).
+/// (RFC 9231 section 4).
 ///
 /// # Safety
 /// See [`lr_route_atomic_aggregate`].
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn lr_route_has_otc(route: lr_route_t, out: *mut u8) -> i3
     )
 }
 
-/// The OTC value (RFC 9231 §4). Writes the 4-byte value to `*out` and
+/// The OTC value (RFC 9231 section 4). Writes the 4-byte value to `*out` and
 /// `1` to `*out_present` when present; `0` to `*out_present` when
 /// absent.
 ///
@@ -331,10 +331,10 @@ pub unsafe extern "C" fn lr_route_aigp(
     )
 }
 
-// ---- BGP AGGREGATOR (RFC 4271 §5.1.7) + AS4_AGGREGATOR (RFC 6793) ----
+// ---- BGP AGGREGATOR (RFC 4271 section 5.1.7) + AS4_AGGREGATOR (RFC 6793) ----
 
 /// True when the route carries an AGGREGATOR attribute (RFC 4271
-/// §5.1.7 / RFC 6793 §4).
+/// section 5.1.7 / RFC 6793 section 4).
 ///
 /// # Safety
 /// See [`lr_route_atomic_aggregate`].
@@ -355,9 +355,9 @@ pub unsafe extern "C" fn lr_route_has_aggregator(route: lr_route_t, out: *mut u8
     )
 }
 
-/// The AGGREGATOR AS number (RFC 4271 §5.1.7 / RFC 6793 §4). Writes the
-/// 4-byte value to `*out` and `1` to `*out_present` when present; `0`
-/// to `*out_present` when absent.
+/// The AGGREGATOR AS number (RFC 4271 section 5.1.7 / RFC 6793 section 4).
+/// Writes the 4-byte value to `*out` and `1` to `*out_present` when present;
+/// `0` to `*out_present` when absent.
 ///
 /// # Safety
 /// See [`lr_route_otc`].
@@ -388,8 +388,8 @@ pub unsafe extern "C" fn lr_route_aggregator_asn(
     )
 }
 
-/// The AGGREGATOR speaker IPv4 address (RFC 4271 §5.1.7 / RFC 6793
-/// §4). Writes the 4 bytes to `*out_addr` and `1` to `*out_present`
+/// The AGGREGATOR speaker IPv4 address (RFC 4271 section 5.1.7 / RFC 6793
+/// section 4). Writes the 4 bytes to `*out_addr` and `1` to `*out_present`
 /// when present; `0` to `*out_present` when absent.
 ///
 /// # Safety
@@ -421,9 +421,9 @@ pub unsafe extern "C" fn lr_route_aggregator_speaker(
     )
 }
 
-// ---- BGP PMSI_TUNNEL (RFC 6514 §5) ----
+// ---- BGP PMSI_TUNNEL (RFC 6514 section 5) ----
 
-/// True when the route carries a PMSI_TUNNEL attribute (RFC 6514 §5).
+/// True when the route carries a PMSI_TUNNEL attribute (RFC 6514 section 5).
 ///
 /// # Safety
 /// See [`lr_route_atomic_aggregate`].
@@ -444,7 +444,7 @@ pub unsafe extern "C" fn lr_route_has_pmsi_tunnel(route: lr_route_t, out: *mut u
     )
 }
 
-/// The PMSI_TUNNEL flags (RFC 6514 §5). Writes the 1-byte value to
+/// The PMSI_TUNNEL flags (RFC 6514 section 5). Writes the 1-byte value to
 /// `*out_flags` and `1` to `*out_present` when present; `0` to
 /// `*out_present` when absent.
 ///
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn lr_route_pmsi_tunnel_flags(
     )
 }
 
-// ---- BGP AS_SEQUENCE (RFC 4271 §5.1.2) ----
+// ---- BGP AS_SEQUENCE (RFC 4271 section 5.1.2) ----
 
 /// The flat AS sequence length (sets flattened in order).
 ///
@@ -535,7 +535,7 @@ pub unsafe extern "C" fn lr_route_as_sequence_at(
 }
 
 /// Replace the route's AS_PATH with a flat AS_SEQUENCE of the given
-/// ASNs (RFC 4271 §5.1.2). The previous AS_PATH is overwritten.
+/// ASNs (RFC 4271 section 5.1.2). The previous AS_PATH is overwritten.
 ///
 /// # Safety
 /// `asns` must point to `count` readable `uint32_t` values.
@@ -566,7 +566,7 @@ pub unsafe extern "C" fn lr_route_set_as_sequence(
     )
 }
 
-/// Prepend `asn` to the route's AS_PATH (RFC 4271 §5.1.2 — the
+/// Prepend `asn` to the route's AS_PATH (RFC 4271 section 5.1.2 - the
 /// standard eBGP AS_PATH prepend action). Creates an AS_PATH if absent.
 ///
 /// # Safety
@@ -586,9 +586,9 @@ pub unsafe extern "C" fn lr_route_prepend_as(route: lr_route_t, asn: u32) -> i32
 }
 
 /// Remove `community` from the route's COMMUNITIES attribute (RFC 1997
-/// §4). No-op when the route carries no COMMUNITIES or the community
+/// section 4). No-op when the route carries no COMMUNITIES or the community
 /// is not present. A COMMUNITIES entry carries a 2-byte AS number, so
-/// `asn` above 0xffff is answered with `LR_ERR_OTHER` — masking it to
+/// `asn` above 0xffff is answered with `LR_ERR_OTHER` - masking it to
 /// 16 bits would silently remove a different community than the one
 /// the caller named (70000 masks to 4464).
 ///
@@ -601,11 +601,11 @@ pub unsafe extern "C" fn lr_route_remove_community(route: lr_route_t, asn: u32, 
             let Some(r) = borrow_route_mut(route) else {
                 return LR_ERR_NULL;
             };
-            // RFC 1997 §4: the global administrator half is 2 bytes.
+            // RFC 1997 section 4: the global administrator half is 2 bytes.
             // Refuse an out-of-range ASN rather than masking it.
             if asn > 0xffff {
                 set_last_error(format!(
-                    "community ASN {asn} exceeds the 2-byte field RFC 1997 §4 defines"
+                    "community ASN {asn} exceeds the 2-byte field RFC 1997 section 4 defines"
                 ));
                 return LR_ERR_OTHER;
             }
@@ -617,7 +617,8 @@ pub unsafe extern "C" fn lr_route_remove_community(route: lr_route_t, asn: u32, 
     )
 }
 
-// ---- Babel per-route attributes (RFC 8966 §3.2 + §3.4.3 + §4.6.9) ----
+// ---- Babel per-route attributes (RFC 8966 section 3.2 + section 3.4.3 +
+// section 4.6.9) ----
 
 /// True when the route carries a Babel metric attribute.
 #[no_mangle]
@@ -637,7 +638,7 @@ pub unsafe extern "C" fn lr_route_has_babel_metric(route: lr_route_t, out: *mut 
     )
 }
 
-/// The Babel primary metric (RFC 8966 §3.2 + §3.4.3).
+/// The Babel primary metric (RFC 8966 section 3.2 + section 3.4.3).
 #[no_mangle]
 pub unsafe extern "C" fn lr_route_babel_metric(
     route: lr_route_t,
@@ -683,7 +684,7 @@ pub unsafe extern "C" fn lr_route_has_babel_seqno(route: lr_route_t, out: *mut u
     )
 }
 
-/// The Babel sequence number (RFC 8966 §3.2 + §4.6.9).
+/// The Babel sequence number (RFC 8966 section 3.2 + section 4.6.9).
 #[no_mangle]
 pub unsafe extern "C" fn lr_route_babel_seqno(
     route: lr_route_t,
@@ -729,8 +730,8 @@ pub unsafe extern "C" fn lr_route_has_babel_router_id(route: lr_route_t, out: *m
     )
 }
 
-/// The Babel router-id (RFC 8966 §3.2 + §4.6.9) — 8 bytes, written
-/// through `*out_router_id` (which must point to 8 writable bytes).
+/// The Babel router-id (RFC 8966 section 3.2 + section 4.6.9) - 8 bytes,
+/// written through `*out_router_id` (which must point to 8 writable bytes).
 #[no_mangle]
 pub unsafe extern "C" fn lr_route_babel_router_id(
     route: lr_route_t,
@@ -759,7 +760,8 @@ pub unsafe extern "C" fn lr_route_babel_router_id(
     )
 }
 
-// ---- OSPF per-route attributes (RFC 2328 §16 / RFC 5340 §4.1) ----
+// ---- OSPF per-route attributes (RFC 2328 section 16 / RFC 5340 section 4.1)
+// ----
 
 /// True when the route carries an OSPF metric1 attribute.
 #[no_mangle]
@@ -779,7 +781,7 @@ pub unsafe extern "C" fn lr_route_has_ospf_metric1(route: lr_route_t, out: *mut 
     )
 }
 
-/// The OSPF primary metric (RFC 2328 §16 / RFC 5340 §4.1).
+/// The OSPF primary metric (RFC 2328 section 16 / RFC 5340 section 4.1).
 #[no_mangle]
 pub unsafe extern "C" fn lr_route_ospf_metric1(
     route: lr_route_t,
@@ -825,7 +827,8 @@ pub unsafe extern "C" fn lr_route_has_ospf_metric2(route: lr_route_t, out: *mut 
     )
 }
 
-/// The OSPF type-2 external metric (RFC 2328 §16.4 / RFC 5340 §4.8.5).
+/// The OSPF type-2 external metric (RFC 2328 section 16.4 / RFC 5340 section
+/// 4.8.5).
 #[no_mangle]
 pub unsafe extern "C" fn lr_route_ospf_metric2(
     route: lr_route_t,
@@ -871,9 +874,9 @@ pub unsafe extern "C" fn lr_route_has_ospf_tag(route: lr_route_t, out: *mut u8) 
     )
 }
 
-/// The OSPF external route tag (RFC 2328 §A.4.5 bullet h / RFC 3101
-/// §2.3 / RFC 5340 §A.4.7 T bit / RFC 8362 §3.6 External-Prefix
-/// sub-TLV 3).
+/// The OSPF external route tag (RFC 2328 section A.4.5 bullet h / RFC 3101
+/// section 2.3 / RFC 5340 section A.4.7 T bit / RFC 8362 section 3.6
+/// External-Prefix sub-TLV 3).
 #[no_mangle]
 pub unsafe extern "C" fn lr_route_ospf_tag(
     route: lr_route_t,
@@ -919,7 +922,7 @@ pub unsafe extern "C" fn lr_route_has_ospf_router_id(route: lr_route_t, out: *mu
     )
 }
 
-/// The OSPF advertising router (RFC 2328 §A.4 / RFC 5340 §A.4).
+/// The OSPF advertising router (RFC 2328 section A.4 / RFC 5340 section A.4).
 #[no_mangle]
 pub unsafe extern "C" fn lr_route_ospf_router_id(
     route: lr_route_t,
@@ -951,7 +954,7 @@ pub unsafe extern "C" fn lr_route_ospf_router_id(
 //
 // The C ABI header (`include/lr_ffi.h`) declares the
 // `lr_route_lrxp_*` surface unconditionally, so the FFI symbols must
-// always be exported — otherwise the binding-side linkers (cgo in
+// always be exported - otherwise the binding-side linkers (cgo in
 // particular) fail when a wrapper references one of these entry
 // points against a build that was compiled without the
 // `exchange-plane` feature. The underlying `lr_policy::lrxp` module
@@ -1058,7 +1061,7 @@ mod lrxp_ffi {
     }
 
     /// The sender's best-path rank for this path among its alternates
-    /// (design §5.1: 1 = the path the sender itself uses). `0` when
+    /// (design section 5.1: 1 = the path the sender itself uses). `0` when
     /// the route carries no verified hint record.
     #[no_mangle]
     pub unsafe extern "C" fn lr_route_lrxp_hint_rank(route: lr_route_t, out: *mut u8) -> i32 {
@@ -1086,7 +1089,7 @@ mod lrxp_ffi {
     }
 
     /// The sender's route-flap figure of merit for the prefix (design
-    /// §5.1: 0 when damping is off). `0` when the route carries no
+    /// section 5.1: 0 when damping is off). `0` when the route carries no
     /// verified hint record.
     #[no_mangle]
     pub unsafe extern "C" fn lr_route_lrxp_hint_damp_fom(route: lr_route_t, out: *mut u16) -> i32 {
@@ -1114,7 +1117,7 @@ mod lrxp_ffi {
     }
 
     /// The sender's IGP cost from its decision point to this path's
-    /// next hop (design §5.1). `0` when the route carries no verified
+    /// next hop (design section 5.1). `0` when the route carries no verified
     /// hint record.
     #[no_mangle]
     pub unsafe extern "C" fn lr_route_lrxp_hint_igp_cost(route: lr_route_t, out: *mut u32) -> i32 {
@@ -1142,8 +1145,8 @@ mod lrxp_ffi {
     }
 
     /// The sender's RFC 9234 role claim for this session (design
-    /// §5.2: 0 = provider, 1 = customer, 2 = RS, 3 = RS-client, 4 =
-    /// peer, 255 = unspecified; advisory — the receiver cross-checks
+    /// section 5.2: 0 = provider, 1 = customer, 2 = RS, 3 = RS-client, 4 =
+    /// peer, 255 = unspecified; advisory - the receiver cross-checks
     /// against its own configured role). `255` (unspecified) when the
     /// route carries no verified policy record.
     #[no_mangle]
@@ -1172,7 +1175,7 @@ mod lrxp_ffi {
     }
 
     /// The origin AS the attestation authorises for this announcement
-    /// set (design §5.3). `0` when the route carries no verified origin
+    /// set (design section 5.3). `0` when the route carries no verified origin
     /// record.
     #[no_mangle]
     pub unsafe extern "C" fn lr_route_lrxp_origin_as(route: lr_route_t, out: *mut u32) -> i32 {
@@ -1200,8 +1203,8 @@ mod lrxp_ffi {
     }
 
     /// The maximum prefix length the origin authorises for this
-    /// announcement set (design §5.3: the ROA maxLength idea, RFC 6811
-    /// §3, without the PKI). `0` when the route carries no verified
+    /// announcement set (design section 5.3: the ROA maxLength idea, RFC 6811
+    /// section 3, without the PKI). `0` when the route carries no verified
     /// origin record.
     #[no_mangle]
     pub unsafe extern "C" fn lr_route_lrxp_origin_max_valid_len(
@@ -1232,7 +1235,7 @@ mod lrxp_ffi {
     }
 
     /// The absolute timestamp after which downstream speakers stop
-    /// trusting the record (design §5.3). `0` when the route carries
+    /// trusting the record (design section 5.3). `0` when the route carries
     /// no verified origin record.
     #[no_mangle]
     pub unsafe extern "C" fn lr_route_lrxp_origin_expiry(route: lr_route_t, out: *mut u32) -> i32 {
@@ -1265,7 +1268,7 @@ mod lrxp_ffi {
 // the route-attribute surface. The FFI symbols are always present
 // (the C ABI header declares them unconditionally); when the
 // `exchange-plane` feature is off, every reader returns the
-// "absent / 0 / false" defaults — exactly what a route that simply
+// "absent / 0 / false" defaults - exactly what a route that simply
 // carries no LRXP attribute would yield.
 pub use lrxp_ffi::*;
 
@@ -1326,9 +1329,9 @@ mod tests {
         unsafe { free_route(r) };
     }
 
-    /// A COMMUNITIES entry carries a 2-byte AS (RFC 1997 §4). The
+    /// A COMMUNITIES entry carries a 2-byte AS (RFC 1997 section 4). The
     /// old code masked a 4-byte ASN to 16 bits, so removing
-    /// (70000, 100) silently removed (4464, 100) — a different
+    /// (70000, 100) silently removed (4464, 100) - a different
     /// community than the one the caller named. The out-of-range ASN
     /// is refused with `LR_ERR_OTHER` and the route is untouched.
     #[test]
@@ -1455,7 +1458,7 @@ mod tests {
         let rc = unsafe { lr_route_as_sequence_at(r, 0, &raw mut v) };
         assert_eq!(rc, 0);
         assert_eq!(v, 64512);
-        // Prepend again — should now be 2 long.
+        // Prepend again - should now be 2 long.
         let rc = unsafe { lr_route_prepend_as(r, 64513) };
         assert_eq!(rc, 0);
         let rc = unsafe { lr_route_as_sequence_len(r, &raw mut len) };

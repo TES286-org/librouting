@@ -43,7 +43,7 @@ fn ao_config_validation() {
             max: 20
         })
     ));
-    // mac_len 0 → algorithm default.
+    // mac_len 0 -> algorithm default.
     let auth = TcpAuth::tcp_ao(
         vec![TcpAoKey::symmetric(1, "k").unwrap()],
         TcpAoAlgorithm::HmacSha1,
@@ -113,7 +113,7 @@ fn error_display() {
 /// The partial-TCP-AO-backport error (`TCP_AO_ADD_KEY` works,
 /// `TCP_AO_INFO` returns EINVAL) classifies as kernel-unsupported so
 /// the live handshake tests skip gracefully on such kernels, while
-/// the daemon's arm path fails closed with it — the listener never
+/// the daemon's arm path fails closed with it - the listener never
 /// silently runs without `ao_required`.
 #[test]
 fn ao_required_unavailable_is_kernel_unsupported() {
@@ -123,7 +123,7 @@ fn ao_required_unavailable_is_kernel_unsupported() {
     assert!(msg.contains("ao_required"));
     assert!(msg.contains("tcp_ao_without_ao_required"));
     // A plain EINVAL from another socket call stays a generic OS
-    // error — only the ao_required path gets the dedicated variant.
+    // error - only the ao_required path gets the dedicated variant.
     let os = TcpAuthError::Os {
         context: "setsockopt(TCP_AO_ADD_KEY)",
         errno: 22,
@@ -311,12 +311,12 @@ mod live {
         s.write_all(b"x").unwrap();
     }
 
-    /// RFC 5082 §3.1 + §2: with auth + GTSM combined, the `gtsm`
+    /// RFC 5082 section 3.1 + section 2: with auth + GTSM combined, the `gtsm`
     /// parameter arms the fd *before* `connect(2)` so the SYN itself
     /// carries TTL 255, and installs the receive-side min-TTL filter
     /// on the same socket. The listener's min-TTL filter (255,
     /// single-hop) accepts that SYN and discards a kernel-default one
-    /// (TTL 64) — the pre-fix `set_ttl`-after-connect behaviour left
+    /// (TTL 64) - the pre-fix `set_ttl`-after-connect behaviour left
     /// the session permanently unable to establish against a min-TTL
     /// peer. The loopback link does not decrement the TTL, so the
     /// armed value is exactly what the filter sees.
@@ -363,7 +363,7 @@ mod live {
 
         // Without the TTL parameter the SYN departs at the kernel
         // default (64) and the min-TTL listener discards it: connect
-        // times out. This is the RFC 5082 receive side doing its job —
+        // times out. This is the RFC 5082 receive side doing its job -
         // the caller must ask for the TTL to interoperate with it.
         listener.set_nonblocking(true).unwrap();
         match connect_auth(addr, &auth, Duration::from_secs(1), None, None) {
@@ -386,7 +386,7 @@ mod live {
         // sources the SYN from 127.0.0.9 instead of the kernel's
         // default 127.0.0.1. On macOS/other platforms where 127.0.0.9
         // is not configured on lo0, the bind returns EADDRNOTAVAIL
-        // and the test skips — the daemon's `connect_secure` retries
+        // and the test skips - the daemon's `connect_secure` retries
         // without the bind in that case, but this test pins the
         // bind-actually-happened contract.
         let local = std::net::SocketAddr::new(
@@ -427,8 +427,8 @@ mod live {
         client.write_all(b"ping").unwrap();
     }
 
-    /// A dual-stack listener — an AF_INET6 socket with `IPV6_V6ONLY`
-    /// off — takes IPv4 connections on the v4-mapped path, and the
+    /// A dual-stack listener - an AF_INET6 socket with `IPV6_V6ONLY`
+    /// off - takes IPv4 connections on the v4-mapped path, and the
     /// kernel matches MD5 keys by the *connection's* family: the
     /// `::/0` wildcard alone never matches an IPv4 SYN (the handshake
     /// times out; the SYN's hash counts as unexpected), and an

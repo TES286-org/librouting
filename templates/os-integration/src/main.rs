@@ -1,4 +1,4 @@
-//! OS route table integration — scaffolding template.
+//! OS route table integration - scaffolding template.
 
 use lr_core::addr::{IpAddr, Prefix};
 use lr_osroute::{OsRouteTable, RtNetlink};

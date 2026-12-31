@@ -8,7 +8,7 @@ one line per ICMP/ICMPv6 echo REQUEST in the compact form
 
 The transit interop tests use it to prove a packet was really FORWARDED
 through a transit router: the same echo request (identical id/seq)
-must appear on the transit's ingress capture AND its egress capture —
+must appear on the transit's ingress capture AND its egress capture -
 a reply proving reachability does not distinguish "relayed by r2" from
 "answered by r2", the two captures do.
 

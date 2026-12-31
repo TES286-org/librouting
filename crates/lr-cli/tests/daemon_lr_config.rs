@@ -5,7 +5,7 @@
 //! proves the daemon runs *on* it: content detection (no
 //! `--config-dialect` flag), a multi-peer session topology configured
 //! entirely in the DSL, route exchange across it, and SIGHUP reload
-//! of a rewritten `.lr` file — the same runtime paths the TOML
+//! of a rewritten `.lr` file - the same runtime paths the TOML
 //! frontend exercises, driven end to end through the native one.
 //!
 //! Each test spawns the real binary (`CARGO_BIN_EXE_lr-daemon`) on
@@ -136,20 +136,20 @@ fn api_ask(socket: &std::path::Path, cmd: &str) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
-/// Three-daemon topology over real TCP on loopback — the subject is
+/// Three-daemon topology over real TCP on loopback - the subject is
 /// A, whose configuration is written entirely in the native `.lr`
 /// DSL and picked up by content detection (no `--config-dialect`
 /// flag anywhere):
 ///
 /// ```text
 ///   B (AS64513, listens :18701, originates 198.51.100.0/24)
-///        ▲          A (AS64512, two outbound `peer` blocks,
-///        │              originates 203.0.113.0/24)
-///   C (AS64514, listens :18702) ◄──┘
+///        ^          A (AS64512, two outbound `peer` blocks,
+///        |              originates 203.0.113.0/24)
+///   C (AS64514, listens :18702) <--+
 /// ```
 ///
 /// A's DSL fan-out must deliver its own prefix to both B and C, and
-/// B's prefix must reach C through A (transit) — proving the DSL
+/// B's prefix must reach C through A (transit) - proving the DSL
 /// frontend drives the exact same session, policy and RIB machinery
 /// the TOML frontend does.
 #[test]
@@ -196,7 +196,7 @@ fn lr_config_drives_a_multi_peer_session() {
     );
     wait_log_all(&c.log, &["listening on"]);
 
-    // A: the native dialect — bgp block, two named peer blocks, the
+    // A: the native dialect - bgp block, two named peer blocks, the
     // policy knob and the originated network, all in `.lr` spelling.
     // Unit suffixes ride along for free (`hold_time 30s`).
     let conf = dir.join("a.lr");
@@ -228,7 +228,7 @@ fn lr_config_drives_a_multi_peer_session() {
     // Both of A's sessions establish and both peers see A's prefix.
     wait_log_all(
         &a.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
     wait_log_all(&c.log, &["route installed 203.0.113.0/24"]);
@@ -274,12 +274,12 @@ fn sighup_reloads_an_lr_config() {
         "lr-hup",
     );
     let text = wait_log_all(&d.log, &["originating 203.0.113.0/24", "listening on"]);
-    // The native dialect is the migration target — no deprecation
+    // The native dialect is the migration target - no deprecation
     // notice fires on .lr loads.
     assert!(!text.contains("deprecation"), "log: {text}");
 
     // Rewrite the config (still `.lr`): drop the old network, add a
-    // new one, and send SIGHUP — both changes must apply live.
+    // new one, and send SIGHUP - both changes must apply live.
     std::fs::write(
         &conf,
         "bgp {\n\

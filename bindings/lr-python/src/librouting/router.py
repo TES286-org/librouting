@@ -59,7 +59,7 @@ class Router:
 
         ``gr_restart_time`` is the RFC 4724 restart time in seconds.
         ``llgr_stale_time`` is the RFC 9494 long-lived stale time in
-        seconds; LLGR requires GR (RFC 9494 §4.1), so it is only
+        seconds; LLGR requires GR (RFC 9494 section 4.1), so it is only
         advertised when ``graceful_restart`` is set.
         ``llgr_max_stale_time`` optionally caps the stale time received
         from the peer (0 = honour the peer's value).
@@ -123,10 +123,11 @@ class Router:
         ``version`` is ``OSPF_V2`` or ``OSPF_V3``; ``area_kind`` one of the
         ``AREA_*`` constants (the stub/NSSA kinds inject a default route
         with ``default_metric``); ``network_type`` is ``NET_PTP`` or
-        ``NET_BROADCAST`` (RFC 2328 §9.1). ``interface_ip`` /
-        ``neighbor_ip`` are the §10.4 segment identities as 32-bit IPv4
+        ``NET_BROADCAST`` (RFC 2328 section 9.1). ``interface_ip`` /
+        ``neighbor_ip`` are the section 10.4 segment identities as 32-bit IPv4
         integers (the v2 interface address / the v3 Router ID); ``None``
-        leaves them unset. ``instance_id`` is the RFC 5340 §A.3.1 Instance
+        leaves them unset. ``instance_id`` is the RFC 5340 section A.3.1
+        Instance
         ID the v3 session's packets carry in header byte 14 (FRR
         ``ipv6 ospf6 instance-id``, BIRD ``instance id``); the v2 path
         ignores it and 0 keeps the default.
@@ -146,7 +147,7 @@ class Router:
         return int(h[0])
 
     def add_babel_session(self, addr: bytes) -> int:
-        """Add one Babel interface session (RFC 8966 §4.2.1) and return
+        """Add one Babel interface session (RFC 8966 section 4.2.1) and return
         its handle. ``addr`` is the 4-byte IPv4 or 16-byte IPv6 local
         address announced in Hellos."""
         if len(addr) not in (4, 16):
@@ -199,7 +200,7 @@ class Router:
     def set_add_path(self, session: int, enabled: bool) -> None:
         """Enable or disable RFC 7911 Add-Path on one BGP session.
 
-        Call after ``add_bgp_session`` and before ``start_session`` — the
+        Call after ``add_bgp_session`` and before ``start_session`` - the
         capability is negotiated in OPEN. The peer must also offer
         Add-Path; see :meth:`set_add_path_max_paths`.
         """
@@ -226,7 +227,7 @@ class Router:
         When enabled, an external BGP session (eBGP or a confederation
         boundary) with no explicit import policy declared via
         :meth:`set_session_policy` discards received routes, and one with
-        no export policy advertises nothing (RFC 8212 §3).
+        no export policy advertises nothing (RFC 8212 section 3).
         """
         rc = get_lib().lr_router_set_ebgp_requires_policy(
             self._ptr, 1 if enabled else 0
@@ -242,7 +243,7 @@ class Router:
         When enabled, an UPDATE received from an external BGP peer (eBGP
         or a confederation boundary) whose AS_PATH leftmost sequence
         segment's first AS is not the peer's negotiated AS is rejected
-        before the Adj-RIB-In. When off (the default —
+        before the Adj-RIB-In. When off (the default -
         ``no bgp enforce-first-as``), the route is admitted subject to the
         ordinary policy and safety checks. iBGP and confederation-internal
         sessions are exempt, mirroring FRR.
@@ -258,7 +259,7 @@ class Router:
     def set_session_policy(self, session: int, import_: bool, export: bool) -> None:
         """Declare which directions of a BGP session carry explicit policy.
 
-        RFC 8212 §3: a direction left false is subject to the default
+        RFC 8212 section 3: a direction left false is subject to the default
         deny when :meth:`set_ebgp_requires_policy` is active. The policy
         itself runs through the hook chain. Unknown session handles
         raise.
@@ -278,12 +279,12 @@ class Router:
                               tuples: list[tuple[int, int, int]] | None = None) -> None:
         """Configure RFC 5549 Extended Next-Hop on a BGP session.
 
-        Each tuple is ``(nlri_afi, nlri_safi, nexthop_afi)`` — the
+        Each tuple is ``(nlri_afi, nlri_safi, nexthop_afi)`` - the
         canonical entry is ``(1, 1, 2)`` (IPv4 unicast over an IPv6
         next-hop). Pass ``None`` or an empty list to clear.
 
         Must be called after :meth:`add_bgp_session` and before
-        :meth:`start_session` — the capability is negotiated in OPEN.
+        :meth:`start_session` - the capability is negotiated in OPEN.
         """
         if not tuples:
             rc = get_lib().lr_router_set_extended_next_hop(
@@ -307,7 +308,7 @@ class Router:
                         families: list[tuple[int, int]] | None = None) -> None:
         """Override the MP-BGP address families advertised in OPEN.
 
-        Each entry is ``(afi, safi)`` — e.g. ``(1, 1)`` for IPv4 unicast
+        Each entry is ``(afi, safi)`` - e.g. ``(1, 1)`` for IPv4 unicast
         and ``(2, 1)`` for IPv6 unicast. Pass ``None`` or empty to clear
         (the session then advertises no MP-BGP families).
         """
@@ -354,7 +355,7 @@ class Router:
         ``mode`` is one of ``NEXT_HOP_POLICY_ROLE`` (0, the RFC 4271
         role-based default), ``NEXT_HOP_POLICY_SELF`` (1, FRR
         ``neighbor X next-hop-self`` / BIRD ``next hop self``),
-        ``NEXT_HOP_POLICY_FORCE`` (2, FRR ``next-hop-self force`` —
+        ``NEXT_HOP_POLICY_FORCE`` (2, FRR ``next-hop-self force`` -
         rewrite iBGP-learned routes too) or
         ``NEXT_HOP_POLICY_PRESERVE`` (3, FRR ``attribute-unchanged
         next-hop`` / BIRD ``next hop keep``). Any other value raises
@@ -376,7 +377,7 @@ class Router:
         When ``enabled`` is ``True`` (the default), IPv4 unicast is
         implicitly active even when :meth:`set_mp_families` did not list
         it. When ``False``, IPv4 unicast must be added explicitly via
-        :meth:`set_mp_families` to be active — the FRR
+        :meth:`set_mp_families` to be active - the FRR
         ``no bgp default ipv4-unicast`` posture. Must be called before
         :meth:`start_session`; unknown handles or already-established
         sessions raise :class:`LrError`.
@@ -393,7 +394,7 @@ class Router:
         """Configure FRR ``neighbor X allowas-in N`` / BIRD ``allow local as`` (W2.3).
 
         ``tolerance = 0`` (the default) rejects any occurrence of the
-        local AS in a received AS_PATH (RFC 4271 §9.1.2.15). ``N > 0``
+        local AS in a received AS_PATH (RFC 4271 section 9.1.2.15). ``N > 0``
         admits a route whose AS_PATH contains the local AS up to N
         times (FRR ``allowas-in N``, default N=1).
         ``tolerance = 0xFFFFFFFF`` (``math.inf``-equivalent for the
@@ -418,8 +419,8 @@ class Router:
         """Configure FRR ``neighbor X soft-reconfiguration inbound`` (W2.4).
 
         When ``enabled`` is ``True``, the router retains the
-        pre-policy Adj-RIB-In for this session — the raw received
-        routes before the import hook chain runs — so
+        pre-policy Adj-RIB-In for this session - the raw received
+        routes before the import hook chain runs - so
         :meth:`soft_reconfig_inbound` can re-evaluate the policy
         without re-fetching from the peer (``clear ip bgp * soft
         in``). Off by default (FRR's default; the cost is duplicate
@@ -443,7 +444,7 @@ class Router:
         in the post-policy RIB with the re-imported routes. Returns
         the number of routes re-evaluated. No-ops (returns 0) when
         the session did not have :meth:`set_soft_reconfig_inbound`
-        enabled — the pre-policy RIB was not retained. Unknown
+        enabled - the pre-policy RIB was not retained. Unknown
         handles raise :class:`LrError`.
         """
         rc = get_lib().lr_router_soft_reconfig_inbound(self._ptr, int(session))
@@ -607,7 +608,7 @@ class Router:
         a blackhole route (a kernel p2p /32 the daemon has no gateway
         for). ``metric`` is the per-route metric within the connected
         protocol (lower wins); ``if_id`` is a small opaque stable id the
-        daemon allocates per interface — it is carried in the route's
+        daemon allocates per interface - it is carried in the route's
         ``origin.peer`` field so a status renderer can attribute the
         route back to the interface it came from. Pass 0 when the
         caller does not allocate per-interface ids.
@@ -769,8 +770,8 @@ class Router:
     # ------------------------------------------------------------------
     # Structured inspection surface (issue #92).
     #
-    # These methods mirror the Rust pub API of `DefaultRouter` — same
-    # names, same return shape — so an embedder no longer has to
+    # These methods mirror the Rust pub API of `DefaultRouter` - same
+    # names, same return shape - so an embedder no longer has to
     # parse the JSON-form `sessions_dump` / `rib_dump` output.
     # ------------------------------------------------------------------
 
@@ -834,7 +835,7 @@ class Router:
         return [self.ospf_area_id_at(i) for i in range(n)]
 
     def ospf_area_topology_version(self, area_id: int) -> int:
-        """OSPF area topology version — a monotonic counter bumped on
+        """OSPF area topology version - a monotonic counter bumped on
         every *content* change of a topology LSA (types 1-5, 7).
 
         Mirrors ``DefaultRouter::ospf_area_topology_version``. Raises
@@ -879,7 +880,7 @@ class Router:
                 f"lr_router_ospf_area_lsa failed (rc={rc}): {last_error()}"
             )
         result = _decode_ospf_lsa(out)
-        # The body bytes are owned by the caller through lr_bytes_t —
+        # The body bytes are owned by the caller through lr_bytes_t -
         # free them once we have copied the bytes into Python.
         free_bytes(ffi.addressof(out.body))
         return result
@@ -894,8 +895,8 @@ class Router:
         return int(get_lib().lr_router_bgp_session_identity_hash(self._ptr))
 
     def drain_ospf_grace_events(self, capacity: int = 32) -> list[dict]:
-        """Drain pending OSPF Graceful-Restart events (RFC 3623 §3 /
-        RFC 5187 §2). Mirrors ``DefaultRouter::drain_ospf_grace_events``.
+        """Drain pending OSPF Graceful-Restart events (RFC 3623 section 3 /
+        RFC 5187 section 2). Mirrors ``DefaultRouter::drain_ospf_grace_events``.
         Events past ``capacity`` stay queued for the next call.
         """
         if capacity <= 0:
@@ -921,7 +922,7 @@ class Router:
 
     def ospf_add_virtual_link(self, transit_area: int, endpoint: int) -> bool:
         """Configure a virtual link to the area border router
-        ``endpoint``, riding through ``transit_area`` (RFC 2328 §15).
+        ``endpoint``, riding through ``transit_area`` (RFC 2328 section 15).
         Returns ``True`` when the link was added; ``False`` when OSPF
         is not active, the transit area is not attached, runs OSPFv3
         or is a stub/NSSA area, the endpoint is this router itself, or
@@ -955,7 +956,7 @@ class Router:
 
     def ospf_virtual_link_up(self, transit_area: int, endpoint: int) -> bool:
         """Whether the virtual link through ``transit_area`` to
-        ``endpoint`` is currently up (RFC 2328 §15)."""
+        ``endpoint`` is currently up (RFC 2328 section 15)."""
         rc = get_lib().lr_router_ospf_virtual_link_up(
             self._ptr, int(transit_area), int(endpoint)
         )
@@ -970,7 +971,7 @@ class Router:
         self, transit_area: int, endpoint: int
     ) -> int | None:
         """The backbone session handle of an up virtual link (RFC
-        2328 §15). Returns ``None`` when the link is down — the
+        2328 section 15). Returns ``None`` when the link is down - the
         embedder wires the transport: drain it via
         :meth:`drain_output` and deliver the bytes to the peer
         endpoint's virtual session (tunnelled through the transit
@@ -991,12 +992,12 @@ class Router:
 
     def ospf_redistribute(self, dest: "OspfExternalDest") -> bool:
         """Redistribute one external destination on the OSPFv2 plane
-        (RFC 2328 §12.4.3): originate a type-5 AS-external-LSA (and a
+        (RFC 2328 section 12.4.3): originate a type-5 AS-external-LSA (and a
         type-7 NSSA-LSA in NSSA areas) into every attached OSPFv2
         area. The ``dest`` handle is borrowed (the caller still owns
         it). Returns ``True`` when the redistribution intent was
         recorded; ``False`` when the destination's prefix is not
-        IPv4 — use :meth:`ospf_redistribute_v3` for IPv6.
+        IPv4 - use :meth:`ospf_redistribute_v3` for IPv6.
         """
         from .ospf import OspfExternalDest
         if not isinstance(dest, OspfExternalDest):
@@ -1011,7 +1012,8 @@ class Router:
 
     def ospf_unredistribute(self, prefix: str) -> bool:
         """Drop the redistribution intent covering ``prefix`` on the
-        OSPFv2 plane (RFC 2328 §12.4.3, RFC 3101 §2.4): MaxAge-flush
+        OSPFv2 plane (RFC 2328 section 12.4.3, RFC 3101 section 2.4):
+        MaxAge-flush
         the self-originated type-5 / type-7 LSA from every area.
         Returns ``True`` when a matching redistribution existed and
         was flushed.
@@ -1031,7 +1033,7 @@ class Router:
 
     def ospf_redistribute_v3(self, dest: "OspfV3ExternalDest") -> bool:
         """Redistribute one external destination on the OSPFv3 plane
-        (RFC 5340 §4.4.3.6). The ``dest`` handle is borrowed. Returns
+        (RFC 5340 section 4.4.3.6). The ``dest`` handle is borrowed. Returns
         ``True`` when the intent was recorded; ``False`` when the
         prefix is not IPv6 or the forwarding address is illegal.
         """
@@ -1048,7 +1050,7 @@ class Router:
 
     def ospf_unredistribute_v3(self, prefix: str) -> bool:
         """Drop the redistribution intent covering ``prefix`` on the
-        OSPFv3 plane (RFC 5340 §A.4.7).
+        OSPFv3 plane (RFC 5340 section A.4.7).
         """
         c_prefix = _prefix_to_core(prefix)
         rc = get_lib().lr_router_ospf_unredistribute_v3(self._ptr, c_prefix)
@@ -1062,7 +1064,7 @@ class Router:
     def ospf_is_asbr(self) -> bool:
         """``True`` while at least one AS-external redistribution
         intent is recorded (the ``E``-bit condition of the
-        router-LSA flags — lets the daemon notice the ASBR status
+        router-LSA flags - lets the daemon notice the ASBR status
         flip and re-originate its Router-LSAs immediately). Mirrors
         ``DefaultRouter::ospf_is_asbr``.
         """
@@ -1075,7 +1077,7 @@ class Router:
         return rc == 1
 
     def ospf_set_area_type(self, area_id: int, t: "OspfAreaType") -> bool:
-        """Set an attached OSPF area's type policy (RFC 2328 §3.6 /
+        """Set an attached OSPF area's type policy (RFC 2328 section 3.6 /
         RFC 3101) using the full struct-value (carries the
         border-router-injected default-route metric). The router
         refuses to convert the backbone (``area_id == 0``) to a
@@ -1099,7 +1101,7 @@ class Router:
         return rc == 1
 
     def ospf_area_type(self, area_id: int) -> "OspfAreaType | None":
-        """Read one attached OSPF area's type policy (RFC 2328 §3.6 /
+        """Read one attached OSPF area's type policy (RFC 2328 section 3.6 /
         RFC 3101). Returns ``None`` when the area is unknown (not
         yet attached or already torn down).
 
@@ -1119,7 +1121,7 @@ class Router:
 
     # ------------------------------------------------------------------
     # OSPF DR/BDR election reporting + Router-LSA flags reader
-    # (RFC 2328 §9.4 step 7 / §A.4.2). Mirrors
+    # (RFC 2328 section 9.4 step 7 / section A.4.2). Mirrors
     # ``DefaultRouter::set_ospf_dr_state`` and
     # ``DefaultRouter::ospf_router_lsa_flags`` one-to-one.
     # ------------------------------------------------------------------
@@ -1127,16 +1129,16 @@ class Router:
     def set_ospf_dr_state(
         self, session: int, dr: int, bdr: int
     ) -> bool:
-        """Push the current DR/BDR election result (RFC 2328 §9.4) for
+        """Push the current DR/BDR election result (RFC 2328 section 9.4) for
         the OSPF segment a session's interface attaches to. Mirrors
         ``DefaultRouter::set_ospf_dr_state``.
 
         ``session`` is the handle returned by ``add_ospf_session*`` /
         ``add_ospfv3_session``. ``dr`` / ``bdr`` are the elected
-        routers' IP interface addresses (0 when none is elected —
-        §9.4 permits a no-DR / no-BDR outcome on a stub segment).
+        routers' IP interface addresses (0 when none is elected -
+        section 9.4 permits a no-DR / no-BDR outcome on a stub segment).
 
-        Returns ``True`` when the DR/BDR pair changed (the §10.4
+        Returns ``True`` when the DR/BDR pair changed (the section 10.4
         adjacency decision was re-run for the session's neighbor),
         ``False`` when it did not. Raises :class:`LrError` on an
         unknown session, a non-OSPF session, or a NULL router handle.
@@ -1153,7 +1155,7 @@ class Router:
         return bool(changed[0])
 
     def ospf_router_lsa_flags(self, area_id: int) -> "OspfRouterLsaFlags | None":
-        """Read the Router-LSA body flags (RFC 2328 §A.4.2 V/E/B bits)
+        """Read the Router-LSA body flags (RFC 2328 section A.4.2 V/E/B bits)
         the router should advertise for ``area_id``, derived from the
         router's current state. Mirrors
         ``DefaultRouter::ospf_router_lsa_flags``.
@@ -1188,7 +1190,7 @@ class Router:
     # ------------------------------------------------------------------
     # Simple router-wide readers (issue #92). Mirror
     # ``DefaultRouter::enforce_first_as`` / ``add_path_max_paths`` /
-    # ``roa_validate_enabled`` — the reader side of the existing
+    # ``roa_validate_enabled`` - the reader side of the existing
     # setters. Each returns the router-wide configuration value; a
     # NULL router handle falls back to the documented default
     # (False / 1 / False) so a panic cannot be observed through these
@@ -1213,7 +1215,7 @@ class Router:
         return int(get_lib().lr_router_add_path_max_paths(self._ptr))
 
     def roa_validate_enabled(self) -> bool:
-        """Whether the RFC 6811 §2 prefix-origin validation hook is
+        """Whether the RFC 6811 section 2 prefix-origin validation hook is
         installed at import time. Mirrors
         ``DefaultRouter::roa_validate_enabled``. Returns ``False`` on
         a NULL router handle (the reader cannot observe a panic).
@@ -1269,7 +1271,7 @@ class Router:
         return None
 
     def take_collision_lost(self, session: int) -> bool:
-        """Consume the RFC 4271 §6.8 collision-loss latch of a session.
+        """Consume the RFC 4271 section 6.8 collision-loss latch of a session.
         Returns ``True`` exactly once after the session lost a
         collision (its own resolver closed it, or a Cease /
         Connection Collision Resolution NOTIFICATION arrived) since
@@ -1285,7 +1287,7 @@ class Router:
     def session_was_established(self, session: int) -> bool:
         """Whether the session's CURRENT transport incarnation ever
         reached Established. Embedders use it to reset reconnect
-        backoff only after a genuinely working session — a handshake
+        backoff only after a genuinely working session - a handshake
         that died at OpenConfirm must keep the exponential backoff
         growing.
         """
@@ -1301,7 +1303,7 @@ class Router:
 
     def rib_paths_count(self) -> int:
         """Number of paths in the Loc-RIB's Add-Path view (RFC 7911)
-        — the full multiplicity when Add-Path is configured. The
+        - the full multiplicity when Add-Path is configured. The
         companion :meth:`rib_len` returns the best-path count.
         """
         n = get_lib().lr_router_rib_paths_count(self._ptr)
@@ -1329,7 +1331,7 @@ class Router:
             raise LrError(
                 f"lr_router_rib_path_at failed (rc={rc}): {last_error()}"
             )
-        # Wrap the C handle in a Route — the Route's __del__ calls
+        # Wrap the C handle in a Route - the Route's __del__ calls
         # lr_route_free, mirroring the NewRouteV4/V6 path.
         from .policy import Route
         r = Route.__new__(Route)
@@ -1337,11 +1339,11 @@ class Router:
         return r
 
     def flush_rib_for_shutdown(self) -> None:
-        """Flush every Loc-RIB route — the daemon shutdown hook RFC
+        """Flush every Loc-RIB route - the daemon shutdown hook RFC
         4271 leaves to the implementor. Queues one RouteWithdrawn
         event per Loc-RIB key (the event consumer / ticker's final
         drain hands them to the kernel mirror so the routes this
-        daemon installed leave the kernel with it — BIRD's ``krt``
+        daemon installed leave the kernel with it - BIRD's ``krt``
         parity). Idempotent: calling twice queues the withdrawals
         twice (the second call sees an empty Loc-RIB and queues
         nothing).
@@ -1355,9 +1357,9 @@ class Router:
 
     def babel_flush_session(self, session: int) -> None:
         """Drop every route learned over the Babel session ``session``
-        and apply the withdrawal delta to Loc-RIB — the ``check
+        and apply the withdrawal delta to Loc-RIB - the ``check
         link`` response when an interface goes operationally down
-        (BIRD ``check link yes``, RFC 8966 §A.2). The session stays
+        (BIRD ``check link yes``, RFC 8966 section A.2). The session stays
         alive for the link's return: routes re-learn from the peer's
         Updates when the interface comes back. A no-op for non-Babel
         sessions, matching the Rust trait's default.
@@ -1369,7 +1371,7 @@ class Router:
             )
 
     def babel_gc(self, now_ms: int) -> None:
-        """One Babel expiry sweep (RFC 8966 §3.2.5): expire routes
+        """One Babel expiry sweep (RFC 8966 section 3.2.5): expire routes
         whose re-announcement hold time lapsed and retract everything
         a dead neighbour taught us, applying the Loc-RIB deltas. The
         transport should call this about once a second; ``now_ms``
@@ -1381,8 +1383,8 @@ class Router:
 
     def set_babel_own_router_id(self, session: int, router_id: bytes) -> None:
         """Pin the Babel router-id this node announces on session
-        ``session`` (RFC 8966 §3.3). ``router_id`` must be exactly 8
-        bytes (the Babel router-id, RFC 8966 §3.3.1 — the EUI-64 or
+        ``session`` (RFC 8966 section 3.3). ``router_id`` must be exactly 8
+        bytes (the Babel router-id, RFC 8966 section 3.3.1 - the EUI-64 or
         any other unique 64-bit value). A no-op for non-Babel
         sessions.
         """
@@ -1410,14 +1412,14 @@ class Router:
     ) -> None:
         """Configure the reception-side link-cost parameters of Babel
         session ``session``: the RTT penalty bounds and the maximum
-        (RFC 8966 §A.2.4) applied on top of the txcost learned from
+        (RFC 8966 section A.2.4) applied on top of the txcost learned from
         the peer's IHU when an Update's advertised metric is folded
         into the local route metric, plus the interface's nominal
-        receive cost C (RFC 8966 §A.2.1) — the rxcost the session's
+        receive cost C (RFC 8966 section A.2.1) - the rxcost the session's
         neighbours report while their Hello history passes the
         k-out-of-j selection. ``rtt_cost`` 0 (babeld's default) keeps
         the RTT feature off; ``nominal_rxcost`` 0 is refused (RFC
-        8966 §3.4.3: the cost is strictly positive), 96 is the wired
+        8966 section 3.4.3: the cost is strictly positive), 96 is the wired
         default and 256 the wireless one. The RTT bounds are
         microseconds. A no-op for non-Babel sessions.
         """
@@ -1437,7 +1439,7 @@ class Router:
 
     def babel_note_peer(self, session: int, addr: bytes) -> None:
         """Tell the Babel runtime the address the peer's datagrams
-        come from (RFC 8966 §3.5.3). ``addr`` must be 4 bytes (IPv4)
+        come from (RFC 8966 section 3.5.3). ``addr`` must be 4 bytes (IPv4)
         or 16 bytes (IPv6). The runtime is constructed with the
         local bind address, so the transport MUST call this per
         datagram or v6 routes fall back to our own address as the
@@ -1457,7 +1459,7 @@ class Router:
 
     def babel_rtt_us(self, session: int, now_ms: int) -> int | None:
         """The smoothed RTT measured toward the peer of Babel session
-        ``session`` (BABEL-RTT, RFC 8966 §A.2.4). Returns the smoothed
+        ``session`` (BABEL-RTT, RFC 8966 section A.2.4). Returns the smoothed
         RTT in microseconds when a fresh sample is available, ``None``
         when no fresh sample exists or the session is not a Babel
         session.
@@ -1478,8 +1480,8 @@ class Router:
         self, session: int, now_ms: int
     ) -> tuple[int, int] | None:
         """The BABEL-RTT pair the next IHU toward the session's peer
-        should echo — ``(peer Hello timestamp, our receive time)``,
-        valid only while the Hello is fresh (RFC 8966 §A.2.4;
+        should echo - ``(peer Hello timestamp, our receive time)``,
+        valid only while the Hello is fresh (RFC 8966 section A.2.4;
         babeld's 1 s echo window). Returns the (echo_ts, recv_us)
         tuple in microseconds when a fresh pair is available, ``None``
         otherwise.
@@ -1501,9 +1503,9 @@ class Router:
         self, session: int
     ) -> tuple[bytes | None, bytes | None] | None:
         """The current next-hop addresses the Babel peer of session
-        ``session`` advertises in its Update streams —
+        ``session`` advertises in its Update streams -
         ``(v4, v6)`` as learned from the NextHop TLVs (RFC 8966
-        §4.6.4), plus the implicit peer-address fallbacks once a
+        section 4.6.4), plus the implicit peer-address fallbacks once a
         datagram has been seen.
 
         Returns a ``(v4, v6)`` tuple of bytes for a Babel session
@@ -1538,7 +1540,7 @@ class Router:
 
     def babel_take_route_request(self, session: int) -> bool:
         """Take the pending "a Route Request arrived" flag (RFC 8966
-        §3.2.6). Returns ``True`` exactly once after any Route
+        section 3.2.6). Returns ``True`` exactly once after any Route
         Request TLV (wildcard or specific) was seen on the session;
         the transport answers by announcing immediately instead of
         waiting for the periodic tick.
@@ -1555,12 +1557,12 @@ class Router:
 
     def babel_take_own_seqno_request(self, session: int) -> int | None:
         """Take the pending "a Seqno Request for our own router-id
-        arrived" event (RFC 8966 §3.2.6.2). Returns the requested
+        arrived" event (RFC 8966 section 3.2.6.2). Returns the requested
         seqno exactly once after a peer asked us to re-announce with
-        (at least) that seqno — the restart-recovery path when a
+        (at least) that seqno - the restart-recovery path when a
         peer remembers a higher seqno than our fresh boot value. The
         transport bumps its announcement seqno by exactly one
-        (§3.8.1.2: a node MUST NOT increase its sequence number by
+        (section 3.8.1.2: a node MUST NOT increase its sequence number by
         more than 1 in reaction to a single seqno request) and
         re-announces. ``None`` when no request is pending.
         """
@@ -1579,11 +1581,11 @@ class Router:
 
     def babel_take_ack_requests(self, session: int) -> list[tuple[str, int]]:
         """Take the pending Acknowledgment Requests received on the
-        session (RFC 8966 §3.3: "every Babel speaker MUST be able to
+        session (RFC 8966 section 3.3: "every Babel speaker MUST be able to
         reply to such a request"): one ``(peer, opaque)`` pair per
         AckReq TLV, in arrival order. Answer each with an
         Acknowledgment TLV echoing the opaque value, sent unicast to
-        the peer before the requested interval elapses (§4.6.3).
+        the peer before the requested interval elapses (section 4.6.3).
         """
         import ipaddress
 
@@ -1616,14 +1618,14 @@ class Router:
 
     def babel_take_seqno_forwards(self, session: int) -> list[dict]:
         """Take the pending Seqno Requests the router decided to
-        forward (RFC 8966 §3.8.1.2). Each entry is a dict with the
+        forward (RFC 8966 section 3.8.1.2). Each entry is a dict with the
         unicast ``target`` (address string) and the request fields:
         ``ae``, ``prefix_len``, ``seqno``, ``hop_count`` (already
         decremented), ``src_prefix_len`` (RFC 9079; 0 = not
         source-specific), ``router_id`` (8 bytes) and the zero-padded
         ``prefix`` / ``src_prefix`` octets. Send each unicast to its
-        target on the session's transport — a forwarded request MUST
-        NOT go to a multicast address (§4.6.11).
+        target on the session's transport - a forwarded request MUST
+        NOT go to a multicast address (section 4.6.11).
         """
         import ipaddress
 
@@ -1666,11 +1668,11 @@ class Router:
 
     def babel_take_generated_seqno_requests(self, session: int) -> list[dict]:
         """Take the pending Seqno Requests the router generated on an
-        infeasible update (RFC 8966 §3.8.2.2). Each entry is a dict
-        with the unicast ``target`` (address string — the neighbour
+        infeasible update (RFC 8966 section 3.8.2.2). Each entry is a dict
+        with the unicast ``target`` (address string - the neighbour
         that delivered the infeasible update) and the request fields:
         ``ae``, ``prefix_len``, ``seqno`` (the feasibility distance's
-        seqno + 1), ``hop_count`` (127 — a multihop request),
+        seqno + 1), ``hop_count`` (127 - a multihop request),
         ``src_prefix_len`` (RFC 9079; 0 = not source-specific),
         ``router_id`` (8 bytes) and the zero-padded ``prefix`` /
         ``src_prefix`` octets. Send each unicast to its target.
@@ -1720,8 +1722,8 @@ class Router:
         max_length: int = 0,
         asn: int = 0,
     ) -> None:
-        """Add one Route Origin Authorization entry (RFC 6482 §3 /
-        RFC 6811 §2) to the router's ROA table. ``prefix`` is a CIDR
+        """Add one Route Origin Authorization entry (RFC 6482 section 3 /
+        RFC 6811 section 2) to the router's ROA table. ``prefix`` is a CIDR
         string (``"203.0.113.0/24"`` or ``"2001:db8::/32"``).
         ``max_length`` defaults to the prefix length (exact-prefix
         authorization). ``asn`` is the authorized origin AS.
@@ -1751,12 +1753,12 @@ class Router:
             raise LrError(f"lr_router_add_roa_entry failed (rc={rc}): {last_error()}")
 
     def set_roa_validate(self, enable: bool) -> None:
-        """Toggle RFC 6811 §2 prefix-origin validation on/off."""
+        """Toggle RFC 6811 section 2 prefix-origin validation on/off."""
         rc = get_lib().lr_router_set_roa_validate(self._ptr, 1 if enable else 0)
         if rc != 0:
             raise LrError(f"lr_router_set_roa_validate failed (rc={rc}): {last_error()}")
 
-    # ===== D4.4 — redistribution / aggregation / damping =====
+    # ===== D4.4 - redistribution / aggregation / damping =====
 
     def add_redistribution_pipe(self, source: int, target: int,
                                 metric_policy: int = METRIC_INHERIT,
@@ -1879,7 +1881,7 @@ def _prefix_to_core(prefix: str):
     packed = net.network_address.packed
     # lr_ip_addr_t carries `is_ipv6` first, then `octets[16]`. For v4,
     # the 4 address bytes occupy octets[12..16] (the last 4) and the
-    # first 12 stay zero — matches the Rust `IpAddr::V4([u8;4])` to
+    # first 12 stay zero - matches the Rust `IpAddr::V4([u8;4])` to
     # `lr_ip_addr_t` conversion in `crates/lr-ffi/src/core.rs`. For v6
     # the 16 address bytes fill the whole array.
     p.addr.is_ipv6 = 1 if net.version == 6 else 0

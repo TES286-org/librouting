@@ -140,7 +140,7 @@ fn reconnect_uses_serial_query_with_remembered_session() {
     feed(&mut c, &announced(&a), NOW);
     feed(&mut c, &eod(0x00ff, 5), NOW);
 
-    // A fresh transport connection (§8.1): the remembered
+    // A fresh transport connection (section 8.1): the remembered
     // (session, serial) makes the first query a Serial Query.
     let send = c.on_connect();
     assert_eq!(
@@ -215,7 +215,7 @@ fn serial_notify_from_foreign_session_resets() {
 fn serial_notify_during_startup_is_ignored() {
     let mut c = RtrClient::new();
     c.on_connect();
-    // §7: ignore regardless of version before the first sync.
+    // section 7: ignore regardless of version before the first sync.
     let step = feed(
         &mut c,
         &RtrPdu::SerialNotify {
@@ -239,7 +239,7 @@ fn cache_reset_reissues_reset_query() {
     feed(&mut c, &eod(0x00ff, 5), NOW);
     c.poll(NOW + 61_000);
 
-    // §8.3: the cache cannot serve the increment.
+    // section 8.3: the cache cannot serve the increment.
     let step = feed(&mut c, &RtrPdu::CacheReset, NOW + 61_000);
     assert_eq!(first_query(&step.send), RtrPdu::ResetQuery);
     // Records survive until the reset response replaces them.
@@ -260,7 +260,7 @@ fn no_data_available_drops_the_session() {
         NOW,
     );
     assert!(step.drop);
-    // Not an expiry — the cache said "no data", the retry
+    // Not an expiry - the cache said "no data", the retry
     // interval governs reconnecting.
     assert!(!step.expired);
 }
@@ -408,14 +408,14 @@ fn refresh_and_expire_timers() {
 
 #[test]
 fn router_key_and_aspa_are_surfaced_as_deltas() {
-    // RFC 8210 §5.10 (Router Key, v1+) and §5.11 (ASPA, v2+) PDUs
+    // RFC 8210 section 5.10 (Router Key, v1+) and section 5.11 (ASPA, v2+) PDUs
     // accumulate into per-sync batches and surface as typed deltas at
     // End of Data, mirroring the ROA path. The previous shape of this
     // test (`router_key_and_aspa_are_accepted_but_unused`) confirmed
     // only that the PDUs did not drop the session; the contract now
     // pins that the deltas carry the cache's attestation through to
     // the embedder (the client itself still does not run BGPsec or
-    // ASPA validation — that's a separate slice).
+    // ASPA validation - that's a separate slice).
     let mut c = RtrClient::new();
     c.on_connect();
     feed(&mut c, &cache_response(1), NOW);
@@ -513,7 +513,7 @@ fn router_key_withdrawal_at_next_sync_surfaces_as_remove_delta() {
 
 #[test]
 fn aspa_withdrawal_deletes_whole_customer_record() {
-    // RFC 8210 §5.11: "A withdrawal deletes the entire ASPA object
+    // RFC 8210 section 5.11: "A withdrawal deletes the entire ASPA object
     // for the customer ASN." A withdrawal PDU carries an empty
     // providers vec; the diff removes the customer's entry from the
     // authoritative set.
@@ -556,7 +556,7 @@ fn aspa_withdrawal_deletes_whole_customer_record() {
 
 #[test]
 fn aspa_provider_set_is_canonicalised_for_equality() {
-    // RFC 8210 §5.11 does not pin a wire order for providers; the
+    // RFC 8210 section 5.11 does not pin a wire order for providers; the
     // client compares as a set so two announcements of the same
     // providers in different order produce no diff at the next sync.
     let mut c = RtrClient::new();
@@ -598,7 +598,7 @@ fn aspa_provider_set_is_canonicalised_for_equality() {
 #[test]
 fn router_key_pdu_outside_a_sync_is_logged_and_ignored() {
     // A Router Key PDU before a Cache Response is logged and ignored
-    // — the same phase gate the ROA path applies. The session stays
+    // - the same phase gate the ROA path applies. The session stays
     // alive; the authoritative set stays empty.
     let mut c = RtrClient::new();
     c.on_connect();
@@ -624,7 +624,7 @@ fn router_key_pdu_outside_a_sync_is_logged_and_ignored() {
 
 #[test]
 fn aspa_pdu_outside_a_sync_is_logged_and_ignored() {
-    // An ASPA PDU before a Cache Response is logged and ignored —
+    // An ASPA PDU before a Cache Response is logged and ignored -
     // the same phase gate the ROA path applies. The session stays
     // alive; the authoritative set stays empty.
     let mut c = RtrClient::new();
@@ -649,11 +649,11 @@ fn aspa_pdu_outside_a_sync_is_logged_and_ignored() {
 
 #[test]
 fn router_key_replacement_surfaces_as_withdraw_plus_announce() {
-    // RFC 8210 §5.10: a re-announcement of the same (ski, asn) with
+    // RFC 8210 section 5.10: a re-announcement of the same (ski, asn) with
     // a different SPKI replaces the key. The diff sees the SPKI as
     // part of the entry's data (the identity is `(ski, asn)` only),
     // so a replacement surfaces as a withdraw of the old key plus
-    // an announce of the new one (matching the wire semantics — a
+    // an announce of the new one (matching the wire semantics - a
     // cache that re-attests a key with a new SPKI is by definition
     // withdrawing the old attestation).
     let mut c = RtrClient::new();
@@ -709,7 +709,7 @@ fn router_key_replacement_surfaces_as_withdraw_plus_announce() {
 
 #[test]
 fn aspa_provider_set_change_surfaces_as_withdraw_plus_announce() {
-    // RFC 8210 §5.11: a re-announcement with a different provider set
+    // RFC 8210 section 5.11: a re-announcement with a different provider set
     // for the same customer ASN replaces the prior attestation. The
     // diff sees the providers as the entry's data (the identity is
     // `customer_asn` only), so a provider-set change surfaces as a
@@ -779,7 +779,7 @@ fn configured_intervals_shape_the_first_refresh() {
     feed(&mut c, &cache_response(0x00ff), NOW);
     feed(&mut c, &announced(&a), NOW);
     feed(&mut c, &eod(0x00ff, 1), NOW);
-    // Default refresh is 3600 s — at 61 s an unconfigured client
+    // Default refresh is 3600 s - at 61 s an unconfigured client
     // would stay quiet; this one sends its refresh Serial Query.
     let step = c.poll(NOW + 61_000);
     assert!(!step.send.is_empty());
@@ -788,7 +788,7 @@ fn configured_intervals_shape_the_first_refresh() {
 #[test]
 fn stray_end_of_data_is_corrupt_data_and_records_survive() {
     // A duplicate EoD after a completed sync must NOT swap the
-    // (empty) batch in as authoritative — §10: corrupt data,
+    // (empty) batch in as authoritative - section 10: corrupt data,
     // Error Report + drop, records unchanged.
     let mut c = RtrClient::new();
     c.on_connect();
@@ -824,8 +824,8 @@ fn stray_end_of_data_is_corrupt_data_and_records_survive() {
 
 #[test]
 fn configured_intervals_survive_v0_end_of_data() {
-    // A v0 cache carries no intervals in EoD — the embedder's
-    // configured values keep governing (§6: "its configured
+    // A v0 cache carries no intervals in EoD - the embedder's
+    // configured values keep governing (section 6: "its configured
     // defaults").
     let mut c = RtrClient::new();
     c.set_intervals(120, 45, 240);
@@ -862,9 +862,9 @@ fn configured_intervals_survive_v0_end_of_data() {
 
 #[test]
 fn higher_version_pdu_is_reported_and_dropped() {
-    // §5.11 / §12 code 8: the session never speaks a higher
-    // version than it sent — a v2 PDU against a v1 session is a
-    // violation, not a §7 upgrade.
+    // section 5.11 / section 12 code 8: the session never speaks a higher
+    // version than it sent - a v2 PDU against a v1 session is a
+    // violation, not a section 7 upgrade.
     let mut c = RtrClient::new();
     c.on_connect();
     let a = roa([192, 0, 2, 0], 24, 24, 64512);

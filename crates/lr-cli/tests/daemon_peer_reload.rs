@@ -157,8 +157,8 @@ fn listener_daemon(
 }
 
 /// A SIGHUP that replaces the outbound peer B with a fresh peer C
-/// removes B's session (RFC 4486 §4.1 Cease/3, the peer sees the
-/// de-configuration) and establishes with C — the daemon process keeps
+/// removes B's session (RFC 4486 section 4.1 Cease/3, the peer sees the
+/// de-configuration) and establishes with C - the daemon process keeps
 /// running throughout.
 #[test]
 fn sighup_replaces_peer_without_restart() {
@@ -196,7 +196,7 @@ fn sighup_replaces_peer_without_restart() {
     )
     .unwrap();
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "repl-a");
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
 
     // Rewrite: the peer becomes C. One SIGHUP removes B and adds C.
     std::fs::write(
@@ -221,11 +221,11 @@ fn sighup_replaces_peer_without_restart() {
             "reload: peer 127.0.0.1:18381 removed",
             "reload: peer 127.0.0.1:18382 added",
             // The new session establishes (a fresh handle, session #2
-            // or later — match the state line loosely).
-            "→ Established",
+            // or later - match the state line loosely).
+            "-> Established",
         ],
     );
-    // B saw the RFC 4486 §4.1 Cease for its removal.
+    // B saw the RFC 4486 section 4.1 Cease for its removal.
     wait_log_all(&b.log, &["NOTIFICATION code=6"]);
 
     // The daemon is still the same process (no restart happened): the
@@ -242,7 +242,7 @@ fn sighup_replaces_peer_without_restart() {
 
 /// A SIGHUP that changes a session-affecting field (the hold time)
 /// restarts exactly that peer's sessions: the old transport closes
-/// with the RFC 4486 §4.1 Administrative Reset Cease and the connector
+/// with the RFC 4486 section 4.1 Administrative Reset Cease and the connector
 /// re-dials under the fresh configuration.
 #[test]
 fn sighup_restarts_reconfigured_peer_sessions() {
@@ -250,7 +250,7 @@ fn sighup_restarts_reconfigured_peer_sessions() {
     std::fs::create_dir_all(&dir).unwrap();
     // 18361: this file's ladder (18361, 18371, 18381/18382, 18391,
     // 18341, 18351/18352, 18353) stays disjoint from every other e2e
-    // binary cargo may run in parallel — daemon_collision and
+    // binary cargo may run in parallel - daemon_collision and
     // daemon_multi_peer own 18301+, 18311+, 18321+ and 18331+.
     let port_b = 18361u16;
 
@@ -277,15 +277,15 @@ fn sighup_restarts_reconfigured_peer_sessions() {
     };
     write_conf(60);
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "rst-a");
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
 
     write_conf(90);
     a.signal(SIGHUP);
     wait_log_all(
         &a.log,
         &[
-            "reload: peer 127.0.0.1:18361 reconfigured — restarting its sessions",
-            "session #2 → Established",
+            "reload: peer 127.0.0.1:18361 reconfigured - restarting its sessions",
+            "session #2 -> Established",
         ],
     );
     // The peer saw the reconfiguration Cease and the re-established
@@ -305,7 +305,7 @@ fn sighup_swaps_import_filter_without_session_bounce() {
     std::fs::create_dir_all(&dir).unwrap();
     // 18371: see the port note in `sighup_restarts_reconfigured_peer_sessions`.
     // The full ladder: 18341, 18342, 18351/18352, 18353, 18361,
-    // 18371, 18381/18382, 18391 — disjoint from every other e2e binary.
+    // 18371, 18381/18382, 18391 - disjoint from every other e2e binary.
     let port_b = 18371u16;
 
     let _b = listener_daemon(
@@ -340,7 +340,7 @@ fn sighup_swaps_import_filter_without_session_bounce() {
     };
     write_conf("if net == 198.51.100.0/24 then { reject; } accept;");
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "flt-a");
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
     // The route arrives and the filter rejects it.
     thread::sleep(Duration::from_secs(2));
     let before = std::fs::read_to_string(&a.log).unwrap_or_default();
@@ -348,7 +348,7 @@ fn sighup_swaps_import_filter_without_session_bounce() {
         !before.contains("route installed 198.51.100.0/24"),
         "the rejecting filter must keep the route out; log:\n{before}"
     );
-    let establishments_before = before.matches("→ Established").count();
+    let establishments_before = before.matches("-> Established").count();
 
     // Swap the filter body to accept; the session must NOT bounce.
     write_conf("accept;");
@@ -362,7 +362,7 @@ fn sighup_swaps_import_filter_without_session_bounce() {
         ],
     );
     wait_log_all(&a.log, &["route installed 198.51.100.0/24"]);
-    let establishments_after = after.matches("→ Established").count();
+    let establishments_after = after.matches("-> Established").count();
     assert_eq!(
         establishments_before, establishments_after,
         "a policy-only reload must not re-establish the session; log:\n{after}"
@@ -378,7 +378,7 @@ fn sighup_swaps_import_filter_without_session_bounce() {
 }
 
 /// The FRR `neighbor X shutdown` toggle: `shutdown = true` closes the
-/// live session with the RFC 4486 §4.1 Administrative Shutdown Cease
+/// live session with the RFC 4486 section 4.1 Administrative Shutdown Cease
 /// and parks the connector; `shutdown = false` starts the connector
 /// again and the session re-establishes.
 #[test]
@@ -411,10 +411,10 @@ fn sighup_toggles_peer_shutdown() {
     };
     write_conf(false);
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "shut-a");
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
 
     // Down: the session closes, the connector parks. The toggle is a
-    // mechanical peer edit — no policy binding moved — so the reload
+    // mechanical peer edit - no policy binding moved - so the reload
     // must not re-compile the policy or re-request the peer's full
     // Adj-RIB-In (RFC 2918) either: the session is closing anyway.
     write_conf(true);
@@ -439,12 +439,12 @@ fn sighup_toggles_peer_shutdown() {
     a.signal(SIGHUP);
     wait_log_all(
         &a.log,
-        &["reload: peer 127.0.0.1:18391 admin-up (shutdown = false) — connector started"],
+        &["reload: peer 127.0.0.1:18391 admin-up (shutdown = false) - connector started"],
     );
     let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let text = std::fs::read_to_string(&a.log).unwrap_or_default();
-        if text.matches("session #1 → Established").count() >= 2 {
+        if text.matches("session #1 -> Established").count() >= 2 {
             break;
         }
         assert!(
@@ -485,7 +485,7 @@ fn sighup_invalid_reload_changes_nothing() {
     );
     std::fs::write(&conf, &good).unwrap();
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "atom-a");
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
 
     // 1. A peer referencing an unknown route-map: the whole reload is
     //    refused (no network changes, no peer churn).
@@ -524,10 +524,10 @@ fn sighup_invalid_reload_changes_nothing() {
     }
 
     // 2. A local-AS change is a daemon-wide identity change: applied
-    //    as a restart of every peer's session (the unit model — FRR
+    //    as a restart of every peer's session (the unit model - FRR
     //    `router bgp <as>` behaviour), reported as one decision. The
     //    lab peer still expects AS 64512, so the rebuilt session is
-    //    rejected on the wire — the assertion covers the identity
+    //    rejected on the wire - the assertion covers the identity
     //    swap and the session restart, not a re-establishment.
     std::fs::write(
         &conf,
@@ -555,7 +555,7 @@ fn sighup_invalid_reload_changes_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A SIGHUP that edits a router-global posture knob applies it live —
+/// A SIGHUP that edits a router-global posture knob applies it live -
 /// the honest-reload contract issue #101 asks for: the report names
 /// the transition, the daemon keeps running the same process, and a
 /// steady-state reload over the already-applied posture reports
@@ -595,7 +595,7 @@ fn sighup_replays_the_router_global_posture() {
     };
     write_config("false", "true");
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "post-a");
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
 
     // Flip both knobs in one SIGHUP: the report names each transition.
     write_config("true", "false");
@@ -618,7 +618,7 @@ fn sighup_replays_the_router_global_posture() {
     // A steady-state reload over the already-applied posture reports
     // nothing posture-wise: one occurrence of each transition line
     // stays, and no new one appears. The unconditional per-reload
-    // note (`reload: note:`) fires once per SIGHUP — wait for its
+    // note (`reload: note:`) fires once per SIGHUP - wait for its
     // second occurrence so the second reload has finished before the
     // counts are read.
     a.signal(SIGHUP);
@@ -647,8 +647,8 @@ fn sighup_replays_the_router_global_posture() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A speaker-identity change that the lab peer CAN accept — a
-/// router-id change (the peer does not enforce the remote bgp-id) —
+/// A speaker-identity change that the lab peer CAN accept - a
+/// router-id change (the peer does not enforce the remote bgp-id) -
 /// restarts every session and re-establishes with the fresh identity:
 /// the full positive cycle of the identity-reload unit.
 #[test]
@@ -656,7 +656,7 @@ fn sighup_router_id_change_restarts_and_reestablishes() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-rid-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 18342: see the port note in `sighup_restarts_reconfigured_peer_sessions`
-    // — this file's ladder stays disjoint from every other e2e binary.
+    // - this file's ladder stays disjoint from every other e2e binary.
     let port_b = 18342u16;
 
     let _b = listener_daemon("rid-b", "64513", "10.0.0.2", port_b, None);
@@ -681,11 +681,11 @@ fn sighup_router_id_change_restarts_and_reestablishes() {
     };
     write_conf("10.0.0.1");
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "rid-a");
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
 
     // First Established count: the initial session.
-    let first_established = wait_log_all(&a.log, &["session #1 → Established"])
-        .matches("→ Established")
+    let first_established = wait_log_all(&a.log, &["session #1 -> Established"])
+        .matches("-> Established")
         .count();
 
     // Change only the router-id: the identity unit fires, the session
@@ -705,7 +705,7 @@ fn sighup_router_id_change_restarts_and_reestablishes() {
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let text = std::fs::read_to_string(&a.log).unwrap_or_default();
-        if text.matches("→ Established").count() > first_established {
+        if text.matches("-> Established").count() > first_established {
             break;
         }
         assert!(
@@ -748,7 +748,7 @@ fn sighup_adding_a_peer_leaves_the_incumbent_alone() {
     )
     .unwrap();
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "add-a");
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
 
     // Add peer C; B's session must not churn (no new Established line
     // for session #1, no Cease on B).
@@ -776,12 +776,12 @@ fn sighup_adding_a_peer_leaves_the_incumbent_alone() {
         &a.log,
         &[
             "reload: peer 127.0.0.1:18352 added",
-            "session #2 → Established",
+            "session #2 -> Established",
         ],
     );
     let text = std::fs::read_to_string(&a.log).unwrap_or_default();
     assert_eq!(
-        text.matches("session #1 → Established").count(),
+        text.matches("session #1 -> Established").count(),
         1,
         "the incumbent peer must not re-establish; log:\n{text}"
     );
@@ -858,7 +858,7 @@ fn sighup_moves_the_listener() {
 
     // The new port serves: an inbound connection from 127.0.0.1 matches
     // no configured peer (the only peer expects 127.0.0.99), so the
-    // gate rejects it — proof the listener is attached and armed.
+    // gate rejects it - proof the listener is attached and armed.
     let sock = connect_with_retry(port_new).expect("the fresh listener must accept connections");
     wait_log_all(&a.log, &["rejected: no configured peer matches"]);
     drop(sock);
@@ -883,8 +883,8 @@ fn sighup_moves_the_listener() {
 
 /// A listener replacement whose fresh port cannot be bound (another
 /// process holds it) fails the reload without touching the previous
-/// listener: the old address never stops serving — a direct connect
-/// works the instant the reload reports the failure — and the log
+/// listener: the old address never stops serving - a direct connect
+/// works the instant the reload reports the failure - and the log
 /// says the previous listener keeps serving. No restore runs, so no
 /// deaf window can open between a detach and a rebind.
 #[test]
@@ -914,7 +914,7 @@ fn sighup_listener_rebind_failure_keeps_old_listener_serving() {
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "lfail-a");
     wait_log_all(&a.log, &["listening on"]);
 
-    // Hold the fresh port with a foreign listener — the daemon's
+    // Hold the fresh port with a foreign listener - the daemon's
     // rebind (SO_REUSEADDR cannot share a live LISTEN socket) fails.
     let squatter = std::net::TcpListener::bind(("127.0.0.1", port_held))
         .expect("the test must hold the fresh port");
@@ -939,14 +939,14 @@ fn sighup_listener_rebind_failure_keeps_old_listener_serving() {
     a.signal(SIGHUP);
     // A move is an add plus a removal: the add fails on the foreign
     // holder (nothing is detached for it), and the removals are then
-    // skipped because no address the fresh table wants is serving —
+    // skipped because no address the fresh table wants is serving -
     // the previous table keeps serving, the same fail-safe the
     // single-listener reload kept.
     let text = wait_log_all(
         &a.log,
         &[
             &format!("reload: listener add on 127.0.0.1:{port_held} failed"),
-            "reload: listener removals skipped — no fresh listener serves",
+            "reload: listener removals skipped - no fresh listener serves",
         ],
     );
     // The failure was attributed to the foreign holder, not to a
@@ -956,8 +956,8 @@ fn sighup_listener_rebind_failure_keeps_old_listener_serving() {
         "a foreign-held port must fail without detaching the old listener; log:\n{text}"
     );
 
-    // The previous listener serves without a gap: a direct connect —
-    // no retry budget — must succeed the moment the reload has
+    // The previous listener serves without a gap: a direct connect -
+    // no retry budget - must succeed the moment the reload has
     // reported the failure, proving the old socket never closed.
     let sock = std::net::TcpStream::connect(("127.0.0.1", port_old))
         .expect("the previous listener must serve without a gap");
@@ -968,8 +968,8 @@ fn sighup_listener_rebind_failure_keeps_old_listener_serving() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A move that reuses the old listener's own port — a wildcard →
-/// specific move — cannot bind while the wildcard socket still holds
+/// A move that reuses the old listener's own port - a wildcard ->
+/// specific move - cannot bind while the wildcard socket still holds
 /// the port, so the reload takes the detach-first path: the old
 /// listener closes, the fresh specific address binds, and only the
 /// specific address serves afterwards (a connection to another
@@ -1054,8 +1054,8 @@ fn sighup_moves_wildcard_listener_to_specific_same_port() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A same-address re-arm — the armed auth set changes while the
-/// listen address stays — takes the detach-first path on purpose:
+/// A same-address re-arm - the armed auth set changes while the
+/// listen address stays - takes the detach-first path on purpose:
 /// the old socket must close before the fresh one can bind the same
 /// address. The daemon starts with the inbound peer's MD5 key armed
 /// on the listener (a plain connection is dropped while a wildcard
@@ -1076,7 +1076,7 @@ fn sighup_rearm_listener_on_same_address() {
     // Probe the exact arming path the daemon takes at startup (a
     // wildcard key installed through TCP_MD5SIG_EXT) before building
     // the lab: on a kernel without TCP-MD5 the daemon exits at
-    // startup by design (fail closed — daemon.rs), so the re-arm
+    // startup by design (fail closed - daemon.rs), so the re-arm
     // could never be observed. The same `is_kernel_unsupported()`
     // contract lr-osroute's own live MD5 tests use.
     let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1150,11 +1150,11 @@ fn sighup_rearm_listener_on_same_address() {
 }
 
 /// A strictness-only change re-arms the listener: a daemon configured
-/// with a bare listener (no peer table names a source — the
+/// with a bare listener (no peer table names a source - the
 /// historical accept-any form) arms an accept-any gate, and a reload
 /// that introduces a peer with a known address must re-arm the
 /// listener with the strict gate. Without the re-arm the listener
-/// keeps accepting any source onto the implicit peer's session — the
+/// keeps accepting any source onto the implicit peer's session - the
 /// surface the startup strictness fix closed, reopened through the
 /// reload path. The auth set and the GTSM filter are identical
 /// across both configurations; the strictness alone drives the
@@ -1165,11 +1165,11 @@ fn sighup_rearms_the_accept_any_gate_with_a_strict_one() {
     std::fs::create_dir_all(&dir).unwrap();
     // 18629: this file's own port (see `sighup_moves_the_listener`).
     // 18625/18626 belong to `concurrent_reloads_serialize_on_the_listener`,
-    // whose daemon holds both ports for the whole storm — a share would
+    // whose daemon holds both ports for the whole storm - a share would
     // race the two tests' daemons for one bind.
     let port = 18629u16;
 
-    // Startup: a bare listener, no peer table — the accept-any form
+    // Startup: a bare listener, no peer table - the accept-any form
     // (finalize synthesizes the implicit address-less peer).
     let conf = dir.join("daemon.lr");
     std::fs::write(
@@ -1194,7 +1194,7 @@ fn sighup_rearms_the_accept_any_gate_with_a_strict_one() {
     wait_log_all(&a.log, &["inbound connection from 127.0.0.1"]);
     drop(sock);
 
-    // Reload: the fresh table names a peer with a known address —
+    // Reload: the fresh table names a peer with a known address -
     // strict. The gate is baked into the listener at the attach, so
     // the reload must replace the listener.
     std::fs::write(
@@ -1232,7 +1232,7 @@ fn sighup_rearms_the_accept_any_gate_with_a_strict_one() {
 /// A GTSM-only change re-arms the listener (issue #101): the RFC 5082
 /// min-TTL filter is a socket option on the listener socket, so a
 /// reload that only changes the peer's hop count must replace the
-/// socket — a peer restart alone would leave the stale filter
+/// socket - a peer restart alone would leave the stale filter
 /// serving. The test proves the filter is live after the reload:
 /// single-hop GTSM (min-TTL 255) drops the loopback connection's
 /// TTL-64 SYN in the kernel, where the pre-reload listener accepted
@@ -1271,7 +1271,7 @@ fn sighup_gtsm_change_re_arms_the_listener() {
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "lgtsm-a");
     wait_log_all(&a.log, &["listening on"]);
 
-    // Without GTSM the listener accepts the loopback connection — the
+    // Without GTSM the listener accepts the loopback connection - the
     // gate's rejection line is the proof the socket served it.
     let sock = connect_with_retry(port).expect("the unfiltered listener must accept");
     wait_log_all(&a.log, &["rejected: no configured peer matches"]);
@@ -1286,7 +1286,7 @@ fn sighup_gtsm_change_re_arms_the_listener() {
     );
 
     // The re-armed listener filters: a loopback SYN carries TTL 64,
-    // the single-hop filter requires 255, so the kernel drops it —
+    // the single-hop filter requires 255, so the kernel drops it -
     // the handshake never completes and the gate never runs.
     let addr: std::net::SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
     let filtered = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(3));
@@ -1305,8 +1305,8 @@ fn sighup_gtsm_change_re_arms_the_listener() {
 }
 
 /// Concurrent reloads serialize (issue #101): both reload entry paths
-/// — SIGHUP on the daemon's main loop and the runtime API's `reload`
-/// command on its own connection thread — drive the same reload
+/// -- SIGHUP on the daemon's main loop and the runtime API's `reload`
+/// command on its own connection thread - drive the same reload
 /// closure, and a reload plans against a snapshot of the live state
 /// before applying the plan to that state. Two overlapping reloads
 /// that both move the listener to the same fresh port race their
@@ -1464,8 +1464,8 @@ fn wait_log_count(path: &std::path::Path, needle: &str, count: usize) {
 
 /// A peer restart re-points its BFD registration to the fresh
 /// configuration (issue #101). The session a restarted peer owns
-/// survives only when its supervision key — peer address, local
-/// address, mode — is unchanged: `bfd` turned off removes it (the
+/// survives only when its supervision key - peer address, local
+/// address, mode - is unchanged: `bfd` turned off removes it (the
 /// pre-fix code leaked the session into the supervisor forever),
 /// turning it back on builds exactly one replacement, and a
 /// `bfd_multihop` flip replaces the session instead of keeping the
@@ -1517,7 +1517,7 @@ fn sighup_repoints_a_restarted_peers_bfd_session() {
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "bfd-a");
     wait_log_all(&a.log, &["listening on 127.0.0.4:3784 (single-hop)"]);
 
-    // `bfd = false`: the restart removes the session — no leak.
+    // `bfd = false`: the restart removes the session - no leak.
     write_conf(false, false);
     a.signal(SIGHUP);
     wait_log_all(
@@ -1525,7 +1525,7 @@ fn sighup_repoints_a_restarted_peers_bfd_session() {
         &["peer bfd-peer: BFD session removed (single-hop supervision)"],
     );
 
-    // `bfd = true` again: exactly one replacement session is built —
+    // `bfd = true` again: exactly one replacement session is built -
     // the removal freed the rx slot, so the rebind is observable.
     write_conf(true, false);
     a.signal(SIGHUP);
@@ -1600,7 +1600,7 @@ fn multiple_listen_addresses_serve_simultaneously() {
     );
 
     // Both addresses serve: an inbound connection on each matches no
-    // configured peer, so the gate rejects both — proof both sockets
+    // configured peer, so the gate rejects both - proof both sockets
     // are attached and armed.
     for port in [port_a, port_b] {
         let sock = connect_with_retry(port).expect("both listeners must serve");
@@ -1682,7 +1682,7 @@ fn overlapping_listen_addresses_refuse_startup() {
 }
 
 /// The IPv4 and IPv6 loopback listeners on distinct ports serve
-/// simultaneously — one socket per address family, both armed from
+/// simultaneously - one socket per address family, both armed from
 /// the same table.
 #[cfg(target_os = "linux")]
 #[test]
@@ -1729,9 +1729,9 @@ fn dual_family_listen_addresses_serve_simultaneously() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// RFC 4271 §9.2.1.1: a SIGHUP that changes only the MRAI (per-peer
+/// RFC 4271 section 9.2.1.1: a SIGHUP that changes only the MRAI (per-peer
 /// override or the inherited `[bgp]` global) applies the fresh
-/// interval in place — one report line, no session bounce, no
+/// interval in place - one report line, no session bounce, no
 /// NOTIFICATION at the peer (the interval is a local timer, not
 /// negotiated state; FRR's `neighbor X advertisement-interval` also
 /// takes effect without a reset).
@@ -1772,9 +1772,9 @@ fn sighup_applies_mrai_change_without_session_bounce() {
     // Start with a per-peer override at the eBGP default.
     write_conf(None, Some(30_000));
     let mut a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "mrai-a");
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
     let baseline = std::fs::read_to_string(&a.log).unwrap_or_default();
-    let establishments_before = baseline.matches("→ Established").count();
+    let establishments_before = baseline.matches("-> Established").count();
 
     // Per-peer override -> 0 (pacing off): applied in place.
     write_conf(None, Some(0));
@@ -1784,7 +1784,7 @@ fn sighup_applies_mrai_change_without_session_bounce() {
         &["reload: peer 127.0.0.1:18401: mrai 30000 ms -> 0 ms (applied in place)"],
     );
     assert_eq!(
-        after.matches("→ Established").count(),
+        after.matches("-> Established").count(),
         establishments_before,
         "an mrai-only reload must not bounce the session; log:\n{after}"
     );
@@ -1802,7 +1802,7 @@ fn sighup_applies_mrai_change_without_session_bounce() {
         &["reload: peer 127.0.0.1:18401: mrai 0 ms -> 5000 ms (applied in place)"],
     );
     assert_eq!(
-        after.matches("→ Established").count(),
+        after.matches("-> Established").count(),
         establishments_before,
         "a global mrai-only reload must not bounce the session; log:\n{after}"
     );

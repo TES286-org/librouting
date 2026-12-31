@@ -3,7 +3,7 @@
 //! Used by the Windows runtime-API server (`api_windows.rs`) and
 //! the `lrctl` Windows client transport so the two ends always agree on
 //! the pipe name. Lives in its own module (rather than `api.rs`) so the
-//! `lrctl` binary — a separate crate root with no `mod api;` — can pull
+//! `lrctl` binary - a separate crate root with no `mod api;` - can pull
 //! in just this helper without dragging in the server-side
 //! `serve_connection` machinery.
 
@@ -17,7 +17,7 @@
 /// name so the default works on Windows without a per-platform config.
 ///
 /// - A path that already starts with `\\.\pipe\` (case-insensitive) is
-///   returned verbatim — the operator wrote an explicit pipe name and
+///   returned verbatim - the operator wrote an explicit pipe name and
 ///   the two ends must agree on it byte for byte.
 /// - Any other path is split on `/` and `\` and the last non-empty
 ///   component is taken as the pipe name, then prefixed with
@@ -27,7 +27,7 @@
 ///
 /// Compiles on every platform so the unit tests run on Linux CI too.
 /// On non-Windows production builds the function is unreferenced (the
-/// two callers — the Windows server and the Windows `lrctl` client —
+/// two callers - the Windows server and the Windows `lrctl` client -
 /// are both `cfg(windows)`); `allow(dead_code)` keeps the warning
 /// quiet without gating the function away from the test build.
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -53,7 +53,7 @@ mod tests {
             normalize_pipe_name(r"\\.\pipe\lr-daemon"),
             r"\\.\pipe\lr-daemon"
         );
-        // Case-insensitive prefix match — the rest is preserved verbatim.
+        // Case-insensitive prefix match - the rest is preserved verbatim.
         assert_eq!(
             normalize_pipe_name(r"\\.\PIPE\Lr-Daemon"),
             r"\\.\PIPE\Lr-Daemon"
@@ -66,7 +66,7 @@ mod tests {
             normalize_pipe_name("/run/lr-daemon.api"),
             r"\\.\pipe\lr-daemon.api"
         );
-        // Deep paths collapse to the last component — Windows pipe
+        // Deep paths collapse to the last component - Windows pipe
         // names are flat, not hierarchical.
         assert_eq!(
             normalize_pipe_name("/var/run/lr/api.sock"),
@@ -95,7 +95,7 @@ mod tests {
             r"\\.\pipe\lr-daemon.api"
         );
         // A trailing separator yields the same pipe name as the bare
-        // form — the empty trailing component is skipped.
+        // form - the empty trailing component is skipped.
         assert_eq!(
             normalize_pipe_name("/run/lr-daemon.api/"),
             r"\\.\pipe\lr-daemon.api"

@@ -1,8 +1,8 @@
-//! LDP label-mapping store FFI — `lr_ldp_label_store_*`.
+//! LDP label-mapping store FFI - `lr_ldp_label_store_*`.
 //!
 //! Mirrors the public Rust API of `lr_ldp::mapping::LabelMappingStore`
-//! (RFC 5036 §3.5.7 — the label information base that tracks learned
-//! peer→FEC→label bindings + the locally-advertised bindings). The
+//! (RFC 5036 section 3.5.7 - the label information base that tracks learned
+//! peer->FEC->label bindings + the locally-advertised bindings). The
 //! store was previously only reachable through the daemon's
 //! DefaultRouter; this module exposes the standalone shape so an
 //! embedder can manage the LIB without going through the router.
@@ -93,7 +93,7 @@ pub unsafe extern "C" fn lr_ldp_label_store_free(s: lr_ldp_label_store_t) {
     )
 }
 
-/// Learn a peer's label binding for a FEC (RFC 5036 §3.5.7). Returns
+/// Learn a peer's label binding for a FEC (RFC 5036 section 3.5.7). Returns
 /// 1 when the binding is new or differs from the previous value, 0
 /// when it duplicates the existing one.
 ///
@@ -131,7 +131,7 @@ pub unsafe extern "C" fn lr_ldp_label_store_learn(
     )
 }
 
-/// Unlearn a peer's binding for a FEC (RFC 5036 §3.5.7 — label
+/// Unlearn a peer's binding for a FEC (RFC 5036 section 3.5.7 - label
 /// release). Returns 1 and writes the released label to
 /// `*out_label` when a binding existed, 0 otherwise.
 ///
@@ -307,7 +307,7 @@ pub unsafe extern "C" fn lr_ldp_label_store_unlearn_all_from(
     )
 }
 
-/// Advertise a local label binding for a FEC (RFC 5036 §3.5.5).
+/// Advertise a local label binding for a FEC (RFC 5036 section 3.5.5).
 /// Returns 1 and writes the previous label (if any) to
 /// `*out_previous` when the call replaced an existing binding, 0
 /// when the binding is new.
@@ -484,7 +484,7 @@ mod tests {
         let s = lr_ldp_label_store_new();
         let prefix = [10u8, 0, 0, 0];
 
-        // Advertise — new binding, returns 0.
+        // Advertise - new binding, returns 0.
         let mut dummy = 0u32;
         let rc = unsafe {
             lr_ldp_label_store_advertise(s, prefix.as_ptr(), 0, 24, 2001, &raw mut dummy)
@@ -499,7 +499,7 @@ mod tests {
         assert_eq!(rc, 1);
         assert_eq!(label, 2001);
 
-        // Re-advertise with a new label — returns 1 (replaced).
+        // Re-advertise with a new label - returns 1 (replaced).
         let mut previous = 0u32;
         let rc = unsafe {
             lr_ldp_label_store_advertise(s, prefix.as_ptr(), 0, 24, 2002, &raw mut previous)
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(rc, 1);
         assert_eq!(previous, 2001);
 
-        // Withdraw — returns 1 + the withdrawn label.
+        // Withdraw - returns 1 + the withdrawn label.
         let mut withdrawn = 0u32;
         let rc = unsafe {
             lr_ldp_label_store_withdraw_advertised(s, prefix.as_ptr(), 0, 24, &raw mut withdrawn)

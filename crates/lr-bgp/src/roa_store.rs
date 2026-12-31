@@ -1,10 +1,10 @@
-//! Thread-safe, incrementally updatable ROA database — the live half
+//! Thread-safe, incrementally updatable ROA database - the live half
 //! of the RPKI-RTR client integration.
 //!
 //! [`RoaTable`] is an immutable, sorted entry list: cheap to share,
 //! but static. The RTR client (RFC 8210) however produces *delta
 //! batches* at every completed sync and a config reload replaces the
-//! static entries wholesale — both while other threads are mid-way
+//! static entries wholesale - both while other threads are mid-way
 //! through validating routes against the table. [`RoaStore`] bridges
 //! the two worlds:
 //!
@@ -12,13 +12,13 @@
 //!   configuration (`[[roa]]` tables, the FFI surface) and are only
 //!   ever replaced by an explicit [`RoaStore::replace_static`] (config
 //!   reload). `rtr` entries come from the cache and follow the
-//!   protocol lifecycle — cleared on data expiry (RFC 8210 §6: "the
+//!   protocol lifecycle - cleared on data expiry (RFC 8210 section 6: "the
 //!   client MUST NOT use data beyond the expire interval") and when
 //!   the operator points the daemon at a different cache.
 //! * **Atomic snapshot swap.** Every mutation rebuilds the merged
 //!   entry set and swaps it in as one `Arc<RoaTable>`. A reader either
 //!   sees the previous table or the new one, never a half-applied
-//!   sync — the read side is a single `Arc` clone under a read lock,
+//!   sync - the read side is a single `Arc` clone under a read lock,
 //!   after which validation runs lock-free on the snapshot. The same
 //!   snapshot discipline the RTR client applies per sync (never a
 //!   half-applied database) carries through to the readers.
@@ -29,8 +29,8 @@
 //!
 //! # Poison tolerance
 //!
-//! Every mutation is a plain field assignment behind the lock — the
-//! guarded state is never left invalid — so a panic in *another*
+//! Every mutation is a plain field assignment behind the lock - the
+//! guarded state is never left invalid - so a panic in *another*
 //! writer cannot poison the data for the readers: the lock is
 //! recovered via `into_inner()` rather than propagated.
 
@@ -70,7 +70,7 @@ pub struct RoaStore {
 }
 
 impl RoaStore {
-    /// Empty store — every validation returns `NotFound` until a
+    /// Empty store - every validation returns `NotFound` until a
     /// sync or `replace_static` lands.
     pub fn new() -> Self {
         Self::default()
@@ -97,7 +97,7 @@ impl RoaStore {
     }
 
     /// Replace the **static** layer (config reload path). RTR-learned
-    /// entries are preserved — the cache does not stop talking because
+    /// entries are preserved - the cache does not stop talking because
     /// the operator edited a `[[roa]]` table.
     pub fn replace_static(&self, entries: impl IntoIterator<Item = RoaEntry>) {
         let mut inner = self.lock();
@@ -137,10 +137,10 @@ impl RoaStore {
         }
     }
 
-    /// Apply one completed sync's delta batch atomically. Per RFC 8210
-    /// §5.6 duplicates coalesce and §12 code-6 unknown withdrawals are
-    /// no-ops — both are the natural set semantics here, the caller
-    /// decides whether to log them.
+    /// Apply one completed sync's delta batch atomically. Per RFC 8210 section
+    /// 5.6 duplicates coalesce and section 12 code-6 unknown withdrawals are
+    /// no-ops - both are the natural set semantics here, the caller decides
+    /// whether to log them.
     pub fn apply_rtr_deltas(&self, deltas: &[RoaDelta]) {
         if deltas.is_empty() {
             return;
@@ -156,7 +156,7 @@ impl RoaStore {
         inner.rebuild();
     }
 
-    /// Drop every RTR-learned entry — the data-expiry (RFC 8210 §6)
+    /// Drop every RTR-learned entry - the data-expiry (RFC 8210 section 6)
     /// and cache-change responses. Static entries survive; validation
     /// falls back to the configured table immediately.
     pub fn clear_rtr(&self) {
@@ -190,7 +190,7 @@ impl RoaStore {
 
     /// Per-entry layer membership for one ROA entry. Used by the
     /// `show roa` renderer to report which layer
-    /// an entry came from — `static` (config `[[roa]]` table), `rtr`
+    /// an entry came from - `static` (config `[[roa]]` table), `rtr`
     /// (RFC 8210 cache), or `both` (present in both layers, deduplicated
     /// into one in the merged snapshot).
     ///
@@ -236,7 +236,7 @@ impl RoaStore {
 
     /// Like [`provenance_of`](Self::provenance_of) but reports `None`
     /// for orphan entries that are in neither the static nor the RTR
-    /// layer. New callers should prefer this variant — the unchecked
+    /// layer. New callers should prefer this variant - the unchecked
     /// API returns `RoaProvenance::Static` as a historical fallback
     /// for orphan entries, which mislabels the entry (an orphan is in
     /// *no* layer, not in the static layer).
@@ -256,7 +256,7 @@ impl RoaStore {
         }
     }
 
-    /// Read-lock helper with the same poison recovery as `load` —
+    /// Read-lock helper with the same poison recovery as `load` -
     /// diagnostics counters share the reader path so they never
     /// contend with each other (the write path runs once per sync).
     fn read(&self) -> std::sync::RwLockReadGuard<'_, RoaStoreInner> {
@@ -268,7 +268,7 @@ impl RoaStore {
 
     /// Write-lock helper with poison recovery: the guarded state is
     /// only ever field-assigned (never mutated in place), so a
-    /// poisoned lock still holds a consistent value — recover it
+    /// poisoned lock still holds a consistent value - recover it
     /// instead of failing every writer forever.
     fn lock(&self) -> std::sync::RwLockWriteGuard<'_, RoaStoreInner> {
         match self.inner.write() {
@@ -278,14 +278,14 @@ impl RoaStore {
     }
 }
 
-/// Per-entry ROA provenance — which layer an entry came from. Returned
+/// Per-entry ROA provenance - which layer an entry came from. Returned
 /// by [`RoaStore::provenance_of`]; rendered by the `show roa` runtime
 /// API command.
 ///
 /// The variants are ordered by the priority the operator assigns when
 /// investigating an entry: `Static` first (the layer they can edit),
 /// `Rtr` second (the live cache), `Both` last (the dedup case where the
-/// entry is in both layers — the operator needs to know the static
+/// entry is in both layers - the operator needs to know the static
 /// layer "wins" conceptually because it survives an RTR cache reset).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoaProvenance {
@@ -293,7 +293,7 @@ pub enum RoaProvenance {
     Static,
     /// The entry is in the RTR cache layer only (RFC 8210).
     Rtr,
-    /// The entry is in both layers — deduplicated into one in the
+    /// The entry is in both layers - deduplicated into one in the
     /// merged snapshot. The static layer survives an RTR cache reset,
     /// so it is the "primary" source for operator purposes.
     Both,
@@ -301,7 +301,7 @@ pub enum RoaProvenance {
 
 impl RoaProvenance {
     /// Stable wire name for the `show roa` output. The string is part
-    /// of the operator-visible protocol — do not rename it without
+    /// of the operator-visible protocol - do not rename it without
     /// bumping the major version.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -314,7 +314,7 @@ impl RoaProvenance {
 
 impl RoaStoreInner {
     /// Rebuild the merged snapshot: union of both layers, deduplicated
-    /// and sorted (deterministic — the same entry set always produces
+    /// and sorted (deterministic - the same entry set always produces
     /// the same table, so status output and tests are stable).
     fn rebuild(&mut self) {
         let entries = self
@@ -401,8 +401,8 @@ mod tests {
 
     #[test]
     fn duplicate_announcement_coalesces() {
-        // RFC 8210 §5.6: a duplicate announcement inside one sync is
-        // not an error — set semantics coalesce it.
+        // RFC 8210 section 5.6: a duplicate announcement inside one sync is
+        // not an error - set semantics coalesce it.
         let store = RoaStore::new();
         let e = entry(p4([203, 0, 113, 0], 24), 24, 64512);
         store.apply_rtr_deltas(&[delta(true, e), delta(true, e)]);
@@ -411,7 +411,7 @@ mod tests {
 
     #[test]
     fn unknown_withdrawal_is_noop() {
-        // RFC 8210 §12 code 6: withdrawing a record the client does
+        // RFC 8210 section 12 code 6: withdrawing a record the client does
         // not hold must not corrupt the table.
         let store = RoaStore::new();
         let e = entry(p4([203, 0, 113, 0], 24), 24, 64512);
@@ -446,7 +446,7 @@ mod tests {
         let store = RoaStore::from_table(b.build());
         store.apply_rtr_deltas(&[delta(true, entry(p4([198, 51, 100, 0], 24), 24, 64513))]);
         assert_eq!(store.len(), 2);
-        // Data expiry (RFC 8210 §6): the cache-sourced records go,
+        // Data expiry (RFC 8210 section 6): the cache-sourced records go,
         // the configured ones stay.
         store.clear_rtr();
         assert_eq!(store.rtr_len(), 0);
@@ -480,7 +480,7 @@ mod tests {
 
     #[test]
     fn snapshot_is_deterministic() {
-        // Same entries in different insertion orders → same table.
+        // Same entries in different insertion orders -> same table.
         let a = RoaStore::new();
         a.replace_static([
             entry(p4([203, 0, 113, 0], 24), 24, 64512),
@@ -497,7 +497,7 @@ mod tests {
     #[test]
     fn concurrent_readers_never_see_partial_state() {
         // Smoke test: readers validate against a snapshot while a
-        // writer churns delta batches — every observation must be a
+        // writer churns delta batches - every observation must be a
         // fully-applied table state (either the record is present on
         // both sides or absent on both sides, never mid-sync).
         let store = Arc::new(RoaStore::new());
@@ -545,7 +545,7 @@ mod tests {
         store.apply_rtr_deltas(&[delta(true, r)]);
         assert_eq!(store.provenance_of(&r), RoaProvenance::Rtr);
 
-        // Both layers — dedup case.
+        // Both layers - dedup case.
         let store = RoaStore::new();
         let b = entry(p4([203, 0, 113, 0], 24), 24, 64512);
         store.replace_static([b]);

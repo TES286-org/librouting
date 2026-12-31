@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 # Babel end-to-end: an Acknowledgment Request is answered (RFC 8966
-# §3.3 / §4.6.3).
+# section 3.3 / section 4.6.3).
 #
 # Root cause: the router's Babel TLV dispatch had no arm for the
 # AckReq TLV, so a peer that asked for an acknowledgment never got
-# one — RFC 8966 §3.3 makes answering a MUST ("every Babel speaker
+# one - RFC 8966 section 3.3 makes answering a MUST ("every Babel speaker
 # MUST be able to reply to such a request"), and the peer assumes the
 # packet was lost once its interval elapses.
 #
 # Stimulus: one lr-daemon on the loopback; a neighbour socket bound
-# to a second loopback address (same port — acknowledgments go to the
-# peer's unicast address, §4.6.4) sends Hello + wildcard IHU + an
+# to a second loopback address (same port - acknowledgments go to the
+# peer's unicast address, section 4.6.4) sends Hello + wildcard IHU + an
 # AckReq with opaque 0xBEEF.
 #
 # Success criteria: the neighbour socket receives a datagram whose
 # body carries an Acknowledgment TLV (type 3) echoing the opaque
 # value 0xBEEF, unicast from the daemon's address.
 #
-# Loopback + user namespace — no reference daemon.
+# Loopback + user namespace - no reference daemon.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -96,9 +96,9 @@ DAEMON = "127.10.0.1"
 
 # The neighbour binds the same port on its own address: the
 # Acknowledgment TLV is unicast to the peer's address + port
-# (RFC 8966 §4.6.4), which for a Babel peer is the protocol port.
+# (RFC 8966 section 4.6.4), which for a Babel peer is the protocol port.
 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-# Several Babel speakers on one host share the port (RFC 8966 §4);
+# Several Babel speakers on one host share the port (RFC 8966 section 4);
 # the daemon binds with SO_REUSEADDR for the same reason.
 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 sock.bind((PEER, PORT))

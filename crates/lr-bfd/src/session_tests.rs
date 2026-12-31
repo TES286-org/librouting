@@ -54,7 +54,7 @@ fn session_starts_down() {
     let mut s = make_session();
     assert_eq!(s.state(), State::Down);
     // Active role: an initial packet was queued with State=Down
-    // and your_disc=0 (§6.1).
+    // and your_disc=0 (section 6.1).
     let out = s.drain_outgoing();
     assert_eq!(out.len(), BfdPacket::MIN_LEN);
     let p = decode_first(&out);
@@ -81,7 +81,7 @@ fn down_to_init_on_peer_down() {
     )));
     assert_eq!(s.state(), State::Init);
     assert_eq!(s.remote_discriminator(), 0x22222222);
-    // The state change triggers an immediate packet (§6.8.7).
+    // The state change triggers an immediate packet (section 6.8.7).
     let out = s.drain_outgoing();
     let p = decode_first(&out);
     assert_eq!(p.state, State::Init);
@@ -104,7 +104,7 @@ fn init_to_up_on_peer_up() {
     assert!(s.is_up());
 }
 
-/// RFC 5880 §6.8.6: Down + received Init → **Up** (not Init). With
+/// RFC 5880 section 6.8.6: Down + received Init -> **Up** (not Init). With
 /// the historical bug both peers stuck in Init forever.
 #[test]
 fn down_plus_init_goes_straight_up() {
@@ -118,7 +118,7 @@ fn down_plus_init_goes_straight_up() {
     assert_eq!(s.state(), State::Up);
 }
 
-/// RFC 5880 §6.8.6: Init + received Init → Up.
+/// RFC 5880 section 6.8.6: Init + received Init -> Up.
 #[test]
 fn init_plus_init_goes_up() {
     let mut s = make_session();
@@ -137,7 +137,7 @@ fn init_plus_init_goes_up() {
 
 /// The full two-session handshake: two Active sessions exchange
 /// their generated packets and both reach Up without any manual
-/// priming — the regression test for the Init deadlock.
+/// priming - the regression test for the Init deadlock.
 #[test]
 fn two_sessions_reach_up_together() {
     let mut a = BfdSession::new(cfg_100ms(), 0x11111111);
@@ -218,7 +218,7 @@ fn timeout_brings_session_down() {
     let p = make_packet(State::Down, 0x22222222, 0);
     let _ = s.feed_bytes(Instant(10), &encode_packet(&p));
     assert_eq!(s.state(), State::Init);
-    // Detection time = 3 × max(100ms local rx, 100ms peer tx)
+    // Detection time = 3 x max(100ms local rx, 100ms peer tx)
     // = 300ms; the packet arrived at t=10.
     assert_eq!(s.detection_time_us(), 300_000);
     let evs = s.tick(Instant(320));
@@ -235,8 +235,8 @@ fn timeout_brings_session_down() {
     assert_eq!(s.local_diag(), Diagnostic::CtrlExpired);
 }
 
-/// §6.8.4: the detection timer is anchored to the packet's arrival
-/// time — the `now` the caller passes to `feed_bytes`. A regression
+/// section 6.8.4: the detection timer is anchored to the packet's arrival
+/// time - the `now` the caller passes to `feed_bytes`. A regression
 /// that armed the timer off a stale `now` (the daemon's mio loop
 /// computed `now` before `poll` and passed it to `drain_rx_socket`
 /// after) would surface here: the deadline would be `stale_now +
@@ -252,15 +252,15 @@ fn detection_timer_anchors_to_arrival_time() {
     let p = make_packet(State::Down, 0x22222222, 0);
     let arrival = Instant(1_000);
     let _ = s.feed_bytes(arrival, &encode_packet(&p));
-    // The state change (Down → Init) fires an immediate TX (the
-    // §6.8.7 "transmit when contents differ" SHOULD), which arms
-    // the TX timer with a 0 ms delay — `next_deadline` returns the
+    // The state change (Down -> Init) fires an immediate TX (the
+    // section 6.8.7 "transmit when contents differ" SHOULD), which arms
+    // the TX timer with a 0 ms delay - `next_deadline` returns the
     // TX timer's `arrival`, not the DETECT timer's. Drain that
     // immediate TX by ticking one ms past it; the next deadline is
     // then the DETECT timer alone.
     let _ = s.tick(Instant(arrival.0 + 1));
     let _ = s.drain_outgoing();
-    // Detection time = 3 × max(100ms, 100ms) = 300 ms. The packet
+    // Detection time = 3 x max(100ms, 100ms) = 300 ms. The packet
     // arrived at t=1000; the DETECT timer fires at t=1300.
     let detect_ms = (s.detection_time_us() / 1000).max(1);
     assert_eq!(detect_ms, 300);
@@ -301,7 +301,7 @@ fn detection_timer_anchors_to_arrival_time() {
     );
 }
 
-/// §6.8.4: the detection time uses the PEER's detect multiplier,
+/// section 6.8.4: the detection time uses the PEER's detect multiplier,
 /// not a negotiated minimum of the two.
 #[test]
 fn detection_time_uses_peer_detect_mult() {
@@ -310,18 +310,18 @@ fn detection_time_uses_peer_detect_mult() {
     let mut p = make_packet(State::Down, 0x22222222, 0);
     p.detect_mult = 5; // peer advertises 5
     let _ = s.feed_bytes(Instant(10), &encode_packet(&p));
-    // 5 × max(100ms, 100ms) = 500ms.
+    // 5 x max(100ms, 100ms) = 500ms.
     assert_eq!(s.detection_time_us(), 500_000);
 }
 
-/// §6.8.7: our transmit interval is max(our desired, peer's
-/// required rx) — the slower system dictates the rate. While not
-/// Up the one-second idle floor (§6.8.3) dominates.
+/// section 6.8.7: our transmit interval is max(our desired, peer's
+/// required rx) - the slower system dictates the rate. While not
+/// Up the one-second idle floor (section 6.8.3) dominates.
 #[test]
 fn tx_interval_follows_peer_required_rx() {
     let mut s = make_session();
     let _ = s.drain_outgoing();
-    // Down + Init → Up directly.
+    // Down + Init -> Up directly.
     let mut p = make_packet(State::Init, 0x22222222, 0x11111111);
     p.required_min_rx_interval = 250_000; // peer wants <= 250ms
     let _ = s.feed_bytes(Instant(10), &encode_packet(&p));
@@ -338,13 +338,13 @@ fn tx_interval_follows_peer_required_rx() {
     assert_eq!(s2.tx_interval_us(), 1_000_000);
 }
 
-/// §6.8.7: transmitted intervals are jittered by 0-25% (75-90%
+/// section 6.8.7: transmitted intervals are jittered by 0-25% (75-90%
 /// when the local detect multiplier is 1).
 #[test]
 fn tx_jitter_within_bounds() {
     let mut s = make_session();
     let _ = s.drain_outgoing();
-    // Down + Init → Up directly.
+    // Down + Init -> Up directly.
     let p = make_packet(State::Init, 0x22222222, 0x11111111);
     let _ = s.feed_bytes(Instant(10), &encode_packet(&p));
     assert!(s.is_up());
@@ -424,7 +424,7 @@ fn up_to_down_on_peer_down_sets_diag() {
     assert_eq!(s.local_diag(), Diagnostic::NeighborSignaled);
 }
 
-/// §6.8.6 MUST-discard: zero My Discriminator.
+/// section 6.8.6 MUST-discard: zero My Discriminator.
 #[test]
 fn discards_zero_my_discriminator() {
     let mut s = make_session();
@@ -435,7 +435,7 @@ fn discards_zero_my_discriminator() {
     assert_eq!(s.remote_discriminator(), 0);
 }
 
-/// §6.8.6 MUST-discard: your_disc=0 with a state above Down.
+/// section 6.8.6 MUST-discard: your_disc=0 with a state above Down.
 #[test]
 fn discards_discovery_packet_in_non_down_state() {
     let mut s = make_session();
@@ -445,7 +445,7 @@ fn discards_discovery_packet_in_non_down_state() {
     assert_eq!(s.state(), State::Down);
 }
 
-/// §6.8.6 MUST-discard: zero detect multiplier. The wire encoder
+/// section 6.8.6 MUST-discard: zero detect multiplier. The wire encoder
 /// clamps detect_mult, so the invalid value is injected directly.
 #[test]
 fn discards_zero_detect_mult() {
@@ -457,7 +457,7 @@ fn discards_zero_detect_mult() {
     assert!(s.feed_bytes(Instant(10), &bytes).is_empty());
 }
 
-/// §6.5: Poll and Final MUST NOT both be set; §6.8.6: M bit set.
+/// section 6.5: Poll and Final MUST NOT both be set; section 6.8.6: M bit set.
 #[test]
 fn discards_invalid_flag_combinations() {
     let mut s = make_session();
@@ -470,7 +470,7 @@ fn discards_invalid_flag_combinations() {
     assert!(s.feed_bytes(Instant(10), &encode_packet(&p)).is_empty());
 }
 
-/// §6.8.7: receiving a Poll triggers an immediate Final response,
+/// section 6.8.7: receiving a Poll triggers an immediate Final response,
 /// independent of the periodic transmit timer. The state change
 /// also queues an announcement packet, so the Final may be the
 /// second packet in the drain.
@@ -500,7 +500,7 @@ fn poll_gets_immediate_final_response() {
     assert!(saw_final, "no Final response in {} bytes", out.len());
 }
 
-/// RFC 5880 §6.5 and §6.8.7: crossing Polls each receive a Final.
+/// RFC 5880 section 6.5 and section 6.8.7: crossing Polls each receive a Final.
 #[test]
 fn simultaneous_timer_polls_complete_on_both_peers() {
     let mut a = BfdSession::new(cfg_100ms(), 1);
@@ -536,7 +536,7 @@ fn simultaneous_timer_polls_complete_on_both_peers() {
     assert_eq!(b.tx_interval_us(), 300_000);
 }
 
-/// §6.8.3 + §6.5: an increased tx interval while Up is advertised
+/// section 6.8.3 + section 6.5: an increased tx interval while Up is advertised
 /// immediately on the periodic (Poll-flagged) packets but takes
 /// effect only after the peer's Final.
 #[test]
@@ -578,8 +578,8 @@ fn interval_increase_waits_for_final() {
     assert_eq!(s.tx_interval_us(), 300_000);
 }
 
-/// §6.8.3: a decreased tx interval applies immediately (no wait
-/// for Final) — but never faster than the peer's advertised
+/// section 6.8.3: a decreased tx interval applies immediately (no wait
+/// for Final) - but never faster than the peer's advertised
 /// required rx interval allows.
 #[test]
 fn interval_decrease_applies_immediately() {
@@ -600,7 +600,7 @@ fn interval_decrease_applies_immediately() {
     assert_eq!(s.tx_interval_us(), 50_000);
 }
 
-/// §6.8.3: while not Up the desired tx interval is floored at one
+/// section 6.8.3: while not Up the desired tx interval is floored at one
 /// second; entering Up drops the floor.
 #[test]
 fn idle_floor_while_not_up() {
@@ -618,7 +618,7 @@ fn idle_floor_while_not_up() {
     assert_eq!(s.tx_interval_us(), 100_000);
 }
 
-/// Passive sessions stay quiet until the peer speaks (§6.8.7).
+/// Passive sessions stay quiet until the peer speaks (section 6.8.7).
 #[test]
 fn passive_waits_for_peer() {
     let mut cfg = cfg_100ms();
@@ -633,7 +633,7 @@ fn passive_waits_for_peer() {
     assert!(!s.drain_outgoing().is_empty());
 }
 
-/// §6.8.6: when the peer enters Demand mode with both sides Up we
+/// section 6.8.6: when the peer enters Demand mode with both sides Up we
 /// cease periodic transmission.
 #[test]
 fn remote_demand_ceases_periodic_tx() {
@@ -651,8 +651,8 @@ fn remote_demand_ceases_periodic_tx() {
     assert!(!s.tx_allowed());
 }
 
-/// Simple Password authentication (§4.2, §6.7.2): matching key and
-/// password accepted; mismatch discarded with AuthFailed.
+/// Simple Password authentication (section 4.2, section 6.7.2): matching key
+/// and password accepted; mismatch discarded with AuthFailed.
 #[test]
 fn simple_password_auth() {
     let mut cfg = cfg_100ms();
@@ -687,10 +687,10 @@ fn simple_password_auth() {
 
 #[test]
 fn admin_down_discards_packets() {
-    // RFC 5880 §6.8.6 orders the receive procedure MUST-be-followed:
+    // RFC 5880 section 6.8.6 orders the receive procedure MUST-be-followed:
     // the authentication check, the remote-state update and the poll
     // bookkeeping run before the local-AdminDown discard. The packet
-    // still dies there — no state transition, no timer bookkeeping —
+    // still dies there - no state transition, no timer bookkeeping -
     // but the remote variables it carried are recorded on the way.
     let mut s = make_session();
     let _ = s.admin_down(Instant(10));
@@ -706,13 +706,13 @@ fn admin_down_discards_packets() {
     assert_eq!(s.remote_discriminator(), 0x22222222);
 }
 
-/// RFC 5880 §6.8.16: "BFD Control packets SHOULD be transmitted for
+/// RFC 5880 section 6.8.16: "BFD Control packets SHOULD be transmitted for
 /// at least a Detection Time after transitioning to AdminDown state
 /// in order to ensure that the remote system is aware of the state
 /// change." The first packet goes out immediately and carries the
 /// AdminDown state, the window re-transmits at the idle cadence for
 /// the budget's span, and the session goes silent once the budget
-/// is spent (§6.8.18 permits indefinite transmission; the bounded
+/// is spent (section 6.8.18 permits indefinite transmission; the bounded
 /// window is the FRR shape).
 #[test]
 fn admin_down_transmits_the_shutdown_window() {
@@ -756,8 +756,8 @@ fn admin_down_transmits_the_shutdown_window() {
     assert!(s.next_deadline().is_none(), "no timer survives the window");
 }
 
-/// A session that was never started has no peer to notify — its
-/// admin_down stays silent (§6.8.16: the window exists so the remote
+/// A session that was never started has no peer to notify - its
+/// admin_down stays silent (section 6.8.16: the window exists so the remote
 /// system learns of the state change; with no session there is no
 /// remote system).
 #[test]
@@ -772,7 +772,7 @@ fn admin_down_on_an_unstarted_session_transmits_nothing() {
 /// `admin_down` must reset `started` so the documented "discarded
 /// until `start` again" actually works: with the flag left set, a
 /// later `start` was a no-op and the session stayed wedged in
-/// AdminDown until it was destroyed and rebuilt (§6.8.16).
+/// AdminDown until it was destroyed and rebuilt (section 6.8.16).
 #[test]
 fn admin_down_then_start_re_arms_the_session() {
     let mut s = make_session(); // started, Down
@@ -780,7 +780,7 @@ fn admin_down_then_start_re_arms_the_session() {
     let _ = s.admin_down(Instant(10));
     assert_eq!(s.state(), State::AdminDown);
     assert!(!s.started_flag());
-    // The immediate AdminDown packet went out (§6.8.16) but no
+    // The immediate AdminDown packet went out (section 6.8.16) but no
     // further state was learned from the wire: the peer's packets
     // stay discarded.
     assert!(!s.drain_outgoing().is_empty());
@@ -792,7 +792,7 @@ fn admin_down_then_start_re_arms_the_session() {
     let evs = s.start(Instant(100));
     // AdminDown -> Down is a transition, and the session arms its
     // initial transmission again (`start` queues the packet into
-    // `out_buf` without an OutboundQueued event, §6.8.7 initial
+    // `out_buf` without an OutboundQueued event, section 6.8.7 initial
     // transmit).
     assert!(
         evs.iter().any(|e| matches!(
@@ -812,7 +812,7 @@ fn admin_down_then_start_re_arms_the_session() {
     );
 }
 
-// ---- Keyed-hash authentication (RFC 5880 §4.3 / §4.4) ----
+// ---- Keyed-hash authentication (RFC 5880 section 4.3 / section 4.4) ----
 //
 // The keyed-hash tests exercise the full session path: the outbound
 // packet carries the auth section with the digest computed in place,
@@ -835,10 +835,10 @@ fn keyed_sha1_meticulous_auth() -> BfdKeyedAuth {
     .unwrap()
 }
 
-/// RFC 5880 §6.7.3 / §6.7.4: when keyed-hash auth is installed, the
-/// outbound packet carries the A bit and the auth section with the
-/// peer-derivable digest (the shared key is never on the wire). The
-/// digest on the wire is NOT the key.
+/// RFC 5880 section 6.7.3 / section 6.7.4: when keyed-hash auth is installed,
+/// the outbound packet carries the A bit and the auth section with the
+/// peer-derivable digest (the shared key is never on the wire). The digest on
+/// the wire is NOT the key.
 #[cfg(feature = "keyed-auth")]
 #[test]
 fn keyed_md5_signed_outbound_carries_digest_not_key() {
@@ -854,12 +854,12 @@ fn keyed_md5_signed_outbound_carries_digest_not_key() {
     // 16-byte digest, not the 12-byte shared secret.
     assert_eq!(section.data.len(), 16);
     assert_ne!(&section.data[..], b"shared-secret");
-    // Auth Len = 24 (RFC 5880 §4.3).
+    // Auth Len = 24 (RFC 5880 section 4.3).
     assert_eq!(p.length(), 24 + 24);
 }
 
-/// Two sessions with mirrored keyed-hash auth reach Up together — the
-/// full BFD handshake (Down → Init → Up) runs under keyed MD5 with
+/// Two sessions with mirrored keyed-hash auth reach Up together - the
+/// full BFD handshake (Down -> Init -> Up) runs under keyed MD5 with
 /// per-packet sequence advancement on both sides.
 #[cfg(feature = "keyed-auth")]
 #[test]
@@ -926,8 +926,8 @@ fn two_sessions_reach_up_with_meticulous_sha1() {
 }
 
 /// A packet whose digest has been tampered with is rejected with
-/// `AuthFailed` and does not advance the FSM (RFC 5880 §6.7.3 /
-/// §6.7.4: "the digest does not match ... MUST be discarded").
+/// `AuthFailed` and does not advance the FSM (RFC 5880 section 6.7.3 /
+/// section 6.7.4: "the digest does not match ... MUST be discarded").
 #[cfg(feature = "keyed-auth")]
 #[test]
 fn keyed_md5_tampered_digest_rejected() {
@@ -935,7 +935,7 @@ fn keyed_md5_tampered_digest_rejected() {
     s.set_keyed_auth(Some(keyed_md5_auth()));
     let _ = s.start(Instant(0));
     let _ = s.drain_outgoing();
-    // Build a peer packet signed with the matching key — the session
+    // Build a peer packet signed with the matching key - the session
     // would accept this. Then tamper with one digest byte.
     let mut peer = BfdSession::new(cfg_100ms(), 0x22222222);
     peer.set_keyed_auth(Some(keyed_md5_auth()));
@@ -950,7 +950,7 @@ fn keyed_md5_tampered_digest_rejected() {
 }
 
 /// A packet signed with the wrong shared key is rejected even when
-/// the auth type and key ID match (RFC 5880 §6.7.3 / §6.7.4: the
+/// the auth type and key ID match (RFC 5880 section 6.7.3 / section 6.7.4: the
 /// receiver recomputes the digest with its own configured key).
 #[cfg(feature = "keyed-auth")]
 #[test]
@@ -976,8 +976,8 @@ fn keyed_md5_wrong_secret_rejected() {
     assert_eq!(s.state(), State::Down);
 }
 
-/// A packet with the wrong key ID is rejected even when the digest
-/// would otherwise verify (RFC 5880 §6.7.3 / §6.7.4: "the Auth Key ID
+/// A packet with the wrong key ID is rejected even when the digest would
+/// otherwise verify (RFC 5880 section 6.7.3 / section 6.7.4: "the Auth Key ID
 /// field does not match ... MUST be discarded").
 #[cfg(feature = "keyed-auth")]
 #[test]
@@ -997,7 +997,7 @@ fn keyed_md5_wrong_key_id_rejected() {
 }
 
 /// A packet with no auth section while keyed-hash auth is installed
-/// is rejected (RFC 5880 §6.7.3 / §6.7.4: "does not contain an
+/// is rejected (RFC 5880 section 6.7.3 / section 6.7.4: "does not contain an
 /// Authentication Section ... MUST be discarded").
 #[cfg(feature = "keyed-auth")]
 #[test]
@@ -1063,7 +1063,7 @@ fn next_deadline_tracks_timer_queue_head() {
     // Before start: no timer armed.
     assert!(s.next_deadline().is_none());
 
-    // start arms the TX timer (§6.8.7). The deadline is in the
+    // start arms the TX timer (section 6.8.7). The deadline is in the
     // future relative to the start instant.
     let _ = s.start(Instant(0));
     let d = s.next_deadline().expect("TX timer armed after start");
@@ -1073,7 +1073,7 @@ fn next_deadline_tracks_timer_queue_head() {
     );
 
     // While Up with a 100 ms interval, the deadline is bounded by
-    // the interval — an embedder polling at `next_deadline` wakes
+    // the interval - an embedder polling at `next_deadline` wakes
     // within one TX interval of the previous fire, not at the
     // pre-start fallback.
     let p = make_packet(State::Down, 0x22222222, 0);
@@ -1083,7 +1083,7 @@ fn next_deadline_tracks_timer_queue_head() {
     let _ = s.feed_bytes(Instant(20), &encode_packet(&p2));
     assert!(s.is_up());
     let d_up = s.next_deadline().expect("timer armed while Up");
-    // 100 ms interval with 0-25% jitter → next fire within
+    // 100 ms interval with 0-25% jitter -> next fire within
     // 75-100 ms of the last TX. Allow 1 ms floor for the
     // (interval_ms).max(1) clamp.
     assert!(
@@ -1111,11 +1111,11 @@ fn next_deadline_advances_after_tick() {
     );
 }
 
-/// RFC 5880 §6.8.4: the detect multiplier is carried per packet —
+/// RFC 5880 section 6.8.4: the detect multiplier is carried per packet -
 /// the peer derives its detection time from the Detect Mult field of
 /// the packet it holds last. A multiplier change therefore applies
 /// with the next transmission and, unlike an interval change, never
-/// initiates a §6.8.3 Poll sequence on its own. A re-point that
+/// initiates a section 6.8.3 Poll sequence on its own. A re-point that
 /// reached only the supervisor's stored triple (new sessions) left
 /// every live session transmitting the old multiplier until it was
 /// recreated.
@@ -1156,7 +1156,7 @@ fn detect_mult_re_point_rides_the_next_packet_without_a_poll() {
     assert_eq!(pkt.detect_mult, 5);
     assert!(!pkt.flags.contains(PacketFlags::POLL));
 
-    // A multiplier of zero is refused into the minimum: §3 says the
+    // A multiplier of zero is refused into the minimum: section 3 says the
     // field must be 1-255 and the encode path clamps to 1.
     let _ = s.update_timers(Instant(50), 100_000, 100_000, 0);
     assert_eq!(s.config().detect_mult, 1);
@@ -1176,9 +1176,9 @@ fn make_up_session() -> BfdSession {
     s
 }
 
-/// RFC 5880 §6.6: installing local Demand mode polls, sets the D bit
-/// on the poll's packets once both systems are Up, and — the reason
-/// the mode exists — suspends the receive-based detection timer: the
+/// RFC 5880 section 6.6: installing local Demand mode polls, sets the D bit
+/// on the poll's packets once both systems are Up, and - the reason
+/// the mode exists - suspends the receive-based detection timer: the
 /// peer legitimately stops its periodic transmission at our request,
 /// so its silence must not read as a failure. A session kept in that
 /// state with no packets arriving at all stays Up past many async
@@ -1203,9 +1203,9 @@ fn local_demand_suspends_detection_and_sets_the_d_bit() {
     let _ = s.feed_bytes(Instant(40), &encode_packet(&fin));
     assert!(!s.poll_active());
 
-    // Async detection would be 3 × 100 ms = 300 ms: sit far past it
+    // Async detection would be 3 x 100 ms = 300 ms: sit far past it
     // with no packets at all. Under the old unconditional re-arm the
-    // DETECT timer had no packet to re-arm it — but one armed before
+    // DETECT timer had no packet to re-arm it - but one armed before
     // the state change (or the poll window itself) would fire and
     // tear the session Down. Demand mode must keep it Up.
     for step in 0..20u64 {
@@ -1220,11 +1220,11 @@ fn local_demand_suspends_detection_and_sets_the_d_bit() {
     }
 }
 
-/// §6.8.4 Demand mode: the Poll Sequence is the liveness probe, and
+/// section 6.8.4 Demand mode: the Poll Sequence is the liveness probe, and
 /// its window runs on the local transmit interval (detect multiplier
-/// × max(desired tx, remote required rx) = 3 × 100 ms here). A peer
+/// x max(desired tx, remote required rx) = 3 x 100 ms here). A peer
 /// that never answers the poll takes the session Down with the
-/// Control Detection Time Expired diagnostic — Demand mode defers
+/// Control Detection Time Expired diagnostic - Demand mode defers
 /// detection, it does not remove it.
 #[test]
 fn local_demand_poll_window_expires_to_down() {
@@ -1249,7 +1249,7 @@ fn local_demand_poll_window_expires_to_down() {
     assert_eq!(s.local_diag(), Diagnostic::CtrlExpired);
 }
 
-/// §6.6: the D bit only rides the wire once both systems are Up.
+/// section 6.6: the D bit only rides the wire once both systems are Up.
 /// Installing Demand mode earlier parks the request; the poll and
 /// the bit appear when the session reaches Up.
 #[test]
@@ -1271,7 +1271,7 @@ fn demand_installed_before_up_waits_for_both_up() {
     let _ = s.feed_bytes(Instant(20), &encode_packet(&p2));
     assert!(s.is_up());
     // Once both systems are Up the periodic packets carry the bit
-    // (installed while not Up, so no poll accompanies it — §6.6
+    // (installed while not Up, so no poll accompanies it - section 6.6
     // polls on the *change* of the transmitted bit, which happens
     // implicitly with the first D-carrying packet here).
     let mut seen_demand = false;
@@ -1286,8 +1286,8 @@ fn demand_installed_before_up_waits_for_both_up() {
     assert!(seen_demand, "the D bit rides the wire once both Up");
 }
 
-/// §6.6: clearing Demand mode polls (the peer's transmission was
-/// suppressed — a Poll Sequence is exempt, so the poll carries the
+/// section 6.6: clearing Demand mode polls (the peer's transmission was
+/// suppressed - a Poll Sequence is exempt, so the poll carries the
 /// change) and restores Asynchronous detection immediately, without
 /// waiting for a peer packet to re-arm it: none will arrive, the
 /// peer was silent at our request.
@@ -1307,7 +1307,7 @@ fn clearing_demand_restores_detection_immediately() {
     assert!(s.is_up());
     let _ = s.drain_outgoing(); // periodic packets queued by the ticks
 
-    // Clear — the poll goes out carrying D=0 and the async detection
+    // Clear - the poll goes out carrying D=0 and the async detection
     // timer is re-armed from now.
     let _ = s.set_demand(Instant(1000), false);
     assert!(!s.demand());
@@ -1319,7 +1319,7 @@ fn clearing_demand_restores_detection_immediately() {
     assert!(!pkt.flags.contains(PacketFlags::DEMAND));
 
     // No packets arrive at all: the re-armed async timer (300 ms
-    // from the clear) takes the session Down — the guard the
+    // from the clear) takes the session Down - the guard the
     // suppression suspended is back.
     let mut timed_out = false;
     for step in 0..10u64 {
@@ -1334,8 +1334,8 @@ fn clearing_demand_restores_detection_immediately() {
     assert_eq!(s.state(), State::Down);
 }
 
-/// §6.8.3 + §6.8.4: a parameter change under local Demand mode
-/// initiates the poll and arms the Demand-mode window — the peer is
+/// section 6.8.3 + section 6.8.4: a parameter change under local Demand mode
+/// initiates the poll and arms the Demand-mode window - the peer is
 /// silent, so the poll is also the liveness probe. A lost Final
 /// takes the session Down instead of leaving the poll outstanding
 /// forever.
@@ -1349,7 +1349,7 @@ fn timer_change_under_demand_polls_and_bounds_the_window() {
     let _ = s.feed_bytes(Instant(40), &encode_packet(&fin));
 
     // Parameter change: poll re-opens with the pending interval;
-    // the P bit rides the periodic cadence (§6.8.3), so the first
+    // the P bit rides the periodic cadence (section 6.8.3), so the first
     // poll packet lands within one interval.
     let _ = s.update_timers(Instant(50), 200_000, 100_000, 3);
     assert!(s.poll_active());
@@ -1366,7 +1366,7 @@ fn timer_change_under_demand_polls_and_bounds_the_window() {
     assert!(pkt.flags.contains(PacketFlags::POLL));
     assert!(pkt.flags.contains(PacketFlags::DEMAND));
 
-    // The window: 3 × max(200 ms pending tx, 100 ms remote rx) —
+    // The window: 3 x max(200 ms pending tx, 100 ms remote rx) -
     // the pending tx is what we advertise, so a peer honouring it
     // answers well within 600 ms. No answer: Down.
     let mut timed_out = false;
@@ -1407,8 +1407,8 @@ fn demand_poll_final_stops_the_window() {
 }
 
 /// Both systems in Demand mode: our D bit suppresses the peer, the
-/// peer's D bit suppresses us — no periodic packets flow either way
-/// (§6.6). The tx gate keeps our periodic silence while the peer
+/// peer's D bit suppresses us - no periodic packets flow either way
+/// (section 6.6). The tx gate keeps our periodic silence while the peer
 /// demands and no poll runs; a poll from our side (parameter change)
 /// is exempt and carries both bits.
 #[test]

@@ -11,9 +11,9 @@ fn v6_prefix(bytes: &[u8], len: u8, options: u8) -> V3Prefix {
     }
 }
 
-// --- TLV framing (RFC 8362 §3) -------------------------------------
+// --- TLV framing (RFC 8362 section 3) -------------------------------------
 
-/// §3's padding example: a 3-octet value has Length 3 but occupies
+/// section 3's padding example: a 3-octet value has Length 3 but occupies
 /// 8 octets on the wire.
 #[test]
 fn tlv_padding_is_not_counted_in_length() {
@@ -45,7 +45,7 @@ fn tlv_walk_rejects_truncation() {
     assert_eq!(walk_tlvs(&[0, 7, 0, 0, 0, 9]), None);
 }
 
-// --- E-Router-LSA (§4.1) -------------------------------------------
+// --- E-Router-LSA (section 4.1) -------------------------------------------
 
 #[test]
 fn e_router_lsa_wire_and_round_trip() {
@@ -98,13 +98,13 @@ fn e_router_lsa_wire_and_round_trip() {
     assert_eq!(ERouterLsaBody::decode(&wire2), Some(with_sub));
 
     // Malformed: a Router-Link TLV shorter than the 16-octet
-    // minimum (§5).
+    // minimum (section 5).
     let short = [
         0x04, 0x00, 0x00, 0x13, 0x00, 0x01, 0x00, 0x0C, 0x01, 0x00, 0x00, 0x0A, 0x00, 0x00, 0x00,
         0x01,
     ];
     assert_eq!(ERouterLsaBody::decode(&short), None);
-    // Unknown top-level TLVs are skipped (§6.3 rule 1).
+    // Unknown top-level TLVs are skipped (section 6.3 rule 1).
     let unknown = [
         0x04, 0x00, 0x00, 0x13, // header
         0x00, 0x63, 0x00, 0x04, 0xDE, 0xAD, 0xBE, 0xEF, // unknown TLV 99
@@ -115,7 +115,7 @@ fn e_router_lsa_wire_and_round_trip() {
     );
 }
 
-// --- E-Network-LSA (§4.2) ------------------------------------------
+// --- E-Network-LSA (section 4.2) ------------------------------------------
 
 #[test]
 fn e_network_lsa_wire_and_round_trip() {
@@ -134,9 +134,9 @@ fn e_network_lsa_wire_and_round_trip() {
         ]
     );
     assert_eq!(ENetworkLsaBody::decode(&wire), Some(body.clone()));
-    // A missing Attached-Routers TLV is malformed (§4.2).
+    // A missing Attached-Routers TLV is malformed (section 4.2).
     assert_eq!(ENetworkLsaBody::decode(&[0x00, 0x00, 0x00, 0x13]), None);
-    // Later instances are ignored — the first wins.
+    // Later instances are ignored - the first wins.
     let mut dup = wire.clone();
     dup.extend_from_slice(&[0x00, 0x02, 0x00, 0x04, 0x0B, 0x00, 0x00, 0x03]);
     assert_eq!(ENetworkLsaBody::decode(&dup), Some(body));
@@ -150,7 +150,8 @@ fn e_network_lsa_wire_and_round_trip() {
     );
 }
 
-// --- Prefix TLVs (§3.4/§3.7) ---------------------------------------
+// --- Prefix TLVs (section 3.4/section 3.7)
+// ---------------------------------------
 
 #[test]
 fn e_prefix_tlv_wire_and_round_trip() {
@@ -186,7 +187,7 @@ fn e_prefix_tlv_wire_and_round_trip() {
     assert_eq!(EPrefixTlv::decode_value(&[0, 0, 0, 1, 0x30]), None);
 }
 
-// --- E-Inter-Area-Router TLV (§3.5) --------------------------------
+// --- E-Inter-Area-Router TLV (section 3.5) --------------------------------
 
 #[test]
 fn e_inter_area_router_tlv_wire_and_round_trip() {
@@ -207,14 +208,14 @@ fn e_inter_area_router_tlv_wire_and_round_trip() {
         ]
     );
     assert_eq!(EInterAreaRouterLsaBody::decode(&wire), Some(body));
-    // Missing required TLV → malformed (§4.4).
+    // Missing required TLV -> malformed (section 4.4).
     assert_eq!(
         EInterAreaRouterLsaBody::decode(&[0x00, 0x02, 0x00, 0x04, 1, 2, 3, 4]),
         None
     );
 }
 
-// --- External-Prefix TLV (§3.6) ------------------------------------
+// --- External-Prefix TLV (section 3.6) ------------------------------------
 
 #[test]
 fn e_as_external_lsa_wire_and_round_trip() {
@@ -248,14 +249,14 @@ fn e_as_external_lsa_wire_and_round_trip() {
     plain.encode(&mut w2);
     assert_eq!(&w2[4..8], &[0x00, 0xFF, 0xFF, 0xFF]);
     assert_eq!(EAsExternalLsaBody::decode(&w2), Some(plain));
-    // First instance of a repeated sub-TLV wins (§3.10-§3.12).
+    // First instance of a repeated sub-TLV wins (sections 3.10-3.12).
     let mut dup = wire.clone();
     dup[4..8].copy_from_slice(&[0x00, 0x00, 0x00, 0x0A]); // clear the E-bit
     dup.extend_from_slice(&[0x00, 0x03, 0x00, 0x04, 0, 0, 0, 1]); // second Route-Tag
     let decoded = EAsExternalLsaBody::decode(&dup).unwrap();
     assert_eq!(decoded.0.route_tag, Some(0xDEAD_BEEF));
     assert!(!decoded.0.e_bit);
-    // A too-short forwarding-address sub-TLV is malformed (§3.10).
+    // A too-short forwarding-address sub-TLV is malformed (section 3.10).
     let bad = [
         0x00, 0x05, 0x00, 0x14, 0x00, 0x00, 0x00, 0x0A, 0x30, 0x00, 0x00, 0x00, 0x20, 0x01, 0x0D,
         0xB8, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x0A, 0x0B,
@@ -263,7 +264,7 @@ fn e_as_external_lsa_wire_and_round_trip() {
     assert_eq!(EAsExternalLsaBody::decode(&bad), None);
 }
 
-// --- E-Link-LSA (§4.7) ---------------------------------------------
+// --- E-Link-LSA (section 4.7) ---------------------------------------------
 
 #[test]
 fn e_link_lsa_wire_and_round_trip() {
@@ -290,7 +291,7 @@ fn e_link_lsa_wire_and_round_trip() {
     assert_eq!(wire.len(), 8 + 16 + 4 + 16);
     assert_eq!(&wire[24..28], &[0x00, 0x06, 0x00, 0x10]);
     assert_eq!(ELinkLsaBody::decode(&wire), Some(body));
-    // Missing IPv6 link-local TLV → malformed (§4.7, IPv6 AF):
+    // Missing IPv6 link-local TLV -> malformed (section 4.7, IPv6 AF):
     // header + only the IPv4 LL TLV.
     let no_ll = vec![
         0x01, 0x00, 0x00, 0x13, // header
@@ -299,7 +300,7 @@ fn e_link_lsa_wire_and_round_trip() {
     assert_eq!(ELinkLsaBody::decode(&no_ll), None);
 }
 
-// --- E-Intra-Area-Prefix-LSA (§4.8) --------------------------------
+// --- E-Intra-Area-Prefix-LSA (section 4.8) --------------------------------
 
 #[test]
 fn e_intra_area_prefix_lsa_wire_and_round_trip() {

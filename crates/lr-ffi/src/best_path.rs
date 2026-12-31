@@ -1,4 +1,4 @@
-//! BGP best-path algorithm FFI (RFC 4271 §9.1.2.2).
+//! BGP best-path algorithm FFI (RFC 4271 section 9.1.2.2).
 //!
 //! Stateless. Mirrors the public Rust API of `lr_bgp::best_path::
 //! {BestPathConfig, BestPath}` so an embedder can build a
@@ -10,7 +10,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -59,7 +59,7 @@ impl Default for lr_best_path_config_t {
 impl From<lr_best_path_config_t> for BestPathConfig {
     fn from(c: lr_best_path_config_t) -> Self {
         // `BestPathConfig` is `#[non_exhaustive]` so the public
-        // constructor cannot use a struct expression directly — it
+        // constructor cannot use a struct expression directly - it
         // must go through `Default::default()` + explicit field
         // assignment. This shape is forward-compatible: when a new
         // field lands on `main` between releases, the FFI surface
@@ -96,7 +96,7 @@ impl From<BestPathConfig> for lr_best_path_config_t {
     }
 }
 
-/// Construct a `BestPathConfig` with the RFC 4271 §9.1.2.2 defaults.
+/// Construct a `BestPathConfig` with the RFC 4271 section 9.1.2.2 defaults.
 #[no_mangle]
 pub extern "C" fn lr_best_path_config_default() -> lr_best_path_config_t {
     guarded(
@@ -145,7 +145,7 @@ pub fn best_path_config_to_c(c: &BestPathConfig) -> lr_best_path_config_t {
     // won't compile here; clone the input (preserves every field the
     // Rust side carries) and convert to the C form. When a new field
     // lands on `main`, the C struct gains a matching member and the
-    // `From<BestPathConfig>` impl grows the new field — the clone
+    // `From<BestPathConfig>` impl grows the new field - the clone
     // here keeps the round-trip complete.
     let cloned = c.clone();
     cloned.into()
@@ -167,7 +167,7 @@ pub fn best_path_config_from_c(c: lr_best_path_config_t) -> BestPathConfig {
 /// - `1` when `b` is preferred.
 /// - `LR_ERR_NULL` (-1) when either handle is NULL.
 ///
-/// The error code collides with the "`a` preferred" result — a
+/// The error code collides with the "`a` preferred" result - a
 /// caller that must tell them apart uses [`lr_best_path_compare_out`],
 /// which reports the status and the ordering separately.
 ///
@@ -220,7 +220,7 @@ unsafe fn borrow_route(h: lr_route_t) -> Option<&'static Route> {
 }
 
 /// Select the single best route from a slice. Returns the chosen
-/// route handle (a pointer into `routes`, NOT a fresh allocation —
+/// route handle (a pointer into `routes`, NOT a fresh allocation -
 /// the caller must NOT free it separately), or NULL when `routes` is
 /// NULL or empty.
 ///
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn lr_best_path_select(
 }
 
 /// Rank the routes best-first. Returns a freshly-allocated array of
-/// `lr_route_t` handles (a permutation of the input — same pointers,
+/// `lr_route_t` handles (a permutation of the input - same pointers,
 /// different order) packed as `lr_bytes_t` (caller frees with
 /// `lr_bytes_free`).
 ///
@@ -330,7 +330,7 @@ pub unsafe extern "C" fn lr_best_path_rank(
 ///
 /// The members come back best-first: the first handle is the path
 /// `lr_best_path_select` would pick, and the set is capped at
-/// `cfg.multipath` members — the cap keeps the best of the
+/// `cfg.multipath` members - the cap keeps the best of the
 /// equal-cost candidates, not whichever tied first in the input
 /// order.
 ///
@@ -473,7 +473,7 @@ pub unsafe extern "C" fn lr_best_path_compare_multipath_out(
 ///
 /// Each input slot is matched at most once: two routes that are
 /// `PartialEq` equal (the same prefix, attributes and AS_PATH built
-/// through different handles) still map to two different handles —
+/// through different handles) still map to two different handles -
 /// the output stays the permutation the entry points' docs promise,
 /// so a caller that frees every returned handle frees each input
 /// exactly once.
@@ -568,7 +568,7 @@ mod tests {
         let c = lr_best_path_config_new(
             1, // always_compare_med
             1, // missing_med_as_infinity
-            0, // deterministic_router_id (off — non-default)
+            0, // deterministic_router_id (off - non-default)
             0, // prefer_externals (off)
             1, // count_confed_in_path_len
             8, // multipath
@@ -604,7 +604,7 @@ mod tests {
     fn ffi_compare_out_distinguishes_error_from_less() {
         let cfg = lr_best_path_config_default();
         // A NULL handle reports the error without writing *out, and a
-        // valid pair reports success with the ordering in *out — the
+        // valid pair reports success with the ordering in *out - the
         // two channels the plain `lr_best_path_compare` conflates.
         let mut ord: i32 = 7;
         let rc = unsafe {
@@ -631,7 +631,7 @@ mod tests {
     fn ffi_compare_multipath_out_reports_tie_as_zero() {
         let cfg = lr_best_path_config_default();
         // Two routes differing only in AS_PATH length are NOT
-        // multipath-equal — but two identical routes tie at 0.
+        // multipath-equal - but two identical routes tie at 0.
         let r1 = build_route([10, 0, 0, 0], 24, &[65001]);
         let r2 = build_route([10, 0, 0, 0], 24, &[65001]);
         let mut ord: i32 = 7;
@@ -740,7 +740,7 @@ mod tests {
     fn ffi_rank_maps_equal_routes_to_distinct_handles() {
         // Two routes that are `PartialEq` equal but live in two handles:
         // the output must be the multiset permutation [r1, r2] (each
-        // handle exactly once), not [r1, r1] — a caller freeing every
+        // handle exactly once), not [r1, r1] - a caller freeing every
         // returned handle would otherwise double-free r1 and leak r2.
         let r1 = build_route([10, 0, 0, 0], 24, &[65001]);
         let r2 = build_route([10, 0, 0, 0], 24, &[65001]);

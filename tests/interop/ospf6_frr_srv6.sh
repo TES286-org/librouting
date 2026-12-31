@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
 # OSPFv3 SRv6 interop (RFC 9513 slice 3): lr-daemon originates the SRv6
 # Router Information LSA + Locator LSA, FRR 10 ospf6d relays them, and a
-# second lr-daemon receives them — over a 3-node lab:
+# second lr-daemon receives them - over a 3-node lab:
 #
-#   netns r1: lr-daemon 1.1.1.1 (SRv6 originator) — veth0 fd00:10::1/64 + fd00:20::1/64
-#        ↑↓ OSPFv3 multicast (ff02::5), area 0, p2p network
-#   netns r2: FRR zebra + ospf6d 2.2.2.2 — veth1 fd00:10::2/64 + veth2 fd00:40::1/64
-#        ↑↓
-#   netns r3: lr-daemon 3.3.3.3 (SRv6 receiver) — veth3 fd00:40::2/64 + fd00:50::1/64
+#   netns r1: lr-daemon 1.1.1.1 (SRv6 originator) - veth0 fd00:10::1/64 + fd00:20::1/64
+#        <-> OSPFv3 multicast (ff02::5), area 0, p2p network
+#   netns r2: FRR zebra + ospf6d 2.2.2.2 - veth1 fd00:10::2/64 + veth2 fd00:40::1/64
+#        <->
+#   netns r3: lr-daemon 3.3.3.3 (SRv6 receiver) - veth3 fd00:40::2/64 + fd00:50::1/64
 #
 # ospf6d has no SRv6 support (FRR 10.3), so lr's Router Information LSA
 # (0xA00C) and SRv6 Locator LSA (0xA02A) are unknown-but-U-bit-set
-# area-scoped LSAs on its side: RFC 5340 §4.5.2 flooding means FRR must
+# area-scoped LSAs on its side: RFC 5340 section 4.5.2 flooding means FRR must
 # store and re-flood them verbatim.
 #
 # Success criteria:
 #   1. Full adjacency on both links (SRv6 LSAs do not break interop).
 #   2. FRR's LSDB holds all five of lr1's LSAs (Router + Link +
-#      Intra-Area-Prefix + Router-Information + Locator) — the unknown
+#      Intra-Area-Prefix + Router-Information + Locator) - the unknown
 #      LSA transparency gate.
 #   3. lr2 (srv6_receive) installs lr1's locator 2001:db8:a:1::/64 as
-#      an Ospfv3 route via FRR's relay — RFC 9513 §5 route computation
+#      an Ospfv3 route via FRR's relay - RFC 9513 section 5 route computation
 #      over a foreign LSA relay.
 #   4. lr2 also learns lr1's fd00:20::/64 (normal v3 propagation sanity).
 #   5. SIGKILL lr1: ospf6d drops the neighbor (dead interval).
@@ -41,7 +41,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v unshare >/dev/null 2>&1 || { echo "SKIP: unshare (util-linux) not installed"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -274,7 +274,7 @@ fi
 echo "== starting lr1 (1.1.1.1, SRv6 originator, locator 2001:db8:a:1::/64) =="
 # The locator rides the config-file surface (the CLI flags are
 # exercised by the two-daemon FSM tests): O-flag + an SRH Max SL MSD
-# limit + a §10 SID Structure split (32/16/16/0 — a /64 locator =
+# limit + a section 10 SID Structure split (32/16/16/0 - a /64 locator =
 # block+node+function).
 cat >"$OUT/r1.lr" <<'EOF'
 ospf {
@@ -345,12 +345,12 @@ done
 printf '%s\n' "$frr_db" >"$OUT/ospf6d.database" || true
 db_count=$(printf '%s\n' "$frr_db" | grep -cF '1.1.1.1' || true)
 if [ "$db_count" -lt 5 ]; then
-    echo "FAIL: ospf6d holds only $db_count LSA(s) from 1.1.1.1 — expected at least 5"
+    echo "FAIL: ospf6d holds only $db_count LSA(s) from 1.1.1.1 - expected at least 5"
     echo "      (Router + Link + Intra-Area-Prefix + Router-Information + Locator)"
     cat "$OUT/ospf6d.database"
     exit 1
 fi
-echo "PASS: ospf6d stores all 5 of lr1's LSAs — SRv6 LSAs (0xA00C + 0xA02A) are transparent"
+echo "PASS: ospf6d stores all 5 of lr1's LSAs - SRv6 LSAs (0xA00C + 0xA02A) are transparent"
 
 echo "== waiting for route propagation through the relay =="
 if ! wait_log "$OUT/r3.log" "route installed fd00:20::/64" 30; then
@@ -366,7 +366,7 @@ echo "$lr2_routes" | grep -F "fd00:20::/64" | grep -qF "proto=Ospfv3" || {
 }
 echo "PASS: lr2's route to fd00:20::/64 is proto=Ospfv3"
 
-echo "== checking lr2's SRv6 locator route (RFC 9513 §5 over the FRR relay) =="
+echo "== checking lr2's SRv6 locator route (RFC 9513 section 5 over the FRR relay) =="
 locator_ok=""
 for i in $(seq 1 60); do
     lr2_routes=$(api_routes "$OUT/r3.ctl")

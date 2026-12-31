@@ -1,7 +1,7 @@
 //! Malformed-packet diagnostics on the OSPF/Babel feed paths: a
 //! decode failure inside a fed batch must be recorded (session error
 //! stats + a `RouterEvent::Log` line) instead of silently discarding
-//! the rest of the batch — the BGP feed path has always propagated
+//! the rest of the batch - the BGP feed path has always propagated
 //! its parse failures to the embedder, and the pre-fix OSPF/Babel
 //! loops dropped the remainder of the input with no trace.
 
@@ -18,12 +18,12 @@ fn babel_malformed_frame_is_diagnosed_not_swallowed() {
         .unwrap();
     r.start_session(h).unwrap();
 
-    // A datagram whose header carries a wrong magic number — the
-    // RFC 8966 §4.2 malformed header. The datagram must surface as a
+    // A datagram whose header carries a wrong magic number - the
+    // RFC 8966 section 4.2 malformed header. The datagram must surface as a
     // diagnostic rather than vanishing. (A Babel session decodes one
-    // packet per datagram, RFC 8966 §4: bytes a well-formed packet
-    // leaves behind it are that packet's trailer, which §4.2 allows
-    // to be ignored — so a malformed *frame* can only be diagnosed
+    // packet per datagram, RFC 8966 section 4: bytes a well-formed packet
+    // leaves behind it are that packet's trailer, which section 4.2 allows
+    // to be ignored - so a malformed *frame* can only be diagnosed
     // when it is the datagram's own header or body.)
     let bad = [43, 2, 0, 0];
     r.feed_input(h, &bad).unwrap();
@@ -42,7 +42,7 @@ fn babel_malformed_frame_is_diagnosed_not_swallowed() {
     // The session survives the malformed datagram: the next
     // well-formed packet is still processed, and the codec holds no
     // bytes of the dropped one (the error cleared them; RFC 8966
-    // §4.2's "MUST be silently ignored" posture applies to the wire,
+    // section 4.2's "MUST be silently ignored" posture applies to the wire,
     // not the operator surface).
     let mut frame = lr_babel::BabelFrame::empty();
     frame.body.push(Tlv::new(
@@ -69,7 +69,7 @@ fn ospf_malformed_packet_is_diagnosed_not_swallowed() {
     r.start_session(h).unwrap();
 
     // A v2 header whose declared length (0) cannot hold even the
-    // header itself — the codec's `ospf.header.length` parse error.
+    // header itself - the codec's `ospf.header.length` parse error.
     let mut bad = [0u8; 24];
     bad[0] = 2; // version
     bad[1] = 1; // Hello

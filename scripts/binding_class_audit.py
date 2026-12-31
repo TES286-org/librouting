@@ -15,7 +15,7 @@ For each opaque handle ``lr_X_t`` in the C ABI:
 
 The script reports, for each binding, the list of (handle, method)
 pairs that are NOT covered by a hand-written class. The generated
-thin wrappers are intentionally excluded — they always cover the C
+thin wrappers are intentionally excluded - they always cover the C
 ABI surface; the audit is about the *idiomatic* layer.
 """
 
@@ -150,7 +150,7 @@ def main() -> int:
 
     # For each opaque handle, list methods NOT covered by hand-written class
     for label, methods_map in (("Python", py_methods), ("Go", go_methods), ("C++", cpp_methods)):
-        print(f"=== {label} binding — methods on opaque handles NOT covered by hand-written class ===")
+        print(f"=== {label} binding - methods on opaque handles NOT covered by hand-written class ===")
         total_missing = 0
         for handle in sorted(abi["opaque_types"]):
             cls = to_camel(handle)

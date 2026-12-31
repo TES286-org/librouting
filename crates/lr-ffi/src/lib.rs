@@ -7,15 +7,15 @@
 //! Every entry point wraps its body in [`guard`] (`catch_unwind`) so a panic
 //! can never unwind across the C ABI: when one is caught, the thread-local
 //! last-error string is set to "panic caught in FFI" (see [`lr_last_error`])
-//! and the entry point returns its documented error value — `LR_ERR_PANIC`
+//! and the entry point returns its documented error value - `LR_ERR_PANIC`
 //! (-4, [`LrError::Panic`]) for integer returns, NULL for pointer returns
 //! (e.g. `lr_router_new`), 0 for usize/u32 returns and `()` for void
 //! returns. The catch-and-return path is the unwind contract: `cargo test`
 //! and debug builds run it. The workspace's `[profile.release]` sets
 //! `panic = "abort"`, so a release-built library panics straight to
-//! process termination — no unwind crosses the C ABI there either, and
+//! process termination - no unwind crosses the C ABI there either, and
 //! `LR_ERR_PANIC` never surfaces from a release artifact (see
-//! `docs/ffi_design.md` §2, "What the barrier does not catch").
+//! `docs/ffi_design.md` section 2, "What the barrier does not catch").
 //! Returned Rust memory is owned by the caller and must be freed
 //! via the matching `lr_*_free` / `lr_*_destroy` functions.
 //!
@@ -135,14 +135,14 @@ pub use handle::{lr_bytes_t, lr_roa_store_t, lr_router_t};
 /// Run `f` inside a `catch_unwind` barrier so a panic cannot unwind across
 /// the C ABI. Returns `None` when `f` panics (the panic is swallowed); the
 /// caller is responsible for recording the error and returning its
-/// documented error code — see [`guarded`], which does exactly that.
+/// documented error code - see [`guarded`], which does exactly that.
 pub(crate) fn guard<T>(f: impl FnOnce() -> T) -> Option<T> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
 }
 
 /// Run `f` inside the [`guard`] barrier. When `f` panics, records "panic
 /// caught in FFI" in the thread-local last-error string and returns
-/// `fallback` — the entry point's documented panic value (`LR_ERR_PANIC`
+/// `fallback` - the entry point's documented panic value (`LR_ERR_PANIC`
 /// for integer returns, NULL for pointer returns, 0 for usize/u32 returns,
 /// `()` for void returns).
 pub(crate) fn guarded<T>(f: impl FnOnce() -> T, fallback: T) -> T {

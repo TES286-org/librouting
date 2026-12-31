@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Multi-protocol SIGHUP reload coverage: the daemon-level surfaces the
-# embedded BGP engine owns — the `[damping]` tuning, the inline `roa`
-# tables — apply on a multi-protocol daemon's reload.
+# embedded BGP engine owns - the `[damping]` tuning, the inline `roa`
+# tables - apply on a multi-protocol daemon's reload.
 #
 # The supervisor's daemon-wide reload passes the handles it owns to the
 # shared `reload_config` and leaves the BGP-engine-owned ones to the
@@ -42,7 +42,7 @@ command -v ip >/dev/null 2>&1 || {
     exit 0
 }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -173,7 +173,7 @@ AFTER=$(grep -c "reload: roa table" "$OUT/daemon.log" || true)
     exit 1
 }
 if grep -q "reload: damping re-tuned.*reload: damping re-tuned" "$OUT/daemon.log"; then
-    : # not expected — per-line grep below covers it
+    : # not expected - per-line grep below covers it
 fi
 RETUNES=$(grep -c "reload: damping re-tuned" "$OUT/daemon.log" || true)
 [ "$RETUNES" = "1" ] || {
@@ -184,7 +184,7 @@ RETUNES=$(grep -c "reload: damping re-tuned" "$OUT/daemon.log" || true)
 echo "   steady-state reload stays quiet"
 # The restart-required surface keeps the startup file as its base (the
 # daemon never applies the moved endpoint), so a SIGHUP that still
-# carries the edit reports the line again — the operator who keeps
+# carries the edit reports the line again - the operator who keeps
 # HUPing is reminded the endpoint is still unapplied. One line per
 # SIGHUP, none extra: exactly two after the two SIGHUPs that carried
 # the edit.

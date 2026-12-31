@@ -1,7 +1,7 @@
-//! Unit tests for the DBD/LSR exchange driver (RFC 2328 §10.3–§10.8).
+//! Unit tests for the DBD/LSR exchange driver (RFC 2328 sections 10.3-10.8).
 //!
 //! The scenarios drive two `DbExchange` instances against each other
-//! through a scripted packet pump — the same conversation BIRD runs,
+//! through a scripted packet pump - the same conversation BIRD runs,
 //! with both role assignments exercised.
 
 use super::*;
@@ -15,7 +15,7 @@ use crate::origination::{originate_router_lsa, RouterLsaFlags, RouterLsaLink};
 use crate::packet::OSPF_V3_OPTIONS_DEFAULT;
 
 const US: u32 = 0x0a00_0001; // 10.0.0.1
-const THEM: u32 = 0x0a00_0002; // 10.0.0.2 (higher — master by §10.3)
+const THEM: u32 = 0x0a00_0002; // 10.0.0.2 (higher - master by section 10.3)
 const AREA: u32 = 0;
 const MTU: u16 = 1500;
 const NOW: u64 = 1_000;
@@ -24,8 +24,8 @@ fn neighbor(rid: u32) -> OspfNeighbor {
     OspfNeighbor::new(lr_core::addr::RouterId::from_u32(rid))
 }
 
-/// A neighbor already at ExStart — the state the runtime has reached
-/// via Hellos when the DBD exchange begins (§9.5.4 → §10.2 AdjOk).
+/// A neighbor already at ExStart - the state the runtime has reached via Hellos
+/// when the DBD exchange begins (section 9.5.4 -> section 10.2 AdjOk).
 fn neighbor_at_exstart(rid: u32) -> OspfNeighbor {
     let mut n = neighbor(rid);
     let hello = NeighborEvent::HelloSeen {
@@ -33,9 +33,9 @@ fn neighbor_at_exstart(rid: u32) -> OspfNeighbor {
         bdr: 0,
         priority: 1,
     };
-    n.step(hello.clone()); // Down → Init
-    n.step(hello); // Init → 2-Way (we are listed)
-    n.step(NeighborEvent::AdjOk { proceed: true }); // 2-Way → ExStart
+    n.step(hello.clone()); // Down -> Init
+    n.step(hello); // Init -> 2-Way (we are listed)
+    n.step(NeighborEvent::AdjOk { proceed: true }); // 2-Way -> ExStart
     assert_eq!(n.state, NeighborState::ExStart);
     n
 }
@@ -60,7 +60,7 @@ fn slave_negotiation_and_full_exchange_with_master() {
     //   1. both send initial DBDs
     //   2. US (slave) adopts THEM's seq, answers with its headers
     //   3. THEM (master) bumps seq, sends its headers
-    //   4. US echoes; both M=0 → Loading
+    //   4. US echoes; both M=0 -> Loading
     //   5. US requests THEM's LSA (LSR); THEM answers LSU; US acks
     //   6. US reaches Full; THEM's queue (our LSA) is served back
     let our_lsdb = lsdb_with(
@@ -94,7 +94,7 @@ fn slave_negotiation_and_full_exchange_with_master() {
         "initial DBD carries I|M|MS"
     );
 
-    // 2. US receives THEM's initial → slave, answers with headers.
+    // 2. US receives THEM's initial -> slave, answers with headers.
     let step_us = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
     assert_eq!(step_us.outbound.len(), 1, "slave answers immediately");
 
@@ -115,7 +115,7 @@ fn slave_negotiation_and_full_exchange_with_master() {
     assert_eq!(us.phase(), Phase::Exchange);
     assert_eq!(us_nbr.state, NeighborState::Exchange);
 
-    // 3. THEM receives US's initial (lower id) — ignored — then US's
+    // 3. THEM receives US's initial (lower id) - ignored - then US's
     //    answer: master is negotiated, sends its own headers, seq+1.
     let step_noise = them.on_db_desc(body_db_desc(&us_init), US, &their_lsdb, &mut them_nbr, NOW);
     assert!(
@@ -136,8 +136,8 @@ fn slave_negotiation_and_full_exchange_with_master() {
     assert_eq!(them_nbr.state, NeighborState::Exchange);
 
     // 4. US processes the master's page: queues THEIR LSA (missing),
-    //    answers M=0 (no more of ours) and — the exchange now being
-    //    complete on both sides — emits its LS-Request in the same step.
+    //    answers M=0 (no more of ours) and - the exchange now being
+    //    complete on both sides - emits its LS-Request in the same step.
     let step_us = us.on_db_desc(master_dd, THEM, &our_lsdb, &mut us_nbr, NOW + 10);
     let slave_final = step_us
         .outbound
@@ -160,8 +160,8 @@ fn slave_negotiation_and_full_exchange_with_master() {
         .find(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8)
         .expect("slave emits its LSR at exchange completion");
 
-    // 5. THEM receives the slave's final echo (M=0, same seq) → both
-    //    done → THEM enters Loading and requests OUR LSA.
+    // 5. THEM receives the slave's final echo (M=0, same seq) -> both
+    //    done -> THEM enters Loading and requests OUR LSA.
     let step_them = them.on_db_desc(slave_final, US, &their_lsdb, &mut them_nbr, NOW + 20);
     assert_eq!(them.phase(), Phase::Loading);
     assert_eq!(them_nbr.state, NeighborState::Loading);
@@ -223,12 +223,12 @@ fn slave_negotiation_and_full_exchange_with_master() {
     assert!(step_them.newly_full);
 }
 
-/// RFC 2328 §13.3 step 1(d): an LSA the driver transmits as a
-/// reliable flood — the Exchange-phase answer to a Database
-/// Description page that lists an older instance — is reported in
+/// RFC 2328 section 13.3 step 1(d): an LSA the driver transmits as a
+/// reliable flood - the Exchange-phase answer to a Database
+/// Description page that lists an older instance - is reported in
 /// `ExchangeStep::flooded` so the caller records it on the
 /// neighbor's Link state retransmission list. The LS-Request reply
-/// path (§10.7) must NOT report floods: "These LSAs should NOT be
+/// path (section 10.7) must NOT report floods: "These LSAs should NOT be
 /// placed on the Link state retransmission list".
 #[test]
 fn exchange_newer_lsa_answer_is_reported_as_a_flood() {
@@ -245,7 +245,7 @@ fn exchange_newer_lsa_answer_is_reported_as_a_flood() {
             mask: 0xffff_ff00,
             metric: 1,
         }],
-        // prev_seq 0x8000_0001 — the instance originates at 0x8000_0002,
+        // prev_seq 0x8000_0001 - the instance originates at 0x8000_0002,
         // one newer than the peer's.
         Some(0x8000_0001),
     )
@@ -261,7 +261,7 @@ fn exchange_newer_lsa_answer_is_reported_as_a_flood() {
                 mask: 0xffff_ff00,
                 metric: 1,
             }],
-            None, // first instance — 0x8000_0001, one older than ours
+            None, // first instance - 0x8000_0001, one older than ours
         )
         .unwrap(),
         0,
@@ -283,7 +283,7 @@ fn exchange_newer_lsa_answer_is_reported_as_a_flood() {
         "the equal-instance page floods nothing"
     );
 
-    // THEM's master page lists X at the older sequence — our answer
+    // THEM's master page lists X at the older sequence - our answer
     // carries our newer instance as a reliable flood.
     let master_dd = body_db_desc(&step_them.outbound[0]).clone();
     let step_us = us.on_db_desc(&master_dd, THEM, &our_lsdb, &mut us_nbr, NOW + 10);
@@ -306,7 +306,7 @@ fn exchange_newer_lsa_answer_is_reported_as_a_flood() {
         .expect("the flood's LS-Update packet");
     assert_eq!(body_ls_update(lsu).len(), 1);
 
-    // The LS-Request reply path must NOT report floods (§10.7). THEMs
+    // The LS-Request reply path must NOT report floods (section 10.7). THEMs
     // request our newer X; the answer carries the same instance but
     // no retransmission-list obligation.
     let request = LsRequestBody {
@@ -320,14 +320,14 @@ fn exchange_newer_lsa_answer_is_reported_as_a_flood() {
     assert_eq!(us_answer.outbound.len(), 1, "the reply LS-Update");
     assert!(
         us_answer.flooded.is_empty(),
-        "an LS-Request reply never joins the retransmission list (§10.7)"
+        "an LS-Request reply never joins the retransmission list (section 10.7)"
     );
 }
 
 #[test]
 fn master_role_when_peer_router_id_is_lower() {
     // Mirror of the main scenario from THEM's perspective: feed US's
-    // initial into THEM after THEM sent its own — but here we test the
+    // initial into THEM after THEM sent its own - but here we test the
     // router whose id is HIGHER and receives a slave's initial first.
     let our_lsdb = lsdb_with(THEM, &[]);
     let their_lsdb = lsdb_with(US, &[]);
@@ -376,7 +376,7 @@ fn sequence_mismatch_restarts_negotiation() {
     let step = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
     assert_eq!(us.phase(), Phase::Exchange);
 
-    // A master DBD with a WRONG sequence → mismatch → ExStart + a
+    // A master DBD with a WRONG sequence -> mismatch -> ExStart + a
     // fresh initial DBD.
     let mut bad = body_db_desc(&step.outbound[0]).clone();
     bad.dd_seq = 99;
@@ -399,7 +399,7 @@ fn duplicate_master_db_desc_makes_slave_repeat_answer() {
     let step = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
     let first = body_db_desc(&step.outbound[0]);
     // The master re-delivers the same initial (duplicate): the slave
-    // repeats its answer (§10.6 duplicate handling).
+    // repeats its answer (section 10.6 duplicate handling).
     let step = us.on_db_desc(
         body_db_desc(&them_init),
         THEM,
@@ -409,9 +409,9 @@ fn duplicate_master_db_desc_makes_slave_repeat_answer() {
     );
     let _ = first;
     // THEM's initial re-delivered after negotiation is a duplicate by
-    // I/M/MS bits + Options + sequence → the slave repeats its answer,
+    // I/M/MS bits + Options + sequence -> the slave repeats its answer,
     // and the repeated packet is the *echo* (no I bit, the master's
-    // sequence) — not a fresh initial from a mismatch restart.
+    // sequence) - not a fresh initial from a mismatch restart.
     assert_eq!(
         step.outbound.len(),
         1,
@@ -430,13 +430,12 @@ fn duplicate_master_db_desc_makes_slave_repeat_answer() {
 
 #[test]
 fn exchange_duplicate_master_page_repeats_the_slave_echo() {
-    // RFC 2328 §10.6/§10.8: the master retransmits its DBD page when
-    // the slave's echo never arrives. The slave must recognize the
-    // duplicate — same I/M/MS bits, Options and DD sequence as the
-    // last DBD *received* — and repeat its own last DBD. The old code
-    // ran the sequence check instead (`seq + 1` expected, `seq`
-    // delivered) and tore the adjacency back to ExStart on a single
-    // lost echo.
+    // RFC 2328 section 10.6/section 10.8: the master retransmits its DBD page
+    // when the slave's echo never arrives. The slave must recognize the
+    // duplicate - same I/M/MS bits, Options and DD sequence as the last DBD
+    // *received* - and repeat its own last DBD. The old code ran the sequence
+    // check instead (`seq + 1` expected, `seq` delivered) and tore the
+    // adjacency back to ExStart on a single lost echo.
     let our_lsdb = lsdb_with(US, &[]);
     let their_lsdb = lsdb_with(THEM, &[]);
     let mut us = exchange(US, &their_lsdb);
@@ -500,7 +499,7 @@ fn exchange_duplicate_master_page_repeats_the_slave_echo() {
 
 #[test]
 fn exchange_duplicate_slave_echo_is_discarded_by_the_master() {
-    // RFC 2328 §10.6: in Exchange the master discards duplicate DBDs.
+    // RFC 2328 section 10.6: in Exchange the master discards duplicate DBDs.
     // The slave's RxmtInterval poll repeats its pending echo while the
     // master's next page is in flight; the repeat arrives after the
     // master already advanced the sequence. The old code read that as
@@ -534,7 +533,7 @@ fn exchange_duplicate_slave_echo_is_discarded_by_the_master() {
     assert_eq!(us_answer.dd_seq, 7);
 
     // THEM negotiates on the echo and sends its first page (M=1: one
-    // more page follows — one header fits per page at this MTU).
+    // more page follows - one header fits per page at this MTU).
     let step = them.on_db_desc(&us_answer, US, &them_lsdb, &mut them_nbr, NOW);
     assert_eq!(them.phase(), Phase::Exchange);
     let master_page1 = body_db_desc(&step.outbound[0]).clone();
@@ -556,7 +555,7 @@ fn exchange_duplicate_slave_echo_is_discarded_by_the_master() {
     assert_eq!(master_page2.dd_seq, 9);
     assert_eq!(master_page2.flags & DD_M, 0, "the master's last page");
 
-    // The slave's poll repeats the echo of page 1 — a duplicate at
+    // The slave's poll repeats the echo of page 1 - a duplicate at
     // the master, which has already advanced to seq 9.
     let step = them.on_db_desc(&slave_echo, US, &them_lsdb, &mut them_nbr, NOW + 30);
     assert_eq!(
@@ -590,11 +589,11 @@ fn exchange_duplicate_slave_echo_is_discarded_by_the_master() {
 
 #[test]
 fn loading_duplicate_master_page_repeats_the_slave_final_echo() {
-    // RFC 2328 §10.6: in Loading/Full the only legal DBD is a
+    // RFC 2328 section 10.6: in Loading/Full the only legal DBD is a
     // duplicate of the last one received. The master's retransmitted
     // final page carries the MS bit; the slave's own last DBD does
     // not. The old code compared the incoming packet against the
-    // slave's own last *transmission* — the MS-bit difference made
+    // slave's own last *transmission* - the MS-bit difference made
     // every master retransmission a SeqNumberMismatch.
     let our_lsdb = lsdb_with(
         US,
@@ -649,7 +648,7 @@ fn loading_master_discards_duplicate_slave_final_echo() {
     // The master's counterpart: the slave repeats its final echo (its
     // poll fired, or the master's LSU/LSR traffic delayed the
     // transition) after the master already reached Loading. The old
-    // code compared against the master's own last transmission — the
+    // code compared against the master's own last transmission - the
     // flags could never match, so the adjacency restarted.
     let our_lsdb = lsdb_with(
         US,
@@ -682,7 +681,7 @@ fn loading_master_discards_duplicate_slave_final_echo() {
     let _ = them.on_db_desc(&slave_final, US, &their_lsdb, &mut them_nbr, NOW + 30);
     assert_eq!(them.phase(), Phase::Loading);
 
-    // The slave's final echo crosses again — a duplicate at the
+    // The slave's final echo crosses again - a duplicate at the
     // master in Loading. The master discards it.
     let step = them.on_db_desc(&slave_final, US, &their_lsdb, &mut them_nbr, NOW + 40);
     assert_eq!(
@@ -699,9 +698,9 @@ fn loading_master_discards_duplicate_slave_final_echo() {
 
 #[test]
 fn options_change_mid_exchange_restarts_the_adjacency() {
-    // RFC 2328 §10.6: in Exchange, a packet whose Options field
+    // RFC 2328 section 10.6: in Exchange, a packet whose Options field
     // differs from the one previously received from the neighbor is a
-    // SeqNumberMismatch (§10.8: a capability change restarts the
+    // SeqNumberMismatch (section 10.8: a capability change restarts the
     // exchange). The old code accepted the packet silently.
     let our_lsdb = lsdb_with(US, &[]);
     let their_lsdb = lsdb_with(THEM, &[]);
@@ -820,7 +819,7 @@ fn with_rxmt_interval_overrides_poll_wait() {
     assert!(us.poll(NOW + 499).is_empty());
     // At 500 ms + 1: the master repeats its pending DBD. (With the
     // default 5 s `RXMT_INTERVAL_MS` this `NOW + 501` would be far
-    // below the wait and the poll would return nothing — pinning the
+    // below the wait and the poll would return nothing - pinning the
     // override is what makes the test meaningful.)
     let retrans = us.poll(NOW + 501);
     assert_eq!(retrans.len(), 1);
@@ -839,10 +838,10 @@ fn with_rxmt_interval_clamps_zero_to_one_ms() {
 #[test]
 fn poll_retransmits_initial_db_desc_in_exstart() {
     // The broadcast-segment deadlock (interop `ospf_broadcast.sh`
-    // hangs): the master's initial DBD is lost — or dropped by a peer
-    // whose §10.4 DR/BDR gate has not opened yet — while the peer
+    // hangs): the master's initial DBD is lost - or dropped by a peer
+    // whose section 10.4 DR/BDR gate has not opened yet - while the peer
     // later enters ExStart and sends its own initial, which the master
-    // ignores by design (§10.3: only the slave reacts to the master's
+    // ignores by design (section 10.3: only the slave reacts to the master's
     // initial). Without an ExStart retransmission both sides wait
     // forever while Hellos keep the neighbor alive. BIRD's
     // `dbdes_timer_hook` resends in NEIGHBOR_EXSTART; so must `poll`.
@@ -853,13 +852,13 @@ fn poll_retransmits_initial_db_desc_in_exstart() {
     let mut slave = exchange(US, &their_lsdb);
     let mut slave_nbr = neighbor_at_exstart(THEM);
 
-    // 1. The master (higher router-id) sends its initial DBD …
+    // 1. The master (higher router-id) sends its initial DBD ...
     let master_init = master.initial_db_desc(9, NOW);
-    // … and it is LOST on the wire (never fed to the slave).
+    // ... and it is LOST on the wire (never fed to the slave).
 
-    // 2. The slave enters ExStart later and sends its own initial …
+    // 2. The slave enters ExStart later and sends its own initial ...
     let slave_init = slave.initial_db_desc(21, NOW + 500);
-    // … which the master correctly ignores (§10.3: a master waits for
+    // ... which the master correctly ignores (section 10.3: a master waits for
     // the slave's echo, not its initial).
     let step = master.on_db_desc(
         body_db_desc(&slave_init),
@@ -876,7 +875,7 @@ fn poll_retransmits_initial_db_desc_in_exstart() {
     assert!(slave.poll(NOW + 500).is_empty());
 
     // 4. After RxmtInterval: the master repeats its initial DBD
-    // verbatim (this is the fix — previously ExStart never repeated).
+    // verbatim (this is the fix - previously ExStart never repeated).
     let retrans = master.poll(NOW + RXMT_INTERVAL_MS + 501);
     assert_eq!(retrans.len(), 1);
     assert_eq!(body_db_desc(&retrans[0]), body_db_desc(&master_init));
@@ -910,7 +909,7 @@ fn poll_retransmits_initial_db_desc_in_exstart() {
 fn slave_repeats_its_initial_db_desc_in_exstart() {
     // The slave's initial is also repeated in ExStart (BIRD resends
     // for both roles): a duplicate at the master is ignored, so the
-    // repetition is safe — and it keeps the conversation alive when
+    // repetition is safe - and it keeps the conversation alive when
     // the master has not yet consumed the slave's first answer.
     let our_lsdb = lsdb_with(US, &[]);
     let mut slave = exchange(US, &our_lsdb);
@@ -956,9 +955,9 @@ fn header_paging_respects_mtu() {
 
     // The master keeps advancing the sequence; every slave answer
     // carries the next single header. The crafted pages carry the
-    // same Options as the master's initial — a real master (BIRD:
+    // same Options as the master's initial - a real master (BIRD:
     // `ifa->oa->options`, dbdes.c) sends one constant Options value
-    // for the whole exchange, and §10.6 makes a mid-exchange change
+    // for the whole exchange, and section 10.6 makes a mid-exchange change
     // a SeqNumberMismatch.
     let them_options = body_db_desc(&them_init).options;
     let mut seq = body_db_desc(&them_init).dd_seq;
@@ -1007,9 +1006,9 @@ fn header_paging_respects_mtu() {
 // exercised in `codec.rs` (`v3_dbdesc_uses_24bit_options_and_flags_at_offset_5`,
 // `v3_ls_request_reserved_word_leads_16bit_type`,
 // `v3_lsu_carries_full_16bit_lsa_type_on_the_wire`); these tests pin
-// the *exchange driver's* v3-specific behaviour — the default
+// the *exchange driver's* v3-specific behaviour - the default
 // Options set on the initial DBD, the version-aware paging overhead
-// (v2: 52 bytes; v3: 68 bytes — IPv6 + OSPFv3 header + v3 DBD body),
+// (v2: 52 bytes; v3: 68 bytes - IPv6 + OSPFv3 header + v3 DBD body),
 // and a full master/slave negotiation that drives a v3 Router-LSA
 // (LS type 0x2001) through the LSR/LSU/LSAck conversation to Full.
 
@@ -1018,12 +1017,12 @@ fn v3_exchange(rid: u32, lsdb: &Lsdb) -> DbExchange {
     DbExchange::with_version(rid, AREA, MTU, OspfVersion::V3)
 }
 
-/// Originate a v3 Router-LSA (RFC 5340 §A.4.3, LS type 0x2001) for one
+/// Originate a v3 Router-LSA (RFC 5340 section A.4.3, LS type 0x2001) for one
 /// point-to-point link. The v3 Router-LSA body shape is `bits(1) |
 /// options(3) | links` (no link-count field; descriptors run to the
-/// end of the LSA). A regular IPv6 router sets no router-type bits —
+/// end of the LSA). A regular IPv6 router sets no router-type bits -
 /// the V6 and R capabilities ride the Options word
-/// (`OSPF_V3_OPTIONS_DEFAULT`) — plus `ROUTER_BIT_E` if it originates
+/// (`OSPF_V3_OPTIONS_DEFAULT`) - plus `ROUTER_BIT_E` if it originates
 /// AS-external LSAs.
 fn v3_lsdb_with(router_id: u32, links: &[V3RouterLink]) -> Lsdb {
     let mut lsdb = Lsdb::new();
@@ -1045,11 +1044,11 @@ fn v3_p2p_link(metric: u16, neighbor_iface: u32, neighbor_rid: u32) -> V3RouterL
     }
 }
 
-/// The v3 driver's initial DBD carries the RFC 5340 §A.2 default
+/// The v3 driver's initial DBD carries the RFC 5340 section A.2 default
 /// Options set (V6 | E | R = 0x13), not the v2 E | O set. Without
 /// this pin, a future regression that flipped the version check in
 /// `with_version` would silently advertise v2 options on a v3 DBD,
-/// which §A.4.1 forbids (the V6 bit is mandatory for IPv6 routing
+/// which section A.4.1 forbids (the V6 bit is mandatory for IPv6 routing
 /// participation; the R bit signals a router that contributes to
 /// forwarding).
 #[test]
@@ -1060,13 +1059,13 @@ fn v3_initial_db_desc_carries_v3_default_options() {
     let dd = body_db_desc(&init);
     assert_eq!(
         dd.options, OSPF_V3_OPTIONS_DEFAULT,
-        "v3 DBD advertises V6|R|E (RFC 5340 §A.2)"
+        "v3 DBD advertises V6|R|E (RFC 5340 section A.2)"
     );
     assert_eq!(dd.options, 0x13, "V6(0x01) | E(0x02) | R(0x10) = 0x13");
     assert_eq!(
         dd.flags,
         DD_I | DD_M | DD_MS,
-        "v3 initial DBD still carries I|M|MS (RFC 2328 §10.3 unchanged by 5340)"
+        "v3 initial DBD still carries I|M|MS (RFC 2328 section 10.3 unchanged by 5340)"
     );
 }
 
@@ -1077,7 +1076,7 @@ fn v3_initial_db_desc_carries_v3_default_options() {
 /// of headroom that does not actually exist on the wire (the real
 /// headroom is `60 - 68 = -8`, i.e. the DBD body alone does not fit),
 /// and `next_our_chunk` would return `1` header per page anyway
-/// (the `.max(1)` floor) — silently emitting oversized DBDs.
+/// (the `.max(1)` floor) - silently emitting oversized DBDs.
 #[test]
 fn v3_with_version_clamps_iface_mtu_to_v3_overhead() {
     let ex = DbExchange::with_version(US, AREA, 60, OspfVersion::V3);
@@ -1093,12 +1092,12 @@ fn v3_with_version_clamps_iface_mtu_to_v3_overhead() {
 /// The v3 paging arithmetic uses the v3 overhead (68). The
 /// `header_paging_respects_mtu` test pins the v2 case at
 /// `DD_OVERHEAD_V2 + LSA_HEADER_LEN + 4` (one header per page); this
-/// is the v3 mirror — `DD_OVERHEAD_V3 + LSA_HEADER_LEN + 4` (still
+/// is the v3 mirror - `DD_OVERHEAD_V3 + LSA_HEADER_LEN + 4` (still
 /// one header per page, but the arithmetic would yield TWO without
 /// the version-aware overhead, since `92 - 52 = 40 = 2 * 20`).
 ///
 /// Three v3 Router-LSAs (each 0x2001 with one point-to-point link)
-/// drive three pages — one LSA header per page, M clear on the last.
+/// drive three pages - one LSA header per page, M clear on the last.
 #[test]
 fn v3_header_paging_uses_v3_aware_overhead() {
     let mut lsdb = Lsdb::new();
@@ -1158,7 +1157,7 @@ fn v3_header_paging_uses_v3_aware_overhead() {
         }
     }
 
-    // Three headers total, one per page, M clear on the last — same
+    // Three headers total, one per page, M clear on the last - same
     // invariant as `header_paging_respects_mtu`, just with the v3
     // overhead.
     assert_eq!(pages.len(), 3, "three pages at one header each");
@@ -1169,7 +1168,7 @@ fn v3_header_paging_uses_v3_aware_overhead() {
         0,
         "final v3 page clears More"
     );
-    // Each paged LSA header is a v3 Router-LSA (LS type 0x2001) —
+    // Each paged LSA header is a v3 Router-LSA (LS type 0x2001) -
     // pins that the v3 LSDB walk produces 16-bit ls_type values and
     // not v2's 8-bit `1`.
     for page in &pages {
@@ -1183,12 +1182,12 @@ fn v3_header_paging_uses_v3_aware_overhead() {
     assert_eq!(pages[2].dd_seq, seq);
 }
 
-/// Full v3 master/slave exchange — the v3 mirror of
+/// Full v3 master/slave exchange - the v3 mirror of
 /// `slave_negotiation_and_full_exchange_with_master`. Each side has
 /// one v3 Router-LSA (LS type 0x2001) describing a point-to-point
 /// link; the scripted conversation is identical to the v2 case
-/// (initials cross → slave answers → master bumps seq and pages →
-/// both M=0 → Loading → LSR/LSU cross → both Full). The v3-specific
+/// (initials cross -> slave answers -> master bumps seq and pages ->
+/// both M=0 -> Loading -> LSR/LSU cross -> both Full). The v3-specific
 /// assertions pin: (a) the DD Options word is V6|R|E on every DD we
 /// send; (b) the LSR entry carries the 16-bit v3 LS type; (c) the
 /// LSU round-trips the original v3 Router-LSA unchanged.
@@ -1202,7 +1201,7 @@ fn v3_slave_negotiation_and_full_exchange_with_master() {
     let mut them = v3_exchange(THEM, &their_lsdb);
     let mut them_nbr = neighbor_at_exstart(THEM);
 
-    // 1. Initial DBDs cross. Both advertise V6|R|E (RFC 5340 §A.2).
+    // 1. Initial DBDs cross. Both advertise V6|R|E (RFC 5340 section A.2).
     let us_init = us.initial_db_desc(US + 1, NOW);
     let them_init = them.initial_db_desc(THEM + 1, NOW);
     assert_eq!(
@@ -1221,7 +1220,7 @@ fn v3_slave_negotiation_and_full_exchange_with_master() {
         "v3 initial DBD carries I|M|MS"
     );
 
-    // 2. US receives THEM's initial (higher id) → slave, answers with
+    // 2. US receives THEM's initial (higher id) -> slave, answers with
     //    its own v3 Router-LSA header.
     let step_us = us.on_db_desc(body_db_desc(&them_init), THEM, &our_lsdb, &mut us_nbr, NOW);
     assert_eq!(step_us.outbound.len(), 1);
@@ -1240,7 +1239,7 @@ fn v3_slave_negotiation_and_full_exchange_with_master() {
     assert_eq!(us_nbr.state, NeighborState::Exchange);
 
     // 3. THEM receives US's initial (lower id, ignored) then US's
-    //    answer → master is negotiated, sends its own v3 headers,
+    //    answer -> master is negotiated, sends its own v3 headers,
     //    seq+1.
     let step_noise = them.on_db_desc(body_db_desc(&us_init), US, &their_lsdb, &mut them_nbr, NOW);
     assert!(step_noise.outbound.is_empty());
@@ -1280,7 +1279,7 @@ fn v3_slave_negotiation_and_full_exchange_with_master() {
         "v3 LSR entry carries the 16-bit LS type 0x2001"
     );
 
-    // 5. THEM receives the slave's final echo → enters Loading, LSRs
+    // 5. THEM receives the slave's final echo -> enters Loading, LSRs
     //    OUR LSA.
     let step_them = them.on_db_desc(slave_final, US, &their_lsdb, &mut them_nbr, NOW + 20);
     assert_eq!(them.phase(), Phase::Loading);
@@ -1363,10 +1362,10 @@ fn body_ls_update(p: &OspfPacket) -> &Vec<Lsa> {
     }
 }
 
-// ----- MTU paging of the Loading-phase packets (RFC 2328 §10.9 /
-// RFC 5340 §A.1 / §A.5) -----
+// ----- MTU paging of the Loading-phase packets (RFC 2328 section 10.9 /
+// RFC 5340 section A.1 / section A.5) -----
 
-/// A synthetic Router-LSA header — the exchange driver only reads
+/// A synthetic Router-LSA header - the exchange driver only reads
 /// `(ls_type, link_state_id, advertising_router)` when queueing
 /// requests and matching answers, so the body never needs to decode.
 fn header_i(i: u32) -> LsaHeader {
@@ -1406,7 +1405,7 @@ fn slave_loading_with(total: usize) -> (DbExchange, OspfNeighbor, ExchangeStep) 
     let step_them = them.on_db_desc(&answer, US, &their_lsdb, &mut them_nbr, NOW);
     let master_dd = body_db_desc(&step_them.outbound[0]).clone();
 
-    // The master's single page describes `total` LSAs at once — as if
+    // The master's single page describes `total` LSAs at once - as if
     // several MTU-bounded pages had been concatenated; the driver
     // queues every header it does not hold.
     let mut big_master_dd = master_dd.clone();
@@ -1418,9 +1417,9 @@ fn slave_loading_with(total: usize) -> (DbExchange, OspfNeighbor, ExchangeStep) 
 }
 
 /// The LSAs whose headers a page carried, as `Lsa` values an
-/// LS-Update could deliver. Every instance is finalized — a real
-/// peer's LSU carries a valid §C.4 checksum, and the receive path
-/// (§13 step 1) discards an LSA whose checksum does not verify.
+/// LS-Update could deliver. Every instance is finalized - a real
+/// peer's LSU carries a valid section C.4 checksum, and the receive path
+/// (section 13 step 1) discards an LSA whose checksum does not verify.
 fn lsas_for(page: &LsRequestBody) -> Vec<Lsa> {
     page.entries
         .iter()
@@ -1454,8 +1453,8 @@ fn body_ack(p: &OspfPacket) -> &LsAckBody {
 #[test]
 fn ls_request_pages_by_mtu_and_advances_as_answers_arrive() {
     // 300 queued requests at MTU 1500 must leave as three pages of
-    // 120/120/60 entries — one LS-Request larger than the MTU would be
-    // dropped whole on the v3 wire (RFC 5340 §A.1) and overflow the
+    // 120/120/60 entries - one LS-Request larger than the MTU would be
+    // dropped whole on the v3 wire (RFC 5340 section A.1) and overflow the
     // 16-bit packet length on v2. The next page goes out the moment
     // the in-flight one is fully answered (the FRR
     // `ospf_check_nbr_loading` / BIRD `lsrqi == SHEAD` rule), not one
@@ -1483,7 +1482,7 @@ fn ls_request_pages_by_mtu_and_advances_as_answers_arrive() {
     assert_eq!(us.pending_requests(), total - LSR_PAGE);
     assert_eq!(us.phase(), Phase::Loading);
 
-    // Page 2 answered → the last, short page.
+    // Page 2 answered -> the last, short page.
     let step = us.on_ls_update(&lsas_for(page2), &mut us_nbr);
     let next = step
         .outbound
@@ -1493,7 +1492,7 @@ fn ls_request_pages_by_mtu_and_advances_as_answers_arrive() {
     let page3 = body_ls_request(next);
     assert_eq!(page3.entries.len(), total - 2 * LSR_PAGE);
 
-    // The final answer empties the queue → Full.
+    // The final answer empties the queue -> Full.
     let step = us.on_ls_update(&lsas_for(page3), &mut us_nbr);
     assert_eq!(us.pending_requests(), 0);
     assert_eq!(us.phase(), Phase::Full);
@@ -1511,7 +1510,7 @@ fn ls_request_pages_by_mtu_and_advances_as_answers_arrive() {
 fn ls_request_retransmission_rebuilds_from_the_live_head() {
     // The retransmit arm re-sends the *outstanding* head page: the
     // entries an LS-Update already answered have left the queue, so
-    // the retransmission asks for exactly those still missing — a
+    // the retransmission asks for exactly those still missing - a
     // replay of a remembered packet would re-request answered LSAs
     // (FRR's `ospf_make_ls_req` / BIRD's `ospf_send_lsreq` rebuild
     // from the live list for the same reason).
@@ -1525,7 +1524,7 @@ fn ls_request_retransmission_rebuilds_from_the_live_head() {
     )
     .clone();
 
-    // Answer the first ten entries of the page — a partial answer
+    // Answer the first ten entries of the page - a partial answer
     // leaves the page in flight, so no next-page push happens; only
     // the retransmit timer speaks.
     let mut us_nbr = neighbor_at_exstart(US);
@@ -1564,8 +1563,8 @@ fn ls_request_retransmission_rebuilds_from_the_live_head() {
 
 #[test]
 fn ls_update_ack_pages_by_mtu() {
-    // A 200-LSA batch acknowledges as three MTU-bounded acks — one
-    // 200-header ack would never fit the wire (RFC 5340 §A.1 drops
+    // A 200-LSA batch acknowledges as three MTU-bounded acks - one
+    // 200-header ack would never fit the wire (RFC 5340 section A.1 drops
     // it whole on v3; v2 would fragment).
     let total = 3 * LSACK_PAGE - 16; // 200
     let (mut us, mut us_nbr, _step) = slave_loading_with(LSR_PAGE);
@@ -1599,10 +1598,10 @@ fn ls_update_ack_pages_by_mtu() {
     assert_eq!(seen.len(), total);
 }
 
-// ----- RFC 2328 §13 step (1): the receive-side LS checksum gate -----
+// ----- RFC 2328 section 13 step (1): the receive-side LS checksum gate -----
 
 /// A finalized Router-LSA whose checksum was corrupted after the
-/// fact — the wire form a bit flip or an injection produces.
+/// fact - the wire form a bit flip or an injection produces.
 fn corrupted_lsa(i: u32) -> Lsa {
     let mut lsa = Lsa {
         header: header_i(i),
@@ -1615,7 +1614,7 @@ fn corrupted_lsa(i: u32) -> Lsa {
 
 #[test]
 fn ls_update_discards_a_checksum_invalid_lsa() {
-    // §13 step (1): "Validate the LSA's LS checksum. If the checksum
+    // section 13 step (1): "Validate the LSA's LS checksum. If the checksum
     // turns out to be invalid, discard the LSA and get the next one
     // from the Link State Update packet." The corrupted instance is
     // not handed to the caller, is not acknowledged, and the drop is
@@ -1672,8 +1671,8 @@ fn ls_update_discards_a_checksum_invalid_lsa() {
 #[test]
 fn ls_update_corrupt_answer_does_not_satisfy_the_request_queue() {
     // The peer answers our LS-Request with an instance whose checksum
-    // does not verify. The request entry stays queued (§13 step (1)
-    // discards before the §10.9 queue match), so the retransmit
+    // does not verify. The request entry stays queued (section 13 step (1)
+    // discards before the section 10.9 queue match), so the retransmit
     // ladder keeps asking and the adjacency does not advance to Full
     // on a corrupted answer.
     let total = LSR_PAGE;
@@ -1725,10 +1724,10 @@ fn ls_update_corrupt_answer_does_not_satisfy_the_request_queue() {
 
 #[test]
 fn v3_instance_id_rides_every_outbound_header() {
-    // RFC 5340 §A.3.1: byte 14 of the v3 header is the Instance ID and
-    // §4.2.2 sends every interface's packets with it. A driver built
+    // RFC 5340 section A.3.1: byte 14 of the v3 header is the Instance ID and
+    // section 4.2.2 sends every interface's packets with it. A driver built
     // with the knob must carry it on every packet class the driver
-    // encodes — DD, LS-Request, LS-Update, LS-Ack — and a v2 driver
+    // encodes - DD, LS-Request, LS-Update, LS-Ack - and a v2 driver
     // must leave the slot alone (the auth layer owns it there).
     let lsdb = lsdb_with(US, &[]);
     let mut nbr = neighbor_at_exstart(US);
@@ -1769,11 +1768,11 @@ fn v3_instance_id_rides_every_outbound_header() {
 
 #[test]
 fn equal_sequence_is_resolved_by_checksum_in_exchange() {
-    // RFC 2328 §13.1 (the Database Exchange arm): a DBD page that
+    // RFC 2328 section 13.1 (the Database Exchange arm): a DBD page that
     // lists an instance at the SAME sequence number as the stored
     // copy but with a LARGER checksum describes the more recent
-    // instance — it joins the LS-Request queue. A page listing a
-    // SMALLER checksum than the stored copy is the older instance —
+    // instance - it joins the LS-Request queue. A page listing a
+    // SMALLER checksum than the stored copy is the older instance -
     // ours is flooded back so the neighbour converges.
     let lsa = |checksum: u16| Lsa {
         header: LsaHeader {

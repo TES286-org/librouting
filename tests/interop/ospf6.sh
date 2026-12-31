@@ -5,9 +5,9 @@
 # LSDB exchange (Router-LSA + Link-LSA + Intra-Area-Prefix-LSA) and the
 # v3 SPF publishing IPv6 routes.
 #
-#   netns r1: lr-daemon 1.1.1.1 — veth0 fd00:10::1/64, lo 2001:db8:1::1/64
-#        ↑↓ OSPFv3 multicast (ff02::5) over the veth pair, link-local src
-#   netns r2: lr-daemon 2.2.2.2 — veth1 fd00:10::2/64, lo 2001:db8:2::1/64
+#   netns r1: lr-daemon 1.1.1.1 - veth0 fd00:10::1/64, lo 2001:db8:1::1/64
+#        <-> OSPFv3 multicast (ff02::5) over the veth pair, link-local src
+#   netns r2: lr-daemon 2.2.2.2 - veth1 fd00:10::2/64, lo 2001:db8:2::1/64
 #
 # Success criteria:
 #   1. Full adjacency on both sides (daemon logs).
@@ -35,12 +35,12 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed (API queries)"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
 REPO=$(pwd)
-# Kernel FIB install is now the default — the user's requirement is
+# Kernel FIB install is now the default - the user's requirement is
 # to verify routes are installed AND the OS uses them. The old
 # `--kernel` flag is accepted for backward compatibility but is a no-op.
 export KERNEL=1
@@ -196,7 +196,7 @@ if [ "$KERNEL" = "1" ]; then
     echo "PASS: kernel FIB on r1: $KERNEL_ROUTE"
 
     echo "== kernel forwarding decision: ip -6 route get =="
-    # ip -6 route get queries the kernel's IPv6 FIB lookup — the
+    # ip -6 route get queries the kernel's IPv6 FIB lookup - the
     # actual routing decision the kernel would make for a packet to
     # that destination.
     R1_GET=$(nsenter -t "$R1" -n ip -6 route get 2001:db8:2::5 2>/dev/null || true)

@@ -1,4 +1,4 @@
-//! BGP message constructors FFI — opaque-handle builders for
+//! BGP message constructors FFI - opaque-handle builders for
 //! `BgpMessage::{Open, Update, Notification, Keepalive, RouteRefresh}`.
 //!
 //! Mirrors the Rust `lr_bgp::message::*` constructors (`Open::new`,
@@ -13,7 +13,7 @@
 //! the `lr_bgp_message_*` readers work uniformly on constructed and
 //! decoded messages.
 //!
-//! Issue #92 — gap closure: the readers existed but no constructor
+//! Issue #92 - gap closure: the readers existed but no constructor
 //! surface, so a C embedder could only decode-then-inspect, never
 //! build-then-encode.
 
@@ -33,14 +33,14 @@ use crate::handle::{box_bgp_message, lr_bgp_message_t};
 
 const LR_ERR_NULL: i32 = LrError::Null as i32;
 
-/// Construct an OPEN message (RFC 4271 §4.2). `version` is forced to
-/// 4 per RFC 4271 §4.2; an `as4` flag of 1 attaches the RFC 6793
-/// four-octet-AS capability (code 65) with the full 32-bit AS — an
+/// Construct an OPEN message (RFC 4271 section 4.2). `version` is forced to
+/// 4 per RFC 4271 section 4.2; an `as4` flag of 1 attaches the RFC 6793
+/// four-octet-AS capability (code 65) with the full 32-bit AS - an
 /// AS above 65535 then travels as AS_TRANS (23456) in the 16-bit
-/// field per RFC 4893 §7. Returns NULL on a panic.
+/// field per RFC 4893 section 7. Returns NULL on a panic.
 ///
 /// Hold time 0 (use the negotiated default) or >= 3 per RFC 4271
-/// §4.2; the illegal 1-2 second values are rejected with
+/// section 4.2; the illegal 1-2 second values are rejected with
 /// `LR_ERR_OTHER` (-6) and a last-error string.
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_new_open(
@@ -53,7 +53,7 @@ pub extern "C" fn lr_bgp_message_new_open(
         || {
             if hold_time == 1 || hold_time == 2 {
                 set_last_error(format!(
-                    "illegal hold time {hold_time}s: RFC 4271 §4.2 wants 0 or >= 3"
+                    "illegal hold time {hold_time}s: RFC 4271 section 4.2 wants 0 or >= 3"
                 ));
                 return std::ptr::null_mut();
             }
@@ -78,13 +78,13 @@ pub extern "C" fn lr_bgp_message_new_open(
     )
 }
 
-/// Construct an empty UPDATE message (RFC 4271 §4.3). Use
+/// Construct an empty UPDATE message (RFC 4271 section 4.3). Use
 /// [`lr_bgp_message_update_with_withdrawn`] /
 /// [`lr_bgp_message_update_with_nlri`] / the path-attribute helpers
 /// on a `PathAttributes` handle to populate it. Returns NULL on a
 /// panic.
 ///
-/// Note: this is a bare Update — no attributes, no NLRI. A C
+/// Note: this is a bare Update - no attributes, no NLRI. A C
 /// embedder typically builds the path attributes separately and
 /// then calls this constructor as the starting point; the final
 /// message is what gets handed to `lr_bgp_codec_encode_vec`.
@@ -96,7 +96,7 @@ pub extern "C" fn lr_bgp_message_new_update() -> lr_bgp_message_t {
     )
 }
 
-/// Construct a NOTIFICATION message (RFC 4271 §4.5): the error code,
+/// Construct a NOTIFICATION message (RFC 4271 section 4.5): the error code,
 /// the subcode and the optional data payload (NULL when `data_len` is
 /// 0). Returns NULL on a panic.
 #[no_mangle]
@@ -127,7 +127,7 @@ pub unsafe extern "C" fn lr_bgp_message_new_notification(
 }
 
 /// Construct a NOTIFICATION message from a typed error code (RFC 4271
-/// §6). Maps the enum to its u8 form and forwards to
+/// section 6). Maps the enum to its u8 form and forwards to
 /// [`lr_bgp_message_new_notification`]. The `error_code` argument
 /// must be a value returned by `lr_bgp_error_code_to_u8` (or the raw
 /// RFC 4271 value). Returns NULL on a panic.
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn lr_bgp_message_new_notification_from_code(
 ) -> lr_bgp_message_t {
     match guarded(
         || unsafe {
-            // Forward to the plain constructor — the typed `from_code`
+            // Forward to the plain constructor - the typed `from_code`
             // path validates `error_code` against BgpErrorCode, but the
             // plain `new` accepts any u8 and lets the receiver decide
             // whether to treat it as an unknown code. The two paths
@@ -160,8 +160,8 @@ pub unsafe extern "C" fn lr_bgp_message_new_notification_from_code(
     }
 }
 
-/// Construct a KEEPALIVE message (RFC 4271 §4.4). The unit struct
-/// has no body — returns a handle whose only useful reader is
+/// Construct a KEEPALIVE message (RFC 4271 section 4.4). The unit struct
+/// has no body - returns a handle whose only useful reader is
 /// `lr_bgp_message_type` (which returns `LR_BGP_MSG_KEEPALIVE`).
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_new_keepalive() -> lr_bgp_message_t {
@@ -199,8 +199,8 @@ pub extern "C" fn lr_bgp_message_new_route_refresh(
     )
 }
 
-/// Construct a BoRR (Beginning-of-RIB Route Refresh) message (RFC 7313
-/// §3.2). Shorthand for `lr_bgp_message_new_route_refresh(afi, safi, 1)`.
+/// Construct a BoRR (Beginning-of-RIB Route Refresh) message (RFC 7313 section
+/// 3.2). Shorthand for `lr_bgp_message_new_route_refresh(afi, safi, 1)`.
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_new_begin_of_rib(afi: u16, safi: u8) -> lr_bgp_message_t {
     guarded(
@@ -212,8 +212,8 @@ pub extern "C" fn lr_bgp_message_new_begin_of_rib(afi: u16, safi: u8) -> lr_bgp_
     )
 }
 
-/// Construct an EoRR (End-of-RIB Route Refresh) message (RFC 7313
-/// §3.2). Shorthand for `lr_bgp_message_new_route_refresh(afi, safi, 2)`.
+/// Construct an EoRR (End-of-RIB Route Refresh) message (RFC 7313 section 3.2).
+/// Shorthand for `lr_bgp_message_new_route_refresh(afi, safi, 2)`.
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_new_end_of_rib(afi: u16, safi: u8) -> lr_bgp_message_t {
     guarded(
@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn ffi_new_open_auto_as4_off_for_2byte_as() {
-        // AS 64512 fits in 16 bits — auto-as4 attaches no capability.
+        // AS 64512 fits in 16 bits - auto-as4 attaches no capability.
         let m = lr_bgp_message_new_open_auto_as4(64512, 90, 0x0a000001);
         assert!(!m.is_null());
         assert_eq!(crate::codec::lr_bgp_message_open_param_count(m), 0);
@@ -400,7 +400,7 @@ mod tests {
         let m = lr_bgp_message_new_end_of_rib(2, 1);
         assert!(!m.is_null());
         assert_eq!(unsafe { rr_subtype(m) }, 2);
-        // EoRR for IPv6 unicast — verify the family fields too.
+        // EoRR for IPv6 unicast - verify the family fields too.
         assert_eq!(unsafe { rr_afi(m) }, 2);
         assert_eq!(unsafe { rr_safi(m) }, 1);
         unsafe { crate::codec::lr_bgp_message_free(m) };

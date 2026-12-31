@@ -16,7 +16,7 @@
 //! | Connected | BGP    | `originate_family` |
 //! | Static    | BGP    | `originate_family` |
 //!
-//! OSPF → OSPF and Babel → OSPF pipes are also supported via
+//! OSPF -> OSPF and Babel -> OSPF pipes are also supported via
 //! `ospf_redistribute`.
 //!
 //! # Withdrawal propagation
@@ -25,7 +25,7 @@
 //! redistribution follows its source route out: the BGP copies live in
 //! the router's `redistributed_bgp` map and drop when the source
 //! contribution disappears, and the OSPF externals carry their source
-//! attribution (`redistributed_ospf`) — when the source route leaves
+//! attribution (`redistributed_ospf`) - when the source route leaves
 //! the Loc-RIB (an empty ranking) or the feeding contribution
 //! vanishes (a peer path withdrawal, an unoriginated network, a
 //! removed static), the type-5/0x4005 LSAs the pipe originated are
@@ -37,9 +37,9 @@
 //! # Metric policy
 //!
 //! Each pipe can override the metric:
-//! - `MetricPolicy::Inherit` — use the source route's metric.
-//! - `MetricPolicy::Fixed(N)` — always advertise N.
-//! - `MetricPolicy::Add(N)` — source metric + N (saturating at u32::MAX).
+//! - `MetricPolicy::Inherit` - use the source route's metric.
+//! - `MetricPolicy::Fixed(N)` - always advertise N.
+//! - `MetricPolicy::Add(N)` - source metric + N (saturating at u32::MAX).
 //!
 //! # Example
 //!
@@ -100,14 +100,13 @@ pub struct RedistributionPipe {
     /// Applied to the redistributed route's `tag` slot on every target
     /// protocol: BGP re-originated routes carry `Some(pipe.tag)` (zero
     /// collapses to `None` so the absence-of-tag and tag-zero cases stay
-    /// distinct), and OSPF type-5 / type-7 externals copy `pipe.tag`
-    /// straight into the LSA's 32-bit `external_route_tag` field (RFC
-    /// 2328 §A.4.5 / RFC 3101 §2.4). The policy DSL's `ospf.tag` accessor
-    /// surfaces the OSPF value; BGP routes do not yet have a `bgp.tag`
-    /// accessor, but the field is still on the route so embedders can
-    /// read it programmatically.
+    /// distinct), and OSPF type-5 / type-7 externals copy `pipe.tag` straight
+    /// into the LSA's 32-bit `external_route_tag` field (RFC 2328 section A.4.5
+    /// / RFC 3101 section 2.4). The policy DSL's `ospf.tag` accessor surfaces
+    /// the OSPF value; BGP routes do not yet have a `bgp.tag` accessor, but the
+    /// field is still on the route so embedders can read it programmatically.
     pub tag: u32,
-    /// Optional prefix-list filter — only routes matching the list are
+    /// Optional prefix-list filter - only routes matching the list are
     /// redistributed. `None` (empty vec) = accept all. The actual filtering
     /// is done by the caller (the router checks `matches` before
     /// re-originating). A route matches when its prefix is contained in
@@ -222,11 +221,11 @@ mod tests {
     fn matches_allow_list() {
         let p = RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv2)
             .with_allow_prefixes(vec![Prefix::new_v4([203, 0, 113, 0], 24)]);
-        // 203.0.113.0/24 → matches
+        // 203.0.113.0/24 -> matches
         assert!(p.matches(&Prefix::new_v4([203, 0, 113, 0], 24)));
-        // 203.0.113.128/25 → matches (within /24)
+        // 203.0.113.128/25 -> matches (within /24)
         assert!(p.matches(&Prefix::new_v4([203, 0, 113, 128], 25)));
-        // 198.51.100.0/24 → does not match
+        // 198.51.100.0/24 -> does not match
         assert!(!p.matches(&Prefix::new_v4([198, 51, 100, 0], 24)));
     }
 
@@ -238,12 +237,12 @@ mod tests {
                 32,
             ),
         ]);
-        // 2001:db8::/32 → matches
+        // 2001:db8::/32 -> matches
         assert!(p.matches(&Prefix::new_v6(
             [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
             64,
         )));
-        // 2001:db9::/32 → does not match
+        // 2001:db9::/32 -> does not match
         assert!(!p.matches(&Prefix::new_v6(
             [0x20, 0x01, 0x0d, 0xb9, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
             64,
@@ -259,15 +258,15 @@ mod tests {
         // Allow 203.0.113.0/25 (covers 203.0.113.0 .. 203.0.113.127).
         let p = RedistributionPipe::new(Protocol::Bgp, Protocol::Ospfv2)
             .with_allow_prefixes(vec![Prefix::new_v4([203, 0, 113, 0], 25)]);
-        // 203.0.113.5/32 is inside the /25 — the high 25 bits agree.
+        // 203.0.113.5/32 is inside the /25 - the high 25 bits agree.
         assert!(
             p.matches(&Prefix::new_v4([203, 0, 113, 5], 32)),
             "non-byte-boundary host inside the allow prefix must match"
         );
         // 203.0.113.0/25 itself matches.
         assert!(p.matches(&Prefix::new_v4([203, 0, 113, 0], 25)));
-        // 203.0.113.128/25 is the other half of the /24 — outside the
-        // /25 — must NOT match.
+        // 203.0.113.128/25 is the other half of the /24 - outside the
+        // /25 - must NOT match.
         assert!(!p.matches(&Prefix::new_v4([203, 0, 113, 128], 25)));
         // 203.0.113.200/32 is also outside the /25.
         assert!(!p.matches(&Prefix::new_v4([203, 0, 113, 200], 32)));
@@ -298,8 +297,8 @@ mod tests {
             [0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x80, 0, 0, 0, 0, 0, 0, 0, 1,],
             64,
         )));
-        // 2001:db8:8000::/64 has byte 4 = 0x80 — 33rd bit set, outside
-        // the /33 — must NOT match.
+        // 2001:db8:8000::/64 has byte 4 = 0x80 - 33rd bit set, outside
+        // the /33 - must NOT match.
         assert!(!p.matches(&Prefix::new_v6(
             [0x20, 0x01, 0x0d, 0xb8, 0x80, 0x00, 0x00, 0x00, 0, 0, 0, 0, 0, 0, 0, 1,],
             64,

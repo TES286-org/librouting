@@ -268,7 +268,7 @@ typedef struct lr_ospf_grace_event_t {
     uint8_t purged;
 } lr_ospf_grace_event_t;
 
-/* OSPF structured-type opaque handles (issue #92 — mirror lr_ospf
+/* OSPF structured-type opaque handles (issue #92 - mirror lr_ospf
  * crate's pub modules: retransmit / lsdb / lsa / external). */
 typedef struct OpaqueOspfRetransmitList OpaqueOspfRetransmitList;
 typedef struct OpaqueOspfRetransmitList *lr_ospf_retransmit_t;
@@ -283,7 +283,7 @@ typedef struct OpaqueOspfExternalDest *lr_ospf_external_dest_t;
 typedef struct OpaqueOspfV3ExternalDest OpaqueOspfV3ExternalDest;
 typedef struct OpaqueOspfV3ExternalDest *lr_ospf_v3_external_dest_t;
 
-/* OSPF LSA header — fixed-layout 20-byte struct (RFC 2328 §A.4.1). */
+/* OSPF LSA header - fixed-layout 20-byte struct (RFC 2328 section A.4.1). */
 typedef struct lr_ospf_lsa_hdr_t {
     uint16_t ls_age;
     uint8_t options;
@@ -295,7 +295,8 @@ typedef struct lr_ospf_lsa_hdr_t {
     uint16_t length;
 } lr_ospf_lsa_hdr_t;
 
-/* OSPF retransmit list surface (RFC 2328 §13.5/§13.6/§13.7). */
+/* OSPF retransmit list surface (RFC 2328 section 13.5/section 13.6/section
+ * 13.7). */
 lr_ospf_retransmit_t lr_ospf_retransmit_new(void);
 void lr_ospf_retransmit_free(lr_ospf_retransmit_t r);
 uintptr_t lr_ospf_retransmit_len(lr_ospf_retransmit_t r);
@@ -321,7 +322,7 @@ int32_t lr_ospf_retransmit_poll(lr_ospf_retransmit_t r,
                                 lr_ospf_lsa_box_t **out,
                                 uintptr_t *out_count);
 
-/* OSPF LSDB surface (RFC 2328 §12). */
+/* OSPF LSDB surface (RFC 2328 section 12). */
 lr_ospf_lsdb_t lr_ospf_lsdb_new(void);
 void lr_ospf_lsdb_free(lr_ospf_lsdb_t r);
 int32_t lr_ospf_lsdb_install(lr_ospf_lsdb_t r,
@@ -396,7 +397,7 @@ uint32_t lr_ospf_external_dest_forwarding_addr(lr_ospf_external_dest_t d);
 uint32_t lr_ospf_external_dest_route_tag(lr_ospf_external_dest_t d);
 uint8_t lr_ospf_external_dest_p_bit(lr_ospf_external_dest_t d);
 
-/* OSPFv3 external destination (RFC 5340 §4.4.3.6 / §A.4.7). */
+/* OSPFv3 external destination (RFC 5340 section 4.4.3.6 / section A.4.7). */
 lr_ospf_v3_external_dest_t lr_ospf_v3_external_dest_new(const uint8_t *prefix_v4,
                                                        const uint8_t *prefix_v6,
                                                        uint8_t prefix_len,
@@ -442,8 +443,8 @@ int32_t lr_router_ospf_unredistribute_v3(lr_router_t r,
                                         struct lr_core_prefix_t prefix);
 int32_t lr_router_ospf_is_asbr(lr_router_t r);
 
-/* OSPF area type — value struct mirroring lr_router::OspfAreaType
- * (RFC 2328 §3.6 stub areas; RFC 3101 NSSA). Mirrors the Rust pub
+/* OSPF area type - value struct mirroring lr_router::OspfAreaType
+ * (RFC 2328 section 3.6 stub areas; RFC 3101 NSSA). Mirrors the Rust pub
  * API one-to-one: constructors, readers, router set/get entry
  * points. The struct is passed and returned by value. */
 struct lr_ospf_area_type_t {
@@ -470,8 +471,8 @@ int32_t lr_router_ospf_area_type(lr_router_t r,
                                  struct lr_ospf_area_type_t *out);
 
 /* OSPF DR/BDR election reporting + Router-LSA flags reader (issue #92).
- * Mirrors DefaultRouter::set_ospf_dr_state (RFC 2328 §9.4 step 7) and
- * DefaultRouter::ospf_router_lsa_flags (§A.4.2 V/E/B bits). The setter
+ * Mirrors DefaultRouter::set_ospf_dr_state (RFC 2328 section 9.4 step 7) and
+ * DefaultRouter::ospf_router_lsa_flags (section A.4.2 V/E/B bits). The setter
  * returns 0 on success with *out_changed written to 1/0; -2 invalid
  * handle; -6 unknown / non-OSPF session; -4 panic. The reader returns
  * 0 on success with the 3 boolean slots written; -2 invalid handle;
@@ -489,7 +490,7 @@ int32_t lr_router_ospf_router_lsa_flags(lr_router_t r,
 
 /* Simple router-wide readers (issue #92). Mirrors
  * DefaultRouter::enforce_first_as / add_path_max_paths /
- * roa_validate_enabled — the reader side of the existing setters.
+ * roa_validate_enabled - the reader side of the existing setters.
  * Each returns the router-wide configuration value; a NULL router
  * handle falls back to the documented default (0 / 1 / 0) so a panic
  * cannot be observed through these readers. */
@@ -547,7 +548,7 @@ int32_t lr_babel_decode(const uint8_t *data, uintptr_t len, lr_bytes_t *out);
 int32_t lr_srv6_encode_srh(const uint8_t *data, uintptr_t len, lr_bytes_t *out);
 int32_t lr_srv6_decode_srh(const uint8_t *data, uintptr_t len, lr_bytes_t *out);
 
-/* Structured BGP message inspection — opaque handle + variant readers
+/* Structured BGP message inspection - opaque handle + variant readers
  * (mirrors lr_bgp::BgpMessage). */
 typedef struct OpaqueBgpMessage OpaqueBgpMessage;
 typedef struct OpaqueBgpMessage *lr_bgp_message_t;
@@ -775,7 +776,7 @@ int32_t lr_route_metric(lr_route_t route, uint32_t *out);
 int32_t lr_route_set_tag(lr_route_t route, int32_t has_tag, uint32_t tag);
 int32_t lr_route_tag(lr_route_t route, uint32_t *out);
 
-/* Attributes container (lr_core::attr::Attributes — the generic
+/* Attributes container (lr_core::attr::Attributes - the generic
  * ordered attribute set used by BGP path attributes and OSPF/Babel
  * extra metadata). Mirrors crates/lr-ffi/src/attributes.rs. */
 lr_attributes_t lr_attributes_new(void);
@@ -803,7 +804,7 @@ int64_t lr_attributes_at(lr_attributes_t a,
                          uint8_t *out_value,
                          uintptr_t cap);
 
-/* ApplySetError helpers — apply a SetAction to a route via the
+/* ApplySetError helpers - apply a SetAction to a route via the
  * fail-closed apply_set_checked surface (lr-policy::action).
  * Mirrors crates/lr-ffi/src/policy_chain.rs. */
 uint8_t lr_apply_set_checked(lr_route_t route,
@@ -813,9 +814,10 @@ uint8_t lr_apply_set_checked(lr_route_t route,
                              uint32_t arg3);
 const char *lr_apply_set_error_name(uint8_t code);
 
-/* Per-route BGP / Babel / OSPF attribute readers (RFC 4271 §5.1,
- * RFC 4456 §8, RFC 6514 §5, RFC 7311, RFC 9231 §4, RFC 8966 §3.2/§4.6.9,
- * RFC 2328 §16 / RFC 5340 §4.1). Mirrors the C ABI surface in
+/* Per-route BGP / Babel / OSPF attribute readers (RFC 4271 section 5.1,
+ * RFC 4456 section 8, RFC 6514 section 5, RFC 7311, RFC 9231 section 4, RFC
+ * 8966 section 3.2/section 4.6.9,
+ * RFC 2328 section 16 / RFC 5340 section 4.1). Mirrors the C ABI surface in
  * crates/lr-ffi/src/route_attrs.rs. */
 int32_t lr_route_atomic_aggregate(lr_route_t route, uint8_t *out);
 int32_t lr_route_originator_id(lr_route_t route, uint8_t *out_addr, uint8_t *out_present);
@@ -901,7 +903,8 @@ int32_t lr_filter_evaluate(lr_filter_t filter,
                            int32_t *out_verdict,
                            lr_bytes_t *out_reason);
 
-/* MPLS label and label-stack codec (RFC 3032 §2.1, RFC 8277 §2.2/§2.3).
+/* MPLS label and label-stack codec (RFC 3032 section 2.1, RFC 8277 section
+ * 2.2/section 2.3).
  * Mirrors the public Rust API of lr_mpls::{Label, LabelStack} and the
  * lr_mpls_* symbols in lr_ffi.h. */
 typedef struct OpaqueMplsLabel OpaqueMplsLabel;
@@ -946,7 +949,7 @@ int32_t lr_mpls_label_stack_push_bottom(lr_mpls_label_stack_t stack, lr_mpls_lab
 int32_t lr_mpls_label_stack_pop(lr_mpls_label_stack_t stack);
 void lr_mpls_label_stack_free(lr_mpls_label_stack_t stack);
 
-/* BFD Control packet wire codec (RFC 5880 §4.1). */
+/* BFD Control packet wire codec (RFC 5880 section 4.1). */
 typedef struct OpaqueBfdPacket OpaqueBfdPacket;
 typedef struct OpaqueBfdPacket *lr_bfd_packet_t;
 
@@ -991,7 +994,7 @@ int32_t lr_bfd_packet_set_required_min_rx_interval(lr_bfd_packet_t packet, uint3
 int32_t lr_bfd_packet_set_required_min_echo_interval(lr_bfd_packet_t packet, uint32_t interval);
 void lr_bfd_packet_free(lr_bfd_packet_t packet);
 
-/* ----- BFD AuthType / AuthKey / AuthSection (RFC 5880 §4.2-§4.4) -----
+/* ----- BFD AuthType / AuthKey / AuthSection (RFC 5880 sections 4.2-4.4) -----
  * Mirrors lr_bfd::auth::{AuthType, AuthKey, AuthSection}. Each type is
  * exposed as an opaque handle that owns its heap allocation; the
  * Python wrapper (bindings/lr-python/src/librouting/bfd.py) provides
@@ -1001,7 +1004,7 @@ typedef struct OpaqueBfdAuthKey *lr_bfd_auth_key_t;
 typedef struct OpaqueBfdAuthSection OpaqueBfdAuthSection;
 typedef struct OpaqueBfdAuthSection *lr_bfd_auth_section_t;
 
-/* AuthType free-function readers (RFC 5880 §8 IANA codes). */
+/* AuthType free-function readers (RFC 5880 section 8 IANA codes). */
 intptr_t lr_bfd_auth_type_expected_digest_len(uint8_t auth_type);
 uint8_t lr_bfd_auth_type_is_keyed_hash(uint8_t auth_type);
 uint8_t lr_bfd_auth_type_is_meticulous(uint8_t auth_type);
@@ -1014,8 +1017,8 @@ uint8_t lr_bfd_auth_key_key_id(lr_bfd_auth_key_t k);
 uintptr_t lr_bfd_auth_key_data_len(lr_bfd_auth_key_t k);
 int32_t lr_bfd_auth_key_data(lr_bfd_auth_key_t k, uint8_t *out_data, uintptr_t cap, uintptr_t *out_len);
 
-/* AuthSection lifecycle (RFC 5880 §4.2-§4.4 — five type-specific
- * constructors matching the §8 IANA codes). */
+/* AuthSection lifecycle (RFC 5880 sections 4.2-4.4 - five type-specific
+ * constructors matching the section 8 IANA codes). */
 lr_bfd_auth_section_t lr_bfd_auth_section_simple_password(const uint8_t *password, uintptr_t password_len, uint8_t key_id);
 lr_bfd_auth_section_t lr_bfd_auth_section_keyed_md5(uint8_t key_id, uint32_t sequence, const uint8_t *digest, uintptr_t digest_len);
 lr_bfd_auth_section_t lr_bfd_auth_section_meticulous_keyed_md5(uint8_t key_id, uint32_t sequence, const uint8_t *digest, uintptr_t digest_len);
@@ -1031,12 +1034,12 @@ uintptr_t lr_bfd_auth_section_data_len(lr_bfd_auth_section_t s);
 int32_t lr_bfd_auth_section_data(lr_bfd_auth_section_t s, uint8_t *out_data, uintptr_t cap, uintptr_t *out_len);
 uintptr_t lr_bfd_auth_section_wire_len(lr_bfd_auth_section_t s);
 
-/* BfdPacket auth integration (RFC 5880 §4.1 A bit). */
+/* BfdPacket auth integration (RFC 5880 section 4.1 A bit). */
 int32_t lr_bfd_packet_set_auth(lr_bfd_packet_t packet, lr_bfd_auth_section_t section);
 uint8_t lr_bfd_packet_auth_present(lr_bfd_packet_t packet);
 int32_t lr_bfd_packet_auth(lr_bfd_packet_t packet, lr_bfd_auth_section_t *out);
 
-/* BfdKeyedAuth (RFC 5880 §6.7 / §6.8.5). */
+/* BfdKeyedAuth (RFC 5880 section 6.7 / section 6.8.5). */
 typedef struct OpaqueBfdKeyedAuth OpaqueBfdKeyedAuth;
 typedef struct OpaqueBfdKeyedAuth *lr_bfd_keyed_auth_t;
 lr_bfd_keyed_auth_t lr_bfd_keyed_auth_new(int32_t algorithm, uint8_t key_id, const uint8_t *secret, uintptr_t secret_len);
@@ -1066,7 +1069,7 @@ typedef struct OpaqueSrv6Locator *lr_srv6_locator_t;
 typedef struct OpaqueSrv6Srh OpaqueSrv6Srh;
 typedef struct OpaqueSrv6Srh *lr_srv6_srh_t;
 
-/* Sid — 128-bit SRv6 Segment Identifier (RFC 8754 §3). */
+/* Sid - 128-bit SRv6 Segment Identifier (RFC 8754 section 3). */
 lr_srv6_sid_t lr_srv6_sid_new(const uint8_t *octets);
 int32_t lr_srv6_sid_octets(lr_srv6_sid_t sid, uint8_t *out_octets);
 uint8_t lr_srv6_sid_is_unspecified(lr_srv6_sid_t sid);
@@ -1086,12 +1089,12 @@ uint8_t lr_srv6_sid_is_inside_locator(lr_srv6_sid_t sid,
                                        uint8_t locator_block_bits);
 void lr_srv6_sid_free(lr_srv6_sid_t sid);
 
-/* Sid text round-trip (RFC 5952 §4 canonical form). */
+/* Sid text round-trip (RFC 5952 section 4 canonical form). */
 int32_t lr_srv6_sid_from_str(const char *s, uint8_t *out);
 const char *lr_srv6_sid_to_str(const uint8_t *sid);
 const char *lr_srv6_sid_parse_error_name(int32_t v);
 
-/* Locator — IPv6 prefix that owns a SID block (RFC 8754 §3.1). */
+/* Locator - IPv6 prefix that owns a SID block (RFC 8754 section 3.1). */
 lr_srv6_locator_t lr_srv6_locator_new(const uint8_t *addr, uint8_t block_bits);
 void lr_srv6_locator_free(lr_srv6_locator_t loc);
 int32_t lr_srv6_locator_addr(lr_srv6_locator_t loc, uint8_t *out_addr);
@@ -1108,7 +1111,7 @@ int32_t lr_srv6_locator_from_str(const char *s,
 const char *lr_srv6_locator_to_str(const uint8_t *addr, uint8_t block_bits);
 const char *lr_srv6_locator_parse_error_name(int32_t v);
 
-/* Srh — Segment Routing Header (RFC 8754 §2). */
+/* Srh - Segment Routing Header (RFC 8754 section 2). */
 lr_srv6_srh_t lr_srv6_srh_new(const uint8_t *data, uintptr_t count);
 lr_srv6_srh_t lr_srv6_srh_new_with_segments_left(const uint8_t *data,
                                                   uintptr_t count,
@@ -1140,7 +1143,7 @@ void lr_srv6_srh_free(lr_srv6_srh_t srh);
 int32_t lr_srv6_srh_err_code(void);
 int32_t lr_srv6_srh_last_err_code(void);
 
-/* Behavior — RFC 8986 endpoint behavior registry. */
+/* Behavior - RFC 8986 endpoint behavior registry. */
 uint8_t lr_srv6_behavior_from_wire(uint16_t wire,
                                     uint16_t *out_value,
                                     char *out_name,
@@ -1154,7 +1157,7 @@ uint8_t lr_srv6_behavior_is_cross_connect(uint16_t wire);
 uint8_t lr_srv6_behavior_is_table_lookup(uint16_t wire);
 uintptr_t lr_srv6_behavior_name(uint16_t wire, char *out_name, uintptr_t name_cap);
 
-/* SRv6 netlink route-table — seg6 (encap) + seg6local (endpoint)
+/* SRv6 netlink route-table - seg6 (encap) + seg6local (endpoint)
  * (mirrors lr_osroute::seg6_route pub API). */
 #define LR_SEG6_ENCAP_INLINE 0
 #define LR_SEG6_ENCAP_ENCAP 1
@@ -1214,13 +1217,13 @@ void lr_seg6_netlink_free(lr_seg6_netlink_t nl);
 int32_t lr_seg6_route_err_code(void);
 const char *lr_seg6_route_err_name(int32_t code);
 
-/* RTR client (RFC 8210 §6-§8) — transport-agnostic state machine.
+/* RTR client (RFC 8210 sections 6-8) - transport-agnostic state machine.
  * Mirrors `lr_bgp::rtr::client::{RtrClient, ClientStep, RoaDelta,
  * RouterKeyDelta, AspaDelta}`. */
 typedef struct OpaqueRtrClient OpaqueRtrClient;
 typedef struct OpaqueRtrClient *lr_rtr_client_t;
 
-/* RFC 8210 §5.10 Router Key entry (BGPsec attestation). The
+/* RFC 8210 section 5.10 Router Key entry (BGPsec attestation). The
  * `subject_public_key_info` pointer borrows from the step's heap
  * allocation and is invalidated by `lr_rtr_client_step_free`. */
 typedef struct lr_router_key_entry_t {
@@ -1235,7 +1238,7 @@ typedef struct lr_router_key_delta_t {
     lr_router_key_entry_t entry;
 } lr_router_key_delta_t;
 
-/* RFC 8210 §5.11 ASPA entry (SIDROPS ASPA profile). The `providers`
+/* RFC 8210 section 5.11 ASPA entry (SIDROPS ASPA profile). The `providers`
  * pointer borrows from the step's heap allocation and is
  * invalidated by `lr_rtr_client_step_free`. */
 typedef struct lr_aspa_entry_t {
@@ -1666,10 +1669,10 @@ int64_t lr_route_selector_select(const lr_route_t *routes, uintptr_t count);
 int64_t lr_route_selector_select_bgp(const lr_route_t *routes, uintptr_t count);
 int32_t lr_route_selector_compare(lr_route_t a, lr_route_t b);
 
-/* Babel protocol surface — mirrors lr_babel::{BabelFrame, BabelNeighbor,
+/* Babel protocol surface - mirrors lr_babel::{BabelFrame, BabelNeighbor,
  * BabelRouteTable, BabelRoute, RouteKey, BabelCodec, tlv::Tlv} and the
  * auth::* helpers. Mirrors the C ABI in crates/lr-ffi/src/babel*.rs.
- * RFC 8966 §3 (Babel routing protocol) + RFC 8967 (authentication).
+ * RFC 8966 section 3 (Babel routing protocol) + RFC 8967 (authentication).
  */
 
 /* Opaque handle types (one per Rust struct). */
@@ -1716,7 +1719,7 @@ typedef struct OpaqueBabelSeqnoRequest *lr_babel_seqno_request_t;
  * Returns 0 to continue iteration, non-zero to stop early. */
 typedef int32_t (*lr_babel_route_iter_cb)(lr_babel_route_t route, void *user);
 
-/* Babel codec + frame surface (RFC 8966 §4). */
+/* Babel codec + frame surface (RFC 8966 section 4). */
 lr_babel_codec_t lr_babel_codec_new(void);
 void lr_babel_codec_free(lr_babel_codec_t c);
 int32_t lr_babel_codec_decode_slice(lr_babel_codec_t c,
@@ -1755,7 +1758,7 @@ uintptr_t lr_babel_frame_tlv_value_at(lr_babel_frame_t frame,
                                       uintptr_t cap);
 void lr_babel_frame_free(lr_babel_frame_t frame);
 
-/* TLV constructors (RFC 8966 §4.4). */
+/* TLV constructors (RFC 8966 section 4.4). */
 lr_babel_tlv_t lr_babel_tlv_new(uint8_t kind,
                                 const uint8_t *value,
                                 uintptr_t value_len);
@@ -1768,7 +1771,8 @@ uint8_t lr_babel_tlv_type_to_u8(uint8_t value);
 uint8_t lr_babel_tlv_type_from_u8(uint8_t wire);
 const char *lr_babel_tlv_type_name(uint8_t value);
 
-/* RouteKey + BabelRoute + BabelRouteTable (RFC 8966 §3.2 / §3.5). */
+/* RouteKey + BabelRoute + BabelRouteTable (RFC 8966 section 3.2 / section 3.5).
+ */
 lr_babel_route_key_t lr_babel_route_key_new(uint8_t dest_is_ipv6,
                                             const uint8_t *dest_addr,
                                             uint8_t dest_prefix_len,
@@ -1824,7 +1828,7 @@ int32_t lr_babel_route_table_best_routes_iter(lr_babel_route_table_t table,
                                               lr_babel_route_iter_cb cb,
                                               void *user);
 
-/* BabelNeighbor (RFC 8966 §3.4) — Hello / IHU feeding, RTT tracking. */
+/* BabelNeighbor (RFC 8966 section 3.4) - Hello / IHU feeding, RTT tracking. */
 lr_babel_neighbor_t lr_babel_neighbor_new(const uint8_t *addr_v4,
                                           const uint8_t *addr_v6,
                                           uint64_t now_ms);
@@ -1840,7 +1844,7 @@ int32_t lr_babel_neighbor_ihu(lr_babel_neighbor_t r,
 uint32_t lr_babel_neighbor_rtt_us(lr_babel_neighbor_t r, uint64_t now_ms);
 uint8_t lr_babel_neighbor_rtt_valid(lr_babel_neighbor_t r, uint64_t now_ms);
 
-/* Auth helpers (RFC 8967) — MAC key, pseudo-header, replay protection. */
+/* Auth helpers (RFC 8967) - MAC key, pseudo-header, replay protection. */
 lr_babel_mac_key_t lr_babel_mac_key_new(int32_t algorithm,
                                 const uint8_t *secret,
                                 uintptr_t secret_len);
@@ -1880,7 +1884,7 @@ uint8_t lr_babel_replay_protection_accept(lr_babel_replay_protection_t r,
                                           uint32_t counter);
 void lr_babel_replay_protection_free(lr_babel_replay_protection_t r);
 
-/* Babel message constructors (RFC 8966 §4.4) — Hello / IHU / AckReq /
+/* Babel message constructors (RFC 8966 section 4.4) - Hello / IHU / AckReq /
  * Ack / NextHop / RouterId / RouteRequest / SeqnoRequest. */
 lr_babel_hello_t lr_babel_hello_new(uint16_t seqno, uint16_t interval_cs);
 int32_t lr_babel_hello_set_unicast(lr_babel_hello_t h, uint8_t on);
@@ -1933,7 +1937,7 @@ lr_babel_seqno_request_t lr_babel_seqno_request_new(const uint8_t *prefix_v4,
                                                    uint8_t hop_count);
 void lr_babel_seqno_request_free(lr_babel_seqno_request_t r);
 
-/* Misc Babel helpers (RFC 8966 §A.2.4 / §3.1 / §3.2.2). */
+/* Misc Babel helpers (RFC 8966 section A.2.4 / section 3.1 / section 3.2.2). */
 uint16_t lr_babel_rtt_penalty(uint32_t rtt_us,
                               uint32_t rtt_min_us,
                               uint32_t rtt_max_us,
@@ -1992,7 +1996,7 @@ int32_t lr_router_babel_take_own_seqno_request(lr_router_t r,
                                                uint64_t session,
                                                uint16_t *out_seqno);
 
-/* ===== BGP PathAttributes (RFC 4271 §5.1) ============================
+/* ===== BGP PathAttributes (RFC 4271 section 5.1) ============================
  * Mirrors crates/lr-ffi/src/bgp_path.rs (lr_bgp_path_attrs_* C ABI)
  * plus the minimal lr_bgp_large_community / lr_bgp_as_path helpers
  * required to construct / free the handles the readers return. The

@@ -1,8 +1,9 @@
-"""MPLS label and label-stack codec (RFC 3032 §2.1, RFC 8277 §2.2/§2.3).
+"""MPLS label and label-stack codec (RFC 3032 section 2.1, RFC 8277 section
+2.2/section 2.3).
 
 Mirrors the public Rust API of ``lr_mpls::{Label, LabelStack}`` and
 the C ABI surface in ``lr_ffi.h`` (``lr_mpls_*``). Resources are
-released via ``__del__`` finalizers — a Python-side equivalent of
+released via ``__del__`` finalizers - a Python-side equivalent of
 the Go runtime.SetFinalizer and the C++ RAII wrapper.
 """
 
@@ -36,9 +37,9 @@ def _check_rc(rc: int, what: str) -> None:
 
 class Label:
     """A single MPLS label value with its Traffic-Class and TTL fields
-    (RFC 3032 §2.1).
+    (RFC 3032 section 2.1).
 
-    The bottom-of-stack bit is NOT stored on a Label — it is positional
+    The bottom-of-stack bit is NOT stored on a Label - it is positional
     (1 only on the last entry of a stack) and is therefore owned by
     the :class:`LabelStack` container.
     """
@@ -47,7 +48,7 @@ class Label:
         """Construct a Label with default TC=0 and TTL=64.
 
         ``checked=True`` validates that ``value`` fits in the 20-bit
-        label range (RFC 3032 §2.1); an out-of-range value raises
+        label range (RFC 3032 section 2.1); an out-of-range value raises
         :class:`LrError`.
         """
         if checked:
@@ -82,7 +83,7 @@ class Label:
     # receiver in Rust; the FFI surface mirrors that by transferring
     # ownership (the input handle is freed). On the Python side we
     # hide the transfer inside these methods so the receiver's
-    # ``_ptr`` is nulled out — the Python object becomes invalid, the
+    # ``_ptr`` is nulled out - the Python object becomes invalid, the
     # returned Label owns the new handle.
 
     def with_tc(self, tc: int) -> "Label":
@@ -130,11 +131,12 @@ class Label:
 
     @property
     def is_reserved(self) -> bool:
-        """True when the label value is in the reserved range 0–15."""
+        """True when the label value is in the reserved range 0-15."""
         return bool(get_lib().lr_mpls_label_is_reserved(self._ptr))
 
     def encode_3octet(self, bottom: bool = False) -> bytes:
-        """Encode as a single 3-octet NLRI entry (RFC 8277 §2.2/§2.3:
+        """Encode as a single 3-octet NLRI entry (RFC 8277 section 2.2/section
+        2.3:
         ``Label(20) | Rsrv(3) | S(1)``, no TTL and no TC field).
 
         ``bottom`` sets the S bit.
@@ -147,7 +149,7 @@ class Label:
         return bytes(ffi.buffer(out, 3))
 
     def encode_4octet(self, bottom: bool = False) -> bytes:
-        """Encode as a single 4-octet wire entry (RFC 3032 §2.1:
+        """Encode as a single 4-octet wire entry (RFC 3032 section 2.1:
         label + TC + S + TTL).
         """
         out = ffi.new("uint8_t[4]")
@@ -159,9 +161,9 @@ class Label:
 
 
 class LabelStack:
-    """An ordered MPLS label stack (RFC 3032 §2.1).
+    """An ordered MPLS label stack (RFC 3032 section 2.1).
 
-    The first element of the list is the *top* of the stack — the
+    The first element of the list is the *top* of the stack - the
     label that is examined first when a labelled packet arrives. The
     bottom-of-stack bit is set automatically on the last entry when
     encoding and is stripped when decoding.
@@ -228,7 +230,7 @@ class LabelStack:
 
     @classmethod
     def decode_4octet(cls, data: bytes) -> "LabelStack":
-        """Decode the 4-octet-per-entry wire form (RFC 3032 §2.1).
+        """Decode the 4-octet-per-entry wire form (RFC 3032 section 2.1).
         The S bit must mark the bottom entry only.
         """
         if not data:
@@ -248,7 +250,8 @@ class LabelStack:
 
     @classmethod
     def decode_3octet(cls, data: bytes) -> "LabelStack":
-        """Decode the 3-octet-per-entry NLRI form (RFC 8277 §2.2/§2.3).
+        """Decode the 3-octet-per-entry NLRI form (RFC 8277 section 2.2/section
+        2.3).
         TTL is not carried in this form and defaults to 0.
         """
         if not data:
@@ -323,7 +326,7 @@ class LabelStack:
 
     def encode_4octet(self) -> bytes:
         """Encode the stack as the 4-octet-per-entry wire form (RFC 3032
-        §2.1). The S bit is set on the last entry.
+        section 2.1). The S bit is set on the last entry.
         """
         b = alloc_bytes()
         rc = get_lib().lr_mpls_label_stack_encode_4octet(self._ptr, b)
@@ -335,7 +338,7 @@ class LabelStack:
 
     def encode_3octet(self) -> bytes:
         """Encode the stack as the 3-octet-per-entry NLRI form (RFC 8277
-        §2.2/§2.3).
+        section 2.2/section 2.3).
         """
         b = alloc_bytes()
         rc = get_lib().lr_mpls_label_stack_encode_3octet(self._ptr, b)

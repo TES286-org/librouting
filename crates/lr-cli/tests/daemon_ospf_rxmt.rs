@@ -13,9 +13,9 @@
 //! (`retransmit N;` / `ip ospf retransmit-interval N`).
 //!
 //! These tests exercise the CLI surface end-to-end through the real
-//! `lr-daemon` binary's `--help` output (no root required — the
+//! `lr-daemon` binary's `--help` output (no root required - the
 //! daemon never starts a socket) and `config check` (also no socket
-//! work — `config check` loads + finalizes the config and exits).
+//! work - `config check` loads + finalizes the config and exits).
 //! The per-session override path through the live OSPF runtime is
 //! covered by the unit tests in `crates/lr-router/src/instance/tests.rs`
 //! (`ospf_session_rxmt_interval_override_drives_retransmit_gap`,
@@ -68,13 +68,13 @@ fn help_advertises_ospf_rxmt_interval_flag() {
 /// config that names `rxmt_interval` parses cleanly through the same
 /// load + finalize path startup uses. The `ospf: {} areas, {}
 /// interfaces` line is the surface the operator sees at config-editing
-/// time — the per-interface `rxmt_interval` value lands in the
+/// time - the per-interface `rxmt_interval` value lands in the
 /// `OspfIfSpec` struct but the report's per-interface detail is
 /// limited to the count today; the daemon-config unit tests cover the
 /// per-interface value (see `ospf_rxmt_interval_global_and_per_interface_parse`).
 ///
 /// What this e2e test proves is that a config carrying the new key
-/// does not break the `config check` exit code — a regression here
+/// does not break the `config check` exit code - a regression here
 /// would mean the parser rejected the key or `finalize` tripped on
 /// the new field.
 #[test]
@@ -129,7 +129,7 @@ fn config_check_accepts_ospf_rxmt_interval_key() {
 }
 
 /// `lr-daemon config check` accepts the `retransmit_interval` alias
-/// too — a config that came in through `lr translate frr` (which
+/// too - a config that came in through `lr translate frr` (which
 /// preserves the FRR `retransmit-interval` keyword as
 /// `retransmit_interval` so the source operator recognises the field
 /// name) must load cleanly.
@@ -181,7 +181,7 @@ fn config_check_accepts_ospf_retransmit_interval_alias() {
 }
 
 /// `lr-daemon config check` rejects `[ospf] rxmt_interval = 0` at
-/// parse time — the daemon would otherwise clamp 0 ms to 1 ms (the
+/// parse time - the daemon would otherwise clamp 0 ms to 1 ms (the
 /// `DbExchange::with_rxmt_interval` poll-loop busy-spin guard), but a
 /// 0 in the operator's config is almost certainly a typo, so the
 /// parser surfaces it before the daemon starts.

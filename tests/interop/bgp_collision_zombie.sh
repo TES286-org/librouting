@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# RFC 4271 §6.8 collision zombie regression: the peer holds a live
-# session to a DEAD instance of us (restart during a link flap — the
+# RFC 4271 section 6.8 collision zombie regression: the peer holds a live
+# session to a DEAD instance of us (restart during a link flap - the
 # RST never reached it), and every fresh dial of the restarted daemon
 # bounces off the peer's Established-protection rule with Cease /
 # Connection Collision Resolution (RFC 4486 subcode 7).
 #
 # The rc.4 defect: the connector redialed ~1 s after every loss (the
 # backoff reset on every successful TCP connect) and the churn guard
-# required a sibling session already in Established — which never
-# happens while the peer's surviving session is the zombie — so the
+# required a sibling session already in Established - which never
+# happens while the peer's surviving session is the zombie - so the
 # daemon hammered the peer once a second until the zombie's hold timer
 # expired, each round pinning a bogus RFC 4724 retention. The fix:
 # latch the loss, wait out the peer's hold window before dialing again,
@@ -67,7 +67,7 @@ source tests/interop/_lib.sh
 OUT=/tmp/lr_bgp_collision_zombie
 rm -rf "$OUT"; mkdir -p "$OUT"
 
-echo "== building the two-router lab (BIRD RR ↔ lr client) =="
+echo "== building the two-router lab (BIRD RR <-> lr client) =="
 lr_create_lab 2
 lr_set_addr "$R1" "$VETH_R1" 172.23.10.98/24
 lr_set_addr "$R2" "$VETH_R2" 172.23.10.102/24
@@ -122,10 +122,10 @@ lr_ns_exec "$R1" "$BIRD" -c "$OUT/bird.conf" -s "$OUT/bird.ctl" -P "$OUT/bird.pi
 DAEMON=$(lr_start_daemon "$R2" "$OUT/lr-1.log" --config "$OUT/lr.lr")
 
 echo "== 1. fresh start converges to Established =="
-lr_wait_log "$OUT/lr-1.log" "→ Established" 25
+lr_wait_log "$OUT/lr-1.log" "-> Established" 25
 BIRD_STATE=$("$BIRDC" -s "$OUT/bird.ctl" show protocols lr 2>/dev/null | tail -1 || true)
 echo "   BIRD sees: $BIRD_STATE"
-LOSSES=$(grep -cF "connection lost the RFC 4271 §6.8 collision resolution" "$OUT/lr-1.log" || true)
+LOSSES=$(grep -cF "connection lost the RFC 4271 section 6.8 collision resolution" "$OUT/lr-1.log" || true)
 [ "$LOSSES" -le 2 ] || { echo "FAIL: fresh start lost $LOSSES collisions"; exit 1; }
 echo "   PASS: fresh start converged ($LOSSES collision losses)"
 
@@ -138,13 +138,13 @@ sleep 1
 lr_ns_exec "$R1" ip link set "$VETH_R1" up
 
 echo "== 3. convergence after the zombie dies (<= 90 s), loop broken =="
-lr_wait_log "$OUT/lr-2.log" "→ Established" 90 || {
+lr_wait_log "$OUT/lr-2.log" "-> Established" 90 || {
     echo "FAIL: restarted daemon never converged"
     tail -40 "$OUT/lr-2.log"; "$BIRDC" -s "$OUT/bird.ctl" show protocols lr; exit 1
 }
-LOSSES=$(grep -cF "connection lost the RFC 4271 §6.8 collision resolution" "$OUT/lr-2.log" || true)
+LOSSES=$(grep -cF "connection lost the RFC 4271 section 6.8 collision resolution" "$OUT/lr-2.log" || true)
 [ "$LOSSES" -le 2 ] || {
-    echo "FAIL: $LOSSES collision losses — the connector is hammering"
+    echo "FAIL: $LOSSES collision losses - the connector is hammering"
     grep -cF "reconnecting in 1000ms" "$OUT/lr-2.log" || true
     exit 1
 }
@@ -160,12 +160,12 @@ echo "$BIRD_STATE" | grep -q "Established" || {
     echo "FAIL: BIRD did not re-establish after the zombie died: $BIRD_STATE"
     exit 1
 }
-EST=$(grep -c "→ Established" "$OUT/lr-2.log" || true)
+EST=$(grep -c "-> Established" "$OUT/lr-2.log" || true)
 [ "$EST" -ge 1 ] || { echo "FAIL: no Established session at lr"; exit 1; }
 echo "   PASS: zombie recovered, $LOSSES collision loss(es), no bogus retention"
 echo "   BIRD sees: $BIRD_STATE"
 
-echo "PASS: RFC 4271 §6.8 collision zombie loop is broken (backoff +"
+echo "PASS: RFC 4271 section 6.8 collision zombie loop is broken (backoff +"
 echo "      Established churn guard), convergence intact"
 INNER
     ;;

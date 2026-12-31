@@ -1,4 +1,5 @@
-//! MPLS label and label-stack codec FFI (RFC 3032 §2.1, RFC 8277 §2.2/§2.3).
+//! MPLS label and label-stack codec FFI (RFC 3032 section 2.1, RFC 8277 section
+//! 2.2/section 2.3).
 //!
 //! Stateless. Mirrors the public Rust API of `lr_mpls::{Label, LabelStack}`
 //! so an embedder can build, inspect and round-trip MPLS label stacks
@@ -7,32 +8,32 @@
 //! # Surface
 //!
 //! - `lr_mpls_label_new` / `lr_mpls_label_with_tc` / `lr_mpls_label_with_ttl`
-//!   — construct a `Label` (returned as `lr_mpls_label_t`, an opaque handle
+//!   -- construct a `Label` (returned as `lr_mpls_label_t`, an opaque handle
 //!   to a boxed `Label`).
-//! - `lr_mpls_label_value` / `lr_mpls_label_tc` / `lr_mpls_label_ttl` —
+//! - `lr_mpls_label_value` / `lr_mpls_label_tc` / `lr_mpls_label_ttl` -
 //!   readers.
-//! - `lr_mpls_label_encode_3octet` / `lr_mpls_label_encode_4octet` —
+//! - `lr_mpls_label_encode_3octet` / `lr_mpls_label_encode_4octet` -
 //!   single-entry encoders (3-octet NLRI form vs 4-octet wire form).
-//! - `lr_mpls_label_free` — drop the boxed `Label`.
+//! - `lr_mpls_label_free` - drop the boxed `Label`.
 //!
-//! - `lr_mpls_label_stack_new` — empty stack (builder starting point).
+//! - `lr_mpls_label_stack_new` - empty stack (builder starting point).
 //! - `lr_mpls_label_stack_from_values` / `lr_mpls_label_stack_from_4octet` /
-//!   `lr_mpls_label_stack_from_3octet` — bulk constructors.
+//!   `lr_mpls_label_stack_from_3octet` - bulk constructors.
 //! - `lr_mpls_label_stack_push` / `lr_mpls_label_stack_push_bottom` /
-//!   `lr_mpls_label_stack_pop` — top/bottom mutation.
+//!   `lr_mpls_label_stack_pop` - top/bottom mutation.
 //! - `lr_mpls_label_stack_len` / `lr_mpls_label_stack_is_empty` /
-//!   `lr_mpls_label_stack_at` — readers.
+//!   `lr_mpls_label_stack_at` - readers.
 //! - `lr_mpls_label_stack_encode_3octet` / `lr_mpls_label_stack_encode_4octet`
 //!   / `lr_mpls_label_stack_decode_3octet` /
-//!   `lr_mpls_label_stack_decode_4octet` — wire-form round-trip.
-//! - `lr_mpls_label_stack_free` — drop the boxed `LabelStack`.
+//!   `lr_mpls_label_stack_decode_4octet` - wire-form round-trip.
+//! - `lr_mpls_label_stack_free` - drop the boxed `LabelStack`.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -43,11 +44,11 @@ use crate::error::{name_ptr, set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::handle::lr_bytes_t;
 
-/// `LR_ERR_NULL` (-1) — null pointer or null handle.
+/// `LR_ERR_NULL` (-1) - null pointer or null handle.
 const LR_ERR_NULL: i32 = LrError::Null as i32;
-/// `LR_ERR_INVALID_HANDLE` (-2) — wrong message variant or invalid index.
+/// `LR_ERR_INVALID_HANDLE` (-2) - wrong message variant or invalid index.
 const LR_ERR_INVALID_HANDLE: i32 = LrError::InvalidHandle as i32;
-/// `LR_ERR_OTHER` (-6) — index out of range or other documented failure.
+/// `LR_ERR_OTHER` (-6) - index out of range or other documented failure.
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 /// Opaque `Label` handle. C side never touches internals.
@@ -66,7 +67,7 @@ pub struct OpaqueMplsLabelStack {
 
 pub type lr_mpls_label_stack_t = *mut OpaqueMplsLabelStack;
 
-/// Box a `Label` into an opaque handle — the one handle type the
+/// Box a `Label` into an opaque handle - the one handle type the
 /// whole `lr_mpls_label_*` surface (including the `Label::new_value`
 /// / `Label::try_new` entry points) hands out.
 pub(crate) fn box_label(l: Label) -> lr_mpls_label_t {
@@ -132,14 +133,14 @@ unsafe fn borrow_stack(s: lr_mpls_label_stack_t) -> Option<&'static LabelStack> 
 }
 
 /// Reclaim a `LabelStack` handle as a `&mut LabelStack` for in-place
-/// mutation. The borrow is unbounded — the caller must not race the
+/// mutation. The borrow is unbounded - the caller must not race the
 /// mutation with another `lr_mpls_label_stack_*` call on the same
 /// handle.
 ///
 /// # Safety
 /// `s` must have been produced by [`box_stack`] and not be freed while
 /// the returned reference is live. The handle type is `*mut`, so the
-/// borrow checker cannot help enforce the no-race contract — the
+/// borrow checker cannot help enforce the no-race contract - the
 /// embedder must.
 unsafe fn borrow_stack_mut(s: lr_mpls_label_stack_t) -> Option<&'static mut LabelStack> {
     if s.is_null() {
@@ -151,7 +152,7 @@ unsafe fn borrow_stack_mut(s: lr_mpls_label_stack_t) -> Option<&'static mut Labe
 /// Translate a [`LabelStackError`] to a negative `lr_*` return code.
 fn err_code(e: &LabelStackError) -> i32 {
     match e {
-        // Input shape problems → Other (-6): documented as "index out of
+        // Input shape problems -> Other (-6): documented as "index out of
         // range or other documented failure". Keeps Codec (-5) reserved
         // for SRv6 SRH encode/decode only (see error.rs).
         LabelStackError::TooShort
@@ -163,8 +164,8 @@ fn err_code(e: &LabelStackError) -> i32 {
 
 // ---- Label surface ----
 
-/// Construct a `Label` with default TC=0 and TTL=64 (RFC 3032 §2.1).
-/// Infallible — the value is masked to 20 bits on encode. Returns
+/// Construct a `Label` with default TC=0 and TTL=64 (RFC 3032 section 2.1).
+/// Infallible - the value is masked to 20 bits on encode. Returns
 /// `NULL` only on a panic.
 ///
 /// `value > Label::MAX_VALUE` is allowed here (matches the Rust
@@ -175,8 +176,8 @@ pub extern "C" fn lr_mpls_label_new(value: u32) -> lr_mpls_label_t {
     guarded(|| box_label(Label::new(value)), std::ptr::null_mut())
 }
 
-/// Checked constructor — returns `NULL` and sets the last-error string
-/// when `value` exceeds the 20-bit label range (RFC 3032 §2.1). On
+/// Checked constructor - returns `NULL` and sets the last-error string
+/// when `value` exceeds the 20-bit label range (RFC 3032 section 2.1). On
 /// success the boxed `Label` carries `tc=0, ttl=64`.
 #[no_mangle]
 pub extern "C" fn lr_mpls_label_new_checked(value: u32) -> lr_mpls_label_t {
@@ -281,8 +282,8 @@ pub unsafe extern "C" fn lr_mpls_label_ttl(label: lr_mpls_label_t) -> u8 {
     )
 }
 
-/// True when the label value is in the reserved range 0–15 (RFC 3032
-/// §2.1). Returns 0 (false) on a NULL handle.
+/// True when the label value is in the reserved range 0-15 (RFC 3032
+/// section 2.1). Returns 0 (false) on a NULL handle.
 ///
 /// # Safety
 /// See [`lr_mpls_label_value`].
@@ -298,7 +299,7 @@ pub unsafe extern "C" fn lr_mpls_label_is_reserved(label: lr_mpls_label_t) -> u8
     )
 }
 
-/// Encode as a single 3-octet NLRI entry (RFC 8277 §2.2/§2.3:
+/// Encode as a single 3-octet NLRI entry (RFC 8277 section 2.2/section 2.3:
 /// `Label(20) | Rsrv(3) | S(1)`, no TTL and no TC field). `bottom`
 /// sets the S bit. Writes 3 bytes to `*out`. Returns 0 on success,
 /// negative on error.
@@ -330,7 +331,7 @@ pub unsafe extern "C" fn lr_mpls_label_encode_3octet(
     )
 }
 
-/// Encode as a single 4-octet wire entry (RFC 3032 §2.1: label + TC
+/// Encode as a single 4-octet wire entry (RFC 3032 section 2.1: label + TC
 /// + S + TTL). `bottom` sets the S bit. Writes 4 bytes to `*out`.
 ///
 /// # Safety
@@ -377,7 +378,7 @@ pub unsafe extern "C" fn lr_mpls_label_free(label: lr_mpls_label_t) {
 
 // ---- LabelStack surface ----
 
-/// Construct an empty `LabelStack` (RFC 3032 §2.1). Useful as a
+/// Construct an empty `LabelStack` (RFC 3032 section 2.1). Useful as a
 /// builder starting point; not a valid wire value (an MPLS frame
 /// must carry at least one label).
 #[no_mangle]
@@ -442,7 +443,7 @@ pub unsafe extern "C" fn lr_mpls_label_stack_from_labels(
     )
 }
 
-/// Decode the 4-octet-per-entry wire form (RFC 3032 §2.1). On
+/// Decode the 4-octet-per-entry wire form (RFC 3032 section 2.1). On
 /// success writes a freshly-allocated `lr_mpls_label_stack_t` to
 /// `*out`. Returns 0 on success, negative on error.
 ///
@@ -476,7 +477,7 @@ pub unsafe extern "C" fn lr_mpls_label_stack_decode_4octet(
     )
 }
 
-/// Decode the 3-octet-per-entry NLRI form (RFC 8277 §2.2/§2.3).
+/// Decode the 3-octet-per-entry NLRI form (RFC 8277 section 2.2/section 2.3).
 ///
 /// # Safety
 /// See [`lr_mpls_label_stack_decode_4octet`].
@@ -508,7 +509,7 @@ pub unsafe extern "C" fn lr_mpls_label_stack_decode_3octet(
 }
 
 /// Encode the stack as the 4-octet-per-entry wire form (RFC 3032
-/// §2.1). The S bit is set on the last entry.
+/// section 2.1). The S bit is set on the last entry.
 ///
 /// # Safety
 /// `stack` must be a valid handle. `out` must point to a writable
@@ -535,7 +536,7 @@ pub unsafe extern "C" fn lr_mpls_label_stack_encode_4octet(
 }
 
 /// Encode the stack as the 3-octet-per-entry NLRI form (RFC 8277
-/// §2.2/§2.3).
+/// section 2.2/section 2.3).
 ///
 /// # Safety
 /// See [`lr_mpls_label_stack_encode_4octet`].
@@ -787,7 +788,7 @@ pub unsafe extern "C" fn lr_mpls_label_stack_contains(
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct lr_mpls_label_spec_t {
-    /// 20-bit label value. Values 0–15 are reserved (RFC 3032 §2.1).
+    /// 20-bit label value. Values 0-15 are reserved (RFC 3032 section 2.1).
     pub value: u32,
     /// 3-bit Traffic Class (RFC 5462, formerly EXP). High bits are
     /// masked on encode.
@@ -804,13 +805,13 @@ pub struct lr_mpls_label_spec_t {
 // Re-export the opaque-handle type aliases so the gap-fill functions
 // use the same `lr_mpls_label_t` / `lr_mpls_label_stack_t` surface
 // as the rest of the FFI (see `crates/lr-ffi/src/mpls.rs`). The
-// previous shape returned `*mut Label` (the inner Rust type) — cbindgen
+// previous shape returned `*mut Label` (the inner Rust type) - cbindgen
 // does not know how to render that and emits `Label *` in the header,
 // which has no typedef and breaks every C consumer's compile.
 
 /// Construct a Label with just the value (TC=0, TTL=0). Used for the
-/// BGP-LU 3-octet NLRI form, where TTL is absent (RFC 8277 §2.2).
-/// Infallible — the value is masked to 20 bits on encode.
+/// BGP-LU 3-octet NLRI form, where TTL is absent (RFC 8277 section 2.2).
+/// Infallible - the value is masked to 20 bits on encode.
 #[no_mangle]
 pub extern "C" fn lr_mpls_label_new_value(value: u32) -> lr_mpls_label_t {
     guarded(
@@ -819,8 +820,8 @@ pub extern "C" fn lr_mpls_label_new_value(value: u32) -> lr_mpls_label_t {
     )
 }
 
-/// True when `value` fits in the 20-bit label range (RFC 3032 §2.1).
-/// Stateless — does not allocate.
+/// True when `value` fits in the 20-bit label range (RFC 3032 section 2.1).
+/// Stateless - does not allocate.
 #[no_mangle]
 pub extern "C" fn lr_mpls_label_is_valid_value(value: u32) -> u8 {
     guarded(|| Label::is_valid_value(value) as u8, 0)
@@ -830,7 +831,7 @@ pub extern "C" fn lr_mpls_label_is_valid_value(value: u32) -> u8 {
 // lr_mpls_label_new_checked in mpls.rs. Adding an alias here for the
 // Rust fn name.
 //
-/// Alias for `lr_mpls_label_new_checked` — the Rust fn `Label::try_new`
+/// Alias for `lr_mpls_label_new_checked` - the Rust fn `Label::try_new`
 /// maps to the same surface (validate the 20-bit range, return NULL on
 /// out-of-range). Kept as a separate symbol so a C consumer searching
 /// for `try_new` finds it.
@@ -849,11 +850,11 @@ pub extern "C" fn lr_mpls_label_try_new(value: u32) -> lr_mpls_label_t {
 }
 
 /// Wrap an existing Vec of labels into a LabelStack. Takes ownership
-/// of the array contents — the caller must not free the labels
+/// of the array contents - the caller must not free the labels
 /// afterwards.
 ///
 /// The whole array is validated before the first handle is consumed:
-/// a NULL entry (or the same handle twice — taking the same box twice
+/// a NULL entry (or the same handle twice - taking the same box twice
 /// would free it twice) makes the call return NULL with every input
 /// handle still live, so the caller either retries or frees them all
 /// by hand. Nothing is half-consumed.
@@ -907,7 +908,7 @@ pub unsafe extern "C" fn lr_mpls_label_stack_from_vec(
 
 /// Take the underlying Vec of labels out of the stack. Returns a
 /// freshly-allocated `lr_bytes_t` carrying `count * 4` bytes (one
-/// 4-octet wire entry per label, no S bit set — caller must add the
+/// 4-octet wire entry per label, no S bit set - caller must add the
 /// bottom-of-stack bit if needed). The stack handle is consumed
 /// and freed.
 ///
@@ -952,7 +953,7 @@ pub extern "C" fn lr_mpls_label_stack_error_name(v: i32) -> *const std::os::raw:
     guarded(
         || {
             // Match the LR_MPLS_STACK_ERR_* constants
-            // (mpls_constants.rs — the values in `lr_ffi.h` and the
+            // (mpls_constants.rs - the values in `lr_ffi.h` and the
             // ones `lr_mpls_stack_last_err_code` returns), NOT a
             // 1-based count: the two numberings previously disagreed,
             // so `error_name(last_err_code())` answered "unknown"
@@ -985,7 +986,7 @@ mod tests {
     }
 
     /// Reclaim a `lr_bytes_t` into a Rust `Vec<u8>` for assertions.
-    /// Takes ownership — the caller must not use the handle afterwards.
+    /// Takes ownership - the caller must not use the handle afterwards.
     unsafe fn bytes_to_vec(b: &mut lr_bytes_t) -> Vec<u8> {
         if b.ptr.is_null() {
             return Vec::new();
@@ -1038,7 +1039,7 @@ mod tests {
 
     #[test]
     fn ffi_label_with_tc_masks_high_bits() {
-        // tc is masked to 3 bits — high bits are dropped.
+        // tc is masked to 3 bits - high bits are dropped.
         let l = lr_mpls_label_new(16);
         let l = unsafe { lr_mpls_label_with_tc(l, 0xff) };
         assert_eq!(unsafe { lr_mpls_label_tc(l) }, 0x07);
@@ -1157,7 +1158,7 @@ mod tests {
         let rc = unsafe { lr_mpls_label_stack_encode_3octet(s, &raw mut out) };
         assert_eq!(rc, 0);
         let bytes = unsafe { bytes_to_vec(&mut out) };
-        // 3-octet form: 2 entries × 3 bytes = 6 bytes.
+        // 3-octet form: 2 entries x 3 bytes = 6 bytes.
         assert_eq!(bytes.len(), 6);
 
         let mut decoded: lr_mpls_label_stack_t = std::ptr::null_mut();
@@ -1201,7 +1202,7 @@ mod tests {
         assert_eq!(rc, 0);
         assert_eq!(v, 200);
 
-        // Pop again — this time the bottom label (200) is popped.
+        // Pop again - this time the bottom label (200) is popped.
         let popped = unsafe { lr_mpls_label_stack_pop(s) };
         assert_eq!(popped, 1);
         assert_eq!(unsafe { lr_mpls_label_stack_is_empty(s) }, 1);
@@ -1315,7 +1316,7 @@ mod tests {
 
     #[test]
     fn ffi_mpls_label_stack_from_vec_duplicate_handle_consumes_nothing() {
-        // [a, a]: taking the box twice would free it twice — the call
+        // [a, a]: taking the box twice would free it twice - the call
         // must refuse while both slots still name one live handle.
         let a = lr_mpls_label_new_value(16);
         assert!(!a.is_null());
@@ -1338,7 +1339,7 @@ mod tests {
     #[test]
     fn mpls_label_stack_error_name() {
         // The name lookup and lr_mpls_stack_last_err_code share the
-        // LR_MPLS_STACK_ERR_* numbering (0-based) — pin the pairing
+        // LR_MPLS_STACK_ERR_* numbering (0-based) - pin the pairing
         // the mismatch previously broke (name(last_err_code()) was
         // "unknown" for every real error).
         use crate::mpls_constants::{

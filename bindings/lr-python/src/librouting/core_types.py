@@ -1,4 +1,4 @@
-"""Foundational lr-core value types — IpAddr, CorePrefix, Asn,
+"""Foundational lr-core value types - IpAddr, CorePrefix, Asn,
 RouterId, Instant, Duration, Preference, Protocol, RouteKey,
 NlriFamily, plus the ReadBuf / WriteBuf / TimerQueue / MemoryConn
 owned handles and the CRC/Fletcher utility functions.
@@ -40,7 +40,7 @@ The Python class hierarchy mirrors the Rust module split:
     lr_core::time::Duration       -> Duration (free functions)
     lr_ffi::memory_conn::MemoryConn -> MemoryConn
 
-Owned resources are released via ``__del__`` finalizers — the
+Owned resources are released via ``__del__`` finalizers - the
 Python-side equivalent of the Go runtime.SetFinalizer and the C++
 RAII wrapper. Plain value types (``IpAddr``, ``Asn``, etc.) are
 dataclass-style and hold their ``cdata`` inline; they do not need
@@ -71,7 +71,7 @@ from .router import LrError, last_error
 # ``PROTO_OSPF`` / ``PROTO_OSPF3`` / ``PROTO_BABEL`` / ``PROTO_STATIC``
 # / ``PROTO_CONNECTED`` names (defined in :mod:`librouting.router`)
 # remain the canonical Python names; this module re-exports them and
-# adds the only C ABI constant they did not cover — ``PROTO_OTHER``
+# adds the only C ABI constant they did not cover - ``PROTO_OTHER``
 # (a.k.a. ``LR_PROTOCOL_OTHER``).
 
 from .router import (
@@ -111,7 +111,7 @@ class IpAddr:
     The C ABI represents it as ``lr_ip_addr_t`` (1-byte ``is_ipv6`` +
     16-byte ``octets``); IPv4 occupies the last 4 octets in the
     IPv4-mapped IPv6 form (``::ffff:a.b.c.d``). This class owns its
-    ``cdata`` and is cheap to copy — no heap allocation, no
+    ``cdata`` and is cheap to copy - no heap allocation, no
     finalizer."""
 
     cdata: object  # ffi.new("lr_ip_addr_t*")
@@ -257,7 +257,7 @@ class BoxedIpAddr:
 
     def to_ipv4_unmapped(self) -> Optional["BoxedIpAddr"]:
         """Convert an IPv4-mapped IPv6 address back to the plain IPv4
-        address it carries — the inverse of :meth:`to_ipv4_mapped`.
+        address it carries - the inverse of :meth:`to_ipv4_mapped`.
         Only the mapped form converts: the deprecated IPv4-compatible
         form (``::a.b.c.d``) and every other IPv6 value return
         ``None``."""
@@ -272,7 +272,7 @@ class BoxedIpAddr:
 
 @dataclass
 class CorePrefix:
-    """IP prefix (RFC 4632 §3.1)."""
+    """IP prefix (RFC 4632 section 3.1)."""
 
     cdata: object  # ffi.new("lr_core_prefix_t*")
 
@@ -385,7 +385,7 @@ class Asn:
 
     @property
     def is_as_trans(self) -> bool:
-        """True for AS_TRANS (23456, RFC 6793 §4.2.3 — the placeholder
+        """True for AS_TRANS (23456, RFC 6793 section 4.2.3 - the placeholder
         for 4-byte ASes on a 2-byte session)."""
         return bool(get_lib().lr_asn_is_as_trans(self.cdata))
 
@@ -422,7 +422,7 @@ class Asn:
 
 @dataclass
 class RouterId:
-    """OSPF/BGP Router ID — a 32-bit value usually rendered as
+    """OSPF/BGP Router ID - a 32-bit value usually rendered as
     ``a.b.c.d``."""
 
     cdata: object  # ffi.new("lr_router_id_t*")
@@ -630,7 +630,7 @@ class RawRouteKey:
 
 @dataclass
 class Preference:
-    """Administrative distance + metric pair (RFC 4271 §9)."""
+    """Administrative distance + metric pair (RFC 4271 section 9)."""
 
     admin_distance: int
     metric: int
@@ -740,7 +740,7 @@ def nlri_family_bgp_ls_vpn() -> NlriFamily:
 
 
 def nlri_family_from_addr(addr: BoxedIpAddr) -> NlriFamily:
-    """Derive the family for a boxed IpAddr — V4 -> (1, 1), V6 -> (2, 1)."""
+    """Derive the family for a boxed IpAddr - V4 -> (1, 1), V6 -> (2, 1)."""
     out = ffi.new("lr_nlri_family_t*")
     rc = get_lib().lr_nlri_family_from_addr(addr._ptr, out)
     _check_rc_zero(rc, "lr_nlri_family_from_addr")
@@ -767,7 +767,7 @@ def crc32c(data: bytes) -> int:
 
 
 def fletcher32(data: bytes) -> int:
-    """Generic Fletcher-32 (RFC 2328 §C.4 / RFC 905 §A.3)."""
+    """Generic Fletcher-32 (RFC 2328 section C.4 / RFC 905 section A.3)."""
     if not data:
         return int(get_lib().lr_fletcher32(ffi.NULL, 0))
     buf = ffi.from_buffer(data)
@@ -775,7 +775,7 @@ def fletcher32(data: bytes) -> int:
 
 
 def ospf_lsa_checksum(lsa: bytes) -> int:
-    """RFC 2328 §C.4 LSA checksum (Fletcher-16 over the LSA body)."""
+    """RFC 2328 section C.4 LSA checksum (Fletcher-16 over the LSA body)."""
     if len(lsa) < 20:
         return 0
     buf = ffi.from_buffer(lsa)
@@ -1112,7 +1112,7 @@ class TimerQueue:
 
 
 class MemoryConn:
-    """Paired in-process byte transport — push bytes into one end,
+    """Paired in-process byte transport - push bytes into one end,
     take them out of the other. Used by the FFI tests as a
     deterministic transport substitute for a network socket."""
 

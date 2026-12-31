@@ -1,4 +1,4 @@
-//! End-to-end coverage for issue #99 — peer-level flap suppression.
+//! End-to-end coverage for issue #99 - peer-level flap suppression.
 //!
 //! Exercises the full integration path:
 //! 1. A `PeerHealthTable` with a `PeerHealthImportHook` installed
@@ -9,7 +9,7 @@
 //! 4. `BestPath::rank_tiered` picks the L0 candidate over the L1
 //!    candidate when both are available.
 //!
-//! This test does not use real BGP sessions — it drives the hook
+//! This test does not use real BGP sessions - it drives the hook
 //! directly with synthetic routes, mirroring the `DampingImportHook`
 //! tests in `lr-policy`.
 
@@ -123,7 +123,7 @@ fn peer_health_e2e_escalation_and_tiered_selection() {
     );
 
     // Phase 4: a route from a non-degraded peer (peer 2, never seen
-    // by the table) has no tier attribute — treated as L0 by
+    // by the table) has no tier attribute - treated as L0 by
     // BestPath::rank_tiered.
     let r_fresh = bgp_route([203, 0, 113, 0], 24, 2, 20_000);
 
@@ -139,7 +139,7 @@ fn peer_health_e2e_escalation_and_tiered_selection() {
 
     // BestPath::select (without tiering) picks peer 1 because both
     // routes have the same AS path and peer 1 has a lower peer-id
-    // — the tiered path is what prevents the degraded route from
+    // - the tiered path is what prevents the degraded route from
     // winning.
     let best_plain = BestPath::select(&routes, &cfg).unwrap();
     assert_eq!(
@@ -204,7 +204,7 @@ fn peer_health_e2e_observe_mode_accounts_without_stamping() {
 
 #[test]
 fn peer_health_e2e_shadow_best_path_does_not_affect_routing() {
-    // §Rollout phase 3: shadow-best-path must NOT affect
+    // section Rollout phase 3: shadow-best-path must NOT affect
     // routing. The import hook must not stamp the tier attribute,
     // and the speaker's BestPath::rank (not rank_tiered) must
     // select the actual best path. A PeerHealthShadowSelectionHook
@@ -268,7 +268,7 @@ fn peer_health_e2e_shadow_best_path_does_not_affect_routing() {
     );
 
     // The standard BestPath::select (not tiered) picks peer 1
-    // (lower peer-id wins the tie) — routing is unaffected by the
+    // (lower peer-id wins the tie) - routing is unaffected by the
     // shadow tier computation.
     let routes = [r_fresh.clone(), r_degraded.clone()];
     let cfg_bp = BestPathConfig::default();
@@ -285,8 +285,8 @@ fn peer_health_e2e_shadow_best_path_does_not_affect_routing() {
 /// A route imported while the peer is healthy (L0) carries no stamped
 /// tier attribute. When the peer later escalates, the stamp-based
 /// `BestPath::select_tiered` still treats the route as L0 (no stamp =
-/// L0) and fails to depref it. The dynamic lookup — which the router
-/// queries via `PeerHealthLookup::tier()` — returns the **current**
+/// L0) and fails to depref it. The dynamic lookup - which the router
+/// queries via `PeerHealthLookup::tier()` - returns the **current**
 /// escalated tier and correctly excludes the route.
 ///
 /// This test verifies:
@@ -330,7 +330,7 @@ fn peer_health_e2e_dynamic_lookup_vs_stamp_based_gap() {
 
     // The table's tier() returns the CURRENT (escalated) tier for
     // peer 1. The stamped attribute on r_peer1 is still 0 (frozen at
-    // import time) — the dynamic lookup returns the live value.
+    // import time) - the dynamic lookup returns the live value.
     let tier_peer1 = table.lock().unwrap().tier(1, NlriFamily::IPV4_UNICAST);
     assert!(
         tier_peer1 > lr_peer_health::PeerHealthTier::L0,
@@ -350,7 +350,7 @@ fn peer_health_e2e_dynamic_lookup_vs_stamp_based_gap() {
     // The stamp-based select_tiered: both routes read as L0 (no
     // stamp), so tiered_candidates keeps both and the standard
     // comparator picks peer 1 (lower peer-id). This is the BUG the
-    // dynamic lookup fixes — the router's rank_with_dynamic_tier
+    // dynamic lookup fixes - the router's rank_with_dynamic_tier
     // would exclude peer 1 because the live lookup returns L2.
     let r_peer2 = bgp_route([203, 0, 113, 0], 24, 2, 20_000);
     let routes = [r_peer1.clone(), r_peer2.clone()];
@@ -369,7 +369,7 @@ fn peer_health_e2e_dynamic_lookup_vs_stamp_based_gap() {
 /// would return.
 ///
 /// The stale marker persists for prefixes advertised BEFORE escalation
-/// that are NOT re-advertised during the burst — a fresh UPDATE for a
+/// that are NOT re-advertised during the burst - a fresh UPDATE for a
 /// prefix re-admits it (clears stale), so we burst on a *different*
 /// prefix to leave the observed prefix stale.
 #[test]
@@ -411,8 +411,8 @@ fn peer_health_e2e_table_reports_stale_state_after_escalation() {
             .is_stale(1, NlriFamily::IPV4_UNICAST, &prefix_p),
         "prefix P should be stale for the escalated peer (not re-admitted during the burst on Q)"
     );
-    // Q is NOT stale — it was re-admitted by the last fresh UPDATE
-    // in the burst (issue #99 §Recovery: "re-admit them on a valid
+    // Q is NOT stale - it was re-admitted by the last fresh UPDATE
+    // in the burst (issue #99 section Recovery: "re-admit them on a valid
     // UPDATE").
     assert!(
         !table

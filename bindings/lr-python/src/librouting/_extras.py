@@ -5,7 +5,7 @@ Produced by ``scripts/gen_methods_extras.py`` from ``include/lr_ffi.h``.
 Re-run: ``python3 scripts/gen_methods_extras.py``.
 
 Each function patches the corresponding hand-written class via
-``setattr`` at import time. The generator is conservative — methods
+``setattr`` at import time. The generator is conservative - methods
 with callback parameters, opaque output arrays, or value-struct
 returns are skipped (a human can hand-write them).
 """

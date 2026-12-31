@@ -1,4 +1,4 @@
-// SRv6 structured types — Segment Identifier, Locator, Routing Header,
+// SRv6 structured types - Segment Identifier, Locator, Routing Header,
 // Behavior. Mirrors the `lr_srv6` Rust crate (RFC 8754 SRv6 data-plane
 // primitives + RFC 8986 endpoint behavior registry).
 //
@@ -11,19 +11,19 @@
 // # API hierarchy
 //
 // The Go surface mirrors the Rust crate's module split:
-//   - Sid       — lr_srv6::Sid       (RFC 8754 §3)
-//   - Locator   — lr_srv6::Locator   (RFC 8754 §3.1)
-//   - Srh       — lr_srv6::Srh       (RFC 8754 §2)
-//   - Behavior  — lr_srv6::Behavior  (RFC 8986 §4 — endpoint behaviors)
+//   - Sid       - lr_srv6::Sid       (RFC 8754 section 3)
+//   - Locator   - lr_srv6::Locator   (RFC 8754 section 3.1)
+//   - Srh       - lr_srv6::Srh       (RFC 8754 section 2)
+//   - Behavior  - lr_srv6::Behavior  (RFC 8986 section 4 - endpoint behaviors)
 //
 // Each type owns its C ABI handle and frees it via a finalizer when
 // the Go value leaves scope. Use Free() for explicit teardown.
 //
 // # Constants
 //
-// The SRH layout constants (RFC 8754 §2), flag bits (RFC 8754 §2.1),
-// TLV types (RFC 8200 §4.4) and the SrhError discriminant codes mirror
-// the LR_SRV6_* #defines in `lr_ffi.h` so a Go caller does not have to
+// The SRH layout constants (RFC 8754 section 2), flag bits (RFC 8754 section
+// 2.1), TLV types (RFC 8200 section 4.4) and the SrhError discriminant codes
+// mirror the LR_SRV6_* #defines in `lr_ffi.h` so a Go caller does not have to
 // re-derive them from the RFC.
 
 package librouting
@@ -45,14 +45,14 @@ import (
 )
 
 // ----------------------------------------------------------------------
-// Constants — mirror lr_srv6::srh pub consts and the LR_SRV6_* defines
+// Constants - mirror lr_srv6::srh pub consts and the LR_SRV6_* defines
 // in include/lr_ffi.h.
 // ----------------------------------------------------------------------
 
-// SRH routing type (RFC 8754 §2, IANA "IPv6 Routing Types" registry).
+// SRH routing type (RFC 8754 section 2, IANA "IPv6 Routing Types" registry).
 const SRv6RoutingTypeSRH = 4
 
-// SRH flag bits (RFC 8754 §2.1 + the Linux uapi deployed set).
+// SRH flag bits (RFC 8754 section 2.1 + the Linux uapi deployed set).
 const (
         SRv6FlagOAM       = 0x20
         SRv6FlagHMAC      = 0x08
@@ -60,7 +60,7 @@ const (
         SRv6FlagProtected = 0x40
 )
 
-// SRH layout (RFC 8754 §2).
+// SRH layout (RFC 8754 section 2).
 const (
         SRv6SRHFixedLen   = 8
         SRv6SRHSegmentLen = 16
@@ -70,7 +70,7 @@ const (
         SRv6MaxBlockBits  = 128
 )
 
-// SrhError discriminants — mirror lr_srv6::SrhError variants.
+// SrhError discriminants - mirror lr_srv6::SrhError variants.
 const (
         SRv6SRHErrTooShort               = 0
         SRv6SRHErrLengthMismatch         = 1
@@ -83,7 +83,7 @@ const (
         SRv6SRHErrUnknown                = -1
 )
 
-// SidParseError discriminants — mirror lr_srv6::SidParseError variants
+// SidParseError discriminants - mirror lr_srv6::SidParseError variants
 // (the C ABI's lr_srv6_sid_parse_error_name uses the same codes).
 const (
         SRv6SidParseErrEmpty             = 1
@@ -92,7 +92,7 @@ const (
         SRv6SidParseErrWrongLength       = 4
 )
 
-// LocatorParseError discriminants — mirror lr_srv6::LocatorParseError
+// LocatorParseError discriminants - mirror lr_srv6::LocatorParseError
 // variants (the C ABI's lr_srv6_locator_parse_error_name uses the same
 // codes).
 const (
@@ -106,7 +106,7 @@ const (
 // ----------------------------------------------------------------------
 
 // SRv6SidParseError is returned when a SID string fails to parse
-// (RFC 5952 §4). Code mirrors the C ABI's discriminant.
+// (RFC 5952 section 4). Code mirrors the C ABI's discriminant.
 type SRv6SidParseError struct {
         Code int
 }
@@ -133,7 +133,7 @@ func (e *SRv6SidParseError) Is(target error) bool {
 }
 
 // SRv6LocatorParseError is returned when a Locator string fails to
-// parse (RFC 8754 §3.1 + RFC 5952 §4).
+// parse (RFC 8754 section 3.1 + RFC 5952 section 4).
 type SRv6LocatorParseError struct {
         Code int
 }
@@ -158,7 +158,7 @@ func (e *SRv6LocatorParseError) Is(target error) bool {
 }
 
 // SRv6SrhError is returned when an SRH encode/decode fails
-// (RFC 8754 §2 — `SrhError` discriminant).
+// (RFC 8754 section 2 - `SrhError` discriminant).
 type SRv6SrhError struct {
         Code int
 }
@@ -203,7 +203,7 @@ func srhErrorFromLast() error {
 }
 
 // ----------------------------------------------------------------------
-// Sid — 128-bit SRv6 Segment Identifier (RFC 8754 §3).
+// Sid - 128-bit SRv6 Segment Identifier (RFC 8754 section 3).
 // ----------------------------------------------------------------------
 
 // SRv6Sid is an owned handle to a 128-bit SRv6 Segment Identifier.
@@ -235,7 +235,7 @@ func SRv6SidUnspecified() *SRv6Sid {
 }
 
 // ParseSRv6Sid parses a SID from the canonical IPv6 textual form
-// (RFC 5952 §4). Returns *SRv6SidParseError on malformed input.
+// (RFC 5952 section 4). Returns *SRv6SidParseError on malformed input.
 func ParseSRv6Sid(s string) (*SRv6Sid, error) {
         if len(s) == 0 {
                 return nil, &SRv6SidParseError{Code: SRv6SidParseErrEmpty}
@@ -259,7 +259,7 @@ func ParseSRv6Sid(s string) (*SRv6Sid, error) {
 }
 
 // NewSRv6SidFromLocatorTail builds a SID by concatenating a locator
-// byte string and a function/argument tail (RFC 8754 §3.1). Mirrors
+// byte string and a function/argument tail (RFC 8754 section 3.1). Mirrors
 // `Sid::from_locator_tail` in `lr_srv6::sid`.
 func NewSRv6SidFromLocatorTail(locator, tail []byte, locatorBlockBits uint8) (*SRv6Sid, error) {
         locBytes := int(locatorBlockBits / 8)
@@ -314,7 +314,7 @@ func (s *SRv6Sid) Octets() ([]byte, error) {
         return out, nil
 }
 
-// String returns the canonical IPv6 textual form (RFC 5952 §4). The
+// String returns the canonical IPv6 textual form (RFC 5952 section 4). The
 // C ABI uses a thread-local static buffer, so the result is copied
 // before the call returns.
 func (s *SRv6Sid) String() string {
@@ -335,7 +335,7 @@ func (s *SRv6Sid) IsUnspecified() bool {
 }
 
 // LocatorSlice slices the locator prefix out of the SID (RFC 8754
-// §3.1). Returns (offset, length) so the caller can borrow the slice
+// section 3.1). Returns (offset, length) so the caller can borrow the slice
 // via sid.Octets()[offset:offset+len]. Returns ok=false when
 // locatorBlockBits exceeds 128 or is not a multiple of 8.
 func (s *SRv6Sid) LocatorSlice(locatorBlockBits uint8) (offset, length int, ok bool) {
@@ -351,7 +351,7 @@ func (s *SRv6Sid) LocatorSlice(locatorBlockBits uint8) (offset, length int, ok b
 }
 
 // IsInsideLocator reports whether the SID falls inside the given
-// locator block (RFC 8754 §3.1). Returns false (rather than erroring)
+// locator block (RFC 8754 section 3.1). Returns false (rather than erroring)
 // on an invalid bit length.
 func (s *SRv6Sid) IsInsideLocator(locator []byte, locatorBlockBits uint8) bool {
         if len(locator) == 0 {
@@ -366,7 +366,7 @@ func (s *SRv6Sid) IsInsideLocator(locator []byte, locatorBlockBits uint8) bool {
 }
 
 // ----------------------------------------------------------------------
-// Locator — RFC 8754 §3.1.
+// Locator - RFC 8754 section 3.1.
 // ----------------------------------------------------------------------
 
 // SRv6Locator is an owned handle to a locator block (an IPv6 prefix
@@ -408,7 +408,7 @@ func NewSRv6LocatorFromSid(sid *SRv6Sid, blockBits uint8) (*SRv6Locator, error) 
         return l, nil
 }
 
-// ParseSRv6Locator parses "fcbb:bb00::/48" (RFC 5952 §4 + a /prefix
+// ParseSRv6Locator parses "fcbb:bb00::/48" (RFC 5952 section 4 + a /prefix
 // suffix). Returns *SRv6LocatorParseError on malformed input.
 func ParseSRv6Locator(s string) (*SRv6Locator, error) {
         if len(s) == 0 {
@@ -518,7 +518,7 @@ func (l *SRv6Locator) String() string {
 }
 
 // ----------------------------------------------------------------------
-// Srh — IPv6 Segment Routing Header (RFC 8754 §2).
+// Srh - IPv6 Segment Routing Header (RFC 8754 section 2).
 // ----------------------------------------------------------------------
 
 // SRv6Srh is an owned handle to a Segment Routing Header.
@@ -528,7 +528,7 @@ type SRv6Srh struct {
 
 // NewSRv6Srh builds an SRH from a segment list. Each entry is either
 // a *SRv6Sid or a 16-byte []byte. segmentsLeft defaults to
-// len(segments)-1 (RFC 8754 §4.2 — the sender's view).
+// len(segments)-1 (RFC 8754 section 4.2 - the sender's view).
 func NewSRv6Srh(segments []any) (*SRv6Srh, error) {
         return newSRv6SrhWithSegmentsLeft(segments, -1)
 }
@@ -599,25 +599,26 @@ func (s *SRv6Srh) Free() {
         s.destroy()
 }
 
-// WithNextHeader sets the Next Header field (RFC 8200 §2). Builder-style.
+// WithNextHeader sets the Next Header field (RFC 8200 section 2).
+// Builder-style.
 func (s *SRv6Srh) WithNextHeader(nextHeader uint8) *SRv6Srh {
         C.lr_srv6_srh_set_next_header(s.ptr, C.uint8_t(nextHeader))
         return s
 }
 
-// WithFlags sets the flags (RFC 8754 §2.1). Builder-style.
+// WithFlags sets the flags (RFC 8754 section 2.1). Builder-style.
 func (s *SRv6Srh) WithFlags(flags uint8) *SRv6Srh {
         C.lr_srv6_srh_set_flags(s.ptr, C.uint8_t(flags))
         return s
 }
 
-// WithTag sets the Tag field (RFC 8754 §2.4). Builder-style.
+// WithTag sets the Tag field (RFC 8754 section 2.4). Builder-style.
 func (s *SRv6Srh) WithTag(tag uint16) *SRv6Srh {
         C.lr_srv6_srh_set_tag(s.ptr, C.uint16_t(tag))
         return s
 }
 
-// WithTlvs sets the TLV bytes (RFC 8754 §2.6). Builder-style.
+// WithTlvs sets the TLV bytes (RFC 8754 section 2.6). Builder-style.
 func (s *SRv6Srh) WithTlvs(tlvs []byte) (*SRv6Srh, error) {
         if len(tlvs) == 0 {
                 rc := C.lr_srv6_srh_set_tlvs(s.ptr, nil, 0)
@@ -667,7 +668,7 @@ func (s *SRv6Srh) SegmentCount() int {
         return int(C.lr_srv6_srh_segment_count(s.ptr))
 }
 
-// Len returns the number of segments — mirrors Rust's `Srh::len`.
+// Len returns the number of segments - mirrors Rust's `Srh::len`.
 // For the wire length in bytes, see Encode().
 func (s *SRv6Srh) Len() int {
         return int(C.lr_srv6_srh_len(s.ptr))
@@ -678,7 +679,7 @@ func (s *SRv6Srh) IsEmpty() bool {
         return uint8(C.lr_srv6_srh_is_empty(s.ptr)) != 0
 }
 
-// HdrExtLen returns the Hdr Ext Len field (RFC 8200 §4.8 — 8-octet
+// HdrExtLen returns the Hdr Ext Len field (RFC 8200 section 4.8 - 8-octet
 // units, minus 1).
 func (s *SRv6Srh) HdrExtLen() uint8 {
         return uint8(C.lr_srv6_srh_hdr_ext_len(s.ptr))
@@ -709,9 +710,9 @@ func (s *SRv6Srh) Segments() ([][]byte, error) {
         return out, nil
 }
 
-// FirstSegment returns the first segment visited — the outer DA at
-// the sender (RFC 8754 §4.1); on the wire it sits at Segment
-// List[Last Entry] (§2 — the wire list is the reverse of the visit
+// FirstSegment returns the first segment visited - the outer DA at
+// the sender (RFC 8754 section 4.1); on the wire it sits at Segment
+// List[Last Entry] (section 2 - the wire list is the reverse of the visit
 // order).
 func (s *SRv6Srh) FirstSegment() ([]byte, error) {
         out := make([]byte, 16)
@@ -723,10 +724,10 @@ func (s *SRv6Srh) FirstSegment() ([]byte, error) {
 }
 
 // CurrentDestination returns the current destination address: the
-// wire Segment List[Segments Left] (RFC 8754 §4.3.1 S16), which in
+// wire Segment List[Segments Left] (RFC 8754 section 4.3.1 S16), which in
 // the builder's visit-order storage is segments[len-1-SL]. At the
-// source (SL = n-1) it is the first segment visited — the outer DA
-// at the sender (§4.1).
+// source (SL = n-1) it is the first segment visited - the outer DA
+// at the sender (section 4.1).
 func (s *SRv6Srh) CurrentDestination() ([]byte, error) {
         out := make([]byte, 16)
         rc := C.lr_srv6_srh_current_destination(s.ptr, (*C.uint8_t)(unsafe.Pointer(&out[0])))
@@ -736,7 +737,7 @@ func (s *SRv6Srh) CurrentDestination() ([]byte, error) {
         return out, nil
 }
 
-// Tlvs returns the TLV bytes following the segment list (RFC 8754 §2.6).
+// Tlvs returns the TLV bytes following the segment list (RFC 8754 section 2.6).
 func (s *SRv6Srh) Tlvs() ([]byte, error) {
         var out C.struct_lr_bytes_t
         rc := C.lr_srv6_srh_tlvs(s.ptr, &out)
@@ -747,7 +748,7 @@ func (s *SRv6Srh) Tlvs() ([]byte, error) {
         return copyBytes(&out), nil
 }
 
-// Encode encodes the SRH into wire bytes (RFC 8754 §2 — auto-padded
+// Encode encodes the SRH into wire bytes (RFC 8754 section 2 - auto-padded
 // to a multiple of 8 octets). Returns *SRv6SrhError on encode failure.
 func (s *SRv6Srh) Encode() ([]byte, error) {
         var out C.struct_lr_bytes_t
@@ -763,7 +764,7 @@ func (s *SRv6Srh) Encode() ([]byte, error) {
 }
 
 // ----------------------------------------------------------------------
-// Behavior — RFC 8986 endpoint behavior registry.
+// Behavior - RFC 8986 endpoint behavior registry.
 // ----------------------------------------------------------------------
 
 // SRv6BehaviorFromWire parses a 16-bit wire value into the canonical
@@ -809,37 +810,37 @@ func SRv6BehaviorName(wire uint16) string {
 }
 
 // SRv6BehaviorIsPSP returns true when the behavior carries the
-// Penultimate Segment Pop flag (RFC 8986 §4.16).
+// Penultimate Segment Pop flag (RFC 8986 section 4.16).
 func SRv6BehaviorIsPSP(wire uint16) bool {
         return uint8(C.lr_srv6_behavior_is_psp(C.uint16_t(wire))) != 0
 }
 
 // SRv6BehaviorIsUSP returns true when the behavior carries the
-// Ultimate Segment Pop flag (RFC 8986 §4.16).
+// Ultimate Segment Pop flag (RFC 8986 section 4.16).
 func SRv6BehaviorIsUSP(wire uint16) bool {
         return uint8(C.lr_srv6_behavior_is_usp(C.uint16_t(wire))) != 0
 }
 
 // SRv6BehaviorIsUSD returns true when the behavior carries the
-// Ultimate Segment Decap flag (RFC 8986 §4.16).
+// Ultimate Segment Decap flag (RFC 8986 section 4.16).
 func SRv6BehaviorIsUSD(wire uint16) bool {
         return uint8(C.lr_srv6_behavior_is_usd(C.uint16_t(wire))) != 0
 }
 
 // SRv6BehaviorIsDecap returns true when the behavior is a decap
-// (End.D*, RFC 8986 §4.5-§4.13).
+// (End.D*, RFC 8986 sections 4.5-4.13).
 func SRv6BehaviorIsDecap(wire uint16) bool {
         return uint8(C.lr_srv6_behavior_is_decap(C.uint16_t(wire))) != 0
 }
 
 // SRv6BehaviorIsCrossConnect returns true when the behavior is a
-// cross-connect variant (End.X*, RFC 8986 §4.2).
+// cross-connect variant (End.X*, RFC 8986 section 4.2).
 func SRv6BehaviorIsCrossConnect(wire uint16) bool {
         return uint8(C.lr_srv6_behavior_is_cross_connect(C.uint16_t(wire))) != 0
 }
 
 // SRv6BehaviorIsTableLookup returns true when the behavior does a
-// table lookup (End.DT*, RFC 8986 §4.7-§4.9).
+// table lookup (End.DT*, RFC 8986 sections 4.7-4.9).
 func SRv6BehaviorIsTableLookup(wire uint16) bool {
         return uint8(C.lr_srv6_behavior_is_table_lookup(C.uint16_t(wire))) != 0
 }

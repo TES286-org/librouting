@@ -1,4 +1,4 @@
-"""Wiring test for tests/vm/build_initramfs.sh — the guest's script set.
+"""Wiring test for tests/vm/build_initramfs.sh - the guest's script set.
 
 The initramfs packs a hand-listed set of interop scripts plus the
 helpers they need. A lab that grows a new helper (the listener-port
@@ -8,9 +8,9 @@ of it, so four labs answered "No such file or directory" and the VM
 leg went red) breaks only at runtime, inside the guest, far from the
 list that forgot it. This test closes that gap statically: it reads
 the copy list out of build_initramfs.sh, then walks every packed
-script for the helpers it references — a `source`/`bash` of another
+script for the helpers it references - a `source`/`bash` of another
 file under tests/interop/, or a call through a `_lib.sh` function
-whose implementation lives in a sibling script — and fails when the
+whose implementation lives in a sibling script - and fails when the
 closure is not packed.
 
 Run: python3 -m unittest discover -s tests/vm
@@ -103,7 +103,7 @@ class InitramfsScriptClosure(unittest.TestCase):
         self.assertEqual(
             missing,
             {},
-            "the guest cannot run these labs — pack the helpers they "
+            "the guest cannot run these labs - pack the helpers they "
             "reference",
         )
 

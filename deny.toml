@@ -3,19 +3,19 @@
 # Used by the nightly `supply-chain` CI job (.github/workflows/nightly.yml)
 # to enforce three independent invariants:
 #
-#   * `advisories` — fail CI if any dependency has a known RustSec
+#   * `advisories` - fail CI if any dependency has a known RustSec
 #     advisory with no patched version pinned.
-#   * `licenses`    — fail CI if any dependency introduces a license
+#   * `licenses`    - fail CI if any dependency introduces a license
 #     not on the allow-list below. The workspace is dual MIT OR
 #     Apache-2.0; we accept the OSI-approved licenses that recur in
 #     the transitive closure of `bytes`, `socket2`, `thiserror`,
 #     `tracing`, `serde`, `toml`, `clap` and friends.
-#   * `bans`        — warn (not fail) on duplicate versions and
+#   * `bans`        - warn (not fail) on duplicate versions and
 #     unmaintained crates so the failure mode is "noisy review
 #     surface", not "the build breaks because something pulled in
 #     windows-sys twice".
 #
-# This file is the source of truth — the CI job just runs
+# This file is the source of truth - the CI job just runs
 # `cargo deny check` with no overrides.
 
 [graph]
@@ -39,7 +39,7 @@ db-urls = ["https://github.com/rustsec/advisory-db"]
 #     "RUSTSEC-0000-0000",
 #   ]
 ignore = []
-# Soundness flags we DO want to fail on — these are the same fields
+# Soundness flags we DO want to fail on - these are the same fields
 # `cargo audit` honours.
 unmaintained = "workspace"
 yanked = "deny"
@@ -47,8 +47,8 @@ yanked = "deny"
 [licenses]
 # Allow the OSI-approved licenses that appear in the dependency
 # closure. New licenses not on this list cause CI to fail; the fix
-# is either (a) the license is acceptable — add it here — or (b) the
-# license is not acceptable — the dependency must be replaced.
+# is either (a) the license is acceptable - add it here - or (b) the
+# license is not acceptable - the dependency must be replaced.
 allow = [
     "MIT",
     "Apache-2.0",
@@ -63,9 +63,9 @@ allow = [
     "0BSD",
     # CDLA-Permissive-2.0 is the license `webpki-roots` ships its
     # bundled Mozilla CA root data under (both the 0.26.x and 1.0.x
-    # lines). It is a permissive data license — use, redistribute and
+    # lines). It is a permissive data license - use, redistribute and
     # modify with attribution, no copyleft, no further-usage
-    # restrictions — and the data is only *embedded*, never exposed as
+    # restrictions - and the data is only *embedded*, never exposed as
     # a licensing condition on lr's own output. `webpki-roots` is
     # pulled in by `ureq`, the HTTP client the advanced ROA loading
     # (issue #100) uses to fetch `roa_source` HTTPS URLs in `lr-cli`.
@@ -81,7 +81,7 @@ allow = [
     "MPL-2.0",
 ]
 # Confidence threshold for the license scan. cargo-deny considers
-# anything below this threshold "unknown" and fails — bumping is
+# anything below this threshold "unknown" and fails - bumping is
 # safe, lowering is not.
 confidence-threshold = 0.8
 
@@ -113,5 +113,5 @@ workspace-default-features = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# The workspace itself is a path source — allowed by definition.
+# The workspace itself is a path source - allowed by definition.
 allow-git = []

@@ -13,7 +13,7 @@ narrative guide in [`../lr-daemon.md`](../lr-daemon.md) covers the
 same surface with more context and less step-by-step hand-holding;
 this page is the "I just want it running" path.
 
-The daemon is not a production NOS — BIRD, FRR and OpenBGPD are. It
+The daemon is not a production NOS - BIRD, FRR and OpenBGPD are. It
 exists to exercise every library feature end to end, so the same
 configuration surface the reference NOSes expose runs here.
 
@@ -23,11 +23,11 @@ A Rust toolchain (`rustup`, stable) and a Linux, macOS or Windows
 host. The kernel-route-install step at the end is Linux-only; on
 macOS and Windows the daemon still runs, but `--install-kernel-routes`
 is a no-op or skipped. The peer used here is a second `lr-daemon`
-process — the same approach `tests/interop/two_daemon.sh` takes — so
+process - the same approach `tests/interop/two_daemon.sh` takes - so
 no BIRD or FRR install is needed. The page names where BIRD or FRR
 drop in instead.
 
-## Step 1 — build the daemon and the client
+## Step 1 - build the daemon and the client
 
 ```sh
 git clone https://github.com/TES286-org/librouting.git
@@ -40,7 +40,7 @@ router) and `target/release/lrctl` (the operational CLI). The daemon
 hand-parses its own `argv`, so a stripped container needs no argument
 library. The build has no system dependencies beyond the toolchain.
 
-## Step 2 — write the smallest useful config
+## Step 2 - write the smallest useful config
 
 Pick two loopback ports nothing else is using. The page uses
 `127.0.0.1:11791` for router A and a second `lr-daemon` (router B)
@@ -51,7 +51,7 @@ page's paths are stable:
 mkdir -p /tmp/lr-first
 ```
 
-Router A — AS 64512, listens on `127.0.0.1:11791`, originates
+Router A - AS 64512, listens on `127.0.0.1:11791`, originates
 `203.0.113.0/24`. The `local_address` is the NEXT_HOP the daemon
 advertises; it must not be loopback (BGP safety rejects
 `127.0.0.1` as a NEXT_HOP, so use a TEST-NET address from RFC 5737
@@ -72,7 +72,7 @@ bgp {
 EOF
 ```
 
-Router B — AS 64513, connects to A, accepts everything A advertises.
+Router B - AS 64513, connects to A, accepts everything A advertises.
 A peer with `remote` dials out; one with `address` listens for a
 specific source IP. Router B does the dialling:
 
@@ -94,7 +94,7 @@ peer "upstream" {
 EOF
 ```
 
-`hold_time 9s;` keeps the test cycle short — production peers use the
+`hold_time 9s;` keeps the test cycle short - production peers use the
 RFC 4271 default of 90 s. `ebgp_policy "accept-all";` is the RFC 8212
 Appendix A "insecure-mode" deviation that lets the session exchange
 routes without explicit import/export route-maps; the default is
@@ -105,7 +105,7 @@ The `.lr` grammar reference is
 [`../config_dsl_grammar.md`](../config_dsl_grammar.md); the commented
 reference config is [`../../templates/daemon.lr`](../../templates/daemon.lr).
 
-## Step 3 — start the daemon and watch it come up
+## Step 3 - start the daemon and watch it come up
 
 Start A first (it listens), then B (it dials). The `--api-socket`
 flag opens the runtime API so `lrctl` can inspect the daemon without
@@ -135,7 +135,7 @@ total 2
 ```
 
 The `proto=direct` line is the daemon's connected-route enumeration
-(`getifaddrs`) — BIRD `protocol direct` / FRR `redistribute connected`
+(`getifaddrs`) - BIRD `protocol direct` / FRR `redistribute connected`
 parity. `routes show <prefix>` prints one line per path; with
 Add-Path (RFC 7911) a prefix can hold several ranked paths
 distinguished by `path-id`.
@@ -155,7 +155,7 @@ value (the lower of the two OPENs); `adj-rib-in` is the count of
 routes held in Adj-RIB-In. The full per-session field reference is in
 [`../RUNBOOK.md`](../RUNBOOK.md).
 
-## Step 4 — inspect the daemon's identity and config dialect
+## Step 4 - inspect the daemon's identity and config dialect
 
 The `status` and `show status` commands print the daemon's identity
 block. The page uses it to verify the dialect the daemon resolved:
@@ -176,16 +176,16 @@ sessions 1
 rib-entries 2
 ```
 
-`config-dialect lr` is the native `.lr` DSL — the primary authoring
+`config-dialect lr` is the native `.lr` DSL - the primary authoring
 dialect. The TOML subset no longer loads: startup, `SIGHUP` / API
 `reload` and `config check` all refuse a TOML file with the
 one-line error naming the migration command
-(`lr-daemon config to-dsl <file> > <file>.lr`) — see
+(`lr-daemon config to-dsl <file> > <file>.lr`) - see
 [`lr-daemon-reference.md`](../lr-daemon-reference.md) for the exact
 message and [`config_dsl_grammar.md`](../config_dsl_grammar.md) for
 the dialect it converts to.
 
-## Step 5 — add import policy with the filter DSL
+## Step 5 - add import policy with the filter DSL
 
 `ebgp_policy "accept-all"` lets everything through. Real deployments
 attach a filter to the peer so the Loc-RIB only sees routes the
@@ -241,10 +241,10 @@ target/release/lrctl --socket /tmp/lr-first/b.sock session 1 soft-in
 
 The reload log names what was applied; an unchanged filter set prints
 `reload: no network changes`. Reload never crashes and never
-half-applies — a parse error keeps the running config and prints
+half-applies - a parse error keeps the running config and prints
 `reload: <error> (keeping current config)`.
 
-## Step 6 — add ROA validation
+## Step 6 - add ROA validation
 
 RFC 6811 prefix-origin validation rejects a route whose origin AS is
 not authorized by a Route Origin Authorization. The daemon's ROA
@@ -253,7 +253,7 @@ RPKI-RTR cache (RFC 8210); the two merge into one table.
 
 Add a ROA that authorizes `203.0.113.0/24` for AS 64512 (the peer
 that advertises it), and a second that authorizes
-`198.51.100.0/24` for AS 65000 only — so a route for it from AS 64512
+`198.51.100.0/24` for AS 65000 only - so a route for it from AS 64512
 would validate as `invalid`. Turn validation on in the `bgp` block:
 
 ```sh
@@ -277,7 +277,7 @@ roa {
 EOF
 ```
 
-The two `bgp { … }` blocks merge — the DSL is a stream of statements
+The two `bgp { ... }` blocks merge - the DSL is a stream of statements
 and the applier folds them into one typed IR. `roa_invalid_action
 "reject"` drops invalid routes at import; the alternatives are
 `"warn"` (log and accept) and `"accept"` (no-op). Reload B and watch
@@ -298,7 +298,7 @@ from `roa` blocks and the live RTR cache. See
 [`filter_dsl_roa.md`](filter_dsl_roa.md) for the full ROA + filter
 DSL walkthrough.
 
-## Step 7 — install best routes into the kernel FIB
+## Step 7 - install best routes into the kernel FIB
 
 `--install-kernel-routes` (or `install_kernel true;` in the config)
 writes the Loc-RIB's best path per prefix into the kernel FIB via the
@@ -324,9 +324,9 @@ ip route show 203.0.113.0/24
 A production daemon drops privileges with `--user` / `--group` after
 binding the listener and arming TCP-MD5 / TCP-AO; if the reduced user
 cannot install routes, the daemon warns at startup. See
-[`../lr-daemon.md`](../lr-daemon.md) §"Dropping privileges".
+[`../lr-daemon.md`](../lr-daemon.md) section "Dropping privileges".
 
-## Step 8 — use a real BIRD or FRR peer instead
+## Step 8 - use a real BIRD or FRR peer instead
 
 The peer in this page is a second `lr-daemon` because the page cannot
 assume BIRD or FRR is installed. To use a real reference
@@ -362,14 +362,14 @@ peers in CI.
 ## Troubleshooting
 
 The session never reaches `Established`. Check `b.out` for
-`outbound TCP established` — if the dial failed, A is not listening
+`outbound TCP established` - if the dial failed, A is not listening
 (check `a.out` for `listening on`). If the TCP is up but the FSM
 stops at `OpenSent` / `OpenConfirm`, the AS numbers or router-ids
 mismatched; the OPEN NOTIFICATION names the error.
 
 A route A originates does not appear in B's Loc-RIB. The safety net
 may have rejected it. Look for `safety: rejected <prefix>` in
-`b.out` — the most common cause is a NEXT_HOP the receiver cannot
+`b.out` - the most common cause is a NEXT_HOP the receiver cannot
 use (loopback, or an address not on any of the receiver's
 interfaces). Set `local_address` on A to an address B's kernel would
 route to (TEST-NET addresses are fine for a lab; the daemon does not
@@ -378,7 +378,7 @@ NEXT_HOP validity check rejects loopback).
 
 A changed filter did not take effect on a session. Policy reloads
 in place: the fresh filter bodies are recompiled and swapped
-without a session bounce — a peer with `soft_reconfig_inbound`
+without a session bounce - a peer with `soft_reconfig_inbound`
 re-imports from its pre-policy snapshot, every other peer gets an
 RFC 2918 ROUTE-REFRESH, and the egress side re-derives every
 Adj-RIB-Out (FRR `clear soft out` semantics). The reload report

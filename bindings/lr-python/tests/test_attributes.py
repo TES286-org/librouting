@@ -78,7 +78,7 @@ def test_attributes_get_returns_partial_when_buffer_too_small():
     """The C ABI returns the *total* length even when the caller's
     buffer is too small. The Python binding always grows its buffer to
     the full length on the second pass, so the caller sees the whole
-    value — this test pins that contract."""
+    value - this test pins that contract."""
     with Attributes() as a:
         a.insert(7, 0, bytes(range(8)))
         entry = a.get(7)
@@ -115,7 +115,7 @@ def test_attributes_at_round_trip():
         a.insert(7, 0x80, b"\x00\x00\x00\x02")
         assert len(a) == 2
 
-        # BTreeMap ordering: tag 5 before tag 7 — index 1 is tag 7.
+        # BTreeMap ordering: tag 5 before tag 7 - index 1 is tag 7.
         entry = a.at(1)
         assert entry is not None
         tag, flags, value = entry
@@ -140,7 +140,7 @@ def test_attributes_insert_replaces_on_same_tag():
     with Attributes() as a:
         a.insert(5, 0, b"\x00\x00\x00\x01")
         a.insert(5, 0x40, b"\x00\x00\x00\x02")
-        assert len(a) == 1, "same tag → replace"
+        assert len(a) == 1, "same tag -> replace"
         assert a.get_u32_be(5) == 2, "latest value wins"
         flags, _ = a.get(5)
         assert flags == 0x40, "latest flags win"

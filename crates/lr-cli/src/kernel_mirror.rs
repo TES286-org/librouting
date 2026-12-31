@@ -1,6 +1,6 @@
 //! The kernel FIB mirror and the daemon's ticker thread.
 //!
-//! The Loc-RIB → kernel FIB path runs on its own thread
+//! The Loc-RIB -> kernel FIB path runs on its own thread
 //! ([`KernelMirrorThread`]) subscribed to the daemon's event bus, so
 //! kernel route I/O (netlink writes, the IP Helper calls) never
 //! happens under the router's writer lock. [`spawn_ticker`] is the
@@ -24,17 +24,17 @@ use crate::daemon_config::DaemonConfig;
 use crate::Component;
 
 /// The kernel-mirror thread: the
-/// Loc-RIB → kernel FIB path runs on its own thread subscribed to the
+/// Loc-RIB -> kernel FIB path runs on its own thread subscribed to the
 /// daemon's [`EventBus`], so kernel route I/O (netlink writes, the
-/// IP Helper calls) never happens under the router's writer lock —
+/// IP Helper calls) never happens under the router's writer lock -
 /// before the wiring the ticker applied the mirror inline while
 /// holding `router.write()`, and a slow kernel stalled every session
 /// pump.
 ///
 /// The thread drains the bus in receive order; a batch the publisher
 /// published between two `recv`s applies in publish order (the bus is
-/// per-subscriber FIFO). The daemon has one publisher — the ticker
-/// that drains `poll_events` — except the OSPF standalone daemons,
+/// per-subscriber FIFO). The daemon has one publisher - the ticker
+/// that drains `poll_events` - except the OSPF standalone daemons,
 /// whose main loops also drain and publish; there the two publishers
 /// interleave only between their own batches, so per-key
 /// install-then-withdraw order is preserved within a publisher and
@@ -43,7 +43,7 @@ use crate::Component;
 ///
 /// [`EventBus::close`] is the exit signal: after the daemon's exit
 /// path publishes its last events and closes the bus, the mirror
-/// drains its queue, observes `Disconnected`, and exits —
+/// drains its queue, observes `Disconnected`, and exits -
 /// [`KernelMirrorThread::close_and_join`] then returns, so the
 /// daemon's main thread knows every accepted route event was applied
 /// (the shutdown withdrawals included) before the process exits.
@@ -55,7 +55,7 @@ pub(crate) struct KernelMirrorThread {
 impl KernelMirrorThread {
     /// Spawn the mirror thread. The subscription happens *before* the
     /// caller starts publishing (spawn the ticker right after this
-    /// call, before anything that can produce router events) — the
+    /// call, before anything that can produce router events) - the
     /// router accumulates its events in `pending_events` until
     /// `poll_events` drains them, so a subscriber that exists before
     /// the first drain misses nothing.
@@ -82,11 +82,11 @@ impl KernelMirrorThread {
                                 // when the queue is empty and the senders
                                 // are gone, so reaching here means the
                                 // queue still held events at the last
-                                // wake — loop once more.
+                                // wake - loop once more.
                                 continue;
                             }
                             // Deferred installs (next hop not in the FIB
-                            // yet) are retried once a second — a BGP full
+                            // yet) are retried once a second - a BGP full
                             // table can race the IGP/Babel underlay.
                             if last_retry.elapsed() >= Duration::from_secs(1) {
                                 mirror.retry_pending();
@@ -133,7 +133,7 @@ impl KernelMirrorThread {
 /// deletions) are not lost.
 ///
 /// The kernel mirror runs on its own subscribed thread
-/// ([`KernelMirrorThread`]) — see its docs for the ordering and
+/// ([`KernelMirrorThread`]) - see its docs for the ordering and
 /// shutdown contract.
 ///
 /// When the BGP-LS slot holds a driver, the ticker additionally polls
@@ -141,12 +141,12 @@ impl KernelMirrorThread {
 /// runs the BGP-LS projection's incremental republish driver on
 /// change. The driver state (per-area `topology_version` cache and
 /// the last projected NLRI set) lives inside the [`BgplsDriver`]
-/// behind the shared `bgp_ls_slot` — the ticker polls the slot every
+/// behind the shared `bgp_ls_slot` - the ticker polls the slot every
 /// pass, so a speaker-identity reload that swaps the driver takes
 /// effect at the next tick without restarting the ticker.
 ///
 /// The caller owns the returned join handle and MUST join it at
-/// shutdown before [`Runtime::shutdown_event_bus`] — the handle's
+/// shutdown before [`Runtime::shutdown_event_bus`] - the handle's
 /// drop detaches the thread (same as before the bus wiring), but a
 /// joined ticker guarantees the final drain (the
 /// `flush_rib_for_shutdown` withdrawals) was published before the bus
@@ -179,7 +179,7 @@ pub(crate) fn spawn_ticker(
     // path can close the bus and join the mirror.
     // The preferred source (BIRD `krt_prefsrc`) the mirror stamps on
     // mirrored FIB rows: the daemon config's `local_address` /
-    // `local_address_v6` — see [`KernelPrefsrc`].
+    // `local_address_v6` - see [`KernelPrefsrc`].
     let prefsrc = KernelPrefsrc::from_config(cfg);
     let _ = rt.kernel_mirror.set(KernelMirrorThread::spawn(
         rt.event_bus.clone(),
@@ -248,7 +248,7 @@ pub(crate) fn spawn_ticker(
                 // the same on stop unless `persist` is configured;
                 // babeld removes its routes at exit). Without this a
                 // crashed or restarted daemon left stale babel/static
-                // routes in the table — a silent blackhole after the
+                // routes in the table - a silent blackhole after the
                 // next restart re-adds only its own set.
                 r.flush_rib_for_shutdown();
                 let events = r.poll_events();
@@ -257,13 +257,13 @@ pub(crate) fn spawn_ticker(
             }
             // The bus stays open: the owning daemon mode closes it
             // (after any final publishes of its own) and joins the
-            // mirror thread — see `Runtime::shutdown_event_bus`.
+            // mirror thread - see `Runtime::shutdown_event_bus`.
         })
         .expect("spawn ticker thread"))
 }
 
 /// Log one event and hand it to every bus subscriber. Called by the
-/// threads that drain `poll_events` — the ticker (BGP/Babel and the
+/// threads that drain `poll_events` - the ticker (BGP/Babel and the
 /// multi-protocol supervisor) and the OSPF main loops. Logging keeps
 /// its place in the batch order; the publish is a bounded
 /// `try_send` per subscriber, never blocking the publisher.
@@ -286,7 +286,7 @@ const BUS_DROP_LOG_INTERVAL: Duration = Duration::from_secs(30);
 /// that counter back unless a metrics scraper happens to be pointed
 /// at the daemon. The daemon's one subscriber is the kernel-mirror
 /// thread, so a rising counter means kernel route I/O stalled the
-/// mirror long enough to lose events — the FIB the kernel holds
+/// mirror long enough to lose events - the FIB the kernel holds
 /// diverges from the Loc-RIB until the next change for the affected
 /// prefixes lands. That is an operator-visible failure mode, and the
 /// log is where an operator looks before configuring a scraper.
@@ -337,7 +337,7 @@ impl EventBusDropWatcher {
         log_warn!(
             crate::Component::Daemon,
             "event bus dropped {} publish(es) ({} published so far); a \
-             subscriber is not keeping up — the kernel FIB mirror may hold \
+             subscriber is not keeping up - the kernel FIB mirror may hold \
              stale rows until it catches up",
             dropped_total,
             published_total
@@ -366,12 +366,12 @@ pub(crate) const LR_MPLS_LABEL_STACK_TAG: u8 = 255; // pinned to AttrType::LrMpl
 /// no ifindex to serve either:
 ///
 /// * a **link-local IPv6 gateway** is only routable *through* a
-///   specific interface — Linux netlink refuses RTM_NEWROUTE with a
+///   specific interface - Linux netlink refuses RTM_NEWROUTE with a
 ///   link-local RTA_GATEWAY and no RTA_OIF (EINVAL), and Windows'
 ///   `GetBestRoute2` cannot resolve an unscoped link-local at all;
 /// * a **v4 next hop over v6 transport** (RFC 5549-shaped Babel: AE 1
 ///   Updates with a v4 NextHop TLV) is on-link on the *session's*
-///   interface only — the kernel's own longest-prefix resolution can
+///   interface only - the kernel's own longest-prefix resolution can
 ///   land it on an unrelated adapter (the rc.4 Windows defect: an
 ///   APIPA 169.254.0.0/16 connected route on another NIC captured the
 ///   tunnel peer's next hop, every learned route egressed the wrong
@@ -388,7 +388,7 @@ pub(crate) static NEXTHOP_OIFS: std::sync::OnceLock<
 /// is the embedder's contract, not this map's.
 pub(crate) fn register_nexthop_oif(next_hop: IpAddr, if_index: u32) {
     if if_index == 0 {
-        return; // 0 means "unresolved" — never pin
+        return; // 0 means "unresolved" - never pin
     }
     if let Ok(mut m) = nexthop_oifs().lock() {
         m.insert(next_hop, if_index);
@@ -396,7 +396,7 @@ pub(crate) fn register_nexthop_oif(next_hop: IpAddr, if_index: u32) {
 }
 
 /// The egress interface the protocols registered for `next_hop`, if
-/// any. `0` (unresolved) when no protocol has claimed the address —
+/// any. `0` (unresolved) when no protocol has claimed the address -
 /// the mirror then leaves the choice to the kernel.
 pub(crate) fn nexthop_oif(next_hop: &IpAddr) -> u32 {
     nexthop_oifs()
@@ -418,15 +418,15 @@ pub(crate) fn nexthop_oifs() -> &'static std::sync::Mutex<std::collections::BTre
 pub(crate) const LO_IF_INDEX: u32 = 1;
 
 /// What the kernel dataplane should do for a Loc-RIB best route
-/// (RFC 8277 BGP-LU → Linux MPLS, W3-extra.3).
+/// (RFC 8277 BGP-LU -> Linux MPLS, W3-extra.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LspDecision {
     /// LSP **tail**: a locally originated labelled route carries the
-    /// label remote peers use to reach the prefix — install the AF_MPLS
-    /// pop route (in-label → `lo`, local delivery; PHP-style tails
+    /// label remote peers use to reach the prefix - install the AF_MPLS
+    /// pop route (in-label -> `lo`, local delivery; PHP-style tails
     /// originate implicit-null instead and never take this branch).
     PopLocal(lr_mpls::Label),
-    /// LSP **head**: a peer-advertised labelled route — install the
+    /// LSP **head**: a peer-advertised labelled route - install the
     /// encap route pushing `stack` toward the BGP next hop, so locally
     /// generated / forwarded IP traffic enters the LSP.
     Push(lr_mpls::LabelStack),
@@ -434,14 +434,14 @@ pub(crate) enum LspDecision {
     Plain,
 }
 
-/// Classify a best route for the LSP mirror. Pure — no I/O.
+/// Classify a best route for the LSP mirror. Pure - no I/O.
 ///
 /// The label stack rides the private `LrMplsLabelStack` attribute the
 /// protocol layer attaches to BGP-LU routes (both originated and
-/// received). An implicit-null top label (3, RFC 3032 §2.1) means
+/// received). An implicit-null top label (3, RFC 3032 section 2.1) means
 /// penultimate-hop popping: the head must NOT push, plain forwarding is
 /// correct. Received routes without a resolvable next hop are left
-/// alone — there is nothing to point the encap route at.
+/// alone - there is nothing to point the encap route at.
 pub(crate) fn lsp_decision(route: &lr_core::rib::Route) -> LspDecision {
     let Some(attr) = route
         .attributes
@@ -469,20 +469,20 @@ pub(crate) fn lsp_decision(route: &lr_core::rib::Route) -> LspDecision {
 }
 
 /// Mirrors Loc-RIB best routes into the kernel: the plain IP FIB (best
-/// effort, failures retried on the next event) and — when the kernel
-/// has MPLS routing enabled (Linux `mpls_router`) — the RFC 8277 LSP
+/// effort, failures retried on the next event) and - when the kernel
+/// has MPLS routing enabled (Linux `mpls_router`) - the RFC 8277 LSP
 /// endpoints for labelled routes: a pop route per locally originated
 /// label (tail) and an encap route per received labelled prefix (head).
 /// Withdrawals reverse both halves.
 pub(crate) struct KernelMirror {
     pub(crate) ip_table:
         Option<Box<dyn lr_osroute::OsRouteTable<Error = lr_osroute::OsRouteError>>>,
-    /// Prefixes the kernel itself owns — connected routes (`proto
+    /// Prefixes the kernel itself owns - connected routes (`proto
     /// kernel` / `RouteProtocolLocal`), scanned once at connect. A
     /// learned route for the *exact* same prefix would atomically
     /// REPLACE the connected row (`NLM_F_REPLACE` / the IP Helper's
     /// delete+recreate), severing the link its own gateway resolves
-    /// over — observed live: a peer re-advertising the link's subnet
+    /// over - observed live: a peer re-advertising the link's subnet
     /// (`169.254.6.0/24 via 169.254.6.2`) replaced the on-link route
     /// and every later install failed with ENETUNREACH. BIRD and FRR
     /// keep the connected route because it wins preference 0; lr's
@@ -490,12 +490,12 @@ pub(crate) struct KernelMirror {
     /// install instead.
     pub(crate) connected: std::collections::HashSet<Prefix>,
     /// Compiled `[kernel] export_filter`, if any. A rejected route is
-    /// never installed — the FIB half of BIRD's `protocol kernel {
+    /// never installed - the FIB half of BIRD's `protocol kernel {
     /// export filter ...; }`. Connected routes bypass it: they are the
     /// kernel's own rows and are skipped before this check.
     pub(crate) kernel_filter: Option<crate::daemon_policy::KernelFilter>,
     /// Preferred source (BIRD `krt_prefsrc`) stamped on the mirrored
-    /// FIB rows — the per-family `local_address` / `local_address_v6`
+    /// FIB rows - the per-family `local_address` / `local_address_v6`
     /// pair (see [`KernelPrefsrc`]). The mirror picks the entry by the
     /// FIB row's family.
     pub(crate) prefsrc: KernelPrefsrc,
@@ -503,31 +503,31 @@ pub(crate) struct KernelMirror {
     /// carries only the key, and some Loc-RIB entries never reach the
     /// kernel on purpose (connected prefixes, filtered routes,
     /// aggregates without a gateway). Deleting unconditionally would
-    /// remove a row this process does not own — including the kernel's
+    /// remove a row this process does not own - including the kernel's
     /// connected row for a prefix whose Loc-RIB entry was replaced by
     /// a learned path.
     pub(crate) installed: std::collections::HashSet<Prefix>,
-    /// Installs whose next hop had no FIB route yet (`ENETUNREACH`) —
+    /// Installs whose next hop had no FIB route yet (`ENETUNREACH`) -
     /// typically a BGP full table arriving before the IGP/Babel underlay
     /// has converged (or while the underlay is re-converging). The route
     /// is retried on the mirror thread's idle timer; a withdrawal drops
     /// the pending entry.
     pub(crate) pending: HashMap<Prefix, (IpAddr, lr_core::rib::Protocol)>,
     /// Locally originated in-labels currently installed, keyed by
-    /// prefix — `RouteWithdrawn` carries only the key, so the tail half
+    /// prefix - `RouteWithdrawn` carries only the key, so the tail half
     /// needs this side table to know which label to delete.
     #[cfg(target_os = "linux")]
     pub(crate) tails: HashMap<Prefix, lr_mpls::Label>,
     /// Received-label prefixes whose MPLS encap route this mirror
-    /// installed, keyed by prefix — the head half of the LSP
+    /// installed, keyed by prefix - the head half of the LSP
     /// bookkeeping `tails` keeps for the tail half. `RouteWithdrawn`
     /// carries only the key, so the withdraw arm needs this side table
-    /// to know which prefixes owe a `delete_encap_route` — the plain
+    /// to know which prefixes owe a `delete_encap_route` - the plain
     /// row was never installed for them (the install arm set
     /// `mirrored` and skipped it), so the `installed` set cannot
     /// cover them. Mutually exclusive with `installed` by construction:
     /// every install-success path clears the other set, so a best-path
-    /// shape transition (labelled → unlabelled or the reverse) cannot
+    /// shape transition (labelled -> unlabelled or the reverse) cannot
     /// leave a stale marker that a later withdrawal turns into a
     /// spurious delete of the wrong shape.
     #[cfg(target_os = "linux")]
@@ -537,7 +537,7 @@ pub(crate) struct KernelMirror {
 }
 
 /// The per-family preferred source (BIRD `krt_prefsrc`) the kernel
-/// mirror stamps on the FIB rows it installs — the Linux `RTA_PREFSRC`
+/// mirror stamps on the FIB rows it installs - the Linux `RTA_PREFSRC`
 /// counterpart of the daemon config's `[bgp] local_address` and
 /// `local_address_v6`. BIRD's `protocol kernel` sets
 /// `krt_prefsrc = MAIN_V4` / `MAIN_V6` on every FIB-exported route via
@@ -545,7 +545,7 @@ pub(crate) struct KernelMirror {
 /// daemon applies its configured local addresses directly
 /// ([`KernelPrefsrc::from_config`]).
 ///
-/// `v4` is used for IPv4 rows (including the RFC 5549 shape — an IPv4
+/// `v4` is used for IPv4 rows (including the RFC 5549 shape - an IPv4
 /// prefix over an IPv6 next hop), `v6` for IPv6 rows; an unset family
 /// installs no preferred source and the kernel picks one.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -560,7 +560,7 @@ impl KernelPrefsrc {
     /// family does not match its slot: the kernel requires the
     /// preferred source to be same-family as the FIB row, so a v4
     /// `local_address` is not one for a v6 row. `local_address` falls
-    /// back to a v6 value when `local_address_v6` is unset — the same
+    /// back to a v6 value when `local_address_v6` is unset - the same
     /// family-matching order [`originate_next_hop`] uses.
     pub(crate) fn from_config(cfg: &DaemonConfig) -> Self {
         fn parse(s: Option<&str>, want_v6: bool) -> Option<IpAddr> {
@@ -598,11 +598,11 @@ impl KernelMirror {
                 Ok(t) => {
                     log_info!(
                         Component::Osroute,
-                        "os route table connected — installing kernel routes"
+                        "os route table connected - installing kernel routes"
                     );
                     let mut t = t;
                     // Snapshot the kernel-owned (connected) prefixes the
-                    // mirror must never replace — see `connected`.
+                    // mirror must never replace - see `connected`.
                     match t.list_routes() {
                         Ok(rows) => {
                             for row in rows {
@@ -628,7 +628,7 @@ impl KernelMirror {
             // addresses (host-scope /32 for v4, /128 for v6). The
             // kernel holds these as local-delivery routes that win
             // over any main-table row, but the FIB scan above does
-            // not always surface them — Linux's `RTM_GETROUTE` with
+            // not always surface them - Linux's `RTM_GETROUTE` with
             // `RT_TABLE_MAIN` skips the local table (RTN_LOCAL rows
             // live in table 255). Without this enumeration a static
             // blackhole for an own address (`route <own-ip>/32
@@ -658,7 +658,7 @@ impl KernelMirror {
                 Ok(t) => {
                     log_info!(
                         Component::Osroute,
-                        "mpls route table connected — installing BGP-LU LSPs"
+                        "mpls route table connected - installing BGP-LU LSPs"
                     );
                     mpls = Some(t);
                 }
@@ -724,14 +724,14 @@ impl KernelMirror {
     }
 
     /// Install one plain (non-blackhole, non-LSP) route through the
-    /// resolved underlay gateway. An unresolved next hop — no FIB route
-    /// yet, or `ENETUNREACH` on the add — is parked in
+    /// resolved underlay gateway. An unresolved next hop - no FIB route
+    /// yet, or `ENETUNREACH` on the add - is parked in
     /// [`pending`](Self::pending) and retried by
     /// [`retry_pending`](Self::retry_pending).
     fn install_plain(&mut self, prefix: Prefix, nh: IpAddr, protocol: lr_core::rib::Protocol) {
         // The kernel-owned guard: a learned route for a prefix the
         // kernel holds as *connected* must not replace the on-link row
-        // — see `KernelMirror::connected`.
+        // - see `KernelMirror::connected`.
         if self.connected.contains(&prefix) {
             log_debug!(
                 Component::Osroute,
@@ -744,7 +744,7 @@ impl KernelMirror {
         // The egress interface the protocol pinned for this next hop
         // (link-local v6 gateways are interface-scoped by definition;
         // v4-in-v6 Babel next hops are on-link only on the session's
-        // interface — see NEXTHOP_OIFS). 0 means unresolved: BGP/OSPF
+        // interface - see NEXTHOP_OIFS). 0 means unresolved: BGP/OSPF
         // next hops are usually reachable only through an IGP route
         // (or are a v4 prefix over a v6 gateway, RFC 5549), which the
         // kernel cannot resolve at add time. Ask the FIB explicitly,
@@ -753,7 +753,7 @@ impl KernelMirror {
         let mut nh = nh;
         let mut oif = nexthop_oif(&nh);
         // BIRD `krt_prefsrc` (BIRD `protocol kernel`'s export filter
-        // sets `krt_prefsrc = MAIN_V4/MAIN_V6` on every FIB row) — the
+        // sets `krt_prefsrc = MAIN_V4/MAIN_V6` on every FIB row) - the
         // daemon stamps its configured local address instead; see
         // [`KernelPrefsrc`].
         let prefsrc = self.prefsrc.for_prefix(&prefix);
@@ -802,14 +802,14 @@ impl KernelMirror {
                 self.installed.insert(prefix);
                 // The plain row replaces whatever shape held the
                 // prefix (the request carries NLM_F_REPLACE), so any
-                // encap marker is stale — a withdrawal must owe the
+                // encap marker is stale - a withdrawal must owe the
                 // plain delete, not an encap one.
                 #[cfg(target_os = "linux")]
                 self.heads.remove(&prefix);
                 let src = prefsrc
                     .map(|a| a.to_string())
                     .unwrap_or_else(|| "(none)".into());
-                // Per-route mirror records sit at Debug — the RIB-side
+                // Per-route mirror records sit at Debug - the RIB-side
                 // per-route events (see `log_event`) carry the same
                 // split, and a full-table feed installs one kernel
                 // row per route.
@@ -891,7 +891,7 @@ impl KernelMirror {
                     }
                     // FIB export policy (BIRD `protocol kernel { export
                     // filter ...; }`). Evaluated before every install
-                    // shape — plain, blackhole and LSP — so a filter
+                    // shape - plain, blackhole and LSP - so a filter
                     // that rejects static aggregates also keeps their
                     // blackhole anchors out of the kernel. The route
                     // stays in the Loc-RIB for BGP/Babel export.
@@ -931,7 +931,7 @@ impl KernelMirror {
                                         // The pop route lives in the
                                         // MPLS table keyed by label, so
                                         // the withdrawal owes the label
-                                        // delete — drop any plain/encap
+                                        // delete - drop any plain/encap
                                         // markers a previous shape left.
                                         self.installed.remove(&r.key.prefix);
                                         self.heads.remove(&r.key.prefix);
@@ -975,7 +975,7 @@ impl KernelMirror {
                                         // shape held the prefix (the
                                         // request carries NLM_F_REPLACE),
                                         // so the withdrawal owes the
-                                        // encap delete — record it and
+                                        // encap delete - record it and
                                         // drop any plain marker.
                                         self.installed.remove(&r.key.prefix);
                                         self.heads.insert(r.key.prefix);
@@ -1003,10 +1003,10 @@ impl KernelMirror {
                     // Plain IP fallback: for unlabelled routes, and for
                     // labelled routes when MPLS is unavailable or the
                     // encap install failed (reachability first, labels
-                    // second — BIRD behaves the same way).
+                    // second - BIRD behaves the same way).
                     if !mirrored {
                         // A static route with `next_hop = None` is a
-                        // blackhole (FRR `Null0`, BIRD `blackhole`) —
+                        // blackhole (FRR `Null0`, BIRD `blackhole`) -
                         // the operator wrote `next_hop "blackhole"` or
                         // omitted `next_hop` entirely (the daemon's
                         // static-route parser normalises both to None).
@@ -1016,7 +1016,7 @@ impl KernelMirror {
                         //
                         // Connected routes and BGP aggregates also
                         // have `next_hop = None` but a different
-                        // `protocol` — skip them (the kernel already
+                        // `protocol` - skip them (the kernel already
                         // has connected routes from interface
                         // assignment; aggregates have no meaningful
                         // gateway to install).
@@ -1025,7 +1025,7 @@ impl KernelMirror {
                         if is_blackhole {
                             // Skip the kernel blackhole install when the
                             // prefix is already a connected (local)
-                            // route — i.e. one of the host's own
+                            // route - i.e. one of the host's own
                             // interface addresses. The static-route
                             // idiom `route <own-ip>/32 next_hop
                             // "blackhole"` exists to keep the /32 in
@@ -1050,7 +1050,7 @@ impl KernelMirror {
                             if self.connected.contains(&r.key.prefix) {
                                 log_debug!(
                                     Component::Osroute,
-                                    "mirror: skipping blackhole install for {} — \
+                                    "mirror: skipping blackhole install for {} - \
                                      kernel connected route covers it (own address)",
                                     r.key.prefix
                                 );
@@ -1079,7 +1079,7 @@ impl KernelMirror {
                             self.install_plain(r.key.prefix, nh, r.protocol);
                         }
                         // else: connected/aggregate route with no
-                        // gateway and no blackhole marker — skip the
+                        // gateway and no blackhole marker - skip the
                         // kernel install (the kernel already has the
                         // connected route from the interface; the
                         // aggregate has no meaningful next-hop).
@@ -1090,9 +1090,9 @@ impl KernelMirror {
                     // come back when the underlay recovers.
                     self.pending.remove(&k.prefix);
                     // The mirror never installed a connected prefix
-                    // (see the install arm), so a withdrawal for one —
+                    // (see the install arm), so a withdrawal for one -
                     // interface down, or a connected row replaced in
-                    // the Loc-RIB by a learned path — must not delete
+                    // the Loc-RIB by a learned path - must not delete
                     // the kernel's own row. Deleting it would tear
                     // down the link the daemon's sessions resolve
                     // over until the interface event re-adds it.
@@ -1117,7 +1117,7 @@ impl KernelMirror {
                     // that delete on withdrawal. The install arm
                     // never put it in `installed` (it set `mirrored`
                     // and skipped the plain row), so the `installed`
-                    // check below cannot cover it — without this arm
+                    // check below cannot cover it - without this arm
                     // the encap route outlived the route in the
                     // kernel, and traffic kept entering a dead LSP.
                     #[cfg(target_os = "linux")]
@@ -1174,7 +1174,7 @@ mod tests {
 
     /// The watcher speaks on the first drop, stays quiet while drops
     /// continue inside the interval, and speaks again once the
-    /// interval has passed — so a stuck subscriber is visible without
+    /// interval has passed - so a stuck subscriber is visible without
     /// one log line per 50 ms ticker pass. The cadence is driven
     /// through the injected clock, so the test never sleeps.
     #[test]

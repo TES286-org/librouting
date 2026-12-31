@@ -9,29 +9,29 @@
 //! and what it may consume after the OPEN exchange, so the FSM does
 //! not have to inline the same checks at every call site:
 //!
-//! - [`advertised`] — whether the local config opts the session into
+//! - [`advertised`] - whether the local config opts the session into
 //!   the 4-byte AS capability. The FSM gates the OPEN advertisement on
 //!   this; the helper centralises the check so a caller can test the
 //!   posture without constructing a peer (mirrors
 //!   [`crate::extensions::enhanced_rr::advertised`]).
-//! - [`negotiated`] — whether *both* speakers advertised the
+//! - [`negotiated`] - whether *both* speakers advertised the
 //!   capability, so the 4-byte AS_PATH encoding can be used in both
-//!   directions (RFC 6793 §4.2.2).
-//! - [`open_capability`] — the capability to put in the OPEN, or
+//!   directions (RFC 6793 section 4.2.2).
+//! - [`open_capability`] - the capability to put in the OPEN, or
 //!   `None` when the knob is off. Mirrors
 //!   [`crate::extensions::enhanced_rr::open_capability`] in shape so
 //!   the FSM's OPEN builder can call them uniformly.
-//! - [`peer_as4`] — extracts the 4-byte AS the peer advertised in its
+//! - [`peer_as4`] - extracts the 4-byte AS the peer advertised in its
 //!   OPEN. Returns `None` when the peer did not advertise the
 //!   capability, when the value is malformed (length != 4) or when
-//!   multiple capabilities disagree (RFC 6793 §4 says the receiver
+//!   multiple capabilities disagree (RFC 6793 section 4 says the receiver
 //!   uses the first occurrence; the helper follows that rule and a
 //!   later malformed duplicate does not invalidate an earlier
 //!   well-formed value).
 //!
 //! # Negotiation posture
 //!
-//! RFC 6793 §4.2.2: "If a BGP speaker advertises the capability to
+//! RFC 6793 section 4.2.2: "If a BGP speaker advertises the capability to
 //! its peer, then it MUST be prepared to accept the AS4_PATH and
 //! AS4_AGGREGATOR attributes from the peer". The codec is the consumer
 //! of these attributes; the FSM's `set_asn4` call gates that
@@ -46,7 +46,7 @@
 //! advertise the capability and falls back to the 2-byte AS_PATH
 //! encoding for the lifetime of every session. A 4-byte speaker
 //! paired with a 2-byte-only peer downgrades both directions to the
-//! 2-byte width — RFC 6793 §4.2.2 mandates this fallback so the peer
+//! 2-byte width - RFC 6793 section 4.2.2 mandates this fallback so the peer
 //! can parse the AS_PATH. The [`negotiated`] helper encodes that
 //! rule: the session uses 4-byte AS_PATH only when *both* speakers
 //! advertised the capability.
@@ -55,11 +55,11 @@
 //!
 //! The peer's advertised AS value is the 4-byte AS number the peer
 //! puts in the OPEN's `My Autonomous System` field when that value
-//! does not fit in 2 bytes (RFC 6793 §4.2.2: the OPEN's 2-byte
+//! does not fit in 2 bytes (RFC 6793 section 4.2.2: the OPEN's 2-byte
 //! `My Autonomous System` field is set to `AS_TRANS` = 23456 in that
 //! case, and the real value rides the 4-byte AS capability). The FSM
 //! reads the peer's 4-byte AS via [`peer_as4`] and falls back to the
-//! OPEN's 2-byte field when the capability is absent — see
+//! OPEN's 2-byte field when the capability is absent - see
 //! `BgpPeer::handle_open_in_opensent`.
 
 use crate::capabilities::{Capability, CapabilityCode};
@@ -81,10 +81,10 @@ pub fn advertised(cfg: &PeerConfig) -> bool {
 
 /// Whether the peer advertised the 4-byte AS capability in its OPEN,
 /// regardless of whether the value is well-formed. The FSM uses this
-/// for the per-session AS_PATH width negotiation (RFC 6793 §4.2.2).
+/// for the per-session AS_PATH width negotiation (RFC 6793 section 4.2.2).
 ///
 /// A capability with a malformed value (length != 4) still counts as
-/// "offered" for negotiation purposes — the codec turns on the
+/// "offered" for negotiation purposes - the codec turns on the
 /// 4-byte AS_PATH encoding, and the peer's advertised AS value is
 /// read separately via [`peer_as4`] (which validates the length and
 /// falls back to the OPEN's 2-byte field when the value is
@@ -97,11 +97,11 @@ pub fn peer_offered_as4(peer_caps: &[Capability]) -> bool {
 
 /// Whether *both* speakers advertised the 4-byte AS capability, so
 /// the 4-byte AS_PATH encoding can be used in both directions
-/// (RFC 6793 §4.2.2).
+/// (RFC 6793 section 4.2.2).
 ///
 /// `cfg.asn4` is the local policy; `peer_offered_as4(peer_caps)` is
 /// the peer's posture read from its OPEN's capabilities. The session
-/// uses 4-byte AS_PATH only when both are true — otherwise the codec
+/// uses 4-byte AS_PATH only when both are true - otherwise the codec
 /// falls back to the 2-byte width.
 ///
 /// Per-session: the configured `cfg.asn4` flag stays constant across
@@ -114,9 +114,9 @@ pub fn negotiated(cfg: &PeerConfig, peer_caps: &[Capability]) -> bool {
 }
 
 /// Build the 4-byte AS capability for a configured peer's OPEN.
-/// Returns `None` when the local config has the knob off — the OPEN
+/// Returns `None` when the local config has the knob off - the OPEN
 /// does not advertise the capability, and the receiver must not use
-/// the 4-byte AS_PATH encoding for the session (RFC 6793 §4.2.2).
+/// the 4-byte AS_PATH encoding for the session (RFC 6793 section 4.2.2).
 ///
 /// Mirrors
 /// [`crate::extensions::enhanced_rr::open_capability`] in shape so
@@ -133,16 +133,16 @@ pub fn open_capability(cfg: &PeerConfig) -> Option<Capability> {
 /// `None` when the peer did not advertise the capability, or when the
 /// first advertised capability is malformed (length != 4).
 ///
-/// RFC 6793 §4: when the peer's AS does not fit in 2 bytes, the OPEN's
+/// RFC 6793 section 4: when the peer's AS does not fit in 2 bytes, the OPEN's
 /// 2-byte `My Autonomous System` field is set to `AS_TRANS` (23456)
 /// and the real value rides the 4-byte AS capability. The FSM reads
 /// the peer's AS via this helper and falls back to the OPEN's 2-byte
-/// field when the capability is absent — see
+/// field when the capability is absent - see
 /// `BgpPeer::handle_open_in_opensent`.
 ///
 /// When the peer advertised multiple AS4 capabilities (a malformed
-/// OPEN), RFC 6793 §4 says the receiver uses the first occurrence; the
-/// helper follows that rule — a later malformed duplicate does not
+/// OPEN), RFC 6793 section 4 says the receiver uses the first occurrence; the
+/// helper follows that rule - a later malformed duplicate does not
 /// invalidate an earlier well-formed value.
 pub fn peer_as4(peer_caps: &[Capability]) -> Option<u32> {
     peer_caps
@@ -189,7 +189,7 @@ mod tests {
 
     #[test]
     fn open_capability_carries_local_as_value() {
-        // RFC 6793 §4.2.2: a 4-byte AS speaker puts its real AS in the
+        // RFC 6793 section 4.2.2: a 4-byte AS speaker puts its real AS in the
         // capability value, even when the value fits in 2 bytes (so
         // the peer can use the 4-byte form).
         let cap = open_capability(&cfg_with_local_as(70000, true)).unwrap();
@@ -223,14 +223,14 @@ mod tests {
 
     #[test]
     fn negotiated_requires_local_knob() {
-        // No local knob → not negotiated even if the peer advertised.
+        // No local knob -> not negotiated even if the peer advertised.
         let peer_caps = vec![Capability::four_octet_as(70000)];
         assert!(!negotiated(&cfg(false), &peer_caps));
     }
 
     #[test]
     fn negotiated_requires_peer_cap() {
-        // Local knob on, but peer did not advertise → not negotiated.
+        // Local knob on, but peer did not advertise -> not negotiated.
         assert!(!negotiated(&cfg(true), &[]));
     }
 
@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn peer_as4_uses_first_occurrence_on_duplicate() {
-        // RFC 6793 §4: the receiver uses the first occurrence. A
+        // RFC 6793 section 4: the receiver uses the first occurrence. A
         // later malformed duplicate does not invalidate an earlier
         // well-formed value.
         let first = Capability::four_octet_as(70000);

@@ -10,7 +10,7 @@
 //! exercise against real config files.
 //!
 //! These tests exercise the CLI surface end-to-end through the real
-//! `lr-daemon` binary's `config check` subcommand (no socket work —
+//! `lr-daemon` binary's `config check` subcommand (no socket work -
 //! `config check` loads + finalizes the config and exits). The
 //! `[[ldp.bind]]` table parses cleanly through the same `load_config_file`
 //! startup uses, and a config with multiple binds, label 0
@@ -19,8 +19,8 @@
 //!
 //! The bind diff and the restart-required reporting are the pure
 //! half, covered by the unit tests' `reload_ldp_binds_*` cases. The
-//! wiring half — the daemon snapshots the startup file's LDP
-//! surface and the reload closure reports the groups that moved —
+//! wiring half - the daemon snapshots the startup file's LDP
+//! surface and the reload closure reports the groups that moved -
 //! needs the real daemon, so `sighup_reports_restart_required_keys`
 //! spawns `lr-daemon --protocol ldp` on an unprivileged port (the
 //! default 646 is privileged) with loopback discovery, edits the
@@ -33,7 +33,7 @@ use std::process::{Command, Stdio};
 const BIN: &str = env!("CARGO_BIN_EXE_lr-daemon");
 
 /// `lr-daemon config check` accepts a config with one `[[ldp.bind]]`
-/// entry and exits zero — the surface the operator hits at
+/// entry and exits zero - the surface the operator hits at
 /// config-editing time. A regression that broke the parser for the
 /// new SIGHUP-reloadable `[[ldp.bind]]` table would surface here
 /// before the daemon ever runs.
@@ -217,7 +217,7 @@ fn config_check_accepts_auto_allocate_label_zero() {
 /// `[[ldp.bind]]` prefix. `DaemonConfig::finalize_ldp` returns
 /// `Err("[[ldp.bind]] prefix X bound twice")` so a SIGHUP that
 /// re-parses a config with a duplicate cannot reach the reload
-/// closure — the operator's existing config keeps running (never
+/// closure - the operator's existing config keeps running (never
 /// half-apply).
 #[test]
 fn config_check_rejects_duplicate_ldp_bind_prefix() {
@@ -280,7 +280,7 @@ fn config_check_rejects_duplicate_ldp_bind_prefix() {
 }
 
 /// `lr-daemon config check` rejects a `[[ldp.bind]]` entry with a
-/// label outside the platform-writable range (RFC 3032 §1.2:
+/// label outside the platform-writable range (RFC 3032 section 1.2:
 /// 16..=1048575; 0 is reserved for auto-allocation).
 #[test]
 fn config_check_rejects_label_out_of_range() {
@@ -349,8 +349,8 @@ const SIGHUP: i32 = 1;
 const SIGTERM: i32 = 15;
 
 /// A spawned `--protocol ldp` daemon with its log captured to a file.
-/// The port rides the config file (an unprivileged one — the RFC
-/// 5036 §3.10.1 default 646 needs root), and discovery runs on
+/// The port rides the config file (an unprivileged one - the RFC
+/// 5036 section 3.10.1 default 646 needs root), and discovery runs on
 /// loopback so no adjacency forms: the test exercises the reload
 /// report, not the session plane.
 struct LdpDaemon {

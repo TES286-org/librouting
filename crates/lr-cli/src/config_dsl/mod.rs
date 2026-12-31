@@ -2,9 +2,9 @@
 //!
 //! Layout:
 //!
-//! - [`lexer`] — tokens for the grammar specified in
+//! - [`lexer`] - tokens for the grammar specified in
 //!   `docs/config_dsl_grammar.md`;
-//! - [`parser`] — recursive descent that lowers every statement into
+//! - [`parser`] - recursive descent that lowers every statement into
 //!   [`crate::daemon_config::apply_config_key`], the dispatch the
 //!   deprecated TOML subset parser also drives, so both frontends
 //!   share one fail-closed key schema and one typed IR
@@ -12,8 +12,8 @@
 //!
 //! The frontend is strict where the deprecated TOML subset is
 //! tolerant: unknown block names are errors (a brand-new dialect has
-//! no legacy files to keep loadable), while the per-key schema —
-//! including its fail-closed typo protection — is literally the same
+//! no legacy files to keep loadable), while the per-key schema -
+//! including its fail-closed typo protection - is literally the same
 //! code for both frontends.
 
 mod emit;
@@ -190,10 +190,10 @@ peer "p" {
 
     #[test]
     fn unit_suffixes_are_whitelisted_per_key() {
-        // max_prefixes takes k/M — not seconds.
+        // max_prefixes takes k/M - not seconds.
         let err = parse("bgp { max_prefixes 90s; }").unwrap_err();
         assert!(err.contains("unit not valid"), "{err}");
-        // hold_time takes seconds — not k.
+        // hold_time takes seconds - not k.
         let err = parse("bgp { hold_time 5k; }").unwrap_err();
         assert!(err.contains("unit not valid"), "{err}");
         // A non-duration key refuses suffixes entirely.
@@ -267,7 +267,7 @@ babel {
     }
 
     /// A `key value;` diagnostic (error or warning) carries the line
-    /// the statement itself sits on — the key token's line, captured
+    /// the statement itself sits on - the key token's line, captured
     /// before the parser consumed the statement. The old cursor-based
     /// lookup named the line of whatever follows the semicolon: a
     /// config whose second statement is bad reported the error on the
@@ -406,7 +406,7 @@ bgp { hold_time 90s; peer_as 65000; }
         let text = std::fs::read_to_string(&main).unwrap();
         let mut cfg = DaemonConfig::default();
         parse_dsl_text(&text, Some(("main.lr", &main)), &mut cfg).unwrap();
-        // No peers were loaded — the daemon should still start.
+        // No peers were loaded - the daemon should still start.
         assert!(cfg.peers.is_empty(), "no peers should be loaded");
         // The warning surfaces through the config's warning channel.
         assert!(
@@ -444,7 +444,7 @@ bgp { hold_time 90s; peer_as 65000; }
         // frames: a peers-directory glob with twenty matches is ONE
         // nesting level, so an include inside a match must parse at
         // real depth two. The pre-fix depth check compared the frame
-        // stack length — twenty spliced frames made every nested
+        // stack length - twenty spliced frames made every nested
         // include report "nesting deeper than 16".
         let dir = std::env::temp_dir().join(format!("lr-dsl-glob-nest-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -671,7 +671,7 @@ mod robustness_probe {
             "ospf { dr-timer 5s; }",
             "roa { prefix 10.0.0.0/8; max_len 16; origin_as 64512; }",
             "static.route { prefix 203.0.113.0/24; }",
-            // Malformed / adversarial shapes — errors, not panics.
+            // Malformed / adversarial shapes - errors, not panics.
             "",
             "bgp { local_as ; }",
             "peer \"x\" {",

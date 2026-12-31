@@ -19,8 +19,8 @@ bench = false
 [dependencies]
 lr-core = { workspace = true }
 # Typed BGP path-attribute access is woven through the crate's core
-# surfaces — the filter AST's `Value` variants, `FilterContext`'s
-# default methods, the hook chains — so `lr-bgp` is a mandatory
+# surfaces - the filter AST's `Value` variants, `FilterContext`'s
+# default methods, the hook chains - so `lr-bgp` is a mandatory
 # dependency, not a feature. (It was previously optional behind a
 # `bgp` feature, but the no-BGP build never compiled: the same
 # surfaces that made it optional referenced `lr-bgp` types
@@ -66,12 +66,12 @@ harness = false
 name = "safety_check"
 harness = false
 
-# #19 P0 — daemon-level import-pipeline bench. Measures the per-route
-# cost of the import path the daemon actually runs (DSL eval → Adj-RIB-In
-# install → Loc-RIB install + best-path select), not just the DSL in
+# #19 P0 - daemon-level import-pipeline bench. Measures the per-route
+# cost of the import path the daemon actually runs (DSL eval -> Adj-RIB-In
+# install -> Loc-RIB install + best-path select), not just the DSL in
 # isolation. Lives in `lr-policy` (not `lr-rib`) because the DSL eval is
 # the dominant component and the bench drives the pipeline from the
-# filter side; the bench pulls `lr-rib` as a dev-dependency (no cycle —
+# filter side; the bench pulls `lr-rib` as a dev-dependency (no cycle -
 # `lr-rib` does not depend on `lr-policy`).
 [[bench]]
 name = "import_pipeline"

@@ -1,7 +1,7 @@
 //! RFC 7911 Add-Path end-to-end tests over the full stack:
 //! two upstreams advertise the same prefix into a middle router, which
-//! keeps both ranked paths in its Loc-RIB and forwards them — with wire
-//! path identifiers — to a downstream Add-Path peer.
+//! keeps both ranked paths in its Loc-RIB and forwards them - with wire
+//! path identifiers - to a downstream Add-Path peer.
 
 use lr_core::addr::{Asn, IpAddr, Prefix, RouterId};
 use lr_core::nlri::NlriFamily;
@@ -92,7 +92,7 @@ fn add_path_carries_two_paths_to_downstream() {
     a1.originate(prefix, Some(IpAddr::V4([192, 0, 2, 11])));
     a2.originate(prefix, Some(IpAddr::V4([192, 0, 2, 12])));
 
-    // A1 → B, A2 → B.
+    // A1 -> B, A2 -> B.
     let (_, b1) = (_a1s, _b1s);
     let (_, b2) = (_a2s, _b2s);
     pump(&mut a1, _a1s, &mut b, b1);
@@ -122,7 +122,7 @@ fn add_path_carries_two_paths_to_downstream() {
         b_paths.iter().filter_map(|r| r.next_hop).collect();
     assert_eq!(next_hops.len(), 2, "paths must differ by next-hop");
 
-    // B → C: both paths propagate with distinct wire path identifiers.
+    // B -> C: both paths propagate with distinct wire path identifiers.
     pump(&mut b, _bs, &mut c, _cs);
     let _ = drain_events(&mut c);
     let c_paths: Vec<_> = c
@@ -234,7 +234,7 @@ fn add_path_withdraw_leaves_surviving_path() {
     );
 }
 
-/// draft-ietf-idr-addpath-paths-limit-00 §3: a receiver advertises the
+/// draft-ietf-idr-addpath-paths-limit-00 section 3: a receiver advertises the
 /// maximum number of paths it wants per prefix, and the sender caps
 /// egress at that value even when its own ranking holds more paths.
 #[test]
@@ -312,7 +312,7 @@ fn paths_limit_caps_egress_to_peer_receive_limit() {
     );
 }
 
-/// draft-ietf-idr-addpath-paths-limit-00 §5: a receiver that advertised
+/// draft-ietf-idr-addpath-paths-limit-00 section 5: a receiver that advertised
 /// a limit enforces it on ingress even when the sender ignores it.
 /// The excess path is discarded; the permitted path is kept.
 #[test]
@@ -334,7 +334,7 @@ fn paths_limit_caps_ingress_from_noncompliant_sender() {
     r.start_session(h).unwrap();
 
     // A hand-driven partner that advertises Add-Path but does not
-    // consult the receiver's PATHS-LIMIT — the draft's §5 scenario.
+    // consult the receiver's PATHS-LIMIT - the draft's section 5 scenario.
     let mut partner_cfg = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
     partner_cfg.add_path = true;
     partner_cfg.default_ipv4_unicast = true;
@@ -405,11 +405,11 @@ fn find_notification_with_data(bytes: &[u8]) -> Option<(u8, u8, &[u8])> {
     None
 }
 
-/// draft-ietf-idr-addpath-paths-limit-00 §4: with the `Teardown`
+/// draft-ietf-idr-addpath-paths-limit-00 section 4: with the `Teardown`
 /// action and an operator-chosen subcode, the excess path triggers a
 /// Cease / "Maximum Number of Paths Reached" NOTIFICATION whose Data
-/// field is the Figure 2 layout — AFI (2), SAFI (1), the advertised
-/// limit (2) — and the NOTIFICATION fires once per session lifetime.
+/// field is the Figure 2 layout - AFI (2), SAFI (1), the advertised
+/// limit (2) - and the NOTIFICATION fires once per session lifetime.
 #[test]
 fn paths_limit_teardown_sends_cease_with_figure_2_data() {
     use lr_bgp::{BgpEvent, BgpPeer, PathsLimitAction, PeerConfig};
@@ -430,7 +430,7 @@ fn paths_limit_teardown_sends_cease_with_figure_2_data() {
         .unwrap();
     r.start_session(h).unwrap();
 
-    // The same hand-driven noncompliant partner the §5 ingress test
+    // The same hand-driven noncompliant partner the section 5 ingress test
     // uses: it advertises Add-Path and ignores the receiver's
     // PATHS-LIMIT.
     let mut partner_cfg = PeerConfig::new(Asn(64513), Asn(64512), RouterId::from_v4([10, 0, 0, 2]));
@@ -493,10 +493,10 @@ fn paths_limit_teardown_sends_cease_with_figure_2_data() {
     assert_eq!(
         data,
         &[0x00, 0x01, 0x01, 0x00, 0x01],
-        "§4 Figure 2: AFI=1, SAFI=1, advertised Paths Limit=1"
+        "section 4 Figure 2: AFI=1, SAFI=1, advertised Paths Limit=1"
     );
 
-    // A third path stays on the discard path — the teardown latched
+    // A third path stays on the discard path - the teardown latched
     // after the first NOTIFICATION (one per session lifetime).
     advertise(&mut r, &mut partner, h, prefix, 3);
     let out = r.drain_output(h);
@@ -580,10 +580,10 @@ fn soft_reconfiguration_respects_the_negotiated_paths_limit() {
     assert!(find_notification_with_data(&receiver.drain_output(rx)).is_none());
 }
 
-/// draft-ietf-idr-addpath-paths-limit-00 §4/§7.2: the subcode's IANA
-/// registration is still TBD, so `Teardown` without an
-/// operator-chosen wire value must NOT invent one — the enforcement
-/// stays on the §5 graceful discard path.
+/// draft-ietf-idr-addpath-paths-limit-00 section 4/section 7.2: the subcode's
+/// IANA registration is still TBD, so `Teardown` without an operator-chosen
+/// wire value must NOT invent one - the enforcement stays on the section 5
+/// graceful discard path.
 #[test]
 fn paths_limit_teardown_without_subcode_stays_graceful() {
     use lr_bgp::{BgpEvent, BgpPeer, PathsLimitAction, PeerConfig};
@@ -644,7 +644,7 @@ fn paths_limit_teardown_without_subcode_stays_graceful() {
     let out = r.drain_output(h);
     assert!(
         find_notification_with_data(&out).is_none(),
-        "no subcode value configured — no NOTIFICATION, the §5 graceful path runs"
+        "no subcode value configured - no NOTIFICATION, the section 5 graceful path runs"
     );
 
     let retained: Vec<_> = r
@@ -655,7 +655,7 @@ fn paths_limit_teardown_without_subcode_stays_graceful() {
     assert_eq!(
         retained.len(),
         1,
-        "the excess path is still discarded (§5 graceful handling)"
+        "the excess path is still discarded (section 5 graceful handling)"
     );
 }
 

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # RFC 2385 (TCP MD5) session-authentication interop:
 #
-#   phase 1: two lr-daemons, same MD5 key  — session MUST establish
-#   phase 2: two lr-daemons, wrong MD5 key — session MUST NOT establish
-#   phase 3: BIRD 2 with `password`        — authenticated route exchange
-#   phase 4: FRR bgpd with `neighbor ... password` — authenticated exchange
+#   phase 1: two lr-daemons, same MD5 key  - session MUST establish
+#   phase 2: two lr-daemons, wrong MD5 key - session MUST NOT establish
+#   phase 3: BIRD 2 with `password`        - authenticated route exchange
+#   phase 4: FRR bgpd with `neighbor ... password` - authenticated exchange
 #
 # Phases 3/4 skip when the reference daemons are not installed.
 #
@@ -21,7 +21,7 @@ BIN=target/debug/lr-daemon
 if [ ! -x "$BIN" ]; then
     BIN=target/release/lr-daemon
 fi
-# Six probed ports in one picker call — the four phase listeners,
+# Six probed ports in one picker call - the four phase listeners,
 # bgpd's own BGP listen port and bgpd's vty port stay pairwise
 # distinct while nothing has bound yet.
 picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 6))
@@ -61,7 +61,7 @@ fi
 fail=0
 
 # ---------------------------------------------------------------------------
-# Phase 1: same key on both daemons — must establish and propagate a route.
+# Phase 1: same key on both daemons - must establish and propagate a route.
 # ---------------------------------------------------------------------------
 echo "== phase 1: two lr-daemons, same MD5 key =="
 mkdir -p "$OUT/p1"
@@ -93,16 +93,16 @@ done
 kill $B_PID $A_PID 2>/dev/null || true
 wait 2>/dev/null || true
 
-if [ $ok -ne 0 ] || ! grep -qF "session #1 → Established" "$OUT/p1/b.log"; then
+if [ $ok -ne 0 ] || ! grep -qF "session #1 -> Established" "$OUT/p1/b.log"; then
     echo "FAIL: authenticated session did not establish (same MD5 key)"
     cat "$OUT/p1/a.log" "$OUT/p1/b.log"
     fail=1
 else
-    echo "PASS: phase 1 — MD5-authenticated session established + route propagated"
+    echo "PASS: phase 1 - MD5-authenticated session established + route propagated"
 fi
 
 # ---------------------------------------------------------------------------
-# Phase 2: mismatched keys — must NOT establish within the wait window.
+# Phase 2: mismatched keys - must NOT establish within the wait window.
 # ---------------------------------------------------------------------------
 echo "== phase 2: two lr-daemons, mismatched MD5 keys =="
 mkdir -p "$OUT/p2"
@@ -123,7 +123,7 @@ trap 'kill $A_PID $B_PID 2>/dev/null || true' EXIT
 # Give the wrong-key handshake ~8 s to (wrongly) establish.
 sleep 8
 leaked=0
-if grep -qF "session #1 → Established" "$OUT/p2/b.log" 2>/dev/null; then
+if grep -qF "session #1 -> Established" "$OUT/p2/b.log" 2>/dev/null; then
     leaked=1
 fi
 if grep -qF "route installed 203.0.113.0/24" "$OUT/p2/b.log" 2>/dev/null; then
@@ -137,11 +137,11 @@ if [ $leaked -ne 0 ]; then
     cat "$OUT/p2/a.log" "$OUT/p2/b.log"
     fail=1
 else
-    echo "PASS: phase 2 — wrong MD5 key rejected (no session, no route)"
+    echo "PASS: phase 2 - wrong MD5 key rejected (no session, no route)"
 fi
 
 # ---------------------------------------------------------------------------
-# Phase 3: BIRD 2 with password — authenticated bidirectional exchange.
+# Phase 3: BIRD 2 with password - authenticated bidirectional exchange.
 # ---------------------------------------------------------------------------
 if [ -z "$BIRD" ]; then
     echo "== phase 3: SKIP (bird/birdc not found) =="
@@ -220,7 +220,7 @@ EOF
         tail -20 "$OUT/p3/bird.log" 2>/dev/null || true
         fail=1
     else
-        echo "PASS: phase 3 — MD5-authenticated route exchange with BIRD 2"
+        echo "PASS: phase 3 - MD5-authenticated route exchange with BIRD 2"
     fi
 fi
 
@@ -387,7 +387,7 @@ PYEOF
             tail -15 "$OUT/p4/bgpd.log" 2>/dev/null || true
             fail=1
         else
-            echo "PASS: phase 4 — MD5-authenticated route exchange with FRR bgpd"
+            echo "PASS: phase 4 - MD5-authenticated route exchange with FRR bgpd"
         fi
     fi
 fi

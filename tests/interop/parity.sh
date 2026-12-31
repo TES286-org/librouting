@@ -6,7 +6,7 @@
 #   2. BIRD 2 connects THROUGH the recording proxy (PROXY -> LPORT), so
 #      every byte lr sends is captured; BIRD learns the routes.
 #   3. BIRD's own view of the lr-learned routes is exported as MRT
-#      (protocol mrt filtered to proto = "lr") — the ground truth.
+#      (protocol mrt filtered to proto = "lr") - the ground truth.
 #   4. `lr parity-replay` replays the captured lr->BIRD stream into an
 #      offline router taking BIRD's role and dumps its Loc-RIB as MRT.
 #   5. `lr mrt diff` must report the two dumps IDENTICAL: the replayed
@@ -128,7 +128,7 @@ done
 echo "   BIRD learned both prefixes (203.0.113.0/24 + 203.0.114.0/24)"
 
 # Ground truth: BIRD's own MRT dump of the lr-learned routes. Poll for
-# it while the session is still up — once the session drops, BIRD
+# it while the session is still up - once the session drops, BIRD
 # withdraws the routes and later dumps are empty.
 ok_mrt=1
 for i in $(seq 1 50); do
@@ -193,7 +193,7 @@ echo "== replaying the captured lr->BIRD stream into an offline router =="
 
 echo "== diffing the Loc-RIBs =="
 if "$BIN" mrt diff "$OUT/bird.mrt" "$OUT/replay.mrt"; then
-    echo "PASS: wire-level parity — the replayed Loc-RIB matches BIRD's view"
+    echo "PASS: wire-level parity - the replayed Loc-RIB matches BIRD's view"
 else
     echo "FAIL: Loc-RIB parity violated (differences above)"
     exit 1

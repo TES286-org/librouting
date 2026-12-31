@@ -1,11 +1,11 @@
-//! The lr Exchange Plane (LRXP) — W6.3 prototype (feature
+//! The lr Exchange Plane (LRXP) - W6.3 prototype (feature
 //! `exchange-plane`).
 //!
 //! A capability-negotiated private data plane that lr speakers run
 //! alongside standard BGP to exchange state the base protocol cannot
 //! carry: feasibility hints, policy intent, and provenance proofs.
 //! Design: `docs/research/EXCHANGE-PLANE.md`; this module is
-//! the prototype slice — the full codec, the OPEN negotiation rule,
+//! the prototype slice - the full codec, the OPEN negotiation rule,
 //! the replay tracker, and the FSM advertisement hook. The decision
 //! process is untouched; records are produced and consumed by the
 //! embedder through the codec API below.
@@ -13,8 +13,8 @@
 //! Ground rules (from the design document):
 //!
 //! 1. Standards compliance by default: the plane is off until both
-//!    OPENs carry the capability (RFC 5492 §3 makes an unknown
-//!    capability inert for other speakers — the transparent fallback).
+//!    OPENs carry the capability (RFC 5492 section 3 makes an unknown
+//!    capability inert for other speakers - the transparent fallback).
 //! 2. Additive, never load-bearing: every record may be dropped,
 //!    forged, or replayed without affecting route correctness.
 //! 3. Bounded growth: scope-1 records are consumed by the immediate
@@ -43,24 +43,24 @@ pub const CAPABILITY_CODE: u8 = 251;
 /// see the module documentation).
 pub const ATTRIBUTE_TYPE: u8 = 251;
 /// Wire version of the record format. A mismatch deactivates the
-/// plane for the session — never the session itself.
+/// plane for the session - never the session itself.
 pub const VERSION: u8 = 0;
-/// OPEN-nonce length (design §3) — session-instance binding.
+/// OPEN-nonce length (design section 3) - session-instance binding.
 pub const NONCE_LEN: usize = 8;
 /// Authentication tag length (HMAC-SHA256).
 pub const TAG_LEN: usize = 32;
 
-// Record classes (design §5).
-/// Feasibility hint (scope 1 — never propagated).
+// Record classes (design section 5).
+/// Feasibility hint (scope 1 - never propagated).
 pub const CLASS_HINT: u8 = 0;
-/// Policy intent (scope 1 — never propagated).
+/// Policy intent (scope 1 - never propagated).
 pub const CLASS_POLICY: u8 = 1;
-/// Provenance proof (scope N — re-signed per lr hop).
+/// Provenance proof (scope N - re-signed per lr hop).
 pub const CLASS_PROVENANCE: u8 = 2;
 /// Authentication tag over everything before it.
 pub const CLASS_AUTH_TAG: u8 = 3;
 
-// Capability flag bits (design §3).
+// Capability flag bits (design section 3).
 /// The speaker can verify provenance signatures.
 pub const FLAG_PROVENANCE_CAPABLE: u8 = 0x01;
 /// The speaker consumes feasibility hints.
@@ -70,11 +70,11 @@ pub const FLAG_HINTS_CAPABLE: u8 = 0x02;
 /// stripped before re-advertisement.
 pub const SCOPE_LINK_LOCAL: u8 = 1;
 
-/// Key algorithm identifier (design §3 key block).
+/// Key algorithm identifier (design section 3 key block).
 pub const ALG_HMAC_SHA256: u8 = 0;
 
 /// RFC 9234 role vocabulary values re-used by the policy-intent
-/// record (design §5.2).
+/// record (design section 5.2).
 pub const ROLE_PROVIDER: u8 = 0;
 pub const ROLE_CUSTOMER: u8 = 1;
 pub const ROLE_RS: u8 = 2;
@@ -84,7 +84,7 @@ pub const ROLE_UNSET: u8 = 255;
 
 /// Decode error. None of these ever touch the BGP session: the
 /// attribute is discarded and the route's standard content survives
-/// (design §8 — fail-open for route data).
+/// (design section 8 - fail-open for route data).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExchangePlaneError {
     /// The body ended mid-field or mid-TLV.
@@ -126,7 +126,7 @@ impl KeyAlg {
 }
 
 /// One verification key the local speaker is configured with.
-/// Distribution is configuration (design §8): the same shape as the
+/// Distribution is configuration (design section 8): the same shape as the
 /// Babel RFC 8967 and TCP-AO key blocks elsewhere in the project.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExchangeKey {
@@ -149,25 +149,25 @@ impl ExchangeKey {
 /// OPEN and how it signs records it originates.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExchangePlaneConfig {
-    /// Advertise/consume feasibility hints (design §5.1).
+    /// Advertise/consume feasibility hints (design section 5.1).
     pub hints: bool,
-    /// Advertise/verify provenance proofs (design §5.3).
+    /// Advertise/verify provenance proofs (design section 5.3).
     pub provenance: bool,
     /// Random per-session nonce; binds every record to this session
-    /// instance (design §6).
+    /// instance (design section 6).
     pub nonce: [u8; NONCE_LEN],
     /// Verification/signing keys, ordered by key id.
     pub keys: Vec<ExchangeKey>,
     /// RFC 9234 role claimed for this session in the policy-intent
-    /// record (design §5.2). `None` = no policy record is attached.
+    /// record (design section 5.2). `None` = no policy record is attached.
     pub policy_role: Option<u8>,
     /// SipHash-2-4 digest over the sender's canonical import filter
-    /// set (design §5.2; computed by the embedder — the FSM never
+    /// set (design section 5.2; computed by the embedder - the FSM never
     /// sees policy). `None` = no policy record is attached.
     pub policy_import_digest: Option<[u8; 8]>,
     /// See `policy_import_digest`.
     pub policy_export_digest: Option<[u8; 8]>,
-    /// Provenance hop budget (design §4 scope field): the scope value
+    /// Provenance hop budget (design section 4 scope field): the scope value
     /// the ORIGINATOR puts on a fresh record set. Every forwarding lr
     /// hop decrements it; a set whose scope reaches 0 is stripped.
     pub provenance_scope: u8,
@@ -175,7 +175,7 @@ pub struct ExchangePlaneConfig {
     /// the library stays clock-free). Origin-attestation expiry is
     /// `origin_base_secs + origin_ttl_secs`.
     pub origin_base_secs: u64,
-    /// Origin-attestation lifetime (design §5.3 expiry field,
+    /// Origin-attestation lifetime (design section 5.3 expiry field,
     /// seconds). 86400 (24 h) is the prototype default.
     pub origin_ttl_secs: u32,
 }
@@ -237,7 +237,7 @@ pub struct ExchangePlaneOpen {
 }
 
 /// Parse the peer's capability from its OPEN. `None` when the
-/// capability is absent or malformed — the plane stays off either
+/// capability is absent or malformed - the plane stays off either
 /// way.
 pub fn parse_capability(cap: &Capability) -> Option<ExchangePlaneOpen> {
     if cap.code.to_u8() != CAPABILITY_CODE {
@@ -270,16 +270,16 @@ pub fn parse_capability(cap: &Capability) -> Option<ExchangePlaneOpen> {
     })
 }
 
-/// The negotiation result stored on a session (design §3 activation
+/// The negotiation result stored on a session (design section 3 activation
 /// rule): both sides advertise the same version and share at least
 /// one key id.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExchangePlaneSession {
     pub version: u8,
     pub peer_flags: u8,
-    /// The peer's OPEN nonce — records we SEND echo this value.
+    /// The peer's OPEN nonce - records we SEND echo this value.
     pub peer_nonce: [u8; NONCE_LEN],
-    /// Our own OPEN nonce — records we RECEIVE must echo it.
+    /// Our own OPEN nonce - records we RECEIVE must echo it.
     pub local_nonce: [u8; NONCE_LEN],
     /// The key intersection: local secrets whose ids the peer
     /// offered, sorted by key id.
@@ -287,7 +287,7 @@ pub struct ExchangePlaneSession {
 }
 
 /// Activate the plane for a session, or `None` to keep it off. The
-/// rule (design §3): same version, non-empty key intersection. A
+/// rule (design section 3): same version, non-empty key intersection. A
 /// one-sided advertisement is deliberately not honored.
 pub fn negotiate(
     local: &ExchangePlaneConfig,
@@ -320,10 +320,10 @@ pub fn negotiate(
 }
 
 // ---------------------------------------------------------------------------
-// Record codec (design §4-§5)
+// Record codec (design sections 4-5)
 // ---------------------------------------------------------------------------
 
-/// Feasibility hint for one announced prefix (design §5.1). Scope 1:
+/// Feasibility hint for one announced prefix (design section 5.1). Scope 1:
 /// consumed by the immediate receiver, stripped before
 /// re-advertisement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -332,14 +332,14 @@ pub struct HintRecord {
     /// (1 = the path the sender itself uses).
     pub rank: u8,
     /// The sender's route-flap figure of merit (0 when damping is
-    /// off) — RFC 2439 shape, advisory only.
+    /// off) - RFC 2439 shape, advisory only.
     pub damp_fom: u16,
     /// The sender's IGP cost from its decision point to this path's
     /// next hop.
     pub igp_cost: u32,
 }
 
-/// Policy intent for one address family (design §5.2). Scope 1.
+/// Policy intent for one address family (design section 5.2). Scope 1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PolicyIntent {
     /// The sender's RFC 9234 role claim for this session (advisory;
@@ -352,26 +352,26 @@ pub struct PolicyIntent {
     pub export_digest: [u8; 8],
 }
 
-/// Origin attestation (design §5.3) — the ROA idea without the PKI.
+/// Origin attestation (design section 5.3) - the ROA idea without the PKI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OriginAttestation {
     pub origin_as: u32,
     /// The maximum prefix length the origin authorizes for this
-    /// announcement set (RFC 6811 §3 maxLength).
+    /// announcement set (RFC 6811 section 3 maxLength).
     pub max_valid_len: u8,
     /// Absolute timestamp after which downstream speakers stop
     /// trusting the record.
     pub expiry: u32,
 }
 
-/// One per-lr-hop signature over the record chain (design §5.3) —
+/// One per-lr-hop signature over the record chain (design section 5.3) -
 /// the BGPsec shape with modern primitives and lr-only hops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PathSegmentSig {
     /// The signing hop's AS.
     pub asn: u32,
     /// The hop's digest over (its AS, the received attribute digest,
-    /// the peer it learned from) — the prototype signs the canonical
+    /// the peer it learned from) - the prototype signs the canonical
     /// encoding of the record set it received.
     pub digest: [u8; 32],
 }
@@ -435,15 +435,15 @@ pub struct ExchangeRecord {
     pub version: u8,
     /// Remaining hops the record may traverse. Scope-1 records are
     /// consumed by the receiver; provenance records decrement and
-    /// re-sign per lr hop (design §7).
+    /// re-sign per lr hop (design section 7).
     pub scope: u8,
     pub flags: u8,
     /// Signing/verification key id (the receiver looks it up in the
     /// negotiated intersection).
     pub key_id: u16,
-    /// Per-sender monotonic sequence (design §6).
+    /// Per-sender monotonic sequence (design section 6).
     pub sequence: u32,
-    /// The receiver's OPEN nonce — a stale value means replay.
+    /// The receiver's OPEN nonce - a stale value means replay.
     pub nonce_echo: [u8; NONCE_LEN],
     pub records: Vec<Record>,
     pub tag: Option<[u8; TAG_LEN]>,
@@ -465,8 +465,8 @@ impl ExchangeRecord {
     }
 
     /// The BGP path-attribute flags octet: optional transitive
-    /// (design §4) so non-lr transit speakers forward the attribute
-    /// with the Partial bit set (RFC 4271 §5.1.2 / §5.3).
+    /// (design section 4) so non-lr transit speakers forward the attribute
+    /// with the Partial bit set (RFC 4271 section 5.1.2 / section 5.3).
     pub fn attribute_flags() -> u8 {
         0b1100_0000
     }
@@ -498,7 +498,7 @@ impl ExchangeRecord {
     }
 
     /// Decode a body. Unknown record classes are skipped (TLVs are
-    /// self-describing; RFC 7606 §3 posture); a duplicate tag or a
+    /// self-describing; RFC 7606 section 3 posture); a duplicate tag or a
     /// truncated body is an error.
     pub fn decode(body: &[u8]) -> Result<Self, ExchangePlaneError> {
         if body.len() < 3 + 6 + NONCE_LEN {
@@ -579,7 +579,7 @@ impl ExchangeRecord {
                     t.copy_from_slice(value);
                     tag = Some(t);
                 }
-                // Unknown classes are skipped (design §4).
+                // Unknown classes are skipped (design section 4).
                 _ => {}
             }
             rest = &rest[3 + len..];
@@ -603,14 +603,14 @@ impl ExchangeRecord {
     }
 
     /// Append the HMAC tag with `key`. Re-signing replaces any
-    /// previous tag (the per-hop re-sign rule, design §7).
+    /// previous tag (the per-hop re-sign rule, design section 7).
     pub fn sign(&mut self, key: &ExchangeKey) {
         let tag = compute_tag(key, &self.signed_bytes());
         self.tag = Some(tag);
     }
 
-    /// Verify the tag with `key`. `false` when the tag is absent —
-    /// an unsigned record is never a verified one (design §8:
+    /// Verify the tag with `key`. `false` when the tag is absent -
+    /// an unsigned record is never a verified one (design section 8:
     /// fail-closed for trust assertions).
     pub fn verify(&self, key: &ExchangeKey) -> bool {
         let Some(tag) = &self.tag else {
@@ -637,7 +637,7 @@ fn compute_tag(key: &ExchangeKey, data: &[u8]) -> [u8; TAG_LEN] {
 }
 
 // ---------------------------------------------------------------------------
-// Replay tracker (design §6)
+// Replay tracker (design section 6)
 // ---------------------------------------------------------------------------
 
 /// Accept/reject decision for a received record set.
@@ -648,7 +648,7 @@ pub enum ReplayDecision {
     /// for this key id.
     StaleSequence,
     /// The nonce echo does not match this session instance's OPEN
-    /// nonce — the record was captured from another session.
+    /// nonce - the record was captured from another session.
     ForeignSession,
 }
 
@@ -697,10 +697,11 @@ impl ReplayTracker {
 }
 
 // ---------------------------------------------------------------------------
-// Egress record-set construction (design §5, §7 — the attach hook)
+// Egress record-set construction (design section 5, section 7 - the attach
+// hook)
 // ---------------------------------------------------------------------------
 
-/// Provenance chain digest over an origin attestation (design §5.3):
+/// Provenance chain digest over an origin attestation (design section 5.3):
 /// `digest_0 = SHA-256(origin attestation TLV value)`. Every path
 /// segment signature chains from it, so a receiver holding the key
 /// block can recompute the whole chain from the record set alone.
@@ -714,10 +715,10 @@ pub fn origin_digest(origin: &OriginAttestation) -> [u8; 32] {
     hasher.finalize().into()
 }
 
-/// One hop's path-segment digest (design §5.3): the hop signs
+/// One hop's path-segment digest (design section 5.3): the hop signs
 /// `(its own AS, the digest it received, the AS it learned from)` with
 /// the negotiated key. The previous hop's AS is the previous segment's
-/// `asn` (or the origin AS for the first signature) — the chain is
+/// `asn` (or the origin AS for the first signature) - the chain is
 /// therefore fully recomputable from the record set.
 pub fn hop_digest(
     key: &ExchangeKey,
@@ -735,11 +736,11 @@ pub fn hop_digest(
 /// Walk a provenance chain the way a validating receiver does: recompute
 /// `digest_0` from the origin attestation, then each hop's HMAC from the
 /// previous hop's digest and AS. `keys` maps the signing hop's AS to its
-/// verification key (distribution is configuration, design §8). Returns
+/// verification key (distribution is configuration, design section 8). Returns
 /// the verified path as `(asn, learned_from)` pairs, or the prefix of the
-/// chain that verified before the first failure — a chain crossing a
+/// chain that verified before the first failure - a chain crossing a
 /// non-lr hop is verifiable up to that hop and detectably incomplete
-/// past it (design §5.3).
+/// past it (design section 5.3).
 pub fn verify_provenance_chain(
     records: &[Record],
     keys: &[(u32, ExchangeKey)],
@@ -779,7 +780,7 @@ pub fn verify_provenance_chain(
     (verified, None)
 }
 
-/// The egress inputs for one advertised route (design §5 + §7).
+/// The egress inputs for one advertised route (design section 5 + section 7).
 pub struct EgressInput<'a> {
     /// The local speaker's AS (origin attestation + hop signatures).
     pub local_as: u32,
@@ -795,8 +796,8 @@ pub struct EgressInput<'a> {
     /// to this receiver; its OPEN nonce is echoed).
     pub peer_as: u32,
     /// The IGP metric from the local speaker's decision point to this
-    /// path's NEXT_HOP (design §5.1: the quantity the RFC 4271
-    /// §9.1.2.2 tie-break rules assume "all the BGP speakers within an
+    /// path's NEXT_HOP (design section 5.1: the quantity the RFC 4271
+    /// section 9.1.2.2 tie-break rules assume "all the BGP speakers within an
     /// autonomous system can ascertain" and that inter-AS receivers
     /// otherwise cannot see). `None` when the embedder has no IGP RIB
     /// (or has not wired the per-route injection yet); the
@@ -804,19 +805,19 @@ pub struct EgressInput<'a> {
     /// "off" value.
     ///
     /// The FSM populates this from [`crate::path::PathAttributes::igp_metric`]
-    /// — the private `LrIgpMetric` tag the embedder sets when it has
+    /// -- the private `LrIgpMetric` tag the embedder sets when it has
     /// access to the IGP RIB. The exchange-plane path keeps the same
-    /// "absent → 0" mapping as the best-path comparator so the two
+    /// "absent -> 0" mapping as the best-path comparator so the two
     /// surfaces agree on what "no IGP metric" means.
     pub igp_metric: Option<u32>,
     /// The local speaker's current route-flap figure of merit for the
-    /// prefix (design §5.1: 0 when damping is off — RFC 2439 shape,
+    /// prefix (design section 5.1: 0 when damping is off - RFC 2439 shape,
     /// advisory only). `None` when damping is disabled or the prefix
     /// carries no flap history; the [`HintRecord`] then carries
     /// `damp_fom = 0`, the documented "off" value.
     ///
     /// The FSM populates this from
-    /// [`crate::path::PathAttributes::damp_fom`] — the private
+    /// [`crate::path::PathAttributes::damp_fom`] - the private
     /// `LrDampFom` tag the daemon's
     /// [`lr_policy::hooks::DampingImportHook`] stamps on every
     /// imported route whose prefix carries flap history (the
@@ -833,13 +834,13 @@ pub struct EgressOutput {
     pub key_id: u16,
 }
 
-/// Build the wire record set for one advertised route, or `None` when
-/// nothing should be attached (no enabled record class, or the
-/// provenance budget ran out). Implements design §5 (record classes),
-/// §6 (sequence + nonce echo) and §7 (scope decrement, per-hop re-sign):
+/// Build the wire record set for one advertised route, or `None` when nothing
+/// should be attached (no enabled record class, or the provenance budget ran
+/// out). Implements design section 5 (record classes), section 6 (sequence +
+/// nonce echo) and section 7 (scope decrement, per-hop re-sign):
 ///
-/// * scope-1 records are rebuilt fresh from the local configuration —
-///   received ones are never re-sent (§7: consumed by the receiver);
+/// * scope-1 records are rebuilt fresh from the local configuration -
+///   received ones are never re-sent (section 7: consumed by the receiver);
 /// * received provenance records (origin attestation + upstream segment
 ///   signatures) ride along with the scope decremented by one;
 /// * a locally originated route gets a fresh origin attestation at the
@@ -860,10 +861,10 @@ pub fn build_record_set(
     if local.hints && session.peer_flags & FLAG_HINTS_CAPABLE != 0 {
         // Prototype rank semantics: the decision process is untouched
         // and every route handed to egress is by definition the sender's
-        // rank-1 path for this peer (design §5.1). The IGP cost is the
+        // rank-1 path for this peer (design section 5.1). The IGP cost is the
         // local speaker's IGP metric to the route's NEXT_HOP, read from
         // the private `LrIgpMetric` tag the embedder attached from its
-        // IGP RIB (RFC 4271 §9.1.2.2 step (e)); `None` means "no IGP
+        // IGP RIB (RFC 4271 section 9.1.2.2 step (e)); `None` means "no IGP
         // RIB wired" and 0 is the documented "off" value. The damping
         // FoM comes from the private `LrDampingFoM` tag the FSM reads
         // off the route's attributes (`PathAttributes::damp_fom`), so
@@ -899,7 +900,7 @@ pub fn build_record_set(
         match input.received {
             Some(received) if received.scope > 1 => {
                 // Forward the upstream chain with the budget decremented
-                // (design §7). Scope-1 records in the received set are
+                // (design section 7). Scope-1 records in the received set are
                 // never re-sent.
                 scope = received.scope - 1;
                 let mut origin_seen = false;
@@ -917,7 +918,7 @@ pub fn build_record_set(
                     }
                 }
                 if !origin_seen {
-                    // A chain without an anchor cannot be validated —
+                    // A chain without an anchor cannot be validated -
                     // strip instead of forwarding a headless tail.
                     provenance.clear();
                     chain_from = None;
@@ -925,10 +926,10 @@ pub fn build_record_set(
                 }
             }
             Some(_) => {
-                // Budget exhausted (§7: scope 0 strips the attribute).
+                // Budget exhausted (section 7: scope 0 strips the attribute).
             }
             None if input.locally_originated => {
-                // New origin (design §5.3): attest the announcement set
+                // New origin (design section 5.3): attest the announcement set
                 // for exactly this prefix length, expiring at
                 // configuration time + TTL.
                 scope = local.provenance_scope.max(1);
@@ -943,7 +944,7 @@ pub fn build_record_set(
         }
         if scope > 0 {
             // Our hop's signature: chain onto the last received segment
-            // (or onto the fresh origin attestation) — design §5.3.
+            // (or onto the fresh origin attestation) - design section 5.3.
             let digest = match (&chain_from, input.received) {
                 (Some((asn, d)), _) => hop_digest(key, input.local_as, d, *asn),
                 (None, Some(_received)) => {
@@ -951,7 +952,7 @@ pub fn build_record_set(
                     // (no `Record::Origin` upstream of us). Without an
                     // origin anchor we have nothing to chain our hop's
                     // signature onto, so this is the explicit "no chain
-                    // can be produced" arm — return `None` so the
+                    // can be produced" arm - return `None` so the
                     // caller drops the record set rather than stamping
                     // a chain with no origin.
                     return None;
@@ -996,7 +997,7 @@ pub fn build_record_set(
 /// set follows, encoded with [`ExchangeRecord::encode`].
 pub const STORE_VERIFIED: u8 = 0;
 /// Store kind prefix: the raw wire body of an attribute that arrived
-/// with the Partial bit set — forwarding material (design §7), never
+/// with the Partial bit set - forwarding material (design section 7), never
 /// consumed or re-signed, re-emitted byte-identically downstream.
 pub const STORE_PARTIAL_RAW: u8 = 1;
 
@@ -1019,7 +1020,7 @@ pub fn store_partial_raw(wire_body: &[u8]) -> Vec<u8> {
 /// Decode the private record store. Returns the kind prefix plus the
 /// payload (`(STORE_VERIFIED, decoded record set)` or
 /// `(STORE_PARTIAL_RAW, raw wire body)`), or `None` for a malformed
-/// store (treated as absent — the route's standard content survives).
+/// store (treated as absent - the route's standard content survives).
 pub fn load_store(value: &[u8]) -> Option<(u8, &[u8])> {
     let (&kind, payload) = value.split_first()?;
     match kind {

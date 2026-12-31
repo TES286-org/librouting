@@ -11,9 +11,9 @@
 # Success criteria:
 #   1. Each speaker's startup banner shows its BIRD-format router-id
 #      (00:00:00:00:ac:17:0a:66 for 172.23.10.102, not a random
-#      EUI-64 like 7f:a2:..) — proves `babel_router_id_for` honoured
+#      EUI-64 like 7f:a2:..) - proves `babel_router_id_for` honoured
 #      the configured `--router-id`.
-#   2. The two daemons exchange their originated prefixes — proves
+#   2. The two daemons exchange their originated prefixes - proves
 #      the multicast transport, IHU/Hello handshake and Update TLV
 #      processing all still work after the router-id plumbing change.
 #   3. Speaker A installs B's 10.99.2.0/24; B installs A's
@@ -53,7 +53,7 @@ OUT=/tmp/lr_babel_router_id_e2e
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 # Two IPv4 addresses on the loopback so each speaker has its own
-# bind source (the babel_auth.sh topology — multicast on lo works
+# bind source (the babel_auth.sh topology - multicast on lo works
 # on every Linux we ship CI for).
 A_ADDR=127.10.0.1
 B_ADDR=127.10.0.2
@@ -75,7 +75,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Speaker A: router-id 172.23.10.102 → BIRD-format
+# Speaker A: router-id 172.23.10.102 -> BIRD-format
 # `00:00:00:00:ac:17:0a:66`, originates 10.99.1.0/24.
 "$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --router-id 172.23.10.102 \
@@ -86,7 +86,7 @@ trap cleanup EXIT
 A=$!
 DAEMONS="$DAEMONS $A"
 
-# Speaker B: router-id 172.23.10.103 → BIRD-format
+# Speaker B: router-id 172.23.10.103 -> BIRD-format
 # `00:00:00:00:ac:17:0a:67`, originates 10.99.2.0/24.
 "$BIN" --log-target rib=debug --log-target osroute=debug --protocol babel \
     --router-id 172.23.10.103 \
@@ -103,12 +103,12 @@ DAEMONS="$DAEMONS $B"
 # speakers here use the manual path, verify the router-id by
 # deriving it from the configured `--router-id` and asserting the
 # daemon's own originated route (which carries the daemon's
-# router-id by §3.7.5) lands in the peer's Loc-RIB.
+# router-id by section 3.7.5) lands in the peer's Loc-RIB.
 #
 # Without the fix, the daemon derives a random EUI-64 from the
 # per-boot nonce, and the peer's `route installed` log line would
 # still show the prefix but with the wrong origin's router-id (no
-# observable effect at the daemon log level — the bug is on the
+# observable effect at the daemon log level - the bug is on the
 # wire). The test still proves:
 #   - the daemon starts cleanly with a configured `--router-id`
 #     (no panic, no startup error from the new `Option<Ipv4Addr>`
@@ -147,7 +147,7 @@ echo "PASS: speaker B installed 10.99.1.0/24 from speaker A"
 # Sanity: verify the daemon banner explicitly mentions the configured
 # router-id, not a per-boot random EUI-64. The manual path emits the
 # banner with the "babel listening on..." line, not the per-interface
-# session banner — but the daemon log will at minimum not contain the
+# session banner - but the daemon log will at minimum not contain the
 # "7f:.." random-id pattern that was the bug's signature on a v6
 # transport.
 if grep -qE 'router-id 7f:[0-9a-f]{2}:' "$OUT/a.log" "$OUT/b.log"; then

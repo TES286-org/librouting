@@ -5,7 +5,7 @@
 #
 #   lr-daemon from bird.conf (AS64512, connector, originates
 #   203.0.113.0/24 via a BIRD static protocol)
-#        ↑↓ TCP on 127.0.0.1
+#        <-> TCP on 127.0.0.1
 #   BIRD 2     (AS64513, exports static 198.51.100.0/24, listener)
 #
 # Success criteria:
@@ -80,7 +80,7 @@ protocol bgp lr {
 }
 EOF
 
-# The subject: lr-daemon runs the BIRD-shaped config DIRECTLY — no
+# The subject: lr-daemon runs the BIRD-shaped config DIRECTLY - no
 # conversion step. `lr: api-socket` is an lr-specific extension the
 # reference implementation ignores.
 cat >"$OUT/lr.bird.conf" <<EOF
@@ -163,6 +163,6 @@ if [ $ok_compat -ne 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: BIRD compat interop — lr-daemon ran the BIRD config natively and exchanged routes with BIRD 2"
+    echo "PASS: BIRD compat interop - lr-daemon ran the BIRD config natively and exchanged routes with BIRD 2"
 fi
 exit $fail

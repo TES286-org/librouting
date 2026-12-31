@@ -8,7 +8,7 @@
 //     include/lr_ffi.h). The generated wrappers used to attach the
 //     runtime finalizer to the return like an owning constructor, so
 //     the receiver and every chained wrapper each held a finalizer
-//     over one C handle — a deterministic double-free once the GC ran
+//     over one C handle - a deterministic double-free once the GC ran
 //     between the two. scripts/gen_go_test.py pins the generator-side
 //     rule (a chainer renders borrowed, no finalizer); this file pins
 //     the runtime behaviour an embedder sees: the chain carries the
@@ -38,7 +38,7 @@ func TestSessionConfigWithChainersShareTheReceiver(t *testing.T) {
 	}
 	defer cfg.Free()
 
-	// Every chainer returns the receiver's own handle — the wrapper
+	// Every chainer returns the receiver's own handle - the wrapper
 	// must carry that same pointer, not a fresh one.
 	a, err := cfg.WithAddPath()
 	if err != nil {
@@ -92,7 +92,7 @@ func TestOsrouteFreeAndDestroyCloseTheBackend(t *testing.T) {
 	}
 	o.Free()
 	if !o.Closed() {
-		t.Fatal("Free must close the wrapper — the osroute backend is freed, not leaked")
+		t.Fatal("Free must close the wrapper - the osroute backend is freed, not leaked")
 	}
 	// A second Free is the documented no-op.
 	o.Free()
@@ -105,7 +105,7 @@ func TestOsrouteFreeAndDestroyCloseTheBackend(t *testing.T) {
 	}
 	o2.Destroy()
 	if !o2.Closed() {
-		t.Fatal("Destroy must close the wrapper — the finalizer would otherwise destroy the backend twice")
+		t.Fatal("Destroy must close the wrapper - the finalizer would otherwise destroy the backend twice")
 	}
 
 	// The backend can be connected again after a full free cycle.

@@ -1,4 +1,4 @@
-//! BFD Control packet wire codec (RFC 5880 §4.1).
+//! BFD Control packet wire codec (RFC 5880 section 4.1).
 //!
 //! Wire layout (24 bytes + optional auth trailer):
 //! ```text
@@ -21,16 +21,16 @@
 //!
 //! Total length: 24 bytes without authentication, 24 + (auth-section length)
 //! with authentication. Authentication is encoded as an extra section at
-//! the end of the packet (RFC 5880 §4.2).
+//! the end of the packet (RFC 5880 section 4.2).
 
 use lr_core::buf::{ReadBuf, WriteBuf};
 use lr_core::codec::{Decoder, Encoder};
 use lr_core::error::{EncodeError, ParseError};
 
-/// BFD version (RFC 5880 §4.1: "Version MUST be 1").
+/// BFD version (RFC 5880 section 4.1: "Version MUST be 1").
 pub const BFD_VERSION: u8 = 1;
 
-/// BFD peer state (RFC 5880 §6.1).
+/// BFD peer state (RFC 5880 section 6.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum State {
@@ -72,7 +72,7 @@ impl core::fmt::Display for Diagnostic {
     }
 }
 
-/// Diagnostic code (RFC 5880 §4.1 + §A.1).
+/// Diagnostic code (RFC 5880 section 4.1 + section A.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum Diagnostic {
@@ -90,7 +90,7 @@ pub enum Diagnostic {
 }
 
 impl Diagnostic {
-    /// The RFC 5880 §A.1 name (for logs).
+    /// The RFC 5880 section A.1 name (for logs).
     pub fn name(self) -> &'static str {
         match self {
             Self::None => "No Diagnostic",
@@ -140,37 +140,37 @@ impl Diagnostic {
 }
 
 bitflags::bitflags! {
-    /// BFD Control packet flags — the six bits after the State field in
-    /// byte 1, which RFC 5880 §4.1 lays out as `|Sta|P|F|C|A|D|M|`:
+    /// BFD Control packet flags - the six bits after the State field in
+    /// byte 1, which RFC 5880 section 4.1 lays out as `|Sta|P|F|C|A|D|M|`:
     ///
     /// ```text
     /// bit 7-6: State  bit 5: P  bit 4: F  bit 3: C  bit 2: A
     /// bit 1:   D      bit 0: M
     /// ```
     ///
-    /// Note there is no "echo" flag in the BFD Control packet — the
+    /// Note there is no "echo" flag in the BFD Control packet - the
     /// Echo function is signalled through the Required Min Echo RX
     /// Interval field, not a header bit.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub struct PacketFlags: u8 {
         /// Multipoint (M, bit 0). Reserved for future point-to-
         /// multipoint extensions; MUST be zero on transmit and receipt
-        /// (RFC 5880 §4.1).
+        /// (RFC 5880 section 4.1).
         const MULTIPOINT = 0b0000_0001;
         /// Demand (D, bit 1). Demand mode is active in the transmitting
-        /// system (RFC 5880 §6.6).
+        /// system (RFC 5880 section 6.6).
         const DEMAND = 0b0000_0010;
         /// Authentication Present (A, bit 2). The Authentication
-        /// Section is present (RFC 5880 §6.7).
+        /// Section is present (RFC 5880 section 6.7).
         const AUTH = 0b0000_0100;
         /// Control Plane Independent (C, bit 3).
         const CPI = 0b0000_1000;
         /// Final (F, bit 4). The transmitter is responding to a
-        /// received Poll (RFC 5880 §6.5).
+        /// received Poll (RFC 5880 section 6.5).
         const FINAL = 0b0001_0000;
         /// Poll (P, bit 5). The transmitter is requesting connectivity
         /// / parameter-change verification and expects Final in reply
-        /// (RFC 5880 §6.5).
+        /// (RFC 5880 section 6.5).
         const POLL = 0b0010_0000;
     }
 }
@@ -212,7 +212,7 @@ impl BfdPacket {
     }
 
     /// Total length of this packet on the wire (the Length field,
-    /// RFC 5880 §4.1): 24 without authentication, plus the auth
+    /// RFC 5880 section 4.1): 24 without authentication, plus the auth
     /// section length when present (28-40 for Simple Password,
     /// 48 for Keyed MD5, 52 for Keyed SHA1).
     pub fn length(&self) -> u8 {
@@ -236,16 +236,16 @@ impl Encoder<BfdPacket> for BfdCodec {
             return Err(EncodeError::BufferFull);
         }
         out.put_u8((BFD_VERSION << 5) | (p.diag.to_u8() & 0x1f));
-        // RFC 5880 §6.8.7: the Authentication Present bit is set iff
-        // authentication is in use — derive it from the section's
+        // RFC 5880 section 6.8.7: the Authentication Present bit is set iff
+        // authentication is in use - derive it from the section's
         // presence so the two can never disagree.
         let mut flags = p.flags;
         if p.auth.is_some() {
             flags |= PacketFlags::AUTH;
         }
         out.put_u8((p.state as u8) << 6 | (flags.bits() & 0x3f));
-        // RFC 5880 §6.8.4/§4.1: Detect Mult must be nonzero; a config
-        // error (0) must not be silently rewritten to 1 on the wire.
+        // RFC 5880 section 6.8.4/section 4.1: Detect Mult must be nonzero; a
+        // config error (0) must not be silently rewritten to 1 on the wire.
         if p.detect_mult == 0 {
             return Err(EncodeError::InvalidValue("bfd detect_mult is zero"));
         }
@@ -286,7 +286,7 @@ impl Decoder<BfdPacket> for BfdCodec {
         let detect_mult = r
             .get_u8()
             .ok_or_else(|| ParseError::truncated("bfd.detect_mult"))?;
-        // RFC 5880 §6.8.6: "If the Detect Mult field is zero, the packet
+        // RFC 5880 section 6.8.6: "If the Detect Mult field is zero, the packet
         // MUST be discarded." Enforced at the codec so direct BfdCodec
         // users get the same rule as the session layer.
         if detect_mult == 0 {
@@ -295,7 +295,7 @@ impl Decoder<BfdPacket> for BfdCodec {
         let length_field =
             r.get_u8()
                 .ok_or_else(|| ParseError::truncated("bfd.length"))? as usize;
-        // RFC 5880 §6.8.6: discard when the Length field is smaller
+        // RFC 5880 section 6.8.6: discard when the Length field is smaller
         // than the minimum correct value (24 without auth, 26 with) or
         // larger than the available payload (4 header bytes are
         // already consumed here).
@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn flag_bit_positions_match_rfc_5880_4_1() {
-        // Byte 1 layout is |Sta|P|F|C|A|D|M| (RFC 5880 §4.1):
+        // Byte 1 layout is |Sta|P|F|C|A|D|M| (RFC 5880 section 4.1):
         // State << 6 | P(0x20) | F(0x10) | C(0x08) | A(0x04) | D(0x02)
         // | M(0x01).
         let mut codec = BfdCodec::new();
@@ -447,7 +447,7 @@ mod tests {
     #[test]
     fn encoder_sets_auth_bit_from_section() {
         // A packet with an auth section but no explicit A bit still
-        // encodes the bit (§6.8.7: A is set iff auth is in use).
+        // encodes the bit (section 6.8.7: A is set iff auth is in use).
         let mut codec = BfdCodec::new();
         let p = BfdPacket {
             auth: Some(crate::auth::AuthSection::simple_password(b"pw".to_vec(), 1)),

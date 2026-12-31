@@ -2,7 +2,7 @@
 # Guard: every interop lab in tests/interop/ must be documented in
 # docs/INTEROP.md, and every script the document mentions must exist.
 #
-# docs/RELEASE-PLAN.md §2.2 requires the interop matrix in INTEROP.md
+# docs/RELEASE-PLAN.md section 2.2 requires the interop matrix in INTEROP.md
 # to be the *live* tests/interop/ directory listing, not a curated
 # subset. This guard makes that requirement machine-checked: when a
 # new lab lands without a documentation row, CI (and this script)
@@ -14,7 +14,7 @@
 # mentioned somewhere in docs/INTEROP.md too, so nothing in the
 # directory is silent.
 #
-# Dependencies: bash, GNU coreutils, GNU grep — nothing else. It must
+# Dependencies: bash, GNU coreutils, GNU grep - nothing else. It must
 # run on a bare GitHub-hosted runner (no ripgrep there).
 #
 # Usage: tests/lint_interop_doc.sh   (from the repository root)
@@ -30,7 +30,7 @@ missing_doc() {
     # basename is matched as a whole word, so `ldp.sh` does not
     # false-positive on `ldp_frr.sh` (the `_` is a word character,
     # which kills the `\b` boundary) and a row may use either the
-    # bare name or the full `tests/interop/…` path.
+    # bare name or the full `tests/interop/...` path.
     local s
     for s in tests/interop/*.sh; do
         local base

@@ -1,18 +1,18 @@
 //! Fuzz target: BGP-LS Attribute TLV codec
 //! (`lr_bgp::path::bgp_ls_attr::BgpLsAttr`).
 //!
-//! The BGP-LS Attribute (RFC 7752 §3.3, BGP path attribute type 29)
+//! The BGP-LS Attribute (RFC 7752 section 3.3, BGP path attribute type 29)
 //! carries a TLV stream alongside a BGP-LS NLRI. Any bytes may
 //! arrive on a session that negotiated the BGP-LS AFI/SAFI pair, so
 //! the codec must either return `Ok`, return `Err(ParseError)`, or
-//! never panic — a panic here is a remote denial-of-service. The
+//! never panic - a panic here is a remote denial-of-service. The
 //! contract mirrors [`bgp_ls_decode`]: no panics, no aborts, no
 //! undefined behaviour on arbitrary input.
 //!
 //! The target round-trips every successfully-decoded attribute: the
 //! re-encoded bytes must match the input slice for the portion the
 //! decoder consumed. This catches byte-encoding drift on any TLV
-//! the codec models — the same contract the NLRI codec enforces.
+//! the codec models - the same contract the NLRI codec enforces.
 //!
 //! Run locally:
 //!

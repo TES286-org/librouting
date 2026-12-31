@@ -1,4 +1,4 @@
-// RIB storage — Loc-RIB, Adj-RIB-In, Adj-RIB-Out, cross-protocol mux.
+// RIB storage - Loc-RIB, Adj-RIB-In, Adj-RIB-Out, cross-protocol mux.
 //
 // Mirrors the public Rust API of `lr_rib::{LocRib, AdjRibIn, AdjRibOut,
 // RibMux, RouteSelector}` and the C ABI surface in `lr_ffi.h`
@@ -8,7 +8,7 @@
 // values leave scope, matching the rest of this package.
 //
 // RFC references:
-//   - RFC 4271 §9: the RIB model (Adj-RIB-In, Loc-RIB, Adj-RIB-Out).
+//   - RFC 4271 section 9: the RIB model (Adj-RIB-In, Loc-RIB, Adj-RIB-Out).
 //   - RFC 7911: Add-Path keeps more than one path per prefix in Loc-RIB.
 //   - RFC 8277: labeled-unicast uses a source-prefix in the key.
 
@@ -79,7 +79,7 @@ type RouteOrigin struct {
 // RibDiff is the generation-based delta returned from LocRib.DiffSince.
 // Only the three counts are surfaced through the C ABI today.
 // HistoryLost marks a sinceGen older than the 16-generation history
-// ring retains: the counts are zero and describe nothing —
+// ring retains: the counts are zero and describe nothing -
 // resynchronize with a full walk (IterBest) and take a fresh
 // generation instead of reading "no changes".
 type RibDiff struct {
@@ -265,7 +265,7 @@ func toPrefixC(addr []byte, prefixLen uint8) C.lr_prefix_t {
 	return p
 }
 
-// LocRib is an owned Loc-RIB handle (RFC 4271 §9.1).
+// LocRib is an owned Loc-RIB handle (RFC 4271 section 9.1).
 type LocRib struct {
 	ptr C.lr_loc_rib_t
 }
@@ -295,7 +295,7 @@ func (r *LocRib) Free() {
 }
 
 // Install one path into the Loc-RIB. The route handle is *consumed*
-// — the caller must not use it after this call. Returns true when
+// - the caller must not use it after this call. Returns true when
 // the install changed the Loc-RIB (a new path or non-identical
 // replacement); false for a byte-identical no-op (no generation bump).
 func (r *LocRib) Install(route *Route) (bool, error) {
@@ -324,10 +324,10 @@ func (r *LocRib) Uninstall(key RouteKey) (bool, error) {
 	return int(rc) == 1, nil
 }
 
-// InstallSet installs a ranked set of paths for a key (RFC 7911 —
+// InstallSet installs a ranked set of paths for a key (RFC 7911 -
 // Add-Path keeps more than one path per prefix; the first element is
 // the best path non-Add-Path consumers see). The handles are
-// *consumed* — the Loc-RIB takes ownership and frees them; the
+// *consumed* - the Loc-RIB takes ownership and frees them; the
 // caller must not free or reuse them afterwards.
 func (r *LocRib) InstallSet(key RouteKey, routes []*Route) error {
 	if len(routes) == 0 {
@@ -436,7 +436,7 @@ func (r *LocRib) IterSets(cb func(entry LocRibSetEntry)) (uint, error) {
 }
 
 // BorrowedRoute is one borrowed route returned by IterBest / IterPaths
-// / AdjRibIn.IterAll / etc. The C side owns the underlying Route —
+// / AdjRibIn.IterAll / etc. The C side owns the underlying Route -
 // the borrow is only valid for the body of the iteration callback.
 type BorrowedRoute struct {
 	ptr C.lr_route_t
@@ -447,7 +447,7 @@ type BorrowedRoute struct {
 func (b BorrowedRoute) Ptr() C.lr_route_t { return b.ptr }
 
 // IterBest walks every best route in the Loc-RIB. The callback
-// receives a *borrowed* route handle — the caller must NOT free it.
+// receives a *borrowed* route handle - the caller must NOT free it.
 // Returns the number of routes visited.
 func (r *LocRib) IterBest(cb func(rt BorrowedRoute)) (uint, error) {
 	idx := ribCallbackRegister(func(p C.lr_route_t) {
@@ -483,7 +483,7 @@ func (r *LocRib) IterPaths(cb func(rt BorrowedRoute)) (uint, error) {
 // DiffSince computes the diff between the Loc-RIB's current state and
 // its state at generation `sinceGen`. The diff is computed against
 // the Loc-RIB's history ring (16 entries deep); a sinceGen older than
-// the ring retains sets HistoryLost with all three counts 0 —
+// the ring retains sets HistoryLost with all three counts 0 -
 // resynchronize with a full walk instead of reading "no changes".
 func (r *LocRib) DiffSince(sinceGen uint64) (RibDiff, error) {
 	var added, modified, removed C.uintptr_t
@@ -499,7 +499,7 @@ func (r *LocRib) DiffSince(sinceGen uint64) (RibDiff, error) {
 	}, nil
 }
 
-// AdjRibIn is an owned Adj-RIB-In handle (RFC 4271 §9).
+// AdjRibIn is an owned Adj-RIB-In handle (RFC 4271 section 9).
 type AdjRibIn struct {
 	ptr C.lr_adj_rib_in_t
 }
@@ -529,7 +529,7 @@ func (r *AdjRibIn) Free() {
 }
 
 // Feed installs one pre-policy route from `origin`. The route handle
-// is *consumed* — the caller must not use it after this call.
+// is *consumed* - the caller must not use it after this call.
 func (r *AdjRibIn) Feed(origin RouteOrigin, route *Route) error {
 	rc := C.lr_adj_rib_in_feed(r.ptr, C.uint64_t(origin.Peer), C.int32_t(origin.Protocol), route.ptr)
 	if rc < 0 {
@@ -645,7 +645,7 @@ func (r *AdjRibIn) IsEmpty() bool {
 }
 
 // IterAll walks every route in the Adj-RIB-In, regardless of origin.
-// The callback receives a *borrowed* route handle — the caller must
+// The callback receives a *borrowed* route handle - the caller must
 // NOT free it. Returns the number of routes visited.
 func (r *AdjRibIn) IterAll(cb func(rt BorrowedRoute)) (uint, error) {
 	idx := ribCallbackRegister(func(p C.lr_route_t) {
@@ -678,7 +678,7 @@ func (r *AdjRibIn) IterOrigin(origin RouteOrigin, cb func(rt BorrowedRoute)) (ui
 	return uint(rc), nil
 }
 
-// AdjRibOut is an owned Adj-RIB-Out handle (RFC 4271 §9).
+// AdjRibOut is an owned Adj-RIB-Out handle (RFC 4271 section 9).
 type AdjRibOut struct {
 	ptr C.lr_adj_rib_out_t
 }
@@ -708,7 +708,7 @@ func (r *AdjRibOut) Free() {
 }
 
 // Advertise one route to a destination. The route handle is *not*
-// consumed — the Adj-RIB-Out stores a clone.
+// consumed - the Adj-RIB-Out stores a clone.
 func (r *AdjRibOut) Advertise(dest RouteOrigin, route *Route, txPathID uint32) error {
 	rc := C.lr_adj_rib_out_advertise(r.ptr, C.uint64_t(dest.Peer), C.int32_t(dest.Protocol),
 		route.ptr, C.uint32_t(txPathID))
@@ -768,7 +768,7 @@ func (r *AdjRibOut) TxPathIDs(dest RouteOrigin, key RouteKey) ([]uint32, error) 
 }
 
 // AdjRibOutPath is one entry returned by [AdjRibOut.PathsFor]: the
-// (tx_path_id, route) pair. The Route is *borrowed* — its lifetime is
+// (tx_path_id, route) pair. The Route is *borrowed* - its lifetime is
 // bound to the AdjRibOut and the next mutating call may invalidate
 // it.
 type AdjRibOutPath struct {
@@ -777,7 +777,7 @@ type AdjRibOutPath struct {
 }
 
 // PathsFor walks every advertised (tx_path_id, route) pair for
-// (dest, key), ascending by tx_path_id. Each Route is *borrowed* —
+// (dest, key), ascending by tx_path_id. Each Route is *borrowed* -
 // the caller must NOT call Free on it. The returned slice is safe to
 // keep; the underlying routes are only valid until the next mutating
 // call on this AdjRibOut.
@@ -895,7 +895,7 @@ func (r *AdjRibOut) IterFor(dest RouteOrigin, cb func(rt BorrowedRoute)) (uint, 
 	return uint(rc), nil
 }
 
-// RibMux is the cross-protocol mux handle (RFC 4271 §9 + the
+// RibMux is the cross-protocol mux handle (RFC 4271 section 9 + the
 // admin-distance model the daemon uses to merge BGP / OSPF / Babel
 // routes into one FIB).
 type RibMux struct {
@@ -985,7 +985,7 @@ func (r *RibMux) IsEmpty() bool {
 }
 
 // Iter walks every merged route in the mux. The callback receives a
-// *borrowed* route handle — the caller must NOT call Free on it.
+// *borrowed* route handle - the caller must NOT call Free on it.
 // Returns the number of routes visited.
 func (r *RibMux) Iter(cb func(rt BorrowedRoute)) (uint, error) {
 	idx := ribCallbackRegister(func(p C.lr_route_t) {
@@ -1002,7 +1002,7 @@ func (r *RibMux) Iter(cb func(rt BorrowedRoute)) (uint, error) {
 }
 
 // RouteSelector applies the BIRD/FRR best-path selector (RFC 4271
-// §9.1).
+// section 9.1).
 type RouteSelector struct{}
 
 // Select applies the BIRD/FRR best-path selector to a flat slice of
@@ -1021,7 +1021,7 @@ func (RouteSelector) Select(routes []*Route) int {
 }
 
 // SelectBGP applies the BGP-specific best-path selector (RFC 4271
-// §9.1). Same contract as Select.
+// section 9.1). Same contract as Select.
 func (RouteSelector) SelectBGP(routes []*Route) int {
 	if len(routes) == 0 {
 		return -1

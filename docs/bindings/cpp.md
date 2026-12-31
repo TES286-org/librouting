@@ -23,7 +23,7 @@ The program below creates a router, adds an eBGP session, originates a
 prefix and drains the OPEN the session produces.
 
 ```cpp
-// lr_quickstart.cpp — build with:
+// lr_quickstart.cpp - build with:
 //   c++ -std=c++17 -Iinclude lr_quickstart.cpp \
 //       -Ltarget/release -llr_ffi -o lr_quickstart
 // Run with:
@@ -113,8 +113,8 @@ Three properties are worth knowing:
   exception stays valid.
 - **`check_rc(int32_t, const char*)` is the one-liner behind most
   wrappers.** It throws `Error` when `rc != 0`. The wrappers that need a
-  distinguishing return value — `withdraw_v4`, `uninstall_static_v4`,
-  `damping_decay`, `resolver_add_prefix_list` — test the code themselves.
+  distinguishing return value - `withdraw_v4`, `uninstall_static_v4`,
+  `damping_decay`, `resolver_add_prefix_list` - test the code themselves.
 
 A corrupted or destroyed handle is a programming error, not an
 exception: the wrapper's deleters are `noexcept`, and using a moved-from
@@ -143,12 +143,12 @@ complete ABI, and `r.get()` reaches all of it.
 | Buffer helper | `to_vec` |
 
 The `BgpMessage` type is a `std::unique_ptr<OpaqueBgpMessage,
-BgpMessageDeleter>` — RAII release, exception-on-error accessors
+BgpMessageDeleter>` - RAII release, exception-on-error accessors
 matching the rest of the wrapper. Decode wire bytes once via
 `decode_bgp_message(data, len)` or `decode_bgp_message(vec)`, then
 read the variant fields with the accessors above. The accessors
 throw `librouting::Error` on a null handle, a variant mismatch (e.g.
-calling `notification_code` on an OPEN), or an out-of-range index —
+calling `notification_code` on an OPEN), or an out-of-range index -
 the underlying last-error string is preserved in the exception
 message.
 
@@ -156,7 +156,7 @@ message.
 auto wire = to_vec(encode_open(4'200'000'000, 180, {10, 0, 0, 1}, true));
 auto m = decode_bgp_message(wire);
 if (message_kind(m) == BgpMessageKind::Open) {
-    // open_my_as unwraps AS_TRANS (23456) → real 32-bit AS.
+    // open_my_as unwraps AS_TRANS (23456) -> real 32-bit AS.
     assert(open_my_as(m) == 4'200'000'000);
     // The capabilities TLV carries the Four-Octet-AS capability
     // (code 65, length 4).
@@ -199,7 +199,7 @@ through its canonical vector type.
 
 ## CI coverage
 
-`tests/ffi/harness.cpp` exercises the wrapper end to end — RAII
+`tests/ffi/harness.cpp` exercises the wrapper end to end - RAII
 lifecycle, the throwing path, an OPEN/KEEPALIVE round trip with the LLGR
 capability check, the setter helpers, and the error-path throws. It also
 covers the generated layer: router deletion, a consumed builder and a

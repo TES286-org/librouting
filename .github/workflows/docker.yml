@@ -4,7 +4,7 @@ name: Docker
 #
 # Builds the multi-stage Dockerfile on every push and pull request to
 # `main`, plus a nightly run on schedule. The job does NOT push to a
-# registry — that is a release-event concern (the `release.yml`
+# registry - that is a release-event concern (the `release.yml`
 # workflow handles `v*` tag pushes and produces the GitHub Release
 # archives; a future container-registry push would ride the same tag
 # event).
@@ -56,7 +56,7 @@ on:
       - "yang/**"
       - "bindings/**"
   schedule:
-    # Nightly at 04:17 UTC — off-peak for GitHub Actions runners and
+    # Nightly at 04:17 UTC - off-peak for GitHub Actions runners and
     # off-set from the existing `nightly.yml` (03:00 UTC) so the two
     # nightly workloads do not compete for runner capacity.
     - cron: "17 4 * * *"
@@ -96,7 +96,7 @@ jobs:
           tags: librouting:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
-          # Do not push — this is a CI verification, not a release.
+          # Do not push - this is a CI verification, not a release.
           push: false
 
       - name: Verify the binaries are present
@@ -107,7 +107,7 @@ jobs:
         # the image layout is wrong.
         #
         # The output is captured into a shell variable before grepping
-        # — piping `docker run ... | grep -q` makes `grep` close the
+        # - piping `docker run ... | grep -q` makes `grep` close the
         # pipe after the first match, which sends SIGPIPE to the
         # daemon's stdout writer. Under `set -euo pipefail` that
         # surfaces as `write /dev/stdout: broken pipe` and fails the
@@ -128,7 +128,7 @@ jobs:
         # about; `liblr_ffi.so` should be there because the
         # Dockerfile runs `ldconfig` after copying it.
         #
-        # Same capture-then-grep pattern as the binary smoke test —
+        # Same capture-then-grep pattern as the binary smoke test -
         # avoids the `grep -q` broken-pipe failure mode.
         run: |
           set -euo pipefail

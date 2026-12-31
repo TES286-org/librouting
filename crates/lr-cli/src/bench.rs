@@ -11,40 +11,40 @@
 //!
 //! Three subcommands:
 //!
-//! - `lr bench replay --mrt <file>` — the bench itself. Prints a
+//! - `lr bench replay --mrt <file>` - the bench itself. Prints a
 //!   human-readable report by default; `--json` emits the same fields
 //!   as a JSON object for scraper consumption.
-//! - `lr bench diff <lr-loc-rib.mrt> <reference.mrt>` — content-level
+//! - `lr bench diff <lr-loc-rib.mrt> <reference.mrt>` - content-level
 //!   comparison of two MRT RIB dumps (delegates to `lr mrt diff`).
-//! - `lr bench fetch --to <dir>` — download a public RIB dump
+//! - `lr bench fetch --to <dir>` - download a public RIB dump
 //!   (RIPE RIS RRC26 `latest-bview.gz` by default) into `<dir>` for
 //!   the harness to consume. The URL is overridable through
 //!   `LR_BENCH_MRT_URL`.
 //!
 //! The bench measures:
 //!
-//! - **parse_ms** — wall time spent parsing the dump, building the
+//! - **parse_ms** - wall time spent parsing the dump, building the
 //!   candidate `Route`s, and ranking each prefix with the BGP decision
 //!   process.
-//! - **install_ms** — wall time spent installing every ranked set into
+//! - **install_ms** - wall time spent installing every ranked set into
 //!   the Loc-RIB through `LocRib::install_set`.
-//! - **routes_in**, **routes_installed** — count of `(prefix, entry)`
+//! - **routes_in**, **routes_installed** - count of `(prefix, entry)`
 //!   pairs read (the read stops once `--cap` prefixes of each family
 //!   are held) and count of ranked paths that landed in the Loc-RIB.
-//! - **routes_per_sec** — `routes_installed / install_ms * 1000`.
-//! - **loc_rib_prefixes**, **loc_rib_paths** — `LocRib::len` and
+//! - **routes_per_sec** - `routes_installed / install_ms * 1000`.
+//! - **loc_rib_prefixes**, **loc_rib_paths** - `LocRib::len` and
 //!   `LocRib::paths_len` after install.
-//! - **rss_peak_kb**, **rss_final_kb** — `/proc/self/status` VmHWM and
+//! - **rss_peak_kb**, **rss_final_kb** - `/proc/self/status` VmHWM and
 //!   VmRSS on Linux; `unsupported` on platforms without the file.
-//! - **soft_reload_ms**, **soft_reload_peak_rss_kb** — re-run the
+//! - **soft_reload_ms**, **soft_reload_peak_rss_kb** - re-run the
 //!   decision process over every stored set and re-install the
 //!   identical ranking, exercising the reselect/`install_set` no-op
 //!   path. The peak RSS during this pass is the "peak resource usage
 //!   during soft reload" metric.
-//! - **steady_state_drift_kb** — difference between `rss_final_kb`
+//! - **steady_state_drift_kb** - difference between `rss_final_kb`
 //!   and a second sample taken after a 100 ms hold. The
 //!   "static resource occupation when routing is maintained" metric.
-//! - **correctness** — every prefix's stored ranked set must equal the
+//! - **correctness** - every prefix's stored ranked set must equal the
 //!   set the decision process produced from the dump. `matched` counts
 //!   exact set matches, `mismatched` a stored set that differs,
 //!   `missing` a prefix the Loc-RIB dropped, and `extra` a prefix the
@@ -55,8 +55,8 @@
 //! The bench is the storage benchmark the issue asks for: it exercises
 //! `LocRib::install_set` (ranked best-first) and the best-path
 //! snapshot path directly, with real-world attribute sets. The
-//! full-pipeline variant — replay through a BGP session into a
-//! `DefaultRouter` — is the existing `lr parity-replay` harness and
+//! full-pipeline variant - replay through a BGP session into a
+//! `DefaultRouter` - is the existing `lr parity-replay` harness and
 //! the harness script `tests/bench/real_data.sh`; this bench focuses
 //! on the Loc-RIB the daemon itself fills from `--mrt-feed`.
 
@@ -69,7 +69,7 @@ use lr_bgp::best_path::{BestPath, BestPathConfig};
 use lr_core::rib::{Route, RouteKey};
 use lr_rib::LocRib;
 
-/// Entry point — `lr bench <replay|diff|fetch> [args]`.
+/// Entry point - `lr bench <replay|diff|fetch> [args]`.
 pub fn cmd_bench(args: &[String]) -> ExitCode {
     if args.is_empty() {
         eprintln!("{}", bench_usage().render_for(Stream::Stderr));
@@ -96,7 +96,7 @@ pub fn cmd_bench(args: &[String]) -> ExitCode {
 /// error paths both land here).
 fn bench_usage() -> crate::usage::UsageDoc {
     usage_doc! {
-        title: ["lr", "bench — real-data benchmark against a public MRT RIB dump"],
+        title: ["lr", "bench - real-data benchmark against a public MRT RIB dump"],
         synopsis: [
             "lr bench replay --mrt <file.mrt> [--cap N] [--json] [--no-soft-reload]",
             "lr bench diff <lr-loc-rib.mrt> <reference.mrt>",
@@ -205,7 +205,7 @@ pub struct BenchReport {
     pub routes_per_sec: u64,
     pub loc_rib_prefixes: usize,
     pub loc_rib_paths: usize,
-    /// Distinct attribute sets the feed's bags merged onto — the RIB's
+    /// Distinct attribute sets the feed's bags merged onto - the RIB's
     /// intern table's live count. The difference between this and
     /// `loc_rib_paths` is the bag sharing the interning bought.
     pub interned_attr_sets: usize,
@@ -355,7 +355,7 @@ pub(crate) fn run_replay(cfg: &ReplayConfig) -> Result<BenchReport, String> {
     // one `Route` per entry, group by prefix, and run the BGP decision
     // process. That is the work a daemon does at startup when it seeds
     // its Loc-RIB from a dump. The rib exists first so the loader's
-    // bags merge onto its intern table — the kept sets hold one bag
+    // bags merge onto its intern table - the kept sets hold one bag
     // per distinct attribute set, the number the report's
     // `interned_attr_sets` line names.
     let rib = LocRib::new();
@@ -388,7 +388,7 @@ pub(crate) fn run_replay(cfg: &ReplayConfig) -> Result<BenchReport, String> {
     let routes_per_sec = (installed as u64 * 1000)
         .checked_div(install_ms)
         .unwrap_or_else(|| {
-            // install_ms rounded to zero on a fast machine — use
+            // install_ms rounded to zero on a fast machine - use
             // microseconds for the throughput so a sub-ms install does
             // not divide by zero.
             let us = install_start.elapsed().as_micros() as u64;
@@ -494,7 +494,7 @@ fn correctness_vs_feed(rib: &LocRib, sets: &[(RouteKey, Vec<Route>)]) -> Correct
 }
 
 // ---------------------------------------------------------------------------
-// diff — thin wrapper over `lr mrt diff` so the bench surface is one
+// diff - thin wrapper over `lr mrt diff` so the bench surface is one
 // command. Delegates to the parity module's existing diff.
 // ---------------------------------------------------------------------------
 
@@ -511,7 +511,7 @@ fn cmd_diff(args: &[String]) -> ExitCode {
 }
 
 // ---------------------------------------------------------------------------
-// fetch — download a real public MRT RIB dump.
+// fetch - download a real public MRT RIB dump.
 // ---------------------------------------------------------------------------
 
 const DEFAULT_FETCH_URL: &str = "https://data.ris.ripe.net/rrc26/latest-bview.gz";
@@ -574,7 +574,7 @@ fn run_fetch(url: &str, to: &str) -> Result<String, String> {
     std::io::Read::read_to_end(&mut reader, &mut buf).map_err(|e| format!("read body: {e}"))?;
     if buf.len() < 1024 {
         return Err(format!(
-            "body too small ({} bytes) — likely a 404 placeholder",
+            "body too small ({} bytes) - likely a 404 placeholder",
             buf.len()
         ));
     }
@@ -583,7 +583,7 @@ fn run_fetch(url: &str, to: &str) -> Result<String, String> {
 }
 
 // ---------------------------------------------------------------------------
-// RSS — `/proc/self/status` on Linux. Unsupported elsewhere.
+// RSS - `/proc/self/status` on Linux. Unsupported elsewhere.
 // ---------------------------------------------------------------------------
 
 fn rss_platform_name() -> &'static str {
@@ -600,7 +600,7 @@ fn read_rss_kb() -> Option<u64> {
 
 /// `(VmHWM, VmRSS)` from `/proc/self/status`. The high-water mark is
 /// what "peak" metrics need; the CURRENT resident set is what "final"
-/// and "drift" metrics need — a peak sample never drops, so a final
+/// and "drift" metrics need - a peak sample never drops, so a final
 /// metric read from VmHWM could only rise (the pre-fix behavior made
 /// `rss_final_kb` a second peak sample and `steady_state_drift_kb`
 /// non-negative by construction).
@@ -756,7 +756,7 @@ mod tests {
         assert_eq!(report.correctness.extra, 0);
         // The three entries carry the same (empty) attribute set, so
         // the loader's interning merged their bags onto one canonical
-        // instance — three paths, one distinct set.
+        // instance - three paths, one distinct set.
         assert_eq!(report.interned_attr_sets, 1);
         std::fs::remove_dir_all(&dir).ok();
     }

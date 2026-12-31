@@ -1,8 +1,8 @@
-//! LDP transit label allocator FFI — `lr_ldp_transit_*`.
+//! LDP transit label allocator FFI - `lr_ldp_transit_*`.
 //!
 //! Mirrors the public Rust API of `lr_ldp::transit::TransitAllocator`
 //! so an embedder can manage the local transit label space (RFC 5036
-//! §3.5.7.1.1 — the labels a transit LSR assigns to FEC→next-hop
+//! section 3.5.7.1.1 - the labels a transit LSR assigns to FEC->next-hop
 //! bindings). The allocator owns a contiguous `[label_min, label_max]`
 //! range, reserves a set of operator-configured labels, and tracks
 //! which prefixes currently hold a transit label.
@@ -48,7 +48,7 @@ unsafe fn unbox_alloc(a: lr_ldp_transit_t) -> Option<Box<TransitAllocator>> {
 }
 
 /// Construct a `TransitAllocator` over `[label_min, label_max]`,
-/// reserving the labels in `reserved` (RFC 5036 §3.5.7.1.1 — the
+/// reserving the labels in `reserved` (RFC 5036 section 3.5.7.1.1 - the
 /// operator's static label range; new allocations never reuse them).
 /// `label_min` must be <= `label_max`; `reserved` may be NULL when
 /// `reserved_count == 0`.
@@ -167,10 +167,10 @@ pub unsafe extern "C" fn lr_ldp_transit_allocated_count(a: lr_ldp_transit_t) -> 
     )
 }
 
-/// Allocate a fresh transit label for `prefix` (RFC 5036 §3.5.7.1.1).
+/// Allocate a fresh transit label for `prefix` (RFC 5036 section 3.5.7.1.1).
 /// Returns 1 and writes the label to `*out_label` on success, 0
 /// when the range is exhausted (or the prefix already holds a label
-/// — use `label_of` to read the existing one).
+/// -- use `label_of` to read the existing one).
 ///
 /// # Safety
 /// See [`lr_ldp_transit_label_of`].
@@ -203,7 +203,7 @@ pub unsafe extern "C" fn lr_ldp_transit_allocate(
     )
 }
 
-/// Release the transit label held by `prefix` (RFC 5036 §3.5.7.1.1 —
+/// Release the transit label held by `prefix` (RFC 5036 section 3.5.7.1.1 -
 /// the label returns to the free pool). Returns 1 and writes the
 /// released label to `*out_label` when the prefix held one, 0
 /// otherwise.
@@ -324,7 +324,7 @@ mod tests {
 
     #[test]
     fn ffi_ldp_transit_allocate_returns_zero_on_exhaustion() {
-        // A 1-label range — only one allocation succeeds.
+        // A 1-label range - only one allocation succeeds.
         let a = unsafe { lr_ldp_transit_new(1000, 1000, std::ptr::null(), 0) };
         let p1 = [10u8, 0, 0, 0];
         let p2 = [10u8, 0, 0, 1];

@@ -6,7 +6,7 @@
 //! body (and after the optional LLS data block) and NOT covered by the
 //! OSPF checksum.
 //!
-//! # Wire format (RFC 7166 §4.1)
+//! # Wire format (RFC 7166 section 4.1)
 //!
 //! ```text
 //!  OSPFv3 header (24 bytes)
@@ -14,18 +14,18 @@
 //!  OSPFv3 body
 //!  [optional LLS data block]
 //!  Authentication trailer (16-octet fixed header + digest):
-//!    +0   Authentication Type   (u16, big-endian)   — 1 = HMAC
-//!    +2   Auth Data Len         (u16, big-endian)   — length of the
+//!    +0   Authentication Type   (u16, big-endian)   - 1 = HMAC
+//!    +2   Auth Data Len         (u16, big-endian)   - length of the
 //!                                                      ENTIRE trailer,
 //!                                                      fixed header
 //!                                                      included (16 + L)
-//!    +4   Reserved              (u16)               — 0
-//!    +6   Security Association ID (u16)             — 16-bit SA ID
+//!    +4   Reserved              (u16)               - 0
+//!    +6   Security Association ID (u16)             - 16-bit SA ID
 //!    +8   Cryptographic Sequence Number (u64, big-endian)
 //!   +16   Authentication Data   (L octets)
 //! ```
 //!
-//! # MAC computation (RFC 7166 §4.5)
+//! # MAC computation (RFC 7166 section 4.5)
 //!
 //! ```text
 //! Ks = K || OSPFv3 Cryptographic Protocol ID (2 octets, value 1)
@@ -38,8 +38,8 @@
 //! ```
 //!
 //! The OSPFv3 header checksum is not calculated when the Authentication
-//! Trailer is used (RFC 7166 §4.2), so the checksum field is zeroed in
-//! the MAC input. The IPv6 source address is embedded in Apad (§2.3) —
+//! Trailer is used (RFC 7166 section 4.2), so the checksum field is zeroed in
+//! the MAC input. The IPv6 source address is embedded in Apad (section 2.3) -
 //! there is no separate IPv6 pseudo-header.
 
 use core::fmt;
@@ -50,13 +50,13 @@ use crate::auth::crypto::CryptoAlgorithm;
 /// + Reserved(2) + SA ID(2) + Crypto Seq(8) = 16 octets.
 const V3_TRAILER_HEADER: usize = 16;
 /// Authentication Type value for HMAC cryptographic authentication
-/// (RFC 7166 §4.1).
+/// (RFC 7166 section 4.1).
 pub const V3_AUTH_TYPE_HMAC: u16 = 1;
-/// OSPFv3 Cryptographic Protocol ID appended to the key (RFC 7166 §4.4).
+/// OSPFv3 Cryptographic Protocol ID appended to the key (RFC 7166 section 4.4).
 const OSPFV3_CRYPTO_PROTOCOL_ID: u16 = 1;
 
-/// The Apad value (RFC 7166 §4.5): the IPv6 source address (16 octets)
-/// followed by `0x878FE1F3` repeated `(L - 16) / 4` times — always L
+/// The Apad value (RFC 7166 section 4.5): the IPv6 source address (16 octets)
+/// followed by `0x878FE1F3` repeated `(L - 16) / 4` times - always L
 /// octets. It fills the Authentication Data field while the MAC is
 /// computed.
 fn apad(source_v6: [u8; 16], digest_len: usize) -> Vec<u8> {
@@ -75,7 +75,7 @@ fn apad(source_v6: [u8; 16], digest_len: usize) -> Vec<u8> {
 /// RFC 5709.
 #[derive(Debug, Clone)]
 pub struct V3Auth {
-    /// Security Association ID (RFC 7166 §4.1, 16 bits). Identifies the
+    /// Security Association ID (RFC 7166 section 4.1, 16 bits). Identifies the
     /// key the receiver should use to verify the digest.
     pub sa_id: u16,
     /// Shared secret.
@@ -85,10 +85,10 @@ pub struct V3Auth {
     /// Monotonic 64-bit cryptographic sequence number.
     pub crypto_seq: u64,
     /// IPv6 source address of the OSPFv3 packets; embedded in Apad so
-    /// the source is protected by the digest (RFC 7166 §2.3).
+    /// the source is protected by the digest (RFC 7166 section 2.3).
     pub source_v6: [u8; 16],
     /// Last sequence number recorded per sending neighbor and packet
-    /// type (anti-replay, RFC 7166 §4.6: the packet is dropped when
+    /// type (anti-replay, RFC 7166 section 4.6: the packet is dropped when
     /// its sequence number is less than **or equal to** the last
     /// accepted "OSPFv3 packet of the same OSPFv3 type" from that
     /// neighbor, so both the neighbor identity and the type key the
@@ -99,12 +99,12 @@ pub struct V3Auth {
 }
 
 /// The per-neighbor, per-packet-type replay record key (RFC 7166
-/// §4.6).
+/// section 4.6).
 type V3ReplayKey = ([u8; 16], u8);
 
 impl V3Auth {
     /// Create a new v3 auth instance with HMAC-SHA-256 (the recommended
-    /// default per RFC 5709 §3).
+    /// default per RFC 5709 section 3).
     pub fn new(sa_id: u16, key: Vec<u8>) -> Self {
         Self {
             sa_id,
@@ -116,9 +116,9 @@ impl V3Auth {
         }
     }
 
-    /// RFC 7166 §4.6's anti-replay record is per sending neighbor;
-    /// the RFC 2328 §D.5.3 reset rule the v3 model inherits applies to
-    /// it the same way — the record is "set to zero whenever the
+    /// RFC 7166 section 4.6's anti-replay record is per sending neighbor;
+    /// the RFC 2328 section D.5.3 reset rule the v3 model inherits applies to
+    /// it the same way - the record is "set to zero whenever the
     /// neighbor's state transitions to 'Down'". The record lives in
     /// this shared table (keyed by the sender's IPv6 source and the
     /// OSPFv3 packet type) rather than in a per-neighbor struct a
@@ -146,9 +146,9 @@ impl V3Auth {
     }
 
     /// Carry the runtime sequence state of a superseded instance
-    /// across a rebuild. RFC 7166 §4.6 drops a packet whose sequence
+    /// across a rebuild. RFC 7166 section 4.6 drops a packet whose sequence
     /// number is not greater than the last one accepted from that
-    /// neighbour for that packet type — the record is keyed by
+    /// neighbour for that packet type - the record is keyed by
     /// neighbour and type, not by the Security Association, so a
     /// configuration change that rebuilds the instance (a new
     /// algorithm, secret or SA ID) must not restart the sending
@@ -167,7 +167,7 @@ impl V3Auth {
 
     /// The trailer length this configuration produces: the 16-octet
     /// fixed header plus the digest. The Auth Data Len field carries
-    /// exactly this value (RFC 7166 §4.1: "the length of the
+    /// exactly this value (RFC 7166 section 4.1: "the length of the
     /// Authentication Trailer (AT), including both the 16-octet fixed
     /// header and the variable-length message digest").
     pub fn trailer_len(&self) -> usize {
@@ -175,11 +175,11 @@ impl V3Auth {
     }
 
     /// Build the authentication trailer for an OSPFv3 packet (RFC 7166
-    /// §4.3).
+    /// section 4.3).
     ///
     /// `packet` is the full OSPFv3 packet (header + body) as it will
-    /// appear on the wire — the checksum field is zeroed for the MAC
-    /// input (RFC 7166 §4.2 omits the header checksum when the AT is
+    /// appear on the wire - the checksum field is zeroed for the MAC
+    /// input (RFC 7166 section 4.2 omits the header checksum when the AT is
     /// used). `lls` is the optional Link-Local Signaling data block
     /// (RFC 5613), or an empty slice when none is present.
     ///
@@ -209,17 +209,17 @@ impl V3Auth {
     }
 
     /// Same as [`V3Auth::sign_trailer`] but with the IPv6 source
-    /// address (the one embedded in Apad, RFC 7166 §4.5) passed
-    /// explicitly — a daemon that shares one [`V3Auth`] across
+    /// address (the one embedded in Apad, RFC 7166 section 4.5) passed
+    /// explicitly - a daemon that shares one [`V3Auth`] across
     /// multiple interfaces (each with its own link-local source) can
     /// stamp the per-interface source on every call instead of
     /// keeping a separate [`V3Auth`] per interface.
     ///
     /// Like [`V3Auth::sign_trailer`] this method takes `&self` and
-    /// does not advance the cryptographic sequence number — the
+    /// does not advance the cryptographic sequence number - the
     /// caller is responsible for calling [`V3Auth::advance_seq`] (a
     /// `&mut self` operation) between packets so the next trailer
-    /// carries a strictly larger `crypto_seq` (RFC 7166 §4.6 anti-
+    /// carries a strictly larger `crypto_seq` (RFC 7166 section 4.6 anti-
     /// replay). The `source_v6` field of `self` is left untouched so
     /// the next call with a different interface's source sees the
     /// same instance state (only the per-packet Apad differs).
@@ -246,15 +246,15 @@ impl V3Auth {
         trailer
     }
 
-    /// Compute the MAC (RFC 7166 §4.5): the First-Hash runs over the
+    /// Compute the MAC (RFC 7166 section 4.5): the First-Hash runs over the
     /// OSPFv3 packet (checksum zeroed) + the LLS data block + the
     /// Authentication Trailer filled with Apad.
     fn compute_mac(&self, packet: &[u8], lls: &[u8], trailer_with_apad: &[u8]) -> Vec<u8> {
         let l = self.algorithm.digest_len();
-        // Ks = K || OSPFv3 Cryptographic Protocol ID (§4.4).
+        // Ks = K || OSPFv3 Cryptographic Protocol ID (section 4.4).
         let mut ks = self.key.clone();
         ks.extend_from_slice(&OSPFV3_CRYPTO_PROTOCOL_ID.to_be_bytes());
-        // Ko: always L octets (§4.5 (1)). Longer keys are folded through
+        // Ko: always L octets (section 4.5 (1)). Longer keys are folded through
         // the hash; shorter keys are zero-padded.
         let mut ko = vec![0u8; l];
         if ks.len() > l {
@@ -264,8 +264,8 @@ impl V3Auth {
             ko[..ks.len()].copy_from_slice(&ks);
         }
 
-        // Zero the OSPFv3 header checksum (offset 12..14) — the checksum
-        // is omitted when the AT is used (§4.2).
+        // Zero the OSPFv3 header checksum (offset 12..14) - the checksum
+        // is omitted when the AT is used (section 4.2).
         let mut buf = packet.to_vec();
         if buf.len() >= 14 {
             buf[12] = 0;
@@ -280,7 +280,7 @@ impl V3Auth {
     /// Verify a received OSPFv3 packet's authentication trailer. Returns
     /// `true` when the Authentication Type, SA ID and MAC match and the
     /// sequence number is strictly greater than the last-seen value
-    /// (anti-replay, RFC 7166 §4.6).
+    /// (anti-replay, RFC 7166 section 4.6).
     ///
     /// `packet` is the OSPFv3 packet (header + body, without the
     /// trailer); `lls` the optional LLS data block; `trailer` the
@@ -295,14 +295,14 @@ impl V3Auth {
     }
 
     /// The per-sending-neighbor spelling of [`V3Auth::verify`]: the
-    /// IPv6 source address (the one embedded in Apad, RFC 7166 §4.5)
+    /// IPv6 source address (the one embedded in Apad, RFC 7166 section 4.5)
     /// is passed explicitly as the *received packet's* source (the
-    /// peer's link-local) — a daemon sharing one [`V3Auth`] across a
+    /// peer's link-local) - a daemon sharing one [`V3Auth`] across a
     /// multi-access segment keys each neighbor's replay record by its
     /// own source address.
     ///
     /// The anti-replay record keys on `(source, packet type)`
-    /// (RFC 7166 §4.6: a packet is dropped when its sequence number is
+    /// (RFC 7166 section 4.6: a packet is dropped when its sequence number is
     /// less than **or equal to** the last accepted OSPFv3 packet "of
     /// the same OSPFv3 packet type" from that neighbor). Like
     /// [`V3Auth::verify`] this method takes `&mut self` because it
@@ -331,7 +331,7 @@ impl V3Auth {
         if sa_id != self.sa_id {
             return false;
         }
-        // The OSPFv3 packet type (RFC 5340 §A.3.1, header byte 1)
+        // The OSPFv3 packet type (RFC 5340 section A.3.1, header byte 1)
         // keys the replay record together with the source.
         if packet.len() < 2 {
             return false;
@@ -347,11 +347,11 @@ impl V3Auth {
             trailer[14],
             trailer[15],
         ]);
-        // Anti-replay per RFC 7166 §4.6: the 64-bit sequence number
+        // Anti-replay per RFC 7166 section 4.6: the 64-bit sequence number
         // "MUST be greater than the sequence number in the last
         // accepted OSPFv3 packet of the same OSPFv3 packet type from
-        // the sending OSPFv3 neighbor" — OSPFv3 is deliberately
-        // STRICTER than the OSPFv2 rule (RFC 2328 §D.5.3(2) discards
+        // the sending OSPFv3 neighbor" - OSPFv3 is deliberately
+        // STRICTER than the OSPFv2 rule (RFC 2328 section D.5.3(2) discards
         // only strictly-lower values, so a byte-identical v2
         // retransmission verifies). The v3 sender increments the
         // sequence for every packet it sends, so equality is a replay
@@ -407,8 +407,8 @@ mod tests {
 
     #[test]
     fn carry_sequence_state_from_keeps_the_sending_sequence_and_records() {
-        // RFC 7166 §4.6: the replay record is keyed by neighbour and
-        // packet type, not by the Security Association — a rebuild
+        // RFC 7166 section 4.6: the replay record is keyed by neighbour and
+        // packet type, not by the Security Association - a rebuild
         // (new SA ID, secret or algorithm) must carry the sequence
         // state or peers discard the new packets as replays.
         let mut previous = V3Auth::new(1, b"old".to_vec());
@@ -482,7 +482,7 @@ mod tests {
 
     #[test]
     fn trailer_layout_matches_rfc7166() {
-        // RFC 7166 §4.1 (Figure 3): Authentication Type(2) | Auth Data
+        // RFC 7166 section 4.1 (Figure 3): Authentication Type(2) | Auth Data
         // Len(2) | Reserved(2) | SA ID(2) | Crypto Seq(8) | Auth Data,
         // with Auth Data Len = the ENTIRE trailer length (16 + digest).
         let auth = V3Auth::new(7, b"key".to_vec()).with_source(src());
@@ -517,8 +517,8 @@ mod tests {
 
     #[test]
     fn forget_peer_clears_the_replay_record() {
-        // RFC 7166 §4.6's record is per sending neighbor; the RFC
-        // 2328 §D.5.3 reset rule the v3 model inherits clears it when
+        // RFC 7166 section 4.6's record is per sending neighbor; the RFC
+        // 2328 section D.5.3 reset rule the v3 model inherits clears it when
         // the neighbor's state transitions to "Down". The 64-bit v3
         // sequence never rolls in practice, but a restarted peer
         // (sequence from its own clock) lands in the same spot: every
@@ -580,9 +580,9 @@ mod tests {
 
     #[test]
     fn replay_attack_rejected() {
-        // RFC 7166 §4.6: the sequence number "MUST be greater than the
+        // RFC 7166 section 4.6: the sequence number "MUST be greater than the
         // sequence number in the last accepted OSPFv3 packet of the
-        // same OSPFv3 packet type" — so both a lower AND an equal
+        // same OSPFv3 packet type" - so both a lower AND an equal
         // sequence are replays (the v3 sender increments on every
         // packet it sends, unlike the v2 sender's non-decreasing rule).
         let mut auth = V3Auth::new(1, b"key".to_vec()).with_source(src());
@@ -597,7 +597,7 @@ mod tests {
         );
         assert!(
             !verifier.verify(&packet, &[], &trailer),
-            "equal-sequence replay must be discarded (RFC 7166 §4.6)"
+            "equal-sequence replay must be discarded (RFC 7166 section 4.6)"
         );
 
         let mut old = V3Auth::new(1, b"key".to_vec()).with_source(src());
@@ -611,9 +611,9 @@ mod tests {
 
     #[test]
     fn replay_records_are_per_neighbor_and_packet_type() {
-        // RFC 7166 §4.6: the sequence number must be greater than the
+        // RFC 7166 section 4.6: the sequence number must be greater than the
         // last accepted "OSPFv3 packet of the same OSPFv3 type" from
-        // that neighbor — so a shared V3Auth on a multi-access
+        // that neighbor - so a shared V3Auth on a multi-access
         // segment keeps one record per (source, packet type), and
         // out-of-order arrival between types (RFC 4222
         // prioritisation) never trips the check.
@@ -640,7 +640,7 @@ mod tests {
             verifier.verify_with_source(&hello, &[], &trailer_b, peer_b),
             "neighbor B's same-sequence Hello is not a replay of A's"
         );
-        // Neighbor A sends an LS Update with the same sequence 5 —
+        // Neighbor A sends an LS Update with the same sequence 5 -
         // a different packet type, so a different record.
         let mut a4 = V3Auth::new(1, b"key".to_vec()).with_source(peer_a);
         a4.crypto_seq = 5;
@@ -668,7 +668,7 @@ mod tests {
     #[test]
     fn seq_zero_replay_hole_closed() {
         // A first packet with seq 0 bootstraps; a replayed seq-0 packet
-        // is rejected — RFC 7166 §4.6 requires strictly greater.
+        // is rejected - RFC 7166 section 4.6 requires strictly greater.
         let auth = V3Auth::new(1, b"key".to_vec()).with_source(src());
         let packet = make_v3_packet();
         let trailer = auth.sign_trailer(&packet, &[]);
@@ -695,8 +695,8 @@ mod tests {
 
     #[test]
     fn source_address_protected_via_apad() {
-        // RFC 7166 §2.3/§4.5: the IPv6 source address is embedded in
-        // Apad, so a different source must fail the digest — with no
+        // RFC 7166 section 2.3/section 4.5: the IPv6 source address is embedded
+        // in Apad, so a different source must fail the digest - with no
         // separate pseudo-header involved.
         let src_a = src();
         let mut src_b = src();
@@ -720,7 +720,7 @@ mod tests {
 
     #[test]
     fn lls_data_block_is_covered() {
-        // RFC 7166 §4.5: the LLS data block is included in the digest.
+        // RFC 7166 section 4.5: the LLS data block is included in the digest.
         let auth = V3Auth::new(1, b"key".to_vec()).with_source(src());
         let packet = make_v3_packet();
         let lls = vec![0x00, 0x02, 0x00, 0x04, 0xDE, 0xAD, 0xBE, 0xEF];
@@ -785,7 +785,7 @@ mod tests {
     fn sign_with_source_then_verify_with_default_source_fails() {
         // Verifying with the wrong source (the V3Auth's own
         // source_v6 = [0;16] default) must fail when the trailer was
-        // signed with a different source — Apad is built from the
+        // signed with a different source - Apad is built from the
         // source so a mismatch breaks the digest.
         let src_a = src();
         let auth = V3Auth::new(1, b"key".to_vec());
@@ -820,7 +820,7 @@ mod tests {
     fn sign_with_source_distinct_sources_produce_distinct_trailers() {
         // The Apad is part of the MAC input, so signing the same
         // packet with two different sources must produce different
-        // digests — distinct trailers for distinct sources.
+        // digests - distinct trailers for distinct sources.
         let src_a = src();
         let mut src_b = src();
         src_b[15] = 9;

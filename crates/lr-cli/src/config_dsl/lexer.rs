@@ -6,14 +6,14 @@
 //!
 //! - whitespace and `#` line comments are insignificant;
 //! - strings are double-quoted, escapes `\"` `\\` `\n` `\t` `\r`
-//!   (unknown escapes are preserved verbatim — the same relaxation
+//!   (unknown escapes are preserved verbatim - the same relaxation
 //!   `daemon_config::unescape_string` applies, so the escape
 //!   channel round-trips);
 //! - bare words lex as [`TokKind::Ident`]; the character set covers
 //!   names (`customer-space`), addresses (`10.0.0.1`), prefixes
 //!   (`203.0.113.0/24`) and socket addresses (`192.0.2.2:179`);
 //! - numbers may carry a unit suffix (`90s`, `5m`, `2h`, `100ms`,
-//!   `50us`, `100k`, `2M`); the suffix is *not* expanded here — the
+//!   `50us`, `100k`, `2M`); the suffix is *not* expanded here - the
 //!   lowering layer validates it against the per-key whitelist;
 //! - structural punctuation: `{ } [ ] , ;`.
 //!
@@ -34,9 +34,9 @@ pub(super) enum Unit {
     H,
     /// microseconds
     Us,
-    /// kilo (×1000)
+    /// kilo (x1000)
     K,
-    /// mega (×1_000_000)
+    /// mega (x1_000_000)
     BigM,
 }
 
@@ -67,7 +67,7 @@ pub(super) enum TokKind {
     /// `"0.5"`; the parser hands raw text to the shared dispatch
     /// which owns numeric parsing).
     Number(String),
-    /// Number with a unit suffix (`90s`) — expansion is the
+    /// Number with a unit suffix (`90s`) - expansion is the
     /// lowering layer's job.
     Suffixed {
         digits: String,
@@ -92,7 +92,7 @@ pub(super) struct Tok {
     /// 1-based source line.
     pub line: usize,
     /// Byte offset of the token's first character in the frame's
-    /// source — filter-body slices key off this.
+    /// source - filter-body slices key off this.
     pub offset: usize,
 }
 
@@ -114,12 +114,12 @@ pub(super) fn lex(text: &str) -> Result<Vec<Tok>, String> {
                 i += 1;
             }
             '#' => {
-                // Line comment — skip to end of line (the newline
+                // Line comment - skip to end of line (the newline
                 // itself is consumed by the loop above). Comments may
                 // carry non-ASCII text (em-dashes, CJK notes), so the
                 // scan must move in whole characters: `find` returns
                 // the byte offset of the newline, which always lands
-                // on a char boundary — stepping `i += 1` here would
+                // on a char boundary - stepping `i += 1` here would
                 // panic the `bytes[i..]` slice on a multi-byte char.
                 match bytes[i..].find('\n') {
                     Some(rel) => i += rel,
@@ -187,7 +187,7 @@ pub(super) fn lex(text: &str) -> Result<Vec<Tok>, String> {
             _ => {
                 let start = i;
                 // Bare word / number: extend over the ident charset
-                // (digits included — classification happens below).
+                // (digits included - classification happens below).
                 while i < n {
                     let ch = bytes[i..].chars().next().unwrap();
                     if ch.is_ascii_alphanumeric()
@@ -229,7 +229,7 @@ pub(super) fn lex(text: &str) -> Result<Vec<Tok>, String> {
 /// Number shapes: `123`, `-4`, `1.5`. Suffixed shapes append one of
 /// the unit suffixes (`ms` `s` `m` `h` `us` `k` `M`). Words that
 /// merely *contain* digits (`10.0.0.1`, `203.0.113.0/24`, `5g`) are
-/// idents — only a leading numeric part followed by end-of-word or a
+/// idents - only a leading numeric part followed by end-of-word or a
 /// known unit classifies as a number.
 fn classify_word(word: &str) -> TokKind {
     match word {
@@ -250,7 +250,7 @@ fn classify_word(word: &str) -> TokKind {
             unit,
         };
     }
-    // `1.5` (float) or trailing junk (`1.2.3` → ident).
+    // `1.5` (float) or trailing junk (`1.2.3` -> ident).
     TokKind::Ident(word.to_string())
 }
 
@@ -285,7 +285,7 @@ fn split_number_prefix(word: &str) -> (&str, &str) {
         return ("", word);
     }
     // The numeric prefix must cover the whole word or end exactly at
-    // a unit suffix — `1.2.3` has a second dot after the numeric run.
+    // a unit suffix - `1.2.3` has a second dot after the numeric run.
     let (num, rest) = word.split_at(end);
     if rest.starts_with('.') || (rest.contains('.') && !is_unit(rest)) {
         return ("", word);
@@ -327,7 +327,7 @@ fn lex_string(
                     'r' => out.push('\r'),
                     // Unknown escapes are preserved verbatim, matching
                     // daemon_config::unescape_string, so
-                    // escape ∘ lex = identity for any content.
+                    // escape then lex = identity for any content.
                     other => {
                         out.push('\\');
                         out.push(other);
@@ -458,11 +458,13 @@ mod tests {
     /// Regression: the comment scanner used to step one *byte* per
     /// iteration, so a multi-byte character inside a comment (an
     /// em-dash, a CJK note) landed the cursor mid-char and the next
-    /// `text[i..]` slice panicked. Comments are documentation — they
+    /// `text[i..]` slice panicked. Comments are documentation - they
     /// must accept any UTF-8 text.
     #[test]
     fn comments_accept_non_ascii_text() {
-        let toks = kinds("# em-dash — and café naïve ✓\nbgp { # — } [ ] ;\n}");
+        let toks = kinds(
+            "# em-dash \u{2014} and caf\u{e9} na\u{ef}ve \u{2713}\nbgp { # \u{2014} } [ ] ;\n}",
+        );
         assert_eq!(
             toks,
             vec![
@@ -473,7 +475,7 @@ mod tests {
         );
         // A trailing comment without a newline (EOF comment) too.
         assert_eq!(
-            kinds("bgp; # — tail"),
+            kinds("bgp; # \u{2014} tail"),
             vec![TokKind::Ident("bgp".into()), TokKind::Semi]
         );
     }
@@ -483,7 +485,7 @@ mod tests {
     /// comment must still slice the raw source correctly.
     #[test]
     fn offsets_survive_non_ascii_comments() {
-        let text = "# —\nbgp;";
+        let text = "# \u{2014}\nbgp;";
         let toks = lex(text).unwrap();
         assert_eq!(toks.len(), 2);
         assert_eq!(&text[toks[0].offset..], "bgp;");

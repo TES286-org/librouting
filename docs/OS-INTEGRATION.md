@@ -49,7 +49,7 @@ let routes = rt.list_routes()?;
 | FreeBSD, NetBSD, OpenBSD | `lr-osroute::bsd::RouteSocket` | compile-time layout constants pinned against each system's `sys/net/route.h`; no CI target builds them |
 | anything else | `lr-osroute::stub::StubRouteTable` | compile-only: `connect()` and every mutation return an error, `list_routes()` returns an empty table |
 
-## Linux — rtnetlink (`linux.rs`)
+## Linux - rtnetlink (`linux.rs`)
 
 A `NETLINK_ROUTE` socket speaks the rtnetlink message set (RFC 3549):
 an add is `RTM_NEWROUTE` carrying a `struct rtmsg` header plus the
@@ -62,7 +62,7 @@ declares the five C entry points it needs (`socket`, `bind`, `sendmsg`,
 
 Every request carries a fresh `nlmsg_seq` and the socket's kernel-
 assigned port ID, and a reply is accepted only when its header echoes
-both — the correlation `iproute2` and `libnl` apply before they trust a
+both - the correlation `iproute2` and `libnl` apply before they trust a
 datagram. A datagram that fails the pair (a stale reply, or a unicast
 forgery from a local process that discovered the port ID through
 `/proc/net/netlink`) is dropped, and a source that keeps sending them
@@ -77,11 +77,11 @@ Every read waits for readability under a timeout before it calls
 source-resolution probe) poll for two seconds, the dump path for the
 same budget while it loops to `NLMSG_DONE`. A kernel that lost the
 request (or never had a reply to send) fails the caller with a typed
-error instead of parking its thread on a blocking `recv` — the
+error instead of parking its thread on a blocking `recv` - the
 guideline 5 bound the BSD backend has kept since it first shipped.
-Every read sizes its buffer to the datagram first — `MSG_PEEK |
+Every read sizes its buffer to the datagram first - `MSG_PEEK |
 MSG_TRUNC` reports the datagram's real length without consuming it,
-the way `iproute2`'s `__rtnl_recv` and `libnl`'s `nl_recv` size — so
+the way `iproute2`'s `__rtnl_recv` and `libnl`'s `nl_recv` size - so
 a dump chunk larger than the 8 KiB floor buffer arrives whole instead
 of with its tail silently discarded (a truncated read would hand the
 parser a partial `nlmsghdr` and a short table); a datagram that claims
@@ -96,7 +96,7 @@ from the gateway, the way `ip route add ... via GW` does.
 
 The gateway attribute follows the address families. A next hop in the
 route's family travels as `RTA_GATEWAY`. A next hop in the other family
-— an IPv4 route over an IPv6 gateway is the RFC 5549 shape — travels as
+-- an IPv4 route over an IPv6 gateway is the RFC 5549 shape - travels as
 `RTA_VIA`, a `struct rtvia` holding the 2-byte host-order address
 family and the raw address, which is the encoding
 `ip route add PREFIX via inet6 GW` uses. A 16-byte IPv6 gateway in
@@ -115,10 +115,10 @@ becomes the kernel's `RTPROT_*` value (`RTPROT_BGP`, `RTPROT_OSPF`,
 the route's origin. Dumps map that field back to `lr_core::rib::Protocol`
 so administrative-distance comparison works; the kernel carries one OSPF
 tag for both variants, so an OSPFv3 route read from the kernel reports
-`Ospfv2` (the protocol field is informational — both variants share the
+`Ospfv2` (the protocol field is informational - both variants share the
 OSPF admin distance).
 
-## BSD and macOS — `route(4)` socket (`bsd.rs`)
+## BSD and macOS - `route(4)` socket (`bsd.rs`)
 
 All four BSDs expose the FIB through a `PF_ROUTE` socket: messages are a
 versioned `struct rt_msghdr` followed by the sockaddrs selected by the
@@ -138,29 +138,29 @@ offsets, each against that system's `sys/net/route.h`:
 
 Sockaddrs inside a message are padded to the system's routing-socket
 alignment: `sizeof(long)` on FreeBSD, NetBSD and OpenBSD (`SA_SIZE` /
-`ROUNDUP`, 8 bytes on every supported 64-bit build — `sockaddr_in`
+`ROUNDUP`, 8 bytes on every supported 64-bit build - `sockaddr_in`
 stays 16 bytes and `sockaddr_in6` grows from 28 to 32), but 4 bytes on
 macOS, where xnu advances sockaddrs with `ROUNDUP32`
-(`bsd/net/rtsock.c`) in both the write path and the read path — a
+(`bsd/net/rtsock.c`) in both the write path and the read path - a
 `sockaddr_in6` there stays its natural 28 bytes. The same stride
 pads the sockaddrs the backend builds and walks the ones the kernel
 sent. Dump entries are packed at exactly their `rtm_msglen` (each
 `SYSCTL_OUT` appends one entry, alignment already inside its length),
-which on macOS makes a v6 entry 4 mod 8 — the walker steps by the
+which on macOS makes a v6 entry 4 mod 8 - the walker steps by the
 exact length, never by the alignment. Replies are matched on
 `rtm_seq`, which skips unrelated asynchronous route-change
 notifications, and `SO_RCVTIMEO` bounds every read.
 
 Installs carry `RTF_STATIC` so an operator can tell a librouting route
 from a kernel, RA or DHCP one; the blackhole form carries
-`RTF_BLACKHOLE`. The backend ignores `if_index` — the routing socket
-derives the interface from the gateway — and treats `EEXIST` on add and
+`RTF_BLACKHOLE`. The backend ignores `if_index` - the routing socket
+derives the interface from the gateway - and treats `EEXIST` on add and
 `ESRCH` on delete as success, so a reconciliation loop is idempotent. A
 `route(4)` dump exposes no per-route protocol origin, so `list_routes`
 reports `Protocol::Other(0)` and the backend keeps the trait's default
 `add_route_tagged`.
 
-## Windows — IP Helper API (`windows.rs`)
+## Windows - IP Helper API (`windows.rs`)
 
 Windows' FIB lives behind `iphlpapi.dll`, reached through `windows-sys`:
 
@@ -172,9 +172,9 @@ Windows' FIB lives behind `iphlpapi.dll`, reached through `windows-sys`:
   clears it explicitly: a row delivered through the loopback interface is
   local delivery under the weak host model, and a daemon listening on
   `0.0.0.0` would answer traffic for the covered prefix.
-- `MIB_IPFORWARD_ROW2.Protocol` carries the origin tag — `RouteProtocolBgp`
+- `MIB_IPFORWARD_ROW2.Protocol` carries the origin tag - `RouteProtocolBgp`
   for BGP, `RouteProtocolOspf` for OSPFv2 and OSPFv3, `RouteProtocolRip`
-  for Babel, `RouteProtocolNetMgmt` for static and connected — which is
+  for Babel, `RouteProtocolNetMgmt` for static and connected - which is
   what `route print` shows.
 - When `if_index` is zero, `GetBestRoute2` resolves the interface for
   that next hop using the stack's own policy and interface metrics. Pass
@@ -184,8 +184,8 @@ Windows' FIB lives behind `iphlpapi.dll`, reached through `windows-sys`:
   unrelated adapter.
 - Deletes consult an install ledger of `(prefix, next hop, if index)`
   rows this instance created and remove exactly those. Only for a prefix
-  the ledger has never seen — a fresh process cleaning up a predecessor's
-  routes — do they fall back to removing every protocol-tagged row for
+  the ledger has never seen - a fresh process cleaning up a predecessor's
+  routes - do they fall back to removing every protocol-tagged row for
   the prefix. Rows this library did not create are never touched.
 - Windows has no discard route type. A loopback gateway is rejected with
   `ERROR_INVALID_PARAMETER`, and every loopback-delivery form is the
@@ -248,8 +248,8 @@ Guidelines distilled from the three in-tree backends:
    succeed. Linux gets this from `NLM_F_CREATE | NLM_F_REPLACE`, the
    BSDs from treating `EEXIST` and `ESRCH` as success, Windows from its
    already-exists branch.
-3. Scope your deletes. Remove only rows your implementation created —
-   Linux `RTPROT_*`, Windows protocol-tagged rows, BSD `RTF_STATIC` —
+3. Scope your deletes. Remove only rows your implementation created -
+   Linux `RTPROT_*`, Windows protocol-tagged rows, BSD `RTF_STATIC` -
    and never a kernel, RA or DHCP-learned row.
 4. Report provenance. Map the OS route-origin field to
    `lr_core::rib::Protocol` in `list_routes()` so cross-protocol
@@ -277,7 +277,7 @@ constant.
   rootless user and network namespace on Linux, and natively on the
   Windows runner.
 - **Interop**: `lr-daemon --install-kernel-routes` against any peer, then
-  read the table back with the platform's own tool — `ip route`,
+  read the table back with the platform's own tool - `ip route`,
   `netstat -rn`, `route -n get`, `route.exe print` or `Find-NetRoute`.
   `tests/interop/bgp_kernel_install.sh` is the shared script and the
   shape both the macOS and Windows CI jobs follow.

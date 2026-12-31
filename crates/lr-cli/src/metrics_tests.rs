@@ -31,7 +31,7 @@ fn histogram_buckets_are_cumulative() {
     }
     // The last finite bucket (10 ms) holds every in-bounds
     // observation; the +Inf bucket additionally includes the
-    // out-of-bounds one and must equal `_count` — the invariant
+    // out-of-bounds one and must equal `_count` - the invariant
     // `histogram_quantile` and `promtool check metrics` rely on.
     let last_bucket: u64 = lines[DurationHistogram::BOUNDS.len() - 1]
         .rsplit(' ')
@@ -176,7 +176,7 @@ fn empty_registry_renders_nothing() {
 }
 
 /// Histograms are shareable across threads: concurrent records
-/// all land (relaxed atomics suffice — the test only checks the
+/// all land (relaxed atomics suffice - the test only checks the
 /// total, not the bucket split).
 #[test]
 fn histogram_concurrent_records_all_land() {
@@ -237,7 +237,7 @@ fn test_ctx(router: Arc<RwLock<DefaultRouter>>, running: Arc<AtomicBool>) -> Met
 
 /// Pick a free TCP port on loopback by binding to `:0`, reading
 /// the assigned port, then dropping the listener. Same shape as
-/// `tests/daemon_metrics.rs::free_port` — duplicated here so the
+/// `tests/daemon_metrics.rs::free_port` - duplicated here so the
 /// in-crate test does not depend on an integration test helper.
 fn free_port() -> u16 {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind :0");
@@ -321,7 +321,7 @@ fn spawn_serves_metrics_on_tcp() {
     // labels), the uptime gauge and at least one session / RIB
     // counter line. The enrichment work in 1.3.0 added the `peer_as`
     // and `config_path` labels to `lr_info`; issue #101 added the
-    // `config_dialect` label — the test pins them so a future rename
+    // `config_dialect` label - the test pins them so a future rename
     // of either does not silently break a scraper.
     let body = resp.split("\r\n\r\n").nth(1).unwrap_or("");
     assert!(
@@ -342,7 +342,7 @@ fn spawn_serves_metrics_on_tcp() {
         body.contains("lr_rib_entries 1"),
         "originated prefix missing from Loc-RIB counter; body:\n{body}"
     );
-    // Per-session metrics — the enrichment work added a per-session
+    // Per-session metrics - the enrichment work added a per-session
     // up-gauge, transitions counter, adj-rib-in gauge, negotiated
     // hold-time gauge, last-keepalive gauge, and last-error gauge
     // (one series per error kind, with 1 on the current kind).
@@ -362,7 +362,7 @@ fn spawn_serves_metrics_on_tcp() {
         ),
         "lr_session_last_error non-current kind missing; body:\n{body}"
     );
-    // Comprehensive BGP message counter — every PDU type, both
+    // Comprehensive BGP message counter - every PDU type, both
     // directions. The test pins one of each so a future schema
     // change breaks loudly.
     assert!(
@@ -420,7 +420,7 @@ fn spawn_serves_metrics_on_tcp() {
     running.store(false, std::sync::atomic::Ordering::Relaxed);
     let deadline = std::time::Instant::now() + Duration::from_secs(2);
     while std::time::Instant::now() < deadline {
-        // Once the listener is gone, fresh connects fail — the
+        // Once the listener is gone, fresh connects fail - the
         // thread has torn down. No need to assert on this; the
         // next test line just needs the thread to be done.
         if std::net::TcpStream::connect(&addr).is_err() {
@@ -490,7 +490,7 @@ fn spawn_serves_root_pointer_and_404() {
 }
 
 /// `spawn` returns a clear, descriptive error when the address
-/// is already bound — no platform-specific "Unix domain socket"
+/// is already bound - no platform-specific "Unix domain socket"
 /// wording (issue #47: the prior refusal mentioned Unix sockets
 /// even though the implementation uses TCP).
 #[test]
@@ -509,7 +509,7 @@ fn spawn_bind_failure_does_not_mention_unix_sockets() {
     );
     // The prior implementation returned "metrics endpoint requires
     // Unix domain socket support (not supported here)" on non-Unix
-    // — that wording is gone, and a bind failure must not regress
+    // - that wording is gone, and a bind failure must not regress
     // to it.
     assert!(
         !err.contains("Unix domain socket"),
@@ -520,7 +520,7 @@ fn spawn_bind_failure_does_not_mention_unix_sockets() {
 
 /// The event-bus counters: a scrape carries
 /// `lr_event_bus_published_total` and `lr_event_bus_dropped_total`,
-/// and the counters are LIVE — publishing an event between two
+/// and the counters are LIVE - publishing an event between two
 /// scrapes moves the published counter, so a fleet scraper can alert
 /// on the drop-rate of a subscriber that is not keeping up.
 #[test]
@@ -599,7 +599,7 @@ fn scrape_reports_event_bus_counters_and_they_track_publishes() {
     let body = scrape_body("lr_event_bus_published_total 3");
     assert!(
         body.contains("lr_event_bus_published_total 3"),
-        "the counter is live — two publishes moved it to 3; body:\n{body}"
+        "the counter is live - two publishes moved it to 3; body:\n{body}"
     );
 
     running.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -643,8 +643,8 @@ fn a_request_line_past_the_cap_is_refused() {
 
 /// A request line that arrives in segments is still served: the read
 /// loop keeps reading while the line is moving, so a 300 ms gap
-/// between the first and second segment — far under the 500 ms read
-/// timeout, but more than one `read_line` call — yields a normal
+/// between the first and second segment - far under the 500 ms read
+/// timeout, but more than one `read_line` call - yields a normal
 /// 200 scrape. The old single-shot `read_line` dropped the connection
 /// on that shape.
 #[test]

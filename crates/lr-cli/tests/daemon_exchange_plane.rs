@@ -2,7 +2,7 @@
 //! `lr-daemon` binary (feature `exchange-plane`).
 //!
 //! These tests exercise the design's exit criteria that need a live
-//! pair of lr speakers (`docs/research/EXCHANGE-PLANE.md` §10):
+//! pair of lr speakers (`docs/research/EXCHANGE-PLANE.md` section 10):
 //!
 //!   1. Both daemons opt in with a shared key: the session
 //!      establishes, IPv4 routes flow, and the receiving daemon
@@ -10,17 +10,17 @@
 //!      classes (hint + policy intent + provenance).
 //!   2. Key mismatch: the key *id* still negotiates (the wire carries
 //!      ids, never secrets), but every record set fails the tag check
-//!      — records are dropped with a log line while the route's
-//!      standard content survives (design §8: fail-open for route
+//!      -- records are dropped with a log line while the route's
+//!      standard content survives (design section 8: fail-open for route
 //!      data, fail-closed for trust assertions).
 //!   3. One-sided opt-in: a plane-configured daemon peers with a
-//!      plain daemon — the capability stays inert (RFC 5492 §3), the
+//!      plain daemon - the capability stays inert (RFC 5492 section 3), the
 //!      session and routing behave exactly as without the feature,
 //!      and no records surface anywhere.
 //!
-//! The opposite side of the feature gate — what the daemon does when
+//! The opposite side of the feature gate - what the daemon does when
 //! `exchange_plane = true` is configured but the binary was built
-//! WITHOUT the `exchange-plane` feature — is covered by the companion
+//! WITHOUT the `exchange-plane` feature - is covered by the companion
 //! file `daemon_exchange_plane_off.rs` (gated `#![cfg(all(unix,
 //! not(feature = "exchange-plane")))]`). Together the two files
 //! exercise both branches of the gate under `cargo test` (default
@@ -127,7 +127,7 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 
 /// The TOML config for one exchange-plane daemon: the plane on with a
 /// key block, an import/export route-map bound to the peer (so the
-/// §5.2 policy-intent record has content), and the routing essentials.
+/// section 5.2 policy-intent record has content), and the routing essentials.
 /// `outbound` daemons connect to the listener and originate the test
 /// prefix; `inbound` daemons listen and expect the peer's address.
 fn write_xp_config(path: &std::path::Path, outbound: bool, port: u16, key: &str) {
@@ -180,7 +180,7 @@ fn write_xp_config(path: &std::path::Path, outbound: bool, port: u16, key: &str)
              }}\n"
         )
     } else {
-        // The TCP source of the outbound peer on loopback is 127.0.0.1 —
+        // The TCP source of the outbound peer on loopback is 127.0.0.1 -
         // the inbound matcher is fail-closed on the configured address.
         "peer {\n\
           address \"127.0.0.1\";\n\
@@ -196,7 +196,7 @@ fn write_xp_config(path: &std::path::Path, outbound: bool, port: u16, key: &str)
 /// Both sides opt in with a shared key AND bind import/export
 /// route-maps: the session establishes, IPv4 routes flow, and the
 /// receiving daemon surfaces the verified record set with all three
-/// record classes — hint + policy intent (scope 1) + origin
+/// record classes - hint + policy intent (scope 1) + origin
 /// attestation + segment signature (provenance).
 #[test]
 fn exchange_plane_negotiates_and_records_flow() {
@@ -211,8 +211,8 @@ fn exchange_plane_negotiates_and_records_flow() {
     let a = Daemon::spawn(&["--config", cfg_a.to_str().unwrap()], "flow-a");
     let b = Daemon::spawn(&["--config", cfg_b.to_str().unwrap()], "flow-b");
 
-    wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
     // The route's standard content survives (the plane is additive).
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
     // The verified record set is surfaced with all three classes:
@@ -226,7 +226,7 @@ fn exchange_plane_negotiates_and_records_flow() {
 
 /// The key id negotiates but the secrets differ: every record set fails
 /// the authentication tag check and is dropped with a log line, while
-/// the route itself still installs (design §8).
+/// the route itself still installs (design section 8).
 #[test]
 fn exchange_plane_key_mismatch_drops_records_keeps_routes() {
     let port_b = free_port();
@@ -273,8 +273,8 @@ fn exchange_plane_key_mismatch_drops_records_keeps_routes() {
         "mismatch-b",
     );
 
-    wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
     wait_log_all(&b.log, &["authentication tag mismatch"]);
     let log = wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
@@ -285,8 +285,8 @@ fn exchange_plane_key_mismatch_drops_records_keeps_routes() {
 }
 
 /// One-sided opt-in: the capability is advertised but never echoed, so
-/// the plane stays off and nothing about the session changes — the
-/// RFC 5492 §3 transparent fallback, end to end.
+/// the plane stays off and nothing about the session changes - the
+/// RFC 5492 section 3 transparent fallback, end to end.
 #[test]
 fn exchange_plane_one_sided_is_inert() {
     let port_b = free_port();
@@ -330,8 +330,8 @@ fn exchange_plane_one_sided_is_inert() {
         "one-sided-b",
     );
 
-    wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
     let log = wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
     assert!(

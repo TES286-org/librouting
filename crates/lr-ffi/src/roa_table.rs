@@ -6,7 +6,7 @@
 //! thread-safe dual-layer [`lr_bgp::RoaStore`] (which is the surface
 //! `lr_roa_store_*` already exposes). The immutable table is the
 //! right shape for an embedder that loads a static ROA set once at
-//! startup and validates against it without ever mutating — half
+//! startup and validates against it without ever mutating - half
 //! the allocation of a `RoaStore` and no lock contention.
 //!
 //! Reuses the `lr_roa_entry_t` and `lr_roa_delta_t` types from
@@ -74,7 +74,7 @@ unsafe fn unbox_builder(b: lr_roa_table_builder_t) -> Option<Box<RoaTableBuilder
     Some(unsafe { Box::from_raw(b as *mut RoaTableBuilder) })
 }
 
-/// Construct an empty `RoaTableBuilder` (RFC 6482 — add entries via
+/// Construct an empty `RoaTableBuilder` (RFC 6482 - add entries via
 /// `lr_roa_table_builder_add` / `_add_entry`, then call
 /// `lr_roa_table_builder_build` to finalize).
 #[no_mangle]
@@ -97,7 +97,7 @@ pub unsafe extern "C" fn lr_roa_table_builder_free(b: lr_roa_table_builder_t) {
     )
 }
 
-/// Add one ROA by parsed-prefix string (RFC 6482 §3.1). The prefix
+/// Add one ROA by parsed-prefix string (RFC 6482 section 3.1). The prefix
 /// string follows the standard `"a.b.c.d/len"` (v4) or
 /// `"xxxx:yyyy::/len"` (v6) form. `max_length` is `0` to use the
 /// exact prefix length, otherwise must be `>= prefix_len` and `<=`
@@ -202,7 +202,7 @@ pub unsafe extern "C" fn lr_roa_table_builder_build(b: lr_roa_table_builder_t) -
     )
 }
 
-/// Construct an empty `RoaTable` directly (no builder needed — use
+/// Construct an empty `RoaTable` directly (no builder needed - use
 /// `lr_roa_table_builder_add_entry` + `_build` to populate).
 #[no_mangle]
 pub extern "C" fn lr_roa_table_new() -> lr_roa_table_t {
@@ -249,13 +249,13 @@ pub unsafe extern "C" fn lr_roa_table_is_empty(t: lr_roa_table_t) -> u8 {
     )
 }
 
-/// Validate `(prefix, origin_as)` per RFC 6811 §2. `has_origin` is 0
-/// to mean "no AS_PATH" (locally originated routes — returns
+/// Validate `(prefix, origin_as)` per RFC 6811 section 2. `has_origin` is 0
+/// to mean "no AS_PATH" (locally originated routes - returns
 /// `NotFound`); otherwise `origin_as` carries the AS to validate
 /// against.
 ///
 /// Returns one of the `LR_ROA_*` constants (`LR_ROA_VALID` = 0,
-/// `LR_ROA_NOT_FOUND` = 1, `LR_ROA_INVALID` = 2 — matching the
+/// `LR_ROA_NOT_FOUND` = 1, `LR_ROA_INVALID` = 2 - matching the
 /// values already exported by `roa_store.rs`).
 ///
 /// # Safety
@@ -384,21 +384,21 @@ mod tests {
         assert!(!t.is_null());
         assert_eq!(unsafe { lr_roa_table_len(t) }, 1);
 
-        // Validate the exact prefix with the right AS — Valid.
+        // Validate the exact prefix with the right AS - Valid.
         let addr = [203u8, 0, 113, 0];
         let st = unsafe { lr_roa_table_validate(t, addr.as_ptr(), 0, 24, 64512, 1) };
         assert_eq!(st, crate::roa_store::LR_ROA_VALID);
 
-        // Validate with a wrong AS — Invalid.
+        // Validate with a wrong AS - Invalid.
         let st = unsafe { lr_roa_table_validate(t, addr.as_ptr(), 0, 24, 64513, 1) };
         assert_eq!(st, crate::roa_store::LR_ROA_INVALID);
 
-        // Validate a prefix that no ROA covers — NotFound.
+        // Validate a prefix that no ROA covers - NotFound.
         let other = [198u8, 51, 100, 0];
         let st = unsafe { lr_roa_table_validate(t, other.as_ptr(), 0, 24, 64512, 1) };
         assert_eq!(st, crate::roa_store::LR_ROA_NOT_FOUND);
 
-        // has_origin=0 means no AS_PATH → NotFound.
+        // has_origin=0 means no AS_PATH -> NotFound.
         let st = unsafe { lr_roa_table_validate(t, addr.as_ptr(), 0, 24, 0, 0) };
         assert_eq!(st, crate::roa_store::LR_ROA_NOT_FOUND);
 
@@ -464,7 +464,7 @@ mod tests {
     fn ffi_roa_table_builder_add_rejects_bad_max_length() {
         let b = lr_roa_table_builder_new();
         let prefix = std::ffi::CString::new("203.0.113.0/24").unwrap();
-        // max_length=16 < prefix_len=24 — invalid per RFC 6482.
+        // max_length=16 < prefix_len=24 - invalid per RFC 6482.
         let rc = unsafe { lr_roa_table_builder_add(b, prefix.as_ptr(), 16, 64512) };
         assert!(rc < 0);
         unsafe { lr_roa_table_builder_free(b) };
@@ -519,12 +519,12 @@ mod tests {
         let t = unsafe { lr_roa_table_builder_build(b) };
         assert_eq!(unsafe { lr_roa_table_len(t) }, 1);
 
-        // Validate a /48 inside the /32 — Valid.
+        // Validate a /48 inside the /32 - Valid.
         let addr = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
         let st = unsafe { lr_roa_table_validate(t, addr.as_ptr(), 1, 48, 65001, 1) };
         assert_eq!(st, crate::roa_store::LR_ROA_VALID);
 
-        // Validate a /64 — exceeds max_length 48 — Invalid.
+        // Validate a /64 - exceeds max_length 48 - Invalid.
         let st = unsafe { lr_roa_table_validate(t, addr.as_ptr(), 1, 64, 65001, 1) };
         assert_eq!(st, crate::roa_store::LR_ROA_INVALID);
 

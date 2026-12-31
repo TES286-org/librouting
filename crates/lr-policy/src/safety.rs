@@ -1,5 +1,5 @@
 //! Safety net: protocol-level invariants that must hold for a route to be
-//! admitted into the Loc-RIB. These are **beyond** policy — they protect the
+//! admitted into the Loc-RIB. These are **beyond** policy - they protect the
 //! router from being tricked into installing routes that violate the protocol
 //! (e.g. AS path loops, NEXT_HOP collisions, malformed AS_PATH).
 //!
@@ -27,10 +27,11 @@ pub struct SafetyConfig {
     /// Global kill switch. When `false`, [`SafetyNet::check`] returns
     /// `Ok(())` without running any rule. Default: `true`.
     pub enabled: bool,
-    /// Reject routes whose AS_PATH contains the local AS (RFC 4271 §9.1.2).
+    /// Reject routes whose AS_PATH contains the local AS (RFC 4271 section
+    /// 9.1.2).
     pub reject_as_loop: bool,
     /// Reject routes whose NEXT_HOP is unspecified, loopback, or the local
-    /// router's own address (RFC 4271 §6.7).
+    /// router's own address (RFC 4271 section 6.7).
     pub reject_invalid_next_hop: bool,
     /// Reject routes whose AS_PATH is empty when received from an eBGP peer
     /// (the peer should have prepended its AS). Default: `false`.
@@ -38,7 +39,7 @@ pub struct SafetyConfig {
     /// Reject routes whose ORIGIN attribute is missing or invalid.
     pub reject_invalid_origin: bool,
     /// Reject routes whose own-AS appears more than `max_as_path_loops`
-    /// times in the AS_PATH (default 3 — typical operator safety).
+    /// times in the AS_PATH (default 3 - typical operator safety).
     pub reject_excessive_as_loop: bool,
     pub max_as_path_loops: u8,
     /// Reject routes whose AS_PATH is suspiciously long (> max_as_path_length).
@@ -49,7 +50,7 @@ pub struct SafetyConfig {
     /// IPv6 ::/128, ::1/128, fc00::/7, fe80::/10).
     pub reject_martian_prefix: bool,
     /// Reject routes whose LOCAL_PREF exceeds `max_local_pref` (default
-    /// 4294967295 — the wire maximum). Useful to prevent DoS via
+    /// 4294967295 - the wire maximum). Useful to prevent DoS via
     /// enormous LOCAL_PREF. Default: `false` (the default ceiling is
     /// the wire maximum, so the check bites only once an operator
     /// lowers `max_local_pref`).
@@ -62,7 +63,7 @@ pub struct SafetyConfig {
     /// confederation merge. Default: empty.
     pub as_loop_exceptions: Vec<Asn>,
     /// Prefixes that bypass the martian check. A route is exempt when
-    /// its prefix is equal to or a subnet of any entry — so listing
+    /// its prefix is equal to or a subnet of any entry - so listing
     /// `169.254.0.0/16` admits `169.254.1.0/24` too (the same
     /// containment [`SafetyNet::is_martian_exempt`] applies; narrow
     /// the entry to narrow the exemption). Use this instead of
@@ -225,7 +226,7 @@ impl SafetyNet {
                 reason: "prefix is in the martian list",
             });
         }
-        // AS_PATH checks (BGP-specific — handled by the caller decoding AS_PATH
+        // AS_PATH checks (BGP-specific - handled by the caller decoding AS_PATH
         // into the route's `attributes` field). The stored path is
         // decoded once and shared by every gate below: the length
         // gates and the loop counter previously decoded the same
@@ -280,13 +281,13 @@ impl SafetyNet {
                 }
             }
         }
-        // ORIGIN check (RFC 4271 §4.3): ORIGIN is a well-known
-        // mandatory attribute — one octet, 0 (IGP), 1 (EGP) or 2
+        // ORIGIN check (RFC 4271 section 4.3): ORIGIN is a well-known
+        // mandatory attribute - one octet, 0 (IGP), 1 (EGP) or 2
         // (INCOMPLETE). The check applies to BGP-flavored routes only
-        // (an AS_PATH or ORIGIN attribute present — presence test,
+        // (an AS_PATH or ORIGIN attribute present - presence test,
         // no decode), so an OSPF or Babel route an embedder feeds
         // through the same net is untouched. A BGP route carrying an
-        // AS_PATH but no ORIGIN violates §6.3 ("the UPDATE message
+        // AS_PATH but no ORIGIN violates section 6.3 ("the UPDATE message
         // is erroneous"); the wire codec is the first line of
         // defense, this is the second for routes that reach the net
         // by other paths.
@@ -299,7 +300,7 @@ impl SafetyNet {
                 return Err(SafetyViolation::InvalidOrigin { route_key: key() });
             }
         }
-        // LOCAL_PREF ceiling (RFC 4271 §4.3: a 4-octet
+        // LOCAL_PREF ceiling (RFC 4271 section 4.3: a 4-octet
         // non-negative integer). Only applies when the attribute is
         // present; an operator lowers `max_local_pref` below
         // u32::MAX to keep a peer from DoS-ing the best-path
@@ -319,7 +320,7 @@ impl SafetyNet {
 
     /// The route's stored AS_PATH, decoded once for every gate in
     /// [`Self::check`]. AS4_PATH (tag 17) wins when present, else
-    /// AS_PATH (tag 2) — the same preference the FSM merge leaves
+    /// AS_PATH (tag 2) - the same preference the FSM merge leaves
     /// behind, so a route the FSM normalized (tag 2 at 4-byte width)
     /// and a raw embedder-supplied route read the same path.
     fn stored_as_path(&self, route: &Route) -> Option<lr_bgp::path::AsPath> {
@@ -337,7 +338,7 @@ impl SafetyNet {
     /// True if `prefix` is in the `martian_exceptions` list. A route
     /// whose prefix is exactly contained in an exception entry bypasses
     /// the martian check. "Exactly contained" means the route prefix is
-    /// equal to or a subnet of the exception — so listing
+    /// equal to or a subnet of the exception - so listing
     /// `169.254.0.0/16` admits `169.254.0.0/16` and
     /// `169.254.1.0/24` alike, but listing `169.254.1.0/24` does not
     /// admit `169.254.0.0/16`.
@@ -388,7 +389,7 @@ impl SafetyNet {
     }
 
     /// Decode AS_PATH from the route's attributes and return its length
-    /// (RFC 4271 §9.1.2.2(a): sequence members + 1 per AS_SET).
+    /// (RFC 4271 section 9.1.2.2(a): sequence members + 1 per AS_SET).
     ///
     /// The route's AS_PATH is canonical 4-byte after the FSM
     /// normalizes the attribute bag; a 2-byte legacy form is
@@ -404,7 +405,7 @@ impl SafetyNet {
     }
 }
 
-/// True when `inner` is contained in `outer` — equal to or a subnet of.
+/// True when `inner` is contained in `outer` - equal to or a subnet of.
 /// Used by the martian-exception check: a route prefix is exempt when
 /// it is contained in any exception entry. Compares the shared prefix
 /// bytes up to `outer.prefix_len`; the route prefix must be at least as
@@ -460,7 +461,7 @@ mod tests {
             flags: 0,
             value: as_path_bytes,
         });
-        // RFC 4271 §4.3: ORIGIN is well-known mandatory. The fixtures
+        // RFC 4271 section 4.3: ORIGIN is well-known mandatory. The fixtures
         // model well-formed BGP routes, so every one carries a valid
         // ORIGIN (2 = INCOMPLETE); the missing/invalid shapes get
         // their own tests below.
@@ -564,8 +565,8 @@ mod tests {
             local_addrs: Vec::new(),
         };
         let prefix = Prefix::new_v4([8, 0, 0, 0], 8);
-        // A zero-length AS_PATH attribute (RFC 7606 §4): the empty-path
-        // shape that survives the FSM's RFC 7606 §7.2 validation — a
+        // A zero-length AS_PATH attribute (RFC 7606 section 4): the empty-path
+        // shape that survives the FSM's RFC 7606 section 7.2 validation - a
         // zero-count path segment is malformed and never gets this far.
         let route = make_route(prefix, vec![]);
         assert!(matches!(
@@ -680,7 +681,7 @@ mod tests {
     fn martian_exception_does_not_admit_supernet() {
         // 169.254.0.0/15 is NOT contained in the listed 169.254.0.0/16,
         // so the exception does not cover it. (169.254.0.0/15 is not a
-        // martian by the default list, so the route passes anyway —
+        // martian by the default list, so the route passes anyway -
         // the test asserts that the exception is not what admitted it.)
         let safety = SafetyNet {
             cfg: SafetyConfig {
@@ -802,7 +803,7 @@ mod tests {
         ));
     }
 
-    // ---- ORIGIN and LOCAL_PREF checks (RFC 4271 §4.3) ----
+    // ---- ORIGIN and LOCAL_PREF checks (RFC 4271 section 4.3) ----
 
     fn strip_origin(route: &mut Route) {
         route.attributes.remove(lr_core::attr::AttrTag(1));
@@ -814,7 +815,7 @@ mod tests {
         let prefix = Prefix::new_v4([8, 0, 0, 0], 8);
         let mut route = make_route(prefix, as_path_2byte(&[200, 300]));
         strip_origin(&mut route);
-        // An AS_PATH without an ORIGIN: RFC 4271 §6.3 says the whole
+        // An AS_PATH without an ORIGIN: RFC 4271 section 6.3 says the whole
         // UPDATE is erroneous.
         assert!(matches!(
             safety.check(&route, true),

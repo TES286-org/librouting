@@ -7,7 +7,7 @@ one round-trip assertion, every ``None`` path on a fresh attrs set
 has an explicit assertion, and every ``insert_*`` raises
 :class:`librouting.router.LrError` on FFI errors.
 
-The tests do NOT spin up a BGP peer — they exercise the attribute
+The tests do NOT spin up a BGP peer - they exercise the attribute
 container directly via the C ABI, mirroring the Rust crate's own
 unit tests. The C ABI surface lives in ``crates/lr-ffi/src/bgp_path.rs``;
 this module is the Python-side mirror.
@@ -97,7 +97,7 @@ class TestLifecycle:
         a = BgpPathAttrs()
         ptr_id = id(a)
         del a
-        # No assert beyond "did not raise" — Python's GC may not run
+        # No assert beyond "did not raise" - Python's GC may not run
         # immediately, but the finalizer must be safe to call.
         assert ptr_id > 0
 
@@ -158,7 +158,7 @@ class TestGenericAttr:
 
 
 # ---------------------------------------------------------------------------
-# RFC 4271 §5.1 — well-known mandatory + discretionary.
+# RFC 4271 section 5.1 - well-known mandatory + discretionary.
 # ---------------------------------------------------------------------------
 class TestWellKnown:
     def test_local_pref_round_trip(self):
@@ -196,7 +196,7 @@ class TestWellKnown:
 
 
 # ---------------------------------------------------------------------------
-# RFC 4271 §5.1.2 + RFC 6793 — AS_PATH.
+# RFC 4271 section 5.1.2 + RFC 6793 - AS_PATH.
 # ---------------------------------------------------------------------------
 class TestAsPath:
     def test_as_path_absent_on_fresh_attrs(self):
@@ -207,7 +207,7 @@ class TestAsPath:
         assert a.as4_path() is None
 
     def test_as_path_handle_is_freed(self):
-        # Constructing and closing should not leak — the test passes
+        # Constructing and closing should not leak - the test passes
         # if __del__ does not raise. We exercise the close() path
         # explicitly so the finalizer is checked.
         p = BgpAsPath(_ptr=None)  # closed-from-birth path
@@ -216,7 +216,7 @@ class TestAsPath:
 
 
 # ---------------------------------------------------------------------------
-# RFC 4456 — Route Reflection.
+# RFC 4456 - Route Reflection.
 # ---------------------------------------------------------------------------
 class TestRouteReflection:
     def test_originator_id_absent(self):
@@ -230,7 +230,7 @@ class TestRouteReflection:
 
 
 # ---------------------------------------------------------------------------
-# RFC 1997 / 4360 / 8097 — Communities.
+# RFC 1997 / 4360 / 8097 - Communities.
 # ---------------------------------------------------------------------------
 class TestCommunities:
     def test_communities_empty(self):
@@ -304,7 +304,7 @@ class TestCommunities:
 
 
 # ---------------------------------------------------------------------------
-# RFC 7311 / 8124 — AIGP.
+# RFC 7311 / 8124 - AIGP.
 # ---------------------------------------------------------------------------
 class TestAigp:
     def test_aigp_absent(self):
@@ -314,7 +314,7 @@ class TestAigp:
 
 
 # ---------------------------------------------------------------------------
-# RFC 9655 — OTC (Only To Customer).
+# RFC 9655 - OTC (Only To Customer).
 # ---------------------------------------------------------------------------
 class TestOtc:
     def test_otc_absent(self):
@@ -324,7 +324,7 @@ class TestOtc:
 
 
 # ---------------------------------------------------------------------------
-# RFC 6514 — PMSI Tunnel.
+# RFC 6514 - PMSI Tunnel.
 # ---------------------------------------------------------------------------
 class TestPmsiTunnel:
     def test_pmsi_tunnel_absent(self):
@@ -333,7 +333,7 @@ class TestPmsiTunnel:
 
 
 # ---------------------------------------------------------------------------
-# RFC 8277 — MPLS Label Stack.
+# RFC 8277 - MPLS Label Stack.
 # ---------------------------------------------------------------------------
 class TestLabelStack:
     def test_label_stack_absent_on_fresh_attrs(self):
@@ -347,7 +347,7 @@ class TestLabelStack:
         a.set_label_stack(stack)
         out = a.label_stack()
         assert out is not None
-        # The handle wraps the lr_mpls_label_stack_t — the existing
+        # The handle wraps the lr_mpls_label_stack_t - the existing
         # LabelStack API exposes __len__.
         assert len(out) == 2
 
@@ -366,7 +366,7 @@ class TestMpBgp:
 
 
 # ---------------------------------------------------------------------------
-# OSPF redistrib (RFC 4577 §3).
+# OSPF redistrib (RFC 4577 section 3).
 # ---------------------------------------------------------------------------
 class TestOspfRedistrib:
     def test_ospf_metric2_round_trip(self):
@@ -408,7 +408,7 @@ class TestBabelRedistrib:
 
 
 # ---------------------------------------------------------------------------
-# IGP metric (RFC 4271 §9.1.2.2 step (e)).
+# IGP metric (RFC 4271 section 9.1.2.2 step (e)).
 # ---------------------------------------------------------------------------
 class TestIgpMetric:
     def test_igp_metric_round_trip(self):
@@ -421,7 +421,7 @@ class TestIgpMetric:
 
 
 # ---------------------------------------------------------------------------
-# Peer source address (RFC 4271 §6.3).
+# Peer source address (RFC 4271 section 6.3).
 # ---------------------------------------------------------------------------
 class TestPeerSourceAddress:
     def test_v4_round_trip(self):

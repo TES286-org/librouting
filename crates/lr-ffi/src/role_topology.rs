@@ -1,4 +1,4 @@
-//! BGP role topology C ABI — Otc, OtcRole, PeerRole, PeerTopology,
+//! BGP role topology C ABI - Otc, OtcRole, PeerRole, PeerTopology,
 //! ClusterId, RouteReflectorConfig, ConfederationConfig,
 //! RouteServerConfig (RFC 9234 + RFC 4456 + RFC 5065 + RFC 7947).
 

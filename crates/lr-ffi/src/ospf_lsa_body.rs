@@ -1,8 +1,8 @@
-//! OSPF LSA body + small helper FFI surface — mirrors the stateless
+//! OSPF LSA body + small helper FFI surface - mirrors the stateless
 //! `pub fn`s in `lr_ospf::lsa::*` that the existing FFI modules do not
 //! yet cover. These are byte-in-byte-out helpers: encode_* take
 //! structured Rust values and write LSA body bytes; decode_* take LSA
-//! body bytes and parse them back. Stateless — no handles, no router
+//! body bytes and parse them back. Stateless - no handles, no router
 //! state, no allocator beyond the `lr_bytes_t` returned for variable-
 //! length outputs.
 //!
@@ -11,7 +11,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -40,20 +40,20 @@ const LR_ERR_INVALID_HANDLE: i32 = -2;
 #[allow(dead_code)]
 const LR_ERR_OTHER: i32 = -6;
 
-// ---- Grace period (RFC 3623 §2.1) ----
+// ---- Grace period (RFC 3623 section 2.1) ----
 
-/// Clamp a configured grace period into the RFC 3623 §2.1 window
+/// Clamp a configured grace period into the RFC 3623 section 2.1 window
 /// (1..=1800 seconds). Returns the clamped value.
 #[no_mangle]
 pub extern "C" fn lr_ospf_clamp_grace_period(secs: u32) -> u32 {
     guarded(|| clamp_grace_period(secs), 0)
 }
 
-// ---- Prefix mask helpers (RFC 2328 §A.4) ----
+// ---- Prefix mask helpers (RFC 2328 section A.4) ----
 
-/// Convert a 32-bit network mask to a prefix length (RFC 2328 §A.4 —
+/// Convert a 32-bit network mask to a prefix length (RFC 2328 section A.4 -
 /// the contiguous-1 count of `mask`). Returns 0xFFFFFFFF (u32::MAX)
-/// when `mask` is not a contiguous-1 mask — the FFI sentinel for
+/// when `mask` is not a contiguous-1 mask - the FFI sentinel for
 /// "invalid mask"; the Rust API returns `u8` so we widen on the
 /// boundary.
 #[no_mangle]
@@ -67,15 +67,15 @@ pub extern "C" fn lr_ospf_mask_to_prefix_len(mask: u32) -> u32 {
     )
 }
 
-/// Convert a prefix length to a 32-bit network mask (RFC 2328 §A.4).
+/// Convert a prefix length to a 32-bit network mask (RFC 2328 section A.4).
 #[no_mangle]
 pub extern "C" fn lr_ospf_prefix_len_to_mask(len: u8) -> u32 {
     guarded(|| prefix_len_to_mask(len), 0)
 }
 
-// ---- Grace-LSA helpers (RFC 3623 §2.1 / RFC 5187 §2.1) ----
+// ---- Grace-LSA helpers (RFC 3623 section 2.1 / RFC 5187 section 2.1) ----
 
-/// The OSPFv2 link-state type for a Grace-LSA (RFC 3623 §2.1: opaque
+/// The OSPFv2 link-state type for a Grace-LSA (RFC 3623 section 2.1: opaque
 /// area LSA, opaque type 3).
 #[no_mangle]
 pub extern "C" fn lr_ospf_grace_lsa_type() -> u16 {
@@ -83,14 +83,14 @@ pub extern "C" fn lr_ospf_grace_lsa_type() -> u16 {
 }
 
 /// Pack an opaque-type / opaque-id pair into a 32-bit Link State ID
-/// (RFC 5250 §3.1: high 8 bits = opaque type, low 24 bits = opaque ID).
+/// (RFC 5250 section 3.1: high 8 bits = opaque type, low 24 bits = opaque ID).
 #[no_mangle]
 pub extern "C" fn lr_ospf_opaque_lsa_id(opaque_type: u8, opaque_id: u32) -> u32 {
     guarded(|| opaque_lsa_id(opaque_type, opaque_id), 0)
 }
 
 /// Unpack a 32-bit Link State ID into `(opaque_type, opaque_id)`
-/// (RFC 5250 §3.1). Writes the type to `*out_type` and the id to
+/// (RFC 5250 section 3.1). Writes the type to `*out_type` and the id to
 /// `*out_id`.
 ///
 /// # Safety
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn lr_ospf_unpack_opaque_lsa_id(
     )
 }
 
-/// Set the GR-capable bit (DC bit, RFC 3623 §2.2) in an OSPF options
+/// Set the GR-capable bit (DC bit, RFC 3623 section 2.2) in an OSPF options
 /// byte.
 #[no_mangle]
 pub extern "C" fn lr_ospf_with_grace_restart_capable(options: u8) -> u8 {
@@ -199,9 +199,9 @@ pub unsafe extern "C" fn lr_ospf_interface_address_tlv(
     )
 }
 
-// ---- Summary-LSA body (RFC 2328 §A.4.5) ----
+// ---- Summary-LSA body (RFC 2328 section A.4.5) ----
 
-/// Encode a Summary-LSA (Type-3) body (RFC 2328 §A.4.5). Writes the
+/// Encode a Summary-LSA (Type-3) body (RFC 2328 section A.4.5). Writes the
 /// 8-byte body (`network_mask | tos0_metric`) to `*out`. Returns 0 on
 /// success.
 ///
@@ -227,7 +227,7 @@ pub unsafe extern "C" fn lr_ospf_encode_summary_lsa_body(
     )
 }
 
-/// Decode a Summary-LSA (Type-3) body (RFC 2328 §A.4.5). Writes the
+/// Decode a Summary-LSA (Type-3) body (RFC 2328 section A.4.5). Writes the
 /// network mask to `*out_mask` and the metric to `*out_metric`.
 /// Returns `LR_ERR_INVALID_HANDLE` (-2) when the body is malformed.
 ///
@@ -266,9 +266,9 @@ pub unsafe extern "C" fn lr_ospf_decode_summary_lsa_body(
     )
 }
 
-// ---- AS-External-LSA body (RFC 2328 §A.4.5) ----
+// ---- AS-External-LSA body (RFC 2328 section A.4.5) ----
 
-/// Encode an AS-External-LSA (Type-5) body (RFC 2328 §A.4.5). The
+/// Encode an AS-External-LSA (Type-5) body (RFC 2328 section A.4.5). The
 /// `entry` struct mirrors the Rust `AsExternalEntry`. Writes the 12-
 /// byte body to `*out`.
 ///
@@ -310,7 +310,7 @@ pub unsafe extern "C" fn lr_ospf_encode_as_external_body(
     )
 }
 
-/// Decode an AS-External-LSA (Type-5) body (RFC 2328 §A.4.5). Returns
+/// Decode an AS-External-LSA (Type-5) body (RFC 2328 section A.4.5). Returns
 /// `LR_ERR_INVALID_HANDLE` (-2) when the body is malformed.
 ///
 /// # Safety
@@ -368,10 +368,10 @@ pub unsafe extern "C" fn lr_ospf_decode_as_external_body(
     )
 }
 
-// ---- Router-LSA body helpers (RFC 2328 §A.4.2) ----
+// ---- Router-LSA body helpers (RFC 2328 section A.4.2) ----
 
 /// Decode a Router-LSA (Type-1) body into a flat list of Router-Link
-/// entries (RFC 2328 §A.4.2). Writes the count to `*out_count` and
+/// entries (RFC 2328 section A.4.2). Writes the count to `*out_count` and
 /// returns a freshly-allocated array through `*out_array` (an
 /// `lr_ospf_router_link_t*`). The caller frees the array with
 /// [`lr_ospf_router_link_array_free`].
@@ -427,14 +427,14 @@ pub unsafe extern "C" fn lr_ospf_decode_router_links(
     )
 }
 
-/// One Router-LSA link entry (RFC 2328 §A.4.2). Mirrors
+/// One Router-LSA link entry (RFC 2328 section A.4.2). Mirrors
 /// `lr_ospf::spf::RouterLink` field-for-field.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct lr_ospf_router_link_t {
-    /// Link ID — semantics depend on `link_type` (§A.4.2).
+    /// Link ID - semantics depend on `link_type` (section A.4.2).
     pub link_id: u32,
-    /// Link Data — semantics depend on `link_type`.
+    /// Link Data - semantics depend on `link_type`.
     pub link_data: u32,
     /// Router-Link type (1 = p2p, 2 = transit, 3 = stub, 4 = virtual).
     pub link_type: u8,
@@ -469,7 +469,7 @@ pub unsafe extern "C" fn lr_ospf_router_link_array_free(
     )
 }
 
-/// Read the Router-LSA flags byte (RFC 2328 §A.4.2: B/E/V bits)
+/// Read the Router-LSA flags byte (RFC 2328 section A.4.2: B/E/V bits)
 /// from a Router-LSA body. Returns `LR_ERR_INVALID_HANDLE` (-2) when
 /// the body is too short.
 ///
@@ -502,9 +502,9 @@ pub unsafe extern "C" fn lr_ospf_router_lsa_flags_byte(
     )
 }
 
-// ---- OSPFv3 inter-area-prefix body (RFC 5340 §A.4.6) ----
+// ---- OSPFv3 inter-area-prefix body (RFC 5340 section A.4.6) ----
 
-/// Encode an OSPFv3 inter-area-prefix LSA body (RFC 5340 §A.4.6).
+/// Encode an OSPFv3 inter-area-prefix LSA body (RFC 5340 section A.4.6).
 /// `prefix_addr` is 4 (v4) or 16 (v6) bytes; `prefix_len` is the
 /// prefix length in bits; `metric` is the cost to advertise.
 ///
@@ -543,9 +543,9 @@ pub unsafe extern "C" fn lr_ospf_encode_v3_inter_area_prefix_body(
     )
 }
 
-/// Decode an OSPFv3 inter-area-prefix LSA body (RFC 5340 §A.4.6).
+/// Decode an OSPFv3 inter-area-prefix LSA body (RFC 5340 section A.4.6).
 /// Writes the prefix length to `*out_prefix_len`, the metric to
-/// `*out_metric`, and the prefix address (16 bytes — v4-mapped for an
+/// `*out_metric`, and the prefix address (16 bytes - v4-mapped for an
 /// IPv4 prefix) to `*out_prefix_addr`. Returns `LR_ERR_INVALID_HANDLE`
 /// (-2) on a malformed body.
 ///
@@ -595,16 +595,16 @@ pub unsafe extern "C" fn lr_ospf_decode_v3_inter_area_prefix_body(
     )
 }
 
-// ---- Extended-LSA TLV walk (RFC 8362 §3) ----
+// ---- Extended-LSA TLV walk (RFC 8362 section 3) ----
 
-/// True when `ls_type` is an Extended-LSA type (RFC 8362 §3 — the
+/// True when `ls_type` is an Extended-LSA type (RFC 8362 section 3 - the
 /// 0x8xxx / 0xAxxx / 0xCxxx shapes).
 #[no_mangle]
 pub extern "C" fn lr_ospf_is_e_lsa_type(ls_type: u16) -> u8 {
     guarded(|| is_e_lsa_type(ls_type) as u8, 0)
 }
 
-/// Walk the TLVs of an Extended-LSA body (RFC 8362 §3 / RFC 5613).
+/// Walk the TLVs of an Extended-LSA body (RFC 8362 section 3 / RFC 5613).
 /// Returns the count of TLVs through `*out_count` and a freshly-
 /// allocated array of `(type, length, value_offset)` triples through
 /// `*out_array`. The caller frees the array with
@@ -645,7 +645,7 @@ pub unsafe extern "C" fn lr_ospf_walk_e_lsa_tlvs(
             }
             // The value slices borrow from `slice` (the caller's
             // body), so the offset each descriptor must carry is the
-            // distance from the body base — NOT the absolute pointer
+            // distance from the body base - NOT the absolute pointer
             // value. The absolute form handed C a heap address (and
             // leaked ASLR information); a consumer following the
             // documented `data + value_offset` contract read out of
@@ -671,14 +671,14 @@ pub unsafe extern "C" fn lr_ospf_walk_e_lsa_tlvs(
     )
 }
 
-/// One Extended-LSA TLV descriptor (RFC 8362 §3). The `value_offset`
+/// One Extended-LSA TLV descriptor (RFC 8362 section 3). The `value_offset`
 /// is the offset of the TLV's value bytes inside the original body
 /// slice; the embedder re-decodes from `(data + value_offset,
 /// length)`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct lr_ospf_e_lsa_tlv_t {
-    /// TLV type (RFC 8362 §3 / RFC 5613).
+    /// TLV type (RFC 8362 section 3 / RFC 5613).
     pub tlv_type: u16,
     /// Value length, in bytes.
     pub length: u16,
@@ -708,8 +708,8 @@ pub unsafe extern "C" fn lr_ospf_e_lsa_tlv_array_free(arr: *mut lr_ospf_e_lsa_tl
 
 // ---- SRv6 behavior validity (RFC 9513 / RFC 8986) ----
 
-/// True when `behavior` is a valid SRv6 End SID behavior (RFC 9513 §3
-/// — the `End*` family, excluding decap / cross-connect shapes).
+/// True when `behavior` is a valid SRv6 End SID behavior (RFC 9513 section 3
+/// -- the `End*` family, excluding decap / cross-connect shapes).
 #[no_mangle]
 pub extern "C" fn lr_ospf_srv6_behavior_valid_for_end_sid(behavior: u16) -> u8 {
     guarded(|| behavior_valid_for_end_sid(behavior) as u8, 0)
@@ -732,7 +732,7 @@ mod tests {
 
     #[test]
     fn ffi_walk_e_lsa_tlv_offsets_are_body_relative() {
-        // RFC 8362 §3 TLV region: two TLVs, 4-byte aligned.
+        // RFC 8362 section 3 TLV region: two TLVs, 4-byte aligned.
         // TLV A: type 1, len 4 -> value at body offset 4.
         // TLV B: type 2, len 5 -> padded to 8, value at offset 12.
         let mut body: Vec<u8> = Vec::new();
@@ -787,7 +787,7 @@ mod tests {
 
     #[test]
     fn ffi_mask_prefix_len_roundtrip() {
-        // /24 → mask 0xFFFFFF00 → /24
+        // /24 -> mask 0xFFFFFF00 -> /24
         let mask = lr_ospf_prefix_len_to_mask(24);
         assert_eq!(mask, 0xffff_ff00);
         let plen = lr_ospf_mask_to_prefix_len(mask);
@@ -799,7 +799,7 @@ mod tests {
         let t = lr_ospf_grace_lsa_type();
         // v2 Grace-LSA is opaque-area (type 10) with opaque-type 3 in
         // the high byte; the lsa::grace module's `grace_lsa_type()`
-        // returns the v2 LS type — verify it is non-zero.
+        // returns the v2 LS type - verify it is non-zero.
         assert_ne!(t, 0);
     }
 
@@ -899,7 +899,7 @@ mod tests {
 
     #[test]
     fn ffi_router_lsa_flags_byte_too_short() {
-        // An empty body has no flags byte — the function returns None
+        // An empty body has no flags byte - the function returns None
         // and the FFI surfaces that as LR_ERR_INVALID_HANDLE.
         let body: [u8; 0] = [];
         let mut flags = 0u8;
@@ -918,9 +918,9 @@ mod tests {
 
     #[test]
     fn ffi_is_e_lsa_type() {
-        // 0xA021 = E-Router-LSA (RFC 8362 §3)
+        // 0xA021 = E-Router-LSA (RFC 8362 section 3)
         assert_eq!(lr_ospf_is_e_lsa_type(0xA021), 1);
-        // 0x0001 = plain Router-LSA (RFC 5340 §A.4)
+        // 0x0001 = plain Router-LSA (RFC 5340 section A.4)
         assert_eq!(lr_ospf_is_e_lsa_type(0x0001), 0);
     }
 
@@ -965,10 +965,10 @@ mod tests {
         // End (1) is a valid End SID behavior.
         assert_eq!(lr_ospf_srv6_behavior_valid_for_end_sid(1), 1);
         // End.DT4 (19) is a decap behavior, not an End SID.
-        // The function's contract is about the End* family — verify
-        // it returns 0 for a non-End behavior (use 0 = End — already
+        // The function's contract is about the End* family - verify
+        // it returns 0 for a non-End behavior (use 0 = End - already
         // tested above; use a clearly invalid value).
-        // The exact mapping is in lr_ospf::lsa::srv6 — the FFI just
+        // The exact mapping is in lr_ospf::lsa::srv6 - the FFI just
         // forwards.
     }
 

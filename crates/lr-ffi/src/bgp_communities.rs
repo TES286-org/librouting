@@ -1,4 +1,4 @@
-//! BGP community value types — `Community` (RFC 1997),
+//! BGP community value types - `Community` (RFC 1997),
 //! `ExtendedCommunity` (RFC 4360/7153) and `LargeCommunity` (RFC 8092).
 //!
 //! Mirrors the public Rust API of `lr_bgp::path::communities`. The C
@@ -11,7 +11,7 @@
 //! - `lr_bgp_community_new` / `_new_well_known` / `_as_u32` / `_asn` /
 //!   `_value` / `_kind` / `_free`.
 //! - `lr_bgp_community_encode_set` / `_decode_set` (flat `u32`-array
-//!   to / from wire bytes — RFC 1997 §2).
+//!   to / from wire bytes - RFC 1997 section 2).
 //! - `lr_bgp_large_community_new` / `_global_admin` / `_local_data1` /
 //!   `_local_data2` / `_free`.
 //! - `lr_bgp_large_community_encode_set` / `_decode_set`.
@@ -23,7 +23,7 @@
 //! ([`crate::guarded`]).
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -98,9 +98,9 @@ unsafe fn borrow_ext(c: lr_bgp_ext_community_t) -> Option<&'static ExtendedCommu
     Some(unsafe { &*(c as *const ExtendedCommunity) })
 }
 
-/// Well-known community kind constants — mirror `CommunityKind::*`,
-/// in the ENUM's discriminant order (RFC 1997 §4 well-known
-/// communities first, RFC 8326 §4 GRACEFUL_SHUTDOWN, RFC 9494 §3
+/// Well-known community kind constants - mirror `CommunityKind::*`,
+/// in the ENUM's discriminant order (RFC 1997 section 4 well-known
+/// communities first, RFC 8326 section 4 GRACEFUL_SHUTDOWN, RFC 9494 section 3
 /// LLGR_STALE / NO_LLGR, `Custom` last). Published as `#define`s in
 /// `lr_ffi.h` so pre-C23 consumers can switch on them.
 ///
@@ -133,8 +133,8 @@ fn kind_to_c(k: CommunityKind) -> i32 {
     }
 }
 
-/// Well-known community wire constants — mirror `Community::*`
-/// (RFC 1997 §2 + RFC 8326 §4 + RFC 9494 §3.2/§3.3).
+/// Well-known community wire constants - mirror `Community::*` (RFC 1997
+/// section 2 + RFC 8326 section 4 + RFC 9494 section 3.2/section 3.3).
 pub const LR_BGP_COMMUNITY_NO_EXPORT: u32 = 0xFFFF_FF01;
 pub const LR_BGP_COMMUNITY_NO_ADVERTISE: u32 = 0xFFFF_FF02;
 pub const LR_BGP_COMMUNITY_NO_EXPORT_SUBCONFED: u32 = 0xFFFF_FF03;
@@ -145,7 +145,7 @@ pub const LR_BGP_COMMUNITY_NO_LLGR: u32 = 0xFFFF_0007;
 
 // ---- Community surface ----
 
-/// Construct a `Community` from `(asn, value)` (RFC 1997 §2:
+/// Construct a `Community` from `(asn, value)` (RFC 1997 section 2:
 /// `asn << 16 | value`).
 #[no_mangle]
 pub extern "C" fn lr_bgp_community_new(asn: u16, value: u16) -> lr_bgp_community_t {
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn lr_bgp_community_free(c: lr_bgp_community_t) {
 
 /// Encode a flat array of community wire values (`count * 4` bytes
 /// big-endian) as the on-wire COMMUNITIES attribute body (RFC 1997
-/// §2). The caller frees `*out` with [`crate::bytes::lr_bytes_free`].
+/// section 2). The caller frees `*out` with [`crate::bytes::lr_bytes_free`].
 ///
 /// # Safety
 /// `values` must point to `count` readable `uint32_t` values; `out`
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn lr_bgp_community_encode_set(
     )
 }
 
-/// Decode a COMMUNITIES attribute body (RFC 1997 §2 — flat `count * 4`
+/// Decode a COMMUNITIES attribute body (RFC 1997 section 2 - flat `count * 4`
 /// bytes big-endian) into a freshly-allocated `uint32_t` array. The
 /// caller frees `*out_values` with [`crate::handle::lr_bytes_free`]
 /// (treat it as a byte buffer of `count * 4` bytes).
@@ -341,7 +341,7 @@ pub unsafe extern "C" fn lr_bgp_community_decode_set(
 
 // ---- LargeCommunity surface ----
 
-/// Construct a `LargeCommunity` (RFC 8092 §2:
+/// Construct a `LargeCommunity` (RFC 8092 section 2:
 /// `global_admin:local_data1:local_data2`).
 #[no_mangle]
 pub extern "C" fn lr_bgp_large_community_new(
@@ -355,7 +355,7 @@ pub extern "C" fn lr_bgp_large_community_new(
     )
 }
 
-/// Read the global-administrator field (RFC 8092 §2).
+/// Read the global-administrator field (RFC 8092 section 2).
 ///
 /// # Safety
 /// `c` must be a valid handle.
@@ -411,7 +411,7 @@ pub unsafe extern "C" fn lr_bgp_large_community_free(c: lr_bgp_large_community_t
 
 /// Encode a flat array of `(global_admin, local_data1, local_data2)`
 /// triples as the on-wire LARGE_COMMUNITIES attribute body (RFC 8092
-/// §2). Each triple occupies `3 * sizeof(uint32_t)`; the caller frees
+/// section 2). Each triple occupies `3 * sizeof(uint32_t)`; the caller frees
 /// `*out` with [`crate::bytes::lr_bytes_free`].
 ///
 /// `count` counts **triples**, matching the frozen header and the
@@ -461,7 +461,7 @@ pub unsafe extern "C" fn lr_bgp_large_community_encode_set(
     )
 }
 
-/// Decode a LARGE_COMMUNITIES attribute body (RFC 8092 §2 — flat
+/// Decode a LARGE_COMMUNITIES attribute body (RFC 8092 section 2 - flat
 /// `count * 12` bytes big-endian) into a flat `uint32_t` array (3
 /// entries per community). The caller frees `*out_values` with
 /// [`crate::handle::lr_bytes_free`] and reads `*out_count` triples.
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn lr_bgp_large_community_decode_set(
 // ---- ExtendedCommunity surface ----
 
 /// Construct an `ExtendedCommunity` (RFC 4360/7153). `value` points
-/// to the six value octets in wire order — the kind byte picks their
+/// to the six value octets in wire order - the kind byte picks their
 /// layout (two-octet AS specific, IPv4-address specific, four-octet
 /// AS specific or opaque), so every wire form round-trips through
 /// this constructor unchanged.
@@ -559,7 +559,7 @@ pub unsafe extern "C" fn lr_bgp_ext_community_subtype(c: lr_bgp_ext_community_t)
 }
 
 /// Read the interpreted global-administrator field. The kind byte
-/// picks the layout (RFC 4360 §2): a two-octet-AS community yields
+/// picks the layout (RFC 4360 section 2): a two-octet-AS community yields
 /// the 2-byte AS number, an IPv4-address community yields the
 /// address as a 32-bit integer in dotted order (10.0.0.1 is
 /// 0x0A000001), a four-octet-AS community yields the 4-byte AS
@@ -588,7 +588,7 @@ pub unsafe extern "C" fn lr_bgp_ext_community_global(c: lr_bgp_ext_community_t) 
 }
 
 /// Read the interpreted local-administrator field. The kind byte
-/// picks the layout (RFC 4360 §2): a two-octet-AS community yields
+/// picks the layout (RFC 4360 section 2): a two-octet-AS community yields
 /// the 4-byte local administrator, the IPv4-address and
 /// four-octet-AS communities yield the 2-byte local administrator,
 /// and an opaque community yields the last two value octets
@@ -662,7 +662,7 @@ pub unsafe extern "C" fn lr_bgp_ext_community_free(c: lr_bgp_ext_community_t) {
 
 /// Encode an array of `lr_ext_comm_t` records (the exact 8-byte wire
 /// form each: kind, subtype, six value octets) as the on-wire
-/// EXTENDED_COMMUNITIES attribute body (RFC 4360 §3 — `count * 8`
+/// EXTENDED_COMMUNITIES attribute body (RFC 4360 section 3 - `count * 8`
 /// bytes). The caller frees `*out` with
 /// [`crate::bytes::lr_bytes_free`].
 ///
@@ -704,8 +704,8 @@ pub unsafe extern "C" fn lr_bgp_ext_community_encode_set(
     )
 }
 
-/// Decode an EXTENDED_COMMUNITIES attribute body (RFC 4360 §3 — flat
-/// `count * 8` bytes) into packed `lr_ext_comm_t` records — the same
+/// Decode an EXTENDED_COMMUNITIES attribute body (RFC 4360 section 3 - flat
+/// `count * 8` bytes) into packed `lr_ext_comm_t` records - the same
 /// shape [`lr_bgp_ext_community_encode_set`] takes, so the pair
 /// round-trips exactly. The caller frees `*out_values` with
 /// [`crate::handle::lr_bytes_free`] and reads `*out_count` records.
@@ -728,7 +728,7 @@ pub unsafe extern "C" fn lr_bgp_ext_community_decode_set(
             let slice = unsafe { std::slice::from_raw_parts(data, len) };
             let comms = ExtendedCommunity::decode_set(slice);
             let n = comms.len();
-            // Packed lr_ext_comm_t records — 8 bytes each, the same
+            // Packed lr_ext_comm_t records - 8 bytes each, the same
             // shape [`lr_bgp_ext_community_encode_set`] takes as
             // input, so the decoded output round-trips through the
             // encoder unchanged.
@@ -756,7 +756,7 @@ mod tests {
     fn ffi_community_kind_constants_match_the_helpers() {
         use super::*;
         // The #define numbering and the *_from_u8/_name helper
-        // numbering must be the same numbering — they previously
+        // numbering must be the same numbering - they previously
         // disagreed on every value (Custom=0 vs NoExport=0).
         assert_eq!(LR_COMMUNITY_KIND_NO_EXPORT, 0);
         assert_eq!(LR_COMMUNITY_KIND_NO_ADVERTISE, 1);
@@ -774,7 +774,7 @@ mod tests {
         );
         assert_eq!(kind_to_c(CommunityKind::Custom), LR_COMMUNITY_KIND_CUSTOM);
         // And the enum-cast numbering agrees (CommunityKind::NoExport
-        // is discriminant 0 — the same value the constant carries).
+        // is discriminant 0 - the same value the constant carries).
         assert_eq!(CommunityKind::NoExport as i32, LR_COMMUNITY_KIND_NO_EXPORT);
         assert_eq!(CommunityKind::Custom as i32, LR_COMMUNITY_KIND_CUSTOM);
     }
@@ -912,7 +912,7 @@ mod tests {
             len: 0,
             cap: 0,
         };
-        // `count` counts triples per the frozen header — the same
+        // `count` counts triples per the frozen header - the same
         // unit the decode counterpart's `*out_count` reports.
         let rc = unsafe { lr_bgp_large_community_encode_set(triples.as_ptr(), 2, &raw mut out) };
         assert_eq!(rc, 0);
@@ -964,8 +964,8 @@ mod tests {
 
     #[test]
     fn ffi_ext_community_new_and_readers() {
-        // Two-octet-AS form (RFC 4360 §3.1): kind 0x00, subtype 0x02,
-        // AS 64512, local 100 — the raw value octets in wire order.
+        // Two-octet-AS form (RFC 4360 section 3.1): kind 0x00, subtype 0x02,
+        // AS 64512, local 100 - the raw value octets in wire order.
         let c =
             unsafe { lr_bgp_ext_community_new(0x00, 0x02, [0xFC, 0x00, 0, 0, 0, 100].as_ptr()) };
         assert!(!c.is_null());
@@ -981,14 +981,14 @@ mod tests {
         assert_eq!(value, [0xFC, 0x00, 0, 0, 0, 100]);
         unsafe { lr_bgp_ext_community_free(c) };
 
-        // IPv4 form (RFC 4360 §3.2): kind 0x01, 10.0.0.1, local 7.
+        // IPv4 form (RFC 4360 section 3.2): kind 0x01, 10.0.0.1, local 7.
         let c = unsafe { lr_bgp_ext_community_new(0x01, 0x02, [10, 0, 0, 1, 0, 7].as_ptr()) };
         assert!(!c.is_null());
         assert_eq!(unsafe { lr_bgp_ext_community_global(c) }, 0x0A000001);
         assert_eq!(unsafe { lr_bgp_ext_community_local(c) }, 7);
         unsafe { lr_bgp_ext_community_free(c) };
 
-        // Four-octet-AS form (RFC 5668 §2): kind 0x02, AS 4200000000,
+        // Four-octet-AS form (RFC 5668 section 2): kind 0x02, AS 4200000000,
         // local 100.
         let c = unsafe {
             lr_bgp_ext_community_new(0x02, 0x02, [0xFA, 0x56, 0xEA, 0x00, 0, 100].as_ptr())
@@ -998,7 +998,7 @@ mod tests {
         assert_eq!(unsafe { lr_bgp_ext_community_local(c) }, 100);
         unsafe { lr_bgp_ext_community_free(c) };
 
-        // Opaque form (RFC 4360 §3.3): kind 0x03 — global/local read
+        // Opaque form (RFC 4360 section 3.3): kind 0x03 - global/local read
         // the opaque octets big-endian.
         let c = unsafe { lr_bgp_ext_community_new(0x03, 0x0b, [1, 2, 3, 4, 5, 6].as_ptr()) };
         assert!(!c.is_null());
@@ -1058,7 +1058,7 @@ mod tests {
         assert_eq!(rc, 0);
         assert_eq!(count, 2);
         let raw = unsafe { bytes_to_vec(&mut dec) };
-        // Packed lr_ext_comm_t records — the same shape the encoder
+        // Packed lr_ext_comm_t records - the same shape the encoder
         // takes, so the round trip is byte-identical.
         assert_eq!(raw, bytes);
     }

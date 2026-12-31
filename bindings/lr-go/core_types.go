@@ -1,5 +1,5 @@
-// Package librouting — additional foundational types that complement
-// the existing core.go: BoxedIpAddr (RFC 4291 §2.5.5.2 IPv4-mapped
+// Package librouting - additional foundational types that complement
+// the existing core.go: BoxedIpAddr (RFC 4291 section 2.5.5.2 IPv4-mapped
 // IPv6 surface), NlriFamily (RFC 4760 AFI/SAFI), RawRouteKey
 // (lr_route_key_new / lr_route_key_with_source), Preference
 // (admin_distance + metric), ReadBuf / WriteBuf owned buffer
@@ -63,9 +63,9 @@ func (a Asn) IsAS23456() bool {
 	return C.lr_asn_is_as23456(c) != 0
 }
 
-// ---- BoxedIpAddr (RFC 4291 §2.5.5.2 IPv4-mapped IPv6) ----
+// ---- BoxedIpAddr (RFC 4291 section 2.5.5.2 IPv4-mapped IPv6) ----
 //
-// The C ABI has a second IpAddr surface — boxed `IpAddr *` returned
+// The C ABI has a second IpAddr surface - boxed `IpAddr *` returned
 // by `lr_ip_addr_from_v4_bytes` / `lr_ip_addr_from_v6_bytes` /
 // `lr_ip_addr_from_bytes`, freed via `lr_ip_addr_free`. This is the
 // surface that supports `lr_ip_addr_to_ipv4_mapped` and the
@@ -126,7 +126,7 @@ func (a *BoxedIpAddr) Close() {
 	}
 }
 
-// IsIPv4MappedIPv6 reports the ::ffff:a.b.c.d form (RFC 4291 §2.5.5.2).
+// IsIPv4MappedIPv6 reports the ::ffff:a.b.c.d form (RFC 4291 section 2.5.5.2).
 func (a *BoxedIpAddr) IsIPv4MappedIPv6() bool {
 	if a.ptr == nil {
 		return false
@@ -148,7 +148,7 @@ func (a *BoxedIpAddr) ToIPv4Mapped() *BoxedIpAddr {
 }
 
 // ToIPv4Unmapped converts an IPv4-mapped IPv6 address back to the
-// plain IPv4 address it carries — the inverse of ToIPv4Mapped. Only
+// plain IPv4 address it carries - the inverse of ToIPv4Mapped. Only
 // the mapped form converts; the deprecated IPv4-compatible form and
 // every other IPv6 value return nil.
 func (a *BoxedIpAddr) ToIPv4Unmapped() *BoxedIpAddr {
@@ -187,7 +187,7 @@ func (f NlriFamily) IsLabeledUnicast() bool { return C.lr_nlri_family_is_labeled
 // IsBgpLs reports whether the family is RFC 7752 BGP-LS.
 func (f NlriFamily) IsBgpLs() bool { return C.lr_nlri_family_is_bgp_ls(f.c) != 0 }
 
-// IsBgpLsVpn reports whether the family is RFC 7752 §3 BGP-LS VPN.
+// IsBgpLsVpn reports whether the family is RFC 7752 section 3 BGP-LS VPN.
 func (f NlriFamily) IsBgpLsVpn() bool { return C.lr_nlri_family_is_bgp_ls_vpn(f.c) != 0 }
 
 // NlriFamilyIPv4Unicast returns NlriFamily{AFI=1, SAFI=1}.
@@ -218,7 +218,8 @@ func NlriFamilyIPv6LabeledUnicast() NlriFamily {
 // NlriFamilyBgpLs returns NlriFamily{AFI=16388, SAFI=71} (RFC 7752).
 func NlriFamilyBgpLs() NlriFamily { return NlriFamily{c: C.lr_nlri_family_bgp_ls()} }
 
-// NlriFamilyBgpLsVpn returns NlriFamily{AFI=16388, SAFI=72} (RFC 7752 §3).
+// NlriFamilyBgpLsVpn returns NlriFamily{AFI=16388, SAFI=72} (RFC 7752 section
+// 3).
 func NlriFamilyBgpLsVpn() NlriFamily { return NlriFamily{c: C.lr_nlri_family_bgp_ls_vpn()} }
 
 // NlriFamilyFromAddr derives the family for a BoxedIpAddr
@@ -262,7 +263,7 @@ func NewRawRouteKey(prefix CorePrefix, afiSafi uint16) (RawRouteKey, error) {
 }
 
 // NewRawRouteKeyWithSource constructs a RawRouteKey with an explicit
-// source prefix (RFC 8966 §3.1 source-specific routing).
+// source prefix (RFC 8966 section 3.1 source-specific routing).
 func NewRawRouteKeyWithSource(prefix CorePrefix, afiSafi uint16, source CorePrefix) (RawRouteKey, error) {
 	var cP, cS C.struct_lr_core_prefix_t
 	cP.addr = ipAddrToC(prefix.Addr)
@@ -296,7 +297,7 @@ func (k RawRouteKey) SourcePrefix() CorePrefix {
 
 // ---- Preference ----
 
-// Preference is the admin_distance + metric pair (RFC 4271 §9).
+// Preference is the admin_distance + metric pair (RFC 4271 section 9).
 type Preference struct {
 	AdminDistance uint32
 	Metric        uint32
@@ -312,7 +313,7 @@ func NewPreference(adminDistance, metric uint32) Preference {
 //
 // The C ABI represents Instant and Duration as plain u64
 // milliseconds. The helpers below mirror the Rust methods without
-// wrapping them in a struct — the u64 is the wire form.
+// wrapping them in a struct - the u64 is the wire form.
 
 // InstantFromMillis constructs an Instant from a u64 milliseconds value.
 func InstantFromMillis(millis uint64) uint64 {
@@ -396,7 +397,8 @@ func CRC32C(data []byte) uint32 {
 	return uint32(C.lr_crc32c((*C.uint8_t)(unsafe.Pointer(&data[0])), C.size_t(len(data))))
 }
 
-// Fletcher32 computes generic Fletcher-32 (RFC 2328 §C.4 / RFC 905 §A.3).
+// Fletcher32 computes generic Fletcher-32 (RFC 2328 section C.4 / RFC 905
+// section A.3).
 func Fletcher32(data []byte) uint32 {
 	if len(data) == 0 {
 		return uint32(C.lr_fletcher32(nil, 0))
@@ -404,7 +406,7 @@ func Fletcher32(data []byte) uint32 {
 	return uint32(C.lr_fletcher32((*C.uint8_t)(unsafe.Pointer(&data[0])), C.size_t(len(data))))
 }
 
-// OspfLsaChecksum computes the RFC 2328 §C.4 LSA checksum (Fletcher-16
+// OspfLsaChecksum computes the RFC 2328 section C.4 LSA checksum (Fletcher-16
 // over the LSA body). Returns 0 when len(lsa) < 20.
 func OspfLsaChecksum(lsa []byte) uint16 {
 	if len(lsa) < 20 {
@@ -695,7 +697,7 @@ func (w *WriteBuf) TakeBytes() ([]byte, error) {
 
 // ---- TimerQueue / TimerSpec ----
 
-// TimerSpec is one timer arm — fire-once or periodic.
+// TimerSpec is one timer arm - fire-once or periodic.
 type TimerSpec struct {
 	AfterMs    uint64
 	PeriodicMs uint64

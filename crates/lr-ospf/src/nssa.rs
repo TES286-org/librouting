@@ -1,42 +1,42 @@
-//! Not-So-Stubby Area (NSSA) support — RFC 3101.
+//! Not-So-Stubby Area (NSSA) support - RFC 3101.
 //!
 //! An NSSA is a stub area (no type-5 AS-external-LSAs and no type-4
 //! summary-ASBR-LSAs enter it) whose internal AS boundary routers may
 //! still redistribute externals *into* the area as type-7 AS-external
 //! LSAs. Type-7s are area-scoped: they flood within their NSSA only.
 //! Border routers translate selected type-7s into regular type-5s that
-//! then flood the whole AS (§3.2).
+//! then flood the whole AS (section 3.2).
 //!
 //! Wire format notes (RFC 3101 Appendix A/C):
 //!
-//! - The type-7 body is byte-identical to the type-5 body — mask,
-//!   E-bit + 24-bit metric, forwarding address, route tag — so the
+//! - The type-7 body is byte-identical to the type-5 body - mask,
+//!   E-bit + 24-bit metric, forwarding address, route tag - so the
 //!   [`crate::lsa`] type-5 codec is reused verbatim.
 //! - The P-bit ("propagate") lives in the LSA header's options field at
 //!   the same position as the Hello/DBD N-bit (bit 3, `0x08`).
 //!
 //! Selection rules implemented here:
 //!
-//! - [`originate_nssa_lsa`] enforces §2.3/§2.4: a P-bit-set type-7 must
-//!   carry a non-zero forwarding address (otherwise it is not
-//!   originated), and the type-7 default (`0.0.0.0/0`) originated by a
-//!   border router always has the P-bit clear.
+//! - [`originate_nssa_lsa`] enforces section 2.3/section 2.4: a P-bit-set
+//!   type-7 must carry a non-zero forwarding address (otherwise it is not
+//!   originated), and the type-7 default (`0.0.0.0/0`) originated by a border
+//!   router always has the P-bit clear.
 //! - [`nssa_routes`] computes the area's type-7 external candidates
-//!   (§2.5): the ASBR — or the forwarding address — must be reachable
+//!   (section 2.5): the ASBR - or the forwarding address - must be reachable
 //!   through the NSSA itself; a non-zero forwarding address must be
 //!   covered by an *intra-area* path within the NSSA (stricter than the
 //!   type-5 rule, which also accepts inter-area cover).
-//! - [`is_elected_translator`] implements the §3.1 election: among the
+//! - [`is_elected_translator`] implements the section 3.1 election: among the
 //!   area's border routers (B-bit in their router-LSAs, plus the caller
 //!   itself) the highest router ID translates; a router with the Nt-bit
-//!   set always wins (RFC 3101 Appendix B). The §3.1 "reachable as an
+//!   set always wins (RFC 3101 Appendix B). The section 3.1 "reachable as an
 //!   ASBR over the AS's transit topology" qualifier is opt-in via the
 //!   [`is_elected_translator_with_reachability`] variant, which takes
 //!   the set of router IDs reachable through the local AS's regular
 //!   areas (the union of every non-stubby, non-NSSA area's intra-area
 //!   SPF). The plain [`is_elected_translator`] form keeps the legacy
 //!   behaviour (NSSA reachability only) for backward compatibility;
-//!   embedders that want full RFC 3101 §3.1 compliance compute the
+//!   embedders that want full RFC 3101 section 3.1 compliance compute the
 //!   set once per LSDB change and pass it through.
 
 use std::collections::{BTreeMap, HashSet};
@@ -61,15 +61,15 @@ use lr_core::addr::{IpAddr, Prefix};
 /// P-bit in type-7 LSA headers (translation request).
 pub const N_P_BIT: u8 = 0x08;
 
-/// Whether a type-7 LSA header carries the P-bit (RFC 3101 §2.4).
+/// Whether a type-7 LSA header carries the P-bit (RFC 3101 section 2.4).
 pub fn p_bit_set(lsa: &Lsa) -> bool {
     lsa.header.options & N_P_BIT != 0
 }
 
 /// One candidate default route an NSSA border router injects into its
-/// NSSA (RFC 3101 §2.4): the metric of the default destination.
+/// NSSA (RFC 3101 section 2.4): the metric of the default destination.
 ///
-/// With summaries imported (the default, §2.7) the default is advertised
+/// With summaries imported (the default, section 2.7) the default is advertised
 /// as a type-7 LSA with the P-bit clear; when summaries are suppressed
 /// the caller originates a plain type-3 summary default instead (see
 /// [`crate::abr::SummaryDestination`]).
@@ -86,18 +86,18 @@ impl NssaDefault {
     }
 }
 
-/// Originate a type-7 AS-external-LSA for `dest` (RFC 3101 §2.4).
+/// Originate a type-7 AS-external-LSA for `dest` (RFC 3101 section 2.4).
 ///
 /// The LSA is area-scoped: install it only into the originating NSSA's
 /// LSDB. The P-bit is taken from [`ExternalDestination::p_bit`]. The
 /// default destination (`0.0.0.0/0`) may carry the P-bit only when
-/// originated by an internal NSSA ASBR (§2.4) — border routers use
+/// originated by an internal NSSA ASBR (section 2.4) - border routers use
 /// [`originate_nssa_default_lsa`], which forces it clear. Defaults are
-/// never translated regardless (§3.2 step (1)).
+/// never translated regardless (section 3.2 step (1)).
 ///
 /// Returns `None` for non-IPv4 destinations, when the sequence space is
-/// exhausted (§12.1.2), or when the P-bit is set but the forwarding
-/// address is zero — §2.3: such a type-7 is not originated at all.
+/// exhausted (section 12.1.2), or when the P-bit is set but the forwarding
+/// address is zero - section 2.3: such a type-7 is not originated at all.
 pub fn originate_nssa_lsa(
     router_id: u32,
     dest: &ExternalDestination,
@@ -108,8 +108,8 @@ pub fn originate_nssa_lsa(
     };
     let mask = prefix_len_to_mask(dest.prefix.prefix_len);
     let network = u32::from_be_bytes(octets) & mask;
-    // §2.3: "If the P-bit is set, the forwarding address must be
-    // non-zero" — otherwise the type-7 is not originated.
+    // section 2.3: "If the P-bit is set, the forwarding address must be
+    // non-zero" - otherwise the type-7 is not originated.
     if dest.p_bit && dest.forwarding_addr == 0 {
         return None;
     }
@@ -143,12 +143,12 @@ pub fn originate_nssa_lsa(
 }
 
 /// Build the MaxAge instance that flushes a type-7 LSA from the NSSA
-/// (RFC 2328 §14.1 via [`Lsa::maxage_flush`]).
+/// (RFC 2328 section 14.1 via [`Lsa::maxage_flush`]).
 pub fn flush_nssa_lsa(existing: &Lsa) -> Option<Lsa> {
     existing.maxage_flush()
 }
 
-/// Originate the NSSA default type-7 LSA (RFC 3101 §2.4): a type-7 for
+/// Originate the NSSA default type-7 LSA (RFC 3101 section 2.4): a type-7 for
 /// `0.0.0.0/0` with the P-bit clear, a zero forwarding address (traffic
 /// follows the border router that originated it) and the configured
 /// metric.
@@ -162,7 +162,8 @@ pub fn originate_nssa_default_lsa(
         default.metric,
         ExternalMetricType::Type2,
     );
-    dest.p_bit = false; // §2.4: border-router defaults are never translated
+    // Section 2.4: border-router defaults are never translated.
+    dest.p_bit = false;
     originate_nssa_lsa(router_id, &dest, prev_seq)
 }
 
@@ -171,41 +172,41 @@ pub fn originate_nssa_default_lsa(
 pub struct NssaCalcOpts {
     /// Whether the calculating router is a border router of the NSSA.
     /// Border routers skip type-7 defaults they would not install
-    /// (§2.5 step (3): P-bit clear defaults, and all type-7 defaults
+    /// (section 2.5 step (3): P-bit clear defaults, and all type-7 defaults
     /// when summary import is suppressed).
     pub border_router: bool,
     /// Whether the NSSA suppresses type-3 summary import ("no-summary"
-    /// mode). Border routers then ignore type-7 defaults entirely —
-    /// the area's default comes from their own type-3 default (§2.7).
+    /// mode). Border routers then ignore type-7 defaults entirely -
+    /// the area's default comes from their own type-3 default (section 2.7).
     pub summaries_suppressed: bool,
 }
 
-/// RFC 3101 §2.5: compute the type-7 external route candidates for one
+/// RFC 3101 section 2.5: compute the type-7 external route candidates for one
 /// NSSA. This is the type-7 counterpart of
 /// [`crate::external::external_routes`]:
 ///
-/// 1. skip metrics of LSInfinity (§16.4 (1) applies via §2.5);
+/// 1. skip metrics of LSInfinity (section 16.4 (1) applies via section 2.5);
 /// 2. type-7 defaults that the calculating border router must not
-///    install are skipped (§2.5 step (3) [NSSA]);
+///    install are skipped (section 2.5 step (3) [NSSA]);
 /// 3. the internal leg: with a non-zero forwarding address it must be
 ///    covered by an **intra-area** path of the NSSA (stricter than
-///    type-5's §16.4 (c), which also accepts inter-area cover); with a
+///    type-5's section 16.4 (c), which also accepts inter-area cover); with a
 ///    zero forwarding address the ASBR must be reachable within the
 ///    NSSA (type-4 legs never exist there);
-/// 4. candidates carry §16.4 metric semantics — type 1 adds the
-///    internal cost, type 2 uses the external metric only — and the
-///    best candidate per prefix is kept (§16.4 (6); type-5 and type-7
-///    metrics are directly comparable, §2.5 preamble).
+/// 4. candidates carry section 16.4 metric semantics - type 1 adds the
+///    internal cost, type 2 uses the external metric only - and the
+///    best candidate per prefix is kept (section 16.4 (6); type-5 and type-7
+///    metrics are directly comparable, section 2.5 preamble).
 ///
 /// This legacy entry point does not filter self-originated LSAs (the
 /// historical route computation kept the local router's own type-7
 /// entries visible). Callers with a local Router-ID should use
-/// [`nssa_routes_excluding_self`] to apply RFC 3101 §2.5 step (2).
+/// [`nssa_routes_excluding_self`] to apply RFC 3101 section 2.5 step (2).
 pub fn nssa_routes(lsdb: &Lsdb, spf_result: &SpfResult, opts: NssaCalcOpts) -> Vec<ExternalRoute> {
     nssa_routes_mode(lsdb, spf_result, opts, None)
 }
 
-/// RFC 3101 §2.5 step (2): compute type-7 route candidates skipping
+/// RFC 3101 section 2.5 step (2): compute type-7 route candidates skipping
 /// NSSA-LSAs originated by `local_router_id` (the intra-area routing
 /// table already carries the local router's redistributed prefixes).
 pub fn nssa_routes_excluding_self(
@@ -232,10 +233,10 @@ fn nssa_routes_mode(
         return Vec::new();
     }
 
-    // §2.5 step (3): a type-7's forwarding address must be covered by an
-    // intra-area path of the NSSA — unlike type-5s, summaries do not
+    // section 2.5 step (3): a type-7's forwarding address must be covered by an
+    // intra-area path of the NSSA - unlike type-5s, summaries do not
     // qualify. Each entry carries its next hop so the FA leg resolves a
-    // gateway (RFC 3101 §2.5 step (3), the §16.4 (c) form).
+    // gateway (RFC 3101 section 2.5 step (3), the section 16.4 (c) form).
     let covering: Vec<(Prefix, u64, Option<IpAddr>)> = spf_result
         .stub_routes
         .iter()
@@ -248,7 +249,7 @@ fn nssa_routes_mode(
         if key.ls_type != LsaTypeV2::NssaExternalLsa as u16 {
             continue;
         }
-        // §2.5 step (2): ignore self-originated type-7 LSAs.
+        // section 2.5 step (2): ignore self-originated type-7 LSAs.
         if exclude_router == Some(key.advertising_router) {
             continue;
         }
@@ -258,20 +259,20 @@ fn nssa_routes_mode(
         let metric_type = ExternalMetricType::from_e_bit(body.external_type2());
         let external_metric = body.metric_value();
         if external_metric >= LS_INFINITY {
-            continue; // §16.4 (1) via §2.5 step (1)
+            continue; // section 16.4 (1) via section 2.5 step (1)
         }
         let prefix_len = crate::lsa::mask_to_prefix_len(body.network_mask);
         let network = entry.lsa.header.link_state_id & body.network_mask;
         let is_default = prefix_len == 0 && network == 0;
         if is_default && opts.border_router && (opts.summaries_suppressed || !p_bit_set(&entry.lsa))
         {
-            // §2.5 step (3) [NSSA]: border routers only install type-7
+            // section 2.5 step (3) [NSSA]: border routers only install type-7
             // defaults with the P-bit set, and none at all when summary
             // import is suppressed (their own default wins then).
             continue;
         }
 
-        // Internal leg (§2.5 step (3)). The next hop follows the same
+        // Internal leg (section 2.5 step (3)). The next hop follows the same
         // resolution the type-5 path uses: the covering route's first
         // hop toward the forwarding address (the FA itself when the
         // covering route is connected), else the ASBR's first hop
@@ -317,12 +318,12 @@ fn nssa_routes_mode(
             border_router: None,
             forwarding_addr: body.forwarding_addr,
             next_hop,
-            // RFC 3101 §2.3: the 32-bit external route tag carried in
+            // RFC 3101 section 2.3: the 32-bit external route tag carried in
             // the type-7 LSA body (the body is byte-identical to the
             // type-5 body, RFC 3101 Appendix A). The v2 LSA body
             // always carries a 4-byte tag field (zero is
             // well-formed), so the OSPF route computation always
-            // surfaces it for type-7 externals — `Route::tag =
+            // surfaces it for type-7 externals - `Route::tag =
             // Some(route_tag)` on the resulting RIB route, and the
             // policy DSL's `ospf.tag` field reads it via the
             // `lr_policy::ospf::tag` accessor.
@@ -339,31 +340,31 @@ fn nssa_routes_mode(
     best.into_values().collect()
 }
 
-/// RFC 3101 §3.1 translator election (legacy form): among the NSSA's
-/// border routers — every router whose router-LSA in the area carries
+/// RFC 3101 section 3.1 translator election (legacy form): among the NSSA's
+/// border routers - every router whose router-LSA in the area carries
 /// the B-bit, plus `router_id` (the caller, a border router by
-/// construction) — the highest router ID performs type-7 → type-5
+/// construction) - the highest router ID performs type-7 -> type-5
 /// translation; a router advertising the Nt-bit (unconditional
 /// translator, RFC 3101 Appendix B) beats a merely higher router ID.
 ///
 /// This is the legacy form: it considers NSSA reachability only and
-/// omits the §3.1 "reachable as an ASBR over the AS's transit topology"
+/// omits the section 3.1 "reachable as an ASBR over the AS's transit topology"
 /// qualifier, which matches single-backbone deployments and is the
 /// common FRR/BIRD configuration. Embedders that want full RFC 3101
-/// §3.1 compliance — typically multi-area deployments where a border
+/// section 3.1 compliance - typically multi-area deployments where a border
 /// router visible in the NSSA's LSDB may not actually be reachable
-/// through the AS's regular areas — should call
+/// through the AS's regular areas - should call
 /// [`is_elected_translator_with_reachability`] with the set of router
 /// IDs the local AS's SPF marked reachable.
 pub fn is_elected_translator(lsdb: &Lsdb, router_id: u32) -> bool {
     is_elected_translator_with_reachability(lsdb, router_id, None)
 }
 
-/// RFC 3101 §3.1 translator election with the full reachability
+/// RFC 3101 section 3.1 translator election with the full reachability
 /// qualifier. Behaves like [`is_elected_translator`] when
 /// `reachable` is `None` (NSSA reachability only). When `reachable`
-/// is `Some(set)`, candidates — border routers and Nt-bit
-/// unconditional translators — must additionally appear in `set`,
+/// is `Some(set)`, candidates - border routers and Nt-bit
+/// unconditional translators - must additionally appear in `set`,
 /// i.e. they must be reachable from the local router through the
 /// AS's regular (non-stubby, non-NSSA) areas' intra-area SPF. A
 /// candidate that is in the NSSA's LSDB but unreachable across the
@@ -374,8 +375,8 @@ pub fn is_elected_translator(lsdb: &Lsdb, router_id: u32) -> bool {
 /// across the local router's regular-area SPF runs; `router_id`
 /// (the local router) is always considered reachable so a single-
 /// area deployment elects itself. An empty `Some(set)` returns
-/// `false` because no candidate — not even the local router — is
-/// reachable, matching the RFC 3101 §3.1 rule that translation is
+/// `false` because no candidate - not even the local router - is
+/// reachable, matching the RFC 3101 section 3.1 rule that translation is
 /// disabled when no border router is reachable across the AS.
 pub fn is_elected_translator_with_reachability(
     lsdb: &Lsdb,
@@ -385,7 +386,7 @@ pub fn is_elected_translator_with_reachability(
     // The local router is always a candidate (the caller is a border
     // router by construction); when a reachability filter is supplied,
     // the local router must be in it, otherwise no candidate is
-    // reachable and translation is disabled (§3.1).
+    // reachable and translation is disabled (section 3.1).
     if let Some(set) = reachable {
         if !set.contains(&router_id) {
             return false;
@@ -401,15 +402,15 @@ pub fn is_elected_translator_with_reachability(
         if flags & router_lsa_flags::B == 0 {
             continue; // not a border router
         }
-        // §3.1 reachability qualifier: a candidate that is not
+        // section 3.1 reachability qualifier: a candidate that is not
         // reachable through the AS's regular areas cannot be elected.
         if let Some(set) = reachable {
             if !set.contains(&key.advertising_router) {
                 continue;
             }
         }
-        // §3.1: disabled "if there exists another border router ... whose
-        // router-LSA has bit Nt set or who has a higher router ID".
+        // section 3.1: disabled "if there exists another border router ...
+        // whose router-LSA has bit Nt set or who has a higher router ID".
         if flags & router_lsa_flags::NT != 0 || key.advertising_router > router_id {
             return false;
         }
@@ -418,59 +419,60 @@ pub fn is_elected_translator_with_reachability(
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv3 NSSA route calculation (RFC 5340 §4.4.3.6 / RFC 3101 §2.5)
+// OSPFv3 NSSA route calculation (RFC 5340 section 4.4.3.6 / RFC 3101 section
+// 2.5)
 // ---------------------------------------------------------------------------
 //
 // The v3 NSSA-LSA (0x2007) shares its body shape with the v3
-// AS-External-LSA (0x4005) — [`V3AsExternalBody`] decodes both — so the
+// AS-External-LSA (0x4005) - [`V3AsExternalBody`] decodes both - so the
 // v3 type-7 calculation mirrors [`crate::external::external_routes_v3`]
 // with two protocol-mandated deviations from the type-5 path:
 //
 //   1. **The forwarding address must be covered by an intra-area path of
-//      the NSSA itself** (RFC 3101 §2.5 step (3)). The type-5 v3
+//      the NSSA itself** (RFC 3101 section 2.5 step (3)). The type-5 v3
 //      calculation admits summary routes (0x2003 / 0xA023) into its
-//      covering table; the type-7 path does not — type-7 LSAs never
+//      covering table; the type-7 path does not - type-7 LSAs never
 //      propagate beyond the area, so a type-3 summary reaching the NSSA
 //      from outside would not stay within scope. We restrict the
-//      covering table to `spf_result.routes` (the §4.8.1 intra-area
+//      covering table to `spf_result.routes` (the section 4.8.1 intra-area
 //      routes).
 //
-//   2. **The ASBR must be reachable within the NSSA** — there is no
+//   2. **The ASBR must be reachable within the NSSA** - there is no
 //      "inter-area-router-LSA leg" fallback for type-7 routes. In v2 the
 //      equivalent rule falls out of the area being a stub: type-4
 //      summary-ASBR-LSAs do not flood into NSSAs. In v3 the same applies:
 //      0x2004 / 0xA024 inter-area-router-LSAs do not flood into NSSAs,
 //      so the `asbr_legs` table the v3 type-5 path builds is empty here.
-//      We therefore consult only `spf_result.vertices` (the §4.8.1 SPF
+//      We therefore consult only `spf_result.vertices` (the section 4.8.1 SPF
 //      tree) for ASBR reachability, mirroring the v2 path's
 //      `spf_result.vertices.get(&VertexId::Router(...))` lookup.
 //
-// The default-route install rules from §2.5 step (3) [NSSA] also apply
-// in the v3 form: a border router skips type-7 defaults whose P-bit is
-// clear and skips all type-7 defaults when summary import is suppressed.
-// The v3 P-bit lives in the prefix-options byte (the
-// [`PREFIX_OPT_P`] bit), since v3 LSA headers carry no options byte
-// (RFC 5340 §A.4.2) — the prefix's P-bit is the IANA-registered
-// "Propagate" bit (RFC 5340 §A.4.1.1) and carries the §2.4 semantics
-// "this prefix should be propagated across area boundaries".
+// The default-route install rules from section 2.5 step (3) [NSSA] also apply
+// in the v3 form: a border router skips type-7 defaults whose P-bit is clear
+// and skips all type-7 defaults when summary import is suppressed. The v3 P-bit
+// lives in the prefix-options byte (the [`PREFIX_OPT_P`] bit), since v3 LSA
+// headers carry no options byte (RFC 5340 section A.4.2) - the prefix's P-bit
+// is the IANA-registered "Propagate" bit (RFC 5340 section A.4.1.1) and carries
+// the section 2.4 semantics "this prefix should be propagated across area
+// boundaries".
 
-/// Whether a v3 NSSA-LSA's prefix carries the propagate (P) bit set in
-/// the prefix-options byte (RFC 5340 §A.4.1.1 + RFC 3101 §2.4). The v3
-/// LSA header carries no options byte (RFC 5340 §A.4.2), so the
-/// propagate marker travels in the prefix-options field — the same bit
-/// the §4.8.x intra-area route computation checks for inter-area
+/// Whether a v3 NSSA-LSA's prefix carries the propagate (P) bit set in the
+/// prefix-options byte (RFC 5340 section A.4.1.1 + RFC 3101 section 2.4). The
+/// v3 LSA header carries no options byte (RFC 5340 section A.4.2), so the
+/// propagate marker travels in the prefix-options field - the same bit the
+/// section 4.8.x intra-area route computation checks for inter-area
 /// propagation.
 fn v3_p_bit_set(prefix: &V3Prefix) -> bool {
     prefix.options & PREFIX_OPT_P != 0
 }
 
 /// The v3 form of the [`nssa_routes`] selection: type-7 candidates from
-/// 0x2007 NSSA-LSAs (RFC 5340 §4.4.3.6) for one NSSA. Returns
+/// 0x2007 NSSA-LSAs (RFC 5340 section 4.4.3.6) for one NSSA. Returns
 /// [`ExternalRouteV3`] entries (the body shape is identical to the
 /// type-5 form, so the v3 external route type carries every field a
-/// type-7 needs). The two protocol deviations above — intra-area-only
-/// FA cover and intra-area-only ASBR reachability — are baked in; the
-/// default-route install rules from §2.5 step (3) [NSSA] honour
+/// type-7 needs). The two protocol deviations above - intra-area-only
+/// FA cover and intra-area-only ASBR reachability - are baked in; the
+/// default-route install rules from section 2.5 step (3) [NSSA] honour
 /// [`NssaCalcOpts`].
 pub fn nssa_routes_v3(
     lsdb: &Lsdb,
@@ -480,7 +482,7 @@ pub fn nssa_routes_v3(
     nssa_routes_v3_mode(lsdb, spf_result, opts, false, None)
 }
 
-/// RFC 3101 §2.5 step (2) form of [`nssa_routes_v3`]: skip type-7
+/// RFC 3101 section 2.5 step (2) form of [`nssa_routes_v3`]: skip type-7
 /// LSAs originated by `local_router_id`.
 pub fn nssa_routes_v3_excluding_self(
     lsdb: &Lsdb,
@@ -491,7 +493,7 @@ pub fn nssa_routes_v3_excluding_self(
     nssa_routes_v3_mode(lsdb, spf_result, opts, false, Some(local_router_id))
 }
 
-/// The Extended-LSA mode of [`nssa_routes_v3`] (RFC 8362 §4.6):
+/// The Extended-LSA mode of [`nssa_routes_v3`] (RFC 8362 section 4.6):
 /// E-Type-7-LSAs (0xA027) contribute external prefixes alongside the
 /// legacy 0x2007s. The body decoding uses [`EAsExternalLsaBody`]
 /// (the same Extended-Prefix TLV shape the E-AS-External path uses),
@@ -504,7 +506,7 @@ pub fn nssa_routes_v3_extended(
     nssa_routes_v3_mode(lsdb, spf_result, opts, true, None)
 }
 
-/// The [`nssa_routes_v3_extended`] mode with the §2.5 step (2)
+/// The [`nssa_routes_v3_extended`] mode with the section 2.5 step (2)
 /// self-originated type-7 filter for `local_router_id`.
 pub fn nssa_routes_v3_extended_excluding_self(
     lsdb: &Lsdb,
@@ -531,9 +533,9 @@ fn nssa_routes_v3_mode(
         return Vec::new();
     }
 
-    // §2.5 step (3): a type-7's forwarding address must be covered by
+    // section 2.5 step (3): a type-7's forwarding address must be covered by
     // an *intra-area* path of the NSSA. Unlike the type-5 v3 path,
-    // summary routes (0x2003 / 0xA023) are NOT admitted here — type-7
+    // summary routes (0x2003 / 0xA023) are NOT admitted here - type-7
     // LSAs do not leave the NSSA, so a summary's reachability crosses
     // the area boundary the type-7 was confined to.
     let covering: Vec<(Prefix, u64)> = spf_result
@@ -548,13 +550,13 @@ fn nssa_routes_v3_mode(
         if key.ls_type != LS_TYPE_NSSA && !(extended && e_t7) {
             continue;
         }
-        // §2.5 step (2): ignore self-originated type-7 LSAs.
+        // section 2.5 step (2): ignore self-originated type-7 LSAs.
         if exclude_router == Some(key.advertising_router) {
             continue;
         }
-        // Both LSA forms decode into the same shape — the body is
+        // Both LSA forms decode into the same shape - the body is
         // byte-identical to the v3 AS-External-LSA body (RFC 5340
-        // §A.4.7 / RFC 8362 §3.6), so the projection mirrors the
+        // section A.4.7 / RFC 8362 section 3.6), so the projection mirrors the
         // type-5 v3 path.
         let body = if e_t7 {
             match EAsExternalLsaBody::decode(&entry.lsa.body) {
@@ -580,11 +582,12 @@ fn nssa_routes_v3_mode(
             }
         };
         if body.metric >= LS_INFINITY {
-            continue; // §16.4 (1) via §2.5 step (1)
+            continue; // section 16.4 (1) via section 2.5 step (1)
         }
-        // §4.8.5: NU-marked prefixes are skipped (FRR `ospf6_asbr_lsa_add`
-        // parity). The P-bit lives in the same prefix-options byte, so
-        // we keep reading it before the NU check returns.
+        // section 4.8.5: NU-marked prefixes are skipped (FRR
+        // `ospf6_asbr_lsa_add` parity). The P-bit lives in the same
+        // prefix-options byte, so we keep reading it before the NU check
+        // returns.
         if body.prefix.options & PREFIX_OPT_NU != 0 {
             continue;
         }
@@ -595,30 +598,30 @@ fn nssa_routes_v3_mode(
             && opts.border_router
             && (opts.summaries_suppressed || !v3_p_bit_set(&body.prefix))
         {
-            // §2.5 step (3) [NSSA]: border routers only install type-7
+            // section 2.5 step (3) [NSSA]: border routers only install type-7
             // defaults whose P-bit (the prefix-options Propagate bit)
             // is set, and none at all when summary import is suppressed
             // (their own type-3 default wins then).
             continue;
         }
 
-        // Internal leg (§2.5 step (3)).
+        // Internal leg (section 2.5 step (3)).
         let (internal_cost, border_router, asbr) = if let Some(fa) = body.forwarding_addr {
             // Unspecified and link-local forwarding addresses are
-            // illegal (RFC 5340 §A.4.7) — treat them as no usable
+            // illegal (RFC 5340 section A.4.7) - treat them as no usable
             // forwarding address rather than a crash/loop source.
             let unusable = fa == [0u8; 16] || (fa[0] == 0xfe && (fa[1] & 0xc0) == 0x80);
             if unusable {
                 continue;
             }
             // The FA MUST be covered by an intra-area route of the
-            // NSSA itself — summary routes do not qualify.
+            // NSSA itself - summary routes do not qualify.
             let Some((_, cost)) = longest_covering(&covering, fa_prefix_v6(fa)) else {
                 continue; // forwarding address not intra-area reachable in the NSSA
             };
             (cost, None, key.advertising_router)
         } else {
-            // Zero FA: the ASBR itself is the internal leg — and the
+            // Zero FA: the ASBR itself is the internal leg - and the
             // ASBR must be reachable *within* the NSSA. Type-4
             // inter-area-router-LSAs do not flood into NSSAs, so there
             // is no inter-area fallback (the v3 type-5 path's
@@ -658,8 +661,9 @@ fn nssa_routes_v3_mode(
             border_router,
             forwarding_addr: body.forwarding_addr.map(IpAddr::V6),
             next_hop,
-            // RFC 3101 §2.3 / RFC 8362 §3.6 External-Prefix sub-TLV 3
-            // — the type-7 LSA's external route tag. `None` when the
+            // RFC 3101 section 2.3 / RFC 8362 section 3.6 External-Prefix
+            // sub-TLV 3
+            // - the type-7 LSA's external route tag. `None` when the
             // LSA carries no tag (the v3 T bit is clear, or the
             // Extended-LSA External-Prefix TLV carries no Route Tag
             // sub-TLV); `Some(t)` when it does. The OSPF route
@@ -679,9 +683,9 @@ fn nssa_routes_v3_mode(
     best.into_values().collect()
 }
 
-/// The calculation-relevant projection of one v3 NSSA-LSA body — the
-/// legacy 0x2007 form (RFC 5340 §A.4.7) and the E-Type-7 form
-/// (RFC 8362 §3.6 External-Prefix TLV) decode into this common shape.
+/// The calculation-relevant projection of one v3 NSSA-LSA body - the
+/// legacy 0x2007 form (RFC 5340 section A.4.7) and the E-Type-7 form
+/// (RFC 8362 section 3.6 External-Prefix TLV) decode into this common shape.
 struct V3NssaBody {
     metric: u32,
     e_bit: bool,

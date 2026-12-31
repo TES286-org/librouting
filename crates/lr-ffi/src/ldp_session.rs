@@ -1,27 +1,27 @@
-//! LDP session FSM FFI (RFC 5036 §2.5.4).
+//! LDP session FSM FFI (RFC 5036 section 2.5.4).
 //!
 //! Mirrors the public Rust API of `lr_ldp::session::{LdpSession,
 //! SessionConfig, SessionState, SessionRole, AdvertisementMode}`
 //! so an embedder can drive a single LDP session FSM without going
 //! through the daemon's `LdpEngine`. The session FSM was previously
-//! invisible across the C ABI — only the stateless PDU codec
+//! invisible across the C ABI - only the stateless PDU codec
 //! (`lr_ldp_decode` / `lr_ldp_encode_hello_pdu`) was exposed.
 //!
 //! # Surface
 //!
-//! - `lr_ldp_session_new` — construct a `LdpSession` for the active
+//! - `lr_ldp_session_new` - construct a `LdpSession` for the active
 //!   role (the local LSR initiates the TCP connection).
-//! - `lr_ldp_session_free` — drop the handle (safe on NULL).
-//! - `lr_ldp_session_state` — read the current FSM state as one of
+//! - `lr_ldp_session_free` - drop the handle (safe on NULL).
+//! - `lr_ldp_session_state` - read the current FSM state as one of
 //!   the `LR_LDP_SESSION_STATE_*` constants.
-//! - `lr_ldp_session_is_operational` — 1 when the session is in
+//! - `lr_ldp_session_is_operational` - 1 when the session is in
 //!   Operational state.
-//! - `lr_ldp_session_start` — drive the FSM with the `start` event
-//!   (RFC 5036 §2.5.4 — emits the Initialization message).
-//! - `lr_ldp_session_drain_outgoing` — drain the session's outbound
+//! - `lr_ldp_session_start` - drive the FSM with the `start` event
+//!   (RFC 5036 section 2.5.4 - emits the Initialization message).
+//! - `lr_ldp_session_drain_outgoing` - drain the session's outbound
 //!   PDU buffer (returns `lr_bytes_t` the caller frees via
 //!   `lr_bytes_free`).
-//! - `lr_ldp_session_take_events` — drain the session events the
+//! - `lr_ldp_session_take_events` - drain the session events the
 //!   drivers buffer (`start` / `tick` / `shutdown` / `feed_pdu` /
 //!   `transport_closed`) into a fixed-layout C struct array. Events
 //!   that do not fit stay queued at the front, in order, so polling
@@ -117,13 +117,13 @@ unsafe fn unbox_session(r: lr_ldp_session_t) -> Option<Box<FfiLdpSession>> {
 
 // ---- LdpSession surface ----
 
-/// Construct a `LdpSession` for the active role (RFC 5036 §2.5.2 —
+/// Construct a `LdpSession` for the active role (RFC 5036 section 2.5.2 -
 /// the local LSR initiates the TCP connection). `local_lsr_id` and
 /// `local_label_space` identify the local label space; `peer_lsr_id`
 /// and `peer_label_space` identify the peer's.
 ///
 /// `keepalive_time` is the proposed KeepAlive time (seconds, RFC
-/// 5036 §3.5.3); 0 means use the default (180 s).
+/// 5036 section 3.5.3); 0 means use the default (180 s).
 /// `max_pdu_len` is the proposed Max PDU Length (octets); 0 means
 /// use the default (4096).
 ///
@@ -195,7 +195,7 @@ pub unsafe extern "C" fn lr_ldp_session_state(r: lr_ldp_session_t) -> i32 {
     )
 }
 
-/// 1 when the session is in Operational state (RFC 5036 §2.5.4 —
+/// 1 when the session is in Operational state (RFC 5036 section 2.5.4 -
 /// the FSM has completed the Initialization negotiation and is
 /// ready to exchange label mappings). Returns 0 on a NULL handle.
 ///
@@ -213,7 +213,7 @@ pub unsafe extern "C" fn lr_ldp_session_is_operational(r: lr_ldp_session_t) -> u
     )
 }
 
-/// Drive the FSM with the `start` event (RFC 5036 §2.5.4 — emits the
+/// Drive the FSM with the `start` event (RFC 5036 section 2.5.4 - emits the
 /// Initialization message and transitions to OpenSent). `now_ms`
 /// is the wall-clock millisecond timestamp.
 ///
@@ -240,11 +240,11 @@ pub unsafe extern "C" fn lr_ldp_session_start(r: lr_ldp_session_t, now_ms: u64) 
 ///
 /// Each drained message is wrapped in a single-message LDP PDU (the
 /// smallest unit an LDP peer can decode) sized to the session's
-/// negotiated Max PDU Length — the RFC 5036 §3.5.3 default of 4096
+/// negotiated Max PDU Length - the RFC 5036 section 3.5.3 default of 4096
 /// before negotiation completes. A message that does not fit fails
 /// the whole call with the codec error (`LR_ERR_CODEC`, -5) and a
 /// diagnostic in `lr_last_error`: the peer would reject an oversized
-/// PDU with a fatal Notification (§3.5.3), so the bytes are withheld
+/// PDU with a fatal Notification (section 3.5.3), so the bytes are withheld
 /// rather than silently dropped the way a fixed undersized buffer
 /// silently dropped them.
 ///
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn lr_ldp_session_drain_outgoing(
             let messages = s.session.drain_outgoing();
             // The PDU length field counts the octets after the
             // 4-byte version+length header (the 6-byte LDP identifier
-            // plus the messages, §3.2), so a whole PDU occupies at
+            // plus the messages, section 3.2), so a whole PDU occupies at
             // most 4 + max_pdu_len bytes.
             let effective_max_pdu = s
                 .session
@@ -275,13 +275,13 @@ pub unsafe extern "C" fn lr_ldp_session_drain_outgoing(
                 .map(|n| n.max_pdu_len)
                 .unwrap_or(lr_ldp::pdu::DEFAULT_MAX_PDU_LEN);
             let mut buf = vec![0u8; 4 + effective_max_pdu as usize];
-            // Encode each LdpMessage via the LdpCodec — wrap each in
+            // Encode each LdpMessage via the LdpCodec - wrap each in
             // a single-message LdpPDU (the smallest unit an LDP peer
             // can decode) and concatenate the resulting bytes. An
             // embedder that wants per-message granularity can use the
             // existing lr_ldp_decode reader to walk the PDU stream.
             // The PDU header's sender is *this* session's LDP-ID
-            // (RFC 5036 §3.1) — the engine's own egress uses
+            // (RFC 5036 section 3.1) - the engine's own egress uses
             // cfg.local_id; the previous peer()-based value put the
             // peer's identifier on the wire.
             let codec = LdpCodec;
@@ -310,7 +310,7 @@ pub unsafe extern "C" fn lr_ldp_session_drain_outgoing(
     )
 }
 
-/// Read the peer's LDP identifier (RFC 5036 §2.2.2 — the 6-byte
+/// Read the peer's LDP identifier (RFC 5036 section 2.2.2 - the 6-byte
 /// LDP identifier the peer advertised in its Initialization
 /// message). Returns 0 on success and writes the id to `*out`; returns
 /// 1 when no peer has been established yet (the session is still in
@@ -345,7 +345,7 @@ pub unsafe extern "C" fn lr_ldp_session_peer(
     )
 }
 
-/// Read the negotiated session parameters (RFC 5036 §3.5.3 — the
+/// Read the negotiated session parameters (RFC 5036 section 3.5.3 - the
 /// KeepAlive time, Max PDU Length and other parameters the two
 /// speakers agreed on during the Initialization exchange). Returns 0
 /// on success and writes the parameters to `*out_keepalive` and
@@ -386,7 +386,7 @@ pub unsafe extern "C" fn lr_ldp_session_negotiated(
     )
 }
 
-/// Drive the FSM with a tick event (RFC 5036 §3.5.1.2 — the
+/// Drive the FSM with a tick event (RFC 5036 section 3.5.1.2 - the
 /// KeepAlive timer fires; the session emits a KeepAlive message or
 /// transitions to NonExistent on timeout). `now_ms` is the wall-clock
 /// millisecond timestamp. Returns 0 on success; the outbound PDU
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn lr_ldp_session_tick(r: lr_ldp_session_t, now_ms: u64) -
     )
 }
 
-/// Drive the FSM with a transport-closed event (RFC 5036 §2.5.4 —
+/// Drive the FSM with a transport-closed event (RFC 5036 section 2.5.4 -
 /// the TCP connection was lost). The session transitions to
 /// NonExistent; subsequent drain_outgoing / state calls reflect the
 /// new state. Returns 0 on success.
@@ -432,7 +432,7 @@ pub unsafe extern "C" fn lr_ldp_session_transport_closed(r: lr_ldp_session_t) ->
     )
 }
 
-/// Drive the FSM with a shutdown event (RFC 5036 §3.5.7 — the local
+/// Drive the FSM with a shutdown event (RFC 5036 section 3.5.7 - the local
 /// speaker initiates a graceful shutdown by sending a Shutdown
 /// Notification). `now_ms` is the wall-clock millisecond timestamp.
 /// Returns 0 on success; the outbound PDU buffer is drained separately
@@ -457,7 +457,7 @@ pub unsafe extern "C" fn lr_ldp_session_shutdown(r: lr_ldp_session_t, now_ms: u6
 
 // ---- feed_pdu + send_label_* + enqueue_notification ----
 
-/// Drive the FSM with a received, decoded PDU (RFC 5036 §2.5.4 —
+/// Drive the FSM with a received, decoded PDU (RFC 5036 section 2.5.4 -
 /// every message the peer sent rides the session's receive path).
 /// `now_ms` is the wall-clock millisecond timestamp. The `pdu`
 /// handle is borrowed, not consumed: the caller keeps ownership and
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn lr_ldp_session_feed_pdu(
     )
 }
 
-/// Queue a Label Mapping message (RFC 5036 §3.4.1). The `fec` and
+/// Queue a Label Mapping message (RFC 5036 section 3.4.1). The `fec` and
 /// `label` handles are borrowed, not consumed: the caller keeps
 /// ownership and frees them via `lr_ldp_fec_free` /
 /// `lr_ldp_label_free` when done. Returns 0 on success; the outbound
@@ -526,7 +526,7 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_mapping(
     )
 }
 
-/// Queue a Label Withdraw message (RFC 5036 §3.4.2). A NULL `label`
+/// Queue a Label Withdraw message (RFC 5036 section 3.4.2). A NULL `label`
 /// withdraws every label for the FEC. The `fec` and `label` handles
 /// are borrowed, not consumed: the caller keeps ownership and frees
 /// them via `lr_ldp_fec_free` / `lr_ldp_label_free` when done.
@@ -568,7 +568,7 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_withdraw(
     )
 }
 
-/// Queue a Label Request message (RFC 5036 §3.4.3). The `fec` handle
+/// Queue a Label Request message (RFC 5036 section 3.4.3). The `fec` handle
 /// is borrowed, not consumed: the caller keeps ownership and frees it
 /// via `lr_ldp_fec_free` when done. Returns 0 on success; the outbound
 /// PDU buffer is drained separately via
@@ -601,7 +601,7 @@ pub unsafe extern "C" fn lr_ldp_session_send_label_request(
     )
 }
 
-/// Queue a Label Release message (RFC 5036 §3.4.4). A NULL `label`
+/// Queue a Label Release message (RFC 5036 section 3.4.4). A NULL `label`
 /// releases every label for the FEC; a zero `status_code` omits
 /// the Status TLV. The `fec` and `label` handles are borrowed, not
 /// consumed: the caller keeps ownership and frees them via
@@ -672,7 +672,7 @@ pub unsafe extern "C" fn lr_ldp_session_send_address_message(
             }
             let entry_len = if is_ipv6 != 0 { 16 } else { 4 };
             // A count whose byte length overflows `usize` cannot name
-            // a readable buffer — reject with the typed error rather
+            // a readable buffer - reject with the typed error rather
             // than letting the slice arithmetic below panic (the
             // catch_unwind barrier would surface it as a generic
             // LR_ERR_PANIC instead of a typed rejection).
@@ -735,7 +735,7 @@ pub unsafe extern "C" fn lr_ldp_session_enqueue_notification(
 #[repr(i32)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum lr_ldp_session_event_kind_t {
-    /// The session reached Operational (§2.5.4). Use the
+    /// The session reached Operational (section 2.5.4). Use the
     /// `negotiated_*`, `advertisement`, `loop_detection`,
     /// `peer_path_vector_limit` and `graceful_restart_*` fields.
     SessionUp = 1,
@@ -756,25 +756,25 @@ pub enum lr_ldp_session_event_kind_t {
     /// The peer withdrew interface addresses. Same fields as
     /// AddressReceived.
     AddressWithdrawReceived = 5,
-    /// A Label Mapping arrived (§3.5.7). Use `message_id`, `fec`,
+    /// A Label Mapping arrived (section 3.5.7). Use `message_id`, `fec`,
     /// `label`, the optional `request_message_id_present` /
     /// `request_message_id` (an answer to our Label Request), and
     /// the optional `hop_count` / `path_vector` loop-detection
     /// fields.
     LabelMappingReceived = 6,
-    /// A Label Request arrived (§3.5.8). Use `message_id`, `fec`
+    /// A Label Request arrived (section 3.5.8). Use `message_id`, `fec`
     /// and the optional `hop_count` / `path_vector` fields.
     LabelRequestReceived = 7,
-    /// A Label Withdraw arrived (§3.5.10). Use `message_id`, `fec`
+    /// A Label Withdraw arrived (section 3.5.10). Use `message_id`, `fec`
     /// and the optional `label` / `label_present` (absent = all
     /// labels bound to the FEC).
     LabelWithdrawReceived = 8,
-    /// A Label Release arrived (§3.5.11). Use `message_id`, `fec`,
+    /// A Label Release arrived (section 3.5.11). Use `message_id`, `fec`,
     /// the optional `label` / `label_present`, and the optional
     /// Status fields (a Loop Detected release carries
     /// `status_code`).
     LabelReleaseReceived = 9,
-    /// A Label Abort Request arrived (§3.5.9). Use `message_id`,
+    /// A Label Abort Request arrived (section 3.5.9). Use `message_id`,
     /// `fec` and `request_message_id` (the aborted request).
     LabelAbortReceived = 10,
     /// An unrecognized message arrived. Use `u_bit` (1 = the peer
@@ -814,11 +814,11 @@ pub struct lr_ldp_session_event_t {
     /// (SessionUp); the following two fields then hold it.
     pub graceful_restart_present: u8,
     /// FT Reconnect Timeout in milliseconds (SessionUp,
-    /// RFC 3478 §2).
+    /// RFC 3478 section 2).
     pub graceful_restart_reconnect_ms: u32,
-    /// FT Recovery Time in milliseconds (SessionUp, RFC 3478 §2).
+    /// FT Recovery Time in milliseconds (SessionUp, RFC 3478 section 2).
     pub graceful_restart_recovery_ms: u32,
-    /// Why the session went down (SessionDown) — see the
+    /// Why the session went down (SessionDown) - see the
     /// `lr_ldp_session_event_kind_t::SessionDown` documentation.
     pub session_down_reason: i32,
     /// Status code (SessionDown with reason 0, NotificationReceived,
@@ -834,7 +834,7 @@ pub struct lr_ldp_session_event_t {
     pub status_present: u8,
     /// Number of entries in `addresses`.
     pub address_count: u32,
-    /// Address list — see the struct documentation.
+    /// Address list - see the struct documentation.
     pub addresses: lr_bytes_t,
     /// Message ID of the Label* message.
     pub message_id: u32,
@@ -855,11 +855,11 @@ pub struct lr_ldp_session_event_t {
     pub hop_count_present: u8,
     /// Number of LSR ids in `path_vector`.
     pub path_vector_count: u32,
-    /// Path vector — see the struct documentation.
+    /// Path vector - see the struct documentation.
     pub path_vector: lr_bytes_t,
     /// Number of entries in `fec`.
     pub fec_count: u32,
-    /// FEC element list — see the struct documentation.
+    /// FEC element list - see the struct documentation.
     pub fec: lr_bytes_t,
     /// 1 when the unrecognized message set the U bit
     /// (UnknownMessage).
@@ -1196,19 +1196,19 @@ pub unsafe extern "C" fn lr_ldp_session_take_events(
     )
 }
 
-// ---- Transport-address comparison (RFC 5036 §2.5.2) ----
+// ---- Transport-address comparison (RFC 5036 section 2.5.2) ----
 //
-// The §2.5.2 establishment decisions are pure functions of the two
+// The section 2.5.2 establishment decisions are pure functions of the two
 // transport addresses; they ride the session surface because that is
 // where an embedder consults them (before opening the TCP
 // connection).
 
-/// Compare two transport addresses per RFC 5036 §2.5.2. Returns:
+/// Compare two transport addresses per RFC 5036 section 2.5.2. Returns:
 /// - `-1` when `a < b`
 /// - `0` when `a == b`
 /// - `1` when `a > b`
 /// - `-2` (`LR_ERR_OTHER`) when the addresses are in different
-///   families (incomparable — no session can be established).
+///   families (incomparable - no session can be established).
 ///
 /// # Safety
 /// `a` must point to 4 (v4) or 16 (v6) readable bytes; `b` likewise.
@@ -1257,11 +1257,11 @@ pub unsafe extern "C" fn lr_ldp_compare_transport_addrs(
     )
 }
 
-/// The §2.5.2 role decision: the LSR with the higher transport
-/// address plays the active role (RFC 5036 §2.5.2). Returns:
+/// The section 2.5.2 role decision: the LSR with the higher transport
+/// address plays the active role (RFC 5036 section 2.5.2). Returns:
 /// - `0` = Active (local > remote)
 /// - `1` = Passive (local <= remote)
-/// - `-1` = None (different families — no session)
+/// - `-1` = None (different families - no session)
 ///
 /// # Safety
 /// See [`lr_ldp_compare_transport_addrs`].
@@ -1324,7 +1324,7 @@ mod tests {
         );
         assert_eq!(unsafe { lr_ldp_session_is_operational(s) }, 0);
 
-        // Start the session — transitions out of NonExistent.
+        // Start the session - transitions out of NonExistent.
         let rc = unsafe { lr_ldp_session_start(s, 0) };
         assert_eq!(rc, 0);
         // The state should now be OpenSent (active role sends Init
@@ -1360,9 +1360,9 @@ mod tests {
         let rc = unsafe { lr_ldp_session_drain_outgoing(s, &raw mut out) };
         assert_eq!(rc, 0);
         assert_eq!(out.len, 0);
-        // No buffer was allocated — no free needed.
+        // No buffer was allocated - no free needed.
 
-        // Start the session — drain should now carry the Init PDU.
+        // Start the session - drain should now carry the Init PDU.
         let _ = unsafe { lr_ldp_session_start(s, 0) };
         let rc = unsafe { lr_ldp_session_drain_outgoing(s, &raw mut out) };
         assert_eq!(rc, 0);
@@ -1373,7 +1373,7 @@ mod tests {
         unsafe { lr_ldp_session_free(s) };
     }
 
-    /// RFC 5036 §3.1: the PDU header's LDP identifier is the sender's
+    /// RFC 5036 section 3.1: the PDU header's LDP identifier is the sender's
     /// own. `drain_outgoing` used to stamp the *peer's* identifier
     /// there, making every PDU it produced invalid on the wire.
     #[test]
@@ -1400,7 +1400,7 @@ mod tests {
         unsafe { lr_ldp_session_free(s) };
     }
 
-    /// RFC 5036 §3.5.3: the peer rejects a PDU above the negotiated
+    /// RFC 5036 section 3.5.3: the peer rejects a PDU above the negotiated
     /// Max PDU Length with a fatal Notification. A drain carrying a
     /// message that does not fit must fail the call with the codec
     /// error instead of silently withholding the message the way the
@@ -1514,7 +1514,7 @@ mod tests {
     #[test]
     fn ffi_ldp_session_tick_does_not_panic() {
         let s = lr_ldp_session_new(0x0a000001, 0, 0x0a000002, 0, 0, 0);
-        // Start + tick — neither should panic.
+        // Start + tick - neither should panic.
         let _ = unsafe { lr_ldp_session_start(s, 0) };
         let rc = unsafe { lr_ldp_session_tick(s, 1000) };
         assert_eq!(rc, 0);
@@ -1588,7 +1588,7 @@ mod tests {
     #[test]
     fn ffi_ldp_session_address_message_rejects_overflowing_count() {
         // A count whose byte length overflows usize cannot name a
-        // readable buffer — the typed rejection predates the
+        // readable buffer - the typed rejection predates the
         // catch_unwind barrier turning the slice panic into a
         // generic LR_ERR_PANIC.
         let s = lr_ldp_session_new(0x0a000001, 0, 0x0a000002, 0, 0, 0);
@@ -1637,17 +1637,17 @@ mod tests {
     fn ffi_ldp_role_for() {
         let lower = [10u8, 0, 0, 1];
         let higher = [10u8, 0, 0, 2];
-        // local=10.0.0.1, remote=10.0.0.2 → local < remote → Passive (1).
+        // local=10.0.0.1, remote=10.0.0.2 -> local < remote -> Passive (1).
         assert_eq!(
             unsafe { lr_ldp_role_for(0, lower.as_ptr(), 0, higher.as_ptr()) },
             1,
-            "lower local → Passive"
+            "lower local -> Passive"
         );
-        // local=10.0.0.2, remote=10.0.0.1 → local > remote → Active (0).
+        // local=10.0.0.2, remote=10.0.0.1 -> local > remote -> Active (0).
         assert_eq!(
             unsafe { lr_ldp_role_for(0, higher.as_ptr(), 0, lower.as_ptr()) },
             0,
-            "higher local → Active"
+            "higher local -> Active"
         );
     }
 
@@ -1658,7 +1658,7 @@ mod tests {
         assert_eq!(
             unsafe { lr_ldp_role_for(0, v4.as_ptr(), 1, v6.as_ptr()) },
             -1,
-            "mismatched families → None (-1)"
+            "mismatched families -> None (-1)"
         );
     }
 
@@ -1720,7 +1720,7 @@ mod tests {
         pdu
     }
 
-    /// The full §2.5.4 handshake against a Rust-side passive session,
+    /// The full section 2.5.4 handshake against a Rust-side passive session,
     /// then the buffered events taken across the C ABI: the
     /// SessionUp negotiated parameters, an AddressReceived list and
     /// a LabelMappingReceived FEC/label pair all round-trip, and a
@@ -1735,13 +1735,13 @@ mod tests {
         });
         assert!(b.start(Instant(0)).is_empty());
 
-        // A's Init → B, B's [Init, KeepAlive] → A, A's KeepAlive →
+        // A's Init -> B, B's [Init, KeepAlive] -> A, A's KeepAlive ->
         // B: both sessions reach Operational.
         assert_eq!(unsafe { lr_ldp_session_start(a, 0) }, 0);
         let a_init = drain_ffi(a);
         assert!(b.feed_pdu(&decode_pdu(&a_init), Instant(0)).is_empty());
         let b_out = b.drain_outgoing();
-        assert_eq!(b_out.len(), 2, "Init + KeepAlive per §2.5.4");
+        assert_eq!(b_out.len(), 2, "Init + KeepAlive per section 2.5.4");
         let b_pdu = encode_pdu(lr_ldp::pdu::LdpId::new([10, 0, 0, 2], 0), b_out);
         let pdu = decode_to_handle(&b_pdu);
         assert_eq!(unsafe { lr_ldp_session_feed_pdu(a, pdu, 0) }, 0);
@@ -1784,7 +1784,7 @@ mod tests {
         assert_eq!(n, 1);
         assert_eq!(ev[0].kind, lr_ldp_session_event_kind_t::SessionUp as i32);
         // The FFI side proposed 180 s, the passive Rust side defaults
-        // to 15 s — the negotiation takes the minimum (§3.5.3).
+        // to 15 s - the negotiation takes the minimum (section 3.5.3).
         assert_eq!(ev[0].negotiated_keepalive_time, 15);
         assert_eq!(ev[0].negotiated_max_pdu_len, 4096);
         assert_eq!(ev[0].advertisement, 1, "Downstream Unsolicited");
@@ -1824,7 +1824,7 @@ mod tests {
         );
         let fec = unsafe { std::slice::from_raw_parts(ev[1].fec.ptr, ev[1].fec.len) };
         // The 10.0.0.1/24 mapping crossed the wire, and the wire
-        // form masks the host bits (RFC 5036 §3.4.1: trailing bits
+        // form masks the host bits (RFC 5036 section 3.4.1: trailing bits
         // are irrelevant), so the prefix that arrived is 10.0.0.0/24.
         assert_eq!(&fec[..8], &[2, 0, 24, 10, 0, 0, 0, 0]);
 
@@ -1836,8 +1836,8 @@ mod tests {
         }
     }
 
-    /// A transport close reports its SessionDown event — the reason
-    /// code names the transport — and the queue drains empty.
+    /// A transport close reports its SessionDown event - the reason
+    /// code names the transport - and the queue drains empty.
     #[test]
     fn ffi_session_transport_closed_reports_the_down_event() {
         let s = lr_ldp_session_new(0x0a000001, 0, 0x0a000002, 0, 0, 0);

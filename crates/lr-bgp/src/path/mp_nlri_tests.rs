@@ -35,7 +35,7 @@ fn mp_unreach_roundtrip() {
     assert_eq!(dec, mp);
 }
 
-/// RFC 7911 §4.3: with Add-Path negotiated every NLRI entry carries a
+/// RFC 7911 section 4.3: with Add-Path negotiated every NLRI entry carries a
 /// 4-octet path identifier ahead of the prefix, and the encoding
 /// roundtrips. Without Add-Path the identifier is absent.
 #[test]
@@ -65,7 +65,7 @@ fn mp_reach_add_path_roundtrip() {
     assert_eq!(dec, mp);
     // Each entry grew by exactly the 4 identifier octets.
     assert_eq!(enc.len(), mp.encode_ex(false).len() + 8);
-    // Decoding without the flag misparses — negotiated state must match.
+    // Decoding without the flag misparses - negotiated state must match.
     assert!(MpReach::decode_ex(&enc, false).is_none());
 }
 
@@ -83,9 +83,9 @@ fn mp_unreach_add_path_roundtrip() {
     assert_eq!(dec, mp);
 }
 
-/// RFC 7911 §4.3: an Add-Path NLRI entry whose 4-octet path-id ends
+/// RFC 7911 section 4.3: an Add-Path NLRI entry whose 4-octet path-id ends
 /// the attribute is truncated (no prefix-length byte follows) and the
-/// decoder must reject it — never index one byte past the buffer.
+/// decoder must reject it - never index one byte past the buffer.
 #[test]
 fn mp_add_path_rejects_trailing_path_id() {
     // MP_REACH: AFI/SAFI(3) | nh-len(1) | nh(16) | reserved(1) |
@@ -110,7 +110,7 @@ fn mp_add_path_rejects_trailing_path_id() {
 
 /// RFC 5549: MP_REACH_NLRI for IPv4 unicast (AFI=1, SAFI=1) with a
 /// 16-byte IPv6 next-hop. The peer must have advertised the Extended
-/// Next-Hop capability for `(1, 1, 2)` — that is enforced by the FSM,
+/// Next-Hop capability for `(1, 1, 2)` - that is enforced by the FSM,
 /// not the codec, but the codec must round-trip the wire form.
 #[test]
 fn mp_reach_ipv4_over_ipv6_roundtrip() {
@@ -126,7 +126,7 @@ fn mp_reach_ipv4_over_ipv6_roundtrip() {
     assert_eq!(enc[3], 16, "next-hop length byte");
 }
 
-/// RFC 8950 §3: a 32-byte next-hop on AFI=1 is the RFC 2545 §3
+/// RFC 8950 section 3: a 32-byte next-hop on AFI=1 is the RFC 2545 section 3
 /// global + link-local pair, built "as per Section 3 of [RFC2545]".
 /// The GUA + LL form resolves over the global address; the :: + LL
 /// and LL + LL forms forward via the link-local second slot.
@@ -156,7 +156,7 @@ fn mp_reach_ipv4_with_32_byte_next_hop_decodes_both_slots() {
 /// for IPv4 NLRI over a link-local transport: the OPEN negotiated
 /// (1, 1, 2), the global slot is the unspecified address (::) and
 /// the link-local slot names the peer (fe80::1573). The decoder
-/// must resolve the route over the link-local address — the session
+/// must resolve the route over the link-local address - the session
 /// previously reset with a Malformed Attribute List NOTIFICATION
 /// because no (1, 32) branch existed.
 #[test]
@@ -175,7 +175,7 @@ fn mp_reach_ipv4_with_32_byte_next_hop_unspecified_global_uses_link_local() {
     assert_eq!(mp.nlri[0].prefix.prefix_len, 27);
 }
 
-/// §6 posture shared with the AFI=2 branch: a 32-octet field whose
+/// section 6 posture shared with the AFI=2 branch: a 32-octet field whose
 /// second slot is not link-local is malformed and the decoder
 /// rejects it so the caller can treat the UPDATE as withdraw.
 #[test]
@@ -190,9 +190,9 @@ fn mp_reach_ipv4_with_32_byte_next_hop_rejects_non_link_local_second() {
     assert!(MpReach::decode(&enc).is_none());
 }
 
-/// RFC 8950 §3 with the draft-ietf-idr-linklocal-capability-06 §3
+/// RFC 8950 section 3 with the draft-ietf-idr-linklocal-capability-06 section 3
 /// classification: a 16-octet next hop for IPv4 NLRI is classified
-/// by the address, not the NLRI family — fe80::/10 is
+/// by the address, not the NLRI family - fe80::/10 is
 /// Link-Local-only (the FSM gates it on the transport), a global
 /// IPv6 address is the extended-next-hop form.
 #[test]
@@ -207,7 +207,7 @@ fn mp_reach_ipv4_16_byte_link_local_classifies_ll() {
     assert_eq!(dec.next_hop, MpNextHop::V6LinkLocal(ll));
 }
 
-/// RFC 8277 §3: labelled NLRI carries a label stack before the prefix.
+/// RFC 8277 section 3: labelled NLRI carries a label stack before the prefix.
 /// The plain decoders must refuse the family rather than read label
 /// octets as prefix bits, while the header-only decoder keeps working
 /// so inspection helpers can still report the family and next-hop.
@@ -260,7 +260,7 @@ fn v6_nlri() -> Vec<Nlri> {
     ))]
 }
 
-/// §3: a 16-octet fe80::/10 next hop is Link-Local-only; a 16-octet
+/// section 3: a 16-octet fe80::/10 next hop is Link-Local-only; a 16-octet
 /// other address stays the RFC 2545 global form.
 #[test]
 fn link_local_sixteen_byte_next_hop_is_classified_by_prefix() {
@@ -283,7 +283,7 @@ fn link_local_sixteen_byte_next_hop_is_classified_by_prefix() {
     assert_eq!(dec.next_hop, MpNextHop::V6Global(gua));
 }
 
-/// §6: ::/LL and LL/LL use the second (link-local) slot for
+/// section 6: ::/LL and LL/LL use the second (link-local) slot for
 /// forwarding; GUA/LL stays a global + link-local pair.
 #[test]
 fn link_local_thirty_two_byte_next_hop_uses_the_second_slot() {
@@ -305,7 +305,7 @@ fn link_local_thirty_two_byte_next_hop_uses_the_second_slot() {
     assert_eq!(decoded(ll1, ll2), MpNextHop::V6LinkLocal(ll2));
 }
 
-/// §6: a 32-octet field whose second slot is not link-local is
+/// section 6: a 32-octet field whose second slot is not link-local is
 /// malformed and must be treated as withdraw (the decoder rejects it).
 #[test]
 fn link_local_thirty_two_byte_next_hop_rejects_non_link_local_second() {
@@ -319,13 +319,13 @@ fn link_local_thirty_two_byte_next_hop_rejects_non_link_local_second() {
     assert!(MpReach::decode(&enc).is_none());
 }
 
-/// RFC 4271 §4.3 (via RFC 4760 §4, the same NLRI framing): the trailing
-/// bits past the prefix length are irrelevant. A peer that pads the
-/// last octet differently must land on the same RIB key — otherwise a
-/// padded announcement and a canonical withdrawal describe two
-/// different routes and the padded one never leaves the table. The
-/// attribute bytes are hand-built: the repo encoder already masks host
-/// bits, so a padded wire form cannot come out of it.
+/// RFC 4271 section 4.3 (via RFC 4760 section 4, the same NLRI framing): the
+/// trailing bits past the prefix length are irrelevant. A peer that pads the
+/// last octet differently must land on the same RIB key - otherwise a padded
+/// announcement and a canonical withdrawal describe two different routes and
+/// the padded one never leaves the table. The attribute bytes are hand-built:
+/// the repo encoder already masks host bits, so a padded wire form cannot come
+/// out of it.
 #[test]
 fn mp_decoders_clear_irrelevant_trailing_bits() {
     // IPv6 /65: the ninth carried octet holds 1 network bit and 7
@@ -373,8 +373,8 @@ fn mp_decoders_clear_irrelevant_trailing_bits() {
     );
 }
 
-/// RFC 4760 §3: the Reserved octet after the next hop is part of the
-/// fixed layout — an attribute value that ends with the next hop is a
+/// RFC 4760 section 3: the Reserved octet after the next hop is part of the
+/// fixed layout - an attribute value that ends with the next hop is a
 /// truncated frame. The decoder refuses it (FRR's
 /// `bgp_mp_reach_parse` fails the same input on its 5-octet minimum
 /// length) instead of accepting an empty NLRI, and the header-only

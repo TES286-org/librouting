@@ -2,7 +2,7 @@
 //! TCP, exchanging BGP OPEN + KEEPALIVE.
 //!
 //! This is the embedder pattern in miniature: the router does NOT own
-//! transports — the embedder pumps bytes via `feed_input` / `drain_output`.
+//! transports - the embedder pumps bytes via `feed_input` / `drain_output`.
 //! Here we use `std::net::TcpListener` / `TcpStream` to wire two routers
 //! together over a real socket. This exercises the same byte-stream model
 //! that an embedder would use to talk to BIRD or FRR over a TCP connection.

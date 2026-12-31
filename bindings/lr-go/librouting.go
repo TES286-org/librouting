@@ -56,7 +56,7 @@ func (r *Router) AddBGPSession(localAS, peerAS, localBGPID uint32, holdTime, kee
 //
 // restartTime and llgrStaleTime are seconds. LLGR requires GR: when llgr
 // is enabled with gracefulRestart disabled the LLGR capability is not
-// advertised (RFC 9494 §4.1). llgrMaxStale caps the stale time received
+// advertised (RFC 9494 section 4.1). llgrMaxStale caps the stale time received
 // from the peer; 0 honours the peer's value.
 func (r *Router) AddBGPSessionExt(localAS, peerAS, localBGPID uint32, holdTime, keepalive uint16, asn4 bool,
         gracefulRestart bool, restartTime uint16, llgr bool, llgrStaleTime, llgrMaxStale uint32) (uint64, error) {
@@ -123,7 +123,7 @@ func (r *Router) AddOSPFv3Session(routerID, areaID uint32) (uint64, error) {
 // defaultMetric for the border-router-injected default), MTU (0 falls back
 // to 1500), network type (Net*), the segment identities
 // (hasInterfaceIP / hasNeighborIP gate the addresses; v2 uses the IPv4
-// interface address, v3 the Router ID), and the RFC 5340 §A.3.1
+// interface address, v3 the Router ID), and the RFC 5340 section A.3.1
 // instanceID the session's v3 packets carry in header byte 14 (ignored
 // on the v2 path, whose same slot is the authentication AuType).
 // Returns the session handle.
@@ -154,7 +154,7 @@ func (r *Router) AddOSPFSessionExt(version, routerID, areaID uint32,
         return uint64(h), nil
 }
 
-// AddBabelSession adds one Babel interface session (RFC 8966 §4.2.1).
+// AddBabelSession adds one Babel interface session (RFC 8966 section 4.2.1).
 // addr is the 4-byte IPv4 or 16-byte IPv6 local address announced in
 // Hellos. Returns the session handle.
 func (r *Router) AddBabelSession(addr []byte) (uint64, error) {
@@ -232,7 +232,7 @@ func (r *Router) SetMRAI(session uint64, intervalMs uint64) error {
 }
 
 // SetAddPath enables or disables RFC 7911 Add-Path on one BGP session.
-// Call it after AddBGPSession and before StartSession — the capability is
+// Call it after AddBGPSession and before StartSession - the capability is
 // negotiated in OPEN. The peer must also offer Add-Path for it to take
 // effect; see also SetAddPathMaxPaths.
 func (r *Router) SetAddPath(session uint64, enabled bool) error {
@@ -258,7 +258,7 @@ func (r *Router) SetAddPathMaxPaths(maxPaths uint32) error {
 // route behaviors (router-wide). When enabled, an external BGP session
 // (eBGP or a confederation boundary) with no explicit import policy
 // declared via SetSessionPolicy discards received routes, and one with
-// no export policy advertises nothing (RFC 8212 §3).
+// no export policy advertises nothing (RFC 8212 section 3).
 func (r *Router) SetEbgpRequiresPolicy(enabled bool) error {
         rc := C.lr_router_set_ebgp_requires_policy(r.ptr, toCBool(enabled))
         if rc != 0 {
@@ -271,7 +271,7 @@ func (r *Router) SetEbgpRequiresPolicy(enabled bool) error {
 // (router-wide, W2.2). When enabled, an UPDATE from an external BGP
 // peer (eBGP or a confederation boundary) whose AS_PATH leftmost
 // sequence segment's first AS is not the peer's negotiated AS is
-// dropped before Adj-RIB-In. When off (the default — `no bgp
+// dropped before Adj-RIB-In. When off (the default - `no bgp
 // enforce-first-as`), the route is admitted subject to the ordinary
 // policy and safety checks. iBGP and confederation-internal sessions
 // are exempt, mirroring FRR.
@@ -284,7 +284,7 @@ func (r *Router) SetEnforceFirstAs(enabled bool) error {
 }
 
 // SetSessionPolicy declares which directions of a BGP session carry an
-// explicit policy (RFC 8212 §3). A direction left false is subject to
+// explicit policy (RFC 8212 section 3). A direction left false is subject to
 // the RFC 8212 default deny when SetEbgpRequiresPolicy(true) is active.
 // Call after AddBGPSession; unknown session handles return an error.
 func (r *Router) SetSessionPolicy(session uint64, import_, export bool) error {
@@ -306,7 +306,7 @@ type ExtNextHopTuple struct {
 
 // SetExtendedNextHop configures RFC 5549 Extended Next-Hop on a BGP
 // session. Pass an empty slice to clear. Must be called after
-// AddBGPSession and before StartSession — the capability is negotiated
+// AddBGPSession and before StartSession - the capability is negotiated
 // in OPEN.
 func (r *Router) SetExtendedNextHop(session uint64, tuples []ExtNextHopTuple) error {
         if len(tuples) == 0 {
@@ -406,8 +406,8 @@ func (r *Router) SetLocalAddress(session uint64, addr []byte) error {
 type NextHopPolicy uint8
 
 const (
-        // NextHopRole is the RFC 4271 §5.1.3/§10 default: the local
-        // address toward an external peer when one is configured, the
+        // NextHopRole is the RFC 4271 section 5.1.3/section 10 default: the
+        // local address toward an external peer when one is configured, the
         // received NEXT_HOP preserved toward an internal one.
         NextHopRole NextHopPolicy = 0
         // NextHopSelfAddress is FRR `neighbor X next-hop-self` / BIRD
@@ -444,7 +444,7 @@ func (r *Router) SetNextHopPolicy(session uint64, policy NextHopPolicy) error {
 // (W2.1) for one BGP session. When `enabled` is true (the default),
 // IPv4 unicast is implicitly active even when SetMpFamilies did not
 // list it. When false, IPv4 unicast must be added explicitly via
-// SetMpFamilies to be active — the FRR `no bgp default ipv4-unicast`
+// SetMpFamilies to be active - the FRR `no bgp default ipv4-unicast`
 // posture. Must be called before StartSession; unknown handles or
 // already-established sessions return an error.
 func (r *Router) SetDefaultIPv4Unicast(session uint64, enabled bool) error {
@@ -462,7 +462,7 @@ func (r *Router) SetDefaultIPv4Unicast(session uint64, enabled bool) error {
 // SetLocalAsTolerance configures FRR `neighbor X allowas-in N` / BIRD
 // `allow local as` (W2.3) for one BGP session. tolerance = 0 (the
 // default) rejects any occurrence of the local AS in a received
-// AS_PATH (RFC 4271 §9.1.2.15). N > 0 admits up to N occurrences
+// AS_PATH (RFC 4271 section 9.1.2.15). N > 0 admits up to N occurrences
 // (FRR `allowas-in N`, default N=1). math.MaxUint32 admits any
 // number (FRR `allowas-any`). iBGP is exempt. Must be called before
 // StartSession; unknown handles or already-established sessions
@@ -481,8 +481,8 @@ func (r *Router) SetLocalAsTolerance(session uint64, tolerance uint32) error {
 
 // SetSoftReconfigInbound configures FRR `neighbor X soft-reconfiguration
 // inbound` (W2.4) for one BGP session. When enabled is true, the
-// router retains the pre-policy Adj-RIB-In for the session — the raw
-// received routes before the import hook chain runs — so
+// router retains the pre-policy Adj-RIB-In for the session - the raw
+// received routes before the import hook chain runs - so
 // SoftReconfigInbound can re-evaluate the policy without re-fetching
 // from the peer (`clear ip bgp * soft in`). Off by default (FRR's
 // default; the cost is duplicate RIB memory per peer). Must be called
@@ -505,7 +505,7 @@ func (r *Router) SetSoftReconfigInbound(session uint64, enabled bool) error {
 // for the session, replacing the session's entries in the
 // post-policy RIB with the re-imported routes. Returns the number of
 // routes re-evaluated. No-ops (returns 0) when the session did not
-// have SetSoftReconfigInbound(true) enabled — the pre-policy RIB was
+// have SetSoftReconfigInbound(true) enabled - the pre-policy RIB was
 // not retained.
 func (r *Router) SoftReconfigInbound(session uint64) (int64, error) {
         rc := C.lr_router_soft_reconfig_inbound(r.ptr, C.uint64_t(session))
@@ -577,7 +577,7 @@ func (r *Router) OriginateV6(prefix [16]byte, prefixLen uint8, nextHop *[16]byte
 // the prefix leaves the originated set, the decision process re-runs (a
 // beaten peer path is restored; an empty set withdraws the prefix from
 // every session) and peers see the withdrawal. Returns nil and
-// withdrawn=false when the prefix was not locally originated — an
+// withdrawn=false when the prefix was not locally originated - an
 // idempotent no-op, matching FRR/BIRD "no network" on an absent
 // statement.
 func (r *Router) WithdrawV4(prefix [4]byte, prefixLen uint8) (withdrawn bool, err error) {
@@ -690,7 +690,7 @@ func (r *Router) UninstallStaticV6(prefix [16]byte, prefixLen uint8) (withdrawn 
 // admin distance. Pass nil for nextHop to install a blackhole route
 // (a kernel p2p /32 the daemon has no gateway for). metric is the
 // per-route metric within the connected protocol (lower wins); ifID
-// is a small opaque stable id the daemon allocates per interface —
+// is a small opaque stable id the daemon allocates per interface -
 // it is carried in the route's origin.peer field so a status
 // renderer can attribute the route back to the interface it came
 // from. Pass 0 when the caller does not allocate per-interface ids.
@@ -857,7 +857,7 @@ const (
 // PollEvents returns up to cap pending router events. Events beyond
 // the buffer are requeued, so polling with a small buffer loses
 // nothing. Transport-plane events (outgoing bytes, timers) never
-// surface here — bytes ride DrainOutput.
+// surface here - bytes ride DrainOutput.
 func (r *Router) PollEvents(capacity int) ([]Event, error) {
         if capacity <= 0 {
                 return nil, fmt.Errorf("PollEvents: capacity must be positive")
@@ -946,7 +946,7 @@ const (
 )
 
 // String returns the lower-case ASCII name of the kind ("bgp",
-// "ospf", "ospf3", "babel") — the same form as Rust's
+// "ospf", "ospf3", "babel") - the same form as Rust's
 // SessionSummary::kind.
 func (k SessionKind) String() string {
         switch k {
@@ -981,7 +981,7 @@ type SessionSummary struct {
         UpdatesSent        uint64
 }
 
-// OspfLsa is one OSPF LSA projection — fixed-layout header plus
+// OspfLsa is one OSPF LSA projection - fixed-layout header plus
 // the body bytes owned by Go (the caller does not need to free
 // them; they are copied out of the C buffer before it is freed).
 type OspfLsa struct {
@@ -996,8 +996,8 @@ type OspfLsa struct {
         Body              []byte
 }
 
-// OspfGraceEvent is one OSPF Graceful-Restart event (RFC 3623 §3 /
-// RFC 5187 §2). Mirrors lr_router::OspfGraceEvent.
+// OspfGraceEvent is one OSPF Graceful-Restart event (RFC 3623 section 3 /
+// RFC 5187 section 2). Mirrors lr_router::OspfGraceEvent.
 type OspfGraceEvent struct {
         Area                 uint32
         AdvertisingRouter    uint32
@@ -1085,7 +1085,7 @@ func (r *Router) OspfAreaIDs() ([]uint32, error) {
         return out, nil
 }
 
-// OspfAreaTopologyVersion returns the OSPF area topology version —
+// OspfAreaTopologyVersion returns the OSPF area topology version -
 // a monotonic counter bumped on every *content* change of a
 // topology LSA (types 1-5, 7). Mirrors
 // DefaultRouter::ospf_area_topology_version. Returns an error when
@@ -1123,7 +1123,7 @@ func (r *Router) BgpSessionIdentityHash() (uint64, error) {
 }
 
 // DrainOspfGraceEvents drains pending OSPF Graceful-Restart events
-// (RFC 3623 §3 / RFC 5187 §2). Mirrors
+// (RFC 3623 section 3 / RFC 5187 section 2). Mirrors
 // DefaultRouter::drain_ospf_grace_events. Events past capacity stay
 // queued for the next call.
 func (r *Router) DrainOspfGraceEvents(capacity int) ([]OspfGraceEvent, error) {
@@ -1153,7 +1153,7 @@ func (r *Router) DrainOspfGraceEvents(capacity int) ([]OspfGraceEvent, error) {
 // ----------------------------------------------------------------------
 
 // OspfAddVirtualLink configures a virtual link to the area border
-// router endpoint, riding through transitArea (RFC 2328 §15).
+// router endpoint, riding through transitArea (RFC 2328 section 15).
 // Returns (true, nil) when the link was added; (false, nil) when OSPF
 // is not active, the transit area is not attached, runs OSPFv3 or is
 // a stub/NSSA area, the endpoint is this router itself, or the link
@@ -1179,7 +1179,7 @@ func (r *Router) OspfRemoveVirtualLink(transitArea uint32, endpoint uint32) (boo
 }
 
 // OspfVirtualLinkUp reports whether the virtual link through
-// transitArea to endpoint is currently up (RFC 2328 §15).
+// transitArea to endpoint is currently up (RFC 2328 section 15).
 func (r *Router) OspfVirtualLinkUp(transitArea uint32, endpoint uint32) (bool, error) {
         rc := C.lr_router_ospf_virtual_link_up(r.ptr, C.uint32_t(transitArea), C.uint32_t(endpoint))
         if rc < 0 {
@@ -1189,8 +1189,8 @@ func (r *Router) OspfVirtualLinkUp(transitArea uint32, endpoint uint32) (bool, e
 }
 
 // OspfVirtualLinkSession returns the backbone session handle of an
-// up virtual link (RFC 2328 §15). Returns (handle, true, nil) when
-// the link is up; (0, false, nil) when the link is down — the embedder
+// up virtual link (RFC 2328 section 15). Returns (handle, true, nil) when
+// the link is up; (0, false, nil) when the link is down - the embedder
 // wires the transport: drain it via DrainOutput and deliver the
 // bytes to the peer endpoint's virtual session (tunnelled through
 // the transit area), feeding what returns the same way.
@@ -1207,10 +1207,10 @@ func (r *Router) OspfVirtualLinkSession(transitArea uint32, endpoint uint32) (ui
 }
 
 // OspfRedistribute redistributes one external destination on the
-// OSPFv2 plane (RFC 2328 §12.4.3). The dest handle is borrowed (the
+// OSPFv2 plane (RFC 2328 section 12.4.3). The dest handle is borrowed (the
 // caller still owns it and frees it via OspfExternalDest.Free).
 // Returns (true, nil) when the redistribution intent was recorded;
-// (false, nil) when the destination's prefix is not IPv4 — use
+// (false, nil) when the destination's prefix is not IPv4 - use
 // OspfRedistributeV3 for IPv6.
 func (r *Router) OspfRedistribute(dest *OspfExternalDest) (bool, error) {
         if dest == nil || dest.ptr == nil {
@@ -1224,8 +1224,8 @@ func (r *Router) OspfRedistribute(dest *OspfExternalDest) (bool, error) {
 }
 
 // OspfUnredistribute drops the redistribution intent covering
-// (addr/prefixLen) on the OSPFv2 plane (RFC 2328 §12.4.3, RFC 3101
-// §2.4): MaxAge-flush the self-originated type-5 / type-7 LSA from
+// (addr/prefixLen) on the OSPFv2 plane (RFC 2328 section 12.4.3, RFC 3101
+// section 2.4): MaxAge-flush the self-originated type-5 / type-7 LSA from
 // every area. Returns (true, nil) when a matching redistribution
 // existed and was flushed. addr must be 4 bytes for IPv4 (use
 // OspfUnredistributeV3 for IPv6).
@@ -1243,7 +1243,7 @@ func (r *Router) OspfUnredistribute(addr []byte, prefixLen uint8) (bool, error) 
 }
 
 // OspfRedistributeV3 redistributes one external destination on the
-// OSPFv3 plane (RFC 5340 §4.4.3.6). The dest handle is borrowed.
+// OSPFv3 plane (RFC 5340 section 4.4.3.6). The dest handle is borrowed.
 // Returns (true, nil) when the intent was recorded; (false, nil)
 // when the prefix is not IPv6 or the forwarding address is illegal.
 func (r *Router) OspfRedistributeV3(dest *OspfV3ExternalDest) (bool, error) {
@@ -1258,7 +1258,7 @@ func (r *Router) OspfRedistributeV3(dest *OspfV3ExternalDest) (bool, error) {
 }
 
 // OspfUnredistributeV3 drops the redistribution intent covering
-// (addr/prefixLen) on the OSPFv3 plane (RFC 5340 §A.4.7). addr must
+// (addr/prefixLen) on the OSPFv3 plane (RFC 5340 section A.4.7). addr must
 // be 16 bytes for IPv6.
 func (r *Router) OspfUnredistributeV3(addr []byte, prefixLen uint8) (bool, error) {
         if len(addr) != 16 {
@@ -1274,7 +1274,7 @@ func (r *Router) OspfUnredistributeV3(addr []byte, prefixLen uint8) (bool, error
 }
 
 // OspfIsAsbr reports whether at least one AS-external redistribution
-// intent is recorded (the E-bit condition of the router-LSA flags —
+// intent is recorded (the E-bit condition of the router-LSA flags -
 // lets the daemon notice the ASBR status flip and re-originate its
 // Router-LSAs immediately). Mirrors DefaultRouter::ospf_is_asbr.
 func (r *Router) OspfIsAsbr() (bool, error) {
@@ -1286,7 +1286,7 @@ func (r *Router) OspfIsAsbr() (bool, error) {
 }
 
 // OspfSetAreaType sets an attached OSPF area's type policy (RFC 2328
-// §3.6 / RFC 3101) using the full struct-value (carries the
+// section 3.6 / RFC 3101) using the full struct-value (carries the
 // border-router-injected default-route metric). The router refuses
 // to convert the backbone (areaID == 0) to a stub / NSSA kind and
 // refuses a no-op conversion; both return (false, nil). Mirrors
@@ -1302,7 +1302,7 @@ func (r *Router) OspfSetAreaType(areaID uint32, t OspfAreaType) (bool, error) {
 }
 
 // OspfSetAreaTypeKind is the legacy i32-kind variant of OspfSetAreaType
-// (RFC 2328 §3.6 / RFC 3101). It takes one of the AreaNormal /
+// (RFC 2328 section 3.6 / RFC 3101). It takes one of the AreaNormal /
 // AreaStub / AreaStubNoSummary / AreaNssa / AreaNssaNoSummary
 // constants and drops the border-router-injected default-route
 // metric to 0 (the legacy C ABI entry point lr_router_ospf_set_area_type
@@ -1321,7 +1321,7 @@ func (r *Router) OspfSetAreaTypeKind(areaID uint32, kind int32) (bool, error) {
 }
 
 // OspfAreaType reads one attached OSPF area's type policy (RFC 2328
-// §3.6 / RFC 3101). The returned values are (areaType, true, nil)
+// section 3.6 / RFC 3101). The returned values are (areaType, true, nil)
 // when the area is attached, or (OspfAreaType{}, false, nil) when the
 // area is unknown (not yet attached or already torn down). Mirrors
 // DefaultRouter::ospf_area_type.
@@ -1338,25 +1338,25 @@ func (r *Router) OspfAreaType(areaID uint32) (OspfAreaType, bool, error) {
 }
 
 // OspfRouterLsaFlags carries the Router-LSA body flags (RFC 2328
-// §A.4.2 V/E/B bits) the router should advertise for an area,
+// section A.4.2 V/E/B bits) the router should advertise for an area,
 // derived from its current state. Mirrors
 // lr_ospf::origination::RouterLsaFlags (and
 // DefaultRouter::ospf_router_lsa_flags).
 type OspfRouterLsaFlags struct {
-        // V — the router is an endpoint of a virtual link whose
-        // transit area is `areaID` (§15: the V-bit rides the transit
+        // V - the router is an endpoint of a virtual link whose
+        // transit area is `areaID` (section 15: the V-bit rides the transit
         // area's Router-LSA).
         VirtualLink bool
-        // E — at least one AS-external redistribution intent exists
-        // (the ASBR condition — §12.4.1.1).
+        // E - at least one AS-external redistribution intent exists
+        // (the ASBR condition - section 12.4.1.1).
         Asbr bool
-        // B — the router is attached to more than one OSPFv2 area
-        // (the ABR condition — §12.4.1).
+        // B - the router is attached to more than one OSPFv2 area
+        // (the ABR condition - section 12.4.1).
         Border bool
 }
 
 // OspfRouterLsaFlags reads the Router-LSA body flags (RFC 2328
-// §A.4.2 V/E/B bits) the router should advertise for `areaID`,
+// section A.4.2 V/E/B bits) the router should advertise for `areaID`,
 // derived from the router's current state. Mirrors
 // DefaultRouter::ospf_router_lsa_flags one-to-one. The daemon's
 // re-originate path consults this on every Router-LSA; embedders
@@ -1384,20 +1384,20 @@ func (r *Router) OspfRouterLsaFlags(areaID uint32) (OspfRouterLsaFlags, bool, er
 }
 
 // SetOspfDrState pushes the current DR/BDR election result (RFC 2328
-// §9.4) for the OSPF segment a session's interface attaches to.
+// section 9.4) for the OSPF segment a session's interface attaches to.
 // Mirrors DefaultRouter::set_ospf_dr_state. The embedder (the daemon
 // or an OSPF-speaking embedder) runs the election over the
-// bidirectional neighbors — lr_ospf::interface::elect is the
-// reference algorithm — and reports the elected routers here as
-// their IP interface addresses (§A.3.2 wire identity).
+// bidirectional neighbors - lr_ospf::interface::elect is the
+// reference algorithm - and reports the elected routers here as
+// their IP interface addresses (section A.3.2 wire identity).
 //
 // `session` is the handle returned by AddOspfSession* /
 // AddOspfv3Session. `dr` / `bdr` are the elected routers' IP
-// interface addresses (0.0.0.0 when none is elected — §9.4 permits a
+// interface addresses (0.0.0.0 when none is elected - section 9.4 permits a
 // no-DR / no-BDR outcome on a stub segment).
 //
 // Returns (changed, nil) where `changed` is true when the DR/BDR
-// pair changed (the §10.4 adjacency decision was re-run for the
+// pair changed (the section 10.4 adjacency decision was re-run for the
 // session's neighbor) and false when it did not. Returns (false, err)
 // on an unknown session, a non-OSPF session, or a NULL router handle.
 func (r *Router) SetOspfDrState(session uint64, dr, bdr uint32) (bool, error) {
@@ -1429,7 +1429,7 @@ func (r *Router) AddPathMaxPaths() uint32 {
         return uint32(C.lr_router_add_path_max_paths(r.ptr))
 }
 
-// RoaValidateEnabled reports whether the RFC 6811 §2 prefix-origin
+// RoaValidateEnabled reports whether the RFC 6811 section 2 prefix-origin
 // validation hook is installed at import time. Mirrors
 // DefaultRouter::roa_validate_enabled. When on, every received BGP
 // UPDATE is validated against the router's ROA table at import time;
@@ -1440,7 +1440,7 @@ func (r *Router) RoaValidateEnabled() bool {
 }
 
 // decodeSessionSummary translates one C struct into the Go form.
-// Returns a value, not a pointer — the caller already has its own
+// Returns a value, not a pointer - the caller already has its own
 // copy of the C struct on the stack.
 func decodeSessionSummary(c *C.struct_lr_session_summary_t) SessionSummary {
         var s SessionSummary
@@ -1509,14 +1509,13 @@ func cUint8ArrayToString(buf []C.uint8_t) string {
         return string(out)
 }
 
-// AddROAEntry adds one Route Origin Authorization entry to the
-// router's ROA table (RFC 6482 §3 / RFC 6811 §2). Pass exactly one
-// of `prefixV4` (4 bytes) or `prefixV6` (16 bytes); the other MUST
-// be nil. maxLength == 0 means "exact prefix length only" (the
-// common /24 case). When ROA validation is enabled via
-// SetROAValidate, the router rejects routes whose origin AS is not
-// authorized at import time. The filter DSL's roa.state accessor
-// reads the same table.
+// AddROAEntry adds one Route Origin Authorization entry to the router's ROA
+// table (RFC 6482 section 3 / RFC 6811 section 2). Pass exactly one of
+// `prefixV4` (4 bytes) or `prefixV6` (16 bytes); the other MUST be nil.
+// maxLength == 0 means "exact prefix length only" (the common /24 case). When
+// ROA validation is enabled via SetROAValidate, the router rejects routes whose
+// origin AS is not authorized at import time. The filter DSL's roa.state
+// accessor reads the same table.
 func (r *Router) AddROAEntry(prefixV4, prefixV6 []byte, prefixLen, maxLength uint8, asn uint32) error {
         var v4Ptr, v6Ptr *C.uint8_t
         if prefixV4 != nil {
@@ -1541,7 +1540,7 @@ func (r *Router) AddROAEntry(prefixV4, prefixV6 []byte, prefixLen, maxLength uin
         return nil
 }
 
-// SetROAValidate toggles RFC 6811 §2 prefix-origin validation on
+// SetROAValidate toggles RFC 6811 section 2 prefix-origin validation on
 // (enable = true) or off (false). When on, every received BGP
 // UPDATE is validated against the router's ROA table; Invalid
 // routes are rejected at import time.
@@ -1582,7 +1581,7 @@ func EncodeKeepalive() ([]byte, error) {
         return copyBytes(&b), nil
 }
 
-// EncodeOpen returns the bytes of a BGP OPEN message (RFC 4271 §4.2).
+// EncodeOpen returns the bytes of a BGP OPEN message (RFC 4271 section 4.2).
 // With as4 set, the RFC 6793 four-octet-AS capability (code 65) is
 // appended; an AS above 65535 then travels as AS_TRANS (23456) in the
 // 16-bit field. Hold time must be 0 or >= 3.
@@ -1603,7 +1602,7 @@ func EncodeOpen(myAs uint32, holdTime uint16, bgpId [4]byte, as4 bool) ([]byte, 
 }
 
 // EncodeNotification returns the bytes of a BGP NOTIFICATION message
-// (RFC 4271 §4.5): the error code, the subcode and an optional data
+// (RFC 4271 section 4.5): the error code, the subcode and an optional data
 // payload (nil for none).
 func EncodeNotification(code, subcode uint8, data []byte) ([]byte, error) {
         var b C.struct_lr_bytes_t
@@ -1626,7 +1625,7 @@ func EncodeNotification(code, subcode uint8, data []byte) ([]byte, error) {
 }
 
 // EncodeUpdateWithdrawV4 returns the bytes of a withdraw-only UPDATE
-// (RFC 4271 §4.3): every listed IPv4 prefix goes into the
+// (RFC 4271 section 4.3): every listed IPv4 prefix goes into the
 // withdrawn-routes section. IPv6 entries are rejected (the legacy
 // NLRI section carries IPv4 only).
 func EncodeUpdateWithdrawV4(prefixes []PrefixSpec) ([]byte, error) {
@@ -1644,7 +1643,7 @@ func EncodeUpdateWithdrawV4(prefixes []PrefixSpec) ([]byte, error) {
 }
 
 // EncodeUpdateAnnounceV4 returns the bytes of an announcement UPDATE
-// (RFC 4271 §4.3): ORIGIN + AS_PATH + NEXT_HOP and the IPv4 NLRI.
+// (RFC 4271 section 4.3): ORIGIN + AS_PATH + NEXT_HOP and the IPv4 NLRI.
 // origin selects the ORIGIN value (0=IGP, 1=EGP, 2=INCOMPLETE);
 // asPath is an AS_SEQUENCE in wire order (the origin AS first; nil for
 // a locally originated route); with as4 set the segments use the
@@ -1679,13 +1678,13 @@ func EncodeUpdateAnnounceV4(prefixes []PrefixSpec, nextHop [4]byte, asPath []uin
 
 // ===== BGP message inspection (parsed-form readers) =====
 //
-// `DecodeBgp` (above) returns the canonical re-encoded bytes — useful
+// `DecodeBgp` (above) returns the canonical re-encoded bytes - useful
 // for differential checks but not for reading a message's fields. The
 // `BgpMessage` type below wraps the opaque `lr_bgp_message_t` handle
 // and exposes the variant fields, mirroring `lr_bgp::BgpMessage`:
 // OPEN/UPDATE/NOTIFICATION/KEEPALIVE/ROUTE-REFRESH.
 
-// BGP message type codes (RFC 4271 §4.1 + RFC 2918).
+// BGP message type codes (RFC 4271 section 4.1 + RFC 2918).
 const (
         BGPMsgOpen         = 1
         BGPMsgUpdate       = 2
@@ -1694,7 +1693,7 @@ const (
         BGPMsgRouteRefresh = 5
 )
 
-// Route-Refresh subtype (RFC 7313 §3.2).
+// Route-Refresh subtype (RFC 7313 section 3.2).
 const (
         BGPRRSubtypeNormal = 0
         BGPRRSubtypeBoRR   = 1
@@ -1725,7 +1724,7 @@ func DecodeBgpMessage(data []byte) (*BgpMessage, error) {
         }
         m := &BgpMessage{handle: h}
         // runtime.SetFinalizer frees the handle when the wrapper leaves
-        // scope — same shape as the Bytes / Router helpers above.
+        // scope - same shape as the Bytes / Router helpers above.
         runtime.SetFinalizer(m, (*BgpMessage).Close)
         return m, nil
 }
@@ -1760,7 +1759,7 @@ func (m *BgpMessage) Kind() (uint8, error) {
         return uint8(out), nil
 }
 
-// ---- OPEN readers (RFC 4271 §4.2) ----
+// ---- OPEN readers (RFC 4271 section 4.2) ----
 
 // OpenVersion returns the OPEN version (always 4 on a well-formed message).
 func (m *BgpMessage) OpenVersion() (uint8, error) {
@@ -1831,7 +1830,7 @@ func (m *BgpMessage) OpenParamCount() (int, error) {
 }
 
 // OpenParam is one OPEN optional parameter: the type byte plus the raw
-// capability payload (RFC 5492 §3 — a sequence of
+// capability payload (RFC 5492 section 3 - a sequence of
 // `(code:1, length:1, value:length)` triples).
 type OpenParam struct {
         ParamType uint8
@@ -1871,7 +1870,7 @@ func (m *BgpMessage) OpenParams() ([]OpenParam, error) {
         return out, nil
 }
 
-// ---- NOTIFICATION readers (RFC 4271 §4.5) ----
+// ---- NOTIFICATION readers (RFC 4271 section 4.5) ----
 
 // NotificationCode returns the NOTIFICATION error code.
 func (m *BgpMessage) NotificationCode() (uint8, error) {
@@ -1962,7 +1961,7 @@ func (m *BgpMessage) RouteRefreshSubtype() (uint8, error) {
         return uint8(out), nil
 }
 
-// ---- UPDATE readers (RFC 4271 §4.3) ----
+// ---- UPDATE readers (RFC 4271 section 4.3) ----
 
 // UpdateWithdrawnCount returns the number of withdrawn routes.
 func (m *BgpMessage) UpdateWithdrawnCount() (int, error) {
@@ -2048,8 +2047,8 @@ type BgpMpNlriEntry struct {
 }
 
 // UpdateMpReachPresent returns true when the UPDATE carries an
-// MP_REACH_NLRI attribute (RFC 4760 §3). False on a non-UPDATE
-// message or when the attribute is absent — distinguishes "absent"
+// MP_REACH_NLRI attribute (RFC 4760 section 3). False on a non-UPDATE
+// message or when the attribute is absent - distinguishes "absent"
 // from "present with zero NLRI entries" the same way the C ABI's
 // present reader does.
 func (m *BgpMessage) UpdateMpReachPresent() (bool, error) {
@@ -2062,7 +2061,7 @@ func (m *BgpMessage) UpdateMpReachPresent() (bool, error) {
 
 // UpdateMpReachFamily returns the MP_REACH_NLRI address family.
 // Returns an error on a non-UPDATE message or an UPDATE without
-// MP_REACH_NLRI — use UpdateMpReachPresent to distinguish.
+// MP_REACH_NLRI - use UpdateMpReachPresent to distinguish.
 func (m *BgpMessage) UpdateMpReachFamily() (BgpMpFamily, error) {
         h, err := m.require()
         if err != nil {
@@ -2077,11 +2076,11 @@ func (m *BgpMessage) UpdateMpReachFamily() (BgpMpFamily, error) {
         return BgpMpFamily{Afi: uint16(afi), Safi: uint8(safi)}, nil
 }
 
-// UpdateMpReachNextHop returns the MP_REACH_NLRI next-hop (RFC 4760 §3
+// UpdateMpReachNextHop returns the MP_REACH_NLRI next-hop (RFC 4760 section 3
 // + RFC 5549 + RFC 2545 link-local form). Kind =
 // NextHopV6GlobalLinkLocal exposes only the global half in Addr; the
 // link-local half is dropped (matches the existing
-// BgpPathAttrs.MpReach behaviour — embedders that need both halves
+// BgpPathAttrs.MpReach behaviour - embedders that need both halves
 // read the raw attribute bytes via UpdateAttrAt for the MP_REACH_NLRI
 // index).
 func (m *BgpMessage) UpdateMpReachNextHop() (BgpNextHop, error) {
@@ -2098,9 +2097,9 @@ func (m *BgpMessage) UpdateMpReachNextHop() (BgpNextHop, error) {
 }
 
 // UpdateMpReachNlriCount returns the number of NLRI entries carried
-// inside the MP_REACH_NLRI attribute (RFC 4760 §3). Returns 0 on a
+// inside the MP_REACH_NLRI attribute (RFC 4760 section 3). Returns 0 on a
 // non-UPDATE message, an UPDATE without MP_REACH_NLRI, or an
-// MP_REACH_NLRI with zero NLRI entries — use UpdateMpReachPresent to
+// MP_REACH_NLRI with zero NLRI entries - use UpdateMpReachPresent to
 // distinguish the absent case from a zero-NLRI attribute.
 func (m *BgpMessage) UpdateMpReachNlriCount() (int, error) {
         h, err := m.require()
@@ -2111,7 +2110,7 @@ func (m *BgpMessage) UpdateMpReachNlriCount() (int, error) {
 }
 
 // UpdateMpReachNlriAt returns the MP_REACH_NLRI entry at idx (RFC 4760
-// §3 + RFC 7911 Add-Path) as a (path_id, prefix) tuple.
+// section 3 + RFC 7911 Add-Path) as a (path_id, prefix) tuple.
 func (m *BgpMessage) UpdateMpReachNlriAt(idx int) (BgpMpNlriEntry, error) {
         h, err := m.require()
         if err != nil {
@@ -2127,8 +2126,8 @@ func (m *BgpMessage) UpdateMpReachNlriAt(idx int) (BgpMpNlriEntry, error) {
 }
 
 // UpdateMpUnreachPresent returns true when the UPDATE carries an
-// MP_UNREACH_NLRI attribute (RFC 4760 §4). MP_UNREACH_NLRI with zero
-// NLRI entries is the End-of-RIB marker for an MP family — Present is
+// MP_UNREACH_NLRI attribute (RFC 4760 section 4). MP_UNREACH_NLRI with zero
+// NLRI entries is the End-of-RIB marker for an MP family - Present is
 // the only way to distinguish "EoR marker" from "no MP_UNREACH at
 // all".
 func (m *BgpMessage) UpdateMpUnreachPresent() (bool, error) {
@@ -2155,9 +2154,9 @@ func (m *BgpMessage) UpdateMpUnreachFamily() (BgpMpFamily, error) {
 }
 
 // UpdateMpUnreachNlriCount returns the number of NLRI entries carried
-// inside the MP_UNREACH_NLRI attribute (RFC 4760 §4). Returns 0 on a
+// inside the MP_UNREACH_NLRI attribute (RFC 4760 section 4). Returns 0 on a
 // non-UPDATE message, an UPDATE without MP_UNREACH_NLRI, or an
-// MP_UNREACH_NLRI with zero NLRI entries (End-of-RIB marker) — use
+// MP_UNREACH_NLRI with zero NLRI entries (End-of-RIB marker) - use
 // UpdateMpUnreachPresent to distinguish the absent case from an EoR
 // marker.
 func (m *BgpMessage) UpdateMpUnreachNlriCount() (int, error) {
@@ -2169,7 +2168,7 @@ func (m *BgpMessage) UpdateMpUnreachNlriCount() (int, error) {
 }
 
 // UpdateMpUnreachNlriAt returns the MP_UNREACH_NLRI entry at idx (RFC
-// 4760 §4 + RFC 7911 Add-Path) as a (path_id, prefix) tuple.
+// 4760 section 4 + RFC 7911 Add-Path) as a (path_id, prefix) tuple.
 func (m *BgpMessage) UpdateMpUnreachNlriAt(idx int) (BgpMpNlriEntry, error) {
         h, err := m.require()
         if err != nil {
@@ -2300,7 +2299,7 @@ func DecodeBGP(data []byte) ([]byte, error) {
         return copyBytes(&b), nil
 }
 
-// EncodeSRv6SRH encodes an SRv6 Segment Routing Header (RFC 8754 §2)
+// EncodeSRv6SRH encodes an SRv6 Segment Routing Header (RFC 8754 section 2)
 // from a flat byte slice of SIDs. Each SID is 16 bytes; `sids` must
 // have length `n * 16`. Returns the on-wire SRH bytes (8-octet fixed
 // header + segment list).
@@ -2324,7 +2323,7 @@ func EncodeSRv6SRH(sids []byte) ([]byte, error) {
         return copyBytes(&b), nil
 }
 
-// DecodeSRv6SRH decodes an SRv6 SRH (RFC 8754 §2) from `data`. Returns
+// DecodeSRv6SRH decodes an SRv6 SRH (RFC 8754 section 2) from `data`. Returns
 // the concatenation of the segment list (16 bytes per SID) and any TLV
 // bytes present in the SRH.
 func DecodeSRv6SRH(data []byte) ([]byte, error) {
@@ -2374,16 +2373,16 @@ func copyBytes(b *C.struct_lr_bytes_t) []byte {
 
 // ---- ROA store (RFC 6482 / RFC 6811 / RFC 8210, ROADMAP-v3 D2.3) ----
 
-// ROA validation outcomes (RFC 6811 §2) returned by RoaStore.Validate.
+// ROA validation outcomes (RFC 6811 section 2) returned by RoaStore.Validate.
 const (
         RoaValid    = 0
         RoaNotFound = 1
         RoaInvalid  = 2
 )
 
-// RoaEntry is one ROA record (RFC 6482 §3): the authorized prefix, the
-// longest authorized prefix length, and the origin AS. Addr is 4 bytes
-// (IPv4) or 16 bytes (IPv6). AS 0 marks the blackhole range (RFC 6483 §4).
+// RoaEntry is one ROA record (RFC 6482 section 3): the authorized prefix, the
+// longest authorized prefix length, and the origin AS. Addr is 4 bytes (IPv4)
+// or 16 bytes (IPv6). AS 0 marks the blackhole range (RFC 6483 section 4).
 type RoaEntry struct {
         Addr      []byte
         PrefixLen uint8
@@ -2391,13 +2390,14 @@ type RoaEntry struct {
         ASN       uint32
 }
 
-// RoaDelta is one record delta of a completed RTR sync (RFC 8210 §5.6/§5.7).
+// RoaDelta is one record delta of a completed RTR sync (RFC 8210 section
+// 5.6/section 5.7).
 type RoaDelta struct {
         Announce bool
         Entry    RoaEntry
 }
 
-// RouterKeyEntry is one BGPsec Router Key entry (RFC 8210 §5.10):
+// RouterKeyEntry is one BGPsec Router Key entry (RFC 8210 section 5.10):
 // the cache's attestation for one (ski, asn) pair. The SPKI is the
 // full DER subjectPublicKeyInfo blob the cache vouches for; the Go
 // binding copies the SPKI into a []byte so the value is owned and
@@ -2412,14 +2412,14 @@ type RouterKeyEntry struct {
 }
 
 // RouterKeyDelta is one BGPsec Router Key delta of a completed RTR
-// sync (RFC 8210 §5.10). Announce=true adds the entry to the
+// sync (RFC 8210 section 5.10). Announce=true adds the entry to the
 // authoritative set; Announce=false removes it.
 type RouterKeyDelta struct {
         Announce bool
         Entry    RouterKeyEntry
 }
 
-// AspaEntry is one ASPA record (RFC 8210 §5.11, SIDROPS ASPA profile):
+// AspaEntry is one ASPA record (RFC 8210 section 5.11, SIDROPS ASPA profile):
 // the cache's attestation for one customer ASN's provider set. The
 // providers are in ascending order (the Rust side canonicalises to a
 // BTreeSet<u32> so wire order does not affect equality).
@@ -2431,7 +2431,7 @@ type AspaEntry struct {
 }
 
 // AspaDelta is one ASPA delta of a completed RTR sync (RFC 8210
-// §5.11). Announce=true adds the entry to the authoritative set;
+// section 5.11). Announce=true adds the entry to the authoritative set;
 // Announce=false removes it.
 type AspaDelta struct {
         Announce bool
@@ -2498,7 +2498,7 @@ func fillCEntry(dst *C.struct_lr_roa_entry_t, e RoaEntry) error {
 // layer. RTR-learned entries are preserved. A malformed entry fails the
 // whole call atomically (nothing is applied).
 func (s *RoaStore) ReplaceStatic(entries []RoaEntry) error {
-        // An empty slice clears the layer — the C contract is
+        // An empty slice clears the layer - the C contract is
         // "NULL with len 0" and Go maps nil onto it directly.
         if len(entries) == 0 {
                 rc := C.lr_roa_store_replace_static(s.ptr, nil, 0)
@@ -2522,7 +2522,7 @@ func (s *RoaStore) ReplaceStatic(entries []RoaEntry) error {
 
 // ApplyDeltas applies one completed sync's delta batch atomically.
 // Duplicates coalesce and unknown withdrawals are no-ops (the RFC 8210
-// §5.6 / §12 code-6 semantics).
+// section 5.6 / section 12 code-6 semantics).
 func (s *RoaStore) ApplyDeltas(deltas []RoaDelta) error {
         if len(deltas) == 0 {
                 return nil
@@ -2541,7 +2541,7 @@ func (s *RoaStore) ApplyDeltas(deltas []RoaDelta) error {
         return nil
 }
 
-// ClearRTR withdraws every RTR-learned entry — the RFC 8210 §6
+// ClearRTR withdraws every RTR-learned entry - the RFC 8210 section 6
 // data-expiry and cache-change response. Static entries survive.
 func (s *RoaStore) ClearRTR() error {
         rc := C.lr_roa_store_clear_rtr(s.ptr)
@@ -2556,7 +2556,7 @@ func (s *RoaStore) Len() int {
         return int(C.lr_roa_store_len(s.ptr))
 }
 
-// Validate runs the RFC 6811 §2 validation for (prefixAddr, prefixLen,
+// Validate runs the RFC 6811 section 2 validation for (prefixAddr, prefixLen,
 // originAS). prefixAddr is 4 bytes (IPv4) or 16 bytes (IPv6). hasOrigin
 // = false (no AS_PATH) validates as RoaNotFound. Returns one of the
 // Roa* outcome constants.
@@ -2578,7 +2578,7 @@ func (s *RoaStore) Validate(prefixAddr []byte, prefixLen uint8, originAS uint32,
         return int(state), nil
 }
 
-// ===== D4.4 — redistribution / aggregation / damping =====
+// ===== D4.4 - redistribution / aggregation / damping =====
 
 // Wire protocol identifiers for AddRedistributionPipe. Mirrors
 // LrProtocol in lr_ffi.h.
@@ -2603,7 +2603,7 @@ const (
 )
 
 // PrefixSpec is one IPv4/IPv6 prefix. Addr is 4 bytes (IPv4) or
-// 16 bytes (IPv6) — the same convention as the ROA entry API.
+// 16 bytes (IPv6) - the same convention as the ROA entry API.
 type PrefixSpec struct {
         Addr      []byte
         IsIPv6    bool
@@ -2664,7 +2664,7 @@ func (r *Router) AddRedistributionPipe(source, target Protocol, metricPolicy Met
         return nil
 }
 
-// AddAggregate registers an RFC 4271 §9.2.2.2 aggregate: originated
+// AddAggregate registers an RFC 4271 section 9.2.2.2 aggregate: originated
 // with a zeroed AS_PATH + ATOMIC_AGGREGATE + AGGREGATOR while a
 // more-specific exists, withdrawn when the last one disappears.
 func (r *Router) AddAggregate(prefix PrefixSpec) error {
@@ -2693,7 +2693,7 @@ func (r *Router) RemoveAggregate(prefix PrefixSpec) error {
         return nil
 }
 
-// DampingConfig carries the RFC 2439 §4.7 tunables (mirrors
+// DampingConfig carries the RFC 2439 section 4.7 tunables (mirrors
 // lr_damping_config_t).
 type DampingConfig struct {
         AdditiveIncr         uint32
@@ -2714,7 +2714,7 @@ type Damping struct {
 
 // SetDamping installs the RFC 2439 damping import hook on the router
 // and returns the shared table handle. Drive periodic decay with
-// (*Damping).Decay — the in-process analogue of the daemon's
+// (*Damping).Decay - the in-process analogue of the daemon's
 // lr-damping-decay thread.
 func (r *Router) SetDamping(cfg DampingConfig) (*Damping, error) {
         d := C.lr_router_set_damping(r.ptr, &C.lr_damping_config_t{
@@ -2760,7 +2760,7 @@ func (d *Damping) Destroy() {
         }
 }
 
-// ===== D5.3 — policy objects: route handle, prefix-list, route-map,
+// ===== D5.3 - policy objects: route handle, prefix-list, route-map,
 // resolver =====
 
 // Route-map match condition kinds (LR_MATCH_*).
@@ -2943,7 +2943,7 @@ func (r *Route) SetNextHop(addr []byte) error {
         return nil
 }
 
-// NextHop reads the route's next hop (RFC 4271 §5.1.3). The returned
+// NextHop reads the route's next hop (RFC 4271 section 5.1.3). The returned
 // slice is 4 bytes for IPv4, 16 bytes for IPv6. ok is false when the
 // attribute is absent.
 func (r *Route) NextHop() (addr []byte, ok bool, err error) {
@@ -2967,7 +2967,7 @@ func (r *Route) NextHop() (addr []byte, ok bool, err error) {
         return out, true, nil
 }
 
-// SetLocalPref sets the BGP LOCAL_PREF (RFC 4271 §5.1.5).
+// SetLocalPref sets the BGP LOCAL_PREF (RFC 4271 section 5.1.5).
 func (r *Route) SetLocalPref(value uint32) error {
         if rc := C.lr_route_set_local_pref(r.ptr, C.uint32_t(value)); rc != 0 {
                 return fmt.Errorf("lr_route_set_local_pref: %s (rc=%d)", LastError(), int(rc))
@@ -2988,7 +2988,7 @@ func (r *Route) LocalPref() (uint32, bool, error) {
         return uint32(v), true, nil
 }
 
-// SetMed sets the BGP MULTI_EXIT_DISC (RFC 4271 §4.2.4).
+// SetMed sets the BGP MULTI_EXIT_DISC (RFC 4271 section 4.2.4).
 func (r *Route) SetMed(value uint32) error {
         if rc := C.lr_route_set_med(r.ptr, C.uint32_t(value)); rc != 0 {
                 return fmt.Errorf("lr_route_set_med: %s (rc=%d)", LastError(), int(rc))
@@ -3017,7 +3017,7 @@ func (r *Route) SetOrigin(origin byte) error {
         return nil
 }
 
-// Origin reads the BGP ORIGIN (RFC 4271 §5.1.1): 0 IGP, 1 EGP, 2
+// Origin reads the BGP ORIGIN (RFC 4271 section 5.1.1): 0 IGP, 1 EGP, 2
 // INCOMPLETE. ok is false when the attribute is absent.
 func (r *Route) Origin() (byte, bool, error) {
         var v C.uint8_t
@@ -3138,7 +3138,7 @@ func (r *Route) SetLargeCommunities(triples []uint32) error {
 
 // ExtCommunity mirrors lr_ext_comm_t (RFC 4360): the kind byte, the
 // subtype byte and the six value octets in wire order. The kind byte
-// picks the value layout — build one with ExtCommunityTwoOctetAS,
+// picks the value layout - build one with ExtCommunityTwoOctetAS,
 // ExtCommunityIPv4, ExtCommunityFourOctetAS or ExtCommunityOpaque
 // instead of assembling Value by hand.
 type ExtCommunity struct {
@@ -3148,7 +3148,7 @@ type ExtCommunity struct {
 }
 
 // ExtCommunityTwoOctetAS builds the two-octet-AS-specific form
-// (RFC 4360 §3.1): a 2-byte AS and a 4-byte local administrator.
+// (RFC 4360 section 3.1): a 2-byte AS and a 4-byte local administrator.
 // kind is normally 0x00 (transitive) or 0x40 (non-transitive).
 func ExtCommunityTwoOctetAS(kind, subtype byte, asn uint16, local uint32) ExtCommunity {
         var c ExtCommunity
@@ -3160,7 +3160,7 @@ func ExtCommunityTwoOctetAS(kind, subtype byte, asn uint16, local uint32) ExtCom
 }
 
 // ExtCommunityIPv4 builds the IPv4-address-specific form
-// (RFC 4360 §3.2): a 4-byte address and a 2-byte local
+// (RFC 4360 section 3.2): a 4-byte address and a 2-byte local
 // administrator. kind is normally 0x01 (transitive) or 0x41
 // (non-transitive).
 func ExtCommunityIPv4(kind, subtype byte, addr [4]byte, local uint16) ExtCommunity {
@@ -3172,7 +3172,7 @@ func ExtCommunityIPv4(kind, subtype byte, addr [4]byte, local uint16) ExtCommuni
 }
 
 // ExtCommunityFourOctetAS builds the four-octet-AS-specific form
-// (RFC 5668 §2): a 4-byte AS and a 2-byte local administrator.
+// (RFC 5668 section 2): a 4-byte AS and a 2-byte local administrator.
 // kind is normally 0x02 (transitive) or 0x42 (non-transitive).
 func ExtCommunityFourOctetAS(kind, subtype byte, asn uint32, local uint16) ExtCommunity {
         var c ExtCommunity
@@ -3183,14 +3183,14 @@ func ExtCommunityFourOctetAS(kind, subtype byte, asn uint32, local uint16) ExtCo
         return c
 }
 
-// ExtCommunityOpaque builds the opaque form (RFC 4360 §3.3): six
+// ExtCommunityOpaque builds the opaque form (RFC 4360 section 3.3): six
 // opaque value octets.
 func ExtCommunityOpaque(kind, subtype byte, value [6]byte) ExtCommunity {
         return ExtCommunity{Kind: kind, Subtype: subtype, Value: value}
 }
 
 // Transitive reports the kind byte's non-transitive bit (RFC 4360
-// §3.1-§3.3): bit 0x40.
+// sections 3.1-3.3): bit 0x40.
 func (c ExtCommunity) Transitive() bool { return c.Kind&0x40 == 0 }
 
 // AddExtCommunity appends one RFC 4360 extended community.
@@ -3286,16 +3286,17 @@ func (r *Route) Tag() (uint32, bool, error) {
 }
 
 // ---------------------------------------------------------------------------
-// Per-route BGP / Babel / OSPF attribute readers (RFC 4271 §5.1,
-// RFC 4456 §8, RFC 6514 §5, RFC 7311, RFC 9231 §4, RFC 8966 §3.2/§4.6.9,
-// RFC 2328 §16 / RFC 5340 §4.1). Mirrors the `lr_route_*` C ABI surface
-// defined in crates/lr-ffi/src/route_attrs.rs. Reads return (value, ok, err)
-// where ok is false when the attribute is absent so callers can
-// distinguish "no attribute" from "attribute is zero".
+// Per-route BGP / Babel / OSPF attribute readers (RFC 4271 section 5.1, RFC
+// 4456 section 8, RFC 6514 section 5, RFC 7311, RFC 9231 section 4, RFC 8966
+// section 3.2/section 4.6.9, RFC 2328 section 16 / RFC 5340 section 4.1).
+// Mirrors the `lr_route_*` C ABI surface defined in
+// crates/lr-ffi/src/route_attrs.rs. Reads return (value, ok, err) where ok is
+// false when the attribute is absent so callers can distinguish "no attribute"
+// from "attribute is zero".
 // ---------------------------------------------------------------------------
 
 // AtomicAggregate reports whether the route carries an
-// ATOMIC_AGGREGATE attribute (RFC 4271 §5.1.6).
+// ATOMIC_AGGREGATE attribute (RFC 4271 section 5.1.6).
 func (r *Route) AtomicAggregate() (bool, error) {
         var v C.uint8_t
         if rc := C.lr_route_atomic_aggregate(r.ptr, &v); rc != 0 {
@@ -3304,7 +3305,7 @@ func (r *Route) AtomicAggregate() (bool, error) {
         return v != 0, nil
 }
 
-// OriginatorID reads the ORIGINATOR_ID (RFC 4456 §8). 4-byte IPv4.
+// OriginatorID reads the ORIGINATOR_ID (RFC 4456 section 8). 4-byte IPv4.
 // ok is false when the attribute is absent.
 func (r *Route) OriginatorID() (addr [4]byte, ok bool, err error) {
         var present C.uint8_t
@@ -3318,7 +3319,7 @@ func (r *Route) OriginatorID() (addr [4]byte, ok bool, err error) {
 }
 
 // HasClusterList reports whether the route carries a CLUSTER_LIST
-// attribute (RFC 4456 §8).
+// attribute (RFC 4456 section 8).
 func (r *Route) HasClusterList() (bool, error) {
         var v C.uint8_t
         if rc := C.lr_route_has_cluster_list(r.ptr, &v); rc != 0 {
@@ -3327,7 +3328,7 @@ func (r *Route) HasClusterList() (bool, error) {
         return v != 0, nil
 }
 
-// ClusterList reads the CLUSTER_LIST (RFC 4456 §8) — flat 4-byte
+// ClusterList reads the CLUSTER_LIST (RFC 4456 section 8) - flat 4-byte
 // IPv4 Cluster-IDs.
 func (r *Route) ClusterList() ([][4]byte, error) {
         var n C.uintptr_t
@@ -3346,7 +3347,7 @@ func (r *Route) ClusterList() ([][4]byte, error) {
 }
 
 // HasOtc reports whether the route carries an OTC attribute
-// (RFC 9231 §4).
+// (RFC 9231 section 4).
 func (r *Route) HasOtc() (bool, error) {
         var v C.uint8_t
         if rc := C.lr_route_has_otc(r.ptr, &v); rc != 0 {
@@ -3355,7 +3356,7 @@ func (r *Route) HasOtc() (bool, error) {
         return v != 0, nil
 }
 
-// Otc reads the OTC value (RFC 9231 §4). ok is false when absent.
+// Otc reads the OTC value (RFC 9231 section 4). ok is false when absent.
 func (r *Route) Otc() (value uint32, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_otc(r.ptr, (*C.uint32_t)(&value), &present); rc != 0 {
@@ -3390,7 +3391,7 @@ func (r *Route) Aigp() (value uint64, ok bool, err error) {
 }
 
 // HasAggregator reports whether the route carries an AGGREGATOR
-// attribute (RFC 4271 §5.1.7 / RFC 6793 §4).
+// attribute (RFC 4271 section 5.1.7 / RFC 6793 section 4).
 func (r *Route) HasAggregator() (bool, error) {
         var v C.uint8_t
         if rc := C.lr_route_has_aggregator(r.ptr, &v); rc != 0 {
@@ -3399,8 +3400,8 @@ func (r *Route) HasAggregator() (bool, error) {
         return v != 0, nil
 }
 
-// AggregatorAsn reads the AGGREGATOR AS number (RFC 4271 §5.1.7 /
-// RFC 6793 §4). ok is false when absent.
+// AggregatorAsn reads the AGGREGATOR AS number (RFC 4271 section 5.1.7 /
+// RFC 6793 section 4). ok is false when absent.
 func (r *Route) AggregatorAsn() (value uint32, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_aggregator_asn(r.ptr, (*C.uint32_t)(&value), &present); rc != 0 {
@@ -3412,8 +3413,8 @@ func (r *Route) AggregatorAsn() (value uint32, ok bool, err error) {
         return value, true, nil
 }
 
-// AggregatorSpeaker reads the AGGREGATOR speaker IPv4 address
-// (RFC 4271 §5.1.7 / RFC 6793 §4). 4 bytes. ok is false when absent.
+// AggregatorSpeaker reads the AGGREGATOR speaker IPv4 address (RFC 4271 section
+// 5.1.7 / RFC 6793 section 4). 4 bytes. ok is false when absent.
 func (r *Route) AggregatorSpeaker() (addr [4]byte, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_aggregator_speaker(r.ptr, (*C.uint8_t)(&addr[0]), &present); rc != 0 {
@@ -3426,7 +3427,7 @@ func (r *Route) AggregatorSpeaker() (addr [4]byte, ok bool, err error) {
 }
 
 // HasPmsiTunnel reports whether the route carries a PMSI_TUNNEL
-// attribute (RFC 6514 §5).
+// attribute (RFC 6514 section 5).
 func (r *Route) HasPmsiTunnel() (bool, error) {
         var v C.uint8_t
         if rc := C.lr_route_has_pmsi_tunnel(r.ptr, &v); rc != 0 {
@@ -3435,7 +3436,7 @@ func (r *Route) HasPmsiTunnel() (bool, error) {
         return v != 0, nil
 }
 
-// PmsiTunnelFlags reads the PMSI_TUNNEL flags (RFC 6514 §5). ok is
+// PmsiTunnelFlags reads the PMSI_TUNNEL flags (RFC 6514 section 5). ok is
 // false when the attribute is absent.
 func (r *Route) PmsiTunnelFlags() (flags uint8, ok bool, err error) {
         var present C.uint8_t
@@ -3448,7 +3449,7 @@ func (r *Route) PmsiTunnelFlags() (flags uint8, ok bool, err error) {
         return flags, true, nil
 }
 
-// AsSequence reads the flat AS_SEQUENCE (RFC 4271 §5.1.2) — sets
+// AsSequence reads the flat AS_SEQUENCE (RFC 4271 section 5.1.2) - sets
 // flattened in order.
 func (r *Route) AsSequence() ([]uint32, error) {
         var n C.uintptr_t
@@ -3467,7 +3468,7 @@ func (r *Route) AsSequence() ([]uint32, error) {
 }
 
 // SetAsSequence replaces the route's AS_PATH with a flat
-// AS_SEQUENCE (RFC 4271 §5.1.2). The previous AS_PATH is overwritten.
+// AS_SEQUENCE (RFC 4271 section 5.1.2). The previous AS_PATH is overwritten.
 func (r *Route) SetAsSequence(asns []uint32) error {
         var p *C.uint32_t
         if len(asns) > 0 {
@@ -3483,7 +3484,7 @@ func (r *Route) SetAsSequence(asns []uint32) error {
         return nil
 }
 
-// PrependAs prepends asn to the route's AS_PATH (RFC 4271 §5.1.2 —
+// PrependAs prepends asn to the route's AS_PATH (RFC 4271 section 5.1.2 -
 // the standard eBGP AS_PATH prepend action).
 func (r *Route) PrependAs(asn uint32) error {
         if rc := C.lr_route_prepend_as(r.ptr, C.uint32_t(asn)); rc != 0 {
@@ -3493,7 +3494,7 @@ func (r *Route) PrependAs(asn uint32) error {
 }
 
 // RemoveCommunity removes the (asn, value) community from the
-// COMMUNITIES attribute (RFC 1997 §4). No-op when the route carries
+// COMMUNITIES attribute (RFC 1997 section 4). No-op when the route carries
 // no COMMUNITIES or the community is not present.
 func (r *Route) RemoveCommunity(asn uint32, value uint16) error {
         if rc := C.lr_route_remove_community(r.ptr, C.uint32_t(asn), C.uint16_t(value)); rc != 0 {
@@ -3503,7 +3504,7 @@ func (r *Route) RemoveCommunity(asn uint32, value uint16) error {
 }
 
 // HasBabelMetric reports whether the route carries a Babel metric
-// attribute (RFC 8966 §3.2).
+// attribute (RFC 8966 section 3.2).
 func (r *Route) HasBabelMetric() (bool, error) {
         var v C.uint8_t
         if rc := C.lr_route_has_babel_metric(r.ptr, &v); rc != 0 {
@@ -3512,8 +3513,8 @@ func (r *Route) HasBabelMetric() (bool, error) {
         return v != 0, nil
 }
 
-// BabelMetric reads the Babel primary metric (RFC 8966 §3.2 + §3.4.3).
-// ok is false when absent.
+// BabelMetric reads the Babel primary metric (RFC 8966 section 3.2 + section
+// 3.4.3). ok is false when absent.
 func (r *Route) BabelMetric() (value uint32, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_babel_metric(r.ptr, (*C.uint32_t)(&value), &present); rc != 0 {
@@ -3535,8 +3536,8 @@ func (r *Route) HasBabelSeqno() (bool, error) {
         return v != 0, nil
 }
 
-// BabelSeqno reads the Babel sequence number (RFC 8966 §3.2 + §4.6.9).
-// ok is false when absent.
+// BabelSeqno reads the Babel sequence number (RFC 8966 section 3.2 + section
+// 4.6.9). ok is false when absent.
 func (r *Route) BabelSeqno() (value uint16, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_babel_seqno(r.ptr, (*C.uint16_t)(&value), &present); rc != 0 {
@@ -3558,8 +3559,8 @@ func (r *Route) HasBabelRouterID() (bool, error) {
         return v != 0, nil
 }
 
-// BabelRouterID reads the Babel router-id (RFC 8966 §3.2 + §4.6.9),
-// 8 bytes big-endian. ok is false when absent.
+// BabelRouterID reads the Babel router-id (RFC 8966 section 3.2 + section
+// 4.6.9), 8 bytes big-endian. ok is false when absent.
 func (r *Route) BabelRouterID() (rid [8]byte, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_babel_router_id(r.ptr, (*C.uint8_t)(&rid[0]), &present); rc != 0 {
@@ -3572,7 +3573,7 @@ func (r *Route) BabelRouterID() (rid [8]byte, ok bool, err error) {
 }
 
 // HasOspfMetric1 reports whether the route carries an OSPF metric1
-// attribute (RFC 2328 §16).
+// attribute (RFC 2328 section 16).
 func (r *Route) HasOspfMetric1() (bool, error) {
         var v C.uint8_t
         if rc := C.lr_route_has_ospf_metric1(r.ptr, &v); rc != 0 {
@@ -3581,8 +3582,8 @@ func (r *Route) HasOspfMetric1() (bool, error) {
         return v != 0, nil
 }
 
-// OspfMetric1 reads the OSPF primary metric (RFC 2328 §16 /
-// RFC 5340 §4.1). ok is false when absent.
+// OspfMetric1 reads the OSPF primary metric (RFC 2328 section 16 /
+// RFC 5340 section 4.1). ok is false when absent.
 func (r *Route) OspfMetric1() (value uint32, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_ospf_metric1(r.ptr, (*C.uint32_t)(&value), &present); rc != 0 {
@@ -3604,8 +3605,8 @@ func (r *Route) HasOspfMetric2() (bool, error) {
         return v != 0, nil
 }
 
-// OspfMetric2 reads the OSPF type-2 external metric (RFC 2328 §16.4 /
-// RFC 5340 §4.8.5). ok is false when absent.
+// OspfMetric2 reads the OSPF type-2 external metric (RFC 2328 section 16.4 /
+// RFC 5340 section 4.8.5). ok is false when absent.
 func (r *Route) OspfMetric2() (value uint32, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_ospf_metric2(r.ptr, (*C.uint32_t)(&value), &present); rc != 0 {
@@ -3626,9 +3627,9 @@ func (r *Route) HasOspfTag() (bool, error) {
         return v != 0, nil
 }
 
-// OspfTag reads the OSPF external route tag (RFC 2328 §A.4.5 /
-// RFC 3101 §2.3 / RFC 5340 §A.4.7 T bit / RFC 8362 External-Prefix
-// sub-TLV 3). ok is false when absent.
+// OspfTag reads the OSPF external route tag (RFC 2328 section A.4.5 / RFC 3101
+// section 2.3 / RFC 5340 section A.4.7 T bit / RFC 8362 External-Prefix sub-TLV
+// 3). ok is false when absent.
 func (r *Route) OspfTag() (value uint32, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_ospf_tag(r.ptr, (*C.uint32_t)(&value), &present); rc != 0 {
@@ -3650,8 +3651,8 @@ func (r *Route) HasOspfRouterID() (bool, error) {
         return v != 0, nil
 }
 
-// OspfRouterID reads the OSPF advertising router (RFC 2328 §A.4 /
-// RFC 5340 §A.4). ok is false when absent.
+// OspfRouterID reads the OSPF advertising router (RFC 2328 section A.4 /
+// RFC 5340 section A.4). ok is false when absent.
 func (r *Route) OspfRouterID() (value uint32, ok bool, err error) {
         var present C.uint8_t
         if rc := C.lr_route_ospf_router_id(r.ptr, (*C.uint32_t)(&value), &present); rc != 0 {
@@ -3663,7 +3664,7 @@ func (r *Route) OspfRouterID() (value uint32, ok bool, err error) {
         return value, true, nil
 }
 
-// LrxpStoreKind reads the LRXP store-kind tag (design §4):
+// LrxpStoreKind reads the LRXP store-kind tag (design section 4):
 //
 //      0 = no LRXP attribute, 1 = verified record set, 2 = partial-raw.
 //
@@ -3680,7 +3681,7 @@ func (r *Route) LrxpStoreKind() (kind uint8, ok bool, err error) {
 }
 
 // LrxpVerified reports whether the route carries a verified LRXP
-// record set (design §4).
+// record set (design section 4).
 func (r *Route) LrxpVerified() (bool, error) {
         var v C.uint8_t
         if rc := C.lr_route_lrxp_verified(r.ptr, &v); rc != 0 {
@@ -3690,7 +3691,7 @@ func (r *Route) LrxpVerified() (bool, error) {
 }
 
 // LrxpPartialTransit reports whether the route carries partial-transit
-// LRXP forwarding material (design §4).
+// LRXP forwarding material (design section 4).
 func (r *Route) LrxpPartialTransit() (bool, error) {
         var v C.uint8_t
         if rc := C.lr_route_lrxp_partial_transit(r.ptr, &v); rc != 0 {
@@ -3700,7 +3701,7 @@ func (r *Route) LrxpPartialTransit() (bool, error) {
 }
 
 // LrxpHintRank reads the sender's best-path rank for this path
-// among its alternates (design §5.1: 1 = the path the sender itself
+// among its alternates (design section 5.1: 1 = the path the sender itself
 // uses). ok is false when the route carries no verified hint record.
 func (r *Route) LrxpHintRank() (rank uint8, ok bool, err error) {
         if rc := C.lr_route_lrxp_hint_rank(r.ptr, (*C.uint8_t)(&rank)); rc != 0 {
@@ -3711,7 +3712,7 @@ func (r *Route) LrxpHintRank() (rank uint8, ok bool, err error) {
 }
 
 // LrxpHintDampFom reads the sender's route-flap figure of merit
-// for the prefix (design §5.1: 0 when damping is off). ok is false
+// for the prefix (design section 5.1: 0 when damping is off). ok is false
 // when the route carries no verified hint record.
 func (r *Route) LrxpHintDampFom() (fom uint16, ok bool, err error) {
         if rc := C.lr_route_lrxp_hint_damp_fom(r.ptr, (*C.uint16_t)(&fom)); rc != 0 {
@@ -3724,7 +3725,7 @@ func (r *Route) LrxpHintDampFom() (fom uint16, ok bool, err error) {
 }
 
 // LrxpHintIgpCost reads the sender's IGP cost from its decision
-// point to this path's next hop (design §5.1). ok is false when
+// point to this path's next hop (design section 5.1). ok is false when
 // the route carries no verified hint record.
 func (r *Route) LrxpHintIgpCost() (cost uint32, ok bool, err error) {
         if rc := C.lr_route_lrxp_hint_igp_cost(r.ptr, (*C.uint32_t)(&cost)); rc != 0 {
@@ -3734,7 +3735,7 @@ func (r *Route) LrxpHintIgpCost() (cost uint32, ok bool, err error) {
 }
 
 // LrxpPolicyRole reads the sender's RFC 9234 role claim for this
-// session (design §5.2):
+// session (design section 5.2):
 //
 //      0 = provider, 1 = customer, 2 = RS, 3 = RS-client, 4 = peer,
 //      255 = unspecified.
@@ -3749,7 +3750,7 @@ func (r *Route) LrxpPolicyRole() (role uint8, ok bool, err error) {
 }
 
 // LrxpOriginAs reads the origin AS the attestation authorises for
-// this announcement set (design §5.3). ok is false when the route
+// this announcement set (design section 5.3). ok is false when the route
 // carries no verified origin record.
 func (r *Route) LrxpOriginAs() (asn uint32, ok bool, err error) {
         if rc := C.lr_route_lrxp_origin_as(r.ptr, (*C.uint32_t)(&asn)); rc != 0 {
@@ -3759,8 +3760,8 @@ func (r *Route) LrxpOriginAs() (asn uint32, ok bool, err error) {
 }
 
 // LrxpOriginMaxValidLen reads the maximum prefix length the origin
-// authorises for this announcement set (design §5.3: the ROA
-// maxLength idea, RFC 6811 §3, without the PKI). ok is false when
+// authorises for this announcement set (design section 5.3: the ROA
+// maxLength idea, RFC 6811 section 3, without the PKI). ok is false when
 // the route carries no verified origin record.
 func (r *Route) LrxpOriginMaxValidLen() (maxLen uint8, ok bool, err error) {
         if rc := C.lr_route_lrxp_origin_max_valid_len(r.ptr, (*C.uint8_t)(&maxLen)); rc != 0 {
@@ -3770,7 +3771,7 @@ func (r *Route) LrxpOriginMaxValidLen() (maxLen uint8, ok bool, err error) {
 }
 
 // LrxpOriginExpiry reads the absolute timestamp after which
-// downstream speakers stop trusting the record (design §5.3).
+// downstream speakers stop trusting the record (design section 5.3).
 // ok is false when the route carries no verified origin record.
 func (r *Route) LrxpOriginExpiry() (expiry uint32, ok bool, err error) {
         if rc := C.lr_route_lrxp_origin_expiry(r.ptr, (*C.uint32_t)(&expiry)); rc != 0 {
@@ -3810,7 +3811,7 @@ func (l *PrefixList) Free() {
 }
 
 // Add appends one entry with FRR `ip prefix-list` ge/le semantics:
-// ge = 0 (or le = 0) means unset — the entry matches the prefix
+// ge = 0 (or le = 0) means unset - the entry matches the prefix
 // length exactly; ge alone widens le to the family maximum (32 /
 // 128); le = 255 means no upper bound; an impossible window (ge
 // below the prefix length, le below the prefix length or above the
@@ -4032,7 +4033,7 @@ type CommunityEntry struct {
 
 // AddCommunityList registers a community list under name and returns
 // its numeric list id. The per-entry communities arrays are copied
-// into C memory for the duration of the call — storing a Go pointer
+// into C memory for the duration of the call - storing a Go pointer
 // inside the Go-allocated entry array would trip cgo's
 // "Go pointer to Go pointer" check and panic at the call.
 func (r *Resolver) AddCommunityList(name string, entries []CommunityEntry) (int32, error) {
@@ -4078,7 +4079,7 @@ func (r *Resolver) AddCommunityList(name string, entries []CommunityEntry) (int3
         return int32(id), nil
 }
 
-// ===== D5.2 — Filter DSL: compile / evaluate / free =====
+// ===== D5.2 - Filter DSL: compile / evaluate / free =====
 
 // lr_filter_evaluate verdicts (LR_FILTER_*).
 const (
@@ -4138,13 +4139,13 @@ func (f *CompiledFilter) Name() (string, error) {
 // Evaluate runs the filter against the route (mutations persist) with
 // the built-in route-backed context: attribute reads and writes
 // operate on the route handle itself and `roa.state` is not-found
-// (the route carries no RPKI data). Full context control — including
-// the RFC 6811 ROA override — lives in the C ABI's
+// (the route carries no RPKI data). Full context control - including
+// the RFC 6811 ROA override - lives in the C ABI's
 // lr_filter_context_t callback table. Returns one of the Filter*
 // verdict constants; for FilterReject, reason carries the
 // `reject with` payload when present. A runtime error (undefined
 // variable, type error, overflow) also evaluates to FilterReject
-// with the error text as reason — a broken filter fails closed.
+// with the error text as reason - a broken filter fails closed.
 func (f *CompiledFilter) Evaluate(route *Route) (int32, string, error) {
         var verdict C.int32_t
         var reason C.struct_lr_bytes_t
@@ -4162,14 +4163,15 @@ func (f *CompiledFilter) Evaluate(route *Route) (int32, string, error) {
         return int32(verdict), out, nil
 }
 
-// ---- RTR client (RFC 8210 §6-§8 RPKI-Router protocol state machine) ----
+// ---- RTR client (RFC 8210 sections 6-8 RPKI-Router protocol state machine)
+// ----
 //
 // Mirrors the public Rust API of lr_bgp::rtr::client::{RtrClient,
 // ClientStep, RoaDelta} so an embedder can drive the RPKI-Router
 // protocol state machine without going through the daemon. The
 // state machine owns the protocol: OnConnect returns the initial
 // query, OnPduRaw advances per received PDU, Poll advances per the
-// §6 timing. The Go RtrClient frees the underlying lr_rtr_client_t
+// section 6 timing. The Go RtrClient frees the underlying lr_rtr_client_t
 // via a finalizer; RtrClientStep owns its own arrays via a Free
 // method the caller is expected to invoke (the finalizer on the
 // step is a safety net but explicit Close keeps step churn from
@@ -4180,8 +4182,8 @@ type RtrClient struct {
         ptr C.lr_rtr_client_t
 }
 
-// NewRtrClient constructs a fresh RtrClient (RFC 8210 §8.1 cold
-// start — no session memory, protocol version starts at
+// NewRtrClient constructs a fresh RtrClient (RFC 8210 section 8.1 cold
+// start - no session memory, protocol version starts at
 // RTR_VERSION_MAX). The returned *RtrClient is garbage-collected
 // via a finalizer that calls lr_rtr_client_free.
 func NewRtrClient() (*RtrClient, error) {
@@ -4208,7 +4210,7 @@ func (c *RtrClient) Close() {
         }
 }
 
-// Version returns the protocol version currently spoken (post-§7
+// Version returns the protocol version currently spoken (post-section 7
 // downgrade).
 func (c *RtrClient) Version() uint8 {
         return uint8(C.lr_rtr_client_version(c.ptr))
@@ -4249,8 +4251,8 @@ func (c *RtrClient) PhaseName() (string, error) {
         return string(buf[:int(n)]), nil
 }
 
-// Intervals returns the §6 timing intervals (refresh, retry, expire
-// — seconds) currently in effect.
+// Intervals returns the section 6 timing intervals (refresh, retry, expire
+// - seconds) currently in effect.
 func (c *RtrClient) Intervals() (refresh, retry, expire uint32, err error) {
         var r, re, e C.uint32_t
         if rc := C.lr_rtr_client_intervals(c.ptr, &r, &re, &e); rc != 0 {
@@ -4259,9 +4261,9 @@ func (c *RtrClient) Intervals() (refresh, retry, expire uint32, err error) {
         return uint32(r), uint32(re), uint32(e), nil
 }
 
-// SetIntervals overrides the initial §6 intervals. The embedder
+// SetIntervals overrides the initial section 6 intervals. The embedder
 // calls this once at construction from its configuration; a v1+
-// cache replaces all three from every End-of-Data PDU (§6).
+// cache replaces all three from every End-of-Data PDU (section 6).
 func (c *RtrClient) SetIntervals(refresh, retry, expire uint32) error {
         if rc := C.lr_rtr_client_set_intervals(c.ptr, C.uint32_t(refresh), C.uint32_t(retry), C.uint32_t(expire)); rc != 0 {
                 return fmt.Errorf("lr_rtr_client_set_intervals: %s (rc=%d)", LastError(), int(rc))
@@ -4270,7 +4272,7 @@ func (c *RtrClient) SetIntervals(refresh, retry, expire uint32) error {
 }
 
 // OnConnect returns the bytes to transmit when the transport comes
-// up (§8.1): a Serial Query when the client remembers an unexpired
+// up (section 8.1): a Serial Query when the client remembers an unexpired
 // session, a Reset Query otherwise.
 func (c *RtrClient) OnConnect() ([]byte, error) {
         var out C.struct_lr_bytes_t
@@ -4302,8 +4304,8 @@ func (c *RtrClient) Snapshot() ([]RoaEntry, error) {
         return out, nil
 }
 
-// Poll runs the §6 timing rules at nowMs (milliseconds since the
-// Unix epoch). Returns the projection of "what to do next" — the
+// Poll runs the section 6 timing rules at nowMs (milliseconds since the
+// Unix epoch). Returns the projection of "what to do next" - the
 // caller must call Free on the returned step once it has drained
 // the wire bytes / deltas / logs.
 func (c *RtrClient) Poll(nowMs uint64) (*RtrClientStep, error) {
@@ -4314,9 +4316,9 @@ func (c *RtrClient) Poll(nowMs uint64) (*RtrClientStep, error) {
         return adoptRtrClientStep(&step), nil
 }
 
-// OnPduRaw decodes one RTR PDU from data and feeds it to the client
-// (RFC 8210 §5 / §8.2 — the receive-side entry point). Returns the
-// same projection as Poll.
+// OnPduRaw decodes one RTR PDU from data and feeds it to the client (RFC 8210
+// section 5 / section 8.2 - the receive-side entry point). Returns the same
+// projection as Poll.
 func (c *RtrClient) OnPduRaw(data []byte, nowMs uint64) (*RtrClientStep, error) {
         if len(data) == 0 {
                 return nil, fmt.Errorf("OnPduRaw: data is empty")
@@ -4375,7 +4377,7 @@ func (s *RtrClientStep) Synced() bool { return s.step.synced != 0 }
 func (s *RtrClientStep) Drop() bool { return s.step.drop != 0 }
 
 // Expired reports whether the last synced data exceeded its expire
-// interval without a successful poll (§6) — validation on it must
+// interval without a successful poll (section 6) - validation on it must
 // stop.
 func (s *RtrClientStep) Expired() bool { return s.step.expired != 0 }
 
@@ -4470,14 +4472,14 @@ func (s *RtrClientStep) Logs() ([]string, error) {
 }
 
 // RouterKeyDeltaCount returns the number of BGPsec Router Key
-// deltas in this step (RFC 8210 §5.10 — zero unless Synced is true,
+// deltas in this step (RFC 8210 section 5.10 - zero unless Synced is true,
 // always zero for v0 caches).
 func (s *RtrClientStep) RouterKeyDeltaCount() int {
         return int(s.step.router_key_delta_count)
 }
 
 // RouterKeyDeltaAt returns the i-th BGPsec Router Key delta (RFC
-// 8210 §5.10) and (RouterKeyDelta{}, true, nil) on success, or
+// 8210 section 5.10) and (RouterKeyDelta{}, true, nil) on success, or
 // (RouterKeyDelta{}, false, nil) on an out-of-bounds index. The
 // SPKI bytes are copied into the returned RouterKeyEntry's
 // SubjectPublicKeyInfo slice, so the value is owned and
@@ -4516,13 +4518,13 @@ func (s *RtrClientStep) RouterKeyDeltas() ([]RouterKeyDelta, error) {
 }
 
 // AspaDeltaCount returns the number of ASPA deltas in this step
-// (RFC 8210 §5.11 — zero unless Synced is true, always zero for
+// (RFC 8210 section 5.11 - zero unless Synced is true, always zero for
 // v0/v1 caches).
 func (s *RtrClientStep) AspaDeltaCount() int {
         return int(s.step.aspa_delta_count)
 }
 
-// AspaDeltaAt returns the i-th ASPA delta (RFC 8210 §5.11) and
+// AspaDeltaAt returns the i-th ASPA delta (RFC 8210 section 5.11) and
 // (AspaDelta{}, true, nil) on success, or (AspaDelta{}, false, nil)
 // on an out-of-bounds index. The provider ASNs are copied into the
 // returned AspaEntry's Providers slice, so the value is owned and

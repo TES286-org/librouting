@@ -1,26 +1,26 @@
-//! `cargo bench -p lr-bgp --bench bgp_decode` — measure BGP wire
+//! `cargo bench -p lr-bgp --bench bgp_decode` - measure BGP wire
 //! decode throughput.
 //!
 //! Three benches cover the hot paths every BGP peer hits per packet:
 //!
-//! * `decode_open`       — a minimal OPEN (RFC 4271 §8 sample).
+//! * `decode_open`       - a minimal OPEN (RFC 4271 section 8 sample).
 //!   Sent once per session, but the codec path is shared with the
 //!   much hotter UPDATE path, so a regression here is a regression
 //!   everywhere.
-//! * `decode_keepalive`  — header-only 19-byte message. The minimum
+//! * `decode_keepalive`  - header-only 19-byte message. The minimum
 //!   per-byte cost of the codec.
-//! * `decode_update_full` — a realistic UPDATE with ORIGIN, AS_PATH
+//! * `decode_update_full` - a realistic UPDATE with ORIGIN, AS_PATH
 //!   (4 hops), NEXT_HOP and one /24 NLRI. This is the dominant
 //!   per-packet cost on a BGP speaker receiving the full table.
 //!
 //! Plus the outbound counterpart, `bgp_encode`:
 //!
-//! * `encode_keepalive_fsm` — one Established KEEPALIVE through the
+//! * `encode_keepalive_fsm` - one Established KEEPALIVE through the
 //!   FSM's send path (`step(TimerKeepalive)` + `drain_outgoing`),
 //!   the message every session emits once per keepalive interval
 //!   for its whole lifetime. The path encodes into a reused
 //!   ceiling-sized scratch and appends to the outbound buffer.
-//! * `encode_keepalive_vec` — `BgpCodec::encode_vec` on the same
+//! * `encode_keepalive_vec` - `BgpCodec::encode_vec` on the same
 //!   message: the one-allocation-per-message shape, kept as the
 //!   reference point for what the scratch path avoids.
 //!

@@ -4,11 +4,11 @@
 //! daemon's publisher (the ticker thread that drains `poll_events`)
 //! broadcasts every router event here, and the read-side consumers
 //! subscribe in place of taking the `Arc<RwLock<DefaultRouter>>`
-//! read — the kernel mirror is the first subscriber, so kernel route
+//! read - the kernel mirror is the first subscriber, so kernel route
 //! I/O runs on its own thread and never under the router's writer
 //! lock. [`EventBus::close`] is the shutdown handshake: the daemon's
 //! exit path closes the bus after the last publish, every subscriber
-//! drains its queue, sees `Disconnected`, and exits — the join then
+//! drains its queue, sees `Disconnected`, and exits - the join then
 //! guarantees no accepted event went unapplied.
 //!
 //! This module is the data structure: a bounded broadcast channel
@@ -16,12 +16,12 @@
 //! [`publish`] writes to every subscriber's queue in one pass. A
 //! full subscriber drops the event (the [`try_publish`] path returns
 //! a count of how many subscribers accepted it) so a slow consumer
-//! cannot block the publisher — the daemon's hot path never waits on
+//! cannot block the publisher - the daemon's hot path never waits on
 //! a consumer that might be stuck on I/O.
 //!
 //! # Lock-free publish path
 //!
-//! Each subscriber's queue is a [`MpmcRing`] — a bounded lock-free
+//! Each subscriber's queue is a [`MpmcRing`] - a bounded lock-free
 //! MPMC queue (Vyukov's algorithm, the same shape
 //! `crossbeam_queue::ArrayQueue` and the Linux kernel's `ptr_ring`
 //! implement). `try_push` and `try_pop` coordinate through CAS on
@@ -44,7 +44,7 @@
 //! for a future second publisher without a re-design. A dead
 //! subscriber (every `EventSubscriber` clone dropped) is skipped in
 //! the read-locked walk and pruned in a separate write-locked pass
-//! that runs only when the walk saw one — the common publish (every
+//! that runs only when the walk saw one - the common publish (every
 //! subscriber live) never takes the write lock.
 //!
 //! The bus is `Clone` (internals behind an `Arc`) so the publisher
@@ -87,7 +87,7 @@ const RECV_POLL_INTERVAL: Duration = Duration::from_millis(1);
 /// capacity) or [`EventBus::with_capacity`]. Each call to
 /// [`EventBus::subscribe`] adds a subscriber and returns its
 /// [`EventSubscriber`]; [`EventBus::publish`] writes to every active
-/// subscriber. The bus is `Clone` — internally an `Arc` — so the
+/// subscriber. The bus is `Clone` - internally an `Arc` - so the
 /// publisher and every subscriber hold their own handle without
 /// borrowing each other.
 ///
@@ -131,7 +131,7 @@ struct SubscriberInner {
 /// lock-free queue. The API mirrors `std::sync::mpsc::Receiver`'s
 /// `try_recv` and `recv_timeout` (same error types) so the call
 /// sites and match patterns a `Receiver` consumer used before the
-/// lock-free swap compile unchanged — the only thing that moved is
+/// lock-free swap compile unchanged - the only thing that moved is
 /// the type name.
 ///
 /// The handle is `Clone` (shares the inner `Arc`) so a subscriber
@@ -172,7 +172,7 @@ impl EventSubscriber {
     /// if the queue drained and the bus closed.
     ///
     /// Between non-blocking pops the subscriber sleeps at
-    /// [`RECV_POLL_INTERVAL`] — short enough that the daemon's 50 ms
+    /// [`RECV_POLL_INTERVAL`] - short enough that the daemon's 50 ms
     /// tick arrives with at most one sleep of latency, long enough
     /// that an idle subscriber does not burn a core on a tight spin.
     pub fn recv_timeout(&self, timeout: Duration) -> Result<RouterEvent, RecvTimeoutError> {
@@ -237,7 +237,7 @@ impl EventBus {
     /// [`EventBus::close`] takes, so a subscribe that races with close
     /// either lands before close's walk (close sets the new
     /// subscriber's flag) or sees `closed == true` under the lock and
-    /// returns an already-disconnected subscriber — never a subscriber
+    /// returns an already-disconnected subscriber - never a subscriber
     /// whose flag stays false while the bus is closed.
     pub fn subscribe(&self) -> EventSubscriber {
         let inner = Arc::new(SubscriberInner {
@@ -245,7 +245,7 @@ impl EventBus {
             closed: AtomicBool::new(false),
         });
         // Fast path: if the bus is already closed, skip the write
-        // lock entirely — the subscriber is disconnected from
+        // lock entirely - the subscriber is disconnected from
         // construction.
         if self.inner.closed.load(Ordering::Acquire) {
             inner.closed.store(true, Ordering::Release);
@@ -256,7 +256,7 @@ impl EventBus {
         // each subscriber's flag, and clear the list. Without the
         // re-check, a subscribe that read `closed == false` outside
         // the lock and then waited for close's write lock would push
-        // to a list close had already cleared — the subscriber's
+        // to a list close had already cleared - the subscriber's
         // `closed` flag never flips, so `recv_timeout` returns
         // `Timeout` forever instead of `Disconnected`. Observing the
         // flag under the lock either sees close-before-push (we mark
@@ -277,14 +277,14 @@ impl EventBus {
 
     /// Broadcast an event to every active subscriber. Uses
     /// [`MpmcRing::try_push`] so a full subscriber drops the event
-    /// rather than blocking the publisher — the daemon's hot path
+    /// rather than blocking the publisher - the daemon's hot path
     /// (route install / withdraw) never waits on a consumer that
     /// might be stuck on I/O.
     ///
     /// Returns the number of subscribers that accepted the event
     /// (`0` once the bus has been closed). Disconnected subscribers
     /// (the `EventSubscriber` and its clones dropped) are skipped in
-    /// the walk and pruned right after it — the list tracks live
+    /// the walk and pruned right after it - the list tracks live
     /// subscribers without a separate reaper.
     pub fn publish(&self, event: RouterEvent) -> usize {
         if self.inner.closed.load(Ordering::Acquire) {
@@ -316,8 +316,8 @@ impl EventBus {
             for (i, sub) in subs.iter().enumerate() {
                 // A subscriber whose `EventSubscriber` (and all its
                 // clones) was dropped has strong_count == 1 (the
-                // bus's own Arc). Skip it — pushing would count a
-                // drop on a consumer nobody reads — and prune after
+                // bus's own Arc). Skip it - pushing would count a
+                // drop on a consumer nobody reads - and prune after
                 // the walk.
                 if Arc::strong_count(sub) == 1 {
                     has_dead = true;
@@ -347,7 +347,7 @@ impl EventBus {
             // dead subscriber. The re-check inside `retain` matters:
             // between the read walk and this write lock another
             // publisher may have pruned already, and `subscribe` may
-            // have added an entry — `retain` keeps every subscriber
+            // have added an entry - `retain` keeps every subscriber
             // that is still live and drops the rest.
             let mut subs = self.inner.subscribers.write().unwrap();
             subs.retain(|sub| Arc::strong_count(sub) > 1);
@@ -359,13 +359,13 @@ impl EventBus {
     /// `closed` flag and clears the subscriber list, so each
     /// subscriber's `recv` returns
     /// [`RecvTimeoutError::Disconnected`] once it has drained the
-    /// events already queued — the deterministic shutdown
+    /// events already queued - the deterministic shutdown
     /// handshake: after `close`, no `publish` is accepted, and a
     /// subscriber that observes `Disconnected` knows both facts at
     /// once.
     ///
     /// The daemon's shutdown path calls this after the last
-    /// publisher's final publish, then joins the subscriber threads —
+    /// publisher's final publish, then joins the subscriber threads -
     /// the drain-then-exit semantics guarantee the subscriber
     /// applied every event that was ever accepted before it returns.
     /// Closing is idempotent; `subscribe` after close returns an
@@ -380,7 +380,7 @@ impl EventBus {
     }
 
     /// True after [`EventBus::close`]. A live bus with zero
-    /// subscribers is not closed — `publish` still counts it.
+    /// subscribers is not closed - `publish` still counts it.
     pub fn is_closed(&self) -> bool {
         self.inner.closed.load(Ordering::Acquire)
     }
@@ -388,7 +388,7 @@ impl EventBus {
     /// Number of active subscribers (the count after the last
     /// pruning pass). A subscriber whose `EventSubscriber` has been
     /// dropped but whose entry has not yet been pruned by a publish
-    /// still counts here — the prune happens on the next publish.
+    /// still counts here - the prune happens on the next publish.
     pub fn subscriber_count(&self) -> usize {
         self.inner.subscribers.read().unwrap().len()
     }
@@ -427,7 +427,7 @@ impl Default for EventBus {
 /// events") and keeps the timeout case as `None` too, so the caller's
 /// poll loop is a plain `while let Some(ev) = bus.recv_or_none(timeout)`.
 ///
-/// Not part of the bus itself — the bus returns an [`EventSubscriber`]
+/// Not part of the bus itself - the bus returns an [`EventSubscriber`]
 /// from `subscribe`, and the subscriber owns its poll cadence. This
 /// helper just shortens the common shape.
 pub fn recv_or_none(rx: &EventSubscriber, timeout: Duration) -> Option<RouterEvent> {

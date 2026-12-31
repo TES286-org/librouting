@@ -1,4 +1,5 @@
-//! Per-neighbour Babel route cache and best-path selection (RFC 8966 §3.5).
+//! Per-neighbour Babel route cache and best-path selection (RFC 8966 section
+//! 3.5).
 //!
 //! BIRD keeps one `struct babel_route` per (prefix, neighbour) and picks the
 //! lowest-metric feasible route for each prefix across all neighbours. FRR
@@ -13,12 +14,12 @@
 //!
 //! The three indexes mirror BIRD's names:
 //!
-//! - `routes` — one [`PeerRoute`] per (destination, neighbour), keyed by the
+//! - `routes` - one [`PeerRoute`] per (destination, neighbour), keyed by the
 //!   neighbour's source address, with the metric the receiver computed
 //!   (`advertised metric + that neighbour's link cost`).
-//! - `sources` — the best (seqno, advertised metric) per (destination,
-//!   origin router-id), the feasibility source table of RFC 8966 §3.5.1.
-//! - the caller's `selected` map — the neighbour whose route won each
+//! - `sources` - the best (seqno, advertised metric) per (destination,
+//!   origin router-id), the feasibility source table of RFC 8966 section 3.5.1.
+//! - the caller's `selected` map - the neighbour whose route won each
 //!   destination's election, kept so a tie does not churn the next hop.
 
 use std::collections::BTreeMap;
@@ -36,7 +37,8 @@ pub fn dest_of(key: &RouteKey) -> RouteDest {
 }
 
 /// One route learned from one neighbour. `advert_metric` is what the origin
-/// advertised; `metric` adds this neighbour's link cost (RFC 8966 §3.4.3).
+/// advertised; `metric` adds this neighbour's link cost (RFC 8966 section
+/// 3.4.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerRoute {
     pub key: RouteKey,
@@ -70,7 +72,7 @@ impl PeerRoute {
 struct SourceMetric {
     seqno: u16,
     metric: u32,
-    /// Wall-clock ms of the last claim heard from this origin — the
+    /// Wall-clock ms of the last claim heard from this origin - the
     /// freshness babeld tracks as `src->time` on the send side; here the
     /// receive-side proxy is the last Update the origin signed, because
     /// a claim arriving from any neighbour means the origin is alive.
@@ -80,7 +82,7 @@ struct SourceMetric {
 /// How long an origin's feasibility distance is kept after its last
 /// claim: babeld's `SOURCE_GC_TIME` (200 s); BIRD expires source
 /// entries after `BABEL_GARBAGE_INTERVAL` (300 s). Past the window the
-/// record is stale — a peer that re-appears with a lower seqno (a
+/// record is stale - a peer that re-appears with a lower seqno (a
 /// restart that lost its sequence number) must not stay infeasible
 /// forever (babeld's "never mind what is probably stale data").
 const SOURCE_GC_MS: u64 = 200_000;
@@ -93,21 +95,21 @@ fn better_claim(new: &SourceMetric, old: Option<SourceMetric>) -> bool {
     })
 }
 
-/// RFC 8966 §3.5.1 applied to an advertisement for a source we have
+/// RFC 8966 section 3.5.1 applied to an advertisement for a source we have
 /// already heard.
 ///
 /// The RFC's comparison is a strict `<`, and both references implement
 /// exactly that against the feasibility distance *they have sent*
-/// (§3.7.3): babeld's `update_source` runs on the send path and seeds
+/// (section 3.7.3): babeld's `update_source` runs on the send path and seeds
 /// new sources at INFINITY; BIRD's `babel_send_update_` refreshes the
 /// source with the metric it sends. A re-advertised equal claim from a
 /// second neighbour passes their `<` because the sent baseline is the
 /// heard metric plus the link cost. This table records the best claim
-/// *heard*, so the same outcome needs `<=` at equal seqno — the equal
+/// *heard*, so the same outcome needs `<=` at equal seqno - the equal
 /// claim from the second neighbour is an equal-cost alternate, not a
 /// loop. The two models then differ only where a same-seqno metric rise
 /// lands between the heard and the sent baselines: the references
-/// accept it, this table rejects it, and the §3.8.2.2 seqno request
+/// accept it, this table rejects it, and the section 3.8.2.2 seqno request
 /// that follows an infeasible update recovers the claim with a fresh
 /// seqno.
 fn advertisement_feasible(seqno: u16, metric: u32, fd: SourceMetric) -> bool {
@@ -130,22 +132,21 @@ impl BabelRouteCache {
     /// Insert or refresh one neighbour's claim. Returns `true` when the
     /// route set or a metric changed, so the caller can recompute the delta.
     ///
-    /// RFC 8966 §3.5.1 / §3.5.3: an infeasible update is ignored. It never
-    /// displaces a feasible route, and it does not change the source
-    /// record — neither its (seqno, metric) pair nor its freshness, which
-    /// babeld tracks on the send side (`src->time`) and which here marks
-    /// the origins whose routes this table still holds. A stale record
-    /// stops gating (babeld's `update_feasible` "never mind what is
-    /// probably stale data") and is then replaced by the claim that
-    /// broke through it.
+    /// RFC 8966 section 3.5.1 / section 3.5.3: an infeasible update is ignored.
+    /// It never displaces a feasible route, and it does not change the source
+    /// record - neither its (seqno, metric) pair nor its freshness, which
+    /// babeld tracks on the send side (`src->time`) and which here marks the
+    /// origins whose routes this table still holds. A stale record stops gating
+    /// (babeld's `update_feasible` "never mind what is probably stale data")
+    /// and is then replaced by the claim that broke through it.
     pub fn update(&mut self, route: PeerRoute) -> bool {
         let dest = dest_of(&route.key);
         let key = (dest, route.neighbor);
         let src_key = (dest, route.key.router_id);
 
-        // An exact re-announcement is a refresh (RFC 8966 §3.2.5). Handle
-        // it before the feasibility gate: the source table holds the best
-        // claim, so repeating that exact claim is not "strictly better",
+        // An exact re-announcement is a refresh (RFC 8966 section 3.2.5).
+        // Handle it before the feasibility gate: the source table holds the
+        // best claim, so repeating that exact claim is not "strictly better",
         // yet it must still keep the route alive. BIRD's `babel_handle_update`
         // has the same no-change early return after stamping `expires`.
         if let Some(prev) = self.routes.get_mut(&key) {
@@ -159,7 +160,7 @@ impl BabelRouteCache {
                 prev.last_seen_ms = route.last_seen_ms;
                 let changed = prev.metric != route.metric;
                 prev.metric = route.metric;
-                // The re-announced claim keeps the route — and with it
+                // The re-announced claim keeps the route - and with it
                 // the origin's record fresh: babeld refreshes
                 // `src->time` every update interval while it sends the
                 // route, and this is the receive-side equivalent.
@@ -185,12 +186,12 @@ impl BabelRouteCache {
         }
 
         if stale || better_claim(&claim, known) {
-            // A claim that broke a stale record replaces it — babeld's
+            // A claim that broke a stale record replaces it - babeld's
             // `update_source` on a source past `SOURCE_GC_TIME` "pretends
             // that it doesn't exist and updates it unconditionally".
             self.sources.insert(src_key, claim);
         } else if let Some(src) = self.sources.get_mut(&src_key) {
-            // Admissible but not better — the equal claim at equal seqno
+            // Admissible but not better - the equal claim at equal seqno
             // that `<=` admits as a second neighbour's alternate: the
             // record's pair stands, its freshness follows the claim.
             src.last_seen_ms = src.last_seen_ms.max(route.last_seen_ms);
@@ -215,7 +216,7 @@ impl BabelRouteCache {
     pub fn set_neighbor_cost(&mut self, neighbor: IpAddr, cost: u32) -> bool {
         let mut changed = false;
         for r in self.routes.values_mut().filter(|r| r.neighbor == neighbor) {
-            // RFC 8966 §3.5.2: 0xFFFF is INFINITY, and M(c, m) stays
+            // RFC 8966 section 3.5.2: 0xFFFF is INFINITY, and M(c, m) stays
             // INFINITY when either input is. Capping at 0xFFFE would
             // turn an unreachable route into a finite one and break
             // the metric's monotonicity.
@@ -235,7 +236,7 @@ impl BabelRouteCache {
     /// it; the route stays in the cache and is refreshed or expired by
     /// the normal hold timer. Immediately retracting all routes when
     /// the peer's IHU flips to INFINITY caused the production
-    /// "71 routes withdrawn → re-installed → withdrawn" churn: the
+    /// "71 routes withdrawn -> re-installed -> withdrawn" churn: the
     /// peer's IHU flips between 96 and 65535 every cycle when it
     /// briefly loses lr's Hellos, and each flip mass-withdrew and
     /// re-learned 71 routes. Returns `true` when any metric moved.
@@ -255,9 +256,9 @@ impl BabelRouteCache {
     pub fn retract(&mut self, dest: RouteDest, neighbor: IpAddr) -> Option<PeerRoute> {
         let removed = self.routes.remove(&(dest, neighbor));
         if let Some(r) = &removed {
-            // When the last route from an origin for a destination goes
-            // away, forget its feasibility source. This lets the same claim
-            // return after a link flap (RFC 8966 §3.5.1 selected-successor
+            // When the last route from an origin for a destination goes away,
+            // forget its feasibility source. This lets the same claim return
+            // after a link flap (RFC 8966 section 3.5.1 selected-successor
             // exception) without being starved by a stale source entry.
             if !self
                 .routes
@@ -270,7 +271,7 @@ impl BabelRouteCache {
         removed
     }
 
-    /// Retract every route learned from one neighbour (RFC 8966 §4.6.9
+    /// Retract every route learned from one neighbour (RFC 8966 section 4.6.9
     /// wildcard retraction). BIRD's `babel_flush_neighbor` does the same.
     pub fn retract_all(&mut self, neighbor: IpAddr) -> Vec<PeerRoute> {
         let keys: Vec<RouteDest> = self
@@ -285,9 +286,9 @@ impl BabelRouteCache {
     }
 
     /// Drop routes whose re-announcement hold time lapsed (RFC 8966
-    /// §3.2.5), returning the ones removed. In the same sweep, source
+    /// section 3.2.5), returning the ones removed. In the same sweep, source
     /// records whose last claim is older than [`SOURCE_GC_MS`] and that
-    /// no live route references are dropped — babeld's
+    /// no live route references are dropped - babeld's
     /// `expire_sources` frees exactly those (`route_count == 0` and
     /// `src->time` past `SOURCE_GC_TIME`), and the leak it prevents is
     /// real here too: a peer that changes its router-id leaves the old
@@ -342,13 +343,13 @@ impl BabelRouteCache {
 
     /// Select the lowest-metric feasible route per destination across all
     /// neighbours (BIRD `babel_select_route`). On a metric tie the
-    /// incumbent — the neighbour in `keep` — stays selected, matching
+    /// incumbent - the neighbour in `keep` - stays selected, matching
     /// BIRD's `babel_select_route`: it seeds `best = e->selected` and
     /// only replaces on a *strictly* lower metric, so a metric tie
     /// never displaces the incumbent. Without this pre-seed, a
     /// BTreeMap-order iteration would let the first-seen route (which
     /// is usually NOT the incumbent) become the tentative best, and
-    /// the tie-check against `prev.neighbor` would fail — every
+    /// the tie-check against `prev.neighbor` would fail - every
     /// re-election would pick a different neighbour, the production
     /// "babel best-path displacement (71 routes lost the best-path
     /// election)" churn where routes cycle through all peers every
@@ -358,10 +359,10 @@ impl BabelRouteCache {
         // Pass 1: pre-seed with the incumbent. If the incumbent is
         // still feasible and in the cache with a finite metric, it
         // starts as the best and is only displaced by a strictly
-        // lower metric — matching BIRD's `best = e->selected`
+        // lower metric - matching BIRD's `best = e->selected`
         // initialization. An incumbent whose metric has gone to
         // INFINITY (the peer's IHU flipped) is not admissible, so it
-        // is skipped — BIRD's `if (!best || best->metric ==
+        // is skipped - BIRD's `if (!best || best->metric ==
         // BABEL_INFINITY) best = NULL`.
         for r in self.routes.values() {
             if !r.feasible || r.metric >= 0xffff {
@@ -376,7 +377,7 @@ impl BabelRouteCache {
         // only if it has a strictly lower metric. Equal metrics keep
         // the incumbent (already in `best`). Routes with INFINITY
         // metric are skipped. Destinations with no incumbent take
-        // their first feasible finite-metric route — stable because
+        // their first feasible finite-metric route - stable because
         // the BTreeMap iteration order is deterministic.
         for r in self.routes.values() {
             if !r.feasible || r.metric >= 0xffff {
@@ -416,9 +417,9 @@ impl BabelRouteCache {
         self.routes.get(&(dest, neighbor))
     }
 
-    /// Every neighbour's route toward `dest`, in neighbour order — the
+    /// Every neighbour's route toward `dest`, in neighbour order - the
     /// candidate set a forwarded Seqno Request picks from (RFC 8966
-    /// §3.8.1.2: the feasible route with a next hop that is not the
+    /// section 3.8.1.2: the feasible route with a next hop that is not the
     /// requester, else any route with such a next hop).
     pub fn routes_for_dest(&self, dest: RouteDest) -> impl Iterator<Item = &PeerRoute> {
         // The map is keyed `(dest, neighbour)`; one destination's
@@ -429,9 +430,9 @@ impl BabelRouteCache {
         self.routes.range(first..=last).map(|(_, r)| r)
     }
 
-    /// The routing decision for one claim against the origin's record —
+    /// The routing decision for one claim against the origin's record -
     /// the same verdict [`Self::update`] applies, surfaced for the
-    /// §3.8.2.2 seqno-request decision the router runs when an update
+    /// section 3.8.2.2 seqno-request decision the router runs when an update
     /// lands infeasible: `Infeasible { fd_seqno }` names the seqno the
     /// request must ask for (`fd_seqno + 1`).
     pub fn claim_decision(
@@ -446,7 +447,7 @@ impl BabelRouteCache {
             return ClaimDecision::NoRecord;
         };
         if now_ms.saturating_sub(fd.last_seen_ms) > SOURCE_GC_MS {
-            // Stale — the escape in [`Self::update`] admits the claim.
+            // Stale - the escape in [`Self::update`] admits the claim.
             return ClaimDecision::NoRecord;
         }
         if advertisement_feasible(seqno, metric, fd) {
@@ -460,13 +461,13 @@ impl BabelRouteCache {
 /// The verdict of [`BabelRouteCache::claim_decision`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClaimDecision {
-    /// No record gates the claim — first sight of the origin, or the
+    /// No record gates the claim - first sight of the origin, or the
     /// record is stale past the GC window.
     NoRecord,
     /// The claim is feasible against the origin's record.
     Admissible,
-    /// The claim is infeasible (RFC 8966 §3.5.2); `fd_seqno` is the
-    /// record's sequence number — the §3.8.2.2 request that follows
+    /// The claim is infeasible (RFC 8966 section 3.5.2); `fd_seqno` is the
+    /// record's sequence number - the section 3.8.2.2 request that follows
     /// asks the origin for `fd_seqno + 1`.
     Infeasible { fd_seqno: u16 },
 }
@@ -558,7 +559,7 @@ mod tests {
     /// Regression for the production "babel best-path displacement" churn.
     /// Four peers all advertise the same route with the same metric. The
     /// incumbent (from the previous election's `keep` map) must stay
-    /// selected across successive elections — the route must NOT cycle
+    /// selected across successive elections - the route must NOT cycle
     /// through all four peers every BIRD Update cycle.
     #[test]
     fn four_peer_metric_tie_keeps_incumbent_across_re_elections() {
@@ -570,7 +571,8 @@ mod tests {
         c.update(route(v6(4), 1, 0, 1));
         c.update(route(v6(8), 1, 0, 1));
         c.update(route(v6(15), 1, 0, 1));
-        // First election with no keep map: picks one (BTreeMap order → v6(15)).
+        // First election with no keep map: picks one (BTreeMap order ->
+        // v6(15)).
         let first = best(&c);
         assert_eq!(first.len(), 1);
         let incumbent = first[0].neighbor;
@@ -602,7 +604,7 @@ mod tests {
     /// marked unreachable (metric=0xFFFF) but NOT removed from the cache.
     /// The best-path election picks a different peer, but the routes stay
     /// in the cache. When the IHU comes back, the routes' metrics are
-    /// recomputed and they may win again. No mass retract → re-learn cycle.
+    /// recomputed and they may win again. No mass retract -> re-learn cycle.
     #[test]
     fn ihu_infinity_marks_unreachable_without_removing() {
         let mut c = BabelRouteCache::new();
@@ -629,11 +631,11 @@ mod tests {
         assert_eq!(chosen2[0].neighbor, v6(4), "incumbent stays after recovery");
     }
 
-    /// RFC 8966 §3.5.2: 0xFFFF is INFINITY and the metric composition
+    /// RFC 8966 section 3.5.2: 0xFFFF is INFINITY and the metric composition
     /// M(c, m) must stay INFINITY when the link cost is infinite. The
     /// previous 0xFFFE clamp produced a finite metric for an
     /// unreachable neighbour and broke the strict monotonicity the
-    /// feasibility condition (§3.5.2, §3.6) relies on.
+    /// feasibility condition (section 3.5.2, section 3.6) relies on.
     #[test]
     fn infinite_link_cost_stays_infinite() {
         let mut c = BabelRouteCache::new();
@@ -687,7 +689,8 @@ mod tests {
     fn infeasible_from_same_origin_is_ignored() {
         let mut c = BabelRouteCache::new();
         c.update(route(v6(1), 1, 10, 5));
-        // Same origin, same seqno, worse advertised metric: RFC 8966 §3.5.2.
+        // Same origin, same seqno, worse advertised metric: RFC 8966 section
+        // 3.5.2.
         assert!(!c.update(route(v6(2), 1, 50, 5)));
         let chosen = best(&c);
         assert_eq!(chosen.len(), 1);
@@ -699,8 +702,8 @@ mod tests {
     fn same_claim_via_a_second_neighbour_stays_an_alternate() {
         let mut c = BabelRouteCache::new();
         // One origin, one seqno, one advertised metric, heard through two
-        // different neighbours. RFC 8966 §3.2.6 keys routes by neighbour,
-        // so both entries must survive and the cheapest link wins.
+        // different neighbours. RFC 8966 section 3.2.6 keys routes by
+        // neighbour, so both entries must survive and the cheapest link wins.
         c.update(route(v6(1), 1, 100, 7));
         assert!(c.update(route(v6(2), 1, 100, 7)));
         assert_eq!(c.len(), 2);
@@ -747,7 +750,7 @@ mod tests {
     /// `SOURCE_GC_TIME` ("never mind what is probably stale data"), so a
     /// peer that restarted with a lower seqno re-learns instead of
     /// starving on the record it left behind. Before the fix the record
-    /// gated forever — no escape, and no expiry ever collected it.
+    /// gated forever - no escape, and no expiry ever collected it.
     #[test]
     fn stale_source_record_stops_gating() {
         let mut c = BabelRouteCache::new();
@@ -755,7 +758,7 @@ mod tests {
         first.last_seen_ms = 0;
         assert!(c.update(first));
         // Same origin, lower seqno: infeasible while the record is
-        // fresh — the restarted origin's claim cannot displace it.
+        // fresh - the restarted origin's claim cannot displace it.
         let mut regressed = route(v6(1), 1, 10, 2);
         regressed.last_seen_ms = 100_000;
         assert!(!c.update(regressed), "a fresh record gates a lower seqno");
@@ -768,7 +771,7 @@ mod tests {
     }
 
     /// An infeasible claim does not keep the record fresh, and a
-    /// re-announced same claim does — the freshness follows the
+    /// re-announced same claim does - the freshness follows the
     /// origins whose routes this table still holds, which is what
     /// babeld's send-side `src->time` tracks. Without the distinction a
     /// restarted origin's own re-arrivals would refresh the record they
@@ -785,19 +788,19 @@ mod tests {
         let mut worse = route(v6(1), 1, 40, 5);
         worse.last_seen_ms = 150_000;
         assert!(!c.update(worse));
-        // At 250 s the record is 250 s old — stale, so the restarted
+        // At 250 s the record is 250 s old - stale, so the restarted
         // origin's lower-seqno claim breaks through and replaces it.
         let mut regressed = route(v6(1), 1, 10, 2);
         regressed.last_seen_ms = 250_000;
         assert!(c.update(regressed), "a stale record no longer gates");
         // The replacement carries the origin's new seqno: the next
-        // same-seqno claim is the same_claim refresh (it returns false —
-        // nothing changed — but it refreshes the record's freshness).
+        // same-seqno claim is the same_claim refresh (it returns false -
+        // nothing changed - but it refreshes the record's freshness).
         let mut reannounced = route(v6(1), 1, 10, 2);
         reannounced.last_seen_ms = 260_000;
         c.update(reannounced);
         // And a re-announced claim keeps a live record fresh: the record
-        // written at 260 s is 140 s old at 400 s — still fresh, so a
+        // written at 260 s is 140 s old at 400 s - still fresh, so a
         // lower-seqno claim stays infeasible there.
         let mut lower = route(v6(1), 1, 10, 1);
         lower.last_seen_ms = 400_000;
@@ -810,7 +813,7 @@ mod tests {
     /// A peer that changes its router-id leaves the old origin's record
     /// behind: routes key on the neighbour address and are overwritten in
     /// place, so no retraction names the old origin. The GC sweep
-    /// collects the orphaned record past the window — babeld's
+    /// collects the orphaned record past the window - babeld's
     /// `expire_sources` frees the same shape (`route_count == 0` and
     /// `src->time` past `SOURCE_GC_TIME`). Before the fix the record
     /// lived forever.
@@ -819,7 +822,7 @@ mod tests {
         let mut c = BabelRouteCache::new();
         // Neighbour v6(1) claims dest for origin 1 at seqno 5. The
         // interval is 5 000 cs (50 s, hold 300 s) so the route itself
-        // outlives the source GC window — the sweep under test must be
+        // outlives the source GC window - the sweep under test must be
         // the record GC, not the route expiry.
         let mut first = route(v6(1), 1, 10, 5);
         first.last_seen_ms = 0;
@@ -840,7 +843,7 @@ mod tests {
             "the route under the new origin is not yet expired"
         );
         // At 250 s the orphaned record is past the window and has no
-        // live route: the sweep drops it — the route under origin 2
+        // live route: the sweep drops it - the route under origin 2
         // survives.
         assert!(c.expire(250_000).is_empty());
         assert!(c.get(dest_of(&first.key), v6(1)).is_some());

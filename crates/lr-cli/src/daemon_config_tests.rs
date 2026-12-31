@@ -30,7 +30,7 @@ fn inline_comment_on_value_line_parses() {
 }
 
 // --------------------------------------------------------------
-// Phase 1 — the IR-equality golden tests. A TOML config
+// Phase 1 - the IR-equality golden tests. A TOML config
 // and its future DSL translation are semantically equivalent iff
 // they parse to equal `DaemonConfig`s; these tests pin the
 // equality contract the DSL migration (Phase 2+) is validated
@@ -88,7 +88,7 @@ fn ir_semantically_equal_variants_are_equal() {
 /// Equality is content, not shape: one differing field makes the
 /// IRs unequal (guards against a PartialEq that accidentally
 /// compares equal), while the order of `[[peer]]` entries is
-/// semantic — peers are matched and listed by index, so a
+/// semantic - peers are matched and listed by index, so a
 /// reordering is a different configuration.
 #[test]
 fn ir_distinguishes_different_configs() {
@@ -190,7 +190,7 @@ fn shipped_lr_template_resolves_to_expected_ir() {
 /// The golden cross-frontend property, pinned on the shipped pair:
 /// `templates/daemon.lr` documents exactly the configuration
 /// `templates/daemon.toml` carries, so the two frontends must
-/// produce equal IRs — before and after finalize. This is the
+/// produce equal IRs - before and after finalize. This is the
 /// standing guarantee that makes the template pair a safe
 /// migration target for `config to-dsl` users.
 #[test]
@@ -212,7 +212,7 @@ fn shipped_templates_match_across_frontends() {
 }
 
 /// The commented reference examples inside `templates/daemon.lr`
-/// must parse and compile once uncommented — an operator copying a
+/// must parse and compile once uncommented - an operator copying a
 /// template block into their own config must not hit a grammar
 /// mismatch the template itself planted. Two historical shapes
 /// failed exactly that way: a jq `program` string written with
@@ -362,7 +362,7 @@ fn previously_ignored_global_keys_now_parse() {
     assert!(cfg.install_kernel);
 }
 
-/// The RFC 4724 §4.1 restart-state posture parses in both file
+/// The RFC 4724 section 4.1 restart-state posture parses in both file
 /// frontends, requires the GR capability to be on, and reaches the
 /// session config the daemon builds (the OPEN's R bit rides it).
 #[test]
@@ -436,7 +436,7 @@ fn max_prefix_restart_time_parses_and_inherits() {
     );
     // The peer without an explicit value leaves the slot `None`; the
     // daemon builder resolves it against the global default at session
-    // build time (`p.max_prefix_restart_time.unwrap_or(g.…)`), the same
+    // build time (`p.max_prefix_restart_time.unwrap_or(g....)`), the same
     // contract as `max_prefix_threshold`.
     assert_eq!(
         cfg.peers[1].max_prefix_restart_time, None,
@@ -490,9 +490,9 @@ fn bfd_globals_and_peer_overrides_parse() {
     assert!(cfg.effective_bfd_multihop(&cfg.peers[1]));
 }
 
-/// RFC 5880 §4.1 encodes the BFD intervals as u32 *microseconds*, so a
+/// RFC 5880 section 4.1 encodes the BFD intervals as u32 *microseconds*, so a
 /// millisecond value above 4_294_967 cannot reach the wire. The load
-/// rejects it naming the key — the predecessor silently wrapped the
+/// rejects it naming the key - the predecessor silently wrapped the
 /// u32 `ms * 1000` and armed a continuous transmit storm for a value
 /// only ~70 minutes large.
 #[test]
@@ -674,7 +674,7 @@ fn safety_section_parses_keys() {
     assert!(!rt.reject_as_loop);
     assert_eq!(rt.max_as_path_loops, 5);
     assert!(!rt.reject_martian_v4);
-    assert!(rt.reject_martian_v6); // untouched — still the default
+    assert!(rt.reject_martian_v6); // untouched - still the default
     assert_eq!(rt.as_loop_exceptions.len(), 2);
     assert_eq!(rt.as_loop_exceptions[0].0, 65000);
     assert_eq!(rt.martian_exceptions.len(), 1);
@@ -775,7 +775,7 @@ fn peer_templates_inherit_administrative_toggles() {
     // The three keys the merge previously dropped: a template marking
     // its peers as RR clients, shutting them down, or exempting them
     // from graceful shutdown must flow into a peer that leaves the
-    // key unset — and a per-peer spelling still wins.
+    // key unset - and a per-peer spelling still wins.
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
         "[bgp]\nlocal_as = 65000\nrouter_id = \"10.0.0.1\"\n\n\
@@ -851,8 +851,8 @@ fn unknown_template_and_cycles_fail_closed() {
 /// neighbour twice: the reload engine keys its peer plan on
 /// `(remote, address)`, so the second block's policy would silently
 /// never apply and two connectors would dial the same target. The
-/// check runs after template resolution — a duplicate can hide
-/// behind two different templates — while the split form (an
+/// check runs after template resolution - a duplicate can hide
+/// behind two different templates - while the split form (an
 /// expected source IP shared by two outbound remotes on one host)
 /// stays a runtime gate refusal, since it can be a working
 /// multi-hop topology.
@@ -873,7 +873,7 @@ fn duplicate_peer_identities_fail_closed() {
     // The split form stays a runtime refusal, not a config error:
     // peer A dials 192.0.2.1, peer B claims inbound from it, and a
     // connection from that address answers "claimed by more than one
-    // peer" at the gate — but two outbound-only sessions to one
+    // peer" at the gate - but two outbound-only sessions to one
     // multi-hop host share an expected IP while being two neighbours,
     // so the config layer must not reject the shape.
     let mut cfg = DaemonConfig::with_defaults();
@@ -901,8 +901,8 @@ fn duplicate_peer_identities_fail_closed() {
     let err = cfg.finalize().expect_err("must fail");
     assert!(err.contains("repeats the transport identity"), "{err}");
 
-    // Distinct identities — including a bidirectional peer whose
-    // remote and address differ — stay accepted.
+    // Distinct identities - including a bidirectional peer whose
+    // remote and address differ - stay accepted.
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
         "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\n\
@@ -1079,7 +1079,7 @@ fn ospf_extended_lsas_parses_under_v3() {
     parse_toml_subset("[ospf]\nversion = \"v3\"\nextended_lsas = true\n", &mut cfg).unwrap();
     cfg.finalize().unwrap();
     assert!(cfg.ospf_extended_lsas);
-    // Default off — a v3 config without the knob stays legacy.
+    // Default off - a v3 config without the knob stays legacy.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
@@ -1097,14 +1097,14 @@ fn ospf_srv6_end_x_validation_is_fail_closed() {
         parse_toml_subset(toml, &mut cfg).unwrap();
         cfg.finalize().unwrap_err()
     };
-    // §9 containment: a SID outside every locator is refused.
+    // section 9 containment: a SID outside every locator is refused.
     let err = case(
         "[ospf]\nversion = \"v3\"\n\n\
              [[ospf.srv6_locator]]\nprefix = \"2001:db8:a:1::/48\"\n\n\
              [[ospf.interface]]\nname = \"eth0\"\nsrv6_end_x = \"2001:db8:dead::1\"\n",
     );
     assert!(err.contains("outside"), "fail-closed error: {err}");
-    // §9.2: the LAN form needs a broadcast segment, at most /96
+    // section 9.2: the LAN form needs a broadcast segment, at most /96
     // (the neighbor Router-ID fills the low 32 bits), and a base
     // inside a locator.
     let err = case(
@@ -1168,8 +1168,8 @@ fn ospf_srv6_end_x_validation_is_fail_closed() {
         err.contains("bad srv6_end_x_lan"),
         "fail-closed error: {err}"
     );
-    // A SID inside the locator passes — on p2p (the §9.1 p2p
-    // adjacency) and on broadcast (the §9.1 DR adjacency) alike,
+    // A SID inside the locator passes - on p2p (the section 9.1 p2p
+    // adjacency) and on broadcast (the section 9.1 DR adjacency) alike,
     // and the LAN base beside it.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
@@ -1219,20 +1219,20 @@ fn ospf_srv6_locator_validation_is_fail_closed() {
     // IPv4 prefix.
     let err = case("[ospf]\nversion = \"v3\"\n\n[[ospf.srv6_locator]]\nprefix = \"10.0.0.0/8\"\n");
     assert!(err.contains("IPv6"), "fail-closed error: {err}");
-    // A behavior outside the RFC 9513 §8 End-SID set (End.X = 5 is
+    // A behavior outside the RFC 9513 section 8 End-SID set (End.X = 5 is
     // an E-Router-Link behavior, not an End-SID one).
     let err = case(
         "[ospf]\nversion = \"v3\"\n\n\
              [[ospf.srv6_locator]]\nprefix = \"2001:db8:a:1::/48\"\nbehavior = 5\n",
     );
     assert!(err.contains("behavior"), "fail-closed error: {err}");
-    // Partial §10 SID Structure.
+    // Partial section 10 SID Structure.
     let err = case(
         "[ospf]\nversion = \"v3\"\n\n\
              [[ospf.srv6_locator]]\nprefix = \"2001:db8:a:1::/48\"\nblock_len = 32\n",
     );
     assert!(err.contains("SID Structure"), "fail-closed error: {err}");
-    // §10 lengths above 128 bits.
+    // section 10 lengths above 128 bits.
     let err = case(
         "[ospf]\nversion = \"v3\"\n\n\
              [[ospf.srv6_locator]]\nprefix = \"2001:db8:a:1::/48\"\n\
@@ -1306,7 +1306,7 @@ fn ospf_rxmt_interval_global_and_per_interface_parse() {
     )
     .unwrap();
     cfg.finalize().unwrap();
-    // Global default — BIRD `rxmtint 10` / FRR `retransmit-interval 10`
+    // Global default - BIRD `rxmtint 10` / FRR `retransmit-interval 10`
     // (RFC 2328 Appendix B `RxmtInterval`).
     assert_eq!(cfg.ospf_rxmt_interval, 10, "global rxmt_interval parses");
     // Per-interface override on eth0; eth1 inherits the global default.
@@ -1382,7 +1382,7 @@ fn ospf_rxmt_interval_defaults_to_bird_frr_5s() {
     // The BIRD/FRR default `RxmtInterval` is 5 s (RFC 2328 Appendix B).
     // The daemon's global default matches so a config that does not
     // mention `rxmt_interval` behaves the same as a stock BIRD/FRR
-    // daemon — the underlying `DbExchange::with_rxmt_interval` clamps
+    // daemon - the underlying `DbExchange::with_rxmt_interval` clamps
     // 0 to 1 ms (the poll-loop busy-spin guard), but the daemon
     // surfaces the BIRD/FRR-aligned 5 s default at the config layer.
     let cfg = DaemonConfig::with_defaults();
@@ -1592,7 +1592,7 @@ fn ospf_tables_under_a_spelled_bgp_set_warn() {
     cfg.router_id = "192.0.2.254".to_string();
     cfg.local_as = 64512;
     // The warning fires only when the operator *spelled* a set that
-    // leaves the engine out — an un-spelled config infers ospf from
+    // leaves the engine out - an un-spelled config infers ospf from
     // the table itself and runs it.
     parse_toml_subset(
         "protocol = \"bgp\"\n[[ospf.interface]]\nname = \"eth0\"\n",
@@ -1668,7 +1668,7 @@ fn toml_empty_protocol_keys_fail_closed() {
 #[test]
 fn ospf_tables_with_multi_protocol_set_do_not_warn() {
     // An OSPF table is honoured (not warned about) as soon as the
-    // protocol set includes ospf — including combinations.
+    // protocol set includes ospf - including combinations.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
     cfg.local_as = 64512;
@@ -1689,7 +1689,7 @@ fn ospf_tables_with_multi_protocol_set_do_not_warn() {
 
 #[test]
 fn protocol_set_infers_from_content_when_unspelled() {
-    // Babel interfaces name the babel engine — nothing else.
+    // Babel interfaces name the babel engine - nothing else.
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset("[[babel.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
     assert_eq!(cfg.protocol_set(), ["babel".to_string()].as_slice());
@@ -1760,8 +1760,8 @@ fn protocol_set_spelling_disables_the_inference() {
 fn babel_only_config_needs_no_router_id() {
     // The user-facing contract the inference exists for: a Babel-only
     // file without a protocol key finalizes without the router-id the
-    // Babel engine does not need (RFC 8966 §3.3 derives it from the
-    // local address) — it used to be refused with "router_id is
+    // Babel engine does not need (RFC 8966 section 3.3 derives it from the
+    // local address) - it used to be refused with "router_id is
     // required" by the bgp-only default.
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset("[[babel.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
@@ -1769,7 +1769,7 @@ fn babel_only_config_needs_no_router_id() {
         .expect("a Babel-only file needs no router-id");
 
     // The DSL frontend reaches the same place through the same
-    // dispatch (the corpus babel form: `interface eth0 { … }`).
+    // dispatch (the corpus babel form: `interface eth0 { ... }`).
     let mut cfg = DaemonConfig::with_defaults();
     crate::config_dsl::parse_dsl_text("babel { interface eth0 { } }\n", None, &mut cfg)
         .expect("the DSL babel block parses");
@@ -2032,7 +2032,7 @@ fn ebgp_policy_default_is_rfc8212_and_values_validate() {
     .unwrap();
     assert_eq!(cfg.ebgp_policy, "accept-all");
 
-    // Unknown mode is a hard error — never silently permissive.
+    // Unknown mode is a hard error - never silently permissive.
     let mut bad = DaemonConfig::with_defaults();
     let err = parse_toml_subset(
         "[bgp]\nlocal_as = 1\npeer_as = 2\nrouter_id = \"10.0.0.1\"\n\
@@ -2079,11 +2079,11 @@ fn bestpath_selection_knobs_default_and_parse() {
     // The six best-path selection knobs reachable from the daemon:
     // the three FRR-spelled opt-ins default off
     // (`always-compare-med`, `med missing-as-worst`, `as-path
-    // confed`), the two RFC 4271 §9.1.2.2 steps default on
+    // confed`), the two RFC 4271 section 9.1.2.2 steps default on
     // (eBGP-over-iBGP, IGP metric), and lr's own NEXT_HOP tiebreak
     // defaults on (see docs/PARITY.md for the step's standing against
     // FRR and BIRD). Each key parses on every frontend that drives
-    // `apply_config_key` — the TOML subset here, the `.lr` DSL and
+    // `apply_config_key` - the TOML subset here, the `.lr` DSL and
     // the BIRD/FRR translators.
     let d = DaemonConfig::with_defaults();
     assert!(!d.always_compare_med);
@@ -2181,7 +2181,7 @@ fn babel_toml_globals_parse() {
 }
 
 /// `[babel] import_kernel_routes` is the opt-in for the kernel
-/// connected-route import a Babel engine does not get by default —
+/// connected-route import a Babel engine does not get by default -
 /// the flag is `false` without the key (fail-closed default-off).
 #[test]
 fn babel_import_kernel_routes_default_off() {
@@ -2250,7 +2250,7 @@ fn babel_key_interface_scope_parses() {
 #[test]
 fn babel_key_interface_scope_rejects_bad_pattern() {
     // TOML `interface = "eth\"` decodes to a pattern with a dangling
-    // backslash — the same patmatch syntax error [[babel.interface]]
+    // backslash - the same patmatch syntax error [[babel.interface]]
     // rejects (the subset parser only quote-trims values, so the
     // backslash reaches the pattern verbatim).
     let mut cfg = DaemonConfig::with_defaults();
@@ -2302,7 +2302,7 @@ fn babel_key_interface_scope_without_interface_blocks_rejected() {
 #[test]
 fn babel_key_literal_scope_narrower_than_block_passes() {
     // A literal key scope (veth0) inside a broader interface block
-    // pattern (veth*) overlaps in exactly one direction — legal.
+    // pattern (veth*) overlaps in exactly one direction - legal.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
     cfg.local_as = 64512;
@@ -2462,7 +2462,7 @@ fn roa_without_asn_fails() {
 }
 
 // ============================================================
-// [[bgp.roa_source]] — advanced ROA loading
+// [[bgp.roa_source]] - advanced ROA loading
 // ============================================================
 
 #[test]
@@ -2517,7 +2517,7 @@ fn roa_source_format_inferred_from_extension() {
     .unwrap();
     cfg.finalize().unwrap();
     assert_eq!(cfg.roa_sources[0].format, None);
-    // finalize must succeed — extension inference fills the format
+    // finalize must succeed - extension inference fills the format
     // in at resolve time.
     assert_eq!(
         cfg.roa_sources[0].resolve_format().unwrap(),
@@ -2738,7 +2738,7 @@ fn roa_source_program_file_parses() {
 #[test]
 fn roa_source_program_literal_string_preserves_inner_quotes() {
     // A TOML literal string (`'...'`) preserves the inner `"`
-    // and `\` chars verbatim — exactly what a jq program needs
+    // and `\` chars verbatim - exactly what a jq program needs
     // (jq's own `\(.field)` interpolation uses both characters).
     // Previously the parser stripped `"` via `trim_matches('"')`,
     // which truncated `'.roas[] | "...";'` to `.roas[] | "...;`
@@ -2953,7 +2953,7 @@ fn babel_interface_rejects_bad_rtt_bounds() {
 
 #[test]
 fn babel_interface_rejects_zero_hello_interval() {
-    // RFC 8966 §A.2 schedules Hellos by dividing by the interval; a
+    // RFC 8966 section A.2 schedules Hellos by dividing by the interval; a
     // zero interval is a division-by-zero in the daemon's ticker, not
     // the fastest cadence. The load fails closed naming the key.
     let mut cfg = DaemonConfig::with_defaults();
@@ -3038,7 +3038,7 @@ fn glob_match_matches_bird_semantics() {
 fn damping_defaults_to_disabled() {
     // Without a [damping] section the config stays at the
     // DampingSpec::default() (enabled = false). Critical for
-    // RFC 7196 §3: damping defaults are harmful on
+    // RFC 7196 section 3: damping defaults are harmful on
     // Internet-facing eBGP, so the operator must opt in
     // explicitly.
     let cfg = DaemonConfig::with_defaults();
@@ -3100,7 +3100,7 @@ fn damping_bad_threshold_value_fails() {
 
 #[test]
 fn rpki_defaults_to_disabled() {
-    // Without a [bgp.rpki] section no RTR client thread starts —
+    // Without a [bgp.rpki] section no RTR client thread starts -
     // validation runs on the static [[roa]] table only.
     let cfg = DaemonConfig::with_defaults();
     assert_eq!(cfg.rpki.cache, None);
@@ -3155,7 +3155,7 @@ fn rpki_cache_bad_port_fails() {
 
 #[test]
 fn rpki_zero_interval_rejected() {
-    // RFC 8210 §6 intervals are positive — a zero would spin the
+    // RFC 8210 section 6 intervals are positive - a zero would spin the
     // client loop hot or disable expiry outright.
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
@@ -3403,7 +3403,7 @@ fn aggregate_summary_only_and_as_set_parse() {
 #[test]
 fn aggregate_summary_only_and_as_set_default_false() {
     // Without the keys, defaults must remain `false` (FRR's default
-    // for both qualifiers — both the aggregate and the specifics are
+    // for both qualifiers - both the aggregate and the specifics are
     // advertised, and the AS_PATH carries an empty AS_SEQUENCE +
     // ATOMIC_AGGREGATE).
     let mut cfg = DaemonConfig::with_defaults();
@@ -3599,7 +3599,7 @@ fn network_route_map_bad_prefix_fails() {
 #[test]
 fn network_route_map_without_route_maps_block_starts_daemon() {
     // A daemon that has `networks` but no `[[bgp.network_route_map]]`
-    // and no `[[route-map]]` at all still finalizes — the feature is
+    // and no `[[route-map]]` at all still finalizes - the feature is
     // opt-in (the test mirrors `aggregate_table_parses_and_finalizes`
     // above, which exercises the same "feature absent" path for the
     // aggregate surface).
@@ -3630,7 +3630,7 @@ fn toml_load_is_refused_with_the_migration_error() {
     assert!(err.contains("config to-dsl"), "err: {err}");
 }
 
-/// `load_config_text` with the daemon-side TOML policy — inline text,
+/// `load_config_text` with the daemon-side TOML policy - inline text,
 /// forced TOML, no source path.
 #[cfg(test)]
 fn load_config_file_toml_reject(text: &str, cfg: &mut DaemonConfig) -> Result<(), String> {
@@ -3643,7 +3643,7 @@ fn load_config_file_toml_reject(text: &str, cfg: &mut DaemonConfig) -> Result<()
     )
 }
 
-// ---- RFC 4456 §3 + §10: route-reflector TOML keys ----
+// ---- RFC 4456 section 3 + section 10: route-reflector TOML keys ----
 
 /// `[bgp] route_reflector_cluster_id = "A.B.C.D"` parses into
 /// `DaemonConfig::route_reflector_cluster_id`. A malformed value
@@ -3718,7 +3718,7 @@ fn toml_peer_route_reflector_client_false_parses() {
 
 /// Per-peer `shutdown = true` parses into `PeerSpec::shutdown`
 /// (FRR `neighbor X shutdown` / BIRD `disabled`). `false` also parses
-/// (FRR `no neighbor X shutdown` / BIRD `disabled no` — explicit
+/// (FRR `no neighbor X shutdown` / BIRD `disabled no` - explicit
 /// un-shutdown). The flag is plumbed through `build_session_config`
 /// onto `SessionConfig::admin_down`, which the daemon's connector
 /// and listener consult.
@@ -3757,7 +3757,7 @@ fn toml_peer_shutdown_false_parses() {
 }
 
 /// A peer without an explicit `shutdown` key inherits `None` (the
-/// default) — the daemon treats the peer as up unless the operator
+/// default) - the daemon treats the peer as up unless the operator
 /// wrote `shutdown = true` or the source-dialect translation mapped
 /// a `neighbor X shutdown` / `disabled` line onto it.
 #[test]
@@ -3778,11 +3778,11 @@ fn toml_peer_shutdown_defaults_to_none() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 9234 §3.1 exchange-plane policy role — TOML parser + finalize
+// RFC 9234 section 3.1 exchange-plane policy role - TOML parser + finalize
 // (issue #92 defects.txt `crates/lr-cli/src/daemon.rs` INCOMPLETE-IMPL:
 //  "lr's daemon does not configure RFC 9234 roles yet, so the claim is
 //  ROLE_UNSET"). The role the local speaker claims for an exchange-plane
-//  session rides in the policy-intent record (design §5.2) so a peer can
+//  session rides in the policy-intent record (design section 5.2) so a peer can
 //  drive its own import policy from it. The previous hard-coded
 //  `ROLE_UNSET` left the role unspecified even when the operator wanted
 //  to claim one; this round exposes the role through `[bgp]
@@ -3881,7 +3881,7 @@ fn toml_peer_exchange_plane_policy_role_override_parses() {
 }
 
 /// A peer without an explicit `exchange_plane_policy_role` key inherits
-/// the router-wide default — `None` on PeerSpec falls back to the
+/// the router-wide default - `None` on PeerSpec falls back to the
 /// `[bgp]` value through `effective_exchange_plane_policy_role`.
 #[test]
 fn toml_peer_exchange_plane_policy_role_inherits_global() {
@@ -3928,7 +3928,7 @@ fn toml_peer_exchange_plane_policy_role_rejects_typo() {
 /// construction start from) is rewritten by `finalize` to the
 /// canonical "unset", so the wire byte the daemon stamps onto the
 /// policy-intent record always carries a valid RFC 9234 vocabulary
-/// word — the empty string is never sent on the wire.
+/// word - the empty string is never sent on the wire.
 #[test]
 fn finalize_rewrites_empty_global_role_to_unset() {
     let mut cfg = DaemonConfig {
@@ -3946,7 +3946,7 @@ fn finalize_rewrites_empty_global_role_to_unset() {
 }
 
 /// A `DaemonConfig::default()` followed by a direct field write of a
-/// bad role (a programming error — the parser would have caught it)
+/// bad role (a programming error - the parser would have caught it)
 /// fails closed in `finalize_exchange_plane` instead of silently
 /// stamping a bad wire byte onto the policy-intent record.
 #[test]
@@ -4106,7 +4106,7 @@ fn software_version_encoding_rejects_unknown_spellings() {
 }
 
 /// A typo'd `max_prefix_action` is a hard error, not a silent
-/// downgrade to `warn` — the max-prefix ceiling is a protection the
+/// downgrade to `warn` - the max-prefix ceiling is a protection the
 /// operator asked for, and FRR rejects an unknown action word the
 /// same way. Regression: the parser used to store the raw string and
 /// `build_session_config` matched only the three legal spellings,
@@ -4140,7 +4140,7 @@ fn max_prefix_action_rejects_unknown_spellings() {
     .unwrap_err();
 }
 
-/// draft-ietf-idr-addpath-paths-limit-00 §4/§5: the enforcement
+/// draft-ietf-idr-addpath-paths-limit-00 section 4/section 5: the enforcement
 /// action and the still-TBD Cease subcode parse globally and per
 /// peer, with the per-peer key overriding the router-wide one.
 #[test]
@@ -4200,10 +4200,10 @@ fn paths_limit_cease_subcode_rejects_out_of_range() {
     .unwrap_err();
 }
 
-/// draft-ietf-idr-addpath-paths-limit-00 §7.2: the subcode's IANA
+/// draft-ietf-idr-addpath-paths-limit-00 section 7.2: the subcode's IANA
 /// registration is still TBD, so the `teardown` action over a live
-/// limit without an operator-chosen value is a config-time error —
-/// the §4 NOTIFICATION cannot name its subcode.
+/// limit without an operator-chosen value is a config-time error -
+/// the section 4 NOTIFICATION cannot name its subcode.
 #[test]
 fn paths_limit_teardown_without_subcode_fails_finalize() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -4241,7 +4241,7 @@ fn paths_limit_teardown_subcode_resolution_and_inert_case() {
     .unwrap();
     cfg.finalize().unwrap();
 
-    // Teardown with no non-zero limit never fires — no subcode
+    // Teardown with no non-zero limit never fires - no subcode
     // needed.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
@@ -4257,7 +4257,7 @@ fn paths_limit_teardown_subcode_resolution_and_inert_case() {
 }
 
 /// A peer extending a template inherits the template's capability
-/// knobs — the 2.x capability block (issue #101) must flow through
+/// knobs - the 2.x capability block (issue #101) must flow through
 /// `extends` like every other peer field, not silently fall to the
 /// router-wide defaults.
 #[test]
@@ -4289,8 +4289,8 @@ fn peer_template_inherits_capability_block() {
 // ---- IPv4-mapped IPv6 spelling canonicalization ----
 
 /// `normalize_addr_value` rewrites only the IPv4-mapped form; every
-/// other value — plain IPv4, true IPv6, a hostname, a zone, hex case
-/// and long forms — passes through verbatim so the rewrite can never
+/// other value - plain IPv4, true IPv6, a hostname, a zone, hex case
+/// and long forms - passes through verbatim so the rewrite can never
 /// surprise an operator's spelling.
 #[test]
 fn normalize_addr_value_rewrites_only_the_mapped_form() {
@@ -4355,7 +4355,7 @@ fn address_keys_store_the_canonical_spelling() {
 }
 
 /// The DSL frontend lowers through the same dispatch, so a mapped
-/// spelling in a `.lr` file stores the same canonical IR — the two
+/// spelling in a `.lr` file stores the same canonical IR - the two
 /// frontends cannot drift on the canonical form.
 #[test]
 fn dsl_address_keys_store_the_same_canonical_spelling() {
@@ -4408,7 +4408,7 @@ fn mapped_and_plain_spellings_are_one_peer() {
 
 // --------------------------------------------------------------
 // Fail-closed numeric and boolean values: a typo must fail the
-// load, not silently take the default — and a typo'd max_prefixes
+// load, not silently take the default - and a typo'd max_prefixes
 // must never silently remove the limit. Every other key family in
 // this file documents the same posture ("typo protection", "fail
 // closed"); the [bgp] numeric family and the booleans were the
@@ -4450,7 +4450,7 @@ fn bgp_numeric_typo_fails_closed() {
 #[test]
 fn max_prefixes_typo_or_zero_fails_instead_of_silently_disabling() {
     // 0 was the sharpest edge of the lenient parse: it mapped to
-    // None — no limit — exactly like a typo did.
+    // None - no limit - exactly like a typo did.
     for (value, needle) in [("0", "must be >= 1"), ("many", "bad bgp.max_prefixes")] {
         let mut cfg = DaemonConfig::with_defaults();
         let err =
@@ -4535,7 +4535,7 @@ fn bgp_bool_typo_fails_closed_and_every_spelling_round_trips() {
 // The grammar documents one boolean spelling set for every section
 // (`true|false|1|0|yes|no|on|off`). The `[ldp]`, `[safety]` and
 // `[bgp_ls]` keys once parsed with `bool::from_str`, which accepts
-// only `true`/`false` — the same directive spelled `yes` failed the
+// only `true`/`false` - the same directive spelled `yes` failed the
 // load there while working everywhere else.
 #[test]
 fn ldp_safety_bgp_ls_bool_spellings_match_the_documented_set() {
@@ -4619,9 +4619,9 @@ fn dsl_numeric_and_bool_typos_fail_closed() {
     assert!(err.contains("must be >= 1"), "{err}");
 }
 
-// RFC 4271 §4.2: a proposed Hold Time is zero or at least three
-// seconds. A configured 1–2 previously passed the load and every peer
-// refused the session with Unacceptable Hold Time — a wire decode the
+// RFC 4271 section 4.2: a proposed Hold Time is zero or at least three
+// seconds. A configured 1-2 previously passed the load and every peer
+// refused the session with Unacceptable Hold Time - a wire decode the
 // operator never sees. The load fails at the source instead.
 #[test]
 fn hold_time_below_three_fails_the_load() {
@@ -4665,7 +4665,7 @@ fn hold_time_below_three_fails_the_load() {
 /// A `local_address` a consumer cannot parse previously made the key
 /// silently inert: the session ran with no configured source, the
 /// load said nothing. The load now refuses the spelling at the
-/// source — the posture the other address keys already take — while
+/// source - the posture the other address keys already take - while
 /// the forms every consumer reads (bare literal, bracketed IPv6,
 /// `%zone`, `host:port`, and a wrong-family value the dial path
 /// documents as ignored) stay admissible.
@@ -4713,7 +4713,7 @@ fn local_address_spellings_fail_closed() {
     // Every form the consumers read stays admissible: bare v4 and v6,
     // a bracketed v6, a zone-annotated v6, host:port, and a v4 in the
     // v6 key (the dial path documents a wrong family as ignored, not
-    // an error — the dual-stack split depends on it).
+    // an error - the dual-stack split depends on it).
     let mut cfg = base();
     parse_toml_subset(
         "[bgp]\nlocal_address = \"192.0.2.1\"\nlocal_address_v6 = \"[fd00::1]:0\"\n",
@@ -4737,10 +4737,10 @@ fn local_address_spellings_fail_closed() {
 
 // --- finalize_speaker_identity: the startup gates at config time ------
 
-// --- [ldp] md5_key: RFC 5036 §2.9.2 session authentication ----------
+// --- [ldp] md5_key: RFC 5036 section 2.9.2 session authentication ----------
 
-/// The `[ldp] md5_key` (RFC 2385) parses from every frontend — TOML,
-/// the DSL, the `--ldp-md5-key` flag — and survives the `config
+/// The `[ldp] md5_key` (RFC 2385) parses from every frontend - TOML,
+/// the DSL, the `--ldp-md5-key` flag - and survives the `config
 /// to-dsl` round trip.
 #[test]
 fn ldp_md5_key_parses_and_round_trips() {
@@ -4759,7 +4759,7 @@ fn ldp_md5_key_parses_and_round_trips() {
     let flag_cfg = parse_args_from(&args).expect("flag parses");
     assert_eq!(flag_cfg.ldp_md5_key.as_deref(), Some("gamma"));
 
-    // The emitter renders the key (unquoted — `fmt_string` drops the
+    // The emitter renders the key (unquoted - `fmt_string` drops the
     // quotes for bare-safe words), and a re-parse reads it back.
     let dsl = crate::config_dsl::to_dsl(&dsl_cfg).expect("converts");
     assert!(dsl.contains("md5_key beta;"), "rendered: {dsl}");
@@ -4768,9 +4768,9 @@ fn ldp_md5_key_parses_and_round_trips() {
     assert_eq!(round.ldp_md5_key.as_deref(), Some("beta"));
 }
 
-/// RFC 2385 §3: the password is 1..=80 bytes, and the kernel
+/// RFC 2385 section 3: the password is 1..=80 bytes, and the kernel
 /// `TCP_MD5SIG` key refuses anything longer. `finalize` reports the
-/// length (never the value — the key is a secret, and the message
+/// length (never the value - the key is a secret, and the message
 /// reaches the startup log and the reload receipt).
 #[test]
 fn ldp_md5_key_length_is_validated() {
@@ -4818,7 +4818,7 @@ fn speaker_identity_rejects_malformed_router_id() {
 }
 
 /// A whole config without a router-id fails the same gate the daemon
-/// enforces (`--router-id is required`) — `config check` passes
+/// enforces (`--router-id is required`) - `config check` passes
 /// exactly when a daemon would accept the file.
 #[test]
 fn speaker_identity_requires_router_id_when_an_engine_is_wired() {
@@ -4847,7 +4847,7 @@ fn speaker_identity_skips_fragments_without_engine_content() {
 }
 
 /// The babel-only daemon derives its router-id from the local address
-/// (RFC 8966 §3.3), so its interfaces carry no router-id requirement.
+/// (RFC 8966 section 3.3), so its interfaces carry no router-id requirement.
 #[test]
 fn speaker_identity_babel_only_needs_no_router_id() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -4862,7 +4862,7 @@ fn speaker_identity_babel_only_needs_no_router_id() {
 }
 
 /// The BGP engine needs a local AS even when the router-id is present
-/// — the daemon refuses AS 0 at boot and the check surface agrees.
+/// -- the daemon refuses AS 0 at boot and the check surface agrees.
 #[test]
 fn speaker_identity_requires_local_as_for_bgp_with_peers() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -4879,7 +4879,7 @@ fn speaker_identity_requires_local_as_for_bgp_with_peers() {
 }
 
 /// A TCP-AO algorithm typo is caught at load time when (and only
-/// when) TCP-AO keys are configured and MD5 is not in play — the
+/// when) TCP-AO keys are configured and MD5 is not in play - the
 /// same resolution `build_peer_tcp_auth` applies at session build
 /// time, where the failure previously surfaced per peer.
 #[test]
@@ -4914,7 +4914,7 @@ fn speaker_identity_rejects_unknown_tcp_ao_algorithm_with_keys() {
 }
 
 /// A zero BFD detect multiplier is refused at the source: RFC 5880
-/// §6.8.6 discards a Detect Mult of zero and the packet encoder
+/// section 6.8.6 discards a Detect Mult of zero and the packet encoder
 /// refuses to write one, so a configured zero can only surface as a
 /// per-packet encoder error.
 #[test]
@@ -4928,7 +4928,7 @@ fn speaker_identity_rejects_zero_bfd_multiplier() {
 }
 
 /// A zero Babel or LDP port binds a kernel-assigned ephemeral port no
-/// peer ever dials — a silent no-peers configuration.
+/// peer ever dials - a silent no-peers configuration.
 #[test]
 fn speaker_identity_rejects_zero_service_ports() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -4946,7 +4946,7 @@ fn speaker_identity_rejects_zero_service_ports() {
     assert!(err.contains("ldp port"), "{err}");
 }
 
-/// RFC 6286 §2.2: a BGP Identifier of 0.0.0.0 is reserved — every
+/// RFC 6286 section 2.2: a BGP Identifier of 0.0.0.0 is reserved - every
 /// FRR or BIRD peer answers the OPEN with Bad BGP Identifier (2/3),
 /// so the session can never form. The gate refuses the value at load
 /// time instead of letting the daemon start into a dead session.
@@ -4966,7 +4966,7 @@ fn speaker_identity_rejects_zero_router_id() {
 
 /// RFC 7607 reserves AS 0. An explicit `peer_as = 0` in a peer block
 /// previously rode the inheritance merge as an unset key and silently
-/// picked up the global `peer_as` — the parse layer rejects it now,
+/// picked up the global `peer_as` - the parse layer rejects it now,
 /// with the message that says what to do instead.
 #[test]
 fn peer_as_zero_is_rejected_at_parse_time() {
@@ -4982,7 +4982,7 @@ fn peer_as_zero_is_rejected_at_parse_time() {
     assert!(err.contains("peer_as 0 is reserved"), "{err}");
 }
 
-/// The same rejection on the global key — the historical sentinel
+/// The same rejection on the global key - the historical sentinel
 /// read it back later as "no peer AS configured", hiding the typo
 /// behind a message about a missing value.
 #[test]
@@ -5013,7 +5013,7 @@ fn argv(flags: &[&str]) -> Vec<String> {
 }
 
 /// [`VALUE_FLAGS`] must name exactly the flags whose match arms carry
-/// the `if i + 1 < args.len()` guard — the two sets cannot drift: an
+/// the `if i + 1 < args.len()` guard - the two sets cannot drift: an
 /// arm missing from the list regresses to "unknown arg" for its bare
 /// spelling, a stale list entry names a flag that no longer exists.
 /// The arm shape is uniform (`"--flag" if i + 1 < args.len() => {`),
@@ -5062,11 +5062,11 @@ fn value_flag_as_last_argument_fails_the_parse() {
     }
 }
 
-/// `--mrai-ms` sets the RFC 4271 §9.2.1.1 pacing every peer inherits,
+/// `--mrai-ms` sets the RFC 4271 section 9.2.1.1 pacing every peer inherits,
 /// with the same value grammar the DSL `bgp.mrai_ms` key applies
 /// (`parse_mrai_ms`: `0` disables, the ceiling rejects unit-confused
 /// values). The flag is the CLI form of a key every other frontend
-/// already carried — the reload path supports hot-updating the
+/// already carried - the reload path supports hot-updating the
 /// interval, so the startup surface must too.
 #[test]
 fn mrai_ms_flag_parses_and_rejects_the_same_range_as_the_dsl() {
@@ -5074,13 +5074,13 @@ fn mrai_ms_flag_parses_and_rejects_the_same_range_as_the_dsl() {
     let cfg = parse_args_from(&args).expect("5000 ms parses");
     assert_eq!(cfg.mrai_ms, Some(5_000));
 
-    // 0 disables the pacing — a legal value, not an error.
+    // 0 disables the pacing - a legal value, not an error.
     let args = argv(&["--mrai-ms", "0"]);
     let cfg = parse_args_from(&args).expect("0 disables the pacing");
     assert_eq!(cfg.mrai_ms, Some(0));
 
     // The FRR-matched ceiling rejects a unit-confused value
-    // (`--mrai-ms 300` read as seconds is 300000 — legal; a value
+    // (`--mrai-ms 300` read as seconds is 300000 - legal; a value
     // past 600000 milliseconds refuses the parse).
     let args = argv(&["--mrai-ms", "600001"]);
     assert!(
@@ -5098,7 +5098,7 @@ fn mrai_ms_flag_parses_and_rejects_the_same_range_as_the_dsl() {
 
 /// A typo'd boolean in an OSPF SR table names the key by the table it
 /// sits in. The labels once read `srv6.sid.node` / `srv6.no_php` /
-/// `srv6.locator.anycast` — paths that exist in no documented schema,
+/// `srv6.locator.anycast` - paths that exist in no documented schema,
 /// so the diagnostic pointed the operator at a config section that
 /// does not exist instead of the line they typo'd.
 #[test]
@@ -5133,7 +5133,7 @@ fn ospf_sr_boolean_diagnostics_name_the_real_table_paths() {
 /// A quoted array element keeps the commas it contains: an RFC 8277
 /// labelled network's label stack is comma-separated inside the one
 /// element (`"10.0.0.0/8 100,200,3"`), and a flat `split(',')`
-/// through the quotes silently turned that one entry into three —
+/// through the quotes silently turned that one entry into three -
 /// `config check` green, the stack broken at origination time only.
 /// The split that separates elements must not cut through a quoted
 /// element, the same protection `#`-stripping gives comments.
@@ -5162,7 +5162,7 @@ fn quoted_array_elements_keep_their_commas() {
         vec!["a", "b", "c,d", "e"]
     );
     // An unclosed quote keeps the rest of the literal as one
-    // element, quote and all (no panic, no silent loss — the odd
+    // element, quote and all (no panic, no silent loss - the odd
     // value then fails at the consumer that can name it).
     assert_eq!(parse_str_array("[\"a,b"), vec!["\"a,b"]);
 }
@@ -5192,7 +5192,7 @@ fn ospf_instance_id_key_parses_v3_and_rejects_v2() {
     .unwrap();
     assert_eq!(cfg.ospf_interfaces[0].instance_id, Some(5));
 
-    // Under v2 the slot is the authentication AuType — the key would
+    // Under v2 the slot is the authentication AuType - the key would
     // configure nothing, so finalize fails closed.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
@@ -5209,7 +5209,7 @@ fn ospf_instance_id_key_parses_v3_and_rejects_v2() {
         "fail-closed error: {err}"
     );
 
-    // Out-of-range values are a parse error (0..=255 — one wire byte).
+    // Out-of-range values are a parse error (0..=255 - one wire byte).
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
@@ -5232,7 +5232,7 @@ fn ospf_instance_id_key_parses_v3_and_rejects_v2() {
     assert!(err.contains("bad instance_id"), "parse error: {err}");
 }
 
-/// RFC 4271 §9.2.1.1: the `mrai_ms` key parses in both shapes (global
+/// RFC 4271 section 9.2.1.1: the `mrai_ms` key parses in both shapes (global
 /// `[bgp]` and per-peer), the unit suffixes the duration whitelist
 /// carries for it expand, and the typo / out-of-range values fail
 /// closed naming the key instead of silently disabling the pacing.
@@ -5294,7 +5294,7 @@ fn mrai_ms_key_parses_suffixes_and_fails_closed() {
     );
 }
 
-/// The `--ospf-grace-period` flag carries the same RFC 3623 §2.1 range
+/// The `--ospf-grace-period` flag carries the same RFC 3623 section 2.1 range
 /// check the `ospf.grace_period` DSL key applies: the frontend must
 /// not accept a value the engine then silently clamps, because the
 /// same directive has to behave the same in every frontend.
@@ -5317,8 +5317,8 @@ fn ospf_grace_period_flag_range_matches_the_dsl() {
     assert_eq!(cfg.ospf_grace_period, 120);
 }
 
-/// The `--ospf-helper-grace-cap` flag carries the same RFC 3623 §2.1
-/// range check the `ospf.helper_grace_cap` DSL key applies — same
+/// The `--ospf-helper-grace-cap` flag carries the same RFC 3623 section 2.1
+/// range check the `ospf.helper_grace_cap` DSL key applies - same
 /// directive, same behaviour in every frontend.
 #[test]
 fn ospf_helper_grace_cap_flag_range_matches_the_dsl() {
@@ -5339,7 +5339,7 @@ fn ospf_helper_grace_cap_flag_range_matches_the_dsl() {
     assert_eq!(cfg.ospf_helper_grace_cap, 45);
 }
 
-/// `--mrt-feed-cap` is only meaningful with `--mrt-feed` — the cap
+/// `--mrt-feed-cap` is only meaningful with `--mrt-feed` - the cap
 /// bounds the dump the feed flag names. An orphan cap used to be
 /// parsed and then silently ignored; the parse now refuses it, and
 /// the pair parses in either order.
@@ -5366,7 +5366,7 @@ fn mrt_feed_cap_flag_requires_mrt_feed() {
 /// loads: a cap flag paired with a file that carries the feed's path
 /// parses (the eager pre-load check refused exactly that
 /// combination), and a file that spells an orphan cap of its own is
-/// refused by `finalize` — the one place every frontend converges.
+/// refused by `finalize` - the one place every frontend converges.
 #[test]
 fn mrt_feed_cap_flag_pairs_with_a_config_file_feed() {
     let dir = std::env::temp_dir().join(format!("lr_mrt_feed_file_{}", std::process::id()));
@@ -5496,7 +5496,7 @@ fn finalize_rejects_bad_network_and_labeled_network_entries() {
     cfg.finalize().expect("well-formed lists finalize");
 }
 
-/// `mrt_feed` / `mrt_feed_cap` in the `.lr` DSL — the file-driven
+/// `mrt_feed` / `mrt_feed_cap` in the `.lr` DSL - the file-driven
 /// spelling of the `--mrt-feed` / `--mrt-feed-cap` flags. The keys
 /// parse, override a flag-supplied value (the shared
 /// file-over-flags contract), and survive the `config to-dsl`
@@ -5517,7 +5517,7 @@ fn mrt_feed_dsl_keys_parse_and_round_trip() {
 
     // The emitter renders the pair back; a re-parse reads the same IR.
     // The path may render unquoted (`fmt_string` omits the quotes for
-    // bare-safe words — `table.mrt` is one), so the assertion matches
+    // bare-safe words - `table.mrt` is one), so the assertion matches
     // the key, and the round-trip below carries the equality proof.
     let dsl = crate::config_dsl::to_dsl(&cfg).expect("emit the feed pair");
     assert!(dsl.contains("mrt_feed "), "the path is rendered: {dsl}");
@@ -5570,8 +5570,8 @@ fn finalize_warns_when_origination_families_are_not_carried() {
         cfg.warnings
     );
 
-    // The same lists with the families carried — by the router-wide
-    // list or by one peer's override — stay quiet.
+    // The same lists with the families carried - by the router-wide
+    // list or by one peer's override - stay quiet.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.local_as = 64512;
     cfg.peer_as = 64513;
@@ -5591,7 +5591,7 @@ fn finalize_warns_when_origination_families_are_not_carried() {
     );
 
     // A peer-level override carries the family the router-wide list
-    // lacks — the surface is per-peer, so this also stays quiet.
+    // lacks - the surface is per-peer, so this also stays quiet.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.local_as = 64512;
     cfg.peer_as = 64513;
@@ -5631,7 +5631,7 @@ fn finalize_warns_when_default_ipv4_is_off_and_no_surface_lists_it() {
     );
 
     // The default posture (default_ipv4_unicast on) stays quiet for
-    // v4 networks — the implicit family carries them.
+    // v4 networks - the implicit family carries them.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.local_as = 64512;
     cfg.peer_as = 64513;

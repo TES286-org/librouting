@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # RFC 5925 (TCP-AO) session-authentication interop between two lr-daemons.
 #
-#   phase 1: both daemons use key (1:alpha)   — session MUST establish
-#   phase 2: same KeyID, different secret     — session MUST NOT establish
+#   phase 1: both daemons use key (1:alpha)   - session MUST establish
+#   phase 2: same KeyID, different secret     - session MUST NOT establish
 #
 # TCP-AO needs Linux >= 6.7 (CONFIG_TCP_AO). On older kernels both
 # daemons exit with "Protocol not available" during key installation;
@@ -53,7 +53,7 @@ fi
 fail=0
 
 # ---------------------------------------------------------------------------
-# Phase 1: matching keys — must establish and propagate a route.
+# Phase 1: matching keys - must establish and propagate a route.
 # ---------------------------------------------------------------------------
 echo "== phase 1: two lr-daemons, same TCP-AO key (1:alpha) =="
 mkdir -p "$OUT/p1"
@@ -92,15 +92,15 @@ cat "$OUT/p1/a.log"
 echo "== daemon B log (phase 1) =="
 cat "$OUT/p1/b.log"
 
-if [ $ok -ne 0 ] || ! grep -qF "session #1 → Established" "$OUT/p1/b.log"; then
+if [ $ok -ne 0 ] || ! grep -qF "session #1 -> Established" "$OUT/p1/b.log"; then
     echo "FAIL: TCP-AO-authenticated session did not establish ($reason)"
     fail=1
 else
-    echo "PASS: phase 1 — TCP-AO-authenticated session established + route propagated"
+    echo "PASS: phase 1 - TCP-AO-authenticated session established + route propagated"
 fi
 
 # ---------------------------------------------------------------------------
-# Phase 2: same KeyID, different secret — MAC verification must fail and
+# Phase 2: same KeyID, different secret - MAC verification must fail and
 # the session must never establish.
 # ---------------------------------------------------------------------------
 echo "== phase 2: same KeyID, different secret (1:alpha vs 1:beta) =="
@@ -122,7 +122,7 @@ trap 'kill $A_PID $B_PID 2>/dev/null || true' EXIT
 # Give the wrong-key handshake ~8 s to (wrongly) establish.
 sleep 8
 leaked=0
-if grep -qF "session #1 → Established" "$OUT/p2/b.log" 2>/dev/null; then
+if grep -qF "session #1 -> Established" "$OUT/p2/b.log" 2>/dev/null; then
     leaked=1
 fi
 if grep -qF "route installed 203.0.113.0/24" "$OUT/p2/b.log" 2>/dev/null; then
@@ -138,7 +138,7 @@ if [ $leaked -ne 0 ]; then
     echo "FAIL: session established despite TCP-AO MAC mismatch"
     fail=1
 else
-    echo "PASS: phase 2 — wrong TCP-AO key rejected (no session, no route)"
+    echo "PASS: phase 2 - wrong TCP-AO key rejected (no session, no route)"
 fi
 
 if [ "$fail" -eq 0 ]; then

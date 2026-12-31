@@ -3,7 +3,7 @@
 //! These types live in a sibling module so [`super::DefaultRouter`] stays
 //! readable. Every field is `pub(super)` so the parent module (and its
 //! test submodules) can access them without qualification. The `impl`
-//! block lives here too — Rust allows impl blocks for a type in any
+//! block lives here too - Rust allows impl blocks for a type in any
 //! module within the same crate.
 
 use std::collections::BTreeMap;
@@ -16,12 +16,12 @@ use lr_core::addr::{IpAddr, Prefix};
 use lr_core::nlri::NlriFamily;
 use lr_core::rib::{Protocol, Route, RouteKey, RouteOrigin};
 
-/// A foreign Seqno Request (RFC 8966 §4.6.11) deferred from a Babel
+/// A foreign Seqno Request (RFC 8966 section 4.6.11) deferred from a Babel
 /// runtime to the router's cross-session pass ([`DefaultRouter`]):
-/// everything the §3.8.1.2 answer/forward decision needs. The runtime
+/// everything the section 3.8.1.2 answer/forward decision needs. The runtime
 /// owns only one interface's route cache; the decision is node-wide.
 pub(super) struct ForeignSeqnoRequest {
-    /// The neighbour that sent the request — a forwarded request must
+    /// The neighbour that sent the request - a forwarded request must
     /// pick a next hop that is not the requesting node.
     pub(super) requester: IpAddr,
     /// The request's destination and optional source prefix, resolved
@@ -35,12 +35,12 @@ pub(super) struct ForeignSeqnoRequest {
 }
 
 /// Resolve a request TLV's address fields onto the route cache's
-/// destination shape: AE 1/4 are IPv4 (RFC 9229 §2.4 carries v4 over
+/// destination shape: AE 1/4 are IPv4 (RFC 9229 section 2.4 carries v4 over
 /// v6), AE 2 is IPv6, and the RFC 9079 Source Prefix sub-TLV names the
 /// source. The decoder already bounded every Plen by its family and
 /// refused AE 3, so the octet caps here are a defensive backstop, not
 /// the gate. `None` on an AE or prefix shape this router cannot
-/// resolve — the request is ignored.
+/// resolve - the request is ignored.
 pub(super) fn resolve_request_dest(
     ae: u8,
     prefix_len: u8,
@@ -70,7 +70,7 @@ pub(super) fn resolve_request_dest(
     .normalized();
     let src = if src_prefix_len > 0 {
         // The source prefix follows the destination's family (RFC 9079
-        // §2; the decoder already rejected a family mismatch and a
+        // section 2; the decoder already rejected a family mismatch and a
         // Source Plen beyond the family width).
         match dest.addr {
             IpAddr::V4(_) if src_prefix_len <= 32 && src_prefix.len() <= 4 => {
@@ -97,7 +97,7 @@ pub(super) fn resolve_request_dest(
 /// state by the source address of incoming datagrams. An interface normally
 /// has several neighbours, each with its own cost, Router-Id and next hops.
 /// Keeping one of each for the whole interface made the last datagram heard
-/// decide every route's metric and next hop — the "last announcement wins"
+/// decide every route's metric and next hop - the "last announcement wins"
 /// symptom.
 #[derive(Debug, Clone)]
 pub(super) struct PeerState {
@@ -106,12 +106,12 @@ pub(super) struct PeerState {
     /// TLV or an Update carrying the Router-Id flag. Kept across
     /// packets (BIRD keeps it on the neighbour); a packet's own
     /// Update TLVs still prefer the packet-scoped value the flag or
-    /// TLV established earlier in that same packet (RFC 8966 §4.6.9).
+    /// TLV established earlier in that same packet (RFC 8966 section 4.6.9).
     pub(super) router_id: [u8; 8],
     /// Whether `router_id` was ever established by a Router-Id TLV or
-    /// an R-flag Update — distinguishes a real zero router-id from the
+    /// an R-flag Update - distinguishes a real zero router-id from the
     /// `[0; 8]` initial state, so a finite-metric Update with no
-    /// router-id source anywhere is ignored (RFC 8966 §4.6.9: "if
+    /// router-id source anywhere is ignored (RFC 8966 section 4.6.9: "if
     /// there is no suitable TLV, then this update is ignored").
     pub(super) router_id_seen: bool,
     pub(super) next_hop_v4: Option<IpAddr>,
@@ -148,17 +148,17 @@ pub(super) struct BabelRuntime {
     /// `babel_note_peer` on the receive path. `None` for direct embedders
     /// that drive the runtime without a transport.
     pub(super) current_peer: Option<IpAddr>,
-    /// Per-neighbour routes and best-path selection (RFC 8966 §3.5).
+    /// Per-neighbour routes and best-path selection (RFC 8966 section 3.5).
     pub(super) routes: BabelRouteCache,
     /// Selected neighbour per destination, used to keep the incumbent on a
     /// metric tie (BIRD `babel_select_route`).
     pub(super) selected: BTreeMap<RouteDest, IpAddr>,
     /// Per-session packet decoder. Each feed is one UDP datagram and
-    /// decodes through `decode_datagram` (RFC 8966 §4: one packet per
-    /// datagram) — no state spans feeds, so one peer's partial bytes
+    /// decodes through `decode_datagram` (RFC 8966 section 4: one packet per
+    /// datagram) - no state spans feeds, so one peer's partial bytes
     /// can never leak into another datagram's decode.
     pub(super) codec: BabelCodec,
-    /// Reception-side link-cost ramp (RFC 8966 §A.2.4): the RTT penalty
+    /// Reception-side link-cost ramp (RFC 8966 section A.2.4): the RTT penalty
     /// bounds applied on top of the IHU-learned txcost when an Update's
     /// advertised metric is folded into the local route metric. Set by
     /// the embedder through [`RouterApi::set_babel_link_cost_params`];
@@ -166,20 +166,20 @@ pub(super) struct BabelRuntime {
     pub(super) rtt_min_us: u32,
     pub(super) rtt_max_us: u32,
     pub(super) rtt_cost: u16,
-    /// The interface's nominal receive cost C (RFC 8966 §A.2.1) the
+    /// The interface's nominal receive cost C (RFC 8966 section A.2.1) the
     /// per-neighbour rxcost takes while the Hello history passes the
-    /// k-out-of-j selection — the reception-side twin of the `rxcost`
+    /// k-out-of-j selection - the reception-side twin of the `rxcost`
     /// value the daemon's IHUs advertise. Babeld's `ifp->cost` / BIRD's
     /// `cf->rxcost`; rides [`RouterApi::set_babel_link_cost_params`] so
     /// an embedder or a reload retunes both sides together.
     pub(super) nominal_rxcost: u16,
     /// Router-id of this speaker. Updates echoing it back (a peer
-    /// re-advertising our own claims) are ignored — BIRD's
+    /// re-advertising our own claims) are ignored - BIRD's
     /// `babel_handle_update` guard.
     pub(super) own_router_id: Option<[u8; 8]>,
-    /// The interface's own addresses — every address bound for Babel on
+    /// The interface's own addresses - every address bound for Babel on
     /// the session's interface. An IHU naming a different destination
-    /// address is not for this node (RFC 8966 §4.6.6: "Conceptually, an
+    /// address is not for this node (RFC 8966 section 4.6.6: "Conceptually, an
     /// IHU is destined to a single neighbour") and is ignored, the way
     /// babeld's `interface_ll_address` gate and BIRD's destination
     /// check reject it. Empty for an embedder that never described the
@@ -187,52 +187,52 @@ pub(super) struct BabelRuntime {
     /// direct-embedding behaviour. Rides
     /// [`RouterApi::set_babel_local_addresses`].
     pub(super) locals: Vec<IpAddr>,
-    /// A Route Request (RFC 8966 §3.2.6) arrived — the embedder should
+    /// A Route Request (RFC 8966 section 3.2.6) arrived - the embedder should
     /// trigger an immediate announcement. Set by any request (wildcard
     /// or specific); drained through
     /// [`RouterApi::babel_take_route_request`].
     pub(super) route_request: bool,
-    /// A Seqno Request (RFC 8966 §3.2.6.2) for *our own* router-id
-    /// arrived — a peer holds a higher seqno than our fresh boot value
+    /// A Seqno Request (RFC 8966 section 3.2.6.2) for *our own* router-id
+    /// arrived - a peer holds a higher seqno than our fresh boot value
     /// (the classic restart-staleness recovery). Carries the seqno the
     /// peer asked for; the embedder bumps its announcement seqno by
-    /// exactly one (RFC 8966 §3.8.1.2: "A node MUST NOT increase its
+    /// exactly one (RFC 8966 section 3.8.1.2: "A node MUST NOT increase its
     /// sequence number by more than 1 in reaction to a single seqno
     /// request") and re-announces; drained through
     /// [`RouterInstance::babel_take_own_seqno_request`].
     pub(super) own_seqno_request: Option<u16>,
-    /// Acknowledgment Requests received (RFC 8966 §3.3: "every Babel
+    /// Acknowledgment Requests received (RFC 8966 section 3.3: "every Babel
     /// speaker MUST be able to reply to such a request"): one
     /// `(peer, opaque)` pair per AckReq TLV. The embedder answers each
     /// with an Acknowledgment TLV echoing the opaque value, sent
     /// unicast to the requesting peer before its interval elapses
-    /// (§4.6.3); drained through
+    /// (section 4.6.3); drained through
     /// [`RouterInstance::babel_take_ack_requests`].
     pub(super) ack_requests: Vec<(IpAddr, u16)>,
-    /// A Seqno Request (RFC 8966 §4.6.11) naming a foreign router-id —
+    /// A Seqno Request (RFC 8966 section 4.6.11) naming a foreign router-id -
     /// the request names an origin we are not. The DefaultRouter's
-    /// cross-session pass answers it (a satisfying route exists —
-    /// §3.8.1.2's first arm) or forwards it toward the next hop of a
+    /// cross-session pass answers it (a satisfying route exists -
+    /// section 3.8.1.2's first arm) or forwards it toward the next hop of a
     /// route we hold (hop count allowing). Drained from the runtime
     /// inside [`DefaultRouter::feed_input_at`]; never read by the
     /// embedder directly.
     pub(super) foreign_seqno_requests: Vec<ForeignSeqnoRequest>,
     /// Seqno Requests this router must forward unicast to a specific
-    /// neighbour (RFC 8966 §3.8.1.2): `(target neighbour, request with
+    /// neighbour (RFC 8966 section 3.8.1.2): `(target neighbour, request with
     /// the hop count already decremented)`. Filled by the
     /// cross-session pass onto the session that owns the target
     /// neighbour; drained through
     /// [`RouterInstance::babel_take_seqno_forwards`].
     pub(super) seqno_forwards: Vec<(IpAddr, SeqnoRequest)>,
     /// Seqno Requests the router itself generated on an infeasible
-    /// update (RFC 8966 §3.8.2.2): `(sending neighbour, request asking
+    /// update (RFC 8966 section 3.8.2.2): `(sending neighbour, request asking
     /// the origin for fd.seqno + 1)`, each to send unicast to the
-    /// neighbour that delivered the infeasible update — babeld's
+    /// neighbour that delivered the infeasible update - babeld's
     /// `send_unfeasible_request`, BIRD's
     /// `babel_generate_seqno_request` one-off arm. Drained through
     /// [`RouterInstance::babel_take_generated_seqno_requests`].
     pub(super) generated_seqno_requests: Vec<(IpAddr, SeqnoRequest)>,
-    /// Routes previously published to Loc-RIB — used to compute deltas.
+    /// Routes previously published to Loc-RIB - used to compute deltas.
     pub(super) published: BTreeMap<RouteKey, Route>,
     /// Structured record of the withdrawal that happened during this
     /// frame's `apply_update` calls, consumed by `handle_frame`'s
@@ -252,7 +252,7 @@ pub(super) struct BabelRuntime {
 pub(super) struct LastWithdraw {
     pub(super) kind: WithdrawKind,
     /// For a single per-prefix retraction, the prefix that was
-    /// retracted — rendered into the reason so the operator can
+    /// retracted - rendered into the reason so the operator can
     /// `grep` for the exact prefix. `None` for wildcard retractions
     /// (no single prefix to name) and for multi-prefix frames (the
     /// count is what matters, not one prefix).
@@ -261,13 +261,13 @@ pub(super) struct LastWithdraw {
 
 #[derive(Default, PartialEq, Eq)]
 pub(super) enum WithdrawKind {
-    /// No retraction TLV seen this frame — any `delta.withdrawn` entries
+    /// No retraction TLV seen this frame - any `delta.withdrawn` entries
     /// came from `diff()`'s best-path displacement.
     #[default]
     None,
-    /// One or more per-prefix retractions (metric=infinity, AE ≠ 0).
+    /// One or more per-prefix retractions (metric=infinity, AE != 0).
     PerPrefix,
-    /// A wildcard retraction (AE 0, metric 0xFFFF — RFC 8966 §4.6.9):
+    /// A wildcard retraction (AE 0, metric 0xFFFF - RFC 8966 section 4.6.9):
     /// the peer asked us to drop every route it taught us.
     Wildcard,
 }
@@ -322,16 +322,16 @@ impl BabelRuntime {
             .or_insert_with(|| PeerState::new(peer, 0, nominal));
     }
 
-    /// The k-out-of-j cost of one neighbour (RFC 8966 §3.4.3): the
+    /// The k-out-of-j cost of one neighbour (RFC 8966 section 3.4.3): the
     /// txcost learned from the peer's IHU plus the measured-RTT penalty,
-    /// gated on both reachability halves — "if the txcost is infinite,
+    /// gated on both reachability halves - "if the txcost is infinite,
     /// then the cost is infinite" and "if no Hello TLVs of either kind
     /// were received recently, then the cost is infinite" are two of the
-    /// three conditions RFC 8966 §3.4.3 lists as MUST (babeld's
+    /// three conditions RFC 8966 section 3.4.3 lists as MUST (babeld's
     /// `neighbour_cost` rejects on `a >= INFINITY` then `b >= INFINITY`;
     /// BIRD's `babel_update_cost` seeds `txcost = BABEL_INFINITY` and
     /// breaks out when no Hello of the window was received). The third
-    /// MUST — the cost is strictly positive — holds because a zero
+    /// MUST - the cost is strictly positive - holds because a zero
     /// txcost (an IHU advertising `rxcost 0`) is clamped up to 1.
     fn effective_cost(
         neighbor: &BabelNeighbor,
@@ -350,12 +350,12 @@ impl BabelRuntime {
         Some(neighbor.txcost.saturating_add(rtt).max(1))
     }
 
-    /// Reception-side link cost toward `peer` (RFC 8966 §3.4.3, babeld
+    /// Reception-side link cost toward `peer` (RFC 8966 section 3.4.3, babeld
     /// `neighbour_cost`, BIRD `babel_update_cost`): the txcost learned from
     /// that neighbour's IHU plus the measured-RTT penalty, `None` while
-    /// either reachability half is down — no IHU yet (babeld treats such a
+    /// either reachability half is down - no IHU yet (babeld treats such a
     /// neighbour's routes as unusable, cost INFINITY) or the Hello history
-    /// failed the k-out-of-j selection (§A.2.1), so Updates from it are
+    /// failed the k-out-of-j selection (section A.2.1), so Updates from it are
     /// not accepted.
     pub(super) fn link_cost(&self, peer: IpAddr, now_ms: u64) -> Option<u32> {
         let state = self.peers.get(&peer)?;
@@ -368,7 +368,7 @@ impl BabelRuntime {
         )
     }
 
-    /// Apply a link-cost flip of `peer` to its cached routes — the
+    /// Apply a link-cost flip of `peer` to its cached routes - the
     /// BIRD `babel_update_cost` tail that runs after every cost
     /// recompute: a finite cost re-points every route the neighbour
     /// taught (BIRD recomputes `r->metric = babel_compute_metric(...)`
@@ -415,24 +415,24 @@ impl BabelRuntime {
             }
             self.peers.insert(peer, state);
         }
-        // RFC 8966 §4.5.2 prefix-compression state — one per packet.
+        // RFC 8966 section 4.5.2 prefix-compression state - one per packet.
         // The router-id the packet establishes (a Router-Id TLV or an
-        // R-flag Update) is the same packet-scoped state (§4.6.9).
+        // R-flag Update) is the same packet-scoped state (section 4.6.9).
         let mut cache = PrefixCache::default();
         let mut packet_router_id: Option<[u8; 8]> = None;
         for tlv in &frame.body {
             match tlv.kind {
                 TlvType::Hello => {
                     if let Some(h) = Hello::decode(&tlv.value) {
-                        // RFC 8966 §3.4.1: after receiving a Hello the node
-                        // "recomputes the association's cost (Section 3.4.3)
-                        // and runs the route selection procedure
-                        // (Section 3.6)" — BIRD `babel_update_cost` runs on
-                        // every Hello, not just every IHU. Without this arm
-                        // a Hello history that recovered (rxcost back to
-                        // finite after the k-out-of-j window refills) would
-                        // leave the neighbour's routes at INFINITY until
-                        // the peer's next IHU or a gc sweep.
+                        // RFC 8966 section 3.4.1: after receiving a Hello the
+                        // node "recomputes the association's cost (Section
+                        // 3.4.3) and runs the route selection procedure
+                        // (Section 3.6)" - BIRD `babel_update_cost` runs on
+                        // every Hello, not just every IHU. Without this arm a
+                        // Hello history that recovered (rxcost back to finite
+                        // after the k-out-of-j window refills) would leave the
+                        // neighbour's routes at INFINITY until the peer's next
+                        // IHU or a gc sweep.
                         let old_cost = self.link_cost(peer, now_ms);
                         {
                             let state = self.peers.get_mut(&peer).expect("peer inserted above");
@@ -456,15 +456,15 @@ impl BabelRuntime {
                 }
                 TlvType::Ihu => {
                     if let Some(ihu) = Ihu::decode(&tlv.value) {
-                        // RFC 8966 §4.6.6: an IHU names its destination —
-                        // on a shared medium the sender aggregates IHUs for
-                        // several neighbours into one multicast packet, and
-                        // the one addressed to another router must not
-                        // re-point OUR txcost. babeld's gate is
+                        // RFC 8966 section 4.6.6: an IHU names its destination
+                        // - on a shared medium the sender aggregates IHUs for
+                        // several neighbours into one multicast packet, and the
+                        // one addressed to another router must not re-point OUR
+                        // txcost. babeld's gate is
                         // `AE_WILDCARD || interface_ll_address(...)`; the
                         // wildcard (AE 0, `address == None`) applies to the
                         // link as a whole. With no interface description
-                        // (`locals` empty — a direct embedder) every IHU is
+                        // (`locals` empty - a direct embedder) every IHU is
                         // accepted, preserving the embedding surface.
                         if let Some(addr) = ihu.address {
                             if !self.locals.is_empty() && !self.locals.contains(&addr) {
@@ -502,8 +502,8 @@ impl BabelRuntime {
                 }
                 TlvType::NextHop => {
                     if let Some(nh) = NextHop::decode(&tlv.value) {
-                        // Per-family next-hop state (RFC 8966 §3.5.3) belongs
-                        // to the neighbour that advertised it.
+                        // Per-family next-hop state (RFC 8966 section 3.5.3)
+                        // belongs to the neighbour that advertised it.
                         let state = self.peers.get_mut(&peer).expect("peer inserted above");
                         match nh.ae {
                             1 => state.next_hop_v4 = Some(nh.address),
@@ -512,17 +512,17 @@ impl BabelRuntime {
                     }
                 }
                 TlvType::Update => {
-                    // RFC 8966 §4.5: the compression state and the
+                    // RFC 8966 section 4.5: the compression state and the
                     // R-flag router-id advance BEFORE the
-                    // mandatory-sub-TLV rule is applied — an Update
-                    // ignored for an unknown mandatory sub-TLV (§4.4.2)
+                    // mandatory-sub-TLV rule is applied - an Update
+                    // ignored for an unknown mandatory sub-TLV (section 4.4.2)
                     // still leaves its parser state behind.
                     match cache.decode_update(&tlv.value) {
                         DecodedUpdate::Apply(u) => {
-                            // §4.6.9, the R (Router-Id) flag: the
+                            // section 4.6.9, the R (Router-Id) flag: the
                             // Update establishes a new default
                             // router-id for itself and the subsequent
-                            // Update TLVs of the same packet —
+                            // Update TLVs of the same packet -
                             // computed from the prefix, not carried
                             // in-band. babeld omits the Router-Id TLV
                             // and sets the flag exactly here; without
@@ -542,8 +542,8 @@ impl BabelRuntime {
                         }
                         DecodedUpdate::Ignore { router_id } => {
                             // The Update carries an unknown mandatory
-                            // sub-TLV: it is not applied, but §4.5
-                            // still updates the parser state from it —
+                            // sub-TLV: it is not applied, but section 4.5
+                            // still updates the parser state from it -
                             // the R-flag router-id is parser state.
                             if let Some(rid) = router_id {
                                 packet_router_id = Some(rid);
@@ -557,12 +557,12 @@ impl BabelRuntime {
                             // AE 3 (link-local IPv6) or an unknown AE:
                             // a destination this receiver does not
                             // apply, and one no parser state may be
-                            // derived from — see the variant's doc.
+                            // derived from - see the variant's doc.
                         }
                     }
                 }
                 TlvType::RouteRequest => {
-                    // RFC 8966 §3.2.6: answer any request (wildcard or
+                    // RFC 8966 section 3.2.6: answer any request (wildcard or
                     // specific) with the routes we announce.
                     if RouteRequest::decode(&tlv.value).is_some() {
                         self.route_request = true;
@@ -571,7 +571,7 @@ impl BabelRuntime {
                 TlvType::SeqnoRequest => {
                     if let Some(req) = SeqnoRequest::decode(&tlv.value) {
                         // Every seqno request defers to the router's
-                        // cross-session pass (RFC 8966 §3.8.1.2): the
+                        // cross-session pass (RFC 8966 section 3.8.1.2): the
                         // answer condition reads the node-wide selected
                         // route, not this interface's cache, and a
                         // request we cannot satisfy is forwarded along
@@ -595,12 +595,12 @@ impl BabelRuntime {
                     }
                 }
                 TlvType::AckReq => {
-                    // RFC 8966 §3.3: "every Babel speaker MUST be able
-                    // to reply to such a request"; §4.6.3: "The
+                    // RFC 8966 section 3.3: "every Babel speaker MUST be able
+                    // to reply to such a request"; section 4.6.3: "The
                     // receiver MUST send an Acknowledgment TLV before
                     // this time has elapsed". Queue the opaque value
                     // for the transport, which answers unicast
-                    // (§4.6.4) — BIRD's babel_handle_ack_req does the
+                    // (section 4.6.4) - BIRD's babel_handle_ack_req does the
                     // same through babel_send_ack.
                     if let Some(req) = AckReq::decode(&tlv.value) {
                         self.ack_requests.push((peer, req.opaque));
@@ -637,7 +637,7 @@ impl BabelRuntime {
                     }
                 }
                 WithdrawKind::Wildcard => format!(
-                    "babel peer wildcard retraction (AE 0, metric=infinity) — {} route(s) flushed",
+                    "babel peer wildcard retraction (AE 0, metric=infinity) - {} route(s) flushed",
                     delta.withdrawn.len()
                 ),
             };
@@ -652,10 +652,10 @@ impl BabelRuntime {
         peer: IpAddr,
         packet_rid: Option<[u8; 8]>,
     ) {
-        // RFC 8966 §4.6.9: with a finite metric the router-id of the
+        // RFC 8966 section 4.6.9: with a finite metric the router-id of the
         // originating node comes from the Update's own R flag (the
         // packet-scoped `packet_rid`), else from the last Router-Id
-        // TLV or R-flag Update this neighbour sent — whichever comes
+        // TLV or R-flag Update this neighbour sent - whichever comes
         // last. Retractions do not need a router-id (the seqno,
         // router-id and next hop of a retraction are unused); a
         // finite-metric Update with no source at all is ignored.
@@ -673,7 +673,7 @@ impl BabelRuntime {
         let peer_rid = packet_rid.or(router_id_seen.then_some(stored_rid));
         if u.metric != 0xFFFF && peer_rid.is_none() {
             // "if there is no suitable TLV, then this update is
-            // ignored" — babeld and BIRD both reject here too.
+            // ignored" - babeld and BIRD both reject here too.
             return;
         }
         // A peer re-advertising our own claims back at us: ignore (BIRD's
@@ -690,14 +690,14 @@ impl BabelRuntime {
             return;
         }
         // AE 0 = wildcard retraction; AE 1 = IPv4; AE 2 = IPv6;
-        // AE 4 = IPv4-via-IPv6 (RFC 9229 §2.4). AE 3 and unknown AEs
-        // never reach here — `PrefixCache::decode_update` answers
+        // AE 4 = IPv4-via-IPv6 (RFC 9229 section 2.4). AE 3 and unknown AEs
+        // never reach here - `PrefixCache::decode_update` answers
         // `DecodedUpdate::Skip` for them. The Update has been through
         // `PrefixCache::expand`, so `prefix.len() == ceil(plen/8)`
-        // always holds: an empty prefix means Plen=0 — the default
+        // always holds: an empty prefix means Plen=0 - the default
         // route, whose in-band octets are "(Plen/8 - Omitted) rounded
         // upwards" = 0 with "the remaining octets set to 0" (RFC 8966
-        // §4.6.9) — not a malformed Update. The length caps stay as a
+        // section 4.6.9) - not a malformed Update. The length caps stay as a
         // defensive bound on the family width.
         let prefix = match u.ae {
             1 | 4 => {
@@ -717,10 +717,10 @@ impl BabelRuntime {
                 Prefix::new_v6(addr, u.prefix_len)
             }
             0 => {
-                // RFC 8966 §4.6.9: retract every route THIS neighbour
+                // RFC 8966 section 4.6.9: retract every route THIS neighbour
                 // taught us (BIRD WALK_LIST(nbr->routes), FRR
                 // retract_neighbour_routes). A shared table must not be
-                // cleared — other neighbours' routes stay valid.
+                // cleared - other neighbours' routes stay valid.
                 if u.metric == 0xFFFF {
                     let removed = self.routes.retract_all(peer);
                     if !removed.is_empty() {
@@ -733,7 +733,7 @@ impl BabelRuntime {
             _ => return,
         }
         .normalized();
-        // RFC 8966 §4.6.9 clears the bits beyond Plen, so a padded
+        // RFC 8966 section 4.6.9 clears the bits beyond Plen, so a padded
         // spelling and the canonical one are the same route: the RIB
         // key is built from the canonical form and a later retraction
         // of the canonical spelling withdraws it.
@@ -767,7 +767,7 @@ impl BabelRuntime {
             // rejected Updates without one).
             router_id: peer_rid.unwrap_or(stored_rid),
         };
-        // metric 0xFFFF (infinity) → retraction (RFC 8966 §3.5.5). The
+        // metric 0xFFFF (infinity) -> retraction (RFC 8966 section 3.5.5). The
         // route is indexed by (destination, neighbour), so retracting one
         // neighbour cannot displace another's copy of the prefix.
         if u.metric == 0xFFFF {
@@ -782,9 +782,10 @@ impl BabelRuntime {
             }
             return;
         }
-        // Per-family next-hop resolution (RFC 8966 §3.5.3): an AE 1 Update
-        // rides the AE 1 NextHop TLV (or its neighbour's own v4 address);
-        // AE 2/3 and AE 4 ride the v6 next hop (or the neighbour's address).
+        // Per-family next-hop resolution (RFC 8966 section 3.5.3): an AE 1
+        // Update rides the AE 1 NextHop TLV (or its neighbour's own v4
+        // address); AE 2/3 and AE 4 ride the v6 next hop (or the neighbour's
+        // address).
         let peer_v4 = match peer {
             IpAddr::V4(_) => Some(peer),
             IpAddr::V6(_) => None,
@@ -808,11 +809,11 @@ impl BabelRuntime {
             return;
         };
         let advert_metric = u32::from(u.metric);
-        // RFC 8966 §3.5.2: 0xFFFF is INFINITY and M(c, m) stays
+        // RFC 8966 section 3.5.2: 0xFFFF is INFINITY and M(c, m) stays
         // INFINITY when either input is; never fold it down to a
         // finite 0xFFFE.
         let metric = advert_metric.saturating_add(link).min(0xffff);
-        // RFC 8966 §3.8.2.2 — dealing with unfeasible updates: an
+        // RFC 8966 section 3.8.2.2 - dealing with unfeasible updates: an
         // infeasible update that would improve the route, or one from
         // the incumbent neighbour, asks the origin for a fresh seqno
         // through a unicast Seqno Request to the sender (babeld's
@@ -844,16 +845,16 @@ impl BabelRuntime {
     }
 
     /// Decide whether an infeasible update generates a Seqno Request
-    /// (RFC 8966 §3.8.2.2) and queue it for the transport. The guards
+    /// (RFC 8966 section 3.8.2.2) and queue it for the transport. The guards
     /// keep a peer that keeps re-sending a rejected claim from ringing
     /// the origin for marginal movements:
     ///
     /// - babeld's distance guard: a claim whose seqno sits more than
     ///   100 below the record's is "probably a source that lost its
-    ///   seqno; let it time-out" — no request.
+    ///   seqno; let it time-out" - no request.
     /// - The improvement gate: a request goes out when the destination
     ///   has no selected route (BIRD's `!best` / babeld's `!route`),
-    ///   when the sender IS the incumbent (BIRD's `r == best` — the
+    ///   when the sender IS the incumbent (BIRD's `r == best` - the
     ///   incumbent's own claim turned infeasible), when the selected
     ///   route is past 7/8 of its hold time (babeld's `force` =
     ///   `route_old`), or when the new metric beats the selected
@@ -869,7 +870,7 @@ impl BabelRuntime {
     ) {
         // babeld's guard: a claim whose seqno sits more than 100 below
         // the record's is "probably a source that lost its seqno; let it
-        // time-out" — no request.
+        // time-out" - no request.
         let distance = (fd_seqno as i16).wrapping_sub(seqno as i16);
         if distance > 100 {
             return;
@@ -880,7 +881,7 @@ impl BabelRuntime {
         let incumbent = self.selected.get(&dest).copied();
         let incumbent_route = incumbent.and_then(|nb| self.routes.get(dest, nb).cloned());
         let improved = match incumbent_route.as_ref() {
-            None => true, // no selected route — BIRD's `!best`
+            None => true, // no selected route - BIRD's `!best`
             Some(best) => {
                 peer == best.neighbor // the sender is the incumbent
                     || metric + 512 <= best.metric // babeld's 512 hysteresis
@@ -894,7 +895,7 @@ impl BabelRuntime {
             return;
         }
         // The wire prefix carries exactly ceil(Plen/8) octets (RFC 8966
-        // §4.1: the Address Encodings' omitted-octets form).
+        // section 4.1: the Address Encodings' omitted-octets form).
         let octets = |p: &Prefix| {
             let n = (p.prefix_len as usize).div_ceil(8);
             p.addr.octets()[..n].to_vec()
@@ -921,28 +922,28 @@ impl BabelRuntime {
         ));
     }
 
-    /// One expiry sweep (RFC 8966 §3.2.5): routes whose re-announcement
-    /// hold time lapsed are dropped, Hellos whose 1.5× interval expiry
+    /// One expiry sweep (RFC 8966 section 3.2.5): routes whose re-announcement
+    /// hold time lapsed are dropped, Hellos whose 1.5x interval expiry
     /// passed are shifted out of the 16-bit history bitmask (BIRD
     /// `babel_expire_hello`), and neighbours whose IHU hold time lapsed
-    /// get their txcost reset to INFINITY (RFC 8966 §3.4.2, BIRD
+    /// get their txcost reset to INFINITY (RFC 8966 section 3.4.2, BIRD
     /// `babel_expire_ihu`). The Hello expiry degrades the neighbour's
-    /// rxcost continuously — without it, lr's history stays frozen
+    /// rxcost continuously - without it, lr's history stays frozen
     /// between Hellos and rxcost doesn't reflect packet loss until the
     /// next Hello's seqno gap reveals it. Returns the Loc-RIB delta:
     /// withdrawals from route expiry or from a link cost that flipped
     /// to INFINITY. `diff` consumes the published set as it computes
-    /// the delta, so every delta it produces must be returned —
+    /// the delta, so every delta it produces must be returned -
     /// dropping one would leave the Loc-RIB permanently behind the
     /// runtime's view.
     pub(super) fn gc(&mut self, now_ms: u64) -> RuntimeDelta {
-        // Per-neighbour expiry pass, BIRD `babel_expire_neighbors`. Within
-        // one sweep a cost can only degrade: the txcost only resets toward
-        // INFINITY (§3.4.2), the Hello expiry only lowers the k-out-of-j
-        // ratio (§A.1), and the RTT read is time-based — so the only flip
-        // this sweep propagates is finite→INFINITY; a recovery arrives
-        // with the next Hello or IHU frame, whose handlers run the same
-        // comparison (§3.4.1/§3.4.2 both mandate the recompute after
+        // Per-neighbour expiry pass, BIRD `babel_expire_neighbors`. Within one
+        // sweep a cost can only degrade: the txcost only resets toward INFINITY
+        // (section 3.4.2), the Hello expiry only lowers the k-out-of-j ratio
+        // (section A.1), and the RTT read is time-based - so the only flip this
+        // sweep propagates is finite->INFINITY; a recovery arrives with the
+        // next Hello or IHU frame, whose handlers run the same comparison
+        // (section 3.4.1/section 3.4.2 both mandate the recompute after
         // arrival).
         let mut link_changed = false;
         for (peer, state) in self.peers.iter_mut() {
@@ -979,14 +980,14 @@ impl BabelRuntime {
                 link_changed = true;
             }
         }
-        // Flush the neighbours whose Hello history is fully clear —
+        // Flush the neighbours whose Hello history is fully clear -
         // BIRD's `babel_expire_neighbors` calls `babel_flush_neighbor`
         // in the same place, and babeld's `check_neighbours` flushes
         // on `reach == 0`. Their routes stay cached for the hold time
         // (the churn rationale above) and age out through
         // `routes.expire`; a peer that speaks again re-creates its
         // entry on the next Hello. Without the flush the peer table
-        // grew without bound — every source address that ever sent a
+        // grew without bound - every source address that ever sent a
         // Hello kept a `PeerState` forever.
         let dead: Vec<IpAddr> = self
             .peers
@@ -1017,7 +1018,7 @@ impl BabelRuntime {
                     )
                 };
             }
-            // The whole delta travels — including install-only deltas
+            // The whole delta travels - including install-only deltas
             // (a cost flip that re-points routes without withdrawing
             // them): `diff` already advanced the published set, so a
             // dropped install would never reappear.
@@ -1155,7 +1156,7 @@ mod tests {
         IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2])
     }
 
-    /// One datagram carrying a Hello, an IHU, and (optionally) more TLVs —
+    /// One datagram carrying a Hello, an IHU, and (optionally) more TLVs -
     /// the shape every babel test frame uses on the wire.
     fn frame(tlvs: Vec<lr_babel::tlv::Tlv>) -> BabelFrame {
         let mut f = BabelFrame::empty();
@@ -1172,7 +1173,7 @@ mod tests {
     }
 
     /// A silent neighbour's PeerState is flushed once its Hello history is
-    /// fully clear — BIRD's `babel_expire_neighbors` calls
+    /// fully clear - BIRD's `babel_expire_neighbors` calls
     /// `babel_flush_neighbor` in the same place and babeld's
     /// `check_neighbours` flushes on `reach == 0`. Before the flush every
     /// source address that ever sent a Hello kept its `PeerState` forever:
@@ -1201,7 +1202,7 @@ mod tests {
     }
 
     /// A flushed neighbour that speaks again is re-created by its next
-    /// frame — BIRD re-creates a neighbour on the next packet the same
+    /// frame - BIRD re-creates a neighbour on the next packet the same
     /// way, so the flush costs nothing beyond the state drop.
     #[test]
     fn a_flushed_neighbour_is_recreated_by_its_next_hello() {

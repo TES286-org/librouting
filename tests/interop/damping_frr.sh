@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Route flap damping interop (ROADMAP-v3 D4.5): lr-daemon's
 # `[damping]` import hook (RFC 2439 figure-of-merit) against FRR
-# bgpd as the flap generator — BIRD 2 ships no damping at all (it
+# bgpd as the flap generator - BIRD 2 ships no damping at all (it
 # follows RIPE-554 / RFC 7196 and refuses to implement RFD), so FRR
 # is the reference that speaks it.
 #
 #   FRR bgpd (AS64513, connector, `network 198.51.100.0/24`,
 #             `no bgp network import-check` so no zebra/RIB is needed)
-#        ↑↓ BGP on 127.0.0.1
+#        <-> BGP on 127.0.0.1
 #   lr-daemon (AS64512, listener, [damping] enabled)
 #
 # Test-friendly tunings (still RFC 2439 mechanics, compressed time):
 #   additive_incr = 1000, suppress_threshold = 3000, reuse = 750,
-#   decay_interval_s = 30 with decay_factor_active = 0.125 — three
+#   decay_interval_s = 30 with decay_factor_active = 0.125 - three
 #   withdraw flaps cross the suppress threshold with no decay interval
 #   elapsing between them (the whole flap phase takes ~10 s); the
 #   suppressed prefix is REACHABLE (FRR re-announces it), so its FoM
-#   decays at the reachable rate (RFC 2439 §4.2: "whether suppressed
+#   decays at the reachable rate (RFC 2439 section 4.2: "whether suppressed
 #   or not") and the first decay tick divides it by 8, dropping below
 #   reuse in one tick (3000 / 8 = 375 < 750).
 #
@@ -24,13 +24,13 @@
 #   1. The route installs on the initial announcement.
 #   2. Flaps 1-2 (withdraw + re-announce) keep round-tripping
 #      (installed / withdrawn cycles visible).
-#   3. After flap 3's withdraw the FoM crosses suppress — the
+#   3. After flap 3's withdraw the FoM crosses suppress - the
 #      following re-announcement is DROPPED: no `route installed`
 #      line for the prefix for several seconds (the suppression
 #      window) even though FRR announced it.
 #   4. The decay ticker reactivates the prefix and re-imports the
 #      held announcement (`damping: prefix ... reactivated ...
-#      re-imported`), and a further flap re-installs the route — the
+#      re-imported`), and a further flap re-installs the route - the
 #      full suppress/decay/reuse cycle.
 #
 # bgpd runs standalone (no zebra, no kernel) on unprivileged ports.
@@ -68,7 +68,7 @@ $HOME/opt/*) FRRROOT=${BGPD%/usr/lib/frr/bgpd}
     ;;
 esac
 
-# Three probed ports in one picker call — the lr-daemon's listener,
+# Three probed ports in one picker call - the lr-daemon's listener,
 # bgpd's own BGP listen port and bgpd's vty port stay pairwise
 # distinct while nothing has bound yet (the probed window sits
 # outside FRR's well-known vty range 2600-2620).
@@ -141,10 +141,10 @@ echo "== starting FRR bgpd (AS64513, flap generator) =="
     >"$OUT/bgpd.stdout" 2>&1 &
 BGPD_PID=$!
 
-# Configure / query over ONE vty TCP connection — a config sequence
-# ("conf t" → "router bgp" → ... → "no network ...") only sticks when
+# Configure / query over ONE vty TCP connection - a config sequence
+# ("conf t" -> "router bgp" -> ... -> "no network ...") only sticks when
 # every line rides the same session. The vty speaks telnet-style
-# (CRLF line endings, optional Password: handshake) — the same
+# (CRLF line endings, optional Password: handshake) - the same
 # harness frr.sh uses, extended to multiple commands.
 vty_session() { # <commands...>
     python3 - "$VTY_PORT" "$@" <<'PYEOF'
@@ -184,7 +184,7 @@ if b"Password:" in banner:
     send(b"zebra\r\n")
     time.sleep(0.2)
     drain(1)
-# User EXEC cannot run `configure terminal` — the vty needs enable
+# User EXEC cannot run `configure terminal` - the vty needs enable
 # mode first (passwordless under `frr defaults traditional` with
 # only `password zebra` set).
 send(b"enable\r\n")
@@ -202,7 +202,7 @@ sys.stdout.write(out.decode("utf-8", "replace"))
 PYEOF
 }
 
-wait_log() { # <pattern> [timeout-seconds] — polls lr.log
+wait_log() { # <pattern> [timeout-seconds] - polls lr.log
     local pat=$1 tmo=${2:-20} i
     for ((i = 0; i < tmo * 10; i++)); do
         grep -qF "$pat" "$OUT/lr.log" && return 0
@@ -219,7 +219,7 @@ echo "   initial announcement: installed"
 
 # 2. Flap N times: withdraw + re-announce through the vty. The whole
 # flap phase stays well inside one decay interval (30 s) so no FoM
-# decay accrues mid-sequence — the suppression math must see the raw
+# decay accrues mid-sequence - the suppression math must see the raw
 # flap increments.
 flap() {
     vty_session "configure terminal" \
@@ -264,7 +264,7 @@ echo "   suppression: the re-announcement was dropped ($after installs total)"
 
 # 3. The decay ticker reactivates the prefix.
 wait_log "damping: prefix 198.51.100.0/24 reactivated" 75 || { echo "FAIL: the decay ticker never reactivated the prefix"; exit 1; }
-echo "   decay: FoM fell below reuse — prefix reactivated"
+echo "   decay: FoM fell below reuse - prefix reactivated"
 
 # 4. A further flap re-installs (the reuse half of the cycle).
 echo "== flap 4 (post-reuse) =="

@@ -2,27 +2,27 @@
 # Babel infeasible-update displacement regression (end-to-end).
 #
 # The production-report defect: a single-upstream Babel tunnel
-# flapped — routes installed, withdrawn with the misleading "babel
-# best-path displacement" reason, re-installed, re-withdrawn — even
+# flapped - routes installed, withdrawn with the misleading "babel
+# best-path displacement" reason, re-installed, re-withdrawn - even
 # though there was only ONE upstream and no competing path could
 # possibly displace the route.
 #
-# Root cause (RFC 8966 §3.5.2): an infeasible update (same seqno,
+# Root cause (RFC 8966 section 3.5.2): an infeasible update (same seqno,
 # worse metric) was unconditionally inserted into the route table,
 # overwriting the existing feasible route. `best_routes()` then
 # skipped the infeasible entry, `diff()` produced a withdrawal, and
 # the reason renderer logged the "best-path displacement" fallback.
 #
 # This test crafts the exact stimulus:
-#   1. Teach one route (seqno 100, metric 192) — feasible, installs.
-#   2. Re-advertise with the SAME seqno but a WORSE metric (44055) —
-#      infeasible per RFC 8966 §3.5.1. The fix ignores this update;
+#   1. Teach one route (seqno 100, metric 192) - feasible, installs.
+#   2. Re-advertise with the SAME seqno but a WORSE metric (44055) -
+#      infeasible per RFC 8966 section 3.5.1. The fix ignores this update;
 #      the pre-fix bug overwrote the feasible route and withdrew it.
 #   3. Assert: the route stays installed, and the log does NOT
 #      contain "best-path displacement" for the withdrawal (there
 #      must be no withdrawal at all).
 #
-# Loopback + user namespace — no reference daemon.
+# Loopback + user namespace - no reference daemon.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -55,7 +55,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 ip link set lo up
 ip addr add 127.0.0.1/8 dev lo 2>/dev/null || true
-# Second loopback address so the test can send FROM 127.0.0.2 — the
+# Second loopback address so the test can send FROM 127.0.0.2 - the
 # daemon drops datagrams whose source IP is one of its own interface
 # addresses (self-loop guard).
 ip addr add 127.0.0.2/32 dev lo 2>/dev/null || true
@@ -128,7 +128,7 @@ fi
 echo "route installed"
 
 # --- 2. Re-advertise with the SAME seqno but a WORSE metric (44055) ---
-# This is infeasible per RFC 8966 §3.5.1 (seqno == FD.seqno AND
+# This is infeasible per RFC 8966 section 3.5.1 (seqno == FD.seqno AND
 # metric >= FD.metric). The fix ignores it; the pre-fix bug
 # overwrote the feasible route and produced a withdrawal.
 python3 tests/interop/babel_send.py teach \
@@ -143,7 +143,7 @@ sleep 1
 # --- 3. Assertions ---
 # (a) The route must NOT have been withdrawn.
 if grep -q "route withdrawn 10.99.4.0/24" "$OUT/daemon.log"; then
-    echo "FAIL: the infeasible update displaced the feasible route (RFC 8966 §3.5.2 violation)"
+    echo "FAIL: the infeasible update displaced the feasible route (RFC 8966 section 3.5.2 violation)"
     echo "--- babel withdraw lines ---"
     grep "babel withdraw" "$OUT/daemon.log" || true
     echo "--- route withdrawn lines ---"
@@ -154,11 +154,11 @@ fi
 # (b) The log must NOT contain the misleading "best-path displacement"
 # reason for this prefix.
 if grep -q "best-path displacement" "$OUT/daemon.log"; then
-    echo "FAIL: log contains 'best-path displacement' — the infeasible-update displacement bug"
+    echo "FAIL: log contains 'best-path displacement' - the infeasible-update displacement bug"
     grep "best-path displacement" "$OUT/daemon.log" || true
     exit 1
 fi
 
-echo "PASS: infeasible update ignored — feasible route retained, no spurious withdrawal"
-echo "      (RFC 8966 §3.5.2: infeasible updates must not displace feasible routes)"
+echo "PASS: infeasible update ignored - feasible route retained, no spurious withdrawal"
+echo "      (RFC 8966 section 3.5.2: infeasible updates must not displace feasible routes)"
 INNER

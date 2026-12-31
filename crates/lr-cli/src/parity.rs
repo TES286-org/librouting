@@ -4,11 +4,11 @@
 //!
 //! Three pieces live here:
 //!
-//! 1. **Capture files** — line-oriented JSON (`{"dir":"down","hex":"…"}`,
+//! 1. **Capture files** - line-oriented JSON (`{"dir":"down","hex":"..."}`,
 //!    one BGP message per line, hex-encoded including the 16-octet
 //!    marker). The interop proxy (`tests/parity/capture_proxy.py`)
 //!    records them off the wire; tests can also emit them directly.
-//! 2. **Replay** (`lr parity-replay`) — feeds the captured stream into
+//! 2. **Replay** (`lr parity-replay`) - feeds the captured stream into
 //!    a fresh `DefaultRouter` exactly as the wire delivered it and
 //!    dumps the resulting Loc-RIB as an MRT TABLE_DUMP_V2 file (RFC
 //!    6396), the same shape the daemon's runtime API produces.
@@ -20,7 +20,7 @@
 //! The reference implementation's RIB at capture time is the ground
 //! truth: replaying the same wire stream into lr must reproduce it, or
 //! the difference is a real interoperability defect (or a documented
-//! normalization — those belong in `docs/PARITY.md`).
+//! normalization - those belong in `docs/PARITY.md`).
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
@@ -43,8 +43,8 @@ pub(crate) use frr::cmd_frr_diff;
 /// One recorded BGP message.
 #[derive(Debug, Clone)]
 pub struct CaptureRecord {
-    /// Proxy-relative direction: `"up"` = client→upstream (lr →
-    /// reference), `"down"` = upstream→client (reference → lr).
+    /// Proxy-relative direction: `"up"` = client->upstream (lr ->
+    /// reference), `"down"` = upstream->client (reference -> lr).
     pub dir: String,
     /// The full BGP message (marker + header + body), hex-encoded.
     pub hex: String,
@@ -140,7 +140,7 @@ pub struct ReplayConfig {
 /// resulting Loc-RIB as MRT. Returns the number of RIB records written.
 ///
 /// The session runs with `SessionConfig::bgp` defaults (ASN4, route
-/// refresh, IPv4 unicast) and RFC 8212 off — the harness compares route
+/// refresh, IPv4 unicast) and RFC 8212 off - the harness compares route
 /// *content* against a reference that accepted the same stream, so the
 /// replay side must not silently policy-drop it.
 pub fn run_replay(cfg: &ReplayConfig) -> Result<usize, String> {
@@ -191,7 +191,7 @@ pub fn run_replay(cfg: &ReplayConfig) -> Result<usize, String> {
     let established = router.session_summaries().iter().any(|s| s.established);
     if !established {
         return Err(
-            "replay session never reached Established — check that the capture \
+            "replay session never reached Established - check that the capture \
              starts with the peer's OPEN"
                 .to_string(),
         );
@@ -300,11 +300,11 @@ fn write_rib_dump(
 /// plumbing) is deliberately excluded.
 ///
 /// LOCAL_PREF is deliberately NOT fingerprinted: it is iBGP-only on
-/// the wire (RFC 4271 §4.3 — "MUST NOT be advertised to eBGP peers"),
+/// the wire (RFC 4271 section 4.3 - "MUST NOT be advertised to eBGP peers"),
 /// and implementations attach their own internal default on import
 /// (BIRD and FRR both show 100 for eBGP-learned routes). A dump-side
 /// LOCAL_PREF therefore reflects the *viewer's* policy, not the
-/// sender's — including it would report a parity violation for a
+/// sender's - including it would report a parity violation for a
 /// difference no speaker can observe on the wire.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RouteFingerprint {
@@ -318,7 +318,7 @@ impl RouteFingerprint {
     fn of(entry: &RibEntry) -> Option<RouteFingerprint> {
         let s = lr_mrt::walk_attributes(entry);
         // An entry that decodes to nothing (no next hop, no path) is a
-        // dumping artifact — skip it rather than fail the comparison.
+        // dumping artifact - skip it rather than fail the comparison.
         if s.next_hop.is_none() && s.as_path.is_empty() {
             return None;
         }
@@ -350,8 +350,8 @@ impl RouteFingerprint {
 }
 
 fn canonical_as_path(path: String) -> String {
-    // AsPath's display puts each set in braces without internal spaces.
-    // A set is unordered (RFC 4271 §4.3), while sequences keep their order.
+    // AsPath's display puts each set in braces without internal spaces. A set
+    // is unordered (RFC 4271 section 4.3), while sequences keep their order.
     if !path.contains('{') {
         return path;
     }
@@ -399,17 +399,17 @@ impl DiffReport {
 
 type RibMap = BTreeMap<lr_core::addr::Prefix, std::collections::BTreeSet<RouteFingerprint>>;
 
-/// Build the prefix → path-set map from parsed MRT records.
+/// Build the prefix -> path-set map from parsed MRT records.
 ///
 /// A prefix enters the map only through a fingerprint-able entry. An
 /// entry whose attributes decode to nothing is a dumping artifact
-/// (see [`RouteFingerprint::of`]) — a device or connected route the
+/// (see [`RouteFingerprint::of`]) - a device or connected route the
 /// dump-side writer emits with an empty attribute set. Reserving the
 /// prefix unconditionally (an `or_default` before the fingerprint
 /// filter) left an empty-set residue, so a Loc-RIB dump that carried
 /// the target's own connected routes reported those prefixes as
 /// `only in` differences against a reference dump that never carried
-/// them — the cross-implementation comparison universe is BGP paths,
+/// them - the cross-implementation comparison universe is BGP paths,
 /// and an artifact entry contributes none.
 fn rib_map(records: &[MrtRecord]) -> RibMap {
     let mut map: RibMap = BTreeMap::new();
@@ -456,7 +456,7 @@ fn diff_rib_maps(ma: &RibMap, mb: &RibMap) -> DiffReport {
     report
 }
 
-/// Print the diff and interpret it as a process exit code: clean →
+/// Print the diff and interpret it as a process exit code: clean ->
 /// `IDENTICAL (N prefixes)`, else one line per difference and exit 1.
 fn print_diff_report(report: &DiffReport, a: &str, b: &str) -> ExitCode {
     if report.is_clean() {
@@ -498,7 +498,7 @@ fn parity_replay_usage() -> crate::usage::UsageDoc {
             "lr parity-replay --capture FILE [--direction up|down] --local-as N --peer-as N --router-id A.B.C.D --output FILE.mrt",
         ],
         trailer: [
-            "Replay a captured BGP message stream (one JSON line per message, as recorded by tests/parity/capture_proxy.py) into an offline librouting router and dump the resulting Loc-RIB as an MRT TABLE_DUMP_V2 file. Compare against the reference implementation's own dump with `lr mrt diff` — see docs/PARITY.md and ROADMAP.md W5.3.",
+            "Replay a captured BGP message stream (one JSON line per message, as recorded by tests/parity/capture_proxy.py) into an offline librouting router and dump the resulting Loc-RIB as an MRT TABLE_DUMP_V2 file. Compare against the reference implementation's own dump with `lr mrt diff` - see docs/PARITY.md and ROADMAP.md W5.3.",
         ],
     }
 }
@@ -585,7 +585,7 @@ pub fn cmd_parity_replay(args: &[String]) -> ExitCode {
     }
 }
 
-/// `lr mrt diff A.mrt B.mrt` — content-level comparison of two dumps.
+/// `lr mrt diff A.mrt B.mrt` - content-level comparison of two dumps.
 pub fn cmd_mrt_diff(a: &str, b: &str) -> ExitCode {
     let (ra, rb) = match (lr_mrt::parse_file(a), lr_mrt::parse_file(b)) {
         (Ok(x), Ok(y)) => (x, y),
@@ -598,14 +598,14 @@ pub fn cmd_mrt_diff(a: &str, b: &str) -> ExitCode {
     print_diff_report(&report, a, b)
 }
 
-/// `lr mrt diff --prefixes A.mrt B.mrt` — prefix-set comparison: the
+/// `lr mrt diff --prefixes A.mrt B.mrt` - prefix-set comparison: the
 /// fingerprints (AS path, next hop) are ignored, and the two dumps
 /// agree exactly when they carry the same prefix set. The reverse
 /// bench leg (a reference implementation feeding lr out of its own
 /// table) compares what the source holds against what the target
 /// received this way: a locally-originated route on the source side
 /// carries no AS path while the receiving side stamps one, so the
-/// fingerprint comparison would report every route mismatched — the
+/// fingerprint comparison would report every route mismatched - the
 /// observable a feed can be short-changed on is the prefix set.
 pub fn cmd_mrt_diff_prefixes(a: &str, b: &str) -> ExitCode {
     let (ra, rb) = match (lr_mrt::parse_file(a), lr_mrt::parse_file(b)) {
@@ -621,7 +621,7 @@ pub fn cmd_mrt_diff_prefixes(a: &str, b: &str) -> ExitCode {
 /// The prefix-set comparison itself: the fingerprints (AS path, next
 /// hop) are ignored, and the two dumps agree exactly when they carry
 /// the same prefix set. Unlike the fingerprint map, every RIB record
-/// counts — a locally-originated route (empty attribute set, no
+/// counts - a locally-originated route (empty attribute set, no
 /// fingerprint) still names a prefix the source holds.
 pub fn diff_prefix_sets(a: &[MrtRecord], b: &[MrtRecord]) -> DiffReport {
     let collect = |records: &[MrtRecord]| {
@@ -643,7 +643,7 @@ pub fn diff_prefix_sets(a: &[MrtRecord], b: &[MrtRecord]) -> DiffReport {
     }
 }
 
-/// `lr mrt to-bird <file.mrt> [--cap N]` — write a BIRD 2 static-protocol
+/// `lr mrt to-bird <file.mrt> [--cap N]` - write a BIRD 2 static-protocol
 /// fragment that originates the dump's prefixes. A reference
 /// implementation cannot replay an MRT dump, so the reverse bench leg
 /// (BIRD feeding lr) needs its table materialized as configuration:
@@ -651,7 +651,7 @@ pub fn diff_prefix_sets(a: &[MrtRecord], b: &[MrtRecord]) -> DiffReport {
 /// blackhole;` per prefix the dump carries. The fragment is meant to
 /// be embedded in a larger config (router id, the BGP export
 /// protocol) by the caller. `--cap N` keeps at most N prefixes per
-/// family (`0` keeps every) — the same family-aware semantics the MRT
+/// family (`0` keeps every) - the same family-aware semantics the MRT
 /// feed loader applies, so a capped dump still carries both stacks.
 pub fn cmd_mrt_to_bird(args: &[String]) -> ExitCode {
     let mut path: Option<&str> = None;
@@ -742,7 +742,7 @@ pub fn cmd_mrt_to_bird(args: &[String]) -> ExitCode {
 /// `mrt_feed::load` caps a feed: the cap counts each family's kept
 /// prefixes independently, so a capped dual-stack dump still carries
 /// both stacks. A prefix no reference implementation accepts as
-/// unicast NLRI is not counted (`crate::mrt_feed::unicast_nlri` — the
+/// unicast NLRI is not counted (`crate::mrt_feed::unicast_nlri` - the
 /// same predicate the feed loader drops those prefixes with, so the
 /// count the harness settles on is the count every fed target ends
 /// with).

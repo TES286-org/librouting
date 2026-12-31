@@ -21,7 +21,7 @@ Design ground rules, in priority order:
    decide.
 3. **Bounded growth.** Every propagated record has an explicit scope; nothing
    accumulates unboundedly on the wire (the defect class RFC 3345 documents for
-   MED and RFC 7606 for attributes applies here too — the plane must not become
+   MED and RFC 7606 for attributes applies here too - the plane must not become
    a new one).
 
 ## 1. What problem this solves
@@ -29,36 +29,37 @@ Design ground rules, in priority order:
 `BGP-DEFECTS.md` ends by naming the defects that remain unpatched in practice
 because the base protocol has no place to carry the needed state:
 
-- **Policy opacity** (defect §3): nothing on the wire states the sender's
+- **Policy opacity** (defect section 3): nothing on the wire states the sender's
   intended policy, so receivers learn policy only by observing what gets
-  announced and withdrawn — the churn-heavy way.
-- **Origin/path forgery** (defect §4): the only content check BGP mandates is
-  the local-AS loop check; authorization state (who may announce what) exists
-  nowhere on the wire for speakers without deployed RPKI/BGPsec.
-- **Exploration latency** (defect §1): a receiver's decision process explores
-  alternate paths blind, one per UPDATE round, because the sender knows things
-  about its own alternates it cannot express (their relative rank, their cost,
-  their damping state).
+  announced and withdrawn - the churn-heavy way.
+- **Origin/path forgery** (defect section 4): the only content check BGP
+  mandates is the local-AS loop check; authorization state (who may announce
+  what) exists nowhere on the wire for speakers without deployed RPKI/BGPsec.
+- **Exploration latency** (defect section 1): a receiver's decision process
+  explores alternate paths blind, one per UPDATE round, because the sender knows
+  things about its own alternates it cannot express (their relative rank, their
+  cost, their damping state).
 
 The Exchange Plane gives these three a wire representation under lr-only
 negotiation. It deliberately does **not** try to fix convergence timers (defect
-§6) or MED comparability (defect §7) — those are selection-rule properties, not
-information-model gaps.
+section 6) or MED comparability (defect section 7) - those are selection-rule
+properties, not information-model gaps.
 
 ## 2. Related work and precedents
 
-- **RFC 5492 capabilities** (§3): "If a BGP speaker receives from its peer a
-  capability that it does not itself support or recognize, it MUST ignore that
-  capability" and MUST NOT send Unsupported Capability or terminate the session.
-  This is the standard, interop-safe negotiation hook the plane hooks into.
-- **RFC 4271 §5 (path attributes)**: an optional _transitive_ attribute an
-  implementation does not understand "is accepted and passed along to other BGP
-  peers with the Partial bit" set. Carrying LRXP records in one such attribute
-  makes them survive transit through non-lr speakers — the same trick BGPsec
-  opted out of (it uses a non-transitive attribute and requires every hop to
-  participate).
+- **RFC 5492 capabilities** (section 3): "If a BGP speaker receives from its
+  peer a capability that it does not itself support or recognize, it MUST ignore
+  that capability" and MUST NOT send Unsupported Capability or terminate the
+  session. This is the standard, interop-safe negotiation hook the plane hooks
+  into.
+- **RFC 4271 section 5 (path attributes)**: an optional _transitive_ attribute
+  an implementation does not understand "is accepted and passed along to other
+  BGP peers with the Partial bit" set. Carrying LRXP records in one such
+  attribute makes them survive transit through non-lr speakers - the same trick
+  BGPsec opted out of (it uses a non-transitive attribute and requires every hop
+  to participate).
 - **RFC 7311 (AIGP)**: precedent for an attribute whose payload is a TLV
-  registry of auxiliary decision hints; also a cautionary tale — AIGP is
+  registry of auxiliary decision hints; also a cautionary tale - AIGP is
   non-transitive with strict scope rules because unbounded metric propagation
   misbehaves. LRXP copies the scope discipline.
 - **RFC 8205 (BGPsec)**: the provenance-proof record is shaped like a simplified
@@ -70,15 +71,15 @@ information-model gaps.
 
 ## 3. Negotiation
 
-A single capability (RFC 5492 §4, parameter type 2, capability optional
+A single capability (RFC 5492 section 4, parameter type 2, capability optional
 parameter):
 
 - **Capability code 251.** The Capability Codes registry reserves a block for
   experimental use, and 251 is taken from it; it must be replaced by an early
   allocation (RFC 7120) before anything ships beyond the lab. Because RFC 5492
-  §3 makes unknown capabilities inert for other speakers, the code is safe to
-  advertise everywhere lr runs — including toward BIRD and FRR, which the
-  fallback interop lab exercises.
+  section 3 makes unknown capabilities inert for other speakers, the code is
+  safe to advertise everywhere lr runs - including toward BIRD and FRR, which
+  the fallback interop lab exercises.
 - **Value layout** (all multi-octet fields big-endian, RFC 1700 network order,
   as the rest of BGP):
 
@@ -92,11 +93,11 @@ parameter):
 
   - `version`: 0 for the experimental surface; a mismatch deactivates
     the plane (never the session).
-  - `flags`: bit 0 — "provenance capable" (the speaker can verify signatures);
-    bit 1 — "hints capable". A speaker may advertise the capability and use only
+  - `flags`: bit 0 - "provenance capable" (the speaker can verify signatures);
+    bit 1 - "hints capable". A speaker may advertise the capability and use only
     the record classes it cares about.
   - `sender nonce`: random per OPEN; binds every record sent on the session to
-    this session instance (replay guard, §6).
+    this session instance (replay guard, section 6).
   - `key block TLVs`: one per verification key the sender is willing to receive
     records under:
 
@@ -111,7 +112,7 @@ parameter):
 **Session activation rule:** the plane is active on a session only when _both_
 OPENs carry the capability with the same version, and the intersection of the
 receiver's key-block with the sender's key ids is non-empty. Otherwise the plane
-is off in both directions — one-sided operation is deliberately not supported,
+is off in both directions - one-sided operation is deliberately not supported,
 because every record class is only meaningful with the receiver's consent.
 
 ## 4. Wire representation of records
@@ -120,10 +121,10 @@ Records ride inside UPDATE messages as one optional-transitive path attribute:
 
 - **Type code 251** (unassigned range of the "BGP Path Attributes" registry;
   same early-allocation caveat as the capability code).
-- **Flags: O=1, T=1** (`0xC0`), i.e. optional transitive, so that RFC 4271 §5.3
-  requires every non-lr speaker on the path to forward it unchanged with the
-  Partial bit set. lr speakers that decode the attribute use the Partial bit as
-  a transit signal (§7).
+- **Flags: O=1, T=1** (`0xC0`), i.e. optional transitive, so that RFC 4271
+  section 5.3 requires every non-lr speaker on the path to forward it unchanged
+  with the Partial bit set. lr speakers that decode the attribute use the
+  Partial bit as a transit signal (section 7).
 - **Body**: a common header followed by record TLVs:
 
       +---------------------------------------+
@@ -138,8 +139,9 @@ Records ride inside UPDATE messages as one optional-transitive path attribute:
 
   - `scope`: remaining hops the record may traverse, 1-255. Records with scope 1
     are consumed by the immediate receiver (stripped before re-advertisement).
-    Records that propagate are re-signed by each lr hop and decremented (§7).
-  - `key-id` + `sequence` + `nonce-echo`: integrity and replay fields (§6); the
+    Records that propagate are re-signed by each lr hop and decremented (section 7).
+  - `key-id` + `sequence` + `nonce-echo`: integrity and replay fields (section
+    6); the
     authentication tag is the last TLV.
   - Attribute size: bounded by the negotiated message size (4096 octets, or the
     RFC 8654 extended length when negotiated). A record set that does not fit is
@@ -154,11 +156,11 @@ Record TLV layout (common to all classes):
 
 `class` 0 = feasibility hint, 1 = policy intent, 2 = provenance proof, 3 =
 authentication tag. Unknown classes are skipped (TLVs are self-describing; this
-is the RFC 7606 §3 "skip unknown TLV" posture).
+is the RFC 7606 section 3 "skip unknown TLV" posture).
 
 ## 5. Record classes
 
-### 5.1 Feasibility hints (class 0, scope 1 — never propagated)
+### 5.1 Feasibility hints (class 0, scope 1 - never propagated)
 
 Attached to an UPDATE carrying NLRI; one sub-record per announced prefix (or per
 Add-Path path-id, RFC 7911, when the session negotiates Add-Path):
@@ -171,19 +173,19 @@ Add-Path path-id, RFC 7911, when the session negotiates Add-Path):
   for the prefix (1 = the path the sender itself uses, 2 = its first alternate,
   ...). A receiver learning that its selected path is the
   sender's rank-1, while a newly arrived path is rank-3, can
-  short-circuit the exploration that defect §1 documents: the
+  short-circuit the exploration that defect section 1 documents: the
   third-best path of a remote speaker is a poor repair
   candidate.
 - `damp FoM`: the sender's current route-flap figure of merit for the prefix (0
   when damping is off), so a receiver can deprioritize routes its peer itself
-  considers unstable — damping information without the RFC 2439 penalty-sharing
+  considers unstable - damping information without the RFC 2439 penalty-sharing
   pathology (the receiver tunes its _own_ damping; nothing is shared upstream).
 - `igp-cost`: the sender's IGP cost from its decision-point to the next hop of
-  this path — the quantity the RFC 4271 §9.1.2.2 tie-break rules assume "all the
-  BGP speakers within an autonomous system can ascertain" and that inter-AS
-  receivers otherwise cannot see at all.
+  this path - the quantity the RFC 4271 section 9.1.2.2 tie-break rules assume
+  "all the BGP speakers within an autonomous system can ascertain" and that
+  inter-AS receivers otherwise cannot see at all.
 
-### 5.2 Policy intent (class 1, scope 1 — never propagated)
+### 5.2 Policy intent (class 1, scope 1 - never propagated)
 
 One sub-record per address family per session, re-sent on change (and on RFC
 2918 route refresh):
@@ -197,19 +199,19 @@ One sub-record per address family per session, re-sent on change (and on RFC
 - `role`: the RFC 9234 role vocabulary (0 = provider, 1 = customer, 2 = RS, 3 =
   RS-client, 4 = peer, 255 = unspecified) as _claimed by the sender about this
   session_. The receiver may cross-check it against its own configured role for
-  the session (RFC 9234 §5 makes a mismatch an error for OTC purposes; here a
-  mismatch is merely a log + a downgrade of the record's trust level, because
-  the plane is advisory).
+  the session (RFC 9234 section 5 makes a mismatch an error for OTC purposes;
+  here a mismatch is merely a log + a downgrade of the record's trust level,
+  because the plane is advisory).
 - `import-digest` / `export-digest`: SipHash-2-4 (keyed per session from the
   capability nonce) over the sender's canonical sorted prefix list for the
-  family — a fingerprint of the filter set, not the filter set itself. Two
+  family - a fingerprint of the filter set, not the filter set itself. Two
   different sessions reporting the same digest announce the same effective
   filter; a _change_ of digest between the same sender's consecutive records
   signals a policy edit that is about to manifest as churn, which the receiver
   can smooth (hold the previous best path longer, batch the resulting
   re-evaluation).
 
-### 5.3 Provenance proofs (class 2, scope N — propagated, re-signed)
+### 5.3 Provenance proofs (class 2, scope N - propagated, re-signed)
 
 The heavyweight class, attached to the NLRI it proves. Two sub-records:
 
@@ -220,40 +222,41 @@ The heavyweight class, attached to the NLRI it proves. Two sub-records:
       +-----------------+-----------------+---------------+
 
 `max-valid` bounds the prefix length the origin authorizes for this announcement
-set (the ROA maxLength idea, RFC 6811 §3, without the PKI); `expiry` is an
-absolute timestamp after which downstream speakers must stop trusting the
+set (the ROA maxLength idea, RFC 6811 section 3, without the PKI); `expiry` is
+an absolute timestamp after which downstream speakers must stop trusting the
 record. The origin signs the digest of (prefix, origin as, max-valid, expiry)
 with its configured key.
 
 - **Path segment signatures** (added by every lr speaker that forwards the
-  UPDATE, including the originator): a digest chain in the BGPsec shape — each
+  UPDATE, including the originator): a digest chain in the BGPsec shape - each
   hop signs (its own AS, the received attribute's digest, the peer it learned
   from) and replaces the attribute digest. A receiver holding the key block
-  (from the capability, §3) verifies the chain end-to-end exactly like BGPsec
-  path validation, but only lr hops sign: a non-lr transit sets the Partial bit,
-  and a chain crossing such a hop is verifiable up to that hop, detectably
-  incomplete past it (the receiver's trust policy decides whether a partial
-  chain is usable — fail-closed default).
+  (from the capability, section 3) verifies the chain end-to-end exactly like
+  BGPsec path validation, but only lr hops sign: a non-lr transit sets the
+  Partial bit, and a chain crossing such a hop is verifiable up to that hop,
+  detectably incomplete past it (the receiver's trust policy decides whether a
+  partial chain is usable - fail-closed default).
 
-This is the defect-§4 mitigation for deployments that have no RPKI: a
+This is the defect-section 4 mitigation for deployments that have no RPKI: a
 pre-shared, per-AS key pair gives origin authenticity and path integrity for the
 lr subset of the Internet, with no infrastructure beyond configuration. It is a
-_pragmatic_ defense — the trust-on-first-use problem of key distribution is
-documented in §8 — and explicitly not a BGPsec replacement where a PKI exists.
+_pragmatic_ defense - the trust-on-first-use problem of key distribution is
+documented in section 8 - and explicitly not a BGPsec replacement where a PKI
+exists.
 
 ## 6. Session binding and replay protection
 
-Every record carries `nonce-echo` — the receiver's own OPEN nonce — and
+Every record carries `nonce-echo` - the receiver's own OPEN nonce - and
 `sequence`, a per-sender monotonic counter. The receiver:
 
 1. drops any record whose nonce-echo does not match its OPEN nonce (a record
    captured from a different session instance replays into a dead corner);
 2. verifies the authentication tag (class-3 TLV) over the common header plus all
-   non-tag TLVs — a record that fails verification never reaches the sequence
+   non-tag TLVs - a record that fails verification never reaches the sequence
    window, so an unauthenticated sender cannot park a forged high sequence in
    the tracker and starve every later legitimate record;
 3. drops any record whose sequence is not strictly greater than the last
-   accepted (verified) sequence for that (key-id, session) — the window
+   accepted (verified) sequence for that (key-id, session) - the window
    advances only at this step, for a fully verified record.
 
 Transport authentication (RFC 2385/5925, already implemented in lr) covers the
@@ -265,12 +268,12 @@ the session's when provenance propagates.
 - scope-1 records (hints, policy intent): consumed by the receiver; MUST be
   stripped before any re-advertisement. A receiver that also received the
   attribute transitively (Partial bit set by a middle speaker) does not consume
-  it — a Partial-bit record is forwarding material only.
+  it - a Partial-bit record is forwarding material only.
 - provenance records: every lr speaker re-signs, decrements scope, and re-emits.
-  scope = 0 strips the attribute entirely. Aggregation (RFC 4271 §9.2.2.1)
-  strips provenance for the aggregated prefix: an aggregate is a new origin, and
-  carrying the components' proofs through information reduction would silently
-  widen their trust to prefixes the originators never signed.
+  scope = 0 strips the attribute entirely. Aggregation (RFC 4271 section
+  9.2.2.1) strips provenance for the aggregated prefix: an aggregate is a new
+  origin, and carrying the components' proofs through information reduction
+  would silently widen their trust to prefixes the originators never signed.
 - The Partial bit arriving on a negotiated session (a non-lr speaker between two
   lr speakers) is reported in the runtime API (`exchange_plane_partial_transit`
   counter) so operators can see how much of a path's provenance is real.
@@ -284,15 +287,15 @@ the session's when provenance propagates.
   signed under them.
 - **Target trust**: Ed25519 per speaker with a documented fingerprint exchange
   (the capability key block grows a fingerprint TLV). Trust-on-first-use is the
-  honest default; the design does not pretend it is a PKI. Defect §4's full fix
-  remains RPKI/BGPsec where deployable.
+  honest default; the design does not pretend it is a PKI. Defect section 4's
+  full fix remains RPKI/BGPsec where deployable.
 - **Failure direction**: for _route data_ the plane fails open (drop the record,
-  keep the route, log — RFC 7606 §3 posture). For _trust assertions_ it fails
-  closed (an unverifiable provenance record is treated as absent, never as
+  keep the route, log - RFC 7606 section 3 posture). For _trust assertions_ it
+  fails closed (an unverifiable provenance record is treated as absent, never as
   valid).
 - **Amplification**: scope limits + one attribute per UPDATE bound the cost; a
   sender that exceeds the receiver's per-session record budget (configurable) is
-  rate-limited, not disconnected — a misbehaving plane must not take the session
+  rate-limited, not disconnected - a misbehaving plane must not take the session
   down with it.
 
 ## 9. Interaction with standard features
@@ -306,10 +309,10 @@ the session's when provenance propagates.
   with the routes. Stale (LLGR-retained) routes keep their last provenance
   state, which expiry timestamps already bound in time.
 - **OTC (RFC 9234)**: the policy-intent role and the OTC attribute are
-  complementary — OTC is enforced by every conforming speaker; the plane's role
+  complementary - OTC is enforced by every conforming speaker; the plane's role
   claim is advisory and cross-checked.
 - **Extended messages (RFC 8654)**: adopted transparently via the negotiated
-  MaxPDU; no LRXP-specific sizing beyond the record-split rule in §4.
+  MaxPDU; no LRXP-specific sizing beyond the record-split rule in section 4.
 
 ## 10. Implementation status
 
@@ -328,7 +331,7 @@ the session's when provenance propagates.
 - **Module layout**: `lr-bgp::extensions::exchange_plane` (capability codec in
   `capabilities.rs`, record codec in the new module; no-std, like the rest of
   lr-bgp). Router plumbing: records surface as `RouterEvent::Log` plus a typed
-  accessor. The decision process is untouched — hints are observed, not acted
+  accessor. The decision process is untouched - hints are observed, not acted
   on. Filter DSL surface: `lr-policy::lrxp` is the accessor module
   the filter DSL's `bgp.lrxp.*` fields read through; the scope-1 records
   (`hint`, `policy`, `origin`) plus the two bare predicates (`verified`,
@@ -336,7 +339,7 @@ the session's when provenance propagates.
   `local-pref` / `MED` based on them. The fallback (a non-LRXP peer's route
   reads every field as `0` / `false` / `""`) is built into the accessors, so
   a filter that deprioritises high-rank routes no-ops on peers that do not
-  run the plane — the graceful degradation the exchange plane requires.
+  run the plane - the graceful degradation the exchange plane requires.
 - **Feature flag**: `exchange-plane` (off by default; the codec is feature-gated
   so the release build carries none of it until enabled).
 - **Daemon config**: `[peer] exchange_plane = true` +
@@ -367,15 +370,15 @@ the session's when provenance propagates.
 
 ## 11. Open questions
 
-1. Key distribution beyond TOFU for the Ed25519 stage — DNSSEC/DANE, or ride the
+1. Key distribution beyond TOFU for the Ed25519 stage - DNSSEC/DANE, or ride the
    existing RPKI repository when present?
 2. Should policy-intent digests use a canonical prefix-list encoding shared with
    the daemon's policy engine (`lr-policy`), so digests are comparable across
-   implementations? (Current implementation: yes, SipHash-2-4 over the sorted, normalized
-   set.)
+   implementations? (Current implementation: yes, SipHash-2-4 over the sorted,
+   normalized set.)
 3. Route-server mode (RFC 7947): hints computed by a route server describe the
-   server's view, which is not the client's next hop — do RS sessions suppress
+   server's view, which is not the client's next hop - do RS sessions suppress
    class-0 records by default? (Current implementation: yes, pending review.)
 4. Does the provenance chain interact with RFC 8212's require-policy mode as a
    _third_ acceptance criterion (route acceptable only with a valid origin
-   attestation)? Configurable, default no — keeping rule 1 of this document.
+   attestation)? Configurable, default no - keeping rule 1 of this document.

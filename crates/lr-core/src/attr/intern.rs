@@ -4,12 +4,12 @@
 //! dominate the memory bill. BIRD (`ea_cache`) and FRR
 //! (`bgp_attr_intern`) deduplicate equal attribute sets behind a hash
 //! table and share one instance per distinct set; the distinct sets a
-//! full table actually contains number in the tens of thousands — the
+//! full table actually contains number in the tens of thousands - the
 //! payload of a route is the tuple, not the bag.
 //!
 //! [`AttrInternTable`] is that hash table. A lookup hashes the bag's
-//! content in place — one pass over the contiguous buffer an
-//! `Attributes` wraps — and compares it against the bags the table
+//! content in place - one pass over the contiguous buffer an
+//! `Attributes` wraps - and compares it against the bags the table
 //! holds; an equal bag that arrives later drops its own allocation in
 //! favour of the shared reference. The table never copies the content
 //! it deduplicates on: one entry is a 24-byte pair (the content hash
@@ -33,7 +33,7 @@ use std::sync::{Arc, Weak};
 /// legible mentions short.
 type Bag = Vec<u8>;
 
-/// The content one entry is identified by: the bag's whole buffer —
+/// The content one entry is identified by: the bag's whole buffer -
 /// the canonical tag-sorted `flags, tag, length, value` encoding. The
 /// encoding is injective (entries are sorted by their unique tag with
 /// fixed-width lengths), so two bags hash alike exactly when their
@@ -51,7 +51,7 @@ impl Hash for BagContent<'_> {
 
 /// One interned set in the table: the bag's content hash and the weak
 /// reference to the canonical bag. The hash is written once, at
-/// insert, and the table reads it back when it grows — `HashTable`
+/// insert, and the table reads it back when it grows - `HashTable`
 /// re-derives every entry's probe position from the closure it is
 /// handed, and a bag whose last holder has dropped cannot be hashed
 /// from content again, so the hash travels inside the entry.
@@ -68,7 +68,7 @@ struct SweepState {
     /// Intern calls since the last sweep evaluation.
     calls: usize,
     /// Live entries counted by the last sweep. A sweep re-triggers only
-    /// once the table more than doubles past it — churn that leaves
+    /// once the table more than doubles past it - churn that leaves
     /// dead entries behind, not a pure feed that only adds.
     live_at_last_sweep: usize,
     /// Sweeps run since the table was built. The amortisation bound a
@@ -86,7 +86,7 @@ struct SweepState {
 /// receive path, Adj-RIB-In, Loc-RIB, Adj-RIB-Out all share one
 /// canonical instance per distinct set); a table per store would
 /// allocate one bag per distinct set per store instead. The table is
-/// not thread-shared by itself — guard it with the lock your store
+/// not thread-shared by itself - guard it with the lock your store
 /// already holds (the Loc-RIB keeps it beside the shard locks).
 ///
 /// ```text
@@ -95,7 +95,7 @@ struct SweepState {
 /// let mut table = AttrInternTable::new();
 /// let ia = table.intern(&mut a);
 /// let ib = table.intern(&mut b);
-/// ia.shares_storage_with(&ib)  // true — one bag serves both routes
+/// ia.shares_storage_with(&ib)  // true - one bag serves both routes
 /// ```
 #[derive(Default)]
 pub struct AttrInternTable {
@@ -123,7 +123,7 @@ impl AttrInternTable {
     ///
     /// On a hit the returned set shares the canonical bag and the
     /// caller's own allocation is free to drop. On a miss the caller's
-    /// bag *becomes* the canonical instance — the only writes the table
+    /// bag *becomes* the canonical instance - the only writes the table
     /// does are one 24-byte entry and, when the caller's bag is the
     /// only holder, an exact-size pass over the bag: a builder that
     /// grew its buffer by doubling can leave spare capacity that the
@@ -157,10 +157,10 @@ impl AttrInternTable {
         }
         // The miss path. The bag first drops any spare capacity the
         // builder left behind (no-op when the buffer is already
-        // exact); `make_mut` keeps this to the caller's own copy —
+        // exact); `make_mut` keeps this to the caller's own copy -
         // a shared bag keeps its allocation untouched.
         Arc::make_mut(attrs.bag_mut()).shrink_to_fit();
-        // The probe may hand back a dead entry — the same content's
+        // The probe may hand back a dead entry - the same content's
         // own, or a coincidental one whose tag byte matches: a dead
         // entry is garbage either way, and its slot is the cheapest
         // place for the new canonical instance (the control byte
@@ -274,7 +274,7 @@ mod tests {
         let mut table = AttrInternTable::new();
         let mut attrs = bag_with(0, 100);
         // Grow the buffer well past its content: insert a long
-        // attribute, then remove it — the capacity stays, the content
+        // attribute, then remove it - the capacity stays, the content
         // shrinks.
         attrs.insert(attr(7, &vec![9u8; 4096]));
         attrs.remove(AttrTag(7));
@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn growth_keeps_every_entry_findable() {
         // The table grows by re-deriving each entry's probe position
-        // from the hash stored inside the entry — never from the
+        // from the hash stored inside the entry - never from the
         // bag, which a dead entry no longer has. Fill the table past
         // several growths with two dead entries in it, then intern
         // one of the dead contents again: every live entry must stay
@@ -426,7 +426,7 @@ mod tests {
         }
         // The fill's miss paths may have reused either dead entry (a
         // probe hands back any dead entry whose tag byte matches), so
-        // the exact total is not pinned — the liveness is.
+        // the exact total is not pinned - the liveness is.
         assert_eq!(table.live_entries(), held.len());
         assert!(table.total_entries() <= held.len() + 2);
         let mut revived_attrs = bag_with(0, 100);

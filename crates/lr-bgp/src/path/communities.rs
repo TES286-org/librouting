@@ -3,10 +3,10 @@
 //!
 //! Standard community: 4 bytes, hi 2 = AS, lo 2 = value.
 //! Extended: 8 bytes, kind:subtype plus a six-byte value whose layout
-//! depends on the kind byte (RFC 4360 §3.1-§3.3, RFC 5668 §2).
+//! depends on the kind byte (RFC 4360 sections 3.1-3.3, RFC 5668 section 2).
 //! Large: 12 bytes, global_admin:local_part1:local_part2.
 //!
-//! Well-known community aliases (RFC 8326 §4): the
+//! Well-known community aliases (RFC 8326 section 4): the
 //! `GRACEFUL_SHUTDOWN` community standardised in RFC 8326 has wire
 //! value `0xFFFF:0000`. The same wire value was called
 //! `PLANNED_SHUTDOWN` in earlier drafts (draft-ietf-idr-shutdown);
@@ -24,7 +24,7 @@ impl Community {
     pub const NO_ADVERTISE: Self = Self(0xffff_ff02);
     pub const NO_EXPORT_SUBCONFED: Self = Self(0xffff_ff03);
     pub const NOPEER: Self = Self(0xffff_ff04);
-    /// RFC 8326 §4 `GRACEFUL_SHUTDOWN` (`0xFFFF:0000`).
+    /// RFC 8326 section 4 `GRACEFUL_SHUTDOWN` (`0xFFFF:0000`).
     ///
     /// Carried on a route to signal that the advertising speaker is
     /// in the process of shutting down the session. Receivers SHOULD
@@ -39,9 +39,9 @@ impl Community {
     /// drafts named this community `PLANNED_SHUTDOWN`; the wire value
     /// is unchanged.
     pub const PLANNED_SHUTDOWN: Self = Self(0xffff_0000);
-    /// RFC 9494 §3.2: marks a long-lived stale route (least preferred).
+    /// RFC 9494 section 3.2: marks a long-lived stale route (least preferred).
     pub const LLGR_STALE: Self = Self(0xffff_0006);
-    /// RFC 9494 §3.3: opts a route out of long-lived graceful restart.
+    /// RFC 9494 section 3.3: opts a route out of long-lived graceful restart.
     pub const NO_LLGR: Self = Self(0xffff_0007);
 
     pub fn new(asn: u16, value: u16) -> Self {
@@ -119,16 +119,16 @@ pub enum CommunityKind {
     NoAdvertise,
     NoExportSubconfed,
     NoPeer,
-    /// RFC 8326 §4 `GRACEFUL_SHUTDOWN` (`0xFFFF:0000`).
+    /// RFC 8326 section 4 `GRACEFUL_SHUTDOWN` (`0xFFFF:0000`).
     ///
     /// Honoured by `lr_policy::hooks::GracefulShutdownExportHook` on
     /// the send side (set LOCAL_PREF to zero so receivers prefer
     /// alternatives) and by the import path on the receive side
     /// (treat as least-preferred during best-path selection).
     GracefulShutdown,
-    /// RFC 9494 §3.2 `LLGR_STALE` (0xFFFF0006).
+    /// RFC 9494 section 3.2 `LLGR_STALE` (0xFFFF0006).
     LlgrStale,
-    /// RFC 9494 §3.3 `NO_LLGR` (0xFFFF0007).
+    /// RFC 9494 section 3.3 `NO_LLGR` (0xFFFF0007).
     NoLlgr,
     Custom,
 }
@@ -138,21 +138,21 @@ pub enum CommunityKind {
 /// layout depends on the kind byte's specific form:
 ///
 /// - two-octet AS specific (`0x00`/`0x40`): 2-byte AS + 4-byte local
-///   (RFC 4360 §3.1)
+///   (RFC 4360 section 3.1)
 /// - IPv4-address specific (`0x01`/`0x41`): 4-byte IPv4 + 2-byte
-///   local (RFC 4360 §3.2)
+///   local (RFC 4360 section 3.2)
 /// - four-octet AS specific (`0x02`/`0x42`): 4-byte AS + 2-byte
-///   local (RFC 5668 §2)
+///   local (RFC 5668 section 2)
 /// - opaque (`0x03`/`0x43` and every other kind byte): 6 opaque
-///   bytes (RFC 4360 §3.3, RFC 7153 §2)
+///   bytes (RFC 4360 section 3.3, RFC 7153 section 2)
 ///
 /// Bit 6 of the kind byte (`0x40`) carries the transitivity (RFC
-/// 4360 §3.1-§3.3 pair each form's transitive and non-transitive
+/// 4360 sections 3.1-3.3 pair each form's transitive and non-transitive
 /// spelling; FRR's `ECOMMUNITY_FLAG_NON_TRANSITIVE`, BIRD's
 /// `EC_TBIT`): 0 transitive, 1 non-transitive.
 ///
 /// The value octets are stored raw, in wire order, so equality,
-/// hashing and ordering are wire-exact — the property BIRD's u64
+/// hashing and ordering are wire-exact - the property BIRD's u64
 /// `ec` representation guarantees with `ec_get`/`ec_set_contains`.
 /// Use [`ExtendedCommunity::form`] to read the interpreted fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -168,29 +168,29 @@ pub struct ExtendedCommunity {
 }
 
 /// The interpreted layout of an [`ExtendedCommunity`]'s six value
-/// octets, selected by the kind byte (RFC 4360 §2).
+/// octets, selected by the kind byte (RFC 4360 section 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ExtendedCommunityForm {
-    /// Two-octet AS specific (`0x00`/`0x40`, RFC 4360 §3.1):
+    /// Two-octet AS specific (`0x00`/`0x40`, RFC 4360 section 3.1):
     /// `asn` occupies the first two octets, `local` the last four.
     TwoOctetAs { asn: u16, local: u32 },
-    /// IPv4-address specific (`0x01`/`0x41`, RFC 4360 §3.2):
+    /// IPv4-address specific (`0x01`/`0x41`, RFC 4360 section 3.2):
     /// `addr` occupies the first four octets, `local` the last two.
     Ipv4 { addr: [u8; 4], local: u16 },
-    /// Four-octet AS specific (`0x02`/`0x42`, RFC 5668 §2):
+    /// Four-octet AS specific (`0x02`/`0x42`, RFC 5668 section 2):
     /// `asn` occupies the first four octets, `local` the last two.
     FourOctetAs { asn: u32, local: u16 },
     /// Opaque (`0x03`/`0x43` and any other kind byte, RFC 4360
-    /// §3.3): all six octets are the value.
+    /// section 3.3): all six octets are the value.
     Opaque([u8; 6]),
 }
 
-/// BGP Large Community (RFC 8092 §2). 12 bytes wire format:
+/// BGP Large Community (RFC 8092 section 2). 12 bytes wire format:
 /// `global_admin:local_data1:local_data2`, each a 4-octet field, so
 /// 4-byte ASNs fit without AS_TRANS shenanigans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct LargeCommunity {
-    /// Global administrator — typically the 4-octet AS that defined
+    /// Global administrator - typically the 4-octet AS that defined
     /// the community.
     pub global_admin: u32,
     pub local_data1: u32,
@@ -243,7 +243,7 @@ impl fmt::Display for LargeCommunity {
 }
 
 impl ExtendedCommunity {
-    /// Two-octet-AS-specific form (RFC 4360 §3.1): a 2-byte AS in
+    /// Two-octet-AS-specific form (RFC 4360 section 3.1): a 2-byte AS in
     /// the global-administrator sub-field and a 4-byte local
     /// administrator. Pass the transitive `0x00` or the
     /// non-transitive `0x40` as `kind`.
@@ -257,7 +257,7 @@ impl ExtendedCommunity {
         }
     }
 
-    /// IPv4-address-specific form (RFC 4360 §3.2): a 4-byte IPv4
+    /// IPv4-address-specific form (RFC 4360 section 3.2): a 4-byte IPv4
     /// address in the global-administrator sub-field and a 2-byte
     /// local administrator. Pass the transitive `0x01` or the
     /// non-transitive `0x41` as `kind`.
@@ -270,7 +270,7 @@ impl ExtendedCommunity {
         }
     }
 
-    /// Four-octet-AS-specific form (RFC 5668 §2): a 4-byte AS in the
+    /// Four-octet-AS-specific form (RFC 5668 section 2): a 4-byte AS in the
     /// global-administrator sub-field and a 2-byte local
     /// administrator. Pass the transitive `0x02` or the
     /// non-transitive `0x42` as `kind`.
@@ -284,9 +284,9 @@ impl ExtendedCommunity {
         }
     }
 
-    /// Opaque form (RFC 4360 §3.3): all six value octets are opaque.
+    /// Opaque form (RFC 4360 section 3.3): all six value octets are opaque.
     /// Every kind byte that is not `0x00`-`0x03`/`0x40`-`0x43` is
-    /// treated as opaque too (RFC 7153 §4.2), so this constructor
+    /// treated as opaque too (RFC 7153 section 4.2), so this constructor
     /// accepts any kind.
     pub const fn opaque(kind: u8, subtype: u8, value: [u8; 6]) -> Self {
         Self {
@@ -297,7 +297,7 @@ impl ExtendedCommunity {
     }
 
     /// The interpreted layout of the six value octets, selected by
-    /// the kind byte (RFC 4360 §2). Bit 6 (the transitivity flag)
+    /// the kind byte (RFC 4360 section 2). Bit 6 (the transitivity flag)
     /// selects between the transitive and non-transitive spelling
     /// of the same form; every kind byte outside the four
     /// structured forms reads back as opaque.
@@ -329,7 +329,7 @@ impl ExtendedCommunity {
         }
     }
 
-    /// True when the community is transitive (RFC 4360 §3.1-§3.3:
+    /// True when the community is transitive (RFC 4360 sections 3.1-3.3:
     /// bit 6 of the kind byte is 0). Non-transitive communities are
     /// stripped at the AS boundary by
     /// [`crate::advertise::BgpPeer::strip_non_transitive_egress`].
@@ -400,7 +400,7 @@ impl fmt::Display for ExtendedCommunity {
 
 impl ExtendedCommunity {
     /// The fallback rendering: the full type field plus the value
-    /// octets as two 32-bit words, mirroring BIRD's generic arm —
+    /// octets as two 32-bit words, mirroring BIRD's generic arm -
     /// lossless for every kind byte.
     fn fmt_generic(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let type_field = ((self.kind as u16) << 8) | self.subtype as u16;
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn large_community_roundtrip_and_wire_form() {
-        // RFC 8092 §2: 12-byte records, big-endian per component.
+        // RFC 8092 section 2: 12-byte records, big-endian per component.
         let set = vec![
             LargeCommunity::new(64512, 100, 200),
             LargeCommunity::new(4200000000, 1, 2),
@@ -448,7 +448,7 @@ mod tests {
 
     #[test]
     fn extended_community_wire_forms() {
-        // RFC 4360 §3.1: two-octet AS specific — the kind byte, the
+        // RFC 4360 section 3.1: two-octet AS specific - the kind byte, the
         // subtype, the 2-byte AS and the 4-byte local administrator.
         // AS 65000 (0xFDE8), local 100.
         let rt2 = ExtendedCommunity::two_octet_as(0x00, 0x02, 65000, 100);
@@ -464,7 +464,7 @@ mod tests {
             }
         );
 
-        // RFC 4360 §3.2: IPv4-address specific — 10.0.0.1, local 100.
+        // RFC 4360 section 3.2: IPv4-address specific - 10.0.0.1, local 100.
         let rtip = ExtendedCommunity::ipv4(0x01, 0x02, [10, 0, 0, 1], 100);
         assert_eq!(
             ExtendedCommunity::encode_set(&[rtip]),
@@ -478,7 +478,7 @@ mod tests {
             }
         );
 
-        // RFC 5668 §2: four-octet AS specific — AS 4200000000
+        // RFC 5668 section 2: four-octet AS specific - AS 4200000000
         // (0xFA56EA00), local 100.
         let rt4 = ExtendedCommunity::four_octet_as(0x02, 0x02, 4200000000, 100);
         assert_eq!(
@@ -493,7 +493,7 @@ mod tests {
             }
         );
 
-        // RFC 4360 §3.3: opaque — six opaque octets.
+        // RFC 4360 section 3.3: opaque - six opaque octets.
         let op = ExtendedCommunity::opaque(0x03, 0x0b, [0, 0, 0, 1, 0, 2]);
         assert_eq!(
             ExtendedCommunity::encode_set(&[op]),
@@ -502,7 +502,7 @@ mod tests {
         assert_eq!(op.form(), ExtendedCommunityForm::Opaque([0, 0, 0, 1, 0, 2]));
 
         // The non-transitive variants of each form keep their value
-        // layout and set only bit 6 of the kind byte (RFC 4360 §3.1:
+        // layout and set only bit 6 of the kind byte (RFC 4360 section 3.1:
         // 0x00 or 0x40).
         let nt = ExtendedCommunity::two_octet_as(0x40, 0x02, 65000, 100);
         assert_eq!(
@@ -512,8 +512,8 @@ mod tests {
         assert_eq!(nt.form(), rt2.form());
         assert!(!nt.is_transitive());
         assert!(rt2.is_transitive());
-        // Bit 6 of the kind byte is the transitivity — the 0x80 bit
-        // is a separate registry range (RFC 7153 §5.1.1 lists 0x80
+        // Bit 6 of the kind byte is the transitivity - the 0x80 bit
+        // is a separate registry range (RFC 7153 section 5.1.1 lists 0x80
         // as the transitive Generic Experimental type), so a 0x80
         // kind byte is still transitive.
         let transitive_experimental = ExtendedCommunity::opaque(0x80, 0x00, [1, 2, 3, 4, 5, 6]);
@@ -526,7 +526,7 @@ mod tests {
     fn extended_community_decode_is_form_aware() {
         // A two-octet-AS route target a real peer sends (the wire
         // bytes FRR/BIRD emit for `rt 65000:100`) decodes into the
-        // RFC 4360 §3.1 fields; before the form-aware type it read
+        // RFC 4360 section 3.1 fields; before the form-aware type it read
         // back as global 0xFDE80000 / local 0x64.
         let wire = [0x00u8, 0x02, 0xFD, 0xE8, 0x00, 0x00, 0x00, 0x64];
         let set = ExtendedCommunity::decode_set(&wire);
@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn llgr_communities_display_and_classify() {
-        // RFC 9494 §3.2/§3.3 wire values.
+        // RFC 9494 section 3.2/section 3.3 wire values.
         assert_eq!(Community::LLGR_STALE.0, 0xffff0006);
         assert_eq!(Community::NO_LLGR.0, 0xffff0007);
         assert_eq!(Community::LLGR_STALE.to_string(), "llgr-stale");
@@ -590,7 +590,7 @@ mod tests {
 
     #[test]
     fn graceful_shutdown_alias_and_classification() {
-        // RFC 8326 §4: GRACEFUL_SHUTDOWN == 0xFFFF:0000. The
+        // RFC 8326 section 4: GRACEFUL_SHUTDOWN == 0xFFFF:0000. The
         // pre-RFC draft name `PLANNED_SHUTDOWN` is kept as an alias
         // for the same wire value so config files using either
         // name round-trip identically.

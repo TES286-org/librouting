@@ -1,31 +1,31 @@
-//! Babel metric algebra (RFC 8966 §3.1).
+//! Babel metric algebra (RFC 8966 section 3.1).
 //!
 //! Metrics are 16-bit "small" and 32-bit "large" values. The link cost is
-//! derived from rxcost (RFC 8966 §3.4.3). Realisability is the feasibility
-//! condition from §3.2.2.
+//! derived from rxcost (RFC 8966 section 3.4.3). Realisability is the
+//! feasibility condition from section 3.2.2.
 
-/// The 16-bit metric value that means INFINITY (RFC 8966 §3.1: "the
+/// The 16-bit metric value that means INFINITY (RFC 8966 section 3.1: "the
 /// value FFFF hexadecimal (infinity)"). A finite metric is anything
 /// below it; a retraction carries it.
 pub const METRIC_INFINITY: u16 = 0xffff;
 
-/// Widen a receive cost to the 32-bit metric algebra (RFC 8966 §3.1):
+/// Widen a receive cost to the 32-bit metric algebra (RFC 8966 section 3.1):
 /// rxcosts are 16-bit "small" metrics where 0xFFFF is INFINITY.
 ///
 /// This is the widening that feeds a computed rxcost into the metric
-/// algebra — an identity on the value. It is *not* the effective link
-/// cost of a neighbour: per the k-out-of-j strategy (RFC 8966 §A.2.1,
+/// algebra - an identity on the value. It is *not* the effective link
+/// cost of a neighbour: per the k-out-of-j strategy (RFC 8966 section A.2.1,
 /// babeld's `neighbour_cost`, BIRD's `babel_update_cost`), the
 /// effective cost is the txcost learned from the peer's IHU, gated on
 /// the Hello history passing the k-out-of-j selection, with the RTT
-/// penalty added on top — see
+/// penalty added on top - see
 /// `lr-router::instance::babel::BabelRuntime::link_cost` for that
 /// computation.
 pub fn link_cost(rxcost: u16) -> u32 {
     rxcost as u32
 }
 
-/// The RTT-based extra link cost (RFC 8966 §A.2.4, BABEL-RTT): a linear
+/// The RTT-based extra link cost (RFC 8966 section A.2.4, BABEL-RTT): a linear
 /// ramp from 0 at `rtt_min_us` to `max_penalty` at `rtt_max_us`, clamped
 /// at `max_penalty` above it. `max_penalty == 0` disables the feature
 /// (babeld's `max-rtt-penalty 0`); degenerate `rtt_min_us == rtt_max_us`
@@ -52,7 +52,7 @@ pub fn route_metric(link_metrics: &[u32]) -> u32 {
     link_metrics.iter().sum()
 }
 
-/// Feasibility condition (RFC 8966 §3.2.2): a route is feasible iff its
+/// Feasibility condition (RFC 8966 section 3.2.2): a route is feasible iff its
 /// (seqno, metric) pair is strictly better than the current best-known
 /// feasible metric for the same source.
 pub fn feasible(
@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn rtt_penalty_ramp() {
-        // §A.2.4: linear between the bounds, zero below min, saturating
+        // section A.2.4: linear between the bounds, zero below min, saturating
         // at the penalty above max.
         assert_eq!(rtt_penalty(0, 10_000, 120_000, 96), 0);
         assert_eq!(rtt_penalty(10_000, 10_000, 120_000, 96), 0);

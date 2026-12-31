@@ -15,7 +15,7 @@ did not own or never freed one it did:
   ``__del__`` was a no-op and every ``osroute_connect`` leaked the
   backend;
 - ``lr_ospf_nssa_route_vec_t`` is a C typedef of
-  ``lr_ospf_external_route_vec_t`` — the producer allocates the
+  ``lr_ospf_external_route_vec_t`` - the producer allocates the
   aliased type, so the class must free through the aliased type's
   destructor or every ``ospf_nssa_routes`` call leaks the whole vec.
 
@@ -44,7 +44,7 @@ def test_session_config_with_chainers_share_the_receiver():
     cfg = gen.SessionConfig(p)
 
     a = cfg.with_add_path()
-    # The chainer returns the receiver's own handle — the wrapper must
+    # The chainer returns the receiver's own handle - the wrapper must
     # carry that same pointer and adopt nothing.
     assert a.ptr == cfg.ptr
     assert a._owns is False
@@ -103,7 +103,7 @@ def test_ospf_nssa_route_vec_frees_through_the_alias():
             p = lib.lr_ospf_nssa_routes(lsdb._ptr, result, opts[0])
             assert p != ffi.NULL
             vec = gen.OspfNssaRouteVec(p)
-            # free() routes to lr_ospf_external_route_vec_free —
+            # free() routes to lr_ospf_external_route_vec_free -
             # the aliased type's destructor.
             vec.free()
             assert vec.ptr is None

@@ -12,7 +12,7 @@ use crate::ospf_lsdb::{borrow_lsdb, lr_ospf_lsa_box_t, lr_ospf_lsdb_t};
 use crate::ospf_neighbor::{borrow_neighbor_mut, lr_ospf_neighbor_t};
 
 const LR_ERR_NULL: i32 = LrError::Null as i32;
-/// `LR_ERR_OTHER` (-6) — the bytes hold an incomplete packet
+/// `LR_ERR_OTHER` (-6) - the bytes hold an incomplete packet
 /// ("truncated" in the last-error string).
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
@@ -63,7 +63,7 @@ fn phase_to_i32(p: Phase) -> i32 {
 
 // ---- DbExchange surface ----
 
-/// Construct a `DbExchange` for v2 (RFC 2328 §10.3). The driver
+/// Construct a `DbExchange` for v2 (RFC 2328 section 10.3). The driver
 /// starts in ExStart with no pending DBD. Use
 /// [`lr_ospf_db_exchange_with_version`] for a v3 driver.
 #[no_mangle]
@@ -212,7 +212,7 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_started(e: lr_ospf_db_exchange_t) -
     )
 }
 
-/// Reset for a fresh negotiation round (ExStart re-entry — §10.9
+/// Reset for a fresh negotiation round (ExStart re-entry - section 10.9
 /// sequence-mismatch handling).
 ///
 /// # Safety
@@ -231,7 +231,7 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_restart(e: lr_ospf_db_exchange_t, s
     )
 }
 
-/// Build the initial DBD packet (§10.3 — I|M|MS set, empty, sequence
+/// Build the initial DBD packet (section 10.3 - I|M|MS set, empty, sequence
 /// chosen by the caller). Idempotent per negotiation round.
 /// Returns a new `lr_ospf_packet_t` handle; the caller frees it with
 /// `lr_ospf_packet_free`.
@@ -250,16 +250,16 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_initial_db_desc(
                 return std::ptr::null_mut();
             };
             let pkt = ex.initial_db_desc(seq, now_ms);
-            // Box the packet — lr_ospf_packet_free will drop it.
+            // Box the packet - lr_ospf_packet_free will drop it.
             Box::into_raw(Box::new(pkt)) as lr_ospf_packet_t
         },
         std::ptr::null_mut(),
     )
 }
 
-/// Periodic retransmission (§10.8 RxmtInterval): returns a freshly
+/// Periodic retransmission (section 10.8 RxmtInterval): returns a freshly
 /// allocated array of `lr_ospf_packet_t` handles (one per pending
-/// retransmit — DBD and/or LS-Request). The array length is written
+/// retransmit - DBD and/or LS-Request). The array length is written
 /// to `*out_count`; the array itself is written to `*out_packets`
 /// (caller frees each entry with `lr_ospf_packet_free`, then frees
 /// the array with `lr_ospf_db_exchange_packet_array_free`).
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_packet_array_free(
     )
 }
 
-/// Build the next LS-Request packet for the Loading phase — at most
+/// Build the next LS-Request packet for the Loading phase - at most
 /// one MTU-bounded page of the request queue head per call. Returns
 /// a new `lr_ospf_packet_t` handle while requests are pending, NULL
 /// when the queue is empty (or NULL exchange). The queue drains page
@@ -405,12 +405,12 @@ pub struct lr_ospf_exchange_step_t {
     pub out_lsas: *mut lr_ospf_lsa_box_t,
     pub out_lsa_count: usize,
     pub newly_full: u8,
-    /// LSAs the step transmitted as reliable floods — the caller must
+    /// LSAs the step transmitted as reliable floods - the caller must
     /// record each on the neighbor's Link state retransmission list
-    /// (RFC 2328 §13.3 step 1(d); the list the `lr_ospf_retransmit_*`
+    /// (RFC 2328 section 13.3 step 1(d); the list the `lr_ospf_retransmit_*`
     /// functions drive). Distinct from `out_lsas`, the LSAs the step
     /// *received* for install and flood. LS-Request replies never
-    /// appear here (§10.7 keeps them off the retransmission list).
+    /// appear here (section 10.7 keeps them off the retransmission list).
     pub out_flooded_lsas: *mut lr_ospf_lsa_box_t,
     pub out_flooded_lsa_count: usize,
 }
@@ -496,7 +496,7 @@ fn pack_step(step: ExchangeStep) -> Result<lr_ospf_exchange_step_t, ()> {
     Ok(out)
 }
 
-/// Release every array a step owns and reset the counts — the shared
+/// Release every array a step owns and reset the counts - the shared
 /// body of [`lr_ospf_db_exchange_step_free`] and `pack_step`'s
 /// failure path. The struct itself is left to the caller.
 unsafe fn release_step_arrays(s: &mut lr_ospf_exchange_step_t) {
@@ -828,7 +828,7 @@ mod tests {
         let pkt = unsafe { lr_ospf_db_exchange_initial_db_desc(e, 0x12345678, 0) };
         unsafe { crate::ospf::lr_ospf_packet_free(pkt) };
 
-        // Poll at t=rxmt_interval — should retransmit the pending DBD.
+        // Poll at t=rxmt_interval - should retransmit the pending DBD.
         let rxmt = unsafe { lr_ospf_db_exchange_rxmt_interval_ms(e) };
         let mut packets: *mut lr_ospf_packet_t = std::ptr::null_mut();
         let mut count: usize = 0;
@@ -840,15 +840,15 @@ mod tests {
         unsafe { lr_ospf_db_exchange_free(e) };
     }
 
-    /// RFC 2328 §13.3 step 1(d) at the C ABI: the Exchange-phase
+    /// RFC 2328 section 13.3 step 1(d) at the C ABI: the Exchange-phase
     /// newer-instance answer reaches the caller through the step's
     /// `out_flooded_lsas` array (what the caller must record on its
     /// retransmission list), while the LS-Request reply path reports
-    /// none (§10.7). The step's free path must release the new array.
+    /// none (section 10.7). The step's free path must release the new array.
     #[test]
     fn ffi_db_exchange_on_db_desc_reports_the_newer_lsa_flood() {
         let us_rid = 0x0a00_0001;
-        let peer_rid = 0x0a00_0002; // higher router-id → peer is master
+        let peer_rid = 0x0a00_0002; // higher router-id -> peer is master
         let x_rid = 0x0a00_0003;
 
         let e = lr_ospf_db_exchange_new(us_rid, 0, 1500);
@@ -878,7 +878,7 @@ mod tests {
         }
 
         // Encode one v2 DBD packet as bytes (checksum finalized the
-        // way the egress path does — the receive decoder checks it).
+        // way the egress path does - the receive decoder checks it).
         let dbd_bytes = |flags: u8, seq: u32, headers: Vec<LsaHeader>| -> Vec<u8> {
             let packet = OspfPacket {
                 header: lr_ospf::packet::OspfHeader {
@@ -929,7 +929,7 @@ mod tests {
         assert_eq!(step.out_packet_count, 1, "the slave answer DBD");
         unsafe { lr_ospf_db_exchange_step_free(&raw mut step) };
 
-        // The master's page lists the older X — the answer's newer
+        // The master's page lists the older X - the answer's newer
         // instance is reported as a flood the caller must record.
         let older_x = LsaHeader {
             ls_age: 0,
@@ -954,7 +954,7 @@ mod tests {
         assert_eq!(flooded.header, ours_x.header);
         unsafe { lr_ospf_db_exchange_step_free(&raw mut step) };
 
-        // The LS-Request reply path never reports floods (§10.7): the
+        // The LS-Request reply path never reports floods (section 10.7): the
         // peer asks for our X, we answer, the flooded array is empty.
         // (The router reached Loading after the page above: our
         // database had nothing to request.)

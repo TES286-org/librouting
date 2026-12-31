@@ -1,10 +1,10 @@
 use super::*;
 
 /// A /48 locator needs ceil(48/32) = 2 address words on the wire
-/// (RFC 5340 §A.4.1 "fewest possible 32-bit words").
+/// (RFC 5340 section A.4.1 "fewest possible 32-bit words").
 #[test]
 fn locator_tlv_wire_shape_matches_rfc_9513_figure_5() {
-    // RFC 9513 §7.1: Route Type | Algorithm | Locator Length |
+    // RFC 9513 section 7.1: Route Type | Algorithm | Locator Length |
     // PrefixOptions | Metric(4) | Locator (up to 16 octets).
     let tlv = Srv6LocatorTlv {
         route_type: locator_route_type::INTRA_AREA,
@@ -23,7 +23,7 @@ fn locator_tlv_wire_shape_matches_rfc_9513_figure_5() {
     let mut wire = Vec::new();
     tlv.encode(&mut wire);
     // Type(2)=1 | Length(2)=16 | route_type | algorithm | 48 | 0x80 |
-    // metric 10 (4B) | 8 bytes of locator (2 words) — the value is
+    // metric 10 (4B) | 8 bytes of locator (2 words) - the value is
     // already 4-aligned, no padding.
     assert_eq!(
         wire,
@@ -33,7 +33,7 @@ fn locator_tlv_wire_shape_matches_rfc_9513_figure_5() {
             0x01, // intra-area
             0x00, // algorithm 0
             48,   // locator length
-            0x80, // AC-bit (§6)
+            0x80, // AC-bit (section 6)
             0x00, 0x00, 0x00, 0x0a, // metric 10
             0x20, 0x01, 0x0d, 0xb8, // locator word 1
             0x00, 0x01, 0x00, 0x00, // locator word 2
@@ -57,7 +57,7 @@ fn locator_tlv_with_end_sid_and_structure_roundtrips() {
         ],
         end_sids: vec![Srv6EndSidSubTlv {
             flags: 0,
-            behavior: 1, // End (RFC 8986 §6)
+            behavior: 1, // End (RFC 8986 section 6)
             sid: [
                 0x20, 0x01, 0x0d, 0xb8, 0x00, 0x01, 0, 0, 0xde, 0xad, 0xbe, 0xef, 0, 0, 0, 0x01,
             ],
@@ -79,7 +79,7 @@ fn locator_tlv_with_end_sid_and_structure_roundtrips() {
     assert_eq!(back, tlv);
     // The End SID value part is 20 bytes of fixed fields + the
     // 8-byte structure sub-TLV; the locator TLV value is
-    // 12 + 8 (prefix words) + 28 = 48 — already 4-aligned.
+    // 12 + 8 (prefix words) + 28 = 48 - already 4-aligned.
     assert_eq!(wire.len(), 4 + 48);
 }
 
@@ -98,11 +98,11 @@ fn end_sid_sub_tlv_wire_shape_matches_rfc_9513_figure_6() {
     assert_eq!(
         wire,
         vec![
-            0x00, 0x01, // type 1 (locator sub-TLV registry, §13.9)
+            0x00, 0x01, // type 1 (locator sub-TLV registry, section 13.9)
             0x00, 0x14, // length 20, padding excluded
-            0x00, // flags: none defined (§8)
+            0x00, // flags: none defined (section 8)
             0x00, // reserved
-            0x00, 0x12, // behavior 18 = End.DT6 (§11 Table 1)
+            0x00, 0x12, // behavior 18 = End.DT6 (section 11 Table 1)
             0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11, 0x11,
             0x11, 0x11, // SID
         ]
@@ -112,7 +112,7 @@ fn end_sid_sub_tlv_wire_shape_matches_rfc_9513_figure_6() {
     assert_eq!(back, sid);
 }
 
-/// The SID Structure sub-TLV (§10): exactly 4 value bytes, the
+/// The SID Structure sub-TLV (section 10): exactly 4 value bytes, the
 /// LOC:FUNCT:ARGS split in bits.
 #[test]
 fn sid_structure_wire_shape_matches_rfc_9513_figure_9() {
@@ -127,13 +127,13 @@ fn sid_structure_wire_shape_matches_rfc_9513_figure_9() {
     assert_eq!(
         wire,
         vec![
-            0x00, 0x0a, // type 10 (locator registry, §13.9)
-            0x00, 0x04, // length MUST be 4 (§10)
+            0x00, 0x0a, // type 10 (locator registry, section 13.9)
+            0x00, 0x04, // length MUST be 4 (section 10)
             32, 16, 16, 0, // LB | LN | Fun | Arg
         ]
     );
     assert_eq!(Srv6SidStructure::decode_value(&wire[4..]).unwrap(), s);
-    // §10: the sum must stay ≤ 128 bits — a 64+48+16+16 = 144 split
+    // section 10: the sum must stay <= 128 bits - a 64+48+16+16 = 144 split
     // invalidates the parent.
     assert!(!Srv6SidStructure {
         lb_len: 64,
@@ -145,9 +145,9 @@ fn sid_structure_wire_shape_matches_rfc_9513_figure_9() {
     assert!(Srv6SidStructure::decode_value(&[64, 48, 16, 16]).is_none());
 }
 
-/// An End SID carrying two SID Structure sub-TLVs violates §10
+/// An End SID carrying two SID Structure sub-TLVs violates section 10
 /// ("MUST NOT appear more than once in its parent") and the parent
-/// must be ignored — the decoder reports that by returning None.
+/// must be ignored - the decoder reports that by returning None.
 #[test]
 fn duplicate_sid_structure_ignores_the_parent() {
     let mut wire = Vec::new();
@@ -166,7 +166,7 @@ fn duplicate_sid_structure_ignores_the_parent() {
     assert!(Srv6EndSidSubTlv::decode(&wire, 0).is_none());
 }
 
-/// §7.1: a locator with a route type outside 1..=6, or a locator
+/// section 7.1: a locator with a route type outside 1..=6, or a locator
 /// length outside 1..=128, ignores the whole TLV.
 #[test]
 fn invalid_route_type_and_locator_length_are_rejected() {
@@ -205,8 +205,8 @@ fn invalid_route_type_and_locator_length_are_rejected() {
     }
 }
 
-/// §7.2: the IPv6-Forwarding-Address (RFC 8362 §4.2) and Route-Tag
-/// (RFC 8362 §4.3) sub-TLVs decode; unknown sub-TLV types are
+/// section 7.2: the IPv6-Forwarding-Address (RFC 8362 section 4.2) and
+/// Route-Tag (RFC 8362 section 4.3) sub-TLVs decode; unknown sub-TLV types are
 /// skipped without disturbing the rest.
 #[test]
 fn locator_sub_tlvs_fwd_addr_route_tag_unknown_skip() {
@@ -227,7 +227,7 @@ fn locator_sub_tlvs_fwd_addr_route_tag_unknown_skip() {
     let mut wire = Vec::new();
     tlv.encode(&mut wire);
     // Unknown sub-TLV (type 0x7fff) spliced in after the prefix,
-    // ahead of the forwarding address: value 3 bytes, padded to 4 —
+    // ahead of the forwarding address: value 3 bytes, padded to 4 -
     // receivers skip it.
     let mut with_unknown = Vec::new();
     with_unknown.extend_from_slice(&wire[..20]); // header + fixed + /48 prefix
@@ -245,7 +245,7 @@ fn locator_sub_tlvs_fwd_addr_route_tag_unknown_skip() {
     assert_eq!(back.route_tag, Some(0xdead_beef));
 }
 
-/// RFC 9084 §2.1 — Prefix Source OSPF Router-ID sub-TLV (Locator LSA
+/// RFC 9084 section 2.1 - Prefix Source OSPF Router-ID sub-TLV (Locator LSA
 /// registry type 4). The 4-octet OSPF Router-ID of the router that
 /// originated the locator. Round-trips through `encode`/`decode` and
 /// preserves the bit-for-bit wire shape.
@@ -274,7 +274,7 @@ fn locator_sub_tlv_prefix_src_router_id_roundtrips() {
     // header + 24 = 28. The value is already 4-aligned, so no padding.
     assert_eq!(wire.len(), 28);
     // Verify the sub-TLV wire shape byte-for-byte. The sub-TLV starts
-    // at wire[20] — TLV header (4) + fixed (4) + metric (4) + prefix (8).
+    // at wire[20] - TLV header (4) + fixed (4) + metric (4) + prefix (8).
     assert_eq!(
         &wire[20..28],
         &[
@@ -290,7 +290,7 @@ fn locator_sub_tlv_prefix_src_router_id_roundtrips() {
     assert_eq!(back.prefix_src_router_addr, None);
 }
 
-/// RFC 9084 §2.2 — Prefix Source Router Address sub-TLV (Locator LSA
+/// RFC 9084 section 2.2 - Prefix Source Router Address sub-TLV (Locator LSA
 /// registry type 5). The IPv4 form (Length 4) and IPv6 form (Length 16)
 /// both round-trip through `encode`/`decode`.
 #[test]
@@ -376,9 +376,9 @@ fn locator_sub_tlv_prefix_src_router_addr_roundtrips_v4_and_v6() {
     );
 }
 
-/// RFC 9084 §2.1/§2.2 — the two Prefix Source sub-TLVs together with
-/// the existing fwd_addr/route_tag sub-TLVs all round-trip; the
-/// decoder accepts them in any order the encoder emits them.
+/// RFC 9084 section 2.1/section 2.2 - the two Prefix Source sub-TLVs together
+/// with the existing fwd_addr/route_tag sub-TLVs all round-trip; the decoder
+/// accepts them in any order the encoder emits them.
 #[test]
 fn locator_sub_tlv_prefix_src_pair_combined_with_existing_sub_tlvs() {
     use lr_core::addr::IpAddr;
@@ -416,7 +416,7 @@ fn locator_sub_tlv_prefix_src_pair_combined_with_existing_sub_tlvs() {
     );
 }
 
-/// RFC 9084 §2.1: the Prefix Source OSPF Router-ID sub-TLV's length
+/// RFC 9084 section 2.1: the Prefix Source OSPF Router-ID sub-TLV's length
 /// MUST be 4. Any other length invalidates the parent TLV (returns
 /// `None`); the malformed originator attribution is not silently
 /// skipped.
@@ -437,21 +437,21 @@ fn locator_sub_tlv_prefix_src_router_id_wrong_length_rejected() {
         20, // metric
     ];
     value.extend_from_slice(&prefix_bytes);
-    // Sub-TLV type 4 with length 3 (malformed — MUST be 4).
+    // Sub-TLV type 4 with length 3 (malformed - MUST be 4).
     value.extend_from_slice(&LOCATOR_SUBTLV_PREFIX_SRC_ROUTER_ID.to_be_bytes());
     value.extend_from_slice(&3u16.to_be_bytes());
     value.extend_from_slice(&[0x0a, 0x00, 0x00]);
-    // Pad the sub-TLV value to 4-octet alignment (3 → 4).
+    // Pad the sub-TLV value to 4-octet alignment (3 -> 4).
     value.push(0);
     // Build the TLV header.
     wire.extend_from_slice(&LOCATOR_TLV_SRV6_LOCATOR.to_be_bytes());
     wire.extend_from_slice(&(value.len() as u16).to_be_bytes());
     wire.extend_from_slice(&value);
-    // The Locator TLV value is 12 + 8 + 8 = 28 — already 4-aligned.
+    // The Locator TLV value is 12 + 8 + 8 = 28 - already 4-aligned.
     assert!(Srv6LocatorTlv::decode(&wire, 0).is_none());
 }
 
-/// RFC 9084 §2.2: the Prefix Source Router Address sub-TLV's length
+/// RFC 9084 section 2.2: the Prefix Source Router Address sub-TLV's length
 /// MUST be 4 (IPv4) or 16 (IPv6). Any other length invalidates the
 /// parent TLV.
 #[test]
@@ -481,7 +481,7 @@ fn locator_sub_tlv_prefix_src_router_addr_wrong_length_rejected() {
 }
 
 /// The two Prefix Source sub-TLVs can also appear in arbitrary
-/// order in the wire (RFC 3630 §2.5 TLV format allows any order). The
+/// order in the wire (RFC 3630 section 2.5 TLV format allows any order). The
 /// decoder accepts an out-of-order wire shape (router address before
 /// router-id, both before fwd_addr) and reconstructs the same struct.
 #[test]
@@ -500,15 +500,15 @@ fn locator_sub_tlvs_decode_in_arbitrary_order() {
         20, // metric
     ];
     value.extend_from_slice(&prefix_bytes);
-    // Sub-TLV 5 (Prefix Source Router Address, IPv6) — emitted first.
+    // Sub-TLV 5 (Prefix Source Router Address, IPv6) - emitted first.
     value.extend_from_slice(&LOCATOR_SUBTLV_PREFIX_SRC_ROUTER_ADDR.to_be_bytes());
     value.extend_from_slice(&16u16.to_be_bytes());
     value.extend_from_slice(&[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
-    // Sub-TLV 4 (Prefix Source OSPF Router-ID) — emitted second.
+    // Sub-TLV 4 (Prefix Source OSPF Router-ID) - emitted second.
     value.extend_from_slice(&LOCATOR_SUBTLV_PREFIX_SRC_ROUTER_ID.to_be_bytes());
     value.extend_from_slice(&4u16.to_be_bytes());
     value.extend_from_slice(&0x0a00_0001u32.to_be_bytes());
-    // Sub-TLV 2 (IPv6 Forwarding Address) — emitted third.
+    // Sub-TLV 2 (IPv6 Forwarding Address) - emitted third.
     value.extend_from_slice(&LOCATOR_SUBTLV_IPV6_FWD_ADDR.to_be_bytes());
     value.extend_from_slice(&16u16.to_be_bytes());
     value.extend_from_slice(&[0xaa; 16]);
@@ -535,7 +535,7 @@ fn locator_sub_tlvs_decode_in_arbitrary_order() {
     );
 }
 
-/// The Router Information body (RFC 9513 §2-§4): capabilities TLV
+/// The Router Information body (RFC 9513 sections 2-4): capabilities TLV
 /// (type 20), SR-Algorithm TLV (type 8), Node MSD TLV (type 12).
 #[test]
 fn ri_body_wire_shape_and_decode() {
@@ -547,18 +547,18 @@ fn ri_body_wire_shape_and_decode() {
     assert_eq!(
         body,
         vec![
-            0x00, 0x14, // RI TLV 20 = SRv6 Capabilities (§13.1)
+            0x00, 0x14, // RI TLV 20 = SRv6 Capabilities (section 13.1)
             0x00, 0x04, // length 4
             0x00, 0x02, // flags: O-flag (bit 1)
             0x00, 0x00, // reserved
-            0x00, 0x08, // RI TLV 8 = SR-Algorithm (RFC 8665 §3.1)
+            0x00, 0x08, // RI TLV 8 = SR-Algorithm (RFC 8665 section 3.1)
             0x00, 0x02, // length 2
             0x00, 128, // algorithms 0 (SPF) and 128 (private)
             0x00, 0x00, // padding to 4-octet alignment
-            0x00, 0x0c, // RI TLV 12 = Node MSD (RFC 8476 §2)
+            0x00, 0x0c, // RI TLV 12 = Node MSD (RFC 8476 section 2)
             0x00, 0x04, // length 4 = two pairs
-            41, 8, // SRH Max SL = 8 (RFC 9352 §4.1 IGP MSD-Types)
-            45, 4, // SRH Max End D = 4 (RFC 9352 §4.4)
+            41, 8, // SRH Max SL = 8 (RFC 9352 section 4.1 IGP MSD-Types)
+            45, 4, // SRH Max End D = 4 (RFC 9352 section 4.4)
         ]
     );
     let block = decode_v3_srv6_ri(&body).unwrap();
@@ -574,7 +574,7 @@ fn ri_body_wire_shape_and_decode() {
 fn ri_body_pads_an_odd_number_of_node_msd_pairs() {
     let msds = [(msd_type::SRH_MAX_SL, 8)];
     let body = encode_v3_srv6_ri(0, &[], &msds);
-    // RFC 7770 §2.3: padding occupies two octets outside the value.
+    // RFC 7770 section 2.3: padding occupies two octets outside the value.
     assert_eq!(&body[8..], &[0, 12, 0, 2, msds[0].0, 8, 0, 0]);
     assert_eq!(decode_v3_srv6_ri(&body).unwrap().msds, msds);
     let unpadded = &body[..body.len() - 2];
@@ -616,7 +616,7 @@ fn ri_body_truncation_is_rejected() {
     assert!(decode_v3_srv6_ri(&[0x00, 0x0c, 0x00, 0x00]).is_none());
 }
 
-/// RFC 9513 §11 Table 1: the behaviors valid inside an End SID
+/// RFC 9513 section 11 Table 1: the behaviors valid inside an End SID
 /// sub-TLV. End.X-family values are invalid there (they only ride
 /// the End.X sub-TLVs of a later slice).
 #[test]
@@ -632,16 +632,16 @@ fn end_sid_behavior_table() {
     }
 }
 
-/// The origination helpers produce RFC 7770 §2.2 / RFC 9513 §7
+/// The origination helpers produce RFC 7770 section 2.2 / RFC 9513 section 7
 /// headers: function code 12 (0xA00C) and 42 (0xA02A), U-bit set,
-/// area-scoped, with a valid §C.4 checksum and the crate's
+/// area-scoped, with a valid section C.4 checksum and the crate's
 /// sequence-number convention.
 #[test]
 fn origination_headers_and_sequence_convention() {
     let ri = originate_v3_srv6_ri_lsa(0x0a00_0001, 0, &[0], &[], None).unwrap();
     assert_eq!(ri.header.ls_type, LS_TYPE_V3_ROUTER_INFORMATION);
     assert_eq!(ri.header.ls_type, 0xA00C);
-    assert_eq!(ri.header.link_state_id, 0); // Instance ID 0 (§2.2)
+    assert_eq!(ri.header.link_state_id, 0); // Instance ID 0 (section 2.2)
     assert_eq!(ri.header.advertising_router, 0x0a00_0001);
     assert_eq!(
         ri.header.ls_sequence_number,
@@ -693,7 +693,7 @@ fn origination_headers_and_sequence_convention() {
     assert_eq!(body.locators, vec![locator]);
 }
 
-/// A /128 locator occupies the full 16 address bytes — the §A.4.1
+/// A /128 locator occupies the full 16 address bytes - the section A.4.1
 /// word-count ceiling.
 #[test]
 fn host_locator_uses_full_address_bytes() {
@@ -717,8 +717,8 @@ fn host_locator_uses_full_address_bytes() {
 }
 
 /// A locator LSA body whose TLV value lies beyond the body is
-/// malformed (None) — never a silent partial parse. Unrecognized
-/// top-level TLV types are skipped (RFC 9513 §7 uses the RFC 3630
+/// malformed (None) - never a silent partial parse. Unrecognized
+/// top-level TLV types are skipped (RFC 9513 section 7 uses the RFC 3630
 /// TLV convention), so an RI body yields no locators rather than
 /// failing the whole body.
 #[test]
@@ -746,8 +746,8 @@ fn locator_body_truncation_is_rejected() {
 }
 
 /// An unknown top-level TLV before and after a Locator TLV is
-/// skipped without discarding the locator (RFC 3630 §2.3.1 TLV
-/// convention per RFC 9513 §7). A locator with an unsupported Route
+/// skipped without discarding the locator (RFC 3630 section 2.3.1 TLV
+/// convention per RFC 9513 section 7). A locator with an unsupported Route
 /// Type is dropped wholesale, not allowed to fail the whole body.
 #[test]
 fn locator_body_skips_unknown_and_ignored_tlvs() {
@@ -778,7 +778,7 @@ fn locator_body_skips_unknown_and_ignored_tlvs() {
     assert_eq!(decoded.locators, vec![locator]);
 }
 
-/// RFC 9513 §7 carries several Locator TLVs in one LSA body; the
+/// RFC 9513 section 7 carries several Locator TLVs in one LSA body; the
 /// decoder walks every one, not just the first.
 #[test]
 fn locator_body_decodes_every_locator() {
@@ -813,10 +813,10 @@ fn locator_body_decodes_every_locator() {
     assert_eq!(decoded.locators, vec![first, second]);
 }
 
-/// RFC 9513 §9.1 figure 7, byte-pinned: Type 31, Behavior(2),
+/// RFC 9513 section 9.1 figure 7, byte-pinned: Type 31, Behavior(2),
 /// Flags(1), Reserved1(1), Algorithm(1), Weight(1), Reserved2(2),
-/// SID(16) — note the field order differs from the End SID sub-TLV
-/// (§8), where Flags leads and no algorithm/weight travel.
+/// SID(16) - note the field order differs from the End SID sub-TLV
+/// (section 8), where Flags leads and no algorithm/weight travel.
 #[test]
 fn end_x_sid_sub_tlv_wire_and_round_trip() {
     let sid: [u8; 16] = [
@@ -862,7 +862,7 @@ fn end_x_sid_sub_tlv_wire_and_round_trip() {
     assert_eq!(decoded, tlv);
     assert_eq!(consumed, 36);
 
-    // A preceding foreign sub-TLV and a trailing one — the walker
+    // A preceding foreign sub-TLV and a trailing one - the walker
     // picks only the End.X instance.
     let mut region = Vec::new();
     region.extend_from_slice(&[0x00, 0x63, 0x00, 0x04, 1, 2, 3, 4]); // unknown type 99
@@ -873,7 +873,7 @@ fn end_x_sid_sub_tlv_wire_and_round_trip() {
     assert!(Srv6EndXSidSubTlv::decode(&buf[..20], 0).is_none());
     let mut dup = buf.clone();
     dup.extend_from_slice(&[0x00, 0x1E, 0x00, 0x04, 1, 1, 1, 1]);
-    // length still says 32 — the second structure sits outside the
+    // length still says 32 - the second structure sits outside the
     // sub-TLV, so the walker treats it as a separate (unknown
     // here) sub-TLV; extend the parent length to make it a true
     // duplicate violation instead.
@@ -881,7 +881,7 @@ fn end_x_sid_sub_tlv_wire_and_round_trip() {
     assert!(Srv6EndXSidSubTlv::decode(&dup, 0).is_none());
 }
 
-/// RFC 9513 §9.2 figure 8, byte-pinned: the LAN form inserts the
+/// RFC 9513 section 9.2 figure 8, byte-pinned: the LAN form inserts the
 /// 4-octet Neighbor Router-ID between Reserved2 and the SID.
 #[test]
 fn lan_end_x_sid_sub_tlv_wire_and_round_trip() {

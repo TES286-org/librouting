@@ -124,7 +124,7 @@ fn dispatch_awk_format_rejects_direct_parse() {
 }
 
 // ============================================================
-// parse_native — TOML `[[roa]]` subset
+// parse_native - TOML `[[roa]]` subset
 // ============================================================
 
 #[test]
@@ -142,7 +142,7 @@ asn = 64513
     let entries = parse_native(text).unwrap();
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0], entry(p4([203, 0, 113, 0], 24), 24, 64512));
-    // Second entry: no max_length → defaults to prefix length (exact match).
+    // Second entry: no max_length -> defaults to prefix length (exact match).
     assert_eq!(entries[1], entry(p4([198, 51, 100, 0], 24), 24, 64513));
 }
 
@@ -175,7 +175,7 @@ asn = 64512
 
 #[test]
 fn native_preserves_hash_in_quoted_string() {
-    // A `#` inside a quoted string is NOT a comment — the value
+    // A `#` inside a quoted string is NOT a comment - the value
     // passed to the prefix parser retains the `#`, which then
     // fails as a bad prefix (proving the `#` was not stripped as
     // a comment). Parity with `daemon_config::parse_toml_subset`.
@@ -209,9 +209,9 @@ prefix = "203.0.113.0/24"
 #[test]
 fn native_rejects_missing_prefix() {
     // Regression: a `[[roa]]` block that sets `asn` but omits
-    // `prefix` must NOT default to `0.0.0.0/0` — doing so would
+    // `prefix` must NOT default to `0.0.0.0/0` - doing so would
     // silently authorise the entire IPv4 unicast space for the
-    // configured ASN. RFC 6482 §3.1 requires the prefix.
+    // configured ASN. RFC 6482 section 3.1 requires the prefix.
     let text = r#"
 [[roa]]
 asn = 64512
@@ -228,7 +228,7 @@ fn native_rejects_missing_prefix_with_max_length() {
     // The same fail-closed property when `max_length` is set:
     // without an explicit prefix the parser must not produce a
     // `0.0.0.0/0 max N as ASN` entry (which would authorise every
-    // IPv4 prefix of length ≤ N).
+    // IPv4 prefix of length <= N).
     let text = r#"
 [[roa]]
 max_length = 24
@@ -258,7 +258,7 @@ max_length = 20
 asn = 64512
 "#;
     let err = parse_native(text).unwrap_err();
-    // The error mentions max_length (RFC 6482 §3.3 invariant).
+    // The error mentions max_length (RFC 6482 section 3.3 invariant).
     assert!(
         err.to_string().contains("max_length") || err.to_string().contains("maxLength"),
         "err: {err}"
@@ -291,7 +291,7 @@ asn = 64512
 #[test]
 fn native_skips_unknown_array_tables_in_same_file() {
     // The daemon's `daemon.toml` may carry `[bgp]` and `[[peer]]`
-    // tables alongside `[[roa]]` — the parser must skip them
+    // tables alongside `[[roa]]` - the parser must skip them
     // silently (forward compatibility).
     let text = r#"
 [bgp]
@@ -316,7 +316,7 @@ fn native_empty_input_yields_empty_vec() {
 }
 
 // ============================================================
-// parse_bird — BIRD 2 `roa table` body
+// parse_bird - BIRD 2 `roa table` body
 // ============================================================
 
 #[test]

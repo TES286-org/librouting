@@ -15,7 +15,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -38,7 +38,7 @@ const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 // Literals, not cross-crate re-exports: cbindgen cannot evaluate
 // `lr_ldp::pdu::LDP_VERSION` and previously emitted the header as
-// `#define LR_LDP_VERSION LDP_VERSION` — an undefined bare identifier
+// `#define LR_LDP_VERSION LDP_VERSION` - an undefined bare identifier
 // in C. The pinned test below fails if lr_ldp ever moves off these
 // values.
 pub const LR_LDP_VERSION: u16 = 1;
@@ -136,7 +136,7 @@ pub unsafe extern "C" fn lr_ldp_id_from_bytes(bytes: *const u8) -> lr_ldp_id_t {
 
 // ---- PDU encode / decode ----
 
-/// Encode an LDP Hello PDU (RFC 5036 §3.5.2) — the most common LDP
+/// Encode an LDP Hello PDU (RFC 5036 section 3.5.2) - the most common LDP
 /// message used by both link and targeted discovery. The PDU carries
 /// one `HelloMsg` with the supplied parameters. The encoded bytes
 /// are written to `*out`.
@@ -380,7 +380,7 @@ pub use crate::ldp_constants::{
     LR_LDP_MSG_LABEL_RELEASE, LR_LDP_MSG_LABEL_REQUEST, LR_LDP_MSG_LABEL_WITHDRAW,
     LR_LDP_MSG_NOTIFICATION,
 };
-/// Label Abort Request (RFC 5036 §3.5.5) — short spelling.
+/// Label Abort Request (RFC 5036 section 3.5.5) - short spelling.
 pub const LR_LDP_MSG_LABEL_ABORT: u16 = 0x0404;
 
 fn message_type_code(m: &LdpMessage) -> u16 {
@@ -516,7 +516,7 @@ mod tests {
 
     #[test]
     fn ffi_constants_match_rfc_5036() {
-        // The literals must track lr_ldp's own values — the literals
+        // The literals must track lr_ldp's own values - the literals
         // exist only because cbindgen cannot evaluate cross-crate
         // paths.
         assert_eq!(LR_LDP_VERSION, LDP_VERSION);

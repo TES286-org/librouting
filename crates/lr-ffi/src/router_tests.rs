@@ -300,7 +300,7 @@ fn add_bgp_session_ext_omits_ipv4_unicast_mp_when_disabled() {
 
 /// Regression: `lr_router_add_roa_entry` previously validated the
 /// caller-supplied ROA entry (fail-closed on malformed input) and
-/// then discarded the data with `let _ = (_router, entry); 0` — a
+/// then discarded the data with `let _ = (_router, entry); 0` - a
 /// silent-success fake-impl. The entry never landed on the router's
 /// ROA table. Verify the entry now actually reaches the table by
 /// re-locking the router and consulting the live `RoaStore`.
@@ -309,7 +309,7 @@ fn add_roa_entry_installs_into_router_roa_store() {
     use lr_router::DefaultRouter;
     let r = lr_router_new();
     let prefix_v4 = [203u8, 0, 113, 0];
-    // Insert (203.0.113.0/24, max_length=24, ASN=65001) — exact-prefix
+    // Insert (203.0.113.0/24, max_length=24, ASN=65001) - exact-prefix
     // authorization, the canonical ROA shape.
     assert_eq!(
         unsafe { lr_router_add_roa_entry(r, prefix_v4.as_ptr(), std::ptr::null(), 24, 24, 65001,) },
@@ -342,7 +342,7 @@ fn add_roa_entry_installs_into_router_roa_store() {
 
 /// Regression: `lr_router_add_roa_entry` accepted any `prefix_len`
 /// and the store's trie lookup silently truncated it to the family
-/// width (a v4 `prefix_len` of 200 landed as a /32 ROA) — the
+/// width (a v4 `prefix_len` of 200 landed as a /32 ROA) - the
 /// address authorized a different prefix than the caller asked for,
 /// with no error and no `config check`-style signal. The documented
 /// range (include/lr_ffi.h: 0..=32 for v4, 0..=128 for v6) must be
@@ -395,8 +395,8 @@ fn add_roa_entry_rejects_prefix_len_past_the_family_width() {
 }
 
 /// Regression: `lr_router_set_roa_validate` previously did
-/// `let _ = enable; 0` — a silent no-op that never installed the
-/// RFC 6811 §2 import hook. Verify the toggle now actually installs
+/// `let _ = enable; 0` - a silent no-op that never installed the
+/// RFC 6811 section 2 import hook. Verify the toggle now actually installs
 /// (and removes) the hook on the live router.
 #[test]
 fn set_roa_validate_toggles_import_hook() {
@@ -460,7 +460,7 @@ fn add_roa_entry_rejects_null_prefix_pointers() {
 }
 
 /// Regression for malformed input: a `max_length` below the prefix
-/// length is rejected by `RoaEntry::with_max_length` (RFC 6482 §3).
+/// length is rejected by `RoaEntry::with_max_length` (RFC 6482 section 3).
 /// The FFI surface must surface that error as -3, not silently
 /// discard the entry with success.
 #[test]
@@ -474,7 +474,7 @@ fn add_roa_entry_rejects_max_length_below_prefix_len() {
                 prefix_v4.as_ptr(),
                 std::ptr::null(),
                 24,
-                16, // < prefix_len — RFC 6482 invariant violation
+                16, // < prefix_len - RFC 6482 invariant violation
                 65001,
             )
         },
@@ -500,10 +500,10 @@ fn enforce_first_as_reader_round_trips() {
     );
     // On.
     assert_eq!(lr_router_set_enforce_first_as(r, 1), 0);
-    assert_eq!(lr_router_enforce_first_as(r), 1, "enforce_first_as(1) → 1");
+    assert_eq!(lr_router_enforce_first_as(r), 1, "enforce_first_as(1) -> 1");
     // Off.
     assert_eq!(lr_router_set_enforce_first_as(r, 0), 0);
-    assert_eq!(lr_router_enforce_first_as(r), 0, "enforce_first_as(0) → 0");
+    assert_eq!(lr_router_enforce_first_as(r), 0, "enforce_first_as(0) -> 0");
     // NULL handle: reader returns 0, never panics.
     assert_eq!(lr_router_enforce_first_as(std::ptr::null_mut()), 0);
     unsafe { unbox_router(r) };
@@ -524,7 +524,7 @@ fn add_path_max_paths_reader_round_trips() {
     );
     // Set 4, read back 4.
     assert_eq!(lr_router_set_add_path_max_paths(r, 4), 0);
-    assert_eq!(lr_router_add_path_max_paths(r), 4, "set(4) → 4");
+    assert_eq!(lr_router_add_path_max_paths(r), 4, "set(4) -> 4");
     // The setter clamps values below 1 to 1.
     assert_eq!(lr_router_set_add_path_max_paths(r, 0), 0);
     assert_eq!(lr_router_add_path_max_paths(r), 1, "set(0) clamped to 1");
@@ -544,13 +544,13 @@ fn roa_validate_enabled_reader_round_trips() {
     assert_eq!(
         lr_router_roa_validate_enabled(r),
         1,
-        "after set_roa_validate(1) → 1"
+        "after set_roa_validate(1) -> 1"
     );
     assert_eq!(unsafe { lr_router_set_roa_validate(r, 0) }, 0);
     assert_eq!(
         lr_router_roa_validate_enabled(r),
         0,
-        "after set_roa_validate(0) → 0"
+        "after set_roa_validate(0) -> 0"
     );
     // NULL handle: reader returns 0, never panics.
     assert_eq!(lr_router_roa_validate_enabled(std::ptr::null_mut()), 0);

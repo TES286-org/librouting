@@ -2,7 +2,7 @@
 //!
 //! GTSM is a *transport* concern: the kernel sets the TTL on outbound
 //! segments and drops inbound segments whose TTL is below the configured
-//! minimum. The library never inspects TTL on the wire — it only arms
+//! minimum. The library never inspects TTL on the wire - it only arms
 //! the socket before the connection is established.
 //!
 //! ## Model
@@ -11,9 +11,9 @@
 //!   require TTL>=255 on receive. A remote attacker's packets arrive
 //!   with a decremented TTL and are silently dropped by the kernel.
 //! - **Multihop eBGP / iBGP**: the sender still transmits with
-//!   TTL=255 — the protocol never sends a low TTL (RFC 5082 Appendix
+//!   TTL=255 - the protocol never sends a low TTL (RFC 5082 Appendix
 //!   A: the recipient checks that packets arrive "within a
-//!   configured number of hops from 255") — and requires
+//!   configured number of hops from 255") - and requires
 //!   TTL >= `255 - hops + 1` on receive (the FRR `ttl-security hops`
 //!   formula, `MAXTTL + 1 - hops`). The peer must configure the same
 //!   hop count symmetrically.
@@ -27,12 +27,12 @@
 //! - **Connector** ([`connect_gtsm`]): creates the socket, sets the
 //!   outbound TTL **and the receive-side min-TTL filter**, then
 //!   connects. The SYN itself carries the high TTL, and every inbound
-//!   segment on the session — the SYN-ACK included — must pass the
-//!   same threshold a listener would apply (RFC 5082 §2 filters both
+//!   segment on the session - the SYN-ACK included - must pass the
+//!   same threshold a listener would apply (RFC 5082 section 2 filters both
 //!   directions of a session; FRR's `bgp_set_socket_ttl` arms
 //!   `MAXTTL + 1 - hops` on the connect socket too). A peer that
 //!   answers with a kernel-default TTL fails the handshake instead
-//!   of silently coming up unprotected — the fail-closed direction
+//!   of silently coming up unprotected - the fail-closed direction
 //!   GTSM exists for.
 //!
 //! ## Platform support
@@ -40,7 +40,7 @@
 //! | Platform | IPv4 | IPv6 |
 //! |----------|------|------|
 //! | Linux    | `IP_TTL` + `IP_MINTTL` | `IPV6_UNICAST_HOPS` + `IPV6_MINHOPCOUNT` |
-//! | Other    | `set_ttl` on `TcpStream` / `TcpListener` (send side only — no kernel min-TTL filter) |
+//! | Other    | `set_ttl` on `TcpStream` / `TcpListener` (send side only - no kernel min-TTL filter) |
 //!
 //! On non-Linux platforms the send side is still enforced (TTL=255 on
 //! outbound), but the receive-side filter must be implemented by the
@@ -67,7 +67,7 @@
 /// (Linux `IP_MINTTL` / `IPV6_MINHOPCOUNT`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Gtsm {
-    /// TTL set on every outbound segment. Always 255 — GTSM never
+    /// TTL set on every outbound segment. Always 255 - GTSM never
     /// transmits a low TTL (RFC 5082 Appendix A); multihop only
     /// relaxes the receive-side threshold.
     pub outbound_ttl: u8,
@@ -78,7 +78,7 @@ pub struct Gtsm {
 }
 
 impl Gtsm {
-    /// Single-hop GTSM (RFC 5082 §4.1): TTL=255 both directions.
+    /// Single-hop GTSM (RFC 5082 section 4.1): TTL=255 both directions.
     /// This is the standard configuration for directly connected eBGP.
     pub const fn single_hop() -> Self {
         Self {
@@ -88,8 +88,8 @@ impl Gtsm {
     }
 
     /// Multihop GTSM (RFC 5082 Appendix A): outbound TTL is always
-    /// 255 — a GTSM transmitter never lowers its send TTL; only the
-    /// receive threshold is relaxed — and the minimum inbound TTL is
+    /// 255 - a GTSM transmitter never lowers its send TTL; only the
+    /// receive threshold is relaxed - and the minimum inbound TTL is
     /// `255 - hops + 1` (the FRR `bgp_set_socket_ttl` formula,
     /// `MAXTTL + 1 - hops`, where the send side is likewise armed at
     /// `MAXTTL`). A send TTL of `hops` would die in the network
@@ -132,7 +132,7 @@ impl std::fmt::Display for Gtsm {
     }
 }
 
-/// `EADDRNOTAVAIL` — the errno `bind(2)` returns when the requested
+/// `EADDRNOTAVAIL` - the errno `bind(2)` returns when the requested
 /// local address is not assigned to any interface. Only the Linux
 /// value is produced by this module's own `bind(2)` call (the
 /// non-Linux fallback routes through `tcp_bind::connect_bound`, which
@@ -151,7 +151,7 @@ const EADDRNOTAVAIL: i32 = 10049; // WSAEADDRNOTAVAIL
     target_os = "netbsd",
     target_os = "windows"
 )))]
-const EADDRNOTAVAIL: i32 = -1; // unknown platform — sentinel
+const EADDRNOTAVAIL: i32 = -1; // unknown platform - sentinel
 
 /// Error returned by GTSM socket operations.
 #[derive(Debug)]
@@ -187,7 +187,7 @@ impl GtsmError {
     }
 
     /// True when the failure is `bind(2)` rejecting the requested local
-    /// address — typically `EADDRNOTAVAIL` because the address is not
+    /// address - typically `EADDRNOTAVAIL` because the address is not
     /// assigned to any interface (the lab-config `192.0.2.x` case).
     /// Mirrors [`crate::tcp_auth::TcpAuthError::is_addr_not_available`]
     /// so the daemon's connector can apply the same fallback uniformly
@@ -198,7 +198,7 @@ impl GtsmError {
 }
 
 // ---------------------------------------------------------------------------
-// Linux implementation — IP_TTL / IP_MINTTL / IPV6_UNICAST_HOPS /
+// Linux implementation - IP_TTL / IP_MINTTL / IPV6_UNICAST_HOPS /
 // IPV6_MINHOPCOUNT. The min-TTL filter is what makes GTSM effective: the
 // kernel drops low-TTL packets before they reach userspace.
 //
@@ -216,7 +216,7 @@ mod imp {
     use core::ffi::c_void;
     use std::os::fd::{AsRawFd, FromRawFd};
 
-    // Socket constants (Linux — same values on x86_64, aarch64 and
+    // Socket constants (Linux - same values on x86_64, aarch64 and
     // riscv64; the UAPI does not vary by architecture). Kept private;
     // the public API is portable.
     const AF_INET: u16 = 2;
@@ -231,7 +231,7 @@ mod imp {
     const IPV6_UNICAST_HOPS: i32 = 16;
     // RFC 5082 receive filter for IPv6. IPV6_MINHOPCOUNT is 73 in
     // uapi/linux/in6.h; 74 is IPV6_ORIGDSTADDR (an unrelated ancillary
-    // option) — using 74 would silently disable the filter.
+    // option) - using 74 would silently disable the filter.
     pub(crate) const IPV6_MINHOPCOUNT: i32 = 73;
     const SOCK_STREAM: i32 = 1;
     const SOCK_NONBLOCK: i32 = 0o4000;
@@ -328,7 +328,7 @@ mod imp {
         }
     }
 
-    /// Like [`sock_addr`] but with the port forced to 0 (ephemeral) —
+    /// Like [`sock_addr`] but with the port forced to 0 (ephemeral) -
     /// the shape `bind(2)` wants for the local side of an outbound
     /// connection (the kernel picks an unused port from the ephemeral
     /// range). The caller's `local.port()` is meaningful only for
@@ -339,7 +339,7 @@ mod imp {
         match addr {
             SocketAddr::V4(v4) => {
                 s.ss_family = AF_INET;
-                // port stays zeroed — kernel picks the ephemeral port.
+                // port stays zeroed - kernel picks the ephemeral port.
                 s.__pad[2..6].copy_from_slice(&v4.ip().octets());
                 (s, 16)
             }
@@ -375,8 +375,8 @@ mod imp {
 
     /// Install GTSM on a raw fd: the outbound TTL always, and the
     /// min-TTL receive filter when `set_min_ttl` is true. Both roles
-    /// arm the filter — the listener so accepted sockets inherit it,
-    /// the connector because RFC 5082 §2 filters **both** directions
+    /// arm the filter - the listener so accepted sockets inherit it,
+    /// the connector because RFC 5082 section 2 filters **both** directions
     /// of a session: without the receive-side filter on the connector
     /// socket, an actively initiated session accepts inbound segments
     /// (BGP messages included) at any TTL, and the mechanism only
@@ -385,7 +385,7 @@ mod imp {
     /// the threshold the hop budget configures; a non-GTSM peer's
     /// kernel-default SYN-ACK does not, and the session fails to
     /// establish rather than coming up without the protection the
-    /// configuration asked for — the same fail-closed shape FRR's
+    /// configuration asked for - the same fail-closed shape FRR's
     /// `bgp_set_socket_ttl` gives its connect sockets.
     fn arm_fd(fd: i32, addr_family: u16, gtsm: &Gtsm, set_min_ttl: bool) -> Result<(), GtsmError> {
         if gtsm.outbound_ttl > 0 {
@@ -467,7 +467,7 @@ mod imp {
         local: Option<SocketAddr>,
     ) -> Result<TcpStream, GtsmError> {
         if gtsm.is_disabled() {
-            // No kernel TTL arming to do — fall back to the plain std
+            // No kernel TTL arming to do - fall back to the plain std
             // connect path, going through `tcp_bind::connect_bound`
             // when the caller asked for a source address (it owns the
             // bind + non-block + poll dance for the no-GTSM case).
@@ -499,7 +499,7 @@ mod imp {
             // SO_REUSEADDR so a quick restart does not hit TIME_WAIT.
             let _ = set_opt_int(fd, SOL_SOCKET, SO_REUSEADDR, 1);
             // Connector: outbound TTL and the receive-side min-TTL
-            // filter (see `arm_fd` — both directions of the session
+            // filter (see `arm_fd` - both directions of the session
             // are filtered).
             if let Err(e) = arm_fd(fd, family_of(&addr), gtsm, true) {
                 close(fd);
@@ -614,7 +614,7 @@ pub use imp::{arm_listener_impl as arm_listener_gtsm, connect_impl as connect_gt
 pub(crate) use imp::arm_min_ttl;
 
 // ---------------------------------------------------------------------------
-// Portable fallback — send-side TTL only (no kernel min-TTL filter).
+// Portable fallback - send-side TTL only (no kernel min-TTL filter).
 // ---------------------------------------------------------------------------
 
 #[cfg(all(feature = "std", not(target_os = "linux")))]
@@ -657,7 +657,7 @@ mod fallback {
         local: Option<SocketAddr>,
     ) -> Result<TcpStream, GtsmError> {
         if gtsm.is_disabled() {
-            // No kernel TTL arming to do — a caller that wants a
+            // No kernel TTL arming to do - a caller that wants a
             // source-bound no-GTSM connection gets one through
             // `tcp_bind::connect_bound` (it works on every platform
             // the crate compiles for). The bind error surfaces as
@@ -741,20 +741,20 @@ mod tests {
 
     #[test]
     fn multihop_computes_min_ttl() {
-        // 1 hop → send 255, min=255 (same as single-hop on the wire,
+        // 1 hop -> send 255, min=255 (same as single-hop on the wire,
         // but expressed through the multihop formula).
         let g = Gtsm::multihop(1);
         assert_eq!(g.outbound_ttl, 255);
         assert_eq!(g.min_ttl, 255);
 
-        // 2 hops → send 255, min=254 (FRR `MAXTTL + 1 - hops`)
+        // 2 hops -> send 255, min=254 (FRR `MAXTTL + 1 - hops`)
         let g = Gtsm::multihop(2);
         assert_eq!(g.outbound_ttl, 255);
         assert_eq!(g.min_ttl, 254);
 
-        // 10 hops → send 255, min=246. A send TTL equal to the hop
+        // 10 hops -> send 255, min=246. A send TTL equal to the hop
         // count would arrive at 0 after the transit and could never
-        // pass any threshold — regression test for the RFC 5082
+        // pass any threshold - regression test for the RFC 5082
         // Appendix A sender rule.
         let g = Gtsm::multihop(10);
         assert_eq!(g.outbound_ttl, 255);
@@ -828,7 +828,7 @@ mod tests {
     /// IP and the high outbound TTL. The accepted socket's peer address
     /// must match the bound source, proving the bind happened before
     /// connect. Skips cleanly when 127.0.0.9 is not assigned (the macOS
-    /// lo0 case — only 127.0.0.1 is configured there by default).
+    /// lo0 case - only 127.0.0.1 is configured there by default).
     #[cfg(target_os = "linux")]
     #[test]
     fn single_hop_loopback_connects_bound() {
@@ -860,7 +860,7 @@ mod tests {
     }
 
     /// A connector without GTSM (TTL=64 default) is rejected by a
-    /// single-hop GTSM listener on Linux — the SYN arrives with TTL=64
+    /// single-hop GTSM listener on Linux - the SYN arrives with TTL=64
     /// (Linux loopback does not decrement TTL) which is below 255, so
     /// the min-TTL filter drops it.
     #[cfg(target_os = "linux")]
@@ -896,7 +896,7 @@ mod tests {
     /// IPv6 unicast), well below the 255 the filter requires.
     ///
     /// Regression coverage for the LDP daemon's listener arming
-    /// (RFC 7552 §9 GTSM receive-side enforcement): a kernel that does
+    /// (RFC 7552 section 9 GTSM receive-side enforcement): a kernel that does
     /// not honour `IPV6_MINHOPCOUNT` would let the SYN through and
     /// `accept()` would succeed, failing this test.
     #[cfg(target_os = "linux")]
@@ -923,13 +923,13 @@ mod tests {
     }
 
     /// The connector's own SYN-ACK gate: a GTSM connector dialing a
-    /// listener that does NOT arm GTSM never completes the handshake —
+    /// listener that does NOT arm GTSM never completes the handshake -
     /// the listener's SYN-ACK departs at the kernel-default TTL (64;
     /// loopback does not decrement it), which the connector's
     /// receive-side min-TTL filter (255) drops, so `connect` times out.
     /// The pre-fix connector skipped the filter and came up with
-    /// inbound segments accepted at any TTL — GTSM protecting only the
-    /// listener direction of the session (RFC 5082 §2 filters both).
+    /// inbound segments accepted at any TTL - GTSM protecting only the
+    /// listener direction of the session (RFC 5082 section 2 filters both).
     /// This is the same fail-closed shape FRR's `bgp_set_socket_ttl`
     /// gives its connect sockets.
     #[cfg(target_os = "linux")]
@@ -978,7 +978,7 @@ mod tests {
 
     /// IPv6 happy path: a connector that also uses GTSM (hop limit 255)
     /// is admitted by the v6 GTSM listener. Confirms `IPV6_MINHOPCOUNT`
-    /// does not over-filter — a SYN that carries the high hop limit
+    /// does not over-filter - a SYN that carries the high hop limit
     /// the filter requires still gets through.
     #[cfg(target_os = "linux")]
     #[test]

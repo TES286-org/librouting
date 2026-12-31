@@ -82,7 +82,7 @@ for action in actions {
 }
 ```
 
-The timer queue is a logical wheel — no wall clock, no threads:
+The timer queue is a logical wheel - no wall clock, no threads:
 
 ```rust
 use lr_core::fsm::{TimerId, TimerSpec};
@@ -134,9 +134,9 @@ that the other crates configure:
 | --- | --- |
 | `std` feature | On by default; off gives `no_std` plus `alloc` |
 | `Prefix` | `addr` (an `IpAddr`) + `prefix_len`; host bits are not normalized; `normalized()` returns the canonical network form, `network()` masks them, `last_address()` returns the covered range's top |
-| `IpAddr` | `to_ipv4_mapped()` maps V4 into `::ffff:a.b.c.d` (RFC 4291 §2.5.5.2); `to_ipv4_unmapped()` is its exact inverse (only the mapped form converts — the deprecated IPv4-compatible form does not); `canonical()` collapses the two spellings onto the IPv4 value |
+| `IpAddr` | `to_ipv4_mapped()` maps V4 into `::ffff:a.b.c.d` (RFC 4291 section 2.5.5.2); `to_ipv4_unmapped()` is its exact inverse (only the mapped form converts - the deprecated IPv4-compatible form does not); `canonical()` collapses the two spellings onto the IPv4 value |
 | `Asn` | Always 4-byte in memory; `as_u16()` is `None` above `0xffff` |
-| `Attributes` | Reference-counted attribute bag: a clone copies one pointer, a mutation copies the map first (copy-on-write). `intern` (the `attr::intern` module, `std` only) deduplicates equal bags behind one hash table — see "Sharing attribute bags" below |
+| `Attributes` | Reference-counted attribute bag: a clone copies one pointer, a mutation copies the map first (copy-on-write). `intern` (the `attr::intern` module, `std` only) deduplicates equal bags behind one hash table - see "Sharing attribute bags" below |
 | `RouteKey` | `prefix` + `family` + optional source-specific `source` |
 | `RouteOrigin` | `proto` (numeric) + `peer` (the session it came from) |
 | `Preference` | `admin_distance` + `metric`; the RIB compares these first |
@@ -157,7 +157,7 @@ so a token read off a `routes` dump selects the same routes.
 An `Attributes` value is a tagged map behind a reference count: a clone
 shares the bag, the first mutation after a clone copies the map. Read
 the previous sentence as "two routes can share one bag" and the next
-question follows — two routes carrying *equal* attributes can share one
+question follows - two routes carrying *equal* attributes can share one
 too, through `attr::intern::AttrInternTable`:
 
 ```rust
@@ -171,7 +171,7 @@ let b = table.intern(&bag_two);   // a hit: b shares a's bag
 The lookup hashes the bag's content (every attribute's flags, tag,
 length and value in tag order) in place and compares it against the
 bags the table holds, so two bags merge exactly when their contents
-are equal — no encoding is built, and one entry is a 24-byte pair of
+are equal - no encoding is built, and one entry is a 24-byte pair of
 the content hash and the weak reference, not a copy of the content it
 stands for. The table holds no strong reference: a canonical bag stays
 alive while any route stores it, and the entries left behind by
@@ -181,8 +181,8 @@ sets compare equal through one pointer check.
 
 The Loc-RIB owns one table per routing instance
 (`LocRib::intern_attributes` is the surface) and the two receive
-funnels feed it — the router's import path before the Adj-RIB-In
-store takes the route, and the MRT feed loader — so the Adj-RIB-In
+funnels feed it - the router's import path before the Adj-RIB-In
+store takes the route, and the MRT feed loader - so the Adj-RIB-In
 entry, the Loc-RIB's selected set and the Adj-RIB-Out copy share one
 bag per distinct attribute set. The `bench replay` report names the
 distinct-set count as `interned_attr_sets`. On a full Internet table
@@ -191,19 +191,19 @@ BIRD's `ea_cache` and FRR's `bgp_attr_intern` have always banked.
 
 ## RFCs
 
-- `Asn` — RFC 4893 two-octet AS space on the wire, RFC 6793 4-byte AS,
+- `Asn` - RFC 4893 two-octet AS space on the wire, RFC 6793 4-byte AS,
   RFC 6996 private-ASN ranges.
-- `RouterId` — RFC 4271 §4.2, the BGP Identifier.
-- `NlriFamily { afi, safi }` — RFC 4760.
-- `Route::path_id` — RFC 7911 Add-Path.
-- `Route::tag` — RFC 4271 §9.1.2 attribute space, RFC 2328 §A.4.5 and
-  RFC 3101 §2.3 for the OSPF external route tag.
+- `RouterId` - RFC 4271 section 4.2, the BGP Identifier.
+- `NlriFamily { afi, safi }` - RFC 4760.
+- `Route::path_id` - RFC 7911 Add-Path.
+- `Route::tag` - RFC 4271 section 9.1.2 attribute space, RFC 2328 section A.4.5
+  and RFC 3101 section 2.3 for the OSPF external route tag.
 - `Action`/`StateMachine` are a host vocabulary with no RFC behind them;
   each protocol crate maps its own FSM onto them.
 
 ## See also
 
-- [`README.md`](README.md) — error, thread-safety and `no_std` rules.
-- [`bgp.md`](bgp.md) — `BgpPeer`, the largest `StateMachine`.
-- [`router.md`](router.md) — how the RIB types are wired together.
-- [`../ARCHITECTURE.md`](../ARCHITECTURE.md) — the pipeline in pictures.
+- [`README.md`](README.md) - error, thread-safety and `no_std` rules.
+- [`bgp.md`](bgp.md) - `BgpPeer`, the largest `StateMachine`.
+- [`router.md`](router.md) - how the RIB types are wired together.
+- [`../ARCHITECTURE.md`](../ARCHITECTURE.md) - the pipeline in pictures.

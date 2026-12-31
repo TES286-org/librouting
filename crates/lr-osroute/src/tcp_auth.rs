@@ -1,23 +1,23 @@
-//! TCP session authentication for routing protocols — RFC 2385 (TCP MD5)
+//! TCP session authentication for routing protocols - RFC 2385 (TCP MD5)
 //! and RFC 5925 (TCP Authentication Option).
 //!
 //! BGP sessions ride directly on TCP, so per-packet authentication is a
 //! *transport* concern, not a protocol one: the kernel signs and verifies
 //! every segment (including SYN) and the library only has to install the
 //! right keys on the right sockets. That is why this module lives in the
-//! system-integration crate instead of `lr-bgp` — the protocol engine stays
+//! system-integration crate instead of `lr-bgp` - the protocol engine stays
 //! OS-independent and simply never sees unauthenticated traffic.
 //!
 //! ## Model
 //!
-//! - [`TcpAuth::Md5`] — a single shared secret (RFC 2385). The kernel MACs
+//! - [`TcpAuth::Md5`] - a single shared secret (RFC 2385). The kernel MACs
 //!   every segment with HMAC-MD5 over the pseudo-header. Universally
 //!   supported by BIRD, FRR and every Linux since 2.6.20 (wildcard listener
 //!   keys need `TCP_MD5SIG_EXT`, i.e. kernel >= 4.14).
-//! - [`TcpAuth::Ao`] — a set of Master Key Tuples (RFC 5925 §3.1): SendID,
-//!   RecvID, key bytes, MAC algorithm and MAC length. The kernel performs
-//!   traffic-key derivation (RFC 5926 KDFs), SNE maintenance and RNext key
-//!   negotiation. Requires Linux >= 6.7 (`CONFIG_TCP_AO`).
+//! - [`TcpAuth::Ao`] - a set of Master Key Tuples (RFC 5925 section 3.1):
+//!   SendID, RecvID, key bytes, MAC algorithm and MAC length. The kernel
+//!   performs traffic-key derivation (RFC 5926 KDFs), SNE maintenance and RNext
+//!   key negotiation. Requires Linux >= 6.7 (`CONFIG_TCP_AO`).
 //!
 //! ## Sockets and roles
 //!
@@ -29,18 +29,18 @@
 //!   v6-only wildcard would silently refuse every IPv4 peer. The
 //!   kernel copies the key set onto accepted sockets.
 //! - **Connector** ([`connect_auth`]): the socket is created by hand so the
-//!   keys can be installed *before* `connect(2)` — the SYN itself carries
+//!   keys can be installed *before* `connect(2)` - the SYN itself carries
 //!   the MAC. A non-blocking connect plus `poll(2)` preserves the
 //!   connect-with-timeout behaviour embedders expect. When the caller
 //!   supplies a `local` address, the socket is `bind(2)`-ed to it
 //!   between key installation and `connect(2)` so the SYN also carries
-//!   the configured source IP — the same combined posture BIRD/FRR
+//!   the configured source IP - the same combined posture BIRD/FRR
 //!   offer via `local <ip>` + `password`/`ttl security`. The optional
 //!   `gtsm` argument arms the fd's TTL *before* `connect(2)` (RFC 5082
-//!   §3.1 GTSM) so the SYN itself carries the TTL a min-TTL peer
-//!   demands — a post-connect `set_ttl` would leave the handshake
-//!   segments at the kernel default — and installs the receive-side
-//!   min-TTL filter on the same fd (RFC 5082 §2 filters both
+//!   section 3.1 GTSM) so the SYN itself carries the TTL a min-TTL peer
+//!   demands - a post-connect `set_ttl` would leave the handshake
+//!   segments at the kernel default - and installs the receive-side
+//!   min-TTL filter on the same fd (RFC 5082 section 2 filters both
 //!   directions of the session), the filter FRR's
 //!   `bgp_set_socket_ttl` arms on its connect sockets.
 //!
@@ -81,13 +81,13 @@ pub const MAX_KEY_LEN: usize = 80;
 // Configuration model (platform-independent)
 // ---------------------------------------------------------------------------
 
-/// MAC algorithm for a TCP-AO Master Key Tuple (RFC 5925 §2 / RFC 5926).
+/// MAC algorithm for a TCP-AO Master Key Tuple (RFC 5925 section 2 / RFC 5926).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TcpAoAlgorithm {
-    /// HMAC-SHA1-96 — the mandatory-to-implement algorithm (default).
+    /// HMAC-SHA1-96 - the mandatory-to-implement algorithm (default).
     #[default]
     HmacSha1,
-    /// AES-128-CMAC — the second standard algorithm.
+    /// AES-128-CMAC - the second standard algorithm.
     CmacAes128,
 }
 
@@ -108,7 +108,7 @@ impl TcpAoAlgorithm {
         }
     }
 
-    /// Default MAC length (RFC 5925 §5.1 truncated MAC conventions).
+    /// Default MAC length (RFC 5925 section 5.1 truncated MAC conventions).
     pub fn default_mac_len(self) -> u8 {
         12
     }
@@ -125,7 +125,7 @@ impl TcpAoAlgorithm {
     }
 }
 
-/// One TCP-AO Master Key Tuple (RFC 5925 §3.1) reduced to the fields the
+/// One TCP-AO Master Key Tuple (RFC 5925 section 3.1) reduced to the fields the
 /// kernel socket API consumes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TcpAoKey {
@@ -230,7 +230,7 @@ impl TcpAuth {
     /// (`TCP_AO_ADD_KEY`), but the listener does not reject inbound
     /// connections that carry no TCP-AO option. This is the explicit
     /// opt-out for kernels whose `TCP_AO_INFO` rejects the flag
-    /// ([`TcpAuthError::AoRequiredUnavailable`]) — arming an
+    /// ([`TcpAuthError::AoRequiredUnavailable`]) - arming an
     /// `ao_required` listener there fails closed by design, so an
     /// operator who genuinely accepts the weaker posture says so here.
     pub fn tcp_ao_without_ao_required(
@@ -251,7 +251,7 @@ impl TcpAuth {
     }
 
     /// One-line description for logs and banners. Never contains key
-    /// material — only lengths and identifiers.
+    /// material - only lengths and identifiers.
     pub fn describe(&self) -> String {
         match self {
             TcpAuth::None => "none".to_string(),
@@ -289,20 +289,20 @@ pub enum TcpAuthError {
     /// A socket operation failed; `errno` is the OS error code.
     Os { context: &'static str, errno: i32 },
     /// The kernel accepted the AO keys but rejected the per-socket
-    /// `TCP_AO_INFO` `ao_required` hardening (EINVAL) — observed on
+    /// `TCP_AO_INFO` `ao_required` hardening (EINVAL) - observed on
     /// kernels with a partial TCP-AO backport, where
     /// `setsockopt(TCP_AO_ADD_KEY)` succeeds but `TCP_AO_INFO` fails.
     /// Surfaced instead of silently dropping the flag: an
     /// `ao_required` listener that accepts unauthenticated inbound
     /// connections is exactly what the configuration promised to
-    /// prevent (RFC 5925 §7.1). Callers that accept the weaker
+    /// prevent (RFC 5925 section 7.1). Callers that accept the weaker
     /// posture may re-arm explicitly with
     /// [`TcpAuth::tcp_ao_without_ao_required`].
     AoRequiredUnavailable { errno: i32 },
 }
 
 impl TcpAuthError {
-    /// True when the running kernel lacks the requested socket option —
+    /// True when the running kernel lacks the requested socket option -
     /// e.g. TCP-AO on kernels older than Linux 6.7 (`ENOPROTOOPT`), or
     /// a partial TCP-AO backport whose `TCP_AO_INFO` rejects the
     /// `ao_required` flag (EINVAL while `TCP_AO_ADD_KEY` works).
@@ -316,7 +316,7 @@ impl TcpAuthError {
     }
 
     /// True when the failure is `bind(2)` rejecting the requested local
-    /// address — typically `EADDRNOTAVAIL` because the address is not
+    /// address - typically `EADDRNOTAVAIL` because the address is not
     /// assigned to any interface (the lab-config `192.0.2.x` case). The
     /// daemon's connector uses this to fall back to the kernel-chosen
     /// source address, mirroring [`crate::tcp_bind::connect_bound`]'s
@@ -348,7 +348,7 @@ impl fmt::Display for TcpAuthError {
                 let e = std::io::Error::from_raw_os_error(*errno);
                 write!(
                     f,
-                    "setsockopt(TCP_AO_INFO, ao_required) failed: {e} — \
+                    "setsockopt(TCP_AO_INFO, ao_required) failed: {e} - \
                      the kernel cannot enforce authenticated-only inbound \
                      connections (re-arm with tcp_ao_without_ao_required \
                      to accept the weaker posture explicitly)"
@@ -360,7 +360,7 @@ impl fmt::Display for TcpAuthError {
 
 impl std::error::Error for TcpAuthError {}
 
-/// `ENOPROTOOPT` — the errno a kernel returns for an unknown socket
+/// `ENOPROTOOPT` - the errno a kernel returns for an unknown socket
 /// option: Linux 92, macOS and the BSDs 42, Windows `WSAENOPROTOOPT`
 /// 10042. Only the Linux value can be produced by this module's own
 /// calls (the non-Linux stubs return [`TcpAuthError::Unsupported`]);
@@ -377,7 +377,7 @@ const ENOPROTOOPT: i32 = 42;
 )))]
 const ENOPROTOOPT: i32 = 10042;
 
-/// `EADDRNOTAVAIL` — the errno `bind(2)` returns when the requested
+/// `EADDRNOTAVAIL` - the errno `bind(2)` returns when the requested
 /// local address is not assigned to any interface. Only the Linux
 /// value is produced by this module's own `bind(2)` call (the non-Linux
 /// stubs return [`TcpAuthError::Unsupported`]); the per-platform
@@ -395,10 +395,10 @@ const EADDRNOTAVAIL: i32 = 10049; // WSAEADDRNOTAVAIL
     target_os = "netbsd",
     target_os = "windows"
 )))]
-const EADDRNOTAVAIL: i32 = -1; // unknown platform — sentinel
+const EADDRNOTAVAIL: i32 = -1; // unknown platform - sentinel
 
 // ---------------------------------------------------------------------------
-// Public API — Linux implementation
+// Public API - Linux implementation
 // ---------------------------------------------------------------------------
 
 #[cfg(all(feature = "std", target_os = "linux"))]
@@ -450,7 +450,7 @@ mod imp {
         __pad: [u8; 126],
     }
 
-    /// `struct tcp_md5sig` — uapi/linux/tcp.h.
+    /// `struct tcp_md5sig` - uapi/linux/tcp.h.
     #[repr(C)]
     struct TcpMd5sig {
         tcpm_addr: SockaddrStorage,  // address associated with the key
@@ -461,7 +461,7 @@ mod imp {
         tcpm_key: [u8; MAX_KEY_LEN], // key (binary)
     }
 
-    /// `struct tcp_ao_add` — setsockopt(TCP_AO_ADD_KEY).
+    /// `struct tcp_ao_add` - setsockopt(TCP_AO_ADD_KEY).
     ///
     /// The `set_current`/`set_rnext` bitfield occupies a `u32` with
     /// `set_current` at bit 0 and `set_rnext` at bit 1; this manual layout
@@ -488,7 +488,7 @@ mod imp {
         key: [u8; MAX_KEY_LEN],
     }
 
-    /// `struct tcp_ao_info_opt` — setsockopt(TCP_AO_INFO).
+    /// `struct tcp_ao_info_opt` - setsockopt(TCP_AO_INFO).
     ///
     /// Bitfield in `flags`: bit0 set_current, bit1 set_rnext, bit2
     /// ao_required, bit3 set_counters, bit4 accept_icmps. On
@@ -541,7 +541,7 @@ mod imp {
         fn connect(fd: i32, addr: *const SockaddrStorage, addrlen: u32) -> i32;
         // `poll` is also declared in `linux.rs`; `nfds_t` is
         // `unsigned long` (pointer-sized), so the parameter is
-        // `usize` there and here — the shapes must agree, the crate
+        // `usize` there and here - the shapes must agree, the crate
         // links one C symbol.
         fn poll(fds: *mut PollFd, nfds: usize, timeout_ms: i32) -> i32;
         fn fcntl(fd: i32, cmd: i32, ...) -> i32;
@@ -563,7 +563,7 @@ mod imp {
     /// the first member (index 0) is at bit 0 on little-endian and bit
     /// 31 on big-endian. Without this helper, TCP-AO key installation
     /// (`set_current`/`set_rnext` flags) and `ao_required` would set
-    /// the wrong bits on s390x — the kernel sees `set_current = 0`
+    /// the wrong bits on s390x - the kernel sees `set_current = 0`
     /// and returns `EINVAL` for the connector-side `TCP_AO_ADD_KEY`
     /// because neither Current nor RNext is actually set.
     fn ao_bit(index: u32) -> u32 {
@@ -608,7 +608,7 @@ mod imp {
     }
 
     /// `::ffff:0.0.0.0` in an `AF_INET6` sockaddr: the v4 wildcard in
-    /// the representation `tcp_v6_parse_md5_keys` accepts — the kernel
+    /// the representation `tcp_v6_parse_md5_keys` accepts - the kernel
     /// stores it as an `AF_INET` key covering every IPv4 peer of a
     /// dual-stack listener (an `AF_INET` sockaddr on an `AF_INET6`
     /// socket returns `EINVAL`, and the v6 `::/0` key never matches a
@@ -618,7 +618,7 @@ mod imp {
         let mut s: SockaddrStorage = unsafe { zeroed() };
         s.ss_family = AF_INET6;
         // sockaddr_in6 layout inside __pad: port 0..2, flowinfo 2..6,
-        // address 6..22 — `sock_addr` documents the offsets. The
+        // address 6..22 - `sock_addr` documents the offsets. The
         // v4-mapped form is 80 zero bits, 16 one bits, then the 32-bit
         // address: within sin6_addr that is bytes 10..12 = 0xff
         // (__pad 16..18); the trailing v4 part stays zero for the
@@ -629,9 +629,9 @@ mod imp {
 
     /// Full sockaddr (with port) for connect(2). Field offsets inside
     /// `__pad` (which starts at absolute offset 2):
-    /// `sockaddr_in`  — port `0..2`, address `2..6`.
-    /// `sockaddr_in6` — port `0..2`, flowinfo `2..6`, address `6..22`,
-    /// scope-id `22..26` (host byte order — `sin6_scope_id` is a
+    /// `sockaddr_in`  - port `0..2`, address `2..6`.
+    /// `sockaddr_in6` - port `0..2`, flowinfo `2..6`, address `6..22`,
+    /// scope-id `22..26` (host byte order - `sin6_scope_id` is a
     /// `__u32`, NOT `__be32`; only `sin6_port` and `sin6_flowinfo`'s
     /// flow label bits are wire-order).
     fn sock_addr(addr: SocketAddr) -> (SockaddrStorage, u32) {
@@ -655,7 +655,7 @@ mod imp {
         }
     }
 
-    /// Like [`sock_addr`] but with the port forced to 0 (ephemeral) —
+    /// Like [`sock_addr`] but with the port forced to 0 (ephemeral) -
     /// the shape `bind(2)` wants for the local side of an outbound
     /// connection (the kernel picks an unused port from the ephemeral
     /// range). The caller's `local.port()` is meaningful only for
@@ -666,7 +666,7 @@ mod imp {
         match addr {
             SocketAddr::V4(v4) => {
                 s.ss_family = AF_INET;
-                // port stays zeroed — kernel picks the ephemeral port.
+                // port stays zeroed - kernel picks the ephemeral port.
                 s.__pad[2..6].copy_from_slice(&v4.ip().octets());
                 (s, 16)
             }
@@ -706,7 +706,7 @@ mod imp {
         Ok(())
     }
 
-    /// Installs an RFC 2385 wildcard key (prefix 0 — any peer). Requires
+    /// Installs an RFC 2385 wildcard key (prefix 0 - any peer). Requires
     /// `TCP_MD5SIG_EXT` (kernel >= 4.14).
     fn add_md5_wildcard_key(
         fd: i32,
@@ -862,7 +862,7 @@ mod imp {
                 // MKT (`tcp_ao_verify_ipv6` rejects both the
                 // `AF_INET` sockaddr and the `::ffff:0.0.0.0`
                 // prefix-0 form), so a dual-stack listener cannot
-                // authenticate its v4-mapped peers under AO at all —
+                // authenticate its v4-mapped peers under AO at all -
                 // `ao_required` below rejects them outright (fail
                 // closed). AO deployments bind per-family listeners
                 // (the BGP daemon's shape); MD5 covers the
@@ -888,10 +888,10 @@ mod imp {
                 if *ao_required {
                     // `TCP_AO_INFO`'s `ao_required` flag is the only
                     // switch that rejects unauthenticated inbound
-                    // connections (RFC 5925 §7.1). Some kernels with a
+                    // connections (RFC 5925 section 7.1). Some kernels with a
                     // partial TCP-AO backport accept `TCP_AO_ADD_KEY`
                     // (the keys were installed above) but return EINVAL
-                    // for `TCP_AO_INFO` — observed on the s390x
+                    // for `TCP_AO_INFO` - observed on the s390x
                     // self-hosted CI runner. Degrading silently would
                     // run the listener fail-open: an operator who
                     // configured TCP-AO would get a listener that
@@ -925,7 +925,7 @@ mod imp {
     }
 
     /// Whether the listener takes IPv4 connections on the v4-mapped
-    /// path — an AF_INET6 socket with `IPV6_V6ONLY` off. The kernel
+    /// path - an AF_INET6 socket with `IPV6_V6ONLY` off. The kernel
     /// looks MD5 and AO keys up by the *connection's* family, so a
     /// v6-only wildcard never matches an IPv4 SYN; the MD5 arm adds
     /// the v4-mapped wildcard for this case.
@@ -1017,13 +1017,13 @@ mod imp {
                 close(fd);
                 return Err(e);
             }
-            // RFC 5082 §3.1 GTSM outbound TTL and §2 receive-side
+            // RFC 5082 section 3.1 GTSM outbound TTL and section 2 receive-side
             // filter: arm the fd before `connect(2)` so the *SYN
             // itself* carries the TTL a single-hop min-TTL peer
-            // demands — a `set_ttl` on the established stream would
+            // demands - a `set_ttl` on the established stream would
             // leave the handshake segments at the kernel default and
             // the peer would discard the SYN, so the session could
-            // never establish — and so every inbound segment of the
+            // never establish - and so every inbound segment of the
             // actively initiated session passes the min-TTL
             // threshold, the same filter a listener would apply (a
             // GTSM peer's SYN-ACK carries TTL 255 and passes; a
@@ -1057,7 +1057,7 @@ mod imp {
                     return Err(e);
                 }
                 // The receive-side half of the same GTSM posture, on
-                // this module's raw fd (RFC 5082 §2 — see
+                // this module's raw fd (RFC 5082 section 2 - see
                 // `gtsm::arm_fd`). ENOPROTOOPT classifies as
                 // `Unsupported`, so a kernel without IP_MINTTL fails
                 // closed here instead of opening an unfiltered session.
@@ -1157,7 +1157,7 @@ mod imp {
             // SAFETY: `pfd` is a valid single-element pollfd array.
             let rc = unsafe { poll(&mut pfd, 1, ms.max(0)) };
             if rc < 0 {
-                // EINTR → retry, anything else → give up.
+                // EINTR -> retry, anything else -> give up.
                 if errno() == EINTR {
                     continue;
                 }
@@ -1198,12 +1198,12 @@ mod imp {
 
         #[test]
         fn sock_addr_writes_scope_id_in_host_byte_order() {
-            // `sin6_scope_id` is a plain `__u32` in the kernel uapi —
+            // `sin6_scope_id` is a plain `__u32` in the kernel uapi -
             // host byte order, unlike `sin6_port` (`__be16`). The
             // sockaddr builder previously wrote it big-endian, so on
             // every little-endian target a link-local peer with scope
             // id 42 armed its key against scope 0x2A000000
-            // (704643072) — a scope that does not exist, so
+            // (704643072) - a scope that does not exist, so
             // TCP-MD5/AO key matching silently failed for link-local
             // peers.
             use std::net::{Ipv6Addr, SocketAddrV6};
@@ -1265,11 +1265,11 @@ mod imp {
         /// `ao_bit` must return the correct bit position for C
         /// bitfield members on both little-endian and big-endian
         /// targets. On little-endian (x86_64, aarch64, RISC-V) GCC
-        /// allocates from the LSB: member 0 → bit 0, member 1 → bit 1.
+        /// allocates from the LSB: member 0 -> bit 0, member 1 -> bit 1.
         /// On big-endian (s390x) GCC allocates from the MSB: member 0
-        /// → bit 31, member 1 → bit 30. The kernel's
+        /// -> bit 31, member 1 -> bit 30. The kernel's
         /// `struct tcp_ao_add` uses `__u32 set_current :1, set_rnext
-        /// :1, reserved :30` — without this helper, TCP-AO key
+        /// :1, reserved :30` - without this helper, TCP-AO key
         /// installation sets the wrong bits on s390x and the kernel
         /// returns EINVAL.
         #[test]
@@ -1291,7 +1291,7 @@ mod imp {
 pub use imp::{arm_listener_impl as arm_listener, connect_auth_impl as connect_auth};
 
 // ---------------------------------------------------------------------------
-// Public API — platforms without kernel support
+// Public API - platforms without kernel support
 // ---------------------------------------------------------------------------
 
 #[cfg(all(feature = "std", not(target_os = "linux"),))]
@@ -1321,7 +1321,7 @@ mod stub {
             TcpAuth::None => {
                 // Even on platforms without kernel TCP-MD5/AO support,
                 // a caller that wants a source-bound no-auth connection
-                // gets one — `tcp_bind::connect_bound` works on every
+                // gets one - `tcp_bind::connect_bound` works on every
                 // platform the crate compiles for. The bind error
                 // surfaces as `Os { context: "bind", errno }` so the
                 // daemon's `is_addr_not_available()` fallback fires. A

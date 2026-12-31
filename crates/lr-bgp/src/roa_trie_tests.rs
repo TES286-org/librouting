@@ -94,7 +94,7 @@ fn single_entry_exact_and_off_path() {
 
 #[test]
 fn covering_chain_walks_every_ancestor() {
-    // A full covering chain: /8 ⊃ /16 ⊃ /24. A /24 query must see
+    // A full covering chain: /8 contains /16 contains /24. A /24 query must see
     // all three nodes; each level flips the verdict.
     let entries = [
         entry(p4("10.0.0.0/8"), 24, 64512),
@@ -117,9 +117,9 @@ fn covering_chain_walks_every_ancestor() {
 fn key_exhausted_inside_segment_is_ancestor() {
     // Insert deep first, then walk up: the /16 and /8 must splice
     // in above the /24, and a /20 query must still be covered by
-    // the /16 (walk ends mid-segment of nothing — the /16 node is
+    // the /16 (walk ends mid-segment of nothing - the /16 node is
     // exact) while /12 is covered by the /8 (walk ends inside the
-    // /16's segment → break, no false covering from the /16).
+    // /16's segment -> break, no false covering from the /16).
     let entries = [
         entry(p4("10.1.1.0/24"), 24, 64512),
         entry(p4("10.1.0.0/16"), 20, 64513),
@@ -131,8 +131,8 @@ fn key_exhausted_inside_segment_is_ancestor() {
         p4("10.1.0.0/20"), // exact /16 hit
         p4("10.1.0.0/19"), // wait: /19 is NOT covered by a /16 ROA...
     ];
-    // /19 query: covered by /8 (10.0.0.0/8 ⊇ 10.1.0.0/19); the
-    // /16 does NOT cover a /19 (16 > 19 is false — actually
+    // /19 query: covered by /8 (10.0.0.0/8 contains 10.1.0.0/19); the
+    // /16 does NOT cover a /19 (16 > 19 is false - actually
     // prefix_len 19 > 16 means the /16 does not contain it at
     // all). Covered only by the /8.
     let origins = [Asn(64512), Asn(64513), Asn(64514), Asn(64599)];
@@ -145,7 +145,7 @@ fn key_exhausted_inside_segment_is_ancestor() {
 fn route_ending_inside_segment_does_not_cover() {
     // Only a /32 exists. A /28 route sharing its first 28 bits
     // must NOT be covered (the ROA is more specific than the
-    // route) — the walk must break inside the /32's segment.
+    // route) - the walk must break inside the /32's segment.
     let entries = [entry(p4("10.1.1.16/32"), 32, 64512)];
     let probes = [p4("10.1.1.16/28"), p4("10.1.1.17/32"), p4("10.1.1.16/32")];
     assert_trie_matches(&entries, &probes, Some(Asn(64512)));
@@ -153,7 +153,7 @@ fn route_ending_inside_segment_does_not_cover() {
 
 #[test]
 fn same_prefix_multiple_entries_share_node() {
-    // Three ROAs on one prefix — a Valid origin among Invalid
+    // Three ROAs on one prefix - a Valid origin among Invalid
     // ones must still win (any-match semantics).
     let entries = [
         entry(p4("203.0.113.0/24"), 24, 64512),
@@ -293,7 +293,7 @@ fn insertion_order_does_not_change_results() {
 #[test]
 fn malformed_lengths_are_clamped_for_walk() {
     // A prefix_len above the family width cannot appear in real
-    // tables, but `RoaEntry` has public fields — the trie must
+    // tables, but `RoaEntry` has public fields - the trie must
     // clamp for its own bookkeeping while `validate` keeps the
     // raw length for the max_length comparison.
     let long = Prefix {
@@ -301,6 +301,6 @@ fn malformed_lengths_are_clamped_for_walk() {
         prefix_len: 33,
     };
     let entries = [entry(p4("10.0.0.0/8"), 8, 64512)];
-    // Walk must not panic; max_length 8 < 33 → Invalid.
+    // Walk must not panic; max_length 8 < 33 -> Invalid.
     assert_trie_matches(&entries, &[long], Some(Asn(64512)));
 }

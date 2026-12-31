@@ -1,11 +1,11 @@
 //! RPKI-Router protocol (RTR, RFC 8210) support.
 //!
-//! * [`pdu`] — the wire layer: the 11-variant PDU enum plus a
+//! * [`pdu`] - the wire layer: the 11-variant PDU enum plus a
 //!   framing-aware codec, validated with BIRD-parity strictness.
-//! * [`client`] — the router-side state machine (§6-§8): Serial/Reset
+//! * [`client`] - the router-side state machine (sections 6-8): Serial/Reset
 //!   Query sequencing, session-ID/serial tracking, version
-//!   negotiation (§7), and atomic ROA-table deltas per completed
-//!   sync. Transport-agnostic — the embedder owns the socket, the
+//!   negotiation (section 7), and atomic ROA-table deltas per completed
+//!   sync. Transport-agnostic - the embedder owns the socket, the
 //!   clock and the live [`crate::roa::RoaTable`].
 //!
 //! The daemon wiring (TCP transport, `[bgp.rpki]` configuration,

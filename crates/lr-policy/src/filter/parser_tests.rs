@@ -281,7 +281,7 @@ fn deeply_nested_ifs_are_rejected() {
 
 #[test]
 fn mixed_nesting_still_hits_the_limit() {
-    // Alternating set / unary / paren levels — the interleaved
+    // Alternating set / unary / paren levels - the interleaved
     // shape the fuzzer actually converges on (`[[[!![[[...`).
     let mut src = String::new();
     for _ in 0..1_000 {
@@ -299,7 +299,7 @@ fn mixed_nesting_still_hits_the_limit() {
 #[test]
 fn nesting_just_under_the_limit_still_parses() {
     // 100 levels of parens sit exactly at `MAX_EXPR_DEPTH` (100;
-    // the guard rejects depth > 100) and must parse cleanly — the
+    // the guard rejects depth > 100) and must parse cleanly - the
     // limit rejects pathological input, not legitimate deep
     // filters.
     let depth = 100;
@@ -323,7 +323,7 @@ fn recursion_error_reports_location() {
 
 #[test]
 fn parse_error_span_points_at_offending_token() {
-    // `bgp.unknown` — the unknown-field identifier is at line 1,
+    // `bgp.unknown` - the unknown-field identifier is at line 1,
     // bytes 4..10.
     let src = "bgp.unknown = 5; accept;";
     let e = parse_err(src);
@@ -433,7 +433,7 @@ fn prefix_set_range_at_family_max_parses() {
 fn prefix_set_omitted_lower_bound_parses() {
     // The grammar doc's `{,M}` form: the lower bound stays open and
     // the upper bound pins the top of the range. The pre-fix parser
-    // rejected it — the leading comma consumed, the following integer
+    // rejected it - the leading comma consumed, the following integer
     // read where the separator belonged.
     let f = parse_ok("if net ~ [ 10.0.0.0/8{,24} ] then accept;");
     let Stmt::If { cond, .. } = &f.body.stmts[0] else {
@@ -494,7 +494,7 @@ fn prefix_set_range_junk_tokens_fail_closed() {
 
 #[test]
 fn prefix_set_boundless_range_is_rejected() {
-    // `{}` and `{,}` carry no bound at all — the grammar doc rejects
+    // `{}` and `{,}` carry no bound at all - the grammar doc rejects
     // the empty form, and the lone comma is the same shape.
     for src in [
         "if net ~ [ 10.0.0.0/8{} ] then accept;",

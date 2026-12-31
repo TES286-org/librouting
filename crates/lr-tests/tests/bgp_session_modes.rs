@@ -1,16 +1,16 @@
 //! End-to-end coverage of the eight BGP session establishment modes
 //! required for production parity with BIRD/FRR:
 //!
-//! 1. **Standard dual-stack** — IPv4 + IPv6 each an independent BGP session.
-//! 2. **Link-local dual-stack** — IPv4 session + IPv6 session over `fe80::`.
-//! 3. **MP-BGP** — a single IPv6 transport carrying IPv4 + IPv6 NLRI
+//! 1. **Standard dual-stack** - IPv4 + IPv6 each an independent BGP session.
+//! 2. **Link-local dual-stack** - IPv4 session + IPv6 session over `fe80::`.
+//! 3. **MP-BGP** - a single IPv6 transport carrying IPv4 + IPv6 NLRI
 //!    (MP_REACH for both families, no Extended Next-Hop).
-//! 4. **MP-BGP + link-local** — same as 3 over `fe80::`.
-//! 5. **Extended Next-Hop (RFC 5549)** — a single IPv6 session carrying
+//! 4. **MP-BGP + link-local** - same as 3 over `fe80::`.
+//! 5. **Extended Next-Hop (RFC 5549)** - a single IPv6 session carrying
 //!    IPv4 NLRI with an IPv6 next-hop.
-//! 6. **ENH + link-local** — same as 5 over `fe80::`.
-//! 7. **Pure IPv6** — a single IPv6 session, IPv6 NLRI only.
-//! 8. **Pure IPv6 + link-local** — same as 7 over `fe80::`.
+//! 6. **ENH + link-local** - same as 5 over `fe80::`.
+//! 7. **Pure IPv6** - a single IPv6 session, IPv6 NLRI only.
+//! 8. **Pure IPv6 + link-local** - same as 7 over `fe80::`.
 //!
 //! All tests use the in-process byte pump (no real sockets) so they run
 //! anywhere; the daemon-driven interop scripts under `tests/interop/`
@@ -59,7 +59,7 @@ const V4_ROUTER_ID_B: RouterId = RouterId::from_v4([10, 0, 0, 2]);
 /// IPv6 NLRI next-hop on MP-BGP sessions.
 const V6_GUA_A: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
 const V6_GUA_B: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
-/// IPv6 link-local addresses — the form used by the link-local modes.
+/// IPv6 link-local addresses - the form used by the link-local modes.
 const V6_LL_A: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
 const V6_LL_B: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2];
 
@@ -133,7 +133,7 @@ fn steady_state_exports_only_negotiated_multiprotocol_families() {
 }
 
 // =============================================================================
-// Mode 1 — Standard dual-stack (two independent BGP sessions: v4 + v6)
+// Mode 1 - Standard dual-stack (two independent BGP sessions: v4 + v6)
 // =============================================================================
 
 #[test]
@@ -210,7 +210,7 @@ fn mode1_standard_dual_stack() {
 }
 
 // =============================================================================
-// Mode 2 — Link-local dual-stack (IPv4 session + IPv6 session over fe80::)
+// Mode 2 - Link-local dual-stack (IPv4 session + IPv6 session over fe80::)
 // =============================================================================
 
 #[test]
@@ -280,7 +280,7 @@ fn mode2_link_local_dual_stack() {
 }
 
 // =============================================================================
-// Mode 3 — MP-BGP: single IPv6 transport carrying v4 + v6 NLRI
+// Mode 3 - MP-BGP: single IPv6 transport carrying v4 + v6 NLRI
 // =============================================================================
 
 #[test]
@@ -324,7 +324,7 @@ fn mode3_mp_bgp_single_v6_session() {
 
     let snap = b.rib_snapshot();
     assert_eq!(snap.len(), 2, "mode3: B must hold both prefixes");
-    // The IPv4 route keeps its IPv4 next-hop — ENH was not negotiated.
+    // The IPv4 route keeps its IPv4 next-hop - ENH was not negotiated.
     let v4 = snap
         .iter()
         .find(|r| r.key.family == NlriFamily::IPV4_UNICAST)
@@ -392,7 +392,7 @@ fn llgr_retains_legacy_ipv4_alongside_mp_ipv6() {
 }
 
 // =============================================================================
-// Mode 4 — MP-BGP + link-local transport
+// Mode 4 - MP-BGP + link-local transport
 // =============================================================================
 
 #[test]
@@ -433,7 +433,7 @@ fn mode4_mp_bgp_link_local() {
 }
 
 // =============================================================================
-// Mode 5 — Extended Next-Hop (RFC 5549): IPv6 transport, IPv4 NLRI over IPv6 next-hop
+// Mode 5 - Extended Next-Hop (RFC 5549): IPv6 transport, IPv4 NLRI over IPv6 next-hop
 // =============================================================================
 
 #[test]
@@ -445,7 +445,7 @@ fn mode5_extended_next_hop() {
             SessionConfig::bgp(Asn(64512), Asn(64513), V4_ROUTER_ID_A)
                 .with_mp_families(vec![NlriFamily::IPV4_UNICAST, NlriFamily::IPV6_UNICAST])
                 .with_extended_next_hop()
-                // Local source is IPv6 — eBGP egress will rewrite IPv4
+                // Local source is IPv6 - eBGP egress will rewrite IPv4
                 // NEXT_HOP to this IPv6 address (RFC 5549 wire form).
                 .with_local_address(IpAddr::V6(V6_GUA_A)),
         )
@@ -482,7 +482,7 @@ fn mode5_extended_next_hop() {
 }
 
 // =============================================================================
-// Mode 6 — ENH + link-local transport
+// Mode 6 - ENH + link-local transport
 // =============================================================================
 
 #[test]
@@ -526,7 +526,7 @@ fn mode6_extended_next_hop_link_local() {
 }
 
 // =============================================================================
-// Mode 7 — Pure IPv6 (single v6 session, v6 NLRI only)
+// Mode 7 - Pure IPv6 (single v6 session, v6 NLRI only)
 // =============================================================================
 
 #[test]
@@ -568,7 +568,7 @@ fn mode7_pure_ipv6() {
 }
 
 // =============================================================================
-// Mode 8 — Pure IPv6 + link-local transport
+// Mode 8 - Pure IPv6 + link-local transport
 // =============================================================================
 
 #[test]
@@ -609,13 +609,13 @@ fn mode8_pure_ipv6_link_local() {
 }
 
 // =============================================================================
-// Regression — ENH capability is not advertised when not configured
+// Regression - ENH capability is not advertised when not configured
 // =============================================================================
 
 /// A session without `with_extended_next_hop` must NOT advertise the
 /// capability, even when the local source is IPv6 and the family list
 /// includes IPv4 unicast. This guards against accidental ENH enablement
-/// that would surprise peers (RFC 5549 §4: only advertise what is
+/// that would surprise peers (RFC 5549 section 4: only advertise what is
 /// explicitly configured).
 #[test]
 fn enh_not_advertised_when_disabled() {
@@ -693,9 +693,9 @@ fn enh_advertised_when_configured() {
         .find(|c| c.code == CapabilityCode::ExtendedNextHop)
         .expect("ENH capability advertised");
     assert_eq!(enh.as_extended_next_hop(), Some(vec![(1, 1, 2)]));
-    // The wire value must be the RFC 5549 §4 / RFC 8950 §4 6-byte tuple
-    // (AFI:2, SAFI:2, NH-AFI:2) — byte-identical to what BIRD 2.x and FRR
-    // send, and the only form both accept (they OPEN-error anything that
-    // is not a multiple of 6).
+    // The wire value must be the RFC 5549 section 4 / RFC 8950 section 4 6-byte
+    // tuple (AFI:2, SAFI:2, NH-AFI:2) - byte-identical to what BIRD 2.x and FRR
+    // send, and the only form both accept (they OPEN-error anything that is not
+    // a multiple of 6).
     assert_eq!(enh.value, vec![0x00, 0x01, 0x00, 0x01, 0x00, 0x02]);
 }

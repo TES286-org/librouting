@@ -3,7 +3,7 @@
 
 tcpdump cannot run inside unprivileged user+net namespaces: its
 mandatory privilege drop (``-Z``, explicit or the default) calls
-initgroups(), which issues setgroups() — a syscall the kernel denies
+initgroups(), which issues setgroups() - a syscall the kernel denies
 in any user namespace whose /proc/<pid>/setgroups file reads "deny".
 tcpdump dies with "Couldn't change to 'root' ... Operation not
 permitted" before capturing a single packet.
@@ -21,10 +21,10 @@ Usage: pcap_sniff.py <interface> <output.pcap> [udp_port|icmp] [duration_s]
   destination port equals ``udp_port`` (default 6696, Babel) are
   recorded, so the file stays small and to the point
 - passing the literal ``icmp`` as the third argument records ICMP
-  (v4 and v6) echo requests/replies instead — the forwarding-proof
+  (v4 and v6) echo requests/replies instead - the forwarding-proof
   mode used by the transit interop tests (assert the echo request
   appears on the transit router's ingress AND egress interfaces)
-- runs until SIGTERM/SIGINT, or — when ``duration_s`` is given —
+- runs until SIGTERM/SIGINT, or - when ``duration_s`` is given -
   until that many seconds have elapsed
 - packets are written unbuffered, so a capture killed mid-flight
   still leaves a valid, parseable pcap behind

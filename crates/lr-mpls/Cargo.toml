@@ -22,7 +22,7 @@ std = []
 no_std = []
 
 [dependencies]
-# lr-mpls is a standalone MPLS label / label-stack codec (RFC 3032
-# §2.1, RFC 8277 §3). It uses no lr-core types — the label stack is
-# a pure byte sequence — so the `lr-core` dependency previously
-# declared here was never imported.
+# lr-mpls is a standalone MPLS label / label-stack codec (RFC 3032 section 2.1,
+# RFC 8277 section 3). It uses no lr-core types - the label stack is a pure byte
+# sequence - so the `lr-core` dependency previously declared here was never
+# imported.

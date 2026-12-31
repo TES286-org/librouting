@@ -2,7 +2,7 @@
 # BIRD interop test: exchange real BGP between lr-daemon and BIRD 2.
 #
 #   lr-daemon (AS64512, originates 203.0.113.0/24, connector)
-#        ↑↓ TCP on 127.0.0.1
+#        <-> TCP on 127.0.0.1
 #   BIRD 2     (AS64513, exports static 198.51.100.0/24, passive listener)
 #
 # Success criteria:
@@ -129,6 +129,6 @@ if [ $ok_lr -ne 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: BIRD interop — bidirectional route exchange with BIRD 2"
+    echo "PASS: BIRD interop - bidirectional route exchange with BIRD 2"
 fi
 exit $fail

@@ -12,7 +12,7 @@
 //!
 //! [`neighbor::BabelNeighbor`] tracks per-neighbor history and RTO. The
 //! route table lives in [`route::BabelRouteTable`] and uses the feasibility
-//! condition from RFC 8966 §3.2.2.
+//! condition from RFC 8966 section 3.2.2.
 //!
 //! # Authentication
 //!
@@ -48,17 +48,17 @@ pub use route_cache::{dest_of, BabelRouteCache, ClaimDecision, PeerRoute, RouteD
 pub use source::SourcePrefix;
 pub use tlv::{Tlv, TlvType};
 
-/// Babel packet header (RFC 8966 §4.2): magic 42 (0x2A) + version 2 and a
-/// 2-octet body length. Packets whose first octet is not 42 or whose second
+/// Babel packet header (RFC 8966 section 4.2): magic 42 (0x2A) + version 2 and
+/// a 2-octet body length. Packets whose first octet is not 42 or whose second
 /// octet is not 2 MUST be silently ignored.
 pub const MAGIC: u8 = 0x2A;
 pub const VERSION: u8 = 2;
 pub const BODY_OFFSET: usize = 4;
 
-/// RFC 8966 §4: a Babel datagram's UDP payload MUST NOT exceed 1500
+/// RFC 8966 section 4: a Babel datagram's UDP payload MUST NOT exceed 1500
 /// octets. The body (everything after the 4-octet header) is therefore
 /// capped at 1496 octets. Embedders building an announcement that
-/// exceeds this cap must split it across multiple datagrams — see
+/// exceeds this cap must split it across multiple datagrams - see
 /// [`codec::BabelCodec::pack_frames`].
 pub const MAX_BODY_LENGTH: usize = 1500 - BODY_OFFSET;
 
@@ -69,7 +69,7 @@ pub const MAX_BODY_LENGTH: usize = 1500 - BODY_OFFSET;
 /// bound cannot be completed by any datagram, so the streaming decoder
 /// rejects it instead of buffering bytes that can never arrive (a peer
 /// that could send such a header would otherwise wedge the decoder
-/// with a single 4-octet datagram). RFC 8966 §4 requires a receiver to
+/// with a single 4-octet datagram). RFC 8966 section 4 requires a receiver to
 /// accept packets up to its largest interface MTU, which this bound
 /// dominates for any UDP-encodable MTU.
 pub const MAX_DATAGRAM_BODY: usize = 65535 - 20 - 8 - BODY_OFFSET;

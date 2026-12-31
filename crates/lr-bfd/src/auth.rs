@@ -1,15 +1,15 @@
-//! BFD authentication sections (RFC 5880 §4.2 - §4.4).
+//! BFD authentication sections (RFC 5880 sections 4.2-4.4).
 //!
 //! The Authentication Section (present when the A bit is set in the
 //! header) is laid out differently per type:
 //!
-//! - **Simple Password** (§4.2, type 1): `type | len | key-id | password`
-//!   — a 3-byte header plus a 1-16 byte password. `Auth Len` = password
-//!   length + 3.
-//! - **Keyed MD5 / Meticulous Keyed MD5** (§4.3, types 2-3):
+//! - **Simple Password** (section 4.2, type 1):
+//!   `type | len | key-id | password` -- a 3-byte header plus a 1-16 byte
+//!   password. `Auth Len` = password length + 3.
+//! - **Keyed MD5 / Meticulous Keyed MD5** (section 4.3, types 2-3):
 //!   `type | len | key-id | reserved | sequence | 16-byte digest`.
 //!   `Auth Len` = 24.
-//! - **Keyed SHA1 / Meticulous Keyed SHA1** (§4.4, types 4-5):
+//! - **Keyed SHA1 / Meticulous Keyed SHA1** (section 4.4, types 4-5):
 //!   `type | len | key-id | reserved | sequence | 20-byte digest`.
 //!   `Auth Len` = 28.
 //!
@@ -29,27 +29,27 @@
 use lr_core::buf::{ReadBuf, WriteBuf};
 use lr_core::error::{EncodeError, ParseError};
 
-/// Maximum password length for Simple Password auth (RFC 5880 §4.2).
+/// Maximum password length for Simple Password auth (RFC 5880 section 4.2).
 pub const MAX_PASSWORD_LEN: usize = 16;
 
-/// Authentication type code (RFC 5880 §4.1 + the IANA "BFD
-/// Authentication Types" registry, §8: 1 = Simple Password, 2 = Keyed
+/// Authentication type code (RFC 5880 section 4.1 + the IANA "BFD
+/// Authentication Types" registry, section 8: 1 = Simple Password, 2 = Keyed
 /// MD5, 3 = Meticulous Keyed MD5, 4 = Keyed SHA1, 5 = Meticulous
 /// Keyed SHA1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum AuthType {
-    /// Simple Password (type 1, RFC 5880 §4.2).
+    /// Simple Password (type 1, RFC 5880 section 4.2).
     SimplePassword = 1,
-    /// Keyed MD5 (type 2, RFC 5880 §4.3).
+    /// Keyed MD5 (type 2, RFC 5880 section 4.3).
     KeyedMd5 = 2,
-    /// Meticulous Keyed MD5 (type 3, RFC 5880 §4.3).
+    /// Meticulous Keyed MD5 (type 3, RFC 5880 section 4.3).
     MeticulousKeyedMd5 = 3,
-    /// Keyed SHA1 (type 4, RFC 5880 §4.4).
+    /// Keyed SHA1 (type 4, RFC 5880 section 4.4).
     KeyedSha1 = 4,
-    /// Meticulous Keyed SHA1 (type 5, RFC 5880 §4.4).
+    /// Meticulous Keyed SHA1 (type 5, RFC 5880 section 4.4).
     MeticulousKeyedSha1 = 5,
-    /// Unknown auth type — captured as the raw code.
+    /// Unknown auth type - captured as the raw code.
     Unknown(u8),
 }
 
@@ -84,7 +84,7 @@ impl AuthType {
         }
     }
     /// True for the four keyed-hash types (they share the
-    /// §4.3/§4.4 layout: reserved byte + sequence number).
+    /// section 4.3/section 4.4 layout: reserved byte + sequence number).
     pub fn is_keyed_hash(self) -> bool {
         matches!(
             self,
@@ -113,7 +113,7 @@ impl AuthKey {
 }
 
 impl AuthKey {
-    /// A Simple Password key (RFC 5880 §4.2). Passwords must be 1-16
+    /// A Simple Password key (RFC 5880 section 4.2). Passwords must be 1-16
     /// bytes.
     pub fn simple_password(key_id: u8, password: &[u8]) -> Self {
         Self {
@@ -123,7 +123,7 @@ impl AuthKey {
     }
 }
 
-/// The wire representation of the auth section (RFC 5880 §4.2-§4.4).
+/// The wire representation of the auth section (RFC 5880 sections 4.2-4.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthSection {
     pub auth_type: AuthType,
@@ -179,7 +179,7 @@ impl AuthSection {
 
     /// Total wire length of the section (the `Auth Len` field value):
     /// Simple Password = 3 + password length; Keyed MD5 = 24;
-    /// Keyed SHA1 = 28 (RFC 5880 §4.2-§4.4).
+    /// Keyed SHA1 = 28 (RFC 5880 sections 4.2-4.4).
     pub fn wire_len(&self) -> usize {
         match self.auth_type {
             AuthType::SimplePassword => 3 + self.data.len(),
@@ -239,7 +239,7 @@ impl AuthSection {
 
     /// Decode a section from `r`. Assumes `r` is positioned at the
     /// start of the auth section. The section layout and `Auth Len`
-    /// value are validated per type (RFC 5880 §4.2-§4.4).
+    /// value are validated per type (RFC 5880 sections 4.2-4.4).
     pub fn decode(r: &mut ReadBuf<'_>) -> Result<Self, ParseError> {
         let auth_type_raw = r
             .get_u8()
@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn iana_type_codes() {
-        // RFC 5880 §8: 1=Simple Password, 2=Keyed MD5, 3=Meticulous
+        // RFC 5880 section 8: 1=Simple Password, 2=Keyed MD5, 3=Meticulous
         // Keyed MD5, 4=Keyed SHA1, 5=Meticulous Keyed SHA1.
         assert_eq!(AuthType::SimplePassword.to_u8(), 1);
         assert_eq!(AuthType::KeyedMd5.to_u8(), 2);
@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn simple_password_wire_bytes() {
-        // §4.2: type=1, len=3+pwlen, key-id, password — NO reserved,
+        // section 4.2: type=1, len=3+pwlen, key-id, password - NO reserved,
         // NO length byte, NO sequence.
         let s = AuthSection::simple_password(b"hunter2".to_vec(), 7);
         assert_eq!(s.wire_len(), 3 + 7);
@@ -366,7 +366,7 @@ mod tests {
 
     #[test]
     fn keyed_md5_wire_bytes() {
-        // §4.3: type=2, len=24, key-id, reserved=0, seq(4), digest(16).
+        // section 4.3: type=2, len=24, key-id, reserved=0, seq(4), digest(16).
         let digest = vec![0xaau8; 16];
         let s = AuthSection::keyed_md5(7, 0xdead_beef, digest.clone());
         assert_eq!(s.wire_len(), 24);
@@ -386,7 +386,7 @@ mod tests {
 
     #[test]
     fn keyed_sha1_wire_bytes() {
-        // §4.4: type=4, len=28, key-id, reserved=0, seq(4), digest(20).
+        // section 4.4: type=4, len=28, key-id, reserved=0, seq(4), digest(20).
         let digest = vec![0x55u8; 20];
         let s = AuthSection::keyed_sha1(9, 1, digest.clone());
         assert_eq!(s.wire_len(), 28);

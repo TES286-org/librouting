@@ -4,28 +4,28 @@
 //!
 //! ```text
 //!              feed_input(session, bytes)
-//!                        │
+//!                        |
 //!                        v
-//!              ┌──────────────────┐
-//!              │ protocol FSM     │  (BgpPeer / OspfSession / BabelSession)
-//!              └────────┬─────────┘
-//!                       │ InstallRoute / WithdrawRoute actions
+//!              +------------------+
+//!              | protocol FSM     |  (BgpPeer / OspfSession / BabelSession)
+//!              +--------+---------+
+//!                       | InstallRoute / WithdrawRoute actions
 //!                       v
-//!   ┌─────────── import pipeline ───────────┐
-//!   │ 1. SafetyNet  (AS-loop, martian, …)   │
-//!   │ 2. Import hooks (HookChain)           │
-//!   │ 3. Adj-RIB-In                         │
-//!   │ 4. Decision: BestPath / RouteSelector │
-//!   │ 5. Loc-RIB + RouterEvent              │
-//!   └───────────────┬───────────────────────┘
-//!                   │ best route changed
+//!   +----------- import pipeline -----------+
+//!   | 1. SafetyNet  (AS-loop, martian, ...) |
+//!   | 2. Import hooks (HookChain)           |
+//!   | 3. Adj-RIB-In                         |
+//!   | 4. Decision: BestPath / RouteSelector |
+//!   | 5. Loc-RIB + RouterEvent              |
+//!   +---------------+-----------------------+
+//!                   | best route changed
 //!                   v
-//!   ┌─────────── export pipeline ───────────┐
-//!   │ 1. iBGP split-horizon / RR / OTC      │
-//!   │ 2. Export hooks (HookChain)           │
-//!   │ 3. egress rules (AS prepend, …)       │
-//!   │ 4. Adj-RIB-Out → outbound bytes       │
-//!   └───────────────────────────────────────┘
+//!   +----------- export pipeline -----------+
+//!   | 1. iBGP split-horizon / RR / OTC      |
+//!   | 2. Export hooks (HookChain)           |
+//!   | 3. egress rules (AS prepend, ...)     |
+//!   | 4. Adj-RIB-Out -> outbound bytes      |
+//!   +---------------------------------------+
 //! ```
 //!
 //! The router is poll-driven: the embedder pushes bytes in, pumps the clock
@@ -85,13 +85,13 @@ mod ospf_ops;
 
 pub use inspect::{BabelNeighborInfo, BabelRouteInfo, OspfNeighborInfo};
 
-/// OSPF LSDB → BGP-LS projection (RFC 7752 §3 + RFC 9514 §6 follow-up):
-/// pure function on the area LSDB that emits the BGP-LS NLRI a
+/// OSPF LSDB -> BGP-LS projection (RFC 7752 section 3 + RFC 9514 section 6
+/// follow-up): pure function on the area LSDB that emits the BGP-LS NLRI a
 /// controller needs to rebuild the IGP graph. Layer 2 of issue #60.
 pub mod lsdb_to_bgpls;
 
-/// BGP peer sessions → BGP-LS Egress Peer Engineering Link NLRI
-/// projection (RFC 9086 §3 + §5). The peer of `lsdb_to_bgpls` for
+/// BGP peer sessions -> BGP-LS Egress Peer Engineering Link NLRI
+/// projection (RFC 9086 section 3 + section 5). The peer of `lsdb_to_bgpls` for
 /// the daemon's BGP peer sessions: a pure function on a snapshot of
 /// the session table that produces the BGP-LS Link NLRI set an
 /// EPE-aware controller learns to steer traffic to the daemon's BGP
@@ -101,7 +101,7 @@ pub mod epe;
 use babel::*;
 use ospf::*;
 
-/// The router trait — embedders can plug a mock implementation.
+/// The router trait - embedders can plug a mock implementation.
 pub trait RouterInstance {
     fn add_session(&mut self, cfg: SessionConfig) -> Result<SessionHandle, String>;
     fn remove_session(&mut self, h: SessionHandle) -> Result<(), String>;
@@ -109,7 +109,7 @@ pub trait RouterInstance {
     /// TransportOpen). Call once the transport is connected.
     fn start_session(&mut self, h: SessionHandle) -> Result<(), String>;
     /// Report the BFD liveness for a BGP session
-    /// (draft-ietf-idr-bgp-bfd-strict-mode-19 §4). `None` means BFD is
+    /// (draft-ietf-idr-bgp-bfd-strict-mode-19 section 4). `None` means BFD is
     /// not configured for the session. Seeding the state before
     /// [`Self::start_session`] lets the OPEN-time strict-mode gate see
     /// it; later calls drive the FSM's `Bfd` events. A Down transition
@@ -117,14 +117,14 @@ pub trait RouterInstance {
     /// and tears the session down. The default no-op keeps embedders
     /// without BFD source-compatible.
     fn set_bfd_state(&mut self, _h: SessionHandle, _state: Option<lr_bgp::BfdState>) {}
-    /// Record the transport's remote address for a BGP session — the
+    /// Record the transport's remote address for a BGP session - the
     /// ground truth behind [`SessionConfig::peer_address`]'s configured
     /// expectation, learned from the connected socket itself. Call once
     /// the transport is connected, before [`Self::start_session`]:
     /// the value feeds the BMP per-peer header's Peer Address (RFC
-    /// 7854 §3.3) and the best-path comparator's step-8 peer-source
-    /// stamping (lr's tiebreak past the RFC 4271 §9.1.2.2 (a)-(g)
-    /// list) — including sessions whose
+    /// 7854 section 3.3) and the best-path comparator's step-8 peer-source
+    /// stamping (lr's tiebreak past the RFC 4271 section 9.1.2.2 (a)-(g)
+    /// list) - including sessions whose
     /// configured peer address is unknown (an accept-any listener, a
     /// hostname remote resolved at dial time). The default no-op
     /// keeps embedders without transport metadata source-compatible.
@@ -136,10 +136,10 @@ pub trait RouterInstance {
     }
     fn feed_input(&mut self, h: SessionHandle, bytes: &[u8]) -> Result<(), String>;
     /// Feed one received datagram together with the transport's clocks:
-    /// `now_ms` — wall-clock milliseconds since the transport started,
-    /// the liveness/expiry reference (RFC 8966 §3.2.5) — and `now_us` —
+    /// `now_ms` - wall-clock milliseconds since the transport started,
+    /// the liveness/expiry reference (RFC 8966 section 3.2.5) - and `now_us` -
     /// the 32-bit microsecond BABEL-RTT timestamp reference (RFC 8966
-    /// §A.2.4). Both must be drawn from the same clock the outgoing
+    /// section A.2.4). Both must be drawn from the same clock the outgoing
     /// Hello/IHU timestamps use. Defaults to zeroing both for
     /// implementors without fine-grained clocks; only the Babel runtime
     /// consumes the extra precision.
@@ -170,14 +170,14 @@ pub trait RouterInstance {
     /// The Loc-RIB best-path snapshot, owned. The multi-threaded RIB
     /// keeps the Loc-RIB behind per-family shard locks,
     /// so a snapshot cannot borrow from the router's borrowed
-    /// interior — the routes are cloned out under each family's read
+    /// interior - the routes are cloned out under each family's read
     /// lock, in `NlriFamily` order.
     fn rib_snapshot(&self) -> Vec<Route>;
 
-    /// Current BGP FSM state name of a session ("Idle", "Connect", …,
+    /// Current BGP FSM state name of a session ("Idle", "Connect", ...,
     /// "Established"), or `None` for non-BGP / unknown sessions.
     /// Embedders use it to notice a transport the router closed while
-    /// the TCP connection is still alive — the RFC 4271 §6.8 collision
+    /// the TCP connection is still alive - the RFC 4271 section 6.8 collision
     /// loser: the Cease NOTIFICATION was queued and must be flushed,
     /// then the socket goes away.
     fn session_peer_state(&self, _h: SessionHandle) -> Option<&'static str> {
@@ -195,10 +195,10 @@ pub trait RouterInstance {
         None
     }
 
-    /// Consume the §6.8 collision-loss latch of a session: `true` when
-    /// the session lost an RFC 4271 §6.8 collision — its own resolver
+    /// Consume the section 6.8 collision-loss latch of a session: `true` when
+    /// the session lost an RFC 4271 section 6.8 collision - its own resolver
     /// closed it, or a Cease / Connection Collision Resolution
-    /// NOTIFICATION (RFC 4486 subcode 7) arrived — since the latch was
+    /// NOTIFICATION (RFC 4486 subcode 7) arrived - since the latch was
     /// last consumed (or the session last started). Embedders use it to
     /// back the connector off instead of redialing into a peer that
     /// already holds a live session (BIRD parity: the collision loser
@@ -217,7 +217,7 @@ pub trait RouterInstance {
 
     /// Whether the BGP FSM's last close of this session was a BFD-down
     /// teardown (the `bfd_down_teardown` latch of
-    /// draft-ietf-idr-bgp-bfd-strict-mode-19 §8.7.2: set when the FSM
+    /// draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.7.2: set when the FSM
     /// queues Cease / BFD Down, cleared by the next `start_session`).
     /// The FSM reaches Idle on every deliberate close and an embedder
     /// that only observes "Idle" cannot tell a BFD-driven teardown
@@ -237,8 +237,8 @@ pub trait RouterInstance {
     }
 
     /// The feasible routes learned over every Babel session except
-    /// `exclude` (per-session split horizon — the re-advertisement set
-    /// RFC 8966 §3.7.1 requires a multi-interface speaker to offer on
+    /// `exclude` (per-session split horizon - the re-advertisement set
+    /// RFC 8966 section 3.7.1 requires a multi-interface speaker to offer on
     /// its other interfaces). Duplicates across sessions collapse to
     /// the lowest metric per (destination, source, router-id) claim.
     /// Defaults to empty for implementors without a Babel runtime.
@@ -247,52 +247,52 @@ pub trait RouterInstance {
     }
 
     /// Drop every route learned over the Babel session `h` and apply the
-    /// withdrawal delta to Loc-RIB — the `check link` response when an
+    /// withdrawal delta to Loc-RIB - the `check link` response when an
     /// interface goes operationally down (BIRD `check link yes`,
-    /// RFC 8966 §A.2). Defaults to a no-op for implementors without a
+    /// RFC 8966 section A.2). Defaults to a no-op for implementors without a
     /// Babel runtime.
     fn babel_flush_session(&mut self, _h: SessionHandle) {}
 
     /// The smoothed RTT measured toward the peer of Babel session `h`
-    /// (BABEL-RTT, RFC 8966 §A.2.4), when a fresh sample exists.
+    /// (BABEL-RTT, RFC 8966 section A.2.4), when a fresh sample exists.
     /// Defaults to `None` for implementors without a Babel runtime.
     fn babel_rtt_us(&self, _h: SessionHandle, _now_ms: u64) -> Option<u32> {
         None
     }
 
     /// The BABEL-RTT pair the next IHU toward the session's peer should
-    /// echo — `(peer Hello timestamp, our receive time)`, valid only
-    /// while the Hello is fresh (RFC 8966 §A.2.4; babeld's 1 s echo
+    /// echo - `(peer Hello timestamp, our receive time)`, valid only
+    /// while the Hello is fresh (RFC 8966 section A.2.4; babeld's 1 s echo
     /// window). Defaults to `None` for implementors without a Babel
     /// runtime.
     fn babel_rtt_echo(&self, _h: SessionHandle, _now_ms: u64) -> Option<(u32, u32)> {
         None
     }
 
-    /// One Babel expiry sweep (RFC 8966 §3.2.5): expire routes whose
+    /// One Babel expiry sweep (RFC 8966 section 3.2.5): expire routes whose
     /// re-announcement hold time lapsed and retract everything a dead
     /// neighbour taught us, applying the Loc-RIB deltas. The transport
     /// should call this about once a second. Default: no-op for
     /// implementors without a Babel runtime.
     fn babel_gc(&mut self, _now_ms: u64) {}
 
-    /// Pin the Babel router-id this node announces on session `h`
-    /// (RFC 8966 §3.3). Updates that echo it back — a peer re-advertising
-    /// our own claims — are then ignored, exactly like BIRD's
-    /// `babel_handle_update` self-router-id guard. Default: no-op for
-    /// implementors without a Babel runtime.
+    /// Pin the Babel router-id this node announces on session `h` (RFC 8966
+    /// section 3.3). Updates that echo it back - a peer re-advertising our own
+    /// claims - are then ignored, exactly like BIRD's `babel_handle_update`
+    /// self-router-id guard. Default: no-op for implementors without a Babel
+    /// runtime.
     fn set_babel_own_router_id(&mut self, _h: SessionHandle, _id: [u8; 8]) {}
 
     /// Configure the reception-side link-cost parameters of Babel
     /// session `h`: the RTT penalty bounds and maximum (RFC 8966
-    /// §A.2.4) applied on top of the txcost learned from the peer's
+    /// section A.2.4) applied on top of the txcost learned from the peer's
     /// IHU when an Update's advertised metric is folded into the local
     /// route metric, and the interface's nominal receive cost C
-    /// (RFC 8966 §A.2.1 — babeld's `ifp->cost`, BIRD's `cf->rxcost`) —
+    /// (RFC 8966 section A.2.1 - babeld's `ifp->cost`, BIRD's `cf->rxcost`) -
     /// the rxcost the session's neighbours report while their Hello
     /// history passes the k-out-of-j selection. `rtt_cost` 0
     /// (babeld's default) keeps the RTT feature off; the nominal cost
-    /// defaults to 96 (the wired default — a wireless interface passes
+    /// defaults to 96 (the wired default - a wireless interface passes
     /// 256). Default: no-op for implementors without a Babel runtime.
     fn set_babel_link_cost_params(
         &mut self,
@@ -306,7 +306,7 @@ pub trait RouterInstance {
 
     /// Tell the Babel runtime every address bound for Babel on session
     /// `h`'s interface. An IHU whose destination address is not among
-    /// them is not for this node and is ignored (RFC 8966 §4.6.6) —
+    /// them is not for this node and is ignored (RFC 8966 section 4.6.6) -
     /// babeld's `interface_ll_address` gate. Without the call the
     /// runtime keeps an empty set and accepts every IHU, preserving
     /// the direct-embedding behaviour. Default: no-op for implementors
@@ -314,8 +314,8 @@ pub trait RouterInstance {
     fn set_babel_local_addresses(&mut self, _h: SessionHandle, _locals: &[lr_core::addr::IpAddr]) {}
 
     /// Tell the Babel runtime the address the peer's datagrams come
-    /// from. RFC 8966 §3.5.3: an Update with no preceding NextHop TLV
-    /// resolves its next hop to the *sender* — BIRD relies on this and
+    /// from. RFC 8966 section 3.5.3: an Update with no preceding NextHop TLV
+    /// resolves its next hop to the *sender* - BIRD relies on this and
     /// omits the v6 NextHop TLV for its own announcements. The runtime
     /// is constructed with the local bind address, so the transport
     /// MUST call this per datagram or v6 routes fall back to our own
@@ -324,13 +324,13 @@ pub trait RouterInstance {
     fn babel_note_peer(&mut self, _h: SessionHandle, _peer: lr_core::addr::IpAddr) {}
 
     /// The current next-hop addresses the Babel peer of session `h`
-    /// advertises in its Update streams — `(AE 1 v4, AE 2/3 v6)` as
-    /// learned from the NextHop TLVs (RFC 8966 §4.6.4), plus the
+    /// advertises in its Update streams - `(AE 1 v4, AE 2/3 v6)` as
+    /// learned from the NextHop TLVs (RFC 8966 section 4.6.4), plus the
     /// implicit peer-address fallbacks once a datagram has been seen.
     ///
     /// The egress interface for every route learned on the session is
     /// the session's own interface (babeld installs kernel routes with
-    /// `neigh->ifp`; BIRD resolves through the neighbour's iface) —
+    /// `neigh->ifp`; BIRD resolves through the neighbour's iface) -
     /// *not* whatever interface the kernel's own next-hop resolution
     /// prefers. Embedders that mirror the Loc-RIB into the kernel FIB
     /// use these addresses to pin the egress interface per next hop,
@@ -349,12 +349,12 @@ pub trait RouterInstance {
     /// Withdraw every Loc-RIB route (queueing the RouteWithdrawn events
     /// the kernel mirror consumes). Called once during daemon shutdown
     /// after the sessions flushed their close NOTIFICATIONs, so the
-    /// routes this daemon installed leave the kernel with it — BIRD's
+    /// routes this daemon installed leave the kernel with it - BIRD's
     /// krt parity. Default: no-op for implementors without a RIB.
     fn flush_rib_for_shutdown(&mut self) {}
 
     /// Take the pending "a Route Request arrived" flag (RFC 8966
-    /// §3.2.6): true exactly once after any Route Request TLV (wildcard
+    /// section 3.2.6): true exactly once after any Route Request TLV (wildcard
     /// or specific) was seen on session `h`. The transport answers by
     /// announcing immediately instead of waiting for the periodic tick.
     /// Default: `false` for implementors without a Babel runtime.
@@ -363,11 +363,11 @@ pub trait RouterInstance {
     }
 
     /// Take the pending "a Seqno Request for *our own* router-id
-    /// arrived" event (RFC 8966 §3.2.6.2): `Some(seqno)` exactly once
+    /// arrived" event (RFC 8966 section 3.2.6.2): `Some(seqno)` exactly once
     /// after a peer asked us to re-announce with (at least) that seqno
-    /// — the restart-recovery path when a peer remembers a higher
+    /// -- the restart-recovery path when a peer remembers a higher
     /// seqno than our fresh boot value. The transport bumps its
-    /// announcement seqno by exactly one (§3.8.1.2: "A node MUST NOT
+    /// announcement seqno by exactly one (section 3.8.1.2: "A node MUST NOT
     /// increase its sequence number by more than 1 in reaction to a
     /// single seqno request") and re-announces.
     /// Default: `None` for implementors without a Babel runtime.
@@ -375,17 +375,16 @@ pub trait RouterInstance {
         None
     }
 
-    /// Take the pending Acknowledgment Requests received on session `h`
-    /// (RFC 8966 §3.3: "every Babel speaker MUST be able to reply to such
-    /// a request"), at most `cap` of them: one `(peer, opaque)` pair per
-    /// AckReq TLV, in arrival order. A short read (fewer than `cap`
-    /// entries) means the queue is drained; a full read leaves any
-    /// remainder pending for the next call — a caller with a fixed
-    /// buffer loops until the read comes back short. The transport
-    /// answers each with an Acknowledgment TLV echoing the opaque
-    /// value, sent unicast to the requesting peer before its interval
-    /// elapses (§4.6.3). Default: empty for implementors without a
-    /// Babel runtime.
+    /// Take the pending Acknowledgment Requests received on session `h` (RFC
+    /// 8966 section 3.3: "every Babel speaker MUST be able to reply to such a
+    /// request"), at most `cap` of them: one `(peer, opaque)` pair per AckReq
+    /// TLV, in arrival order. A short read (fewer than `cap` entries) means the
+    /// queue is drained; a full read leaves any remainder pending for the next
+    /// call - a caller with a fixed buffer loops until the read comes back
+    /// short. The transport answers each with an Acknowledgment TLV echoing the
+    /// opaque value, sent unicast to the requesting peer before its interval
+    /// elapses (section 4.6.3). Default: empty for implementors without a Babel
+    /// runtime.
     fn babel_take_ack_requests(
         &mut self,
         _h: SessionHandle,
@@ -395,7 +394,7 @@ pub trait RouterInstance {
     }
 
     /// Take the pending Seqno Requests the router decided to forward
-    /// (RFC 8966 §3.8.1.2), at most `cap` of them: `(target neighbour,
+    /// (RFC 8966 section 3.8.1.2), at most `cap` of them: `(target neighbour,
     /// request with the hop count already decremented)` pairs, each to
     /// send unicast to the target neighbour on session `h`'s
     /// transport. The short-read contract is
@@ -410,10 +409,10 @@ pub trait RouterInstance {
     }
 
     /// Take the pending Seqno Requests the router generated on an
-    /// infeasible update (RFC 8966 §3.8.2.2), at most `cap` of them:
+    /// infeasible update (RFC 8966 section 3.8.2.2), at most `cap` of them:
     /// `(sending neighbour, request asking the origin for
     /// fd.seqno + 1)` pairs, each to send unicast to the neighbour that
-    /// delivered the infeasible update on session `h`'s transport —
+    /// delivered the infeasible update on session `h`'s transport -
     /// babeld's `send_unfeasible_request`, BIRD's one-off
     /// `babel_generate_seqno_request`. The short-read contract is
     /// [`Self::babel_take_ack_requests`]'s. Default: empty for
@@ -451,9 +450,9 @@ enum SessionState {
         /// under the private `LrPeerSourceAddress` attribute tag at
         /// InstallRoute time;
         /// the best-path comparator's step 8 (lr's tiebreak past the
-        /// RFC 4271 §9.1.2.2 (a)-(g) list) then compares the route's
+        /// RFC 4271 section 9.1.2.2 (a)-(g) list) then compares the route's
         /// `next_hop` to the peer source. `None` when the embedder
-        /// has not configured a peer transport address — the
+        /// has not configured a peer transport address - the
         /// comparator's step 8 ties through to the remaining
         /// tiebreakers in that case.
         peer_address: Option<lr_core::addr::IpAddr>,
@@ -461,23 +460,22 @@ enum SessionState {
     Ospf {
         runtime: OspfRuntime,
         conn: MemoryConn,
-        /// Operational statistics — same shape as the BGP
-        /// variant. OSPF does not have a NOTIFICATION mechanism; the
-        /// dedicated `SessionErrorKind::OspfKill` /
-        /// `OspfSeqMismatch` / `OspfBadLsa` variants (RFC 2328 §10.6
-        /// / §10.9 / §13.7) carry the cause when the OSPF neighbour
-        /// FSM emits an `Event::OspfNeighborReset` for an
-        /// unrecoverable mismatch. The router's OSPF dispatch path
-        /// (search this file for `Event::OspfNeighborReset`) records
-        /// the cause into `last_error` and also synthesises a
-        /// `RouterEvent::Log` line, so the operator-visible log
-        /// stream is unchanged.
+        /// Operational statistics - same shape as the BGP variant. OSPF does
+        /// not have a NOTIFICATION mechanism; the dedicated
+        /// `SessionErrorKind::OspfKill` / `OspfSeqMismatch` / `OspfBadLsa`
+        /// variants (RFC 2328 section 10.6 / section 10.9 / section 13.7) carry
+        /// the cause when the OSPF neighbour FSM emits an
+        /// `Event::OspfNeighborReset` for an unrecoverable mismatch. The
+        /// router's OSPF dispatch path (search this file for
+        /// `Event::OspfNeighborReset`) records the cause into `last_error` and
+        /// also synthesises a `RouterEvent::Log` line, so the operator-visible
+        /// log stream is unchanged.
         stats: SessionStats,
     },
     Babel {
         runtime: BabelRuntime,
         conn: MemoryConn,
-        /// Operational statistics — same shape as the BGP
+        /// Operational statistics - same shape as the BGP
         /// variant.
         stats: SessionStats,
     },
@@ -496,22 +494,22 @@ struct PendingMraiUpdate {
     due_ms: u64,
 }
 
-/// Which local surface a non-BGP install path is registering — the
+/// Which local surface a non-BGP install path is registering - the
 /// one map its own contribution lives in, so
 /// [`DefaultRouter::other_contribution_present`] does not count the
 /// fresh entry as the other side. The BGP-side origination paths use
 /// [`DefaultRouter::peer_paths_only_hold`] instead.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LocalContribution {
-    /// [`DefaultRouter::install_static`] — the `static_routes` map.
+    /// [`DefaultRouter::install_static`] - the `static_routes` map.
     Static,
-    /// [`DefaultRouter::install_connected`] — the `connected_routes`
+    /// [`DefaultRouter::install_connected`] - the `connected_routes`
     /// map.
     Connected,
 }
 
 /// Per-session MRAI state. `last_sent` is keyed by prefix so unrelated routes
-/// are never delayed by a busy peer; this matches RFC 4271 §9.2.1.1's
+/// are never delayed by a busy peer; this matches RFC 4271 section 9.2.1.1's
 /// per-destination model.
 #[derive(Debug, Default)]
 struct MraiState {
@@ -519,7 +517,7 @@ struct MraiState {
     last_sent: BTreeMap<RouteKey, u64>,
     pending: BTreeMap<RouteKey, PendingMraiUpdate>,
     /// Withdrawals since the last anchor sweep. Anchors for keys the
-    /// session no longer advertises serve no future pacing — but
+    /// session no longer advertises serve no future pacing - but
     /// dropping one at the moment of its withdrawal would let a
     /// withdraw/re-announce cycle inside the interval bypass MRAI
     /// entirely. Instead the sweep runs only after
@@ -536,8 +534,8 @@ struct MraiState {
 /// session, against an anchor set otherwise bounded by Adj-RIB-Out.
 const MRAI_ANCHOR_GC_WITHDRAWALS: u32 = 4096;
 
-/// Retention for one peer and address family (RFC 4724 §4.2 and
-/// RFC 9494 §4.2). A family stops retaining routes independently when
+/// Retention for one peer and address family (RFC 4724 section 4.2 and
+/// RFC 9494 section 4.2). A family stops retaining routes independently when
 /// it synchronizes or its retention timer expires.
 #[derive(Debug)]
 struct GracefulRestartFamily {
@@ -569,23 +567,23 @@ impl SessionState {
 }
 
 /// Per-aggregate options carried alongside every registered BGP route
-/// aggregate (RFC 4271 §9.2.2.2). Mirrors the FRR `aggregate-address`
-/// qualifiers and the BIRD `aggregate { … }` block's `summary only` /
+/// aggregate (RFC 4271 section 9.2.2.2). Mirrors the FRR `aggregate-address`
+/// qualifiers and the BIRD `aggregate { ... }` block's `summary only` /
 /// `merge by as` toggles.
 ///
 /// Defaults (`summary_only = false`, `as_set = false`) match FRR's
-/// `aggregate-address` defaults — both the aggregate and the more-
+/// `aggregate-address` defaults - both the aggregate and the more-
 /// specific routes are advertised, and the aggregate carries an empty
 /// AS_SEQUENCE + ATOMIC_AGGREGATE.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AggregateOptions {
     /// `summary-only`: suppress more-specific routes from the
-    /// Adj-RIB-Out toward every peer (RFC 4271 §9.2.2.2 c). The
+    /// Adj-RIB-Out toward every peer (RFC 4271 section 9.2.2.2 c). The
     /// Loc-RIB is unchanged.
     pub summary_only: bool,
     /// `as-set`: build an `AS_SET` segment in the aggregate's AS_PATH
     /// enumerating every AS that contributed a more-specific route
-    /// (RFC 4271 §9.2.2.2 d). `ATOMIC_AGGREGATE` is omitted in this
+    /// (RFC 4271 section 9.2.2.2 d). `ATOMIC_AGGREGATE` is omitted in this
     /// mode.
     pub as_set: bool,
 }
@@ -603,7 +601,7 @@ pub struct AggregateOptions {
 /// the best path even if it is stale so the prefix stays reachable in
 /// the all-degraded fallback.
 ///
-/// This is a **dynamic** lookup — the tier reflects the state machine's
+/// This is a **dynamic** lookup - the tier reflects the state machine's
 /// current view, not a stamp frozen at import time. A route imported
 /// while the peer was at L0 is correctly deprefed when the peer later
 /// escalates, without needing to re-stamp the route in Adj-RIB-In.
@@ -631,10 +629,10 @@ pub struct DefaultRouter {
     timers: TimerQueue,
     /// Logical "now" the embedder sets via tick().
     now_ms: u64,
-    /// Import pipeline state (post-safety-net, post-import-hook —
+    /// Import pipeline state (post-safety-net, post-import-hook -
     /// the "post-policy" Adj-RIB-In consumed by the decision process).
     adj_rib_in: AdjRibIn,
-    /// Pre-policy Adj-RIB-In (W2.4 — FRR soft-reconfiguration inbound):
+    /// Pre-policy Adj-RIB-In (W2.4 - FRR soft-reconfiguration inbound):
     /// the **raw** received routes before the safety net or import
     /// hooks run, kept only for peers with `soft_reconfig_inbound` on.
     /// `soft_reconfig_inbound(h)` re-runs the import hooks against
@@ -648,7 +646,7 @@ pub struct DefaultRouter {
     /// socket, the metrics endpoint) can read the RIB through the
     /// per-family shard locks without taking the router's writer
     /// lock. Writers
-    /// reach it through the same `Arc` — the shard locks serialise
+    /// reach it through the same `Arc` - the shard locks serialise
     /// the per-family write against the reads, and the router's own
     /// `RwLock` still serialises the decision process itself.
     loc_rib: std::sync::Arc<LocRib>,
@@ -677,7 +675,7 @@ pub struct DefaultRouter {
     /// distance 0 (so a connected route wins over a static route of
     /// the same prefix, matching BIRD/FRR). Kept so
     /// [`Self::uninstall_connected`] can remove them and so a
-    /// configuration reload can diff old vs new — interface address
+    /// configuration reload can diff old vs new - interface address
     /// changes (DHCP lease, manual `ip addr` add/del) drive a
     /// re-enumeration, the diff withdraws entries that disappeared
     /// and installs ones that appeared.
@@ -687,16 +685,16 @@ pub struct DefaultRouter {
     /// area and keyed by area ID.
     ospf_areas: BTreeMap<u32, OspfAreaState>,
     /// OSPF: last Grace-LSA instance seen per (area, advertising
-    /// router) — dedup so a retransmitted copy of the same instance
+    /// router) - dedup so a retransmitted copy of the same instance
     /// emits one [`OspfGraceEvent`], not N (RFC 3623 flooding
     /// is reliable, retransmissions are expected). Instance identity
-    /// is the RFC 2328 §13 tuple (sequence, age, checksum, length) —
+    /// is the RFC 2328 section 13 tuple (sequence, age, checksum, length) -
     /// NOT sequence alone: a flush (MaxAge, empty body) and a fresh
     /// announcement can share a sequence number at second boundaries
     /// of the wallclock-derived lineage and are different LSAs.
     ospf_grace_seen: BTreeMap<(u32, u32), (u32, u16, u16, u16)>,
-    /// OSPF: received Grace-LSA instances (RFC 3623 §3.1 /
-    /// RFC 5187 §2) awaiting the embedder's helper-mode policy — drained
+    /// OSPF: received Grace-LSA instances (RFC 3623 section 3.1 /
+    /// RFC 5187 section 2) awaiting the embedder's helper-mode policy - drained
     /// through [`Self::drain_ospf_grace_events`]. A channel of its own
     /// (not `pending_events`) so an embedder that delegates event
     /// consumption to a mirror/ticker thread still sees every grace
@@ -706,7 +704,7 @@ pub struct DefaultRouter {
     /// recommendation, FRR `timers throttle spf`'s adaptive shape).
     /// Coalesces the O(LSDB) recompute chain
     /// ([`Self::ospf_on_lsdb_change`]) when LSDB changes arrive in a
-    /// burst — adjacency sync and LSA storms — so the router pays the
+    /// burst - adjacency sync and LSA storms - so the router pays the
     /// chain once per interval instead of once per LSU packet. The
     /// default disables pacing (every change recomputes inline), the
     /// semantics every library embedder and every in-process test
@@ -716,90 +714,90 @@ pub struct DefaultRouter {
     /// OSPF router ID (all OSPF sessions must agree on it).
     ospf_router_id: Option<u32>,
     /// BGP speaker identity `(local_as, local_bgp_id)` learned from the
-    /// first BGP session added to the instance — the daemon wires the
+    /// first BGP session added to the instance - the daemon wires the
     /// same identity into every BGP session, so the first one carries
     /// the speaker's own. `recompute_aggregate` needs it when no BGP
     /// session is live (pure origination, or every peer torn down):
-    /// RFC 4271 §9.2.2.2's AGGREGATOR wants "the AS number and BGP
+    /// RFC 4271 section 9.2.2.2's AGGREGATOR wants "the AS number and BGP
     /// Identifier of the last BGP speaker that performed route
     /// aggregation", and the historical fallback `(AS 0, 0.0.0.0)` put
-    /// an AS 0 on the wire — RFC 7607 forbids emitting it and a
+    /// an AS 0 on the wire - RFC 7607 forbids emitting it and a
     /// compliant peer discards the route.
     bgp_speaker_identity: Option<(u32, RouterId)>,
     /// RFC 8665 reception: when on, every area recompute projects the
     /// area LSDB into a per-node SR database and attaches the resolved
     /// Prefix-SID labels (RFC 8660 head-end) to the routes they map
-    /// onto. Off by default — fail-closed like every behavioural flag.
+    /// onto. Off by default - fail-closed like every behavioural flag.
     ospf_sr_receive: bool,
-    /// RFC 9513 §5 reception: when on, every OSPFv3 area recompute
+    /// RFC 9513 section 5 reception: when on, every OSPFv3 area recompute
     /// installs the SRv6 locators of supported algorithms as IPv6
     /// forwarding entries (the Srv6Database exposes the End SIDs for
-    /// embedders). Off by default — fail-closed like every behavioural
+    /// embedders). Off by default - fail-closed like every behavioural
     /// flag.
     ospf_srv6_receive: bool,
     /// RFC 8362 Extended-LSA mode for OSPFv3 (the `ExtendedLSASupport`
     /// knob of Appendix A): the v3 calculations prefer a speaker's
     /// E-Router/E-Network/E-Link/E-Intra-Area-Prefix LSAs over its
     /// legacy shapes and admit the E inter-area/external forms; E-LSAs
-    /// still store and re-flood in legacy mode (§6.2). Off by default
-    /// — a router that never enables it stays byte-identical to a
+    /// still store and re-flood in legacy mode (section 6.2). Off by default
+    /// -- a router that never enables it stays byte-identical to a
     /// pre-E-LSA one.
     ospf_v3_extended_lsas: bool,
     /// OSPF route table currently published to Loc-RIB: the merged view
     /// across all areas, diffed on every recompute.
     ospf_published: BTreeMap<RouteKey, Route>,
     /// Externally redistributed destinations requested through
-    /// [`Self::ospf_redistribute`] (RFC 2328 §12.4.3), keyed by their
+    /// [`Self::ospf_redistribute`] (RFC 2328 section 12.4.3), keyed by their
     /// link-state ID (the masked network). Re-originated into every
     /// attached OSPFv2 area so areas that (re)attach later catch up.
     ospf_externals: BTreeMap<u32, ExternalDestination>,
     /// Externally redistributed IPv6 destinations on the OSPFv3 plane
-    /// (RFC 5340 §4.4.3.6), keyed by prefix. Re-originated as 0x4005
+    /// (RFC 5340 section 4.4.3.6), keyed by prefix. Re-originated as 0x4005
     /// LSAs into every attached OSPFv3 area so areas that (re)attach
     /// later catch up.
     ospf_v3_externals: BTreeMap<Prefix, lr_ospf::lsa::v3::V3ExternalDestination>,
-    /// Stable 0x4005 LS IDs per external prefix — the LS ID carries no
-    /// addressing semantics (§4.4.3.6) and must match across the areas
+    /// Stable 0x4005 LS IDs per external prefix - the LS ID carries no
+    /// addressing semantics (section 4.4.3.6) and must match across the areas
     /// the LSA is installed in (FRR reuses the previous instance's ID).
     ospf_v3_external_lsids: BTreeMap<Prefix, u32>,
-    /// Stable 0x2003 inter-area-prefix LS IDs per (area, prefix) — the
-    /// v3 LS ID carries no addressing semantics (§4.4.3.4), so the ABR
-    /// must keep a stable prefix → LS ID mapping across
+    /// Stable 0x2003 inter-area-prefix LS IDs per (area, prefix) - the
+    /// v3 LS ID carries no addressing semantics (section 4.4.3.4), so the ABR
+    /// must keep a stable prefix -> LS ID mapping across
     /// re-origination (FRR reuses the previous instance's LS ID).
     ospf_v3_summary_lsids: BTreeMap<u32, BTreeMap<Prefix, u32>>,
-    /// Type-7 → type-5 translations this router currently maintains as
-    /// an elected NSSA border router (RFC 3101 §3.2), keyed by the
+    /// Type-7 -> type-5 translations this router currently maintains as
+    /// an elected NSSA border router (RFC 3101 section 3.2), keyed by the
     /// source type-7 (NSSA area ID, link-state ID, advertising router).
     /// A tracked translation is flushed when its source disappears, the
     /// P-bit clears or the translator role is lost.
     ospf_translations: BTreeSet<(u32, u32, u32)>,
-    /// RFC 3101 §3.1 translator-election reachability cache: the set
+    /// RFC 3101 section 3.1 translator-election reachability cache: the set
     /// of OSPF router IDs the local router can reach through its
     /// regular (non-stubby, non-NSSA) v2 areas' intra-area SPF.
     /// Populated by [`Self::ospf_summarize_areas_v2`] from the same
     /// per-area SPF run that drives summary origination, and consumed
-    /// by [`Self::ospf_translate_nssa`] to gate the §3.1 "reachable
+    /// by [`Self::ospf_translate_nssa`] to gate the section 3.1 "reachable
     /// as an ASBR over the AS's transit topology" qualifier on
     /// candidate border routers. Empty until the first summarize run,
     /// which is the same LSDB-change tick that drives the first
-    /// translation attempt — so the first election sees a populated
+    /// translation attempt - so the first election sees a populated
     /// set rather than a stale `None` filter.
     ospf_as_reachable_routers: HashSet<u32>,
-    /// Per-area SRv6 database cache (RFC 9513 §2/§5). The SRv6
+    /// Per-area SRv6 database cache (RFC 9513 section 2/section 5). The SRv6
     /// database is a pure projection of the area LSDB's
     /// Router-Information LSAs, Locator LSAs and E-Router-LSAs; the
     /// v3 SPF (`spf::run_spf_v3` / `spf::run_spf_v3_extended`) consumes
-    /// it to install the §5 locator routes. Re-projecting it on every
+    /// it to install the section 5 locator routes. Re-projecting it on every
     /// SPF run re-walks the entire LSDB; the cache reuses the prior
     /// projection whenever the area's [`Lsdb::version`] has not
-    /// moved (the counter bumps only on a body change — a §14.1
+    /// moved (the counter bumps only on a body change - a section 14.1
     /// refresh that re-writes the same body under a new sequence
     /// number leaves it untouched, so a refresh tick never pays the
     /// re-projection cost). Keyed by area id; the cached value is the
     /// `(version, projection)` pair. Empty until the first v3 SPF
     /// run; cleared whenever an OSPFv3 area is detached.
     ospf_v3_srv6_db_cache: BTreeMap<u32, (u64, lr_ospf::srv6db::Srv6Database)>,
-    /// Configured virtual links (RFC 2328 §15), keyed by
+    /// Configured virtual links (RFC 2328 section 15), keyed by
     /// (transit area, endpoint router ID).
     ospf_vlinks: BTreeMap<(u32, u32), OspfVirtualLink>,
     /// RFC 4271 MRAI state keyed by BGP session.
@@ -812,25 +810,25 @@ pub struct DefaultRouter {
     /// stale entry behind, and the pop validates against the live
     /// `pending` map before sending (a stale entry is skipped, its
     /// replacement pushed its own entry). Every entry becomes due
-    /// eventually — `now_ms` advances monotonically — so the heap
+    /// eventually - `now_ms` advances monotonically - so the heap
     /// drains itself and never outgrows the churn that feeds it.
     mrai_due: BinaryHeap<Reverse<(u64, u64, RouteKey)>>,
     /// RFC 4724 / RFC 9494 stale-route retention keyed by BGP session.
     graceful_restart: BTreeMap<u64, BTreeMap<NlriFamily, GracefulRestartFamily>>,
     /// Local cap (seconds) for the LLGR stale time received from a peer
-    /// (RFC 9494 §4.2), keyed by BGP session.
+    /// (RFC 9494 section 4.2), keyed by BGP session.
     llgr_caps: BTreeMap<u64, u32>,
     /// Per-peer maximum-prefix state: `(exceeded, threshold_warned)`.
     /// `exceeded` is latched once the hard limit is hit so the teardown
     /// event fires only once per session lifetime. `threshold_warned`
     /// is latched when the early-warning percentage is crossed.
     max_prefix_state: BTreeMap<u64, MaxPrefixState>,
-    /// RFC 4271 §6.8 connection-collision bookkeeping for BGP sessions
+    /// RFC 4271 section 6.8 connection-collision bookkeeping for BGP sessions
     /// with a `collision_group`, keyed by session:
     /// `(group, locally_initiated)`. Sessions absent from the map never
     /// participate in collision resolution.
     collision_meta: BTreeMap<u64, (u64, bool)>,
-    /// Sessions that LOST a §6.8 collision — either the resolver closed
+    /// Sessions that LOST a section 6.8 collision - either the resolver closed
     /// them (`close_collision_loser`) or a Cease / Connection Collision
     /// Resolution NOTIFICATION arrived from the peer (the peer's resolver
     /// decided against us). Latched until the embedder consumes it via
@@ -839,8 +837,8 @@ pub struct DefaultRouter {
     /// holds a live session.
     collision_lost: BTreeSet<u64>,
     /// Sessions closed by an administrative [`Self::shutdown_session`]:
-    /// the deliberate goodbye (RFC 4486 §4.1) must not arm RFC 4724 /
-    /// RFC 9494 stale-route retention — nobody is restarting, the
+    /// the deliberate goodbye (RFC 4486 section 4.1) must not arm RFC 4724 /
+    /// RFC 9494 stale-route retention - nobody is restarting, the
     /// session ended on purpose (BIRD protocol-disable parity).
     administrative_close: BTreeSet<u64>,
     /// Configured redistribution pipes (BIRD `pipe` / FRR `redistribute`).
@@ -865,7 +863,7 @@ pub struct DefaultRouter {
     /// through [`Self::ospf_unredistribute`] instead of flooding
     /// forever, and `remove_redistribution_pipe` drops the entries a
     /// removed pipe fed. Without this map the receive side had no
-    /// record to trigger on — the LSA outlived its source route.
+    /// record to trigger on - the LSA outlived its source route.
     redistributed_ospf: BTreeMap<RouteKey, (Protocol, u64)>,
     /// Protocol-direct Loc-RIB contributions (OSPF/Babel runtimes, rc.3):
     /// routes installed through `apply_runtime_delta` without passing
@@ -881,26 +879,26 @@ pub struct DefaultRouter {
     /// collector.
     #[allow(clippy::type_complexity)]
     bmp_sink: Option<Box<dyn Fn(&[u8]) + Send + Sync>>,
-    /// Registered BGP route aggregates (RFC 4271 §9.2.2.2). When the
+    /// Registered BGP route aggregates (RFC 4271 section 9.2.2.2). When the
     /// Loc-RIB contains at least one route more specific than a
     /// registered aggregate, the aggregate is originated (with the
-    /// options the registration carries — see [`AggregateOptions`]).
+    /// options the registration carries - see [`AggregateOptions`]).
     /// When all specifics disappear, the aggregate is withdrawn.
     aggregates: BTreeMap<lr_core::addr::Prefix, AggregateOptions>,
     /// RFC 8212 mode: external BGP sessions (eBGP *and* confederation
-    /// boundaries, per §1) without an explicit import policy discard
+    /// boundaries, per section 1) without an explicit import policy discard
     /// all received routes, and without an explicit export policy
     /// advertise nothing. Off by default (the library embedder opts
     /// in; the shipped daemon turns it on).
     ebgp_requires_policy: bool,
     /// FRR `bgp enforce-first-as`: when on, an eBGP UPDATE whose
     /// leftmost AS_PATH segment's first AS is not equal to the peer's
-    /// AS is rejected before Adj-RIB-In. Off by default — matches
-    /// FRR's default and the RFC 4271 §9.1.2.2 "MAY reject" latitude
-    /// (RFC 4271 §6.3 MUST accept when the first AS is the peer's AS,
+    /// AS is rejected before Adj-RIB-In. Off by default - matches
+    /// FRR's default and the RFC 4271 section 9.1.2.2 "MAY reject" latitude
+    /// (RFC 4271 section 6.3 MUST accept when the first AS is the peer's AS,
     /// but does not mandate rejection otherwise).
     enforce_first_as: bool,
-    /// RFC 8212 §3 per-session state: which directions the embedder
+    /// RFC 8212 section 3 per-session state: which directions the embedder
     /// attached an explicit policy to, plus one-time denial log
     /// latches (a full table from a policy-less peer must not produce
     /// one log event per route).
@@ -909,7 +907,7 @@ pub struct DefaultRouter {
     /// FFI embedders that don't go through the daemon's DaemonFilterContext
     /// can still install ROAs via `lr_router_add_roa_entry` and toggle
     /// prefix-origin validation via `lr_router_set_roa_validate`. The
-    /// daemon does **not** share this store — it builds its own
+    /// daemon does **not** share this store - it builds its own
     /// `DaemonFilterContext` from `[[roa]]` config at startup, so the
     /// two paths are independent and never stomp on each other.
     roa: std::sync::Arc<lr_bgp::RoaStore>,
@@ -920,7 +918,7 @@ pub struct DefaultRouter {
     roa_validate_enabled: bool,
     /// Exchange plane state per BGP session (feature
     /// `exchange-plane`): the last verified record set per prefix and
-    /// the partial-transit counter (design §7).
+    /// the partial-transit counter (design section 7).
     #[cfg(feature = "exchange-plane")]
     exchange_plane_state: BTreeMap<u64, ExchangePlaneState>,
     /// Live peer-health lookup for pre-best-path candidate tiering
@@ -929,11 +927,11 @@ pub struct DefaultRouter {
     /// `off`); the router queries it in `reselect` to restrict
     /// candidates to the lowest non-empty health tier and exclude
     /// stale paths from ECMP / add-path. `None` when peer-health is
-    /// off — the standard `BestPath::rank` runs unchanged.
+    /// off - the standard `BestPath::rank` runs unchanged.
     peer_health: Option<std::sync::Arc<dyn PeerHealthLookup>>,
     /// RFC 5291 ORF entries received from each peer, applied to that
     /// peer's Adj-RIB-Out. Cleared when the session is torn down (the
-    /// ORF lifetime is the BGP session, §6).
+    /// ORF lifetime is the BGP session, section 6).
     orf_rx: BTreeMap<u64, OrfSessionState>,
     /// RFC 5291 ORF entries this router should send to each peer once
     /// the session establishes (and after an operator update). The
@@ -946,13 +944,13 @@ pub struct DefaultRouter {
 #[cfg(feature = "exchange-plane")]
 #[derive(Debug, Clone, Default)]
 struct ExchangePlaneState {
-    /// The last verified record set per announced prefix (design §5:
-    /// hints are per prefix, policy intent per session — the latest
+    /// The last verified record set per announced prefix (design section 5:
+    /// hints are per prefix, policy intent per session - the latest
     /// record set a session sent replaces its previous entries).
     records: BTreeMap<lr_core::addr::Prefix, lr_bgp::extensions::exchange_plane::ExchangeRecord>,
     /// Number of record sets that arrived with the Partial bit set on
-    /// this session — provenance that crossed a non-lr transit speaker
-    /// (design §7, reported in the runtime API).
+    /// this session - provenance that crossed a non-lr transit speaker
+    /// (design section 7, reported in the runtime API).
     partial_transit: u64,
 }
 
@@ -960,13 +958,13 @@ struct ExchangePlaneState {
 /// adaptive shape FRR's `timers throttle spf` implements).
 ///
 /// A change that arrives while the LSDB is quiet recomputes after
-/// `delay_ms` — zero by configuration, so an idle router converces
+/// `delay_ms` - zero by configuration, so an idle router converces
 /// immediately. A change that arrives within the current hold
 /// window defers: the hold interval doubles (up to `max_hold_ms`)
 /// per consecutive deferred run and only decays back to
 /// `hold_ms` once a run completes outside the window, so a burst of
-/// LSDB changes — adjacency sync flooding hundreds of LSU packets,
-/// an LSA storm — pays the O(LSDB) recompute chain once per growing
+/// LSDB changes - adjacency sync flooding hundreds of LSU packets,
+/// an LSA storm - pays the O(LSDB) recompute chain once per growing
 /// interval instead of once per packet. This is FRR's exact
 /// algorithm (`ospf_spf_calculate_schedule` in `ospfd/ospf_spf.c`),
 /// where the defaults are `0 / 50 / 5000` ms; the zero default
@@ -1014,7 +1012,7 @@ impl OspfSpfThrottle {
     /// Reconfigure the intervals (the daemon arms FRR's shipped
     /// `0 / 50 / 5000`; a zero `hold_ms` restores the inline
     /// default). Values already clamped by the caller; a pending
-    /// request keeps its due time — the fresh intervals govern the
+    /// request keeps its due time - the fresh intervals govern the
     /// next schedule decision.
     fn reconfigure(&mut self, delay_ms: u32, hold_ms: u32, max_hold_ms: u32) {
         self.delay_ms = delay_ms;
@@ -1026,7 +1024,7 @@ impl OspfSpfThrottle {
     /// recompute runs. Returns `Some(run_ms)` when the router
     /// should run the chain inline at `now_ms` (the change landed
     /// outside every hold window, or pacing is off), `None` when a
-    /// run is pending for later — a request that arrives while one
+    /// run is pending for later - a request that arrives while one
     /// is pending merges into it (the coalescing: the pending run
     /// will see the LSDB as it stands when it fires).
     fn request(&mut self, now_ms: u64) -> Option<u64> {
@@ -1056,7 +1054,7 @@ impl OspfSpfThrottle {
             None
         } else {
             // Quiet window: run now (after the initial delay, which
-            // the caller applies by treating 0 as inline — FRR
+            // the caller applies by treating 0 as inline - FRR
             // schedules even a 0 ms delay through its event loop;
             // the inline run is this router's equivalent, and a
             // nonzero delay takes the pending path below).
@@ -1075,7 +1073,7 @@ impl OspfSpfThrottle {
         self.pending.then_some(self.due_ms)
     }
 
-    /// Record that a run executes at `now_ms` — both the inline path
+    /// Record that a run executes at `now_ms` - both the inline path
     /// (a change outside every hold window) and the pending drain
     /// call this, so the next schedule decision measures its elapsed
     /// window from the actual run time and the run's own LSDB-change
@@ -1099,12 +1097,12 @@ struct SessionPolicy {
     /// Latched after the first export denial is logged.
     warned_export: bool,
     /// Latched after the first PATHS-LIMIT ingress discard is logged
-    /// for this session (draft-ietf-idr-addpath-paths-limit-00 §5).
+    /// for this session (draft-ietf-idr-addpath-paths-limit-00 section 5).
     warned_paths_limit: bool,
-    /// Latched after the first RFC 9234 §5 egress withhold is logged
+    /// Latched after the first RFC 9234 section 5 egress withhold is logged
     /// for this session: a configured role refused a route carrying
     /// OTC (`BgpPeer::otc_withheld` counts them). Once per session
-    /// lifetime, like `warned_export` — a full-table peer may see
+    /// lifetime, like `warned_export` - a full-table peer may see
     /// thousands of OTC-tagged routes and a per-route line would bury
     /// the log.
     warned_otc_egress: bool,
@@ -1113,14 +1111,14 @@ struct SessionPolicy {
     /// the first rejection logs its full detail, every later one
     /// counts silently, the decade crossings log one line each and
     /// the session teardown logs the total. A full-table peer that
-    /// fails a gate pushes one event per route — a per-route line
-    /// for a 400k-route feed buries every session-level message —
+    /// fails a gate pushes one event per route - a per-route line
+    /// for a 400k-route feed buries every session-level message -
     /// so the detail level is once and the volume is bounded at one
     /// line per decade of rejections.
     gate_rejections: u64,
-    /// Latched after the PATHS-LIMIT §4 teardown NOTIFICATION was
+    /// Latched after the PATHS-LIMIT section 4 teardown NOTIFICATION was
     /// queued for this session, so the Cease fires once per session
-    /// lifetime. Cleared in `teardown_bgp_session` — a re-established
+    /// lifetime. Cleared in `teardown_bgp_session` - a re-established
     /// session that exceeds again tears down again.
     torndown_paths_limit: bool,
 }
@@ -1138,7 +1136,7 @@ struct MaxPrefixState {
     /// post-policy Adj-RIB-In, maintained incrementally on every
     /// install/withdraw/purge so `check_max_prefix` is O(1) per install
     /// instead of scanning the whole Adj-RIB-In (which made table
-    /// convergence O(R²)).
+    /// convergence O(R^2)).
     count: u32,
     /// When [`lr_bgp::MaxPrefixAction::Restart`] tore the session down,
     /// the router time (ms) after which the connector may re-establish.
@@ -1154,20 +1152,20 @@ struct MaxPrefixState {
 #[derive(Debug, Clone, Default)]
 struct OrfSessionState {
     /// Per-family Address Prefix ORF entries, keyed by sequence (the
-    /// RFC 5292 §2 ordering field). A route is advertised only when the
+    /// RFC 5292 section 2 ordering field). A route is advertised only when the
     /// first matching entry (smallest sequence) is PERMIT; a route
-    /// matching no entry is not advertised (RFC 5291 §6). An absent
+    /// matching no entry is not advertised (RFC 5291 section 6). An absent
     /// family has no ORF installed, so everything is advertised.
     families: BTreeMap<NlriFamily, BTreeMap<u32, lr_bgp::message::AddressPrefixOrf>>,
     /// Families for which a plain ROUTE-REFRESH or an IMMEDIATE ORF
-    /// arrived. RFC 5291 §6 tells the sender not to advertise a family
+    /// arrived. RFC 5291 section 6 tells the sender not to advertise a family
     /// before that point when the peer advertised a willingness to
     /// send ORF entries for it; the initial dump consults this set.
     ready: BTreeSet<NlriFamily>,
 }
 
 /// One ORF family the router should send to a peer after establishing
-/// the session (RFC 5291 §6: after ORF changes, send the updated
+/// the session (RFC 5291 section 6: after ORF changes, send the updated
 /// entries with IMMEDIATE).
 pub type OrfTxEntry = (NlriFamily, Vec<lr_bgp::message::AddressPrefixOrf>);
 
@@ -1260,7 +1258,7 @@ fn decode_timer(id: TimerId) -> (u64, u8) {
 /// Queries the lookup for each BGP candidate's current
 /// per-`(peer, AFI/SAFI)` tier, restricts the candidate set to the
 /// lowest non-empty health tier. Falls back to **all** candidates
-/// when every path is degraded — issue #99: "Fall back to all
+/// when every path is degraded - issue #99: "Fall back to all
 /// candidates if every path is degraded." The sort that follows runs
 /// through the selection-hook-aware comparator in
 /// [`Self::reselect`].
@@ -1270,12 +1268,12 @@ fn decode_timer(id: TimerId) -> (u64, u8) {
 /// peer was at L0 is correctly deprefed when the peer later escalates
 /// (no re-stamp of Adj-RIB-In needed).
 /// Restrict the owned candidate set in place to the lowest non-empty
-/// health tier — the in-place form the reselect ranking works on, so
+/// health tier - the in-place form the reselect ranking works on, so
 /// the surviving candidates move into the ranking (and from there
 /// into the Loc-RIB) without being cloned out of a borrowed view. A
 /// candidate whose peer the table has no state for reads as L0 (not
 /// degraded); when every candidate is degraded (min tier > L0), the
-/// whole set is kept — the issue #99 fallback.
+/// whole set is kept - the issue #99 fallback.
 fn dynamic_tier_retain(candidates: &mut Vec<Route>, lookup: &dyn PeerHealthLookup) {
     // Compute the current tier for each candidate once; the retained
     // prefix then compacts against the precomputed tiers.
@@ -1295,11 +1293,11 @@ fn dynamic_tier_retain(candidates: &mut Vec<Route>, lookup: &dyn PeerHealthLooku
 }
 
 /// Cap the ranked set at `max_paths`, excluding stale paths from the
-/// ECMP / add-path tail (issue #99 §Recovery: "Stale paths are
-/// excluded from ECMP until re-admitted") — in place, so the ranked
+/// ECMP / add-path tail (issue #99 section Recovery: "Stale paths are
+/// excluded from ECMP until re-admitted") - in place, so the ranked
 /// set the decision process built is the set the Loc-RIB receives.
 ///
-/// The best path (index 0) is always kept — even if it is stale — so
+/// The best path (index 0) is always kept - even if it is stale - so
 /// the prefix stays reachable in the all-degraded fallback. When no
 /// lookup is supplied (`lookup` is `None`), stale filtering is skipped
 /// (the stamp-based path has stale state on the route attribute, not
@@ -1331,7 +1329,7 @@ impl DefaultRouter {
         self.safety = Some(net);
     }
 
-    /// Remove the installed safety net — the configuration that armed
+    /// Remove the installed safety net - the configuration that armed
     /// it is gone. A no-op when none is installed. The reload path
     /// pairs this with [`Self::set_safety_net`] so a configuration
     /// reload can re-arm, re-point or drop the net without a restart.
@@ -1352,7 +1350,7 @@ impl DefaultRouter {
         &mut self.hooks
     }
 
-    /// The installed hook chain, read-only — the reload's in-place
+    /// The installed hook chain, read-only - the reload's in-place
     /// hook replacement locates its slot by name through this.
     pub fn hooks(&self) -> &HookChain {
         &self.hooks
@@ -1361,10 +1359,10 @@ impl DefaultRouter {
     /// Enable or disable RFC 8212 default eBGP route behaviors.
     ///
     /// When on, an external BGP session (eBGP or a confederation
-    /// boundary — RFC 8212 §1 counts both) whose embedder declared no
+    /// boundary - RFC 8212 section 1 counts both) whose embedder declared no
     /// explicit import policy discards every received route, and a
     /// session with no explicit export policy advertises nothing
-    /// (RFC 8212 §3 replaces the RFC 4271 default-accept behavior).
+    /// (RFC 8212 section 3 replaces the RFC 4271 default-accept behavior).
     ///
     /// Policy presence is declared per session with
     /// [`DefaultRouter::set_session_policy`]; absence means no policy,
@@ -1382,10 +1380,10 @@ impl DefaultRouter {
     /// whose AS_PATH's leftmost sequence segment's first AS is not equal
     /// to the peer's negotiated AS is dropped before Adj-RIB-In, and the
     /// rejection is surfaced once per session as a [`RouterEvent::Log`].
-    /// When off (the default — FRR `no bgp enforce-first-as`), the route
+    /// When off (the default - FRR `no bgp enforce-first-as`), the route
     /// is admitted subject to the ordinary policy and safety checks.
     ///
-    /// This matches FRR's deployment-meaningful read of RFC 4271 §6.3:
+    /// This matches FRR's deployment-meaningful read of RFC 4271 section 6.3:
     /// the spec mandates that an UPDATE with the peer's AS as the first
     /// AS be accepted, and leaves the other case (peer did not prepend
     /// its own AS) to the implementation; operators with this flag on
@@ -1404,7 +1402,7 @@ impl DefaultRouter {
     ///
     /// Returns a shared `Arc` so the caller can keep the store alive
     /// across router mutations and the import hook can read the
-    /// latest snapshot without re-cloning. The store starts empty —
+    /// latest snapshot without re-cloning. The store starts empty -
     /// FFI embedders populate it via `lr_router_add_roa_entry`, the
     /// daemon builds its own `DaemonFilterContext` from `[[roa]]`
     /// config (the two paths are independent and never stomp on each
@@ -1419,7 +1417,7 @@ impl DefaultRouter {
     /// client thread feeding deltas into a store built off-line)
     /// and wants the router's import hook to consult that store
     /// instead of the default-empty one. The previously-installed
-    /// hook (if any) keeps its own `Arc` clone — call
+    /// hook (if any) keeps its own `Arc` clone - call
     /// [`Self::set_roa_validate`]`(false)` then `(true)` after the
     /// swap so the hook re-binds to the new store.
     pub fn set_roa_store(&mut self, store: std::sync::Arc<lr_bgp::RoaStore>) {
@@ -1441,10 +1439,10 @@ impl DefaultRouter {
         self.roa.add_static(entry)
     }
 
-    /// Toggle RFC 6811 §2 prefix-origin validation on or off.
+    /// Toggle RFC 6811 section 2 prefix-origin validation on or off.
     ///
     /// When on, an [`lr_policy::hooks::RoaValidationImportHook`] is
-    /// installed on the import hook chain — every BGP UPDATE is
+    /// installed on the import hook chain - every BGP UPDATE is
     /// validated against the router's [`roa_store`](Self::roa_store)
     /// *before* it enters Adj-RIB-In. Routes whose origin AS is not
     /// authorized by any covering ROA are dropped (`Invalid`);
@@ -1454,7 +1452,7 @@ impl DefaultRouter {
     /// ROA validation stops. Idempotent: turning it on twice in a row
     /// installs the hook once; turning it off twice is a no-op.
     ///
-    /// The hook shares its `Arc<RoaStore>` with the router — entries
+    /// The hook shares its `Arc<RoaStore>` with the router - entries
     /// added via [`Self::add_roa_entry`] after the hook is installed
     /// are visible to the next import without re-installing it.
     pub fn set_roa_validate(&mut self, enable: bool) {
@@ -1488,7 +1486,7 @@ impl DefaultRouter {
     }
 
     /// Declare which directions of a BGP session carry an explicit
-    /// policy (RFC 8212 §3). Call after `add_session` returned the
+    /// policy (RFC 8212 section 3). Call after `add_session` returned the
     /// handle; `Err` on unknown handles (typo protection, fail
     /// closed).
     ///
@@ -1519,7 +1517,7 @@ impl DefaultRouter {
             // Re-evaluate every prefix toward the session: a newly
             // declared policy advertises what it permits, a removed
             // one withdraws what the session still carries (RFC 8212
-            // §3 keeps routes without an explicit export policy out
+            // section 3 keeps routes without an explicit export policy out
             // of the Adj-RIB-Out). No-op before the session
             // establishes.
             let hooks = std::mem::take(&mut self.hooks);
@@ -1550,7 +1548,7 @@ impl DefaultRouter {
         &mut self.best_path_cfg
     }
 
-    /// The BGP best-path configuration knobs, read-only — the reload
+    /// The BGP best-path configuration knobs, read-only - the reload
     /// path's reporting reads what the write side set.
     pub fn best_path_config(&self) -> &BestPathConfig {
         &self.best_path_cfg
@@ -1570,7 +1568,7 @@ impl DefaultRouter {
     /// the candidate set to the lowest non-empty health tier before
     /// the standard decision process. Stale
     /// paths are excluded from the ECMP / add-path set (issue #99
-    /// §Recovery). Pass `None` to disable dynamic tiering and revert
+    /// section Recovery). Pass `None` to disable dynamic tiering and revert
     /// to the stamp-based `BestPath::rank_tiered` path.
     ///
     /// The daemon calls this when `[bgp.peer_health]` rollout is not
@@ -1594,7 +1592,7 @@ impl DefaultRouter {
     /// Monitoring) to this closure as encoded BMP messages. The
     /// embedder connects the closure to a TCP collector.
     ///
-    /// The closure receives raw BMP message bytes — one call per
+    /// The closure receives raw BMP message bytes - one call per
     /// message. It is called from within `tick()` / `feed_input()`, so
     /// it must be non-blocking.
     pub fn set_bmp_sink(&mut self, sink: impl Fn(&[u8]) + Send + Sync + 'static) {
@@ -1614,7 +1612,7 @@ impl DefaultRouter {
         };
         let peer_bgp_id = peer.peer_bgp_id()?;
         let peer_as = peer.peer_as()?;
-        // RFC 7854 §3.3: the V flag names the peer address family,
+        // RFC 7854 section 3.3: the V flag names the peer address family,
         // and an IPv6 session carries the peer's real 16-byte address
         // (a collector keys its per-peer state on exactly this
         // field). An IPv4 session carries the address in the field's
@@ -1649,19 +1647,19 @@ impl DefaultRouter {
     }
 
     /// Look up the BGP Identifier of the peer on the far end of `session`
-    /// (RFC 4271 §4.2). Returns `None` for non-BGP sessions or BGP
+    /// (RFC 4271 section 4.2). Returns `None` for non-BGP sessions or BGP
     /// sessions that have not yet completed the OPEN handshake (the
     /// peer's BGP Identifier is announced in OPEN and recorded by the
     /// FSM at Established).
     ///
     /// Used at every `BgpPeer::advertise_with_originator` call site to
-    /// stamp the ORIGINATOR_ID attribute per RFC 4456 §8 — the
+    /// stamp the ORIGINATOR_ID attribute per RFC 4456 section 8 - the
     /// ORIGINATOR_ID carries the BGP Identifier of the originator of
     /// the route in the local AS, which for an iBGP-learned route is
     /// the source peer's BGP Identifier (NOT the route reflector's
     /// own). Looking up the source peer's BGP Identifier at the
-    /// egress call site — rather than storing it on every Loc-RIB
-    /// route as a private attribute — keeps the Loc-RIB route shape
+    /// egress call site - rather than storing it on every Loc-RIB
+    /// route as a private attribute - keeps the Loc-RIB route shape
     /// stable and the lookup O(1) per distinct source session.
     fn session_peer_bgp_id(&self, session: u64) -> Option<RouterId> {
         let state = self.sessions.get(&session)?;
@@ -1672,9 +1670,9 @@ impl DefaultRouter {
     }
 
     /// Whether the peer on the far end of `session` is configured as a
-    /// route-reflector client of this speaker (RFC 4456 §5). Used at
+    /// route-reflector client of this speaker (RFC 4456 section 5). Used at
     /// every `BgpPeer::advertise_with_originator` call site so the
-    /// egress path can apply §6 rule 2: a route learned FROM a client
+    /// egress path can apply section 6 rule 2: a route learned FROM a client
     /// is reflected to the non-client iBGP peers as well, not only to
     /// the other clients. False for non-BGP sessions.
     fn session_is_rr_client(&self, session: u64) -> bool {
@@ -1699,7 +1697,7 @@ impl DefaultRouter {
         peer.config().peer_role().is_internal()
     }
 
-    /// Emit a BMP Peer Up message (RFC 7854 §4.6) to the sink, when
+    /// Emit a BMP Peer Up message (RFC 7854 section 4.6) to the sink, when
     /// configured. Called when a BGP session transitions to Established.
     fn bmp_peer_up(&self, session: u64) {
         let Some(sink) = &self.bmp_sink else {
@@ -1710,9 +1708,9 @@ impl DefaultRouter {
         };
         let msg = lr_bmp::BmpMessage::peer_up(
             peer,
-            [0u8; 16], // local address — embedder can patch
+            [0u8; 16], // local address - embedder can patch
             179,
-            0, // remote port — embedder can patch
+            0, // remote port - embedder can patch
             &[],
             &[],
         );
@@ -1721,14 +1719,14 @@ impl DefaultRouter {
         }
     }
 
-    /// Emit a BMP Peer Down message (RFC 7854 §4.9) to the sink, when
+    /// Emit a BMP Peer Down message (RFC 7854 section 4.9) to the sink, when
     /// configured. Called when a BGP session leaves Established.
     ///
     /// The reason follows the teardown's own outbound actions: when the
     /// batch that drove the session down queued a NOTIFICATION, reason 1
-    /// (local close) carries it as the §4.9 data; otherwise reason 2
+    /// (local close) carries it as the section 4.9 data; otherwise reason 2
     /// (local close without a notification) carries the FSM event code
-    /// 0, 0 — "no relevant Event code is defined". A teardown caused by
+    /// 0, 0 - "no relevant Event code is defined". A teardown caused by
     /// the remote end is outside this call site's knowledge; collectors
     /// treat reason 2/4 with the zero event code as the generic form.
     fn bmp_peer_down(&self, session: u64, queued_notification: Option<&[u8]>) {
@@ -1748,17 +1746,17 @@ impl DefaultRouter {
         }
     }
 
-    /// Emit a BMP Route Monitoring message (RFC 7854 §4.6) for a route
+    /// Emit a BMP Route Monitoring message (RFC 7854 section 4.6) for a route
     /// that just entered the Loc-RIB. The payload is a real BGP
     /// UPDATE carrying the route's own path attributes (mirroring what
     /// the session sent): IPv4 NLRI in the legacy withdrawn/NLRI
     /// section, IPv6 through MP_REACH_NLRI. A BGP header precedes the
-    /// UPDATE per §4.6's per-message framing.
+    /// UPDATE per section 4.6's per-message framing.
     fn bmp_route_monitor(&self, route: &Route) {
         let Some(sink) = &self.bmp_sink else {
             return;
         };
-        // A real BGP UPDATE (RFC 7854 §4.6 mirrors what the session
+        // A real BGP UPDATE (RFC 7854 section 4.6 mirrors what the session
         // sent): the route's own path attributes, IPv4 NLRI in the
         // legacy section, IPv6 via MP_REACH_NLRI.
         use lr_bgp::message::update::{Nlri, Update};
@@ -1838,7 +1836,7 @@ impl DefaultRouter {
 
     /// Configure RFC 5549 Extended Next-Hop tuples on a BGP session.
     /// Each tuple is `(NLRI AFI, NLRI SAFI, Nexthop AFI)`; the canonical
-    /// entry is `(1, 1, 2)` — IPv4 unicast NLRI resolved over an IPv6
+    /// entry is `(1, 1, 2)` - IPv4 unicast NLRI resolved over an IPv6
     /// next-hop. Must be called before `start_session` (OPEN negotiation).
     pub fn set_session_extended_next_hop(
         &mut self,
@@ -1935,7 +1933,7 @@ impl DefaultRouter {
     }
 
     /// Set the FRR `bgp default ipv4-unicast` posture for a
-    /// single BGP session. When `on` is `true` (the library default —
+    /// single BGP session. When `on` is `true` (the library default -
     /// matches FRR), IPv4 unicast is implicitly active even when
     /// `mp_families` does not list it. When `false`, IPv4 unicast must
     /// be added explicitly to `mp_families` to be active (FRR
@@ -1970,7 +1968,7 @@ impl DefaultRouter {
     /// tolerance for a single BGP session.
     ///
     /// `tolerance = 0` (the default) rejects any occurrence of the
-    /// local AS in a received AS_PATH (RFC 4271 §9.1.2 AS_PATH loop
+    /// local AS in a received AS_PATH (RFC 4271 section 9.1.2 AS_PATH loop
     /// check). `tolerance = N > 0` admits a route whose AS_PATH
     /// contains the local AS up to N times (FRR `allowas-in N`,
     /// default N=1). `tolerance = u32::MAX` admits any number (FRR
@@ -2003,8 +2001,8 @@ impl DefaultRouter {
     /// for a BGP session.
     ///
     /// When `on`, the router retains the **pre-policy** view of the
-    /// peer's Adj-RIB-In — the raw received routes before the import
-    /// hook chain runs — so [`Self::soft_reconfig_inbound`] can apply
+    /// peer's Adj-RIB-In - the raw received routes before the import
+    /// hook chain runs - so [`Self::soft_reconfig_inbound`] can apply
     /// a policy reconfiguration without re-fetching from the peer
     /// (`clear ip bgp * soft in`). Off by default (FRR's default; the
     /// cost is duplicate RIB memory per peer).
@@ -2033,8 +2031,8 @@ impl DefaultRouter {
 
     /// Exchange plane (feature `exchange-plane`): attach the
     /// plane configuration to a single BGP session. The config is
-    /// advertised in OPEN (capability 251) and — when the peer also
-    /// advertises it with a shared key id — activates the record
+    /// advertised in OPEN (capability 251) and - when the peer also
+    /// advertises it with a shared key id - activates the record
     /// attach/detach hooks for the session
     /// (`docs/research/EXCHANGE-PLANE.md`). Sessions without a config
     /// never advertise the capability and are byte-identical to a
@@ -2082,8 +2080,8 @@ impl DefaultRouter {
     }
 
     /// Exchange plane (feature `exchange-plane`): how many record
-    /// sets arrived with the Partial bit set on session `h` —
-    /// provenance that crossed a non-lr transit speaker (design §7).
+    /// sets arrived with the Partial bit set on session `h` -
+    /// provenance that crossed a non-lr transit speaker (design section 7).
     #[cfg(feature = "exchange-plane")]
     pub fn exchange_plane_partial_transit(&self, h: SessionHandle) -> u64 {
         self.exchange_plane_state
@@ -2093,8 +2091,8 @@ impl DefaultRouter {
     }
 
     /// FRR `clear ip bgp * soft in`: re-run the full import pipeline
-    /// — the admission gates (RFC 8212, the safety net,
-    /// `enforce-first-as`) and the import hook chain — against the
+    /// -- the admission gates (RFC 8212, the safety net,
+    /// `enforce-first-as`) and the import hook chain - against the
     /// pre-policy Adj-RIB-In for `h`, replacing the session's entries
     /// in the post-policy `adj_rib_in` with the re-imported routes,
     /// and re-selecting every affected prefix.
@@ -2119,7 +2117,7 @@ impl DefaultRouter {
         if raw_routes.is_empty() {
             return Ok(0);
         }
-        // Drop the session's existing post-policy slice — every raw
+        // Drop the session's existing post-policy slice - every raw
         // route will be re-imported below.
         let affected_keys: Vec<RouteKey> = self
             .adj_rib_in
@@ -2129,14 +2127,14 @@ impl DefaultRouter {
         self.adj_rib_in.clear_for(origin);
         // Re-run the import pipeline against every raw route: the
         // admission gates (RFC 8212, the safety net,
-        // `enforce-first-as`) first, then the import hook chain — the
+        // `enforce-first-as`) first, then the import hook chain - the
         // same sequence a live announcement takes, and the same one
         // FRR's soft reconfiguration walks (its `clear soft in` feeds
         // the retained Adj-RIB-In back through `bgp_update`, which
         // carries the full gate set). The gates are not invariant
         // under a reconfiguration: removing an import policy re-arms
         // the RFC 8212 deny for the peer, and a re-armed safety net
-        // rejects the retained routes its rules now match — the
+        // rejects the retained routes its rules now match - the
         // re-import must honour both or the policy-less peer's routes
         // keep flowing until a session bounce.
         let hooks = std::mem::take(&mut self.hooks);
@@ -2189,16 +2187,16 @@ impl DefaultRouter {
             st.count = count as u32;
         }
         self.pending_events.push(RouterEvent::Log(format!(
-            "session {}: soft reconfiguration inbound — re-evaluated {} routes",
+            "session {}: soft reconfiguration inbound - re-evaluated {} routes",
             h.0, count
         )));
         Ok(count)
     }
 
     /// FRR `clear ip bgp * soft out`: re-run the full egress
-    /// pipeline — the RFC 8212 export posture, the well-known
+    /// pipeline - the RFC 8212 export posture, the well-known
     /// community gates, the non-transitive stripping, the export
-    /// hook chain and the originator stamping — for every family
+    /// hook chain and the originator stamping - for every family
     /// session `h` carries, against the current Loc-RIB. Routes the
     /// fresh policy no longer permits are withdrawn; the ones it
     /// permits are re-advertised with the fresh attributes. Unlike
@@ -2206,7 +2204,7 @@ impl DefaultRouter {
     /// the peer: the sender re-derives its own Adj-RIB-Out.
     ///
     /// Locally originated routes (which never passed an Adj-RIB-In)
-    /// are covered by the pass — a tightened export policy stops
+    /// are covered by the pass - a tightened export policy stops
     /// announcing them here instead of waiting for an unrelated
     /// Loc-RIB change to re-run the pipeline for that prefix.
     ///
@@ -2223,17 +2221,17 @@ impl DefaultRouter {
         }
         if re_advertised > 0 {
             self.pending_events.push(RouterEvent::Log(format!(
-                "session {}: soft reconfiguration outbound — re-advertised {} routes",
+                "session {}: soft reconfiguration outbound - re-advertised {} routes",
                 h.0, re_advertised
             )));
         }
         Ok(re_advertised)
     }
 
-    /// Return the **pre-policy** Adj-RIB-In snapshot for `h` — the
+    /// Return the **pre-policy** Adj-RIB-In snapshot for `h` - the
     /// raw received routes (before the safety net or import hook
     /// chain ran), retained only when `soft_reconfig_inbound` is on
-    /// for the session (W2.4 — FRR `neighbor X soft-reconfiguration
+    /// for the session (W2.4 - FRR `neighbor X soft-reconfiguration
     /// inbound`). Returns an empty vec when the session is unknown
     /// or has no pre-policy routes retained.
     pub fn adj_rib_in_snapshot(&self, h: SessionHandle) -> Vec<Route> {
@@ -2277,7 +2275,7 @@ impl DefaultRouter {
     /// can build the route, run the route-map's `evaluate` against
     /// it (which may rewrite `LOCAL_PREF` / `MED` / `AS_PATH` /
     /// communities / `NEXT_HOP` / `metric` / `tag`), and then install
-    /// the mutated route — without duplicating the attribute
+    /// the mutated route - without duplicating the attribute
     /// construction between the two paths.
     fn build_originated_route(
         &self,
@@ -2341,7 +2339,7 @@ impl DefaultRouter {
     /// for the key from the Loc-RIB (an Add-Path runner-up, a second
     /// peer's path) until the next event re-ranked the key. The
     /// reselect the redistribution path runs keeps the peer
-    /// contributions ranked alongside the origination — every
+    /// contributions ranked alongside the origination - every
     /// candidate is a BGP path, the originated copy (`proto == 2`)
     /// wins the BGP layer, and the peer paths keep their Loc-RIB
     /// slots.
@@ -2353,7 +2351,7 @@ impl DefaultRouter {
     /// originated path from the export set, but a `network`
     /// statement must keep advertising its route while the other
     /// protocol wins the forwarding slot (bgpd still advertises its
-    /// locally originated path when zebra prefers the OSPF copy —
+    /// locally originated path when zebra prefers the OSPF copy -
     /// the shape `direct_ospf_route_is_not_exported_to_bgp_without_a_pipe`
     /// pins).
     fn install_originated(&mut self, route: Route) -> RouteKey {
@@ -2367,7 +2365,7 @@ impl DefaultRouter {
         self.pending_events
             .push(RouterEvent::RouteInstalled(route.clone()));
         // Push the originated route through any matching redistribution
-        // pipe and the BMP route monitor — the post-install steps the
+        // pipe and the BMP route monitor - the post-install steps the
         // static/connected fast paths and `apply_selection` both run.
         // Without this, a route originated while no peer path competes
         // for the key (the daemon's `--network` on a fresh daemon)
@@ -2381,7 +2379,7 @@ impl DefaultRouter {
     }
 
     /// Originate a route for an explicit address family, applying a
-    /// route-map (RFC 4271 §9.1.2.1 — FRR `network PREFIX route-map
+    /// route-map (RFC 4271 section 9.1.2.1 - FRR `network PREFIX route-map
     /// NAME`) at origination. The route-map's `set` actions
     /// (`SetLocalPref` / `SetMed` / `PrependAs` / `AddCommunity` /
     /// `SetNextHop` / `SetMetric` / `SetTag`) are applied to the
@@ -2392,7 +2390,7 @@ impl DefaultRouter {
     /// verdict suppresses the route entirely (returns `None`), a
     /// `permit` verdict with no sets installs the route unchanged
     /// (equivalent to [`Self::originate_family`]), and a fall-
-    /// through (no entry matched) also suppresses — FRR's route-maps
+    /// through (no entry matched) also suppresses - FRR's route-maps
     /// end in an implicit deny, so `bgp_static_update` withdraws the
     /// route when `route_map_apply` returns `RMAP_DENYMATCH`.
     ///
@@ -2400,13 +2398,13 @@ impl DefaultRouter {
     /// route-map is evaluated **once** at origination, not per-peer
     /// at export, and only a matching `permit` entry originates the
     /// route. Embedders wanting per-peer policy on a locally
-    /// originated route still use the `[[peer]] import = "…"` /
-    /// `export = "…"` surface; the per-network route-map is the
+    /// originated route still use the `[[peer]] import = "..."` /
+    /// `export = "..."` surface; the per-network route-map is the
     /// hook for origin-wide attribute rewriting.
     ///
     /// Returns `Some(RouteKey)` when the route was originated
     /// (route-map permitted), `None` when the route-map denied or
-    /// fell through (RFC 4271 §9.1.2.1: a route whose network
+    /// fell through (RFC 4271 section 9.1.2.1: a route whose network
     /// statement's route-map denies is not originated).
     pub fn originate_family_with_route_map(
         &mut self,
@@ -2420,13 +2418,13 @@ impl DefaultRouter {
         match route_map.evaluate(&mut route, resolver) {
             Some(true) => {
                 // Route-map permitted (sets applied): install the
-                // route (RFC 4271 §9.1.2.1).
+                // route (RFC 4271 section 9.1.2.1).
                 Some(self.install_originated(route))
             }
             Some(false) | None => {
-                // Route-map denied, or no entry matched — FRR
+                // Route-map denied, or no entry matched - FRR
                 // route-maps end in an implicit deny, so both
-                // suppress origination (RFC 4271 §9.1.2.1). The
+                // suppress origination (RFC 4271 section 9.1.2.1). The
                 // daemon's own policy surface follows the same
                 // rule (`PolicySet::evaluate_bound` treats a
                 // fall-through as deny).
@@ -2524,16 +2522,16 @@ impl DefaultRouter {
     /// Remove a locally originated route and withdraw it everywhere
     /// (FRR `no network ...`, BIRD removing the protocol's static route).
     ///
-    /// The decision process re-runs for the prefix (RFC 4271 §9.1.2): a
+    /// The decision process re-runs for the prefix (RFC 4271 section 9.1.2): a
     /// peer path that was ranked below the originated route is restored,
     /// and an empty candidate set withdraws the prefix from every session
     /// (via `apply_selection`). Any redistribution-sourced copy of the
-    /// route is flushed first — its source (this originated route) is
+    /// route is flushed first - its source (this originated route) is
     /// gone.
     ///
     /// Returns `true` when a locally originated route was removed and
     /// `false` when the key was not locally originated (never
-    /// `originate`d, or already unoriginated) — nothing changes in that
+    /// `originate`d, or already unoriginated) - nothing changes in that
     /// case, matching FRR/BIRD `no network` on an absent statement.
     pub fn unoriginate(&mut self, key: &RouteKey) -> bool {
         if let Some(originated) = self.originated.remove(key) {
@@ -2560,7 +2558,7 @@ impl DefaultRouter {
     ///
     /// A static route wins over every other protocol except Connected
     /// (admin distance 0) and competes with BGP-originated routes
-    /// (FRR's local distance 200) by admin distance — the FRR/BIRD
+    /// (FRR's local distance 200) by admin distance - the FRR/BIRD
     /// model. When `next_hop` is `None`, the route is a blackhole (FRR
     /// `ip route <prefix> Null0`, BIRD `route <prefix> blackhole`).
     pub fn install_static(
@@ -2593,7 +2591,7 @@ impl DefaultRouter {
             // (the reselect the redistribution and protocol-runtime
             // paths run), so the events, the redistribution pipe, the
             // BMP monitor and the egress diff all run against the
-            // fresh ranking — the wholesale `install_set` of the
+            // fresh ranking - the wholesale `install_set` of the
             // single static would instead drop every other path for
             // the key from the Loc-RIB.
             self.reselect(&key);
@@ -2603,7 +2601,7 @@ impl DefaultRouter {
         self.pending_events
             .push(RouterEvent::RouteInstalled(route.clone()));
         // Push the static through any matching `[[redistribute]]
-        // static -> bgp|ospf|ospf3` pipe — the existing
+        // static -> bgp|ospf|ospf3` pipe - the existing
         // `apply_cross_protocol_config` order installs pipes BEFORE
         // static routes, so the pipes' startup-time Loc-RIB scan
         // (see [`Self::add_redistribution_pipe`]) does not see the
@@ -2631,7 +2629,7 @@ impl DefaultRouter {
         }
     }
 
-    /// Read-only access to the operator-configured static routes —
+    /// Read-only access to the operator-configured static routes -
     /// the daemon's reload path diffs the configured set against
     /// this map and removes dropped entries.
     pub fn static_routes(&self) -> &BTreeMap<RouteKey, Route> {
@@ -2644,7 +2642,7 @@ impl DefaultRouter {
     /// default for directly-connected networks) so it wins over a
     /// static route of the same prefix (admin distance 1) and competes
     /// with the dynamic protocols' lower preferences only by admin
-    /// distance — exactly the priority table every routing daemon
+    /// distance - exactly the priority table every routing daemon
     /// implements. The route's `tag` slot is left at `None` (the tag
     /// is operator-controlled via `[[redistribute]] tag`); the
     /// interface attribution is carried in the route's `origin.peer`
@@ -2659,7 +2657,7 @@ impl DefaultRouter {
     /// A connected route with a blackhole `next_hop = None` is
     /// permitted (a point-to-point /32 or /128 the kernel reports
     /// without a gateway). When `next_hop` is `Some`, it is the
-    /// interface's own address — the route is the network the
+    /// interface's own address - the route is the network the
     /// interface sits on.
     pub fn install_connected(
         &mut self,
@@ -2707,7 +2705,7 @@ impl DefaultRouter {
         self.pending_events
             .push(RouterEvent::RouteInstalled(route.clone()));
         // Push the connected route through any matching
-        // `[[redistribute]] connected -> bgp|ospf|ospf3` pipe —
+        // `[[redistribute]] connected -> bgp|ospf|ospf3` pipe -
         // mirrors the `install_static` call so a connected route the
         // daemon enumerates from the kernel interface table at startup
         // flows into the target protocol without waiting for a
@@ -2733,7 +2731,7 @@ impl DefaultRouter {
         }
     }
 
-    /// Read-only access to the kernel-enumerated connected routes —
+    /// Read-only access to the kernel-enumerated connected routes -
     /// the daemon's reload path diffs the freshly-enumerated set
     /// against this map and removes entries that disappeared (interface
     /// address removed, interface deleted) and installs ones that
@@ -2754,7 +2752,7 @@ impl DefaultRouter {
     }
 
     /// The prefixes of every registered BGP route aggregate (RFC
-    /// 4271 §9.2.2.2), in stable prefix order. Mirrors
+    /// 4271 section 9.2.2.2), in stable prefix order. Mirrors
     /// [`Self::originated_keys`] for the drain worker: the snapshot
     /// is the queue; the caller drops the lock before calling
     /// [`Self::remove_aggregate`].
@@ -2762,7 +2760,7 @@ impl DefaultRouter {
         self.aggregates.keys().copied().collect()
     }
 
-    /// Register a BGP route aggregate (RFC 4271 §9.2.2.2) with the
+    /// Register a BGP route aggregate (RFC 4271 section 9.2.2.2) with the
     /// default options (`summary_only = false`, `as_set = false`):
     /// the aggregate is originated with a zeroed AS_PATH,
     /// ATOMIC_AGGREGATE, and AGGREGATOR attributes while at least one
@@ -2772,14 +2770,14 @@ impl DefaultRouter {
     ///
     /// This is the BIRD `aggregate` / FRR `aggregate-address` equivalent
     /// for the no-qualifier form. Use [`Self::add_aggregate_with_options`]
-    /// for the FRR `aggregate-address … summary-only` / `… as-set`
+    /// for the FRR `aggregate-address ... summary-only` / `... as-set`
     /// qualifier forms.
     pub fn add_aggregate(&mut self, prefix: lr_core::addr::Prefix) {
         self.aggregates.insert(prefix, AggregateOptions::default());
         self.recompute_aggregates();
     }
 
-    /// Register a BGP route aggregate (RFC 4271 §9.2.2.2) with the
+    /// Register a BGP route aggregate (RFC 4271 section 9.2.2.2) with the
     /// supplied [`AggregateOptions`]. Re-registering an existing prefix
     /// replaces its options (matches FRR's last-write-wins semantics
     /// when the same `aggregate-address` line appears twice in a
@@ -2790,7 +2788,7 @@ impl DefaultRouter {
     ///
     /// When the `summary_only` flag changes (turning suppression on or
     /// off), the more-specific routes' export pipeline must be re-flushed
-    /// for the change to take effect on the Adj-RIB-Out — the
+    /// for the change to take effect on the Adj-RIB-Out - the
     /// per-prefix `export_work_for` was last computed against the old
     /// flag, and the router does not auto-flush every affected prefix
     /// when an aggregate is re-registered. This method walks the
@@ -2823,7 +2821,7 @@ impl DefaultRouter {
 
     /// Re-run [`Self::export_selection`] for every Loc-RIB prefix more-
     /// specific than `agg`. Used by [`Self::add_aggregate_with_options`]
-    /// when the `summary_only` flag changes — the more-specific routes'
+    /// when the `summary_only` flag changes - the more-specific routes'
     /// export state was last computed against the old flag, and the
     /// router needs a fresh `export_work_for` for each affected prefix
     /// so the Adj-RIB-Out diff reflects the new suppression policy.
@@ -2858,7 +2856,7 @@ impl DefaultRouter {
     }
 
     /// True when `key`'s prefix is more-specific than a registered
-    /// `summary_only` aggregate (RFC 4271 §9.2.2.2 c) — the route must
+    /// `summary_only` aggregate (RFC 4271 section 9.2.2.2 c) - the route must
     /// not be exported to any peer; only the aggregate is advertised.
     /// The aggregate's own prefix is not more-specific than itself, so
     /// the aggregate escapes this filter. Used by [`Self::export_work_for`]
@@ -2877,7 +2875,7 @@ impl DefaultRouter {
     /// When an aggregate carries [`AggregateOptions::as_set`], the
     /// aggregate's AS_PATH is rebuilt with an `AS_SET` segment
     /// enumerating every AS that contributed a more-specific route
-    /// (RFC 4271 §9.2.2.2 d); the aggregate is re-originated when the
+    /// (RFC 4271 section 9.2.2.2 d); the aggregate is re-originated when the
     /// contributing-AS set changes so the wire AS_SET tracks the live
     /// Loc-RIB.
     ///
@@ -2900,7 +2898,7 @@ impl DefaultRouter {
     }
 
     /// Recompute only the aggregates whose covered range includes
-    /// `changed` — the aggregates whose contributing set a Loc-RIB
+    /// `changed` - the aggregates whose contributing set a Loc-RIB
     /// change for that one key can affect. Every other aggregate's
     /// contributing set is untouched by the change, so re-evaluating
     /// it would reach the same verdict.
@@ -2926,7 +2924,7 @@ impl DefaultRouter {
     /// Re-evaluate one aggregate against the live Loc-RIB: originate
     /// it while at least one more-specific route is present, withdraw
     /// it when the last specific disappears, and rebuild the RFC 4271
-    /// §9.2.2.2 d AS_SET when the contributing-AS set shifts.
+    /// section 9.2.2.2 d AS_SET when the contributing-AS set shifts.
     fn recompute_aggregate(&mut self, agg: &lr_core::addr::Prefix, options: &AggregateOptions) {
         let family = match agg.addr {
             lr_core::addr::IpAddr::V4(_) => NlriFamily::IPV4_UNICAST,
@@ -2937,12 +2935,12 @@ impl DefaultRouter {
         // (the contributing routes for AS_SET construction and the
         // presence/withdraw decision). Range-bounded: the previous
         // shape snapshotted the whole Loc-RIB (best route of every
-        // key, attributes cloned) once per re-select — an O(R) walk
+        // key, attributes cloned) once per re-select - an O(R) walk
         // every imported route paid during a convergence with a
         // registered aggregate.
         //
-        // Only an `as_set` aggregate needs the routes themselves —
-        // the RFC 4271 §9.2.2.2 d construction input. Every other
+        // Only an `as_set` aggregate needs the routes themselves -
+        // the RFC 4271 section 9.2.2.2 d construction input. Every other
         // aggregate needs the presence + ORIGIN verdict alone, so it
         // takes the lean origin walk instead of the attribute-clone
         // walk; the contributing walk is O(paths under the
@@ -2958,7 +2956,7 @@ impl DefaultRouter {
             } else {
                 Vec::new()
             };
-        // RFC 4271 §9.2.2.2 ORIGIN rule: any contributing route with
+        // RFC 4271 section 9.2.2.2 ORIGIN rule: any contributing route with
         // ORIGIN INCOMPLETE makes the aggregate INCOMPLETE; otherwise
         // any EGP contributor makes it EGP; only when every
         // contributor is IGP does the aggregate carry IGP. FRR's
@@ -2992,15 +2990,15 @@ impl DefaultRouter {
         } else {
             lr_bgp::path::OriginKind::Igp as u8
         };
-        // RFC 4271 §9.2.2.2: the AGGREGATOR carries "the AS number and
+        // RFC 4271 section 9.2.2.2: the AGGREGATOR carries "the AS number and
         // BGP Identifier of the last BGP speaker that performed route
         // aggregation". The identity comes from a live session, falling
         // back to the one cached from the first BGP session the
-        // instance ever had — an aggregate computed with every peer
+        // instance ever had - an aggregate computed with every peer
         // torn down (or a pure-origination instance) still names the
         // speaker. With no identity ever known the attribute is
-        // omitted: it is optional (RFC 4271 §4.3), and the historical
-        // `(AS 0, 0.0.0.0)` fallback put an AS 0 on the wire — RFC
+        // omitted: it is optional (RFC 4271 section 4.3), and the historical
+        // `(AS 0, 0.0.0.0)` fallback put an AS 0 on the wire - RFC
         // 7607 forbids emitting it, and a compliant peer answers by
         // discarding the whole route.
         let aggregator_identity = self
@@ -3014,14 +3012,14 @@ impl DefaultRouter {
             })
             .or(self.bgp_speaker_identity);
         let already_originated = self.originated.contains_key(&key);
-        // RFC 4271 §9.2.2.2 d: when `as_set` is set, the aggregate's
+        // RFC 4271 section 9.2.2.2 d: when `as_set` is set, the aggregate's
         // AS_PATH carries an `AS_SET` segment enumerating every AS
         // that contributed a more-specific route. The set is rebuilt
         // from the contributing routes' AS_PATHs on every recompute;
         // a single segment holds the unique ASes in stable ascending
         // order so the wire encoding is deterministic for a given
-        // Loc-RIB (RFC 4271 §5.1.2 does not constrain the order,
-        // but BIRD sorts the set numerically — match that to keep
+        // Loc-RIB (RFC 4271 section 5.1.2 does not constrain the order,
+        // but BIRD sorts the set numerically - match that to keep
         // tests stable and the wire diff-free across recomputes).
         let contributing_ases: Vec<lr_core::addr::Asn> = if options.as_set {
             let mut set: BTreeSet<u32> = BTreeSet::new();
@@ -3031,7 +3029,7 @@ impl DefaultRouter {
                         // AS_SEQUENCE / AS_SET members both contribute
                         // their AS numbers; AS_CONFED_* segments are
                         // local to the confederation and do not cross
-                        // the aggregate boundary (RFC 5065 §6).
+                        // the aggregate boundary (RFC 5065 section 6).
                         if matches!(
                             seg.kind,
                             lr_bgp::path::AsPathType::Sequence | lr_bgp::path::AsPathType::Set
@@ -3049,8 +3047,8 @@ impl DefaultRouter {
         };
         // Re-originate the aggregate when a wire-shape input shifted:
         // the AS_SET under `as_set` (the contributing ASes move as
-        // specifics come and go) or the §9.2.2.2 ORIGIN (a specific
-        // whose origin flips IGP → INCOMPLETE with an unchanged
+        // specifics come and go) or the section 9.2.2.2 ORIGIN (a specific
+        // whose origin flips IGP -> INCOMPLETE with an unchanged
         // contributing-AS set). The re-origination path is
         // `unoriginate` followed by the standard originate path
         // below, mirroring the summary-only / withdraw + re-install
@@ -3108,16 +3106,16 @@ impl DefaultRouter {
             attrs.insert(PathAttribute::new(
                 PathAttrFlags::new().set_transitive(true),
                 AttrType::Origin,
-                // RFC 4271 §9.2.2.2: the contributing routes decide —
+                // RFC 4271 section 9.2.2.2: the contributing routes decide -
                 // see `aggregate_origin` above.
                 vec![aggregate_origin],
             ));
             if options.as_set {
-                // RFC 4271 §9.2.2.2 d: build an AS_SET segment
+                // RFC 4271 section 9.2.2.2 d: build an AS_SET segment
                 // carrying every contributing AS. `ATOMIC_AGGREGATE`
-                // is omitted in this mode — the AS_SET itself is the
+                // is omitted in this mode - the AS_SET itself is the
                 // signal that the path may be incomplete (RFC 4271
-                // §5.1.4: ATOMIC_AGGREGATE "MUST NOT be used when
+                // section 5.1.4: ATOMIC_AGGREGATE "MUST NOT be used when
                 // the BGP speaker aggregates ... and includes the
                 // AS_PATH ... in the AS_SET").
                 let as_path = lr_bgp::path::AsPath {
@@ -3144,15 +3142,15 @@ impl DefaultRouter {
                 ));
             }
             // The AGGREGATOR rides the route only when a speaker
-            // identity is known — see the lookup above.
+            // identity is known - see the lookup above.
             if let Some((local_as, bgp_id)) = aggregator_identity {
                 let mut agg_val = Vec::with_capacity(8);
                 agg_val.extend_from_slice(&local_as.to_be_bytes());
                 agg_val.extend_from_slice(&bgp_id.to_v4_bytes());
                 attrs.insert(PathAttribute::new(
-                    // AGGREGATOR is optional transitive (RFC 4271 §4.3,
+                    // AGGREGATOR is optional transitive (RFC 4271 section 4.3,
                     // flags 0xC0). BIRD rejects a non-optional AGGREGATOR
-                    // with "Malformed attribute - conflicting flags" —
+                    // with "Malformed attribute - conflicting flags" -
                     // caught live in the aggregate_bird.sh interop.
                     PathAttrFlags::new().set_optional(true).set_transitive(true),
                     AttrType::Aggregator,
@@ -3189,7 +3187,7 @@ impl DefaultRouter {
                 // Flush the export pipeline for the aggregate: this
                 // origination fires from `apply_selection` (a specific
                 // just arrived) while the peer sessions are already
-                // Established — without the flush the aggregate sits
+                // Established - without the flush the aggregate sits
                 // in the Loc-RIB but is never queued into any
                 // Adj-RIB-Out (the session-up full sync has already
                 // run). Mirrors the `export_selection` tail of
@@ -3206,7 +3204,7 @@ impl DefaultRouter {
         self.loc_rib.len()
     }
 
-    /// A shared handle to the Loc-RIB (issue #101 — the
+    /// A shared handle to the Loc-RIB (issue #101 - the
     /// multi-threaded RIB read path). The handle keeps the same RIB
     /// the router writes: every method on it takes the per-family
     /// shard locks, so a reader iterating IPv6 never waits for an
@@ -3224,7 +3222,7 @@ impl DefaultRouter {
             .iter()
             .map(|(id, state)| {
                 // Per-session count from the incremental per-origin
-                // counters — the session's two origin slots hold
+                // counters - the session's two origin slots hold
                 // exactly its paths, and the counters stay exact
                 // across feeds, withdrawals and retention purges. The
                 // previous `iter_origin().count()` range walk visited
@@ -3337,11 +3335,11 @@ impl DefaultRouter {
 
     // ----- import pipeline -----
 
-    /// RFC 8212 §3 classification for one session: `(deny_import,
+    /// RFC 8212 section 3 classification for one session: `(deny_import,
     /// deny_export)`. Both are false unless the mode is enabled and the
     /// session is an external BGP session (eBGP or confederation
-    /// boundary, per §1); for those, a direction is denied exactly when
-    /// the embedder declared no explicit policy for it. Pure — callers
+    /// boundary, per section 1); for those, a direction is denied exactly when
+    /// the embedder declared no explicit policy for it. Pure - callers
     /// with a `&mut self` handle the one-time log latching themselves.
     fn rfc8212_denies(&self, session: u64) -> (bool, bool) {
         if !self.ebgp_requires_policy {
@@ -3360,7 +3358,7 @@ impl DefaultRouter {
     }
 
     /// Re-run the full import pipeline for routes an import hook
-    /// previously dropped — the RFC 2439 §4.8.7 reuse step: the
+    /// previously dropped - the RFC 2439 section 4.8.7 reuse step: the
     /// damping hook held the newest announcement of a suppressed
     /// prefix, and the decay ticker calls this once the figure of
     /// merit falls below the reuse threshold. The routes pass through
@@ -3383,7 +3381,7 @@ impl DefaultRouter {
     /// import hook chain runs: the RFC 8212 policy-less-external
     /// check, the safety net (with the per-peer `allowas-in`
     /// tolerance) and `enforce-first-as`. Shared by the live import
-    /// path and [`Self::soft_reconfig_inbound`] — a soft
+    /// path and [`Self::soft_reconfig_inbound`] - a soft
     /// reconfiguration re-applies the whole import pipeline (FRR's
     /// `clear soft in` walks the retained Adj-RIB-In through
     /// `bgp_update`, which carries the same gates), so a gate whose
@@ -3391,8 +3389,8 @@ impl DefaultRouter {
     /// safety net) takes effect on the retained routes too. Returns
     /// `false` when the route is rejected (the reason is logged).
     fn import_admission(&mut self, route: &Route, is_ebgp: bool) -> bool {
-        // RFC 8212 §3: routes from an external peer with no explicit
-        // import policy are not eligible for the decision process —
+        // RFC 8212 section 3: routes from an external peer with no explicit
+        // import policy are not eligible for the decision process -
         // drop them before Adj-RIB-In (a policy-less peer must not
         // leak a single route into the pipeline).
         let (rfc8212_deny_import, _) = self.rfc8212_denies(route.origin.peer);
@@ -3403,13 +3401,13 @@ impl DefaultRouter {
             if !st.warned_import {
                 st.warned_import = true;
                 self.pending_events.push(RouterEvent::Log(format!(
-                    "session {session}: no import policy — discarding received routes (RFC 8212), e.g. {prefix}"
+                    "session {session}: no import policy - discarding received routes (RFC 8212), e.g. {prefix}"
                 )));
             }
             return false;
         }
         if let Some(net) = &self.safety {
-            // The borrow of `self.safety` ends with `check` — the
+            // The borrow of `self.safety` ends with `check` - the
             // tolerance verdict below borrows `self` mutably (it logs
             // into `pending_events`).
             let violation = net.check(route, is_ebgp).err();
@@ -3419,7 +3417,7 @@ impl DefaultRouter {
                 }
                 // Admitted under the per-peer tolerance: the remaining
                 // admission gates below still run. The tolerance
-                // relaxes the AS_PATH loop check only — a peer whose
+                // relaxes the AS_PATH loop check only - a peer whose
                 // path carries the local AS but does not start with
                 // its own AS is still a forged UPDATE, and
                 // `enforce-first-as` (FRR `bgp enforce-first-as`) must
@@ -3428,7 +3426,7 @@ impl DefaultRouter {
         }
         // FRR `bgp enforce-first-as`: for an external BGP peer, the
         // leftmost AS of the first AS_PATH sequence segment must equal
-        // the peer's AS — a peer that did not prepend its own AS is
+        // the peer's AS - a peer that did not prepend its own AS is
         // either misconfigured or forging the path. The check is
         // silent when there is no AS_PATH at all (the safety net's
         // `reject_empty_as_path_ebgp` knob handles that case if the
@@ -3446,15 +3444,15 @@ impl DefaultRouter {
     /// FRR `neighbor X allowas-in N` / BIRD `allow local as`: a
     /// per-peer tolerance of `N > 0` admits a route whose AS_PATH
     /// contains the local AS up to N times, overriding the safety
-    /// net's AS_PATH loop checks (RFC 4271 §9.1.2) — both the strict
+    /// net's AS_PATH loop checks (RFC 4271 section 9.1.2) - both the strict
     /// `AsLoop` gate and the `ExcessiveAsLoop` count gate: FRR's
     /// tolerance admits up to N occurrences whichever loop knob
-    /// would have fired. iBGP is exempt — FRR/BIRD scope the
+    /// would have fired. iBGP is exempt - FRR/BIRD scope the
     /// relaxation to eBGP sessions.
     ///
     /// The return value is the verdict on the *loop check alone*.
     /// `true` means the caller keeps walking the remaining admission
-    /// gates, not that the route is in — an early `true` here used to
+    /// gates, not that the route is in - an early `true` here used to
     /// skip `enforce-first-as`, letting a path that the peer never
     /// started with its own AS through on a tolerance-configured peer.
     fn allowas_in_admits(
@@ -3523,7 +3521,7 @@ impl DefaultRouter {
     /// session logs the full `detail`; every later one counts, one
     /// line per decade crossing carries the running total, and
     /// `teardown_bgp_session` logs the final count. Bounded volume
-    /// for any table size — see `SessionPolicy::gate_rejections`.
+    /// for any table size - see `SessionPolicy::gate_rejections`.
     fn log_admission_rejection(&mut self, session: u64, detail: String) {
         let st = self.session_policy.entry(session).or_default();
         st.gate_rejections = st.gate_rejections.saturating_add(1);
@@ -3541,7 +3539,7 @@ impl DefaultRouter {
     }
 
     /// Check the negotiated per-prefix receive cap for new path IDs
-    /// (draft-ietf-idr-addpath-paths-limit-00 §§3–5).
+    /// (draft-ietf-idr-addpath-paths-limit-00 section section 3-5).
     fn exceeded_paths_limit(
         &self,
         route: &Route,
@@ -3575,14 +3573,14 @@ impl DefaultRouter {
                     route.key.prefix
                 )));
             }
-            // §4: when the operator chose to terminate the peering
+            // section 4: when the operator chose to terminate the peering
             // over the excess (and supplied a wire value for the
-            // still-TBD subcode — §7.2), send the Cease /
+            // still-TBD subcode - section 7.2), send the Cease /
             // "Maximum Number of Paths Reached" NOTIFICATION with
             // the Figure 2 Data field (AFI, SAFI, the advertised
             // limit). Like the max-prefix teardown, the message
             // is queued and flushed; the peer closes on receipt
-            // (RFC 4271 §6.5) and the ordinary teardown path
+            // (RFC 4271 section 6.5) and the ordinary teardown path
             // purges or retains the session's routes.
             if action == lr_bgp::PathsLimitAction::Teardown {
                 if let Some(subcode) = cease_subcode {
@@ -3624,7 +3622,7 @@ impl DefaultRouter {
         }
         // Exchange plane (feature `exchange-plane`): snapshot the
         // private record store off the raw route before the admission
-        // gates run — the store is surfaced only if the route is
+        // gates run - the store is surfaced only if the route is
         // admitted, but the route is consumed by the pipeline.
         #[cfg(feature = "exchange-plane")]
         let xp_store: Option<(u8, std::vec::Vec<u8>)> = route
@@ -3636,7 +3634,7 @@ impl DefaultRouter {
                 lr_bgp::extensions::exchange_plane::load_store(a.value)
                     .map(|(k, payload)| (k, payload.to_vec()))
             });
-        // W2.4 — FRR soft-reconfiguration inbound: retain the raw
+        // W2.4 - FRR soft-reconfiguration inbound: retain the raw
         // received route in the pre-policy RIB before any safety net
         // or import hook runs. Only peers with `soft_reconfig_inbound`
         // on pay the memory cost; the snapshot is consumed by
@@ -3658,7 +3656,7 @@ impl DefaultRouter {
             }
             // The pre-policy snapshot shares the RIB's intern table, so
             // its bags merge onto the same canonical instances the
-            // post-hook store holds — the raw and the filtered view of
+            // post-hook store holds - the raw and the filtered view of
             // one route share one bag wherever the hooks changed
             // nothing.
             route.attributes = self.loc_rib.intern_attributes(&mut route.attributes);
@@ -3680,15 +3678,15 @@ impl DefaultRouter {
         // Adj-RIB-In entry, the Loc-RIB's selected set and the
         // Adj-RIB-Out copy all Arc-clone this instance), instead of a
         // private bag per route. A hook that rewrote the bag interned
-        // here still deduplicates — equal rewrites of equal inputs
+        // here still deduplicates - equal rewrites of equal inputs
         // produce equal bags.
         route.attributes = self.loc_rib.intern_attributes(&mut route.attributes);
         let key = route.key.clone();
         let origin = route.origin;
         let session = origin.peer;
-        // Track re-advertised routes while the session is resynchronizing
-        // after a restart (RFC 4724 §4.2: at EoR, unrefreshed stale routes
-        // are deleted; RFC 9494 §4.2 keeps the LLST timer running until
+        // Track re-advertised routes while the session is resynchronizing after
+        // a restart (RFC 4724 section 4.2: at EoR, unrefreshed stale routes are
+        // deleted; RFC 9494 section 4.2 keeps the LLST timer running until
         // then).
         if let Some(state) = self.restart_family_mut(session, key.family) {
             state.refreshed.insert((key.clone(), route.path_id), true);
@@ -3711,16 +3709,16 @@ impl DefaultRouter {
         self.check_max_prefix(session);
         // Exchange plane (feature `exchange-plane`): surface the
         // record set the route carried. Only admitted routes reach this
-        // point — records of routes dropped by policy/safety die with
+        // point - records of routes dropped by policy/safety die with
         // them.
         #[cfg(feature = "exchange-plane")]
         self.consume_exchange_plane_store(session, &key, xp_store);
     }
 
     /// Exchange plane (feature `exchange-plane`): expose a record
-    /// set from a freshly admitted route — the scope-1 classes go to
+    /// set from a freshly admitted route - the scope-1 classes go to
     /// the log + the typed accessor, Partial-bit forwarding material
-    /// bumps the partial-transit counter (design §7). The store itself
+    /// bumps the partial-transit counter (design section 7). The store itself
     /// stays on the route for the egress re-sign path.
     #[cfg(feature = "exchange-plane")]
     fn consume_exchange_plane_store(
@@ -3771,11 +3769,11 @@ impl DefaultRouter {
     /// FRR `bgp enforce-first-as` check: return `Some(log)` when the
     /// route's AS_PATH leftmost sequence segment's first AS does not
     /// equal the session's peer AS (the peer did not prepend its own
-    /// AS — either a forgery or a misconfiguration). Returns `None`
+    /// AS - either a forgery or a misconfiguration). Returns `None`
     /// when the route is acceptable, when the route carries no
     /// AS_PATH (the safety net handles the empty case), or when the
     /// session is not a known BGP peer (no peer AS to compare
-    /// against — fail-open to keep the import pipeline moving).
+    /// against - fail-open to keep the import pipeline moving).
     ///
     /// The route attributes have already been through the BGP FSM's
     /// normalize step (see `lr-bgp::fsm`): AS4_PATH (RFC 4893) is
@@ -3784,8 +3782,8 @@ impl DefaultRouter {
     /// [`PathAttributes::as_path`] (which always reads 4-byte) rather
     /// than guessing the wire width from the tag.
     ///
-    /// Only AS_SEQUENCE / AS_CONFED_SEQUENCE segments participate —
-    /// RFC 4271 §5.1.2 puts the "first AS" in the leftmost
+    /// Only AS_SEQUENCE / AS_CONFED_SEQUENCE segments participate -
+    /// RFC 4271 section 5.1.2 puts the "first AS" in the leftmost
     /// AS_SEQUENCE. An AS_SET on the left has no single "first AS",
     /// so we fall back to `None` (do not reject) for that shape; the
     /// safety net covers the genuinely malformed cases.
@@ -3798,10 +3796,10 @@ impl DefaultRouter {
         // Read the AS_PATH straight off the bag: this check runs per
         // eBGP route while `enforce-first-as` is armed, and building
         // the map form (one heap allocation per attribute the route
-        // carries) to read one attribute paid it 2×N allocations.
+        // carries) to read one attribute paid it 2xN allocations.
         let path = lr_bgp::path::as_path_from_bag(&route.attributes)?;
         // Find the leftmost AS_SEQUENCE / AS_CONFED_SEQUENCE segment
-        // and inspect its first AS — FRR's "first AS" is the one the
+        // and inspect its first AS - FRR's "first AS" is the one the
         // peer is supposed to prepend when advertising eBGP.
         for seg in &path.segments {
             if !matches!(
@@ -3815,27 +3813,27 @@ impl DefaultRouter {
                     return None;
                 }
                 return Some(format!(
-                    "enforce-first-as: session {session} rejected {} — first AS {} != peer AS {}",
+                    "enforce-first-as: session {session} rejected {} - first AS {} != peer AS {}",
                     route.key.prefix, first.0, peer_as.0
                 ));
             }
-            // Empty sequence segment — keep scanning; the safety
+            // Empty sequence segment - keep scanning; the safety
             // net's `reject_empty_as_path_ebgp` covers this shape.
         }
         None
     }
 
     /// Count how many times the local AS appears in the route's
-    /// normalized AS_PATH (W2.3 — FRR `neighbor X allowas-in N` /
+    /// normalized AS_PATH (W2.3 - FRR `neighbor X allowas-in N` /
     /// BIRD `allow local as`). Uses the FSM-normalized canonical
     /// AS_PATH (always 4-byte after the `lr-bgp` codec's AS4_PATH
-    /// merge) via `PathAttributes::as_path()` — fixes the latent
+    /// merge) via `PathAttributes::as_path()` - fixes the latent
     /// width-guessing bug in the safety net's `local_as_count`
     /// (which treats tag-2 AS_PATH as 2-byte even after the FSM
     /// rewrites it to 4-byte).
     ///
     /// Counts AS_SEQUENCE and AS_CONFED_SEQUENCE segments only (RFC
-    /// 4271 §5.1.2 puts the loop check on ordered segments). AS_SET
+    /// 4271 section 5.1.2 puts the loop check on ordered segments). AS_SET
     /// and AS_CONFED_SET membership is also counted by FRR's
     /// implementation, so we follow parity.
     fn count_local_as(&self, route: &Route) -> u32 {
@@ -3844,7 +3842,7 @@ impl DefaultRouter {
             Some(SessionState::Bgp { peer, .. }) => peer.config().local_as,
             _ => return 0,
         };
-        // Bag-form read — see `check_first_as` for why this must not
+        // Bag-form read - see `check_first_as` for why this must not
         // rebuild the map form.
         let Some(path) = lr_bgp::path::as_path_from_bag(&route.attributes) else {
             return 0;
@@ -3864,8 +3862,8 @@ impl DefaultRouter {
     /// [`RouterEvent::MaxPrefixThreshold`] once when the early-warning
     /// percentage is crossed, and [`RouterEvent::MaxPrefixExceeded`] once
     /// when the hard limit is hit. For `Teardown`/`Restart` the session is
-    /// closed with a NOTIFICATION CEASE (subcode 1 — "Maximum Number of
-    /// Prefixes Reached", RFC 4486 §3/§4).
+    /// closed with a NOTIFICATION CEASE (subcode 1 - "Maximum Number of
+    /// Prefixes Reached", RFC 4486 section 3/section 4).
     fn check_max_prefix(&mut self, session: u64) {
         // Read the config without borrowing self mutably.
         let (limit, action, threshold_pct, restart_time) = match self.sessions.get(&session) {
@@ -3884,7 +3882,7 @@ impl DefaultRouter {
             _ => return, // not a BGP session
         };
         // The per-session Adj-RIB-In count is maintained incrementally on
-        // every install/withdraw/purge — no whole-RIB scan per install.
+        // every install/withdraw/purge - no whole-RIB scan per install.
         let count: u32 = self
             .max_prefix_state
             .get(&session)
@@ -3943,8 +3941,8 @@ impl DefaultRouter {
                             action.name()
                         )));
                         // Tear the session down with a CEASE NOTIFICATION
-                        // (subcode 1 — "Maximum Number of Prefixes
-                        // Reached", RFC 4486 §3).
+                        // (subcode 1 - "Maximum Number of Prefixes
+                        // Reached", RFC 4486 section 3).
                         if let Some(SessionState::Bgp { peer, .. }) =
                             self.sessions.get_mut(&session)
                         {
@@ -3964,7 +3962,7 @@ impl DefaultRouter {
         // Notify import hooks that a route has been withdrawn. The
         // notification fires for every withdraw, including routes
         // that were dropped by an import hook (never made it into
-        // Adj-RIB-In) — RFC 2439 damping needs every flap event to
+        // Adj-RIB-In) - RFC 2439 damping needs every flap event to
         // keep its figure-of-merit accurate. The hook's return is
         // informational only; it cannot "drop" a withdraw.
         //
@@ -3983,10 +3981,10 @@ impl DefaultRouter {
                 st.count = st.count.saturating_sub(1);
             }
             // A redistributed copy sourced from this peer path goes
-            // with it (a BGP→BGP pipe re-originated the peer-learned
+            // with it (a BGP->BGP pipe re-originated the peer-learned
             // route; the copy carries the peer's session handle as
             // its origin.peer). Copies sourced from other
-            // contributions survive — their sources are still alive.
+            // contributions survive - their sources are still alive.
             self.unredistribute_route_sourced_by(key, origin.peer);
             self.reselect(key);
         }
@@ -3999,7 +3997,7 @@ impl DefaultRouter {
     }
 
     /// True when peer paths (Adj-RIB-In) hold `key` and no non-BGP
-    /// surface does — the shape in which every candidate the merged
+    /// surface does - the shape in which every candidate the merged
     /// decision process would rank is a BGP path, so
     /// [`Self::reselect`] installs the full ranked set (all-BGP
     /// branch) instead of the zebra-layer winner alone. The
@@ -4009,7 +4007,7 @@ impl DefaultRouter {
     /// mixed set the reselect would reduce the key to the zebra
     /// winner and could drop the originated path from the export set
     /// (a `network` statement must keep advertising while another
-    /// protocol wins the forwarding slot — bgpd still advertises its
+    /// protocol wins the forwarding slot - bgpd still advertises its
     /// locally originated path when zebra prefers the other copy).
     fn peer_paths_only_hold(&self, key: &RouteKey) -> bool {
         self.adj_rib_in.contains_key(key)
@@ -4064,13 +4062,13 @@ impl DefaultRouter {
         // router-side maps are keyed by `RouteKey` themselves,
         // so a `get` reaches their candidate directly. The previous
         // shape filtered every route of every peer out of `iter_all`
-        // and `.values()` — one whole-table scan per re-selected
+        // and `.values()` - one whole-table scan per re-selected
         // prefix, which a full-table convergence pays once per
-        // imported route (O(R²)).
+        // imported route (O(R^2)).
         //
         // The redistributed copy is a candidate like the others:
         // every contribution to the key must enter the same ranking,
-        // or the two candidate sets diverge — the ranking that
+        // or the two candidate sets diverge - the ranking that
         // produced the copy (Adj-RIB-In paths plus the copy, nothing
         // else) silently evicted a static/connected/direct candidate
         // it never saw, while a later re-select excluded the copy and
@@ -4093,10 +4091,10 @@ impl DefaultRouter {
         let ranked: Vec<Route> = if candidates.is_empty() {
             Vec::new()
         } else if candidates.iter().all(|r| r.protocol == Protocol::Bgp) {
-            // §Hooks 3: pre-best-path candidate tiering.
+            // section Hooks 3: pre-best-path candidate tiering.
             // When a live peer-health lookup is installed, query the
             // CURRENT per-(peer, AFI/SAFI) tier for each candidate
-            // (not a stamp frozen at import time — a route imported
+            // (not a stamp frozen at import time - a route imported
             // while the peer was at L0 must be deprefed when the peer
             // later escalates). Restrict the candidate set to the
             // lowest non-empty health tier; fall back to all
@@ -4105,7 +4103,7 @@ impl DefaultRouter {
             // degraded"). Then rank the restricted set with the
             // standard comparator.
             //
-            // §Recovery: stale paths are excluded from
+            // section Recovery: stale paths are excluded from
             // the ECMP / add-path set. The best path is always kept
             // (even if stale) so the prefix stays reachable in the
             // all-degraded fallback.
@@ -4117,8 +4115,8 @@ impl DefaultRouter {
             // every candidate ranks.
             //
             // Every step below works on the owned candidate set in
-            // place — the tier restriction retains, the ranking
-            // shuffles, the stale filter retains again — so the
+            // place - the tier restriction retains, the ranking
+            // shuffles, the stale filter retains again - so the
             // ranked set the Loc-RIB receives is the candidate set
             // the collection step already paid for. The previous
             // shape ranked a `Vec<&Route>` borrowed from the
@@ -4136,18 +4134,18 @@ impl DefaultRouter {
                     BestPath::tiered_retain(&mut candidates);
                 }
             }
-            // §Hooks 4: selection hooks run inside the comparator —
+            // section Hooks 4: selection hooks run inside the comparator -
             // the first hook that returns Some(Ordering) decides the
             // pair, the standard comparator orders the rest. This is
             // the surface `hooks_mut().selection` promises (the
             // peer-health shadow-best-path divergence counter rides
             // it; a hook that always defers leaves the ranking
-            // unchanged). An empty chain — the default — takes the
+            // unchanged). An empty chain - the default - takes the
             // plain comparator with no per-pair dispatch: selection is
             // the hot path of a full-table convergence. The ordering
             // itself is the insertion-based `stable_rank`, never
             // `sort_by`: the same-neighbor MED rule (RFC 4271
-            // §9.1.2.2 (c)) makes the comparator non-total across
+            // section 9.1.2.2 (c)) makes the comparator non-total across
             // candidates, and `sort_by` aborts on inconsistent
             // comparators.
             if self.hooks.selection.is_empty() {
@@ -4203,10 +4201,10 @@ impl DefaultRouter {
         // pipeline either: the egress walk clones and strips every
         // candidate per session only for the Adj-RIB-Out diff to
         // discard it, so a soft-reconfiguration or refresh storm pays
-        // O(table × sessions) of pure churn (FRR's `bgp_update` walk
+        // O(table x sessions) of pure churn (FRR's `bgp_update` walk
         // re-enters nothing for an unchanged route). The Adj-RIB-Out
-        // was computed from the stored set — by a previous export, the
-        // initial dump, or a re-announcement — and every path that
+        // was computed from the stored set - by a previous export, the
+        // initial dump, or a re-announcement - and every path that
         // changes it without a ranked-set change (session up, policy
         // reload, ORF, aggregate registration) re-runs its own export,
         // so a set identical to the stored one has nothing new to
@@ -4219,7 +4217,7 @@ impl DefaultRouter {
         // 200 loses the source's 110) still reaches the Adj-RIB-Out
         // through the diff's fallback, and the direct-path install
         // (`apply_runtime_delta`'s else arm) stores its source into
-        // the Loc-RIB without an export — the reselect the pipe runs
+        // the Loc-RIB without an export - the reselect the pipe runs
         // is the walk that carries the copy. A copy waiting outside
         // the ranked set keeps the walk running; the pipe fires the
         // reselect only when the copy changed, so the walk still
@@ -4236,7 +4234,7 @@ impl DefaultRouter {
         // `==`: every re-import refreshes `age_ms` (a soft
         // reconfiguration, a live re-announcement), and an unchanged
         // re-arrival must not re-fire `RouteInstalled`, re-redistribute
-        // or re-monitor — FRR's `bgp_update` re-enters nothing for an
+        // or re-monitor - FRR's `bgp_update` re-enters nothing for an
         // unchanged route.
         if old_best
             .as_ref()
@@ -4248,7 +4246,7 @@ impl DefaultRouter {
             self.bmp_route_monitor(&new_best);
         }
         // Recompute the aggregates this key can affect after the
-        // Loc-RIB change — a new specific may trigger an aggregate,
+        // Loc-RIB change - a new specific may trigger an aggregate,
         // or a withdrawn specific may remove the last covering route.
         self.recompute_aggregates_for(key);
     }
@@ -4294,11 +4292,11 @@ impl DefaultRouter {
         self.send_advertisement_set(session, &routes);
     }
 
-    /// Surface the first RFC 9234 §5 egress withhold of session `h` as a
+    /// Surface the first RFC 9234 section 5 egress withhold of session `h` as a
     /// log event, once per session lifetime: the export passes count each
     /// withheld route on `BgpPeer::otc_withheld`, and the first nonzero
     /// reading after a pass turns into one log line. A role-less session
-    /// never reaches here — without a configured role the §5 procedure
+    /// never reaches here - without a configured role the section 5 procedure
     /// does not apply and nothing is withheld.
     fn note_otc_egress_withhold(&mut self, h: u64, withheld: u64) {
         if withheld == 0 {
@@ -4310,7 +4308,7 @@ impl DefaultRouter {
         }
         st.warned_otc_egress = true;
         self.pending_events.push(RouterEvent::Log(format!(
-            "session {h}: RFC 9234 §5 withheld {withheld} OTC-carrying \
+            "session {h}: RFC 9234 section 5 withheld {withheld} OTC-carrying \
              route(s) from this peer (the configured role confines OTC \
              routes to customers and RS-clients)"
         )));
@@ -4326,13 +4324,13 @@ impl DefaultRouter {
         let key = first.key.clone();
         // Pre-compute the source peer's BGP Identifier and RR-client
         // flag for each distinct originator session in `routes` before
-        // the egress session's mutable borrow —
+        // the egress session's mutable borrow -
         // `BgpPeer::advertise_with_originator` stamps the identifier
-        // into ORIGINATOR_ID per RFC 4456 §8 (the originator of the
+        // into ORIGINATOR_ID per RFC 4456 section 8 (the originator of the
         // route in the local AS, not the route reflector's own BGP
-        // Identifier) and applies §6 rule 2 with the client flag (a
+        // Identifier) and applies section 6 rule 2 with the client flag (a
         // client's route reflects to the non-client iBGP peers too).
-        // The lookup is O(distinct source sessions) — typically 1 in
+        // The lookup is O(distinct source sessions) - typically 1 in
         // steady-state.
         let originators: BTreeMap<u64, (Option<RouterId>, bool)> = routes
             .iter()
@@ -4349,8 +4347,8 @@ impl DefaultRouter {
         // Per-route accounting: only the routes whose UPDATE actually
         // went out are recorded in Adj-RIB-Out. `advertise` returns
         // `false` (and encodes nothing) for a route this peer will
-        // not receive — iBGP split-horizon, OTC's RFC 9234 §5 egress
-        // rule, LLGR_STALE to a non-LLGR neighbour — and recording
+        // not receive - iBGP split-horizon, OTC's RFC 9234 section 5 egress
+        // rule, LLGR_STALE to a non-LLGR neighbour - and recording
         // those anyway diverged the Adj-RIB-Out from the wire: the
         // export diff believed the route advertised, so later
         // recomputes never re-tried it and the peer's view and the
@@ -4359,7 +4357,7 @@ impl DefaultRouter {
         // path matches them.
         let mut advertised: Vec<&Route> = Vec::with_capacity(routes.len());
         // Read after the route loop: the first nonzero value turns into
-        // the once-per-session RFC 9234 §5 notice.
+        // the once-per-session RFC 9234 section 5 notice.
         let mut otc_withheld = 0;
         if let Some(SessionState::Bgp { peer, conn, .. }) = self.sessions.get_mut(&session) {
             for route in routes {
@@ -4402,7 +4400,7 @@ impl DefaultRouter {
     /// path. Transmits are diffs against Adj-RIB-Out, so paths that fell
     /// out of the ranking (or are no longer exported) are withdrawn.
     ///
-    /// Split horizon (RFC 4271 §10) is per path: a path learned from a
+    /// Split horizon (RFC 4271 section 10) is per path: a path learned from a
     /// session is never re-advertised to that same session.
     fn export_selection(&mut self, key: &RouteKey, ranked: &[Route]) {
         // Hooks borrow self immutably while session enumeration requires a
@@ -4428,7 +4426,7 @@ impl DefaultRouter {
     /// Whether two entries are the same BGP path for export purposes.
     /// Egress assigns a per-session path identifier to a clone, so the
     /// identifier itself is not part of the identity; `age_ms` is not
-    /// either — it is an arrival timestamp, never wire content, and a
+    /// either - it is an arrival timestamp, never wire content, and a
     /// re-import refreshes it (see `Route::same_path`).
     fn same_export_path(a: &Route, b: &Route) -> bool {
         a.key == b.key
@@ -4441,11 +4439,11 @@ impl DefaultRouter {
     }
 
     /// Merge one egress candidate's attribute bag onto its interned
-    /// instance. The RFC 4271 §5 strip and an export hook rewrote the
+    /// instance. The RFC 4271 section 5 strip and an export hook rewrote the
     /// bag in place; without re-interning, every (session, prefix)
     /// entry the Adj-RIB-Out stores carries a private copy of the
-    /// stripped form. The intern table — the same one the import side
-    /// feeds — holds one bag per distinct form instead, and
+    /// stripped form. The intern table - the same one the import side
+    /// feeds - holds one bag per distinct form instead, and
     /// `Attributes::eq`'s pointer fast path turns the Adj-RIB-Out
     /// diff's `same_path` and `stable_path_ids`' identity match into a
     /// pointer check for the shared ones.
@@ -4457,13 +4455,13 @@ impl DefaultRouter {
     /// toward one session: a path that is already advertised under an
     /// identifier keeps it, a departing path's identifier is recycled
     /// for a new path first, and only then is a fresh identifier
-    /// allocated. [`Self::same_export_path`] is the path identity —
+    /// allocated. [`Self::same_export_path`] is the path identity -
     /// the identifier itself and the arrival age are not.
     ///
-    /// RFC 7911 §1 lets the identifier be a local matter but requires
-    /// that (prefix, identifier) identify one advertised path, and §5
+    /// RFC 7911 section 1 lets the identifier be a local matter but requires
+    /// that (prefix, identifier) identify one advertised path, and section 5
     /// makes a new advertisement for the same (prefix, identifier)
-    /// replace the previous one — so an identifier must follow its
+    /// replace the previous one - so an identifier must follow its
     /// path for as long as the path is advertised. The identifier a
     /// rank slot produced re-keyed every surviving path whenever the
     /// ranking shifted: the peer saw each re-rank as an update of
@@ -4492,7 +4490,7 @@ impl DefaultRouter {
             }
         }
         // 2. Identifiers freed by paths leaving the set in this same
-        //    round — they are withdrawn before the new advertisement
+        //    round - they are withdrawn before the new advertisement
         //    goes out, so they are safe to hand to a new path.
         let mut freed: Vec<u32> = current
             .iter()
@@ -4524,7 +4522,7 @@ impl DefaultRouter {
     /// Per-session slice of [`Self::export_selection`]: the (advertise,
     /// withdraw) delta for `key` toward one established session under
     /// `hooks`, computed against Adj-RIB-Out. Pure with respect to the
-    /// wire — callers transmit the returned work after restoring the
+    /// wire - callers transmit the returned work after restoring the
     /// hook chain (the borrow split forces this two-phase shape).
     fn export_work_for(
         &self,
@@ -4539,22 +4537,22 @@ impl DefaultRouter {
         if !peer.is_established() {
             return (Vec::new(), Vec::new());
         }
-        // RFC 5291 §6: do not advertise a family while the peer's ORF
-        // for it is still pending — the initial dump helper and the
+        // RFC 5291 section 6: do not advertise a family while the peer's ORF
+        // for it is still pending - the initial dump helper and the
         // steady-state export path must agree, or a route originated
         // after establishment would leak past the suppression.
         if self.orf_initial_suppressed(session, key.family) {
             return (Vec::new(), Vec::new());
         }
-        // RFC 8212 §3: an external session with no explicit export
+        // RFC 8212 section 3: an external session with no explicit export
         // policy must not carry routes in its Adj-RIB-Out. Desired
         // stays empty so the diff below withdraws anything the
         // session still advertises (e.g. exported before the mode was
         // enabled or the policy removed).
         let (_, rfc8212_deny_export) = self.rfc8212_denies(session);
-        // RFC 4271 §9.2.2.2 c (`summary-only`): a more-specific route
+        // RFC 4271 section 9.2.2.2 c (`summary-only`): a more-specific route
         // that falls inside a registered `summary_only` aggregate is
-        // suppressed from the Adj-RIB-Out — only the aggregate is
+        // suppressed from the Adj-RIB-Out - only the aggregate is
         // advertised. `desired` stays empty so the diff below withdraws
         // any previously-advertised more-specific (e.g. advertised
         // before `summary_only` was turned on, or before the aggregate
@@ -4565,7 +4563,7 @@ impl DefaultRouter {
         // BIRD `pipe` / FRR `redistribute` semantics: a route
         // re-originated into BGP by a pipe belongs to BGP's table even
         // when its source outranks the copy in the shared Loc-RIB. A
-        // static blackhole aggregate is the common case — admin
+        // static blackhole aggregate is the common case - admin
         // distance 1 keeps the Static route as the best path (so the
         // kernel mirror never installs the blackhole) while the BGP
         // copy, FRR's local distance 200, sits only in
@@ -4583,7 +4581,7 @@ impl DefaultRouter {
             for route in ranked.iter() {
                 if route.protocol != Protocol::Bgp {
                     // rc.3 shared RIB: protocol-direct contributions
-                    // (OSPF, Babel) never enter BGP advertisements —
+                    // (OSPF, Babel) never enter BGP advertisements -
                     // cross-protocol export stays opt-in through
                     // redistribution pipes (FRR `redistribute` / BIRD
                     // `pipe` semantics).
@@ -4592,15 +4590,15 @@ impl DefaultRouter {
                 if route.origin.peer == session {
                     continue; // split horizon, per path
                 }
-                // RFC 5291 §6: the peer's ORF constrains the Adj-RIB-Out
+                // RFC 5291 section 6: the peer's ORF constrains the Adj-RIB-Out
                 // in addition to local export policy.
                 if !self.orf_permits(session, key.family, &route.key.prefix) {
                     continue;
                 }
-                // RFC 1997 §2: a route carrying NO_ADVERTISE / NO_EXPORT /
-                // NO_EXPORT_SUBCONFED stays out of the desired set, so the
-                // Adj-RIB-Out diff withdraws what the session advertised
-                // before the community arrived.
+                // RFC 1997 section 2: a route carrying NO_ADVERTISE / NO_EXPORT
+                // / NO_EXPORT_SUBCONFED stays out of the desired set, so the
+                // Adj-RIB-Out diff withdraws what the session advertised before
+                // the community arrived.
                 if !peer.community_egress_permits(route) {
                     continue;
                 }
@@ -4609,7 +4607,7 @@ impl DefaultRouter {
                 // from the Adj-RIB-Out below (`stable_path_ids`), not
                 // from the rank slot.
                 candidate.path_id = 0;
-                // RFC 4271 §5 strip of the non-transitive attributes
+                // RFC 4271 section 5 strip of the non-transitive attributes
                 // (MED / ORIGINATOR_ID / CLUSTER_LIST) runs before the
                 // export hooks, so a route-map `set_med` still reaches
                 // the wire (FRR `bgp_attr_adjust` ordering).
@@ -4677,11 +4675,11 @@ impl DefaultRouter {
                 }
             }
         }
-        // draft-ietf-idr-addpath-paths-limit-00 §3: the peer's
+        // draft-ietf-idr-addpath-paths-limit-00 section 3: the peer's
         // advertised receive limit caps how many paths we send for
         // one prefix. The ranking is already truncated to
         // `add_path_max_paths`; this is the per-peer half of the
-        // effective minimum the draft describes in §6.
+        // effective minimum the draft describes in section 6.
         if let Some(limit) = peer.paths_limit_tx_for(key.family) {
             desired.truncate(usize::from(limit));
         }
@@ -4692,10 +4690,10 @@ impl DefaultRouter {
             },
             key,
         );
-        // RFC 7911 §1: the transmit path identifier is a local matter,
+        // RFC 7911 section 1: the transmit path identifier is a local matter,
         // but MUST let the receiver identify a path by (prefix, id),
-        // and §5 replaces a previous advertisement for the same
-        // (prefix, id) — so a surviving path keeps the identifier it
+        // and section 5 replaces a previous advertisement for the same
+        // (prefix, id) - so a surviving path keeps the identifier it
         // is already advertised under instead of being re-keyed to
         // its new rank slot on every re-rank (which presented every
         // ranking shift to the peer and every BMP monitor behind it
@@ -4723,13 +4721,13 @@ impl DefaultRouter {
         (advertise, withdraw_ids)
     }
 
-    /// Whether the ORF entries received from `session` permit
-    /// advertising `prefix` of `family` (RFC 5291 §6 / RFC 5292 §4).
+    /// Whether the ORF entries received from `session` permit advertising
+    /// `prefix` of `family` (RFC 5291 section 6 / RFC 5292 section 4).
     ///
     /// A family with no ORF installed (or with every entry removed)
     /// permits everything. Otherwise the route must match at least one
     /// entry and the first match (smallest sequence) must be PERMIT: a
-    /// route that matches no entry is not advertised (§6), and ORFs
+    /// route that matches no entry is not advertised (section 6), and ORFs
     /// from different types combine with DENY winning (this
     /// implementation advertises only the Address Prefix ORF, so the
     /// type-64 list is the whole combination).
@@ -4749,7 +4747,7 @@ impl DefaultRouter {
         }
     }
 
-    /// RFC 5291 §6: while the peer has advertised that it will send ORF
+    /// RFC 5291 section 6: while the peer has advertised that it will send ORF
     /// entries for `family` and none has arrived (or arrived only with
     /// `DEFER`), the initial dump must withhold that family.
     fn orf_initial_suppressed(&self, session: u64, family: NlriFamily) -> bool {
@@ -4772,7 +4770,7 @@ impl DefaultRouter {
 
     /// Apply an RFC 5291 ORF update received from `session` and, when
     /// `When-to-refresh` is IMMEDIATE, re-advertise the family so the
-    /// peer's new filter takes effect (§6). `DEFER` stores the entries
+    /// peer's new filter takes effect (section 6). `DEFER` stores the entries
     /// and leaves re-advertisement to the next plain ROUTE-REFRESH or
     /// IMMEDIATE ORF.
     fn apply_orf(
@@ -4788,7 +4786,7 @@ impl DefaultRouter {
             let state = self.orf_rx.entry(session).or_default();
             for list in lists {
                 // Only the Address Prefix ORF is advertised from config;
-                // RFC 5291 §6 lets a receiver ignore types it did not
+                // RFC 5291 section 6 lets a receiver ignore types it did not
                 // advertise. The FSM already filters on that.
                 if list.orf_type != lr_bgp::message::OrfList::ADDRESS_PREFIX {
                     continue;
@@ -4802,11 +4800,11 @@ impl DefaultRouter {
                                 entries.insert(e.sequence, *e);
                             }
                             OrfAction::Remove => {
-                                // RFC 5291 §6: a REMOVE for an entry
+                                // RFC 5291 section 6: a REMOVE for an entry
                                 // that is not installed is ignored.
                                 entries.remove(&e.sequence);
                             }
-                            // §6: an unrecognized field value removes
+                            // section 6: an unrecognized field value removes
                             // the whole ORF previously received.
                             OrfAction::Unknown => entries.clear(),
                             OrfAction::RemoveAll => entries.clear(),
@@ -4814,14 +4812,14 @@ impl DefaultRouter {
                         OrfEntry::Raw(_) => {}
                     }
                 }
-                // RFC 5291 §6: an ORF is removed when its last entry
+                // RFC 5291 section 6: an ORF is removed when its last entry
                 // is removed, so a family with no entries permits
                 // every route (the `orf_permits` fast path).
                 if entries.is_empty() {
                     state.families.remove(&family);
                 }
             }
-            // RFC 5291 §6: a DEFER update applies the entries but leaves
+            // RFC 5291 section 6: a DEFER update applies the entries but leaves
             // re-advertisement to the next plain ROUTE-REFRESH (which
             // always re-announces and consults the stored filter) or an
             // IMMEDIATE ORF.
@@ -4928,7 +4926,7 @@ impl DefaultRouter {
             })
             .unwrap_or((false, None));
         // One shard: the refresh walk reads the family's own RIB shard
-        // (`iter_sets_by_family`), not the whole Loc-RIB — a
+        // (`iter_sets_by_family`), not the whole Loc-RIB - a
         // cross-family `iter_sets` walk cloned every family's table
         // into this pass only to drop the keys whose family differs,
         // so a peer's ROUTE-REFRESH of one family paid a transient
@@ -4944,13 +4942,13 @@ impl DefaultRouter {
                         .filter(|r| {
                             // The same gates the initial dump and the
                             // steady-state `export_work_for` apply:
-                            // split horizon (RFC 4271 §9.1.3), the
-                            // protocol-direct exclusion (rc.3 — OSPF and
+                            // split horizon (RFC 4271 section 9.1.3), the
+                            // protocol-direct exclusion (rc.3 - OSPF and
                             // Babel contributions never enter BGP
                             // advertisements; they lack BGP's mandatory
                             // attributes and must cross through a
                             // redistribution pipe), and the peer's ORF
-                            // (RFC 5291 §6).
+                            // (RFC 5291 section 6).
                             r.protocol == Protocol::Bgp
                                 && r.origin.peer != session
                                 && self.orf_permits(session, family, &r.key.prefix)
@@ -4962,7 +4960,8 @@ impl DefaultRouter {
                             // assigned after the export hooks run (a
                             // hook may rewrite the attributes the path
                             // is identified by), from the Adj-RIB-Out
-                            // — RFC 7911 §1/§5, `stable_path_ids`.
+                            // - RFC 7911 section 1/section 5,
+                            //   `stable_path_ids`.
                             c.path_id = 0;
                             c
                         })
@@ -4986,7 +4985,7 @@ impl DefaultRouter {
         // same reason they belong in the initial dump: the refresh
         // withdraws every prior advertisement before re-advertising
         // the snapshot, so a pipe-installed copy that is missing here
-        // is withdrawn and never re-added — the aggregate a static
+        // is withdrawn and never re-added - the aggregate a static
         // blackhole backs would vanish from the peer on every
         // ROUTE-REFRESH. A single-path peer receives one route per
         // prefix, so the copy rides along only when the Loc-RIB
@@ -5016,23 +5015,23 @@ impl DefaultRouter {
         // declared outside the session borrow because `advertised`
         // holds references into it past the borrow's end.
         let mut candidates: Vec<Route> = Vec::new();
-        // RFC 8212 §3: an external session with no explicit export
-        // policy re-advertises nothing after a route refresh — the
+        // RFC 8212 section 3: an external session with no explicit export
+        // policy re-advertises nothing after a route refresh - the
         // prior entries were withdrawn above, leaving the session's
         // Adj-RIB-Out empty as the RFC requires.
         let (_, rfc8212_deny_export) = self.rfc8212_denies(session);
 
-        // Export hooks and (for Add-Path peers) the transmit path
-        // identifiers are decided before the egress session's mutable
-        // borrow. The hooks run first because a hook may rewrite the
-        // attributes a path is identified by — the Adj-RIB-Out stores
-        // post-hook advertisements, so the identifier assignment must
-        // compare post-hook routes or a surviving path would not match
-        // its own stored copy (RFC 7911 §1/§5, `stable_path_ids`).
-        // RFC 1997 §2 gates the communities and RFC 4271 §5 strips the
-        // non-transitive attributes before the hooks run — the same
-        // pre-policy position `export_work_for` uses, so a refreshed
-        // table and a steady-state re-export emit the same attributes.
+        // Export hooks and (for Add-Path peers) the transmit path identifiers
+        // are decided before the egress session's mutable borrow. The hooks run
+        // first because a hook may rewrite the attributes a path is identified
+        // by - the Adj-RIB-Out stores post-hook advertisements, so the
+        // identifier assignment must compare post-hook routes or a surviving
+        // path would not match its own stored copy (RFC 7911 section 1/section
+        // 5, `stable_path_ids`). RFC 1997 section 2 gates the communities and
+        // RFC 4271 section 5 strips the non-transitive attributes before the
+        // hooks run - the same pre-policy position `export_work_for` uses, so a
+        // refreshed table and a steady-state re-export emit the same
+        // attributes.
         let Some(SessionState::Bgp { peer, .. }) = self.sessions.get(&session) else {
             self.hooks = hooks;
             return 0;
@@ -5063,9 +5062,9 @@ impl DefaultRouter {
 
         // Pre-compute the source peer's BGP Identifier and RR-client
         // flag for each route in `snapshot` before the egress session's
-        // mutable borrow — `BgpPeer::advertise_with_originator` stamps
-        // the identifier into ORIGINATOR_ID per RFC 4456 §8 and applies
-        // the §6 rule 2 reflection with the client flag. The snapshot
+        // mutable borrow - `BgpPeer::advertise_with_originator` stamps
+        // the identifier into ORIGINATOR_ID per RFC 4456 section 8 and applies
+        // the section 6 rule 2 reflection with the client flag. The snapshot
         // may contain routes from many distinct source sessions
         // (Add-Path refresh of the full Loc-RIB view), so the lookup is
         // keyed by `route.origin.peer` and de-duplicated by the
@@ -5085,7 +5084,7 @@ impl DefaultRouter {
             .collect();
 
         // Read after the route loops: the first nonzero value turns
-        // into the once-per-session RFC 9234 §5 notice.
+        // into the once-per-session RFC 9234 section 5 notice.
         let mut otc_withheld = 0;
         if let Some(SessionState::Bgp { peer, conn, .. }) = self.sessions.get_mut(&session) {
             if !peer.is_established() {
@@ -5109,7 +5108,7 @@ impl DefaultRouter {
             for set in snapshot {
                 candidates.extend(set);
             }
-            // RFC 4271 §4.3: like the initial dump, the refresh
+            // RFC 4271 section 4.3: like the initial dump, the refresh
             // re-advertisement packs attribute-sharing routes into
             // shared UPDATEs instead of one message per prefix.
             let originators_ref = &originators;
@@ -5121,8 +5120,8 @@ impl DefaultRouter {
             });
             advertised.extend(announced.into_iter().map(|i| &candidates[i]));
             otc_withheld = peer.otc_withheld();
-            // ORF can defer a family's initial dump (RFC 5291 §6).
-            // RFC 7313 §3.2 places its EoR before any enhanced refresh.
+            // ORF can defer a family's initial dump (RFC 5291 section 6).
+            // RFC 7313 section 3.2 places its EoR before any enhanced refresh.
             if initial_dump && family != NlriFamily::BGP_LS {
                 peer.send_end_of_rib_for(family);
             }
@@ -5146,7 +5145,7 @@ impl DefaultRouter {
     }
 
     /// Withdraw specific advertised paths of one prefix. Withdrawals are
-    /// transmitted immediately (RFC 4271 §9.2.1.1 applies MRAI to
+    /// transmitted immediately (RFC 4271 section 9.2.1.1 applies MRAI to
     /// advertisements only) and cancel any pending advertisement set for
     /// the prefix.
     fn queue_or_send_withdrawal(&mut self, session: u64, key: &RouteKey, ids: &[u32]) {
@@ -5174,7 +5173,7 @@ impl DefaultRouter {
                 false
             };
         if sent {
-            // RFC 4271 §9.2.1.1 paces *advertisements* only — the
+            // RFC 4271 section 9.2.1.1 paces *advertisements* only - the
             // interval does not apply to withdrawals, so a withdrawal
             // must not anchor `last_sent`: a withdraw followed by a
             // re-announce inside the same window would otherwise wait
@@ -5232,7 +5231,7 @@ impl DefaultRouter {
         // no path in Adj-RIB-Out paces nothing the peer can receive,
         // and without the sweep one anchor per ever-advertised prefix
         // stays resident until the session itself comes down. The
-        // counter gates the cost — the pass walks a session's whole
+        // counter gates the cost - the pass walks a session's whole
         // anchor set, so it runs only after real churn, not on every
         // idle tick.
         for (session, state) in self.mrai.iter_mut() {
@@ -5291,14 +5290,14 @@ impl DefaultRouter {
     /// best path only.
     fn on_bgp_established(&mut self, h: u64) {
         // The families the session speaks, each with its Add-Path mode
-        // and the peer's PATHS-LIMIT receive value — the pair decides
+        // and the peer's PATHS-LIMIT receive value - the pair decides
         // which Loc-RIB view to dump and how deep. The third flag is
-        // RFC 5291 §6's initial suppression: when the peer advertised
+        // RFC 5291 section 6's initial suppression: when the peer advertised
         // that it will send ORF entries for the family, the sender waits
         // for them (or a plain ROUTE-REFRESH) before advertising that
         // family. Legacy IPv4 unicast joins the list only when the
         // session activates it (`default_ipv4_unicast` or an explicit
-        // `mp_families` entry) — the per-family walk below reads one
+        // `mp_families` entry) - the per-family walk below reads one
         // RIB shard, so an inactive family must not appear here or a
         // v6-only session pays a full IPv4 table walk whose every
         // route the egress gate then refuses one by one.
@@ -5332,27 +5331,26 @@ impl DefaultRouter {
                 continue;
             }
             if *add_path_tx {
-                // draft-ietf-idr-addpath-paths-limit-00 §3/§6: the
-                // peer's advertised receive limit caps how many paths
-                // the sender places in one prefix's Add-Path set. The
-                // steady-state export (`export_work_for`) and the
-                // refresh snapshot already truncate to it; the initial
-                // dump must agree, or a peer enforcing the limit with
-                // a teardown action resets on every reconnect — the
-                // dump exceeds the limit, the session resets, the
-                // reconnect dumps the same table again.
+                // draft-ietf-idr-addpath-paths-limit-00 section 3/section 6:
+                // the peer's advertised receive limit caps how many paths the
+                // sender places in one prefix's Add-Path set. The steady-state
+                // export (`export_work_for`) and the refresh snapshot already
+                // truncate to it; the initial dump must agree, or a peer
+                // enforcing the limit with a teardown action resets on every
+                // reconnect - the dump exceeds the limit, the session resets,
+                // the reconnect dumps the same table again.
                 let limit = paths_limit.map(usize::from).unwrap_or(usize::MAX);
                 // One shard: the walk reads the family's own RIB shard
                 // (`iter_sets_by_family`), not the whole Loc-RIB. A
                 // cross-family `iter_sets` walk clones every family's
                 // table into the snapshot pass only to drop the keys
-                // whose family differs — with one dump per family, the
+                // whose family differs - with one dump per family, the
                 // whole-table clone repeats once per spoken family.
                 for (key, set) in self.loc_rib.iter_sets_by_family(*family) {
-                    // RFC 4271 §9.2.2.2 c (`summary-only`): a
+                    // RFC 4271 section 9.2.2.2 c (`summary-only`): a
                     // more-specific route inside a registered
                     // `summary_only` aggregate stays out of the dump
-                    // — the steady-state export suppresses it, so the
+                    // - the steady-state export suppresses it, so the
                     // initial dump must agree or every new session
                     // learns the more-specifics its whole lifetime
                     // suppressed.
@@ -5364,16 +5362,16 @@ impl DefaultRouter {
                         if admitted >= limit {
                             break;
                         }
-                        // Split horizon (RFC 4271 §9.1.3 Phase 3): a
+                        // Split horizon (RFC 4271 section 9.1.3 Phase 3): a
                         // route retained from this very session (e.g.
                         // under graceful restart) is not advertised back
-                        // to it — the steady-state export path applies
+                        // to it - the steady-state export path applies
                         // the same filter.
                         if route.origin.peer == h {
                             continue;
                         }
                         // rc.3 shared RIB: protocol-direct contributions
-                        // (OSPF, Babel) never enter BGP advertisements —
+                        // (OSPF, Babel) never enter BGP advertisements -
                         // cross-protocol export stays opt-in through
                         // redistribution pipes (FRR `redistribute` /
                         // BIRD `pipe` semantics). The steady-state
@@ -5395,7 +5393,7 @@ impl DefaultRouter {
                     }
                 }
             } else {
-                // One shard, the single-path view of it — the same
+                // One shard, the single-path view of it - the same
                 // per-family walk the Add-Path branch takes, so the
                 // dump reads no other family's table.
                 for route in self.loc_rib.iter_best_by_family(*family) {
@@ -5414,7 +5412,7 @@ impl DefaultRouter {
             }
         }
         // Redistribution copies kept outside Loc-RIB (see
-        // `export_work_for`) must be part of the initial dump too —
+        // `export_work_for`) must be part of the initial dump too -
         // otherwise a static aggregate that loses the Loc-RIB slot to
         // its own source is missing from every session established
         // after the pipe installed it.
@@ -5466,17 +5464,17 @@ impl DefaultRouter {
         }
         let hooks = std::mem::take(&mut self.hooks);
         // The gate-surviving, hook-adjusted routes the batch packer
-        // receives, as indices into `candidates`: RFC 4271 §4.3 packs
+        // receives, as indices into `candidates`: RFC 4271 section 4.3 packs
         // these into shared UPDATEs. Indices (not references) so the
         // egress bags can be merged onto their interned instances
         // after the session borrow ends, before the Adj-RIB-Out store.
         let mut advertised: Vec<usize> = Vec::new();
         let mut candidates: Vec<Route> = Vec::new();
         // Read after the route loop: the first nonzero value turns into
-        // the once-per-session RFC 9234 §5 notice.
+        // the once-per-session RFC 9234 section 5 notice.
         let mut otc_withheld = 0;
-        // RFC 8212 §3: an external session with no explicit export
-        // policy receives an empty initial dump (EoR still flows — the
+        // RFC 8212 section 3: an external session with no explicit export
+        // policy receives an empty initial dump (EoR still flows - the
         // peer's convergence logic depends on it). Warn once per
         // session lifetime, not per establishment.
         let (_, rfc8212_deny_export) = self.rfc8212_denies(h);
@@ -5485,16 +5483,16 @@ impl DefaultRouter {
             if !st.warned_export {
                 st.warned_export = true;
                 self.pending_events.push(RouterEvent::Log(format!(
-                    "session {h}: no export policy — advertising nothing (RFC 8212)"
+                    "session {h}: no export policy - advertising nothing (RFC 8212)"
                 )));
             }
         }
 
         // Pre-compute the source peer's BGP Identifier and RR-client
         // flag for each route in `snapshot` before the egress session's
-        // mutable borrow — `BgpPeer::advertise_with_originator` stamps
-        // the identifier into ORIGINATOR_ID per RFC 4456 §8 and applies
-        // the §6 rule 2 reflection with the client flag. The initial
+        // mutable borrow - `BgpPeer::advertise_with_originator` stamps
+        // the identifier into ORIGINATOR_ID per RFC 4456 section 8 and applies
+        // the section 6 rule 2 reflection with the client flag. The initial
         // dump covers the whole Loc-RIB, so the snapshot typically
         // contains routes from many distinct source sessions; the
         // lookup is keyed by `route.origin.peer` and de-duplicated by
@@ -5512,7 +5510,7 @@ impl DefaultRouter {
             })
             .collect();
 
-        // RFC 5291 §6: send the configured ORF entries once the session
+        // RFC 5291 section 6: send the configured ORF entries once the session
         // is up, so the peer can constrain its Adj-RIB-Out before (or
         // while) it sends routes. The FSM drops the message when the
         // capability was not negotiated in a send-compatible direction.
@@ -5534,9 +5532,9 @@ impl DefaultRouter {
                 if rfc8212_deny_export {
                     continue;
                 }
-                // RFC 1997 §2 community gate and RFC 4271 §5 strip run
-                // before the export hooks — the pre-policy position the
-                // steady-state `export_work_for` uses, so the initial dump
+                // RFC 1997 section 2 community gate and RFC 4271 section 5
+                // strip run before the export hooks - the pre-policy position
+                // the steady-state `export_work_for` uses, so the initial dump
                 // carries the same attributes a re-export would.
                 if !peer.community_egress_permits(route) {
                     continue;
@@ -5548,9 +5546,9 @@ impl DefaultRouter {
                 }
                 candidates.push(r);
             }
-            // RFC 4271 §4.3: the dump packs routes whose egress
+            // RFC 4271 section 4.3: the dump packs routes whose egress
             // attributes are identical into shared UPDATEs (one message
-            // carries many prefixes) instead of one message per route —
+            // carries many prefixes) instead of one message per route -
             // the shape FRR and BIRD emit for a table dump.
             let originators_ref = &originators;
             let announced = peer.advertise_batch_with_originator(&candidates, |r| {
@@ -5561,8 +5559,8 @@ impl DefaultRouter {
             });
             advertised.extend(announced);
             otc_withheld = peer.otc_withheld();
-            // RFC 4724 §4: signal convergence for every completed dump.
-            // RFC 5291 §6: a deferred family gets its marker when ORF
+            // RFC 4724 section 4: signal convergence for every completed dump.
+            // RFC 5291 section 6: a deferred family gets its marker when ORF
             // or the first Route Refresh releases its initial dump.
             for (family, _, suppressed, _) in families {
                 // BGP-LS is published by its separate topology driver.
@@ -5635,9 +5633,9 @@ impl DefaultRouter {
         }
         if transition_down {
             // A NOTIFICATION queued in this batch means the local end
-            // closed the session: RFC 7854 §4.9 reason 1 carries it as
+            // closed the session: RFC 7854 section 4.9 reason 1 carries it as
             // the Peer Down data. A BGP message is `marker(16) +
-            // length(2) + type(1)` — type 3 is NOTIFICATION.
+            // length(2) + type(1)` - type 3 is NOTIFICATION.
             let queued_notification = actions.iter().find_map(|a| match a {
                 BgpAction::Send(b) if b.len() >= 19 && b[18] == 3 => Some(b.clone()),
                 _ => None,
@@ -5659,23 +5657,21 @@ impl DefaultRouter {
                     self.timers.cancel(encode_timer(session, id));
                 }
                 BgpAction::InstallRoute(mut r) => {
-                    // Stamp the route with the session's peer
-                    // transport source address under the private
-                    // `LrPeerSourceAddress` attribute tag.
-                    // The best-path comparator's step 8 (lr's tiebreak
-                    // past the RFC 4271 §9.1.2.2 (a)-(g) list) then compares
-                    // the route's `next_hop` to the peer source — a
-                    // route whose NEXT_HOP matches its peer source is
-                    // the route the peer originated (IGP cost zero by
-                    // construction), winning over one the peer
-                    // re-advertises. Skipped when the session has no
-                    // configured peer address (the comparator's step 8
-                    // then ties through to the remaining tiebreakers).
+                    // Stamp the route with the session's peer transport source
+                    // address under the private `LrPeerSourceAddress` attribute
+                    // tag. The best-path comparator's step 8 (lr's tiebreak
+                    // past the RFC 4271 section 9.1.2.2 (a)-(g) list) then
+                    // compares the route's `next_hop` to the peer source - a
+                    // route whose NEXT_HOP matches its peer source is the route
+                    // the peer originated (IGP cost zero by construction),
+                    // winning over one the peer re-advertises. Skipped when the
+                    // session has no configured peer address (the comparator's
+                    // step 8 then ties through to the remaining tiebreakers).
                     //
                     // The same block stamps the peer's BGP Identifier
                     // (`LrPeerBgpId`): the comparator's step 10 uses
                     // it when the route carries no ORIGINATOR_ID (the
-                    // FRR/BIRD substitution — without it such a route
+                    // FRR/BIRD substitution - without it such a route
                     // compared as identifier 0 and beat every real
                     // router id). Skipped when the session's peer id
                     // is not known yet.
@@ -5684,7 +5680,7 @@ impl DefaultRouter {
                     // is the per-route import path, and rebuilding the
                     // map form (one heap allocation per attribute the
                     // route carries) to attach two tags cost the
-                    // import 2×N allocations on every learned route.
+                    // import 2xN allocations on every learned route.
                     if let Some(SessionState::Bgp { .. }) = self.sessions.get(&r.origin.peer) {
                         if let Some(SessionState::Bgp {
                             peer_address: Some(addr),
@@ -5712,7 +5708,7 @@ impl DefaultRouter {
                     self.withdraw_from_session(origin, &key, path_id);
                 }
                 BgpAction::RouteRefreshRequested(family) => {
-                    // RFC 5291 §6: a plain ROUTE-REFRESH also lifts the
+                    // RFC 5291 section 6: a plain ROUTE-REFRESH also lifts the
                     // initial ORF suppression for the family and applies
                     // any entries received with `DEFER`.
                     let initial_dump = self.orf_initial_suppressed(session, family);
@@ -5727,7 +5723,7 @@ impl DefaultRouter {
                     self.apply_orf(session, family, when, &lists);
                 }
                 BgpAction::BeginOfRouteRefresh(family) => {
-                    // RFC 7313 §3.2 BoRR: the peer is about to
+                    // RFC 7313 section 3.2 BoRR: the peer is about to
                     // start sending the refreshed table for this
                     // family. The router logs the demarcation marker
                     // so the operator can correlate the BoRR with the
@@ -5736,7 +5732,7 @@ impl DefaultRouter {
                     // and any routes the peer did not refresh are
                     // removed. The router does not pre-mark the
                     // session's routes as "expected to be replaced"
-                    // in this slice — the `on_end_of_rib` purge
+                    // in this slice - the `on_end_of_rib` purge
                     // already removes any route the peer did not
                     // refresh (matching the implicit EoR marker
                     // shape), so a pre-mark would only be useful for
@@ -5745,12 +5741,12 @@ impl DefaultRouter {
                     // could add a `RouteRefreshing` flag to the
                     // session stats; not needed for correctness).
                     self.pending_events.push(RouterEvent::Log(format!(
-                        "session {} received Begin-of-Route-Refresh (BoRR) for AFI {}/SAFI {} — enhanced route refresh in progress",
+                        "session {} received Begin-of-Route-Refresh (BoRR) for AFI {}/SAFI {} - enhanced route refresh in progress",
                         session, family.afi, family.safi
                     )));
                 }
                 BgpAction::EndOfRib(family) => {
-                    // RFC 4724 §4.2 and RFC 9494 §4.2: complete
+                    // RFC 4724 section 4.2 and RFC 9494 section 4.2: complete
                     // restart retention for the signaled family.
                     self.on_end_of_rib(session, family);
                 }
@@ -5761,22 +5757,22 @@ impl DefaultRouter {
                 BgpAction::Close => {
                     // The FSM ended the session (hold timer expiry,
                     // NOTIFICATION received, parse error, ManualStop):
-                    // tear it down exactly like a transport close —
+                    // tear it down exactly like a transport close -
                     // purge the peer's routes (or retain them under
-                    // RFC 4724/9494) — and let the embedder close the
+                    // RFC 4724/9494) - and let the embedder close the
                     // transport. When the transport also closes later,
                     // the teardown re-runs idempotently (nothing left
                     // to purge).
                     //
                     // latch the close reason into the
                     // session stats. `peer.received_notification()`
-                    // is the most precise signal here — it is set
+                    // is the most precise signal here - it is set
                     // before the FSM emits Close on a NOTIFICATION
                     // and cleared on `reset()`, so it cleanly
                     // distinguishes the NOTIFICATION path from the
                     // hold-timer / transport-close / ManualStop paths.
                     // A NOTIFICATION the FSM itself sent names the
-                    // remaining deliberate closes: its RFC 4271 §4.5
+                    // remaining deliberate closes: its RFC 4271 section 4.5
                     // error code classifies the cause (a hold-timer
                     // expiry, a malformed UPDATE the codec rejected)
                     // and its Data field carries the diagnostic the
@@ -5791,7 +5787,7 @@ impl DefaultRouter {
                         }
                         // `administrative_close` is set by
                         // `shutdown_session` before the FSM emits a
-                        // Close with a Cease NOTIFICATION — distinguish
+                        // Close with a Cease NOTIFICATION - distinguish
                         // it from a peer-initiated NOTIFICATION.
                         _ if self.administrative_close.contains(&session) => {
                             SessionErrorKind::Manual
@@ -5803,7 +5799,7 @@ impl DefaultRouter {
                                 Some(n) if n.code == 4 => SessionErrorKind::HoldTimerExpired,
                                 // Message Header (1) / Open (2) /
                                 // Update (3) errors: the peer's bytes
-                                // could not be parsed — the codec
+                                // could not be parsed - the codec
                                 // rejected them.
                                 Some(n) if matches!(n.code, 1..=3) => SessionErrorKind::ParseError,
                                 // Every other sent NOTIFICATION (a
@@ -5815,9 +5811,9 @@ impl DefaultRouter {
                         }
                         _ => SessionErrorKind::Other,
                     };
-                    // RFC 7606 §6 asks that a session-resetting defect
+                    // RFC 7606 section 6 asks that a session-resetting defect
                     // be logged naming the cause. The NOTIFICATION the
-                    // FSM queued carries it — surface the codes and the
+                    // FSM queued carries it - surface the codes and the
                     // diagnostic Data field so the operator sees the
                     // same text the peer received.
                     if let Some(SessionState::Bgp { peer, .. }) = self.sessions.get(&session) {
@@ -5864,7 +5860,7 @@ impl DefaultRouter {
     ///
     /// `BgpEvent::TransportClose` always yields [`BgpAction::Close`],
     /// which [`Self::dispatch_bgp_actions`] routes through
-    /// [`Self::teardown_bgp_session`] — the same path an FSM-initiated
+    /// [`Self::teardown_bgp_session`] - the same path an FSM-initiated
     /// close takes (hold timer expiry, NOTIFICATION received, parse
     /// error, ManualStop). A transport close arriving after the FSM
     /// already closed re-runs the teardown idempotently, so nothing is
@@ -5881,8 +5877,8 @@ impl DefaultRouter {
     }
 
     /// Administratively close a live session with a Cease / Administrative
-    /// Shutdown NOTIFICATION (RFC 4486 §4.1 subcode 2) instead of a bare
-    /// FIN — the graceful-shutdown path for embedders (FRR `neighbor
+    /// Shutdown NOTIFICATION (RFC 4486 section 4.1 subcode 2) instead of a bare
+    /// FIN - the graceful-shutdown path for embedders (FRR `neighbor
     /// shutdown`, BIRD protocol disable parity). A session whose FSM is
     /// already Idle (the transport died first, or the peer already sent
     /// its own NOTIFICATION) is closed without a queued message.
@@ -5891,7 +5887,7 @@ impl DefaultRouter {
     }
 
     /// Close a live session with a Cease / Administrative Reset
-    /// NOTIFICATION (RFC 4486 §4.1 subcode 4) — the configuration-reload
+    /// NOTIFICATION (RFC 4486 section 4.1 subcode 4) - the configuration-reload
     /// path for a peer whose session-affecting fields changed (FRR sends
     /// the same subcode when `clear bgp` re-establishes a neighbor after
     /// a reconfiguration). The peer flushes the routes it learned (no
@@ -5901,7 +5897,7 @@ impl DefaultRouter {
     }
 
     /// Close a live session with a Cease / Peer De-configured
-    /// NOTIFICATION (RFC 4486 §4.1 subcode 3) — the path for a peer
+    /// NOTIFICATION (RFC 4486 section 4.1 subcode 3) - the path for a peer
     /// removed from the configuration at runtime.
     pub fn deconfigure_session(&mut self, h: SessionHandle) {
         self.admin_close_session(h, BgpCeaseSubcode::PeerDeconfigured);
@@ -5920,7 +5916,7 @@ impl DefaultRouter {
             }
         }
         // Only a session we actually said goodbye to (FSM still live,
-        // RFC 4486 §4.1 NOTIFICATION queued) counts as a deliberate
+        // RFC 4486 section 4.1 NOTIFICATION queued) counts as a deliberate
         // teardown; a session the transport already killed keeps its
         // silent-death semantics (RFC 4724/9494 retention).
         if administrative {
@@ -5929,14 +5925,14 @@ impl DefaultRouter {
         self.close_session(h);
     }
 
-    /// RFC 4271 §6.8 connection collision resolution. Called after an
+    /// RFC 4271 section 6.8 connection collision resolution. Called after an
     /// OPEN advanced `session` out of OpenSent (it is in OpenConfirm or
-    /// — with an OPEN+KEEPALIVE in one read — Established).
+    /// -- with an OPEN+KEEPALIVE in one read - Established).
     ///
     /// A sibling session collides when it belongs to the same
     /// `collision_group`, speaks BGP to a remote whose BGP Identifier
     /// equals the one in the just-received OPEN, and is in OpenSent or
-    /// OpenConfirm (§6.8: OpenConfirm MUST be examined, OpenSent MAY —
+    /// OpenConfirm (section 6.8: OpenConfirm MUST be examined, OpenSent MAY -
     /// we follow FRR `bgp_collision_detect` and examine both; the
     /// OPEN-bearing sibling's role settles the winner without racy
     /// arrival-order assumptions). An Established sibling always wins:
@@ -5944,9 +5940,9 @@ impl DefaultRouter {
     /// an existing BGP connection that is in the Established state
     /// causes closing of the newly created connection".
     ///
-    /// Resolution follows the convention — retain the connection
+    /// Resolution follows the convention - retain the connection
     /// initiated by the speaker with the higher BGP Identifier
-    /// (4-octet unsigned comparison, RFC 4271 §6.8 step 1) — expressed
+    /// (4-octet unsigned comparison, RFC 4271 section 6.8 step 1) - expressed
     /// through the sessions' TCP initiator roles, which is the
     /// convergent reading of the (erratum-corrected) steps 2/3 and
     /// exactly what FRR implements. Identical BGP Identifiers never
@@ -5957,7 +5953,7 @@ impl DefaultRouter {
     ///
     /// The losing side gets its FSM-buffered OPEN reply dropped, a
     /// Cease / Connection Collision Resolution NOTIFICATION (RFC 4486
-    /// subcode 7) queued, and a full teardown — the embedder flushes
+    /// subcode 7) queued, and a full teardown - the embedder flushes
     /// the notification and closes the transport.
     ///
     /// Returns `true` when `session` itself lost: the caller must drop
@@ -5990,10 +5986,10 @@ impl DefaultRouter {
             let Some(SessionState::Bgp { peer: t_peer, .. }) = self.sessions.get(&t) else {
                 continue;
             };
-            // §6.8: only a connection to a speaker whose BGP Identifier
+            // section 6.8: only a connection to a speaker whose BGP Identifier
             // equals the one in the OPEN message collides. An OpenSent
             // sibling has not received an OPEN yet, so it cannot carry
-            // its peer's Identifier — but the shared collision group is
+            // its peer's Identifier - but the shared collision group is
             // precisely the "BGP Identifier of the peer known by means
             // outside of the protocol" the RFC's OpenSent clause asks
             // for: the embedder declared both sessions to be the same
@@ -6006,7 +6002,7 @@ impl DefaultRouter {
                     self.close_collision_loser(
                         session,
                         t,
-                        "an Established connection wins (RFC 4271 §6.8)",
+                        "an Established connection wins (RFC 4271 section 6.8)",
                     );
                     return true;
                 }
@@ -6017,8 +6013,8 @@ impl DefaultRouter {
                         .map(|(_, li)| *li)
                         .unwrap_or(false);
                     if t_locally_initiated == s_locally_initiated {
-                        // Both sides play the same transport role — the
-                        // §6.8 convention cannot rank them; leave the
+                        // Both sides play the same transport role - the
+                        // section 6.8 convention cannot rank them; leave the
                         // embedder's configuration alone.
                         continue;
                     }
@@ -6031,7 +6027,7 @@ impl DefaultRouter {
                         // FRR tie-breaks by AS number and logs loudly.
                         self.pending_events.push(RouterEvent::Log(format!(
                             "connection collision: peer's router-id {remote_id} equals ours \
-                             (RFC 4271 §6.8); tie-breaking by AS number"
+                             (RFC 4271 section 6.8); tie-breaking by AS number"
                         )));
                         local_as < peer_as
                     };
@@ -6045,14 +6041,14 @@ impl DefaultRouter {
                             t,
                             session,
                             "the connection initiated by the higher BGP Identifier wins \
-                             (RFC 4271 §6.8)",
+                             (RFC 4271 section 6.8)",
                         );
                     } else {
                         self.close_collision_loser(
                             session,
                             t,
                             "the connection initiated by the higher BGP Identifier wins \
-                             (RFC 4271 §6.8)",
+                             (RFC 4271 section 6.8)",
                         );
                         return true;
                     }
@@ -6064,7 +6060,7 @@ impl DefaultRouter {
         false
     }
 
-    /// Close one side of a resolved §6.8 collision: drop any
+    /// Close one side of a resolved section 6.8 collision: drop any
     /// FSM-buffered reply (the KEEPALIVE an OpenConfirm peer already
     /// queued), queue the Cease / Connection Collision Resolution
     /// NOTIFICATION (RFC 4486 subcode 7), drive the FSM to Idle and run
@@ -6086,25 +6082,25 @@ impl DefaultRouter {
         self.collision_lost.insert(loser);
         self.pending_events.push(RouterEvent::Log(format!(
             "connection collision between sessions #{loser} and #{winner} resolved: \
-             closing #{loser} — {why}"
+             closing #{loser} - {why}"
         )));
         self.dispatch_bgp_actions(loser, actions);
     }
 
-    /// Common teardown for a BGP session that went down — whether the
+    /// Common teardown for a BGP session that went down - whether the
     /// FSM itself reported it via [`BgpAction::Close`] or the transport
     /// closed underneath us (see [`Self::close_session`]). Clears the
     /// session's outbound bookkeeping, then either enters RFC 4724 /
     /// RFC 9494 retention (routes stay in Adj-RIB-In until the
     /// negotiated deadline) or purges the session's contribution from
-    /// the RIB pipeline (RFC 4271 §6: the Adj-RIB-In is cleared and the
+    /// the RIB pipeline (RFC 4271 section 6: the Adj-RIB-In is cleared and the
     /// Loc-RIB re-selected, withdrawing the stale best routes from the
     /// other sessions' Adj-RIB-Out).
     fn teardown_bgp_session(&mut self, session: u64) {
         for origin in Self::bgp_route_origins(session) {
             self.adj_rib_out.clear_for(origin);
         }
-        // RFC 5291 §6: the lifetime of a received ORF is the BGP
+        // RFC 5291 section 6: the lifetime of a received ORF is the BGP
         // session, so the peer's entries die with the transport
         // incarnation. The locally configured ORF we send (`orf_tx`)
         // survives, because a re-established session must resend it.
@@ -6120,10 +6116,10 @@ impl DefaultRouter {
             state.threshold_warned = false;
         }
         // The PATHS-LIMIT latches follow the same rule: a
-        // re-established session starts with a fresh §5 discard log
-        // and a fresh §4 teardown arm. The admission-gate rejection
+        // re-established session starts with a fresh section 5 discard log
+        // and a fresh section 4 teardown arm. The admission-gate rejection
         // counter resets too, after one closing line carries its
-        // total — the session-level summary of what the gates
+        // total - the session-level summary of what the gates
         // withheld over the session's lifetime (the first rejection
         // and every decade crossing were logged as they happened).
         if let Some(state) = self.session_policy.get_mut(&session) {
@@ -6153,17 +6149,17 @@ impl DefaultRouter {
                 was_established,
                 ..
             }) => {
-                // RFC 4724 §2: retention protects the routes an
+                // RFC 4724 section 2: retention protects the routes an
                 // ESTABLISHED session learned. A transport that died
-                // mid-handshake (e.g. a §6.8 collision loser) carries no
-                // routes — entering retention would only pin an empty
+                // mid-handshake (e.g. a section 6.8 collision loser) carries no
+                // routes - entering retention would only pin an empty
                 // window and short-circuit the next teardown's cleanup.
                 //
-                // Deliberate goodbyes never retain either (BIRD parity —
+                // Deliberate goodbyes never retain either (BIRD parity -
                 // BIRD arms GR only on a silent transport failure, never
                 // on a received NOTIFICATION): the peer announced it is
                 // going away on purpose (any received NOTIFICATION,
-                // RFC 4486), or WE administratively closed the session —
+                // RFC 4486), or WE administratively closed the session -
                 // nobody is restarting, so stale routes would only
                 // blackhole traffic for the whole window.
                 if peer.notification_received()
@@ -6174,14 +6170,14 @@ impl DefaultRouter {
                 }
                 if !*was_established {
                     // A failed reconnect leaves earlier retention
-                    // deadlines in effect (RFC 9494 §4.2).
+                    // deadlines in effect (RFC 9494 section 4.2).
                     if !self.graceful_restart.contains_key(&session) {
                         self.session_down_cleanup(session);
                     }
                     return;
                 }
                 let restart_time = peer.negotiated_graceful_restart_time().unwrap_or(0);
-                // RFC 9494 §4.2: per-family LLST extends the retention
+                // RFC 9494 section 4.2: per-family LLST extends the retention
                 // window beyond the RFC 4724 restart time. The received
                 // timer may be capped by local configuration.
                 let cap = self.llgr_caps.get(&session).copied();
@@ -6290,14 +6286,14 @@ impl DefaultRouter {
             .flat_map(|origin| self.adj_rib_in.iter_origin(origin))
             .map(|r| r.key.clone())
             .collect();
-        // One entry per purged route (both origins counted) — keep the
+        // One entry per purged route (both origins counted) - keep the
         // incremental max-prefix counter exact.
         if let Some(st) = self.max_prefix_state.get_mut(&session) {
             st.count = st.count.saturating_sub(affected.len() as u32);
         }
         for origin in origins {
             self.adj_rib_in.clear_for(origin);
-            // W2.4: also drop the session's pre-policy slice — the
+            // W2.4: also drop the session's pre-policy slice - the
             // peer's raw routes do not survive the session either.
             self.pre_policy_adj_rib_in.clear_for(origin);
             self.adj_rib_out.clear_for(origin);
@@ -6317,7 +6313,7 @@ impl DefaultRouter {
     // ----- RFC 4724 + RFC 9494 retention processing -----
 
     /// At the start of a family's LLGR period, mark its unrefreshed
-    /// paths stale and purge paths carrying NO_LLGR (RFC 9494 §4.2).
+    /// paths stale and purge paths carrying NO_LLGR (RFC 9494 section 4.2).
     fn enter_llgr_period(
         &mut self,
         session: u64,
@@ -6367,8 +6363,8 @@ impl DefaultRouter {
         }
     }
 
-    /// RFC 9494 §4.3: an LLGR_STALE route is not advertised to neighbors
-    /// that did not negotiate LLGR — the previous advertisement must be
+    /// RFC 9494 section 4.3: an LLGR_STALE route is not advertised to neighbors
+    /// that did not negotiate LLGR - the previous advertisement must be
     /// withdrawn from them.
     fn withdraw_stale_from_non_llgr_sessions(&mut self, key: &RouteKey) {
         let dest = |session: u64| RouteOrigin {
@@ -6394,10 +6390,10 @@ impl DefaultRouter {
         }
     }
 
-    /// Delete a session's unrefreshed routes of one address family and
-    /// re-run selection for them. Used at EoR (RFC 4724 §4.2) and at LLST
-    /// expiry during resynchronization (RFC 9494 §4.2): anything the peer
-    /// did not re-advertise goes away.
+    /// Delete a session's unrefreshed routes of one address family and re-run
+    /// selection for them. Used at EoR (RFC 4724 section 4.2) and at LLST
+    /// expiry during resynchronization (RFC 9494 section 4.2): anything the
+    /// peer did not re-advertise goes away.
     fn purge_unrefreshed_family(
         &mut self,
         session: u64,
@@ -6464,8 +6460,8 @@ impl DefaultRouter {
     }
 
     /// End-of-RIB received for one family (RFC 4271 initial
-    /// synchronization / RFC 4724 §4): the peer finished re-advertising
-    /// its table. The convergence event is emitted for EVERY session —
+    /// synchronization / RFC 4724 section 4): the peer finished re-advertising
+    /// its table. The convergence event is emitted for EVERY session -
     /// the marker is how a speaker signals "initial table dump complete"
     /// regardless of graceful restart; operators and e2e suites key on
     /// it ("session established + synchronized"). Pre-fix the event only
@@ -6477,7 +6473,7 @@ impl DefaultRouter {
             self.purge_unrefreshed_family(session, family, &state.refreshed);
         }
         self.pending_events.push(RouterEvent::Log(format!(
-            "session {} received End-of-RIB for AFI {}/SAFI {} — synchronization complete",
+            "session {} received End-of-RIB for AFI {}/SAFI {} - synchronization complete",
             session, family.afi, family.safi
         )));
     }
@@ -6504,7 +6500,7 @@ impl DefaultRouter {
                             RestartExpiry::BeginLongLived
                         }
                         // Conventional GR waits for EoR once the session
-                        // re-establishes (RFC 4724 §4.2).
+                        // re-establishes (RFC 4724 section 4.2).
                         None if !established && state.restart_expires_at_ms <= now => {
                             RestartExpiry::Graceful
                         }
@@ -6594,15 +6590,14 @@ impl RouterInstance for DefaultRouter {
                 // docs/examples/bgp_route_reflector.md.
                 p_cfg.route_reflector_client = cfg.route_reflector_client;
                 p_cfg.route_reflector = cfg.route_reflector.clone();
-                // FRR `neighbor X shutdown` / BIRD `disabled` (RFC 4486
-                // §3, RFC 8203 §2): the per-peer admin-down flag flips
-                // the daemon's connector passive and refuses inbound
-                // SYNs from this peer's address. The router core does
-                // not itself short-circuit the FSM — the daemon
-                // consults the propagated `PeerConfig::admin_down`
-                // before invoking `start_session` (ManualStart) on the
-                // outbound transport and before handing an accepted
-                // inbound TCP connection to `run_peer_session`.
+                // FRR `neighbor X shutdown` / BIRD `disabled` (RFC 4486 section
+                // 3, RFC 8203 section 2): the per-peer admin-down flag flips
+                // the daemon's connector passive and refuses inbound SYNs from
+                // this peer's address. The router core does not itself
+                // short-circuit the FSM - the daemon consults the propagated
+                // `PeerConfig::admin_down` before invoking `start_session`
+                // (ManualStart) on the outbound transport and before handing an
+                // accepted inbound TCP connection to `run_peer_session`.
                 p_cfg.admin_down = cfg.admin_down;
                 // 2.x capability block (issue #101): propagate each
                 // new capability field to PeerConfig so the FSM's OPEN
@@ -6623,7 +6618,7 @@ impl RouterInstance for DefaultRouter {
                 // capability role, the OTC attribute path uses the
                 // same role. An explicit FFI-set `PeerConfig::otc_role`
                 // (still `OtcRole::Unset` at this point in the daemon
-                // path) keeps precedence — embedders that drive the
+                // path) keeps precedence - embedders that drive the
                 // two independently leave `cfg.otc_role` as `None`.
                 if let Some(role) = cfg.otc_role {
                     if p_cfg.otc_role == lr_bgp::role::OtcRole::Unset {
@@ -6660,7 +6655,7 @@ impl RouterInstance for DefaultRouter {
                     self.safety = Some(SafetyNet::new(cfg.local_as));
                 }
                 // Learn the speaker identity for the aggregate
-                // origination path — see the field's doc comment. First
+                // origination path - see the field's doc comment. First
                 // BGP session wins; the daemon wires one identity into
                 // every session, and a mid-life divergence is a
                 // configuration the embedder built deliberately.
@@ -6704,8 +6699,8 @@ impl RouterInstance for DefaultRouter {
                         ));
                     }
                 }
-                // RFC 2328 §3.6: the backbone is never a stub area (nor
-                // an NSSA — RFC 3101 §2.1).
+                // RFC 2328 section 3.6: the backbone is never a stub area (nor
+                // an NSSA - RFC 3101 section 2.1).
                 if cfg.area_id == 0 && cfg.ospf_area_type != OspfAreaType::Normal {
                     return Err("the OSPF backbone (area 0) cannot be a stub or NSSA area".into());
                 }
@@ -6736,13 +6731,13 @@ impl RouterInstance for DefaultRouter {
                     },
                 );
                 // Areas attached after a redistribution call catch up on
-                // the self-originated type-5 set (RFC 2328 §12.4.3).
+                // the self-originated type-5 set (RFC 2328 section 12.4.3).
                 if self.ospf_sync_externals() {
                     let delta = self.ospf_on_lsdb_change();
                     self.apply_runtime_delta(delta);
                 }
                 // A newly attached (transit) area may bring configured
-                // virtual links up (RFC 2328 §15).
+                // virtual links up (RFC 2328 section 15).
                 if self.ospf_eval_virtual_links() {
                     let delta = self.ospf_on_lsdb_change();
                     self.apply_runtime_delta(delta);
@@ -6783,14 +6778,14 @@ impl RouterInstance for DefaultRouter {
         // max-prefix state and the Adj-RIB-Out / pre-policy slices.
         self.llgr_caps.remove(&h.0);
         self.max_prefix_state.remove(&h.0);
-        // §6.8 bookkeeping must not outlive the session either — a stale
+        // section 6.8 bookkeeping must not outlive the session either - a stale
         // group entry would make a future session collide with a ghost.
         self.collision_meta.remove(&h.0);
         // The ORF state of both directions: the peer's received entries
         // die with the transport incarnation (`teardown_bgp_session`
         // clears them on Close), and the locally configured entries the
         // session would resend on a re-establishment die with the
-        // session itself — the entries of a removed session can never
+        // session itself - the entries of a removed session can never
         // reach a wire again, and session handles are never reused, so
         // keeping them is a leak with no aliasing upside.
         self.orf_rx.remove(&h.0);
@@ -6798,7 +6793,7 @@ impl RouterInstance for DefaultRouter {
         // The latches `start_session` clears on a session's next
         // incarnation have no next incarnation to clear them: a session
         // deleted while administratively closed, or after losing a
-        // §6.8 collision, keeps its marker forever otherwise.
+        // section 6.8 collision, keeps its marker forever otherwise.
         self.administrative_close.remove(&h.0);
         self.collision_lost.remove(&h.0);
         // Exchange-plane records the session sent leave with it (the
@@ -6822,7 +6817,7 @@ impl RouterInstance for DefaultRouter {
         // Remove every route that session contributed and re-select.
         // Withdraw with each route's *actual* origin (proto 0 or 1) so
         // iBGP-origin paths are not left behind. The two `iter_origin`
-        // walks are range-bounded to the peer's two origin slots —
+        // walks are range-bounded to the peer's two origin slots -
         // the previous `iter_all().filter(peer)` shape scanned the
         // whole Adj-RIB-In to find one session's routes.
         let keys: Vec<(RouteOrigin, RouteKey, u32)> = [
@@ -6844,7 +6839,7 @@ impl RouterInstance for DefaultRouter {
         }
         // OSPF: LSAs live per area, so the area survives while any session
         // remains. Dropping the last session discards the area LSDB and
-        // recomputes — its routes must not outlive the area (and summaries
+        // recomputes - its routes must not outlive the area (and summaries
         // that lost their source area are flushed).
         if let Some(area_id) = ospf_area {
             let still_attached = self.sessions.values().any(
@@ -6873,17 +6868,17 @@ impl RouterInstance for DefaultRouter {
             .ok_or_else(|| format!("no session {}", h.0))?;
         match state {
             SessionState::Bgp { peer, conn, .. } => {
-                // A (re)start must begin from a clean slate: a previous run
-                // of this session may have died mid-conversation, leaving
-                // the FSM in Established with stale peer state. RFC 4271
-                // §8.2.2 sends the FSM to Idle on transport failure — the
-                // next ManualStart then re-runs the full handshake. The
-                // transport itself is a new incarnation: any bytes the old
-                // connection buffered (an OPEN/KEEPALIVE/dump the embedder
-                // never drained) cannot follow the peer into the new
-                // stream — drop them so a stale OPEN does not look like a
-                // post-Established duplicate and trigger a FSM Error
-                // NOTIFICATION under RFC 4271 §8.2.4.
+                // A (re)start must begin from a clean slate: a previous run of
+                // this session may have died mid-conversation, leaving the FSM
+                // in Established with stale peer state. RFC 4271 section 8.2.2
+                // sends the FSM to Idle on transport failure - the next
+                // ManualStart then re-runs the full handshake. The transport
+                // itself is a new incarnation: any bytes the old connection
+                // buffered (an OPEN/KEEPALIVE/dump the embedder never drained)
+                // cannot follow the peer into the new stream - drop them so a
+                // stale OPEN does not look like a post-Established duplicate
+                // and trigger a FSM Error NOTIFICATION under RFC 4271 section
+                // 8.2.4.
                 let _ = conn.drain_output();
                 peer.reset();
                 let a1 = peer.step(BgpEvent::ManualStart);
@@ -6894,13 +6889,13 @@ impl RouterInstance for DefaultRouter {
             }
             SessionState::Ospf { .. } | SessionState::Babel { .. } => {
                 // Link-state/distance-vector protocols begin exchanging as
-                // soon as bytes flow — no explicit start event needed.
+                // soon as bytes flow - no explicit start event needed.
             }
         }
         // Clear the established latch so a re-established session is
         // recognised as *newly* established (initial table dump), and
         // start the new transport incarnation with fresh RFC 4724 /
-        // §6.8 bookkeeping.
+        // section 6.8 bookkeeping.
         if let Some(SessionState::Bgp {
             established,
             was_established,
@@ -6917,7 +6912,7 @@ impl RouterInstance for DefaultRouter {
 
     fn set_session_peer_address(&mut self, h: SessionHandle, addr: Option<lr_core::addr::IpAddr>) {
         // The transport's remote address is the ground truth the
-        // configured `SessionConfig::peer_address` only predicts — an
+        // configured `SessionConfig::peer_address` only predicts - an
         // accept-any listener has no configured prediction at all, and
         // a hostname remote resolves only at dial time. Overwrite the
         // prediction with reality; non-BGP sessions never carry one.
@@ -6942,7 +6937,7 @@ impl RouterInstance for DefaultRouter {
                 None => {
                     // `Bfd_Disabled`: releases an OpenSentBfdUpPending
                     // handshake, ignored elsewhere (draft
-                    // draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.1).
+                    // draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5.1).
                     // The event sets the FSM's state to Disabled, so
                     // clear it afterwards to keep "not configured"
                     // distinct.
@@ -6973,17 +6968,17 @@ impl RouterInstance for DefaultRouter {
             Bgp {
                 actions: Vec<BgpAction>,
                 newly_established: bool,
-                /// FSM state before/after the feed — the RFC 4271 §6.8
-                /// collision hook keys on an OpenSent → OpenConfirm
+                /// FSM state before/after the feed - the RFC 4271 section 6.8
+                /// collision hook keys on an OpenSent -> OpenConfirm
                 /// (or Established) transition.
                 prev_state: BgpState,
                 post_state: BgpState,
             },
             Babel {
                 delta: RuntimeDelta,
-                /// Seqno Requests (RFC 8966 §4.6.11) the frame deferred:
+                /// Seqno Requests (RFC 8966 section 4.6.11) the frame deferred:
                 /// `(session, request)` pairs awaiting the cross-session
-                /// §3.8.1.2 pass, which reads the node-wide route table
+                /// section 3.8.1.2 pass, which reads the node-wide route table
                 /// rather than one interface's cache.
                 seqno_queries: Vec<(u64, ForeignSeqnoRequest)>,
             },
@@ -7016,7 +7011,7 @@ impl RouterInstance for DefaultRouter {
                     // and latch the timestamp (issue #52 follow-up:
                     // "peer response speed" health metric). The FSM
                     // does not take a timestamp, so we observe the
-                    // counter delta — non-breaking.
+                    // counter delta - non-breaking.
                     let keepalive_rx_before = peer.message_stats().keepalive_received;
                     let actions = peer.feed_bytes(&input).map_err(|e| e.to_string())?;
                     let keepalive_rx_after = peer.message_stats().keepalive_received;
@@ -7026,7 +7021,7 @@ impl RouterInstance for DefaultRouter {
                     let was_established_before = *established;
                     let now_established = peer.is_established();
                     // Record the establishment flip here, at the arrival
-                    // instant of the bytes that drove it — not in
+                    // instant of the bytes that drove it - not in
                     // `dispatch_bgp_actions`, whose `now_est &&
                     // !*established` detection never sees a feed-driven
                     // flip because phase 1 latches `*established` below.
@@ -7044,7 +7039,7 @@ impl RouterInstance for DefaultRouter {
                     }
                     // A Cease / Connection Collision Resolution (RFC 4486
                     // subcode 7) NOTIFICATION means the PEER's resolver
-                    // closed this transport — the same loss a local
+                    // closed this transport - the same loss a local
                     // resolver produces, just decided remotely. Latch it
                     // so the embedder can hold the connector back instead
                     // of redialing into an occupied peer.
@@ -7080,7 +7075,7 @@ impl RouterInstance for DefaultRouter {
                     // whole loop, and `stats` lives in the same struct
                     // (the borrow checker rejects a second mutable
                     // borrow). Defer each cause onto this Vec and drain
-                    // it after the loop ends — the `now_ms` timestamp
+                    // it after the loop ends - the `now_ms` timestamp
                     // is the same the FSM saw, so the recorded
                     // `last_error_at_ms` is exact.
                     let mut ospf_resets: Vec<SessionErrorKind> = Vec::new();
@@ -7104,7 +7099,7 @@ impl RouterInstance for DefaultRouter {
                                 // the batch: no RFC 2328/5340 framing
                                 // rule resynchronises the stream
                                 // after a broken packet, so the
-                                // remaining bytes stay dropped — but
+                                // remaining bytes stay dropped - but
                                 // the drop is no longer silent. The
                                 // parse failure lands in the
                                 // session's error stats and the
@@ -7150,19 +7145,17 @@ impl RouterInstance for DefaultRouter {
                                         router_id,
                                         kind,
                                     } => {
-                                        // RFC 2328 §10.6 / §10.9 / §13.7:
-                                        // record the cause into the
-                                        // session's `last_error` via the
-                                        // dedicated `SessionErrorKind`
-                                        // variants so `show sessions` /
-                                        // `lrctl session <h>` surfaces the
-                                        // RFC 2328 reason. The previous
-                                        // fall-through collapsed every
-                                        // OSPF reset into
-                                        // `SessionErrorKind::Other`,
+                                        // RFC 2328 section 10.6 / section 10.9
+                                        // / section 13.7: record the cause into
+                                        // the session's `last_error` via the
+                                        // dedicated `SessionErrorKind` variants
+                                        // so `show sessions` /
+                                        // `lrctl session <h>` surfaces the RFC
+                                        // 2328 reason. The previous
+                                        // fall-through collapsed every OSPF
+                                        // reset into `SessionErrorKind::Other`,
                                         // losing the cause on the
-                                        // operator-visible stats
-                                        // surface.
+                                        // operator-visible stats surface.
                                         //
                                         // `stats` lives in the same
                                         // `SessionState::Ospf` struct
@@ -7192,9 +7185,9 @@ impl RouterInstance for DefaultRouter {
                                             // this match without forcing a
                                             // major bump. An unknown kind
                                             // falls back to the generic
-                                            // `Other` classification — the
+                                            // `Other` classification - the
                                             // same surface the previous
-                                            // fall-through produced — and
+                                            // fall-through produced - and
                                             // the log line below still
                                             // surfaces the raw kind name.
                                             _ => SessionErrorKind::Other,
@@ -7204,7 +7197,7 @@ impl RouterInstance for DefaultRouter {
                                         // line for backwards
                                         // compatibility with embedders
                                         // that consumed the previous
-                                        // free-form log message — the
+                                        // free-form log message - the
                                         // operator-visible log stream
                                         // stays the same shape.
                                         self.pending_events.push(RouterEvent::Log(format!(
@@ -7224,12 +7217,12 @@ impl RouterInstance for DefaultRouter {
                         Self::finalize_ospf_v2_egress(runtime.protocol, &mut outbound);
                         conn.put_output(&outbound);
                     }
-                    // Apply the deferred reset causes (RFC 2328 §10.6 /
-                    // §10.9 / §13.7) to the session stats. The loop
-                    // above pushed one entry per `Event::OspfNeighborReset`
-                    // the neighbour FSM emitted; `record_error` keeps the
-                    // *last* cause in `last_error` and stamps the
-                    // `last_error_at_ms` timestamp, matching the
+                    // Apply the deferred reset causes (RFC 2328 section 10.6 /
+                    // section 10.9 / section 13.7) to the session stats. The
+                    // loop above pushed one entry per
+                    // `Event::OspfNeighborReset` the neighbour FSM emitted;
+                    // `record_error` keeps the *last* cause in `last_error` and
+                    // stamps the `last_error_at_ms` timestamp, matching the
                     // "most recent" semantics the BGP path uses for
                     // NOTIFICATION/hold-timer errors.
                     for cause in ospf_resets {
@@ -7247,8 +7240,8 @@ impl RouterInstance for DefaultRouter {
                     if input.is_empty() {
                         return Ok(());
                     }
-                    // RFC 8966 §4: a Babel packet is the body of one
-                    // UDP datagram — each pushed batch is exactly one
+                    // RFC 8966 section 4: a Babel packet is the body of one
+                    // UDP datagram - each pushed batch is exactly one
                     // datagram and is decoded whole. A streaming decode
                     // would carry undecoded bytes across batches: a
                     // datagram whose header declared more body than it
@@ -7268,7 +7261,7 @@ impl RouterInstance for DefaultRouter {
                             delta.installed.extend(d.installed);
                             delta.withdrawn.extend(d.withdrawn);
                             // Preserve the withdraw reason of a
-                            // retraction packet — the operator's
+                            // retraction packet - the operator's
                             // diagnostic for why the routes left.
                             if !d.withdraw_reason.is_empty() {
                                 delta.withdraw_reason = d.withdraw_reason;
@@ -7288,7 +7281,7 @@ impl RouterInstance for DefaultRouter {
                         }
                     }
                     // AFTER the frame ran its TLVs: the Seqno Requests
-                    // the frame deferred ride the pending to phase 2 —
+                    // the frame deferred ride the pending to phase 2 -
                     // the cross-session pass answers or forwards them
                     // once this borrow of `sessions` is released.
                     let seqno_queries = std::mem::take(&mut runtime.foreign_seqno_requests)
@@ -7302,7 +7295,7 @@ impl RouterInstance for DefaultRouter {
                 }
             }
         };
-        // Phase 1.5 (borrow released): RFC 4271 §6.8 collision
+        // Phase 1.5 (borrow released): RFC 4271 section 6.8 collision
         // resolution. Runs before any of the fresh actions dispatch so
         // a losing session never emits its OPEN-confirm state or arms
         // its timers.
@@ -7326,17 +7319,17 @@ impl RouterInstance for DefaultRouter {
                 ..
             } => {
                 if collision_lost {
-                    // This session lost the §6.8 collision: the resolver
+                    // This session lost the section 6.8 collision: the resolver
                     // already queued the Cease/7 NOTIFICATION, drove the
                     // FSM to Idle and tore the session down. The actions
-                    // the feed produced (OPEN-confirm timer arms, …) are
-                    // stale — drop them.
+                    // the feed produced (OPEN-confirm timer arms, ...) are
+                    // stale - drop them.
                     return Ok(());
                 }
                 if newly_established {
-                    // BMP (RFC 7854 §4.10): the Peer Up event mirrors
+                    // BMP (RFC 7854 section 4.10): the Peer Up event mirrors
                     // *before* any Route Monitoring from the same batch
-                    // — with TCP coalescing the KEEPALIVE that completes
+                    // - with TCP coalescing the KEEPALIVE that completes
                     // the handshake and the first UPDATE arrive in one
                     // read, and collectors expect Peer Up ordering.
                     self.bmp_peer_up(h.0);
@@ -7359,18 +7352,18 @@ impl RouterInstance for DefaultRouter {
             Pending::OspfLsas { lsas } => {
                 // LSAs belong to the session's area: install into the
                 // shared area LSDB, flood what changed to the area's other
-                // sessions (RFC 2328 §13.3) and recompute. Type-5
+                // sessions (RFC 2328 section 13.3) and recompute. Type-5
                 // AS-external-LSAs are AS-scoped: they are additionally
                 // installed into every other attached *regular* area and
-                // flooded there (§13.3) — stub/NSSA areas refuse them
-                // (RFC 2328 §3.6, RFC 3101 §2.1).
+                // flooded there (section 13.3) - stub/NSSA areas refuse them
+                // (RFC 2328 section 3.6, RFC 3101 section 2.1).
                 //
                 // Grace-LSAs (RFC 3623/5187: OSPFv2 type-9 opaque type 3,
-                // OSPFv3 LS type 0x000b) are the exception: link-scoped
-                // (RFC 5250 §3.1 / RFC 5187 §2.1), never installed into
-                // the area LSDB nor re-flooded — each changed instance
-                // surfaces through drain_ospf_grace_events() for the
-                // embedder's helper-mode policy instead.
+                // OSPFv3 LS type 0x000b) are the exception: link-scoped (RFC
+                // 5250 section 3.1 / RFC 5187 section 2.1), never installed
+                // into the area LSDB nor re-flooded - each changed instance
+                // surfaces through drain_ospf_grace_events() for the embedder's
+                // helper-mode policy instead.
                 let Some(SessionState::Ospf { runtime, .. }) = self.sessions.get(&h.0) else {
                     return Ok(()); // session vanished between phases
                 };
@@ -7387,19 +7380,20 @@ impl RouterInstance for DefaultRouter {
                 if let Some(area) = self.ospf_areas.get_mut(&area_id) {
                     for lsa in lsas {
                         // Grace-LSA: the graceful-restart signal, not
-                        // topology. Link-scoped (RFC 5250 §3.1) —
+                        // topology. Link-scoped (RFC 5250 section 3.1) -
                         // parked here and surfaced after the LSDB
                         // borrow ends; never installed, never flooded.
                         if is_grace_lsa(&lsa) {
                             grace_lsas.push(lsa.clone());
                             continue;
                         }
-                        // Stub/NSSA LSA policy (RFC 2328 §3.6, RFC 3101).
+                        // Stub/NSSA LSA policy (RFC 2328 section 3.6, RFC
+                        // 3101).
                         if !ospf_area_accepts(&kind, &lsa) {
                             continue;
                         }
-                        // Topology-change bookkeeping (RFC 3623 §3.2 (3))
-                        // needs the *previous* instance before install.
+                        // Topology-change bookkeeping (RFC 3623 section 3.2
+                        // (3)) needs the *previous* instance before install.
                         let prev = area.lsdb.get(&lsa.key()).map(|e| e.lsa.clone());
                         let outcome = area.lsdb.install(lsa.clone(), self.now_ms);
                         if outcome.changed() {
@@ -7423,7 +7417,7 @@ impl RouterInstance for DefaultRouter {
                 if !as_scope.is_empty() {
                     // v2 type-5 bodies never enter OSPFv3 areas and are
                     // refused by stub/NSSA areas; v3 0x4005 LSAs mirror
-                    // them onto the v3 areas (RFC 5340 §4.4.3.6 — AS
+                    // them onto the v3 areas (RFC 5340 section 4.4.3.6 - AS
                     // flooding scope).
                     let others: Vec<u32> = self
                         .ospf_areas
@@ -7499,7 +7493,7 @@ impl RouterInstance for DefaultRouter {
             self.dispatch_bgp_actions(session, actions);
         }
 
-        // OSPF DBD/LSR exchange retransmissions (RFC 2328 §10.8
+        // OSPF DBD/LSR exchange retransmissions (RFC 2328 section 10.8
         // RxmtInterval): poll every session's driver and queue what it
         // wants repeated.
         for state in self.sessions.values_mut() {
@@ -7514,13 +7508,13 @@ impl RouterInstance for DefaultRouter {
             }
         }
 
-        // OSPF LSA flood retransmissions (RFC 2328 §13.6): every
+        // OSPF LSA flood retransmissions (RFC 2328 section 13.6): every
         // RxmtInterval, re-flood any LSA still on this neighbor's
-        // Link State Retransmission List — the LS-Acknowledgment
-        // handler drains the list as acks arrive (§13.7); what's left
+        // Link State Retransmission List - the LS-Acknowledgment
+        // handler drains the list as acks arrive (section 13.7); what's left
         // here is the dropped-LS-Update (or dropped-LS-Ack) recovery
         // path. The retransmit is unicast to the one neighbor that
-        // owes us an ack, never re-broadcast — matching BIRD's
+        // owes us an ack, never re-broadcast - matching BIRD's
         // `ospf_ls_upd_queue_lsa` per-neighbor retransmission.
         for state in self.sessions.values_mut() {
             let SessionState::Ospf { runtime, conn, .. } = state else {
@@ -7544,9 +7538,9 @@ impl RouterInstance for DefaultRouter {
             }
         }
 
-        // OSPF uses periodic self-LSA refresh (RFC 2328 §14.1) rather than
-        // an individual timer per LSA. One poll-driven pass keeps the router
-        // compact while preserving exact caller-controlled timestamps.
+        // OSPF uses periodic self-LSA refresh (RFC 2328 section 14.1) rather
+        // than an individual timer per LSA. One poll-driven pass keeps the
+        // router compact while preserving exact caller-controlled timestamps.
         if let Some(router_id) = self.ospf_router_id {
             let mut refreshed: Vec<(u32, Vec<Lsa>)> = Vec::new();
             let mut aged_out: Vec<(u32, Vec<Lsa>)> = Vec::new();
@@ -7563,9 +7557,9 @@ impl RouterInstance for DefaultRouter {
             for (area_id, lsas) in &refreshed {
                 self.ospf_flood(*area_id, lsas, None);
             }
-            // RFC 2328 §14: an LSA whose age reaches MaxAge is flushed
+            // RFC 2328 section 14: an LSA whose age reaches MaxAge is flushed
             // by "reflooding the MaxAge LSA just as if it was a newly
-            // originated LSA" — the same `ospf_flood` path (with its
+            // originated LSA" - the same `ospf_flood` path (with its
             // retransmission lists) the refresh above rides. A
             // neighbour that missed the flush would otherwise keep
             // routing on the expired instance until its own clock
@@ -7581,8 +7575,8 @@ impl RouterInstance for DefaultRouter {
         }
         // A pending, due SPF run (SPF-run pacing armed by
         // `set_ospf_spf_throttle_ms`): the last pass of the tick so a
-        // request the earlier passes raised — the aging pass above,
-        // a timer-driven exchange step — can fire in the same tick
+        // request the earlier passes raised - the aging pass above,
+        // a timer-driven exchange step - can fire in the same tick
         // when its due time is now.
         self.ospf_spf_drain_due();
         self.flush_mrai();
@@ -7688,8 +7682,8 @@ impl RouterInstance for DefaultRouter {
     fn babel_reachable(&self, exclude: SessionHandle) -> Vec<lr_babel::BabelRoute> {
         // The feasible best set per foreign session, deduplicated by the
         // full source claim (destination, source prefix, router-id) with
-        // the lowest metric winning — what one interface re-advertises on
-        // every other (RFC 8966 §3.7.1).
+        // the lowest metric winning - what one interface re-advertises on
+        // every other (RFC 8966 section 3.7.1).
         let mut best: BTreeMap<lr_babel::RouteKey, lr_babel::BabelRoute> = BTreeMap::new();
         for (handle, state) in &self.sessions {
             if *handle == exclude.0 {
@@ -7810,7 +7804,7 @@ impl RouterInstance for DefaultRouter {
             return None;
         };
         // The next hop of last resort per family is the current peer's own
-        // source address (RFC 8966 §3.5.3) — once traffic has been seen
+        // source address (RFC 8966 section 3.5.3) - once traffic has been seen
         // both that and any TLV-advertised address egress the session's
         // interface, so both are useful to an egress-pinning embedder.
         Some(runtime.egress_nexthops())
@@ -7888,34 +7882,34 @@ impl RouterInstance for DefaultRouter {
 
 impl DefaultRouter {
     // ------------------------------------------------------------------
-    // Babel cross-session Seqno Request pass (RFC 8966 §3.8.1.2)
+    // Babel cross-session Seqno Request pass (RFC 8966 section 3.8.1.2)
     // ------------------------------------------------------------------
 
     /// Answer or forward the Seqno Requests one Babel frame deferred
-    /// (RFC 8966 §3.8.1.2 — babeld's `handle_request`, BIRD's
+    /// (RFC 8966 section 3.8.1.2 - babeld's `handle_request`, BIRD's
     /// `babel_handle_seqno_request`). The receiving interface's runtime
     /// owns only its own route cache, so the decision runs here, where
     /// every session's routes and the Loc-RIB are visible:
     ///
     /// 1. **Answer**: a selected route for the requested (destination,
     ///    source) claim with a finite metric whose router-id differs
-    ///    from the request, or whose seqno is no smaller modulo 2^16 —
+    ///    from the request, or whose seqno is no smaller modulo 2^16 -
     ///    trigger the immediate announcement on the receiving session,
     ///    whose Updates carry the satisfying route (BIRD's
     ///    `babel_trigger_iface_update`).
     /// 2. **Own origination**: the request names our own router-id and
     ///    the destination is one we announce (a Loc-RIB contribution
-    ///    Babel did not learn — babeld's xroute) — raise the pending
+    ///    Babel did not learn - babeld's xroute) - raise the pending
     ///    own-seqno event so the transport bumps its announcement seqno
     ///    by exactly one and re-announces.
     /// 3. **Forward**: the hop count is at least 2 and we hold a route
-    ///    toward the claim whose neighbour is not the requester — queue
+    ///    toward the claim whose neighbour is not the requester - queue
     ///    the request on that route's session for a unicast send with
     ///    the hop count decremented, the feasible lowest-metric route
     ///    first, else any such route (BIRD's
     ///    `babel_find_seqno_request_target`).
     ///
-    /// A request naming our own router-id is never forwarded — the
+    /// A request naming our own router-id is never forwarded - the
     /// origin it seeks is us. BIRD and babeld answer only when they
     /// hold something for the prefix; with nothing to answer from and
     /// nothing to forward along, the request dies here, bounded by its
@@ -7925,7 +7919,7 @@ impl DefaultRouter {
             // The node-wide candidate set: every Babel session's routes
             // toward the claim. BIRD keys its `babel_entry` and babeld
             // its installed route on node-wide tables, not one
-            // interface's cache — a request received on one interface
+            // interface's cache - a request received on one interface
             // is answered by a route learned on another.
             let mut candidates: Vec<(u64, lr_babel::PeerRoute)> = Vec::new();
             let mut own = None;
@@ -7941,13 +7935,13 @@ impl DefaultRouter {
                 }
             }
             // The node's selected route for the claim: the
-            // lowest-metric finite candidate — the comparison that
+            // lowest-metric finite candidate - the comparison that
             // elected the Loc-RIB winner.
             let selected = candidates
                 .iter()
                 .filter(|(_, r)| r.metric < 0xffff)
                 .min_by_key(|(_, r)| (r.metric, r.neighbor));
-            // Arm 1 — answer (§3.8.1.2 first paragraph).
+            // Arm 1 - answer (section 3.8.1.2 first paragraph).
             if let Some((_, sel)) = selected {
                 let no_smaller = (sel.seqno as i16).wrapping_sub(q.request.seqno as i16) >= 0;
                 if sel.key.router_id != q.request.router_id || no_smaller {
@@ -7959,7 +7953,7 @@ impl DefaultRouter {
                     continue;
                 }
             }
-            // Arm 2 — the request names our own router-id: satisfy it
+            // Arm 2 - the request names our own router-id: satisfy it
             // from our own origination (babeld's xroute, BIRD's
             // `p->update_seqno_inc`), never by forwarding.
             if own == Some(q.request.router_id) {
@@ -7990,8 +7984,8 @@ impl DefaultRouter {
                 }
                 continue;
             }
-            // Arm 3 — forward toward a route we hold, never back to
-            // the requester (§3.8.1.2 "a next hop that is not the
+            // Arm 3 - forward toward a route we hold, never back to
+            // the requester (section 3.8.1.2 "a next hop that is not the
             // requesting node"), feasible first (the MUST), else any
             // such route (the SHOULD).
             if q.request.hop_count < 2 {
@@ -8028,21 +8022,21 @@ impl DefaultRouter {
     /// rc.3 shared RIB: the OSPF/Babel runtimes install *protocol-direct*
     /// routes that never passed through the Adj-RIB-In pipeline. When the
     /// key also carries BGP candidates (Adj-RIB-In paths or a local
-    /// origination) — an operator-configured static route, or a
-    /// kernel-enumerated connected route — the change goes through the
+    /// origination) - an operator-configured static route, or a
+    /// kernel-enumerated connected route - the change goes through the
     /// merged decision process so the best path falls out of the full
     /// preference order (connected 0 < static 1 < BGP 20 < OSPF 110 <
     /// Babel 120) and a withdrawal from either side falls back to the
     /// other's contribution. Keys with no other contributor keep the
     /// historical direct-install behaviour (single-path `install` +
-    /// event) — exactly what a single-protocol OSPF/Babel daemon sees
+    /// event) - exactly what a single-protocol OSPF/Babel daemon sees
     /// today.
     ///
     /// The static- and connected-side comparisons are load-bearing:
     /// before the static one existed, a Babel-learned route for a prefix
     /// the operator had *also* configured as a static (e.g. both ends of
     /// a tunnel announcing the same aggregate) blindly replaced the
-    /// static in the Loc-RIB — the daemon then stopped announcing its own
+    /// static in the Loc-RIB - the daemon then stopped announcing its own
     /// aggregate (the remote peer's copy expired: "babel routes not
     /// fully propagated") and the kernel mirror clobbered the operator's
     /// blackhole with the learned route. Without the connected arm, the
@@ -8055,8 +8049,8 @@ impl DefaultRouter {
             self.direct_rib.insert(key.clone(), route.clone());
             // Index-backed presence check: whether any peer path
             // competes for this key. The previous `iter_all().any()`
-            // scanned the whole Adj-RIB-In per installed route — an
-            // SPF recompute that reinstalls the table paid O(R×N).
+            // scanned the whole Adj-RIB-In per installed route - an
+            // SPF recompute that reinstalls the table paid O(RxN).
             let other_side = self.adj_rib_in.contains_key(&key)
                 || self.originated.contains_key(&key)
                 || self.redistributed_bgp.contains_key(&key)
@@ -8069,7 +8063,7 @@ impl DefaultRouter {
                 // runtimes call this on every SPF recompute / every Babel
                 // UPDATE re-advertisement, and a recompute that yields the
                 // same best route must not emit a fresh `RouteInstalled`
-                // event — without this guard the kernel mirror would
+                // event - without this guard the kernel mirror would
                 // re-issue `CreateIpForwardEntry2` (Windows:
                 // `ERROR_OBJECT_ALREADY_EXISTS` delete+recreate) or
                 // `ip route replace` (Linux: redundant RTM_NEWROUTE) on
@@ -8084,7 +8078,7 @@ impl DefaultRouter {
                 // Opt-in redistribution still sees the new direct best:
                 // a BGP-side candidate reaches the same call through
                 // apply_selection, and the direct path must not skip it
-                // (an OSPF/Babel-learned route with an Ospf/Babel → BGP
+                // (an OSPF/Babel-learned route with an Ospf/Babel -> BGP
                 // pipe re-originates into BGP exactly like a BGP-side
                 // route would). `redistribute_route` itself is a no-op
                 // when the route is byte-identical to what was last
@@ -8096,10 +8090,10 @@ impl DefaultRouter {
         // event BEFORE the RouteWithdrawn events so the operator can
         // correlate the withdrawal with its cause. This is the
         // diagnostic the production report asked for: "why does Babel
-        // withdraw routes?" — the reason is now in the daemon log.
+        // withdraw routes?" - the reason is now in the daemon log.
         if !delta.withdrawn.is_empty() && !delta.withdraw_reason.is_empty() {
             self.pending_events.push(RouterEvent::Log(format!(
-                "babel withdraw: {} — {} route(s): {}",
+                "babel withdraw: {} - {} route(s): {}",
                 delta.withdraw_reason,
                 delta.withdrawn.len(),
                 delta
@@ -8127,12 +8121,12 @@ impl DefaultRouter {
         }
     }
 
-    /// Patch the RFC 2328 §A.1 packet checksum into every encoded OSPFv2
+    /// Patch the RFC 2328 section A.1 packet checksum into every encoded OSPFv2
     /// packet of an egress stream. The `lr-ospf` codec deliberately emits
     /// the checksum field zeroed and the receive side validates it
-    /// (RFC 2328 §8.2 discards bad packets), so every v2 packet this
+    /// (RFC 2328 section 8.2 discards bad packets), so every v2 packet this
     /// router puts on the wire must be finalized first. OSPFv3 streams
-    /// are left untouched — RFC 5340 computes a different checksum over a
+    /// are left untouched - RFC 5340 computes a different checksum over a
     /// pseudo-header.
     fn finalize_ospf_v2_egress(protocol: Protocol, bytes: &mut [u8]) {
         if protocol == Protocol::Ospfv2 {
@@ -8162,8 +8156,8 @@ impl DefaultRouter {
     /// remaining candidates (a copy produced by another still-configured
     /// BGP-target pipe is re-created on the next source change). When a
     /// pipe targeting OSPF is removed, the type-5/0x4005 externals it
-    /// originated are MaxAge-flushed — the LSAs are not Loc-RIB
-    /// candidates, so no re-select is owed — while a still-configured
+    /// originated are MaxAge-flushed - the LSAs are not Loc-RIB
+    /// candidates, so no re-select is owed - while a still-configured
     /// pipe from another source protocol to OSPF re-feeds the same
     /// key on the next source change. The flush is per plane: an
     /// entry's plane is its prefix family (a v4 prefix rides the v2
@@ -8181,7 +8175,7 @@ impl DefaultRouter {
             Protocol::Bgp => {
                 let keys: Vec<RouteKey> = self.redistributed_bgp.keys().cloned().collect();
                 for key in keys {
-                    // The BGP copy alone — an OSPF-target pipe (still
+                    // The BGP copy alone - an OSPF-target pipe (still
                     // configured, possibly from another source) can hold
                     // an attribution for the same key and must keep it.
                     self.redistributed_bgp.remove(&key);
@@ -8198,7 +8192,7 @@ impl DefaultRouter {
                 // plane and a v6 one the v3 plane (the same pairing
                 // `redistribute_route` applies), so removing a v2 pipe
                 // never flushes an entry a still-configured v3 pipe
-                // fed — the source-only filter did exactly that when
+                // fed - the source-only filter did exactly that when
                 // both planes carried pipes from the same source.
                 let keys: Vec<RouteKey> = self
                     .redistributed_ospf
@@ -8225,13 +8219,13 @@ impl DefaultRouter {
     /// changed in) the Loc-RIB. Called from `apply_selection` when the
     /// best route for a prefix changes.
     fn redistribute_route(&mut self, route: &Route) {
-        // Terminate the apply_selection → redistribute_route feedback
+        // Terminate the apply_selection -> redistribute_route feedback
         // loop: a stored copy is locally originated (proto 2), so it
         // outranks the peer path that produced it (the bestpath
-        // local-route step, FRR's `bgp_path_info_cmp` step 3 — not the
+        // local-route step, FRR's `bgp_path_info_cmp` step 3 - not the
         // incidental empty AS_PATH), becomes the Loc-RIB best and
         // re-enters this function with the copy itself. The
-        // copy is the engine's own output — re-running it through the
+        // copy is the engine's own output - re-running it through the
         // pipes would be a feedback cycle. The `unchanged` guard in the
         // BGP arm below is not sufficient on its own: under
         // `MetricPolicy::Add(N)` the metric grows on every pass, so the
@@ -8294,7 +8288,7 @@ impl DefaultRouter {
                         key: route.key.clone(),
                         // The re-originated copy keeps the source route's
                         // peer so the export split horizon (RFC 4271
-                        // §9.1.3 Phase 3) never re-advertises it to the
+                        // section 9.1.3 Phase 3) never re-advertises it to the
                         // session it was learned from; proto 2 marks it as
                         // locally (re-)originated.
                         origin: RouteOrigin {
@@ -8311,20 +8305,20 @@ impl DefaultRouter {
                         age_ms: self.now_ms,
                         path_id: 0,
                         // The pipe's tag is applied to the route's tag
-                        // slot — zero collapses to `None` so the
+                        // slot - zero collapses to `None` so the
                         // absence-of-tag and tag-zero cases stay
                         // distinct, matching how the OSPF type-5 / v3
                         // type-7 paths feed `pipe.tag` into the LSA's
-                        // `external_route_tag` field (RFC 2328 §A.4.5).
+                        // `external_route_tag` field (RFC 2328 section A.4.5).
                         tag: (pipe.tag != 0).then_some(pipe.tag),
                     };
                     let key = route.key.clone();
                     // No-op when the copy is unchanged (age aside). This
-                    // also terminates the apply_selection →
+                    // also terminates the apply_selection ->
                     // redistribute_route cycle when the copy itself is
                     // the Loc-RIB best and re-matches its own pipe. The
                     // `tag` field is part of the comparison so a pipe
-                    // whose `tag` was edited (or whose tag-zero ↔
+                    // whose `tag` was edited (or whose tag-zero <->
                     // tag-non-zero boundary was crossed) re-installs the
                     // redistributed copy with the new tag.
                     let unchanged = self.redistributed_bgp.get(&key).is_some_and(|existing| {
@@ -8339,7 +8333,7 @@ impl DefaultRouter {
                     }
                     self.redistributed_bgp
                         .insert(key.clone(), bgp_route.clone());
-                    // Run the full decision process for the key —
+                    // Run the full decision process for the key -
                     // `reselect` ranks every contribution (the
                     // Adj-RIB-In paths, the local origination, the
                     // static, connected and protocol-direct routes,
@@ -8349,7 +8343,7 @@ impl DefaultRouter {
                     // created for a key that also held a static,
                     // connected or direct candidate replaced the
                     // Loc-RIB set wholesale and evicted a candidate
-                    // it never ranked — a static blackhole aggregate
+                    // it never ranked - a static blackhole aggregate
                     // under a `redistribute static -> bgp` pipe lost
                     // its own Loc-RIB slot at startup. With the copy
                     // a reselect candidate, the feedback loop
@@ -8391,7 +8385,7 @@ impl DefaultRouter {
                                 metric,
                                 type2: false, // type 1, the v4 path's choice
                                 forwarding_addr: None,
-                                // 0 means "no tag" — the T bit stays clear.
+                                // 0 means "no tag" - the T bit stays clear.
                                 route_tag: (pipe.tag != 0).then_some(pipe.tag),
                             };
                             if self.ospf_redistribute_v3(dest) {
@@ -8414,13 +8408,13 @@ impl DefaultRouter {
     }
 
     /// Withdraw the redistributed copies a key's disappearance takes with
-    /// it. Called when the source route disappears from the Loc-RIB —
+    /// it. Called when the source route disappears from the Loc-RIB -
     /// an empty ranking (`apply_selection`), so no candidate remains to
     /// re-feed any pipe. The BGP copy is dropped from the redistributed
     /// pool and the OSPF externals the key's pipe originated are
     /// MaxAge-flushed; the caller re-runs the decision process so the
     /// Loc-RIB converges to the remaining candidates (RFC 4271
-    /// §9.1.2).
+    /// section 9.1.2).
     fn unredistribute_route(&mut self, key: &RouteKey) {
         if self.redistributed_bgp.remove(key).is_some() {
             self.pending_events.push(RouterEvent::Log(format!(
@@ -8454,7 +8448,7 @@ impl DefaultRouter {
     /// Drop the redistributed BGP copy for `key` when the route being
     /// removed is the copy's source. A copy carries its source route's
     /// `origin.peer` (the export split-horizon marker), so a removal
-    /// only takes the copy its own route sourced — a copy
+    /// only takes the copy its own route sourced - a copy
     /// re-originated from another protocol's contribution to the same
     /// key outlives it, and the reselect that follows re-feeds its
     /// source through `redistribute_route`. An unconditional drop
@@ -8489,27 +8483,27 @@ impl DefaultRouter {
     }
 
     /// Redistribute one external destination into OSPF (RFC 2328
-    /// §12.4.3): originate a type-5 AS-external-LSA into every attached
-    /// regular OSPFv2 area — type-5s are AS-scoped — and flood it. In
+    /// section 12.4.3): originate a type-5 AS-external-LSA into every attached
+    /// regular OSPFv2 area - type-5s are AS-scoped - and flood it. In
     /// NSSA areas the destination is originated as an area-scoped type-7
-    /// LSA instead (RFC 3101 §2.4): with the P-bit set and a non-zero
+    /// LSA instead (RFC 3101 section 2.4): with the P-bit set and a non-zero
     /// forwarding address it is later translated back into a type-5 by
     /// the elected border router; when this router is itself a border
     /// router that also sources the type-5 elsewhere, the P-bit is
-    /// forced clear (§2.4). Stub areas receive nothing — they cannot
+    /// forced clear (section 2.4). Stub areas receive nothing - they cannot
     /// carry external routing.
     ///
     /// The destination is remembered so areas attached later (or
     /// re-attached after their LSDB was dropped) receive it too.
     ///
     /// Returns `false` (and records nothing) for non-IPv4 destinations
-    /// — IPv6 destinations belong on the OSPFv3 plane, see
+    /// -- IPv6 destinations belong on the OSPFv3 plane, see
     /// [`Self::ospf_redistribute_v3`]. The intent is still recorded when
     /// no OSPF session exists yet; it is originated as soon as the
     /// first OSPFv2 area attaches.
     ///
     /// Overlapping prefixes whose masked networks coincide (e.g.
-    /// `10.0.0.0/8` and `10.0.0.0/16`) collide on one link-state ID — the
+    /// `10.0.0.0/8` and `10.0.0.0/16`) collide on one link-state ID - the
     /// later call replaces the earlier LSA (same limitation as summary
     /// origination; see `lr_ospf::abr`).
     pub fn ospf_redistribute(&mut self, dest: ExternalDestination) -> bool {
@@ -8528,7 +8522,7 @@ impl DefaultRouter {
     }
 
     /// Stop redistributing the external destination covering `prefix`
-    /// (RFC 2328 §12.4.3, RFC 3101 §2.4): MaxAge-flush the
+    /// (RFC 2328 section 12.4.3, RFC 3101 section 2.4): MaxAge-flush the
     /// self-originated type-5 LSA (regular areas) and type-7 LSA (NSSAs)
     /// from every area and flood the flush. Returns `false` when no
     /// matching redistribution exists.
@@ -8605,13 +8599,13 @@ impl DefaultRouter {
     }
 
     /// Redistribute an IPv6 external destination on the OSPFv3 plane
-    /// (RFC 5340 §4.4.3.6): originate a 0x4005 AS-external-LSA into
+    /// (RFC 5340 section 4.4.3.6): originate a 0x4005 AS-external-LSA into
     /// every attached OSPFv3 area and remember the destination so areas
     /// that attach later catch up (see [`Self::ospf_sync_externals`]).
     ///
     /// The forwarding address, when set, must be a *global* IPv6
-    /// address — unspecified and link-local values are illegal
-    /// (§A.4.7) and are refused. Returns `false` (and records nothing)
+    /// address - unspecified and link-local values are illegal
+    /// (section A.4.7) and are refused. Returns `false` (and records nothing)
     /// for non-IPv6 destinations. The intent is still recorded when no
     /// OSPF session exists yet; it is originated as soon as the first
     /// OSPFv3 area attaches.
@@ -8625,9 +8619,9 @@ impl DefaultRouter {
                 return false;
             }
         }
-        // Store the network-normalized form — the LS ID and the
+        // Store the network-normalized form - the LS ID and the
         // unchanged-detection compare against the wire body, which is
-        // always normalized (§A.4.1).
+        // always normalized (section A.4.1).
         let mut dest = dest;
         let lr_core::addr::IpAddr::V6(net) = dest.prefix.network() else {
             return false;
@@ -8644,7 +8638,7 @@ impl DefaultRouter {
     }
 
     /// Stop redistributing an IPv6 external destination (RFC 5340
-    /// §4.4.3.6): MaxAge-flush the self-originated 0x4005 LSA from
+    /// section 4.4.3.6): MaxAge-flush the self-originated 0x4005 LSA from
     /// every attached OSPFv3 area and flood the flush. Returns `false`
     /// when no matching redistribution exists.
     pub fn ospf_unredistribute_v3(&mut self, prefix: Prefix) -> bool {
@@ -8669,7 +8663,7 @@ impl DefaultRouter {
                 for (key, entry) in area.lsdb.iter() {
                     // Both self-originated forms flush: the AS-scoped
                     // type-5 (0x4005) of a regular area and the
-                    // area-scoped type-7 (0x2007) an NSSA carried —
+                    // area-scoped type-7 (0x2007) an NSSA carried -
                     // they share the per-prefix Link State ID.
                     if (key.ls_type == lr_ospf::lsa::v3::LS_TYPE_AS_EXTERNAL
                         || key.ls_type == lr_ospf::lsa::v3::LS_TYPE_NSSA)
@@ -8702,13 +8696,13 @@ impl DefaultRouter {
     }
 
     /// Originate (or refresh) the self-originated 0x4005 for `prefix`
-    /// in every attached OSPFv3 area (RFC 5340 §4.4.3.6): the same LSA
-    /// content everywhere — the LS ID is stable per prefix so every
+    /// in every attached OSPFv3 area (RFC 5340 section 4.4.3.6): the same LSA
+    /// content everywhere - the LS ID is stable per prefix so every
     /// area's instance is the same LSA. Floods what changed. Returns
     /// whether any LSDB changed.
     fn ospf_originate_externals_v3(&mut self, prefix: Prefix) -> bool {
         let Some(router_id) = self.ospf_router_id else {
-            return false; // no OSPF session yet — kept for later
+            return false; // no OSPF session yet - kept for later
         };
         let Some(&dest) = self.ospf_v3_externals.get(&prefix) else {
             return false;
@@ -8760,7 +8754,7 @@ impl DefaultRouter {
         };
         let mut changed = false;
         let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
-        // RFC 3101 §2.4 (the v2 twin's rule, on the v3 wire): a border
+        // RFC 3101 section 2.4 (the v2 twin's rule, on the v3 wire): a border
         // router that also sources the type-5 into its regular areas
         // clears the type-7's P-bit, so no other border router
         // translates a duplicate type-5.
@@ -8775,12 +8769,12 @@ impl DefaultRouter {
                 .get(&area_id)
                 .map(|a| a.kind)
                 .unwrap_or(OspfAreaType::Normal);
-            // NSSA: an area-scoped type-7 (RFC 3101 §2.4 on the v3
-            // wire — the 0x2007 body is byte-identical to the type-5's
+            // NSSA: an area-scoped type-7 (RFC 3101 section 2.4 on the v3
+            // wire - the 0x2007 body is byte-identical to the type-5's
             // except the P-bit, which rides the prefix-options byte,
-            // RFC 5340 §A.4.1.1). A P-bit needs a forwarding address
-            // (§2.3); without one the type-7 still originates, P-bit
-            // clear — the v2 path's posture.
+            // RFC 5340 section A.4.1.1). A P-bit needs a forwarding address
+            // (section 2.3); without one the type-7 still originates, P-bit
+            // clear - the v2 path's posture.
             if kind.is_nssa() {
                 let p_bit = !sources_type5_too && dest.forwarding_addr.is_some();
                 let prev = self.ospf_areas.get(&area_id).and_then(|area| {
@@ -8817,7 +8811,7 @@ impl DefaultRouter {
                 }
                 continue;
             }
-            // Stub areas carry no externals at all (RFC 2328 §3.6).
+            // Stub areas carry no externals at all (RFC 2328 section 3.6).
             if kind.is_stub() {
                 continue;
             }
@@ -8861,19 +8855,19 @@ impl DefaultRouter {
 
     /// Originate (or refresh) the self-originated external LSA for
     /// `network` in every attached OSPFv2 area: a type-5 in regular
-    /// areas, an area-scoped type-7 in NSSAs (RFC 3101 §2.4 — with the
+    /// areas, an area-scoped type-7 in NSSAs (RFC 3101 section 2.4 - with the
     /// P-bit forced clear when this border router also sources the
     /// type-5 into its regular areas, so no other border router
     /// translates a duplicate) and nothing in stub areas. Floods what
     /// changed. Returns whether any LSDB changed.
     fn ospf_originate_externals(&mut self, network: u32) -> bool {
         let Some(router_id) = self.ospf_router_id else {
-            return false; // no OSPF session yet — kept for later
+            return false; // no OSPF session yet - kept for later
         };
         let Some(&dest) = self.ospf_externals.get(&network) else {
             return false;
         };
-        // RFC 3101 §2.4: an NSSA border router originating both the
+        // RFC 3101 section 2.4: an NSSA border router originating both the
         // type-5 and the type-7 for one network must clear the type-7's
         // P-bit (otherwise another border router would translate a
         // duplicate type-5).
@@ -8894,7 +8888,7 @@ impl DefaultRouter {
             else {
                 continue; // v2 bodies only
             };
-            // NSSA: area-scoped type-7 (RFC 3101 §2.4).
+            // NSSA: area-scoped type-7 (RFC 3101 section 2.4).
             if kind.is_nssa() {
                 let mut nssa_dest = dest;
                 if sources_type5_too {
@@ -9001,7 +8995,7 @@ impl DefaultRouter {
     /// Toggle RFC 8665 SR reception: when on, every OSPF area recompute
     /// projects the area LSDB into a per-node SR database and attaches
     /// the resolved Prefix-SID labels (RFC 8660 head end) to the routes
-    /// they map onto. Off by default — the kernel mirror only acts on
+    /// they map onto. Off by default - the kernel mirror only acts on
     /// labelled routes, so a router that never enables this stays
     /// byte-identical to a pre-SR one. Set once at startup, before
     /// sessions feed the router.
@@ -9015,9 +9009,9 @@ impl DefaultRouter {
         self.ospf_sr_receive
     }
 
-    /// Toggle RFC 9513 §5 SRv6 reception: when on, every OSPFv3 area
+    /// Toggle RFC 9513 section 5 SRv6 reception: when on, every OSPFv3 area
     /// recompute installs the intra-area SRv6 locators of supported
-    /// algorithms as IPv6 forwarding entries (§5 — a locator route's
+    /// algorithms as IPv6 forwarding entries (section 5 - a locator route's
     /// metric is the advertising router's SPF distance). Off by
     /// default; a router that never enables this stays byte-identical
     /// to a pre-SRv6 one. Set once at startup, before sessions feed
@@ -9036,7 +9030,7 @@ impl DefaultRouter {
     /// calculations (`ExtendedLSASupport`, Appendix A): the v3 SPF,
     /// inter-area and external calculations prefer a speaker's
     /// Extended LSAs and admit the E inter-area/external forms. Set
-    /// once at startup, before sessions feed the router — the flag is
+    /// once at startup, before sessions feed the router - the flag is
     /// read at every recompute, but origination switches belong to the
     /// embedder (the daemon pairs this with its own E-LSA
     /// origination).
@@ -9051,16 +9045,16 @@ impl DefaultRouter {
     }
 
     /// The IGP algorithms this router supports for SRv6 locator
-    /// installation (RFC 9513 §5: locators "associated with algorithms
+    /// installation (RFC 9513 section 5: locators "associated with algorithms
     /// supported by the receiving OSPFv3 router" install). Algorithm 0
-    /// (SPF) only — flexible algorithm support is future work.
+    /// (SPF) only - flexible algorithm support is future work.
     fn ospf_srv6_algorithm_supported(algorithm: u8) -> bool {
         algorithm == 0
     }
 
     /// Project every area's SRv6 database (RFC 9513): capabilities,
     /// algorithms, MSDs, locators and End SIDs per advertising router.
-    /// Area ID → [`lr_ospf::srv6db::Srv6Database`]; empty map when no
+    /// Area ID -> [`lr_ospf::srv6db::Srv6Database`]; empty map when no
     /// OSPFv3 areas are attached. The runtime API surfaces this for
     /// its SRv6 status; embedders get the same read-only view.
     pub fn ospf_srv6_databases(&self) -> BTreeMap<u32, lr_ospf::srv6db::Srv6Database> {
@@ -9072,7 +9066,7 @@ impl DefaultRouter {
 
     /// Project every area's SR database (RFC 8665): SRGBs, Prefix-SID
     /// mappings, adjacency segments (Extended Link LSAs) and
-    /// mapping-server ranges (Extended Prefix Range TLVs). Area ID →
+    /// mapping-server ranges (Extended Prefix Range TLVs). Area ID ->
     /// [`lr_ospf::srdb::SrDatabase`]; empty map when no OSPF areas are
     /// attached. The daemon's runtime API uses this for its `sr`
     /// status lines; embedders get the same read-only view.
@@ -9083,19 +9077,19 @@ impl DefaultRouter {
             .collect()
     }
 
-    /// Change the type policy of an attached OSPF area (RFC 2328 §3.6,
+    /// Change the type policy of an attached OSPF area (RFC 2328 section 3.6,
     /// RFC 3101). Self-originated LSAs the new type refuses are
     /// MaxAge-flushed and flooded; LSAs of other routers that the new
     /// type refuses are dropped locally (they age out at their
     /// originators' refresh, which the install filter refuses from now
     /// on). The route table is recomputed. Returns whether the
-    /// conversion was applied — `false` for unknown areas or no-op
+    /// conversion was applied - `false` for unknown areas or no-op
     /// conversions.
     pub fn ospf_set_area_type(&mut self, area_id: u32, kind: OspfAreaType) -> bool {
         let Some(router_id) = self.ospf_router_id else {
             return false;
         };
-        // Scoped LSDB surgery: partition refused LSAs — ours get flushed
+        // Scoped LSDB surgery: partition refused LSAs - ours get flushed
         // (so neighbors purge them too), others' are dropped locally.
         let mut to_flood: Vec<Lsa> = Vec::new();
         {
@@ -9105,8 +9099,8 @@ impl DefaultRouter {
             if area.kind == kind {
                 return false;
             }
-            // RFC 2328 §3.6: the backbone is never a stub area (nor an
-            // NSSA — RFC 3101 §2.1).
+            // RFC 2328 section 3.6: the backbone is never a stub area (nor an
+            // NSSA - RFC 3101 section 2.1).
             if area_id == 0 && kind != OspfAreaType::Normal {
                 return false;
             }
@@ -9138,7 +9132,7 @@ impl DefaultRouter {
             self.ospf_flood(area_id, &to_flood, None);
         }
         // Re-run the origination machinery: summaries per the new kind,
-        // defaults, externals per area type — then recompute.
+        // defaults, externals per area type - then recompute.
         let delta = self.ospf_on_lsdb_change();
         self.apply_runtime_delta(delta);
         true
@@ -9146,7 +9140,7 @@ impl DefaultRouter {
 
     /// Monotonic topology version of one OSPF area: bumped on every
     /// content change of a topology LSA (v2 types 1-5, 7; periodic
-    /// refreshes excluded) in that area's LSDB — the RFC 3623 §3.2 (3)
+    /// refreshes excluded) in that area's LSDB - the RFC 3623 section 3.2 (3)
     /// "network topology change" signal. Embedders running
     /// graceful-restart helper mode poll this (once per main-loop pass,
     /// the same pattern as the LSDB refresh driver) and exit helping
@@ -9164,13 +9158,13 @@ impl DefaultRouter {
         self.ospf_areas.keys().copied().collect()
     }
 
-    /// Read one area's type policy (RFC 2328 §3.6 / RFC 3101).
+    /// Read one area's type policy (RFC 2328 section 3.6 / RFC 3101).
     ///
     /// Mirrors what [`Self::ospf_set_area_type`] last installed on the
     /// area, or the type the first session attaching to the area
     /// pinned (see [`SessionConfig::with_ospf_area_type`]). The
     /// reader exists so an embedder can inspect the live router state
-    /// — for the daemon's reload path to diff the configured area
+    /// -- for the daemon's reload path to diff the configured area
     /// kind against the live one, for a BGP-LS driver to gate
     /// AS-external projection on stub areas, and for the C ABI to
     /// surface the same struct-value the Rust API sees. Returns
@@ -9183,8 +9177,8 @@ impl DefaultRouter {
     /// Read one LSA out of an area's LSDB by its exact key
     /// (type, link-state ID, advertising router). The
     /// graceful-restart restarting router uses this to fetch its own
-    /// pre-restart router-LSA — re-received from helping neighbours
-    /// through database exchange (RFC 3623 §2.2 (1)) — and walk the
+    /// pre-restart router-LSA - re-received from helping neighbours
+    /// through database exchange (RFC 3623 section 2.2 (1)) - and walk the
     /// adjacencies listed in that LSA. `None` for unknown areas or
     /// missing LSAs.
     pub fn ospf_area_lsa(&self, area_id: u32, ls_type: u16, ls_id: u32, adv: u32) -> Option<Lsa> {
@@ -9199,23 +9193,23 @@ impl DefaultRouter {
     }
 
     /// Project one OSPF area's LSDB onto the BGP-LS NLRI set
-    /// (RFC 7752 §3 + RFC 9514 §6 SRv6 SID NLRI for OSPFv3). Pure
+    /// (RFC 7752 section 3 + RFC 9514 section 6 SRv6 SID NLRI for OSPFv3). Pure
     /// function on the area's LSDB; does not touch the daemon loop.
-    /// Layer 2 of issue #60 — the daemon-wiring half (capability
+    /// Layer 2 of issue #60 - the daemon-wiring half (capability
     /// negotiation and incremental republish driver) and the interop
     /// lab against BIRD are follow-ups.
     ///
     /// `as_number` and `bgp_ls_id` come from the daemon's BGP-LS
     /// speaker configuration; `area_id` is the OSPF area being
     /// projected and `protocol` selects the v2 / v3 LSA-type match
-    /// arms; `instance_id` is the RFC 9552 §3.2 BGP-LS Instance-ID
+    /// arms; `instance_id` is the RFC 9552 section 3.2 BGP-LS Instance-ID
     /// the daemon pins for the IGP routing domain the projection
     /// belongs to (0 for the single-instance default). The projection
     /// emits one Node NLRI per Router-LSA /
     /// Network-LSA, one Link NLRI per transit / P2P link in a
     /// Router-LSA, one IPv4 / IPv6 Topology Prefix NLRI per
     /// Summary-LSA / AS-External-LSA / stub link / Intra-Area-Prefix
-    /// LSA, and (for OSPFv3) one RFC 9514 §6 SRv6 SID NLRI per End
+    /// LSA, and (for OSPFv3) one RFC 9514 section 6 SRv6 SID NLRI per End
     /// SID the SRv6 database holds. See [`lsdb_to_bgpls`] for the
     /// per-LSA and per-SID mapping and
     /// [`lsdb_to_bgpls::diff_bgpls`] for the incremental-republish
@@ -9240,7 +9234,7 @@ impl DefaultRouter {
     }
 
     /// The paired view of [`Self::ospf_area_bgpls_nlris`]: every NLRI
-    /// with its BGP-LS Attribute (RFC 7752 §3.3) — Link NLRIs carry
+    /// with its BGP-LS Attribute (RFC 7752 section 3.3) - Link NLRIs carry
     /// the IGP Metric TLV, Prefix NLRIs the Prefix Metric TLV.
     pub fn ospf_area_bgpls_nlris_with_attrs(
         &self,
@@ -9267,37 +9261,34 @@ impl DefaultRouter {
         ))
     }
 
-    /// Incremental BGP-LS republish for one OSPF area (issue #60
-    /// daemon wiring). Projects the area LSDB through
+    /// Incremental BGP-LS republish for one OSPF area (issue #60 daemon
+    /// wiring). Projects the area LSDB through
     /// [`ospf_area_bgpls_nlris_with_attrs`](Self::ospf_area_bgpls_nlris_with_attrs),
-    /// diffs against `prev` via
-    /// [`lsdb_to_bgpls::diff_bgpls_with_attrs`], and pushes
-    /// UPDATEs to every BGP session that negotiated the BGP-LS family
-    /// in OPEN. The projection pairs each NLRI with its BGP-LS
-    /// Attribute (RFC 7752 §3.3 — Link NLRIs carry the IGP Metric
-    /// TLV §3.3.2.4, Prefix NLRIs the Prefix Metric TLV §3.3.3.4), so
-    /// the send splits by the attribute side: an empty attribute
-    /// batches through
-    /// [`BgpPeer::advertise_bgpls`](lr_bgp::BgpPeer::advertise_bgpls)
-    /// (one UPDATE, no attribute — RFC 7752 makes it optional), a
-    /// carrying attribute goes per NLRI through
+    /// diffs against `prev` via [`lsdb_to_bgpls::diff_bgpls_with_attrs`], and
+    /// pushes UPDATEs to every BGP session that negotiated the BGP-LS family in
+    /// OPEN. The projection pairs each NLRI with its BGP-LS Attribute (RFC 7752
+    /// section 3.3 - Link NLRIs carry the IGP Metric TLV section 3.3.2.4,
+    /// Prefix NLRIs the Prefix Metric TLV section 3.3.3.4), so the send splits
+    /// by the attribute side: an empty attribute batches through
+    /// [`BgpPeer::advertise_bgpls`](lr_bgp::BgpPeer::advertise_bgpls) (one
+    /// UPDATE, no attribute - RFC 7752 makes it optional), a carrying attribute
+    /// goes per NLRI through
     /// [`BgpPeer::advertise_bgpls_with_attr`](lr_bgp::BgpPeer::advertise_bgpls_with_attr)
-    /// — one UPDATE each, since an UPDATE carries one attribute for
-    /// the NLRI set. An `updated` pair (NLRI unchanged, metric moved)
-    /// re-advertises the NLRI with its new attribute; `removed` NLRIs
-    /// ride an MP_UNREACH_NLRI via
+    /// -- one UPDATE each, since an UPDATE carries one attribute for the NLRI
+    /// set. An `updated` pair (NLRI unchanged, metric moved) re-advertises the
+    /// NLRI with its new attribute; `removed` NLRIs ride an MP_UNREACH_NLRI via
     /// [`BgpPeer::withdraw_bgpls`](lr_bgp::BgpPeer::withdraw_bgpls).
     ///
     /// The caller passes the previous projection as `prev` and
     /// receives the new projection through `*prev = curr` so the next
-    /// republish call sees the new baseline — mirrors the
+    /// republish call sees the new baseline - mirrors the
     /// `gr_topology` poll pattern in `daemon_ospf.rs`.
     ///
     /// Returns the [`lsdb_to_bgpls::BgplsAttrDiff`] so the caller can
     /// account for the added / removed / updated / unchanged counts
     /// (the daemon logs them). Returns an empty diff (no `added`, no
     /// `removed`, no `updated`) when the area is unknown, the
-    /// projection is unchanged, or no BGP-LS session is up — in those
+    /// projection is unchanged, or no BGP-LS session is up - in those
     /// cases no UPDATEs are sent.
     /// With no BGP-LS session up the baseline is NOT advanced either:
     /// the pending changes ride the next call's diff, and the daemon's
@@ -9317,14 +9308,14 @@ impl DefaultRouter {
         )>,
     ) -> lsdb_to_bgpls::BgplsAttrDiff {
         // No BGP-LS session to push to: nothing can be sent, and the
-        // diff must not be consumed — leave `prev` where it is so the
+        // diff must not be consumed - leave `prev` where it is so the
         // pending changes ride the next call's diff (see the doc
         // comment above for how the daemon re-sends the full set when
         // a session comes up).
         if !self.any_bgpls_session_up() {
             return lsdb_to_bgpls::BgplsAttrDiff::default();
         }
-        // Compute the current projection. Unknown area → no-op with
+        // Compute the current projection. Unknown area -> no-op with
         // an empty diff (the daemon may be polling every area it
         // holds; a missing area is normal during shutdown).
         let curr =
@@ -9335,7 +9326,7 @@ impl DefaultRouter {
             };
         let diff = lsdb_to_bgpls::diff_bgpls_with_attrs(prev, &curr);
         // Update the caller's baseline before sending so a transient
-        // failure in `advertise_bgpls` doesn't double-send on retry —
+        // failure in `advertise_bgpls` doesn't double-send on retry -
         // the next republish call computes the diff against the new
         // baseline and emits only the delta since the last successful
         // send.
@@ -9345,7 +9336,7 @@ impl DefaultRouter {
         }
         // Walk every BGP session; for each Established session with
         // BGP-LS in its `mp_families`, push the added/updated/removed
-        // pairs. Sessions without BGP-LS see nothing — matches the
+        // pairs. Sessions without BGP-LS see nothing - matches the
         // per-peer family gating the FSM already enforces on the
         // receive side.
         for state in self.sessions.values_mut() {
@@ -9360,14 +9351,14 @@ impl DefaultRouter {
             }
             let mut sent_any = false;
             // An UPDATE carries ONE BGP-LS Attribute for the NLRI set
-            // it carries (RFC 7752 §3.3), so the pairs split by their
+            // it carries (RFC 7752 section 3.3), so the pairs split by their
             // attribute side: an empty attribute (Node NLRIs, End
             // SIDs, v3 intra-area prefixes) rides the plain batch
-            // UPDATE — the attribute is optional, so none is encoded —
+            // UPDATE - the attribute is optional, so none is encoded -
             // while a carrying attribute (the metric TLVs) rides one
             // UPDATE per NLRI, the same shape the End.X republish
             // uses. `updated` re-advertises an unchanged NLRI with
-            // its new attribute value (RFC 4271 §9.2.1.2 permits an
+            // its new attribute value (RFC 4271 section 9.2.1.2 permits an
             // attribute change without a withdraw).
             let mut plain: Vec<lr_bgp::path::bgp_ls::BgpLsNlri> = Vec::new();
             for (nlri, attr) in diff.added.iter().chain(diff.updated.iter()) {
@@ -9394,11 +9385,11 @@ impl DefaultRouter {
     }
 
     /// Incremental BGP-LS republish for the OSPFv3 SRv6 End.X / LAN
-    /// End.X SID NLRIs of one area (issue #60 follow-up — End.X
+    /// End.X SID NLRIs of one area (issue #60 follow-up - End.X
     /// projection with attribute). The End.X projection pairs each
-    /// SRv6 SID NLRI with the BGP-LS Attribute (RFC 7752 §3.3) that
-    /// carries the mandatory §7 SRv6 Endpoint Behavior TLV (RFC 9514
-    /// §7.1) and the optional §8 SRv6 SID Structure TLV — the
+    /// SRv6 SID NLRI with the BGP-LS Attribute (RFC 7752 section 3.3) that
+    /// carries the mandatory section 7 SRv6 Endpoint Behavior TLV (RFC 9514
+    /// section 7.1) and the optional section 8 SRv6 SID Structure TLV - the
     /// attribute is the channel a controller learns the End.X
     /// behavior on, since the NLRI shape is identical to the plain
     /// End SID NLRI (both carry the 16-byte SID value).
@@ -9407,7 +9398,7 @@ impl DefaultRouter {
     /// [`lsdb_to_bgpls::project_v3_srv6_end_x_nlris`], diffs against
     /// `prev` via [`lsdb_to_bgpls::diff_bgpls_with_attrs`], and pushes
     /// UPDATEs to every BGP session that negotiated the BGP-LS family
-    /// in OPEN — `added` pairs ride an MP_REACH_NLRI + BGP-LS Attribute
+    /// in OPEN - `added` pairs ride an MP_REACH_NLRI + BGP-LS Attribute
     /// via
     /// [`BgpPeer::advertise_bgpls_with_attr`](lr_bgp::BgpPeer::advertise_bgpls_with_attr)
     /// (one UPDATE per pair, since each End.X NLRI has its own
@@ -9415,8 +9406,8 @@ impl DefaultRouter {
     /// [`BgpPeer::withdraw_bgpls`](lr_bgp::BgpPeer::withdraw_bgpls);
     /// `updated` pairs ride an MP_REACH_NLRI + BGP-LS Attribute (the
     /// new attribute value re-advertises the NLRI's link-state
-    /// metadata without a withdraw — BGP permits attribute updates
-    /// without MP_UNREACH_NLRI per RFC 4271 §9.2.1.2).
+    /// metadata without a withdraw - BGP permits attribute updates
+    /// without MP_UNREACH_NLRI per RFC 4271 section 9.2.1.2).
     ///
     /// The caller passes the previous projection as `prev` and
     /// receives the new projection through `*prev = curr` so the next
@@ -9426,7 +9417,7 @@ impl DefaultRouter {
     /// account for the added / removed / updated / unchanged counts.
     /// Returns an empty diff (no `added`, no `removed`, no `updated`)
     /// when the area is unknown, the projection is unchanged, or no
-    /// BGP-LS session is up — in those cases no UPDATEs are sent.
+    /// BGP-LS session is up - in those cases no UPDATEs are sent.
     ///
     pub fn bgpls_republish_end_x(
         &mut self,
@@ -9440,7 +9431,7 @@ impl DefaultRouter {
         )>,
     ) -> lsdb_to_bgpls::BgplsAttrDiff {
         // No BGP-LS session to push to: nothing can be sent, and the
-        // diff must not be consumed — leave `prev` where it is so the
+        // diff must not be consumed - leave `prev` where it is so the
         // pending changes ride the next call's diff (the daemon's
         // driver clears the baselines when the BGP-LS session set
         // changes, which makes that call re-send the full set).
@@ -9448,7 +9439,7 @@ impl DefaultRouter {
             return lsdb_to_bgpls::BgplsAttrDiff::default();
         }
         // Compute the current projection. Unknown area or a non-v3
-        // protocol (the End.X projection is OSPFv3-only) → no-op.
+        // protocol (the End.X projection is OSPFv3-only) -> no-op.
         let area = match self.ospf_areas.get(&area_id) {
             Some(a) if a.protocol == Protocol::Ospfv3 => a,
             _ => {
@@ -9484,11 +9475,11 @@ impl DefaultRouter {
                 continue;
             }
             let mut sent_any = false;
-            // RFC 9514 §7.1: the SRv6 Endpoint Behavior TLV is
+            // RFC 9514 section 7.1: the SRv6 Endpoint Behavior TLV is
             // mandatory in the BGP-LS Attribute of every SRv6 SID NLRI.
             // The BGP-LS Attribute does not key on individual NLRIs
-            // (RFC 7752 §3.3) — a single UPDATE carries one attribute
-            // for the NLRI set it carries — so the End.X driver emits
+            // (RFC 7752 section 3.3) - a single UPDATE carries one attribute
+            // for the NLRI set it carries - so the End.X driver emits
             // one UPDATE per End.X NLRI: each End.X SID's behavior may
             // differ (End.X vs End.X with PSP/USP, etc.) and the
             // attribute must match. This matches BIRD's `bgp_ls`
@@ -9518,18 +9509,18 @@ impl DefaultRouter {
     }
 
     /// Incremental BGP-LS Egress Peer Engineering (RFC 9086) republish
-    /// for the daemon's BGP peer sessions (issue #60 EPE follow-up —
+    /// for the daemon's BGP peer sessions (issue #60 EPE follow-up -
     /// the daemon-side projection the codec explicitly defers).
     /// Snapshots the live BGP peer sessions, projects each Established
-    /// session onto a BGP-LS Link NLRI (RFC 7752 §3.3 NLRI Type 2,
+    /// session onto a BGP-LS Link NLRI (RFC 7752 section 3.3 NLRI Type 2,
     /// Protocol-ID = `Bgp`) paired with a BGP-LS Attribute carrying
-    /// the PeerNode SID (RFC 9086 §5.1, mandatory) and any optional
+    /// the PeerNode SID (RFC 9086 section 5.1, mandatory) and any optional
     /// PeerAdj / PeerSet SIDs the caller supplied, diffs against
     /// `prev` via [`lsdb_to_bgpls::diff_bgpls_with_attrs`], and pushes
     /// UPDATEs to every BGP session that negotiated the BGP-LS family.
     ///
-    /// The projection walks `self.sessions` — the same map the FSM
-    /// updates — and selects every Established BGP session with a
+    /// The projection walks `self.sessions` - the same map the FSM
+    /// updates - and selects every Established BGP session with a
     /// learned peer BGP-ID and peer AS. Each session becomes one
     /// [`epe::EpePeerSession`] input the projection runs on. The
     /// session's local AS, local BGP-ID, peer AS, peer BGP-ID, and
@@ -9537,30 +9528,30 @@ impl DefaultRouter {
     /// the per-session [`lr_bgp::PeerConfig`]; the BGP-LS ID is the
     /// daemon's `[bgp_ls]` speaker identity. The PeerNode SID is a
     /// deterministic per-session placeholder (V flag clear, 4-byte
-    /// SRGB index derived from the session handle) — operator-
+    /// SRGB index derived from the session handle) - operator-
     /// configurable SID values are a follow-up that does not change
     /// the projection shape.
     ///
     /// `added` pairs ride MP_REACH_NLRI + BGP-LS Attribute via
     /// [`BgpPeer::advertise_bgpls_with_attr`](lr_bgp::BgpPeer::advertise_bgpls_with_attr)
     /// (one UPDATE per pair, since each EPE NLRI carries its own
-    /// attribute — same model the End.X projection uses); `removed`
+    /// attribute - same model the End.X projection uses); `removed`
     /// NLRIs ride a single MP_UNREACH_NLRI via
     /// [`BgpPeer::withdraw_bgpls`](lr_bgp::BgpPeer::withdraw_bgpls);
     /// `updated` pairs ride MP_REACH_NLRI + BGP-LS Attribute (the
     /// new attribute value re-advertises the NLRI's link-state
-    /// metadata without a withdraw — RFC 4271 §9.2.1.2 permits
+    /// metadata without a withdraw - RFC 4271 section 9.2.1.2 permits
     /// attribute updates without MP_UNREACH_NLRI).
     ///
     /// The caller passes the previous projection as `prev` and
     /// receives the new projection through `*prev = curr` so the next
-    /// republish call sees the new baseline — mirrors the
+    /// republish call sees the new baseline - mirrors the
     /// `bgpls_republish_end_x` pattern.
     ///
     /// Returns the [`lsdb_to_bgpls::BgplsAttrDiff`] so the caller can
     /// account for the added / removed / updated / unchanged counts.
     /// Returns an empty diff (no `added`, no `removed`, no `updated`)
-    /// when no BGP-LS session is up — in that case no UPDATEs are
+    /// when no BGP-LS session is up - in that case no UPDATEs are
     /// sent and the baseline is NOT advanced, so the pending changes
     /// ride the next call's diff. The daemon's driver clears the
     /// baselines when the BGP-LS session set changes (a session that
@@ -9577,7 +9568,7 @@ impl DefaultRouter {
         )>,
     ) -> lsdb_to_bgpls::BgplsAttrDiff {
         // No BGP-LS session to push to: nothing can be sent, and the
-        // diff must not be consumed — leave `prev` where it is so the
+        // diff must not be consumed - leave `prev` where it is so the
         // pending changes ride the next call's diff (the daemon's
         // driver clears the baselines when the BGP-LS session set
         // changes, which makes that call re-send the full set).
@@ -9585,14 +9576,14 @@ impl DefaultRouter {
             return lsdb_to_bgpls::BgplsAttrDiff::default();
         }
         // Snapshot the session set. The projection does not consult
-        // the router again — a Vec<EpePeerSession> is a stable input
+        // the router again - a Vec<EpePeerSession> is a stable input
         // even if `advertise_bgpls_with_attr` mutates session state
         // mid-walk.
         let sessions = self.epe_peer_sessions_snapshot(as_number, bgp_ls_id, instance_id);
         let curr = epe::project_epe_peer_sessions(&sessions);
         let diff = lsdb_to_bgpls::diff_bgpls_with_attrs(prev, &curr);
         // Update the caller's baseline before sending so a transient
-        // failure doesn't double-send on retry — same reason the End.X
+        // failure doesn't double-send on retry - same reason the End.X
         // driver does the same.
         *prev = curr;
         if diff.added.is_empty() && diff.removed.is_empty() && diff.updated.is_empty() {
@@ -9600,7 +9591,7 @@ impl DefaultRouter {
         }
         // Walk every BGP session; for each Established session with
         // BGP-LS in its `mp_families`, push the added/removed/updated
-        // EPE NLRIs. Sessions without BGP-LS see nothing — same per-
+        // EPE NLRIs. Sessions without BGP-LS see nothing - same per-
         // peer family gating the plain projection uses.
         for state in self.sessions.values_mut() {
             let SessionState::Bgp { peer, conn, .. } = state else {
@@ -9613,8 +9604,8 @@ impl DefaultRouter {
                 continue;
             }
             let mut sent_any = false;
-            // RFC 7752 §3.3: the BGP-LS Attribute does not key on
-            // individual NLRIs in one UPDATE — emit one UPDATE per
+            // RFC 7752 section 3.3: the BGP-LS Attribute does not key on
+            // individual NLRIs in one UPDATE - emit one UPDATE per
             // EPE NLRI so each carries its own PeerNode SID / flags /
             // weight. Same model the End.X driver uses for SRv6
             // End.X SIDs.
@@ -9644,7 +9635,7 @@ impl DefaultRouter {
     /// Snapshot the live BGP peer sessions into EPE projection inputs.
     /// Returns one [`epe::EpePeerSession`] per Established BGP session
     /// with a learned peer BGP-ID and peer AS, in `BTreeMap` key
-    /// order (the session-table iteration order — deterministic for
+    /// order (the session-table iteration order - deterministic for
     /// tests).
     ///
     /// The PeerNode SID is a deterministic per-session placeholder:
@@ -9672,8 +9663,8 @@ impl DefaultRouter {
                 continue;
             }
             // A session that has not yet completed OPEN (no peer
-            // BGP-ID / peer AS learned) cannot be projected — RFC
-            // 9086 §3.1 names the BGP Router-ID as the Local / Remote
+            // BGP-ID / peer AS learned) cannot be projected - RFC
+            // 9086 section 3.1 names the BGP Router-ID as the Local / Remote
             // Node Descriptor's identity sub-TLV.
             let Some(peer_bgp_id) = peer.peer_bgp_id() else {
                 continue;
@@ -9694,7 +9685,7 @@ impl DefaultRouter {
             // Peer confederation membership is not negotiated in
             // OPEN; the operator's per-peer config would carry it in
             // a follow-up. The local speaker's confederation member
-            // AS is `cfg.confederation_member` (RFC 5065 §4) — true
+            // AS is `cfg.confederation_member` (RFC 5065 section 4) - true
             // when the local speaker is itself inside a
             // confederation.
             let local_confederation_member = if cfg.confederation_member {
@@ -9746,7 +9737,7 @@ impl DefaultRouter {
     /// session identities. The daemon ticker (see
     /// [`BgplsDriver`](../../lr_cli/daemon/struct.BgplsDriver.html))
     /// polls this once per tick and re-projects the EPE NLRI set
-    /// only when it changes — saves a per-tick full projection when
+    /// only when it changes - saves a per-tick full projection when
     /// the session table is stable.
     ///
     /// The hash folds in every BGP session's `(handle, established,
@@ -9758,7 +9749,7 @@ impl DefaultRouter {
     pub fn bgp_session_identity_hash(&self) -> u64 {
         let mut h: u64 = 0xcbf29ce484222325; // FNV-1a 64-bit offset basis
         for (&handle, state) in &self.sessions {
-            // Skip non-BGP sessions entirely — an OSPF adjacency churn
+            // Skip non-BGP sessions entirely - an OSPF adjacency churn
             // must not spuriously re-project the EPE NLRI set.
             let SessionState::Bgp {
                 peer, established, ..
@@ -9790,7 +9781,7 @@ impl DefaultRouter {
     }
 
     /// Whether any BGP session that negotiated the BGP-LS family in
-    /// OPEN is Established — the receive gate every BGP-LS republish
+    /// OPEN is Established - the receive gate every BGP-LS republish
     /// path checks before consuming a diff: with no listener the
     /// changes stay pending for the next call instead of being
     /// swallowed by a baseline advance nobody could send.
@@ -9802,19 +9793,19 @@ impl DefaultRouter {
         })
     }
 
-    /// A hash over the Established BGP-LS session set — one
+    /// A hash over the Established BGP-LS session set - one
     /// FNV-1a fold per session handle. The daemon's BGP-LS driver
     /// watches it to re-dump the full projection when the set
     /// changes: the first session coming up, a drop, or a
     /// re-establishment all need the whole topology re-sent, not
     /// only the deltas since the last diff (a fresh session has no
-    /// prior state on the wire to delta against — same reason an
+    /// prior state on the wire to delta against - same reason an
     /// AFI/SAFI's Loc-RIB is dumped on session establishment).
     pub fn bgpls_session_set_hash(&self) -> u64 {
         let mut h: u64 = 0xcbf29ce484222325; // FNV-1a 64-bit offset basis
         for (&handle, state) in &self.sessions {
             // Skip non-BGP sessions and non-BGP-LS / non-Established
-            // ones — an OSPF adjacency or a plain eBGP session churn
+            // ones - an OSPF adjacency or a plain eBGP session churn
             // must not re-dump the BGP-LS topology.
             let SessionState::Bgp { peer, .. } = state else {
                 continue;
@@ -9830,19 +9821,18 @@ impl DefaultRouter {
         h
     }
 
-    /// Surface one received Grace-LSA as an [`OspfGraceEvent`] (the
-    /// RFC 3623 §3.1 / RFC 5187 §2 helper trigger, drained through
-    /// [`Self::drain_ospf_grace_events`]). Deduplicated by sequence
-    /// number per (area, advertising router): the restarting router
-    /// retransmits its Grace-LSAs until acknowledged, and the helper
-    /// decision must run once per instance, not per copy. A MaxAge
-    /// instance maps to `purged = true` — the §3.2 (1) successful-exit
-    /// signal.
+    /// Surface one received Grace-LSA as an [`OspfGraceEvent`] (the RFC 3623
+    /// section 3.1 / RFC 5187 section 2 helper trigger, drained through
+    /// [`Self::drain_ospf_grace_events`]). Deduplicated by sequence number per
+    /// (area, advertising router): the restarting router retransmits its
+    /// Grace-LSAs until acknowledged, and the helper decision must run once per
+    /// instance, not per copy. A MaxAge instance maps to `purged = true` - the
+    /// section 3.2 (1) successful-exit signal.
     fn on_ospf_grace_lsa(&mut self, area_id: u32, lsa: &Lsa) {
         use lr_ospf::lsa::grace::{GraceLsaBody, GraceReason};
         let adv = lsa.header.advertising_router;
         let key = (area_id, adv);
-        // RFC 2328 §13 instance identity: same sequence AND age AND
+        // RFC 2328 section 13 instance identity: same sequence AND age AND
         // checksum AND length = the same instance (a retransmission);
         // anything else is a new instance worth an event. Sequence
         // alone is not enough: a flush (MaxAge, empty body) and a
@@ -9858,7 +9848,7 @@ impl DefaultRouter {
         if self.ospf_grace_seen.get(&key) == Some(&instance) {
             return;
         }
-        // The signed sequence comparison of RFC 2328 §12.1.2 guards
+        // The signed sequence comparison of RFC 2328 section 12.1.2 guards
         // against going backwards to an older instance; equal-seq
         // different-content instances still pass (they are distinct).
         let seen_seq = self.ospf_grace_seen.get(&key).map(|(s, ..)| *s);
@@ -9870,12 +9860,12 @@ impl DefaultRouter {
             return;
         }
         self.ospf_grace_seen.insert(key, instance);
-        // RFC 1793 §2.2: the DoNotAge bit is masked off before the age
-        // takes part in the MaxAge test — a grace-LSA whose age carries
+        // RFC 1793 section 2.2: the DoNotAge bit is masked off before the age
+        // takes part in the MaxAge test - a grace-LSA whose age carries
         // the bit is a live instance, not a flush.
         let purged = lsa.header.age_seconds() >= lr_ospf::lsdb::MAX_AGE_SECS;
         // A MaxAge flush does not carry a meaningful body (and a
-        // restart-completing router may zero it) — period/reason fall
+        // restart-completing router may zero it) - period/reason fall
         // back to the last seen instance's values.
         let (period, reason, addr_v4, addr_v6, age) = if purged {
             (
@@ -9916,8 +9906,8 @@ impl DefaultRouter {
         });
     }
 
-    /// Drain the received Grace-LSA events (RFC 3623 §3.1 /
-    /// RFC 5187 §2) accumulated by OSPF LSA processing — one per
+    /// Drain the received Grace-LSA events (RFC 3623 section 3.1 /
+    /// RFC 5187 section 2) accumulated by OSPF LSA processing - one per
     /// changed instance. Embedders running OSPF graceful-restart
     /// helper (or restarting-router) policy call this from their poll
     /// loop; the events never ride `poll_events()` so an embedder
@@ -9943,15 +9933,15 @@ impl DefaultRouter {
         self.ospf_grace_events = events;
     }
 
-    /// Push the current DR/BDR election result (RFC 2328 §9.4) for the
+    /// Push the current DR/BDR election result (RFC 2328 section 9.4) for the
     /// segment a session's interface attaches to. The embedder (the
     /// daemon or an OSPF-speaking embedder) runs the election over the
-    /// bidirectional neighbors — [`lr_ospf::interface::elect`] is the
-    /// reference algorithm — and reports the elected routers here as
-    /// their IP interface addresses (§A.3.2 wire identity).
+    /// bidirectional neighbors - [`lr_ospf::interface::elect`] is the
+    /// reference algorithm - and reports the elected routers here as
+    /// their IP interface addresses (section A.3.2 wire identity).
     ///
-    /// When the result changes, this re-runs the §10.4 adjacency
-    /// decision for the session's neighbor (§9.4 step 7 — the AdjOK?
+    /// When the result changes, this re-runs the section 10.4 adjacency
+    /// decision for the session's neighbor (section 9.4 step 7 - the AdjOK?
     /// event): a bidirectional neighbor that now qualifies advances to
     /// ExStart (the initial DBD is queued), and one that no longer
     /// qualifies drops back to 2-Way with its exchange state reset.
@@ -9979,11 +9969,11 @@ impl DefaultRouter {
             }
             runtime.dr = dr;
             runtime.bdr = bdr;
-            // §9.4 step 7 / §10.3: the AdjOK? event re-examines the
-            // adjacency eligibility of the neighbor. Capture the FSM
-            // actions — the transition into / out of ExStart surfaces
-            // to the embedder the same way the Hello-driven transitions
-            // do (handled in `feed_input`'s OSPF dispatch path).
+            // section 9.4 step 7 / section 10.3: the AdjOK? event re-examines
+            // the adjacency eligibility of the neighbor. Capture the FSM
+            // actions - the transition into / out of ExStart surfaces to the
+            // embedder the same way the Hello-driven transitions do (handled in
+            // `feed_input`'s OSPF dispatch path).
             let was = runtime.neighbor.state;
             if was == NeighborState::TwoWay && runtime.adjacency_viable() {
                 captured_actions.extend(
@@ -10021,7 +10011,7 @@ impl DefaultRouter {
                 .with_rxmt_interval(rxmt_interval_ms)
                 .with_options(options);
             }
-            // Entering ExStart emits the initial DBD (§10.3), exactly
+            // Entering ExStart emits the initial DBD (section 10.3), exactly
             // like the Hello path.
             if runtime.neighbor.state == NeighborState::ExStart && !runtime.exchange.started() {
                 let seq = self.now_ms as u32 ^ runtime.router_id | 1;
@@ -10036,7 +10026,7 @@ impl DefaultRouter {
             }
         }
         // Translate the FSM actions into the router-level event
-        // channel — the FSM stamps `Event::PeerStateChange` with
+        // channel - the FSM stamps `Event::PeerStateChange` with
         // `session: 0` because it has no session handle of its own;
         // substitute the live session handle here.
         for action in captured_actions {
@@ -10059,28 +10049,28 @@ impl DefaultRouter {
     }
 
     // ------------------------------------------------------------------
-    // Virtual links (RFC 2328 §15)
+    // Virtual links (RFC 2328 section 15)
     // ------------------------------------------------------------------
 
-    /// The Router-LSA body flags (RFC 2328 §A.4.2 V/E/B bits) this
+    /// The Router-LSA body flags (RFC 2328 section A.4.2 V/E/B bits) this
     /// router should advertise for `area`, derived from its current
     /// state:
     ///
-    /// * `E` (ASBR) — any AS-external redistribution intent exists
+    /// * `E` (ASBR) - any AS-external redistribution intent exists
     ///   ([`Self::ospf_redistribute`] recorded one and no withdraw
-    ///   removed it since). Peers key RFC 2328 §16.4 external-route
+    ///   removed it since). Peers key RFC 2328 section 16.4 external-route
     ///   eligibility on this bit; without it a type-5 LSA sits in
     ///   every neighbour's LSDB but computes to nothing (BIRD and FRR
     ///   behaviour, caught live by `tests/interop/redistribute_bird.sh`).
     ///   A stub area never carries the bit: it refuses type-5 flooding
-    ///   (RFC 2328 §3.6), so an ASBR claim there is the phantom-ASBR
-    ///   shape — FRR clears `ROUTER_LSA_EXTERNAL` for stub areas the
-    ///   same way (`ospf_lsa.c`). An NSSA keeps it (RFC 3101 §2.5: an
+    ///   (RFC 2328 section 3.6), so an ASBR claim there is the phantom-ASBR
+    ///   shape - FRR clears `ROUTER_LSA_EXTERNAL` for stub areas the
+    ///   same way (`ospf_lsa.c`). An NSSA keeps it (RFC 3101 section 2.5: an
     ///   NSSA ASBR announces itself with the E-bit).
-    /// * `B` (ABR) — the router is attached to more than one area
-    ///   (§12.4.1 / BIRD `oa_arearange` posture).
-    /// * `V` — the router is an endpoint of a virtual link whose
-    ///   transit area is `area` (§15: the V-bit rides the transit
+    /// * `B` (ABR) - the router is attached to more than one area
+    ///   (section 12.4.1 / BIRD `oa_arearange` posture).
+    /// * `V` - the router is an endpoint of a virtual link whose
+    ///   transit area is `area` (section 15: the V-bit rides the transit
     ///   area's Router-LSA).
     ///
     /// The daemon re-originate path consults this on every
@@ -10091,7 +10081,7 @@ impl DefaultRouter {
             .values()
             .filter(|a| a.protocol == Protocol::Ospfv2)
             .count();
-        // RFC 2328 §3.6: a stub area carries no AS-external routing,
+        // RFC 2328 section 3.6: a stub area carries no AS-external routing,
         // so the Router-LSA E-bit it carries is clear even while the
         // router redistributes into other attached areas.
         let stub = self.ospf_areas.get(&area).is_some_and(|a| a.kind.is_stub());
@@ -10104,23 +10094,23 @@ impl DefaultRouter {
 
     /// True while at least one AS-external redistribution intent is
     /// recorded (the `E`-bit condition of
-    /// [`Self::ospf_router_lsa_flags`]) — lets the daemon notice the
+    /// [`Self::ospf_router_lsa_flags`]) - lets the daemon notice the
     /// ASBR status flip and re-originate its Router-LSAs immediately.
     pub fn ospf_is_asbr(&self) -> bool {
         !self.ospf_externals.is_empty() || !self.ospf_v3_externals.is_empty()
     }
 
     /// Configure a virtual link to the area border router `endpoint`,
-    /// riding through `transit_area` (RFC 2328 §15). Both endpoints must
+    /// riding through `transit_area` (RFC 2328 section 15). Both endpoints must
     /// configure each other; the link is up as soon as this router's
     /// transit-area SPF reaches the endpoint. While up it materializes a
-    /// backbone (area 0) adjacency — see
+    /// backbone (area 0) adjacency - see
     /// [`Self::ospf_virtual_link_session`] for the transport handle.
     ///
     /// Refused (`false`) when OSPF is not active, the transit area is not
-    /// attached, runs OSPFv3 or is a stub/NSSA area (§15: virtual links
-    /// cannot cross stub areas; RFC 3101 §2.1 extends this to NSSAs), the
-    /// endpoint is this router itself, or the link already exists.
+    /// attached, runs OSPFv3 or is a stub/NSSA area (section 15: virtual links
+    /// cannot cross stub areas; RFC 3101 section 2.1 extends this to NSSAs),
+    /// the endpoint is this router itself, or the link already exists.
     ///
     /// Router-LSA origination stays with the embedder: the endpoints
     /// advertise the link as a type-4 link in their backbone router-LSAs
@@ -10165,7 +10155,7 @@ impl DefaultRouter {
     }
 
     /// Whether the virtual link through `transit_area` to `endpoint` is
-    /// currently up (RFC 2328 §15: the endpoint is intra-area reachable
+    /// currently up (RFC 2328 section 15: the endpoint is intra-area reachable
     /// through the transit area).
     pub fn ospf_virtual_link_up(&self, transit_area: u32, endpoint: u32) -> bool {
         self.ospf_vlinks
@@ -10173,7 +10163,7 @@ impl DefaultRouter {
             .is_some_and(|v| v.session.is_some())
     }
 
-    /// The backbone session handle of an up virtual link — the embedder
+    /// The backbone session handle of an up virtual link - the embedder
     /// wires its transport: drain it with
     /// [`RouterInstance::drain_output`] and deliver the bytes to the
     /// peer endpoint's virtual session (tunnelled through the transit
@@ -10189,9 +10179,9 @@ impl DefaultRouter {
             .and_then(|v| v.session)
     }
 
-    /// Re-evaluate every configured virtual link (RFC 2328 §15): a link
+    /// Re-evaluate every configured virtual link (RFC 2328 section 15): a link
     /// is up when this router's SPF over the transit area's LSDB reaches
-    /// the endpoint. Coming up materializes a backbone (area 0) session —
+    /// the endpoint. Coming up materializes a backbone (area 0) session -
     /// restoring border-router status for a router without a physical
     /// backbone attachment; going down tears that session down again
     /// (flushing whatever it justified). Returns whether any session
@@ -10238,13 +10228,13 @@ impl DefaultRouter {
                         topology_version: 0,
                     });
                     // Virtual links are point-to-point by definition
-                    // (RFC 2328 §10.4) — no DR relationship applies.
+                    // (RFC 2328 section 10.4) - no DR relationship applies.
                     // They use the OSPF default RxmtInterval (5 s,
                     // [`lr_ospf::exchange::RXMT_INTERVAL_MS`]) since the
                     // virtual-link session is constructed without an
-                    // OspfIfSpec — the operator's per-interface
+                    // OspfIfSpec - the operator's per-interface
                     // retransmit interval does not propagate to virtual
-                    // links (matches FRR `area virtual-link …` not
+                    // links (matches FRR `area virtual-link ...` not
                     // inheriting `ip ospf retransmit-interval`).
                     let runtime = OspfRuntime::new(
                         router_id,
@@ -10256,9 +10246,9 @@ impl DefaultRouter {
                         None,
                         lr_ospf::exchange::RXMT_INTERVAL_MS,
                         // Virtual links ride the backbone (RFC 2328
-                        // §15) — never a stub area.
+                        // section 15) - never a stub area.
                         OspfAreaType::Normal,
-                        // Virtual links are an OSPFv2 surface here —
+                        // Virtual links are an OSPFv2 surface here -
                         // no Instance ID to carry.
                         0,
                     );

@@ -1,4 +1,4 @@
-"""Foundational lr-core types tests — IpAddr, CorePrefix, Asn,
+"""Foundational lr-core types tests - IpAddr, CorePrefix, Asn,
 RouterId, Preference, NlriFamily, ReadBuf, WriteBuf, TimerQueue,
 MemoryConn, plus the CRC/Fletcher utilities.
 
@@ -135,7 +135,7 @@ def test_ip_addr_equality():
     assert hash(a) == hash(b)
 
 
-# ---- BoxedIpAddr (RFC 4291 §2.5.5.2 IPv4-mapped IPv6) ----
+# ---- BoxedIpAddr (RFC 4291 section 2.5.5.2 IPv4-mapped IPv6) ----
 
 
 def test_boxed_ip_addr_v4_round_trip():
@@ -515,7 +515,7 @@ def test_fletcher32_empty():
 
 
 def test_fletcher32_known_value():
-    # Fletcher-32 of "abcdefgh" (per RFC 905 §A.3 sample) — verify
+    # Fletcher-32 of "abcdefgh" (per RFC 905 section A.3 sample) - verify
     # the function returns a non-zero value (the exact constant
     # depends on the byte-pair interpretation; the C ABI test
     # covers the precise round-trip).
@@ -678,10 +678,10 @@ def test_timer_queue_arm_and_tick():
     tq = TimerQueue.new()
     tq.arm(0, 1, TimerSpec.once(100))
     assert len(tq) == 1
-    # Tick before fire — no timers fire.
+    # Tick before fire - no timers fire.
     fired = tq.tick(50)
     assert fired == []
-    # Tick after fire — timer 1 fires.
+    # Tick after fire - timer 1 fires.
     fired = tq.tick(150)
     assert fired == [1]
     assert tq.is_empty
@@ -742,7 +742,7 @@ def test_memory_conn_put_and_drain_output():
 def test_memory_conn_pair_returns_two_conns():
     a, b = MemoryConn.pair()
     # The pair are independent conns (loopback wiring is the
-    # embedder's job — see lr_ffi.h lr_memory_conn_pair doc).
+    # embedder's job - see lr_ffi.h lr_memory_conn_pair doc).
     a.push_input(b"foo")
     assert a.take_input() == b"foo"
     b.put_output(b"bar")

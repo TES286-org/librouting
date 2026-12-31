@@ -1,7 +1,7 @@
 //! Source spans and diagnostic rendering for the filter DSL.
 //!
 //! Every token, AST node and error produced by the filter front end
-//! carries a [`Span`] — a half-open byte range into the filter body
+//! carries a [`Span`] - a half-open byte range into the filter body
 //! source it was parsed from. Spans are what turns "parse error"
 //! messages into positioned, editor-clickable diagnostics and what
 //! the `#18` config-DSL migration builds on (Phase 0: spans +
@@ -21,7 +21,7 @@ use core::fmt::Write as _;
 ///
 /// `start == end` is a *point* span (e.g. the EOF token, or an error
 /// with no meaningful extent). The default span is the empty span at
-/// offset 0 — used as a placeholder where no source position is
+/// offset 0 - used as a placeholder where no source position is
 /// known (synthetic nodes in tests, programmatic construction).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct Span {
@@ -34,7 +34,7 @@ pub struct Span {
 impl Span {
     /// Build a span from a half-open byte range. An inverted range
     /// (`end < start`) is swapped so the span always covers both
-    /// endpoints — callers computing `end` from a lookahead can
+    /// endpoints - callers computing `end` from a lookahead can
     /// never produce an empty garbage span.
     pub fn new(start: usize, end: usize) -> Self {
         Self {
@@ -69,7 +69,7 @@ impl Span {
 
     /// Slice the source with this span. Returns `None` when the span
     /// is out of bounds or does not land on a UTF-8 character
-    /// boundary (a defensive guard — lexer-produced spans always
+    /// boundary (a defensive guard - lexer-produced spans always
     /// do).
     pub fn slice(self, src: &str) -> Option<&str> {
         src.get(self.start as usize..self.end as usize)
@@ -82,7 +82,7 @@ impl fmt::Display for Span {
     }
 }
 
-/// Byte offset of every line start in a source text — the
+/// Byte offset of every line start in a source text - the
 /// offset `(line, col)` translation table.
 ///
 /// Built once per filter body at parse time and carried on the
@@ -93,7 +93,7 @@ pub struct LineIndex {
     /// Byte offset of the first byte of each line. `line_starts[0]`
     /// is always 0.
     line_starts: Vec<u32>,
-    /// Total byte length of the indexed source — past-end offsets
+    /// Total byte length of the indexed source - past-end offsets
     /// clamp to the EOF position (end of the last line).
     len: u32,
 }
@@ -155,7 +155,7 @@ impl LineIndex {
 /// ```
 ///
 /// `message` is printed after the snippet (the caller prefixes the
-/// error kind — e.g. `parse error:`). Multi-line spans are clamped to
+/// error kind - e.g. `parse error:`). Multi-line spans are clamped to
 /// their first line. The renderer never panics: out-of-bounds spans
 /// are clamped to the source, `\r\n` line endings are handled, and
 /// tabs in the snippet are preserved as-is (the caret line aligns by
@@ -281,7 +281,7 @@ mod tests {
     #[test]
     fn snippet_accepts_max_offsets() {
         // Same as above but through the public Span type with u32::MAX
-        // round-tripped through usize — guards the usize casts.
+        // round-tripped through usize - guards the usize casts.
         let far = Span::new(u32::MAX as usize, u32::MAX as usize);
         assert_eq!(far.start as usize, u32::MAX as usize);
     }

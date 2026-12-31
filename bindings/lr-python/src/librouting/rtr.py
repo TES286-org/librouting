@@ -1,11 +1,11 @@
-"""RTR client bindings (RFC 8210 §6-§8 RPKI-Router protocol).
+"""RTR client bindings (RFC 8210 sections 6-8 RPKI-Router protocol).
 
 `RtrClient` wraps the C `lr_rtr_client_t`: a transport-agnostic
 state machine that drives the RPKI-Router protocol from the client
 side. The embedder owns the TCP connection, the clock and the live
-`RoaStore`; the `RtrClient` owns the protocol — `on_connect`
+`RoaStore`; the `RtrClient` owns the protocol - `on_connect`
 returns the initial query, `on_pdu_raw` advances per received PDU,
-`poll` advances per the §6 timing rules.
+`poll` advances per the section 6 timing rules.
 
 The Python projection of `ClientStep` exposes the wire bytes, the
 ROA deltas and the diagnostic log lines as Python-native types
@@ -26,8 +26,8 @@ from .router import LrError, last_error
 
 @dataclass(frozen=True)
 class RoaEntry:
-    """One ROA record (RFC 6482 §3): authorized prefix, max length,
-    origin AS. AS 0 marks the blackhole range (RFC 6483 §4)."""
+    """One ROA record (RFC 6482 section 3): authorized prefix, max length,
+    origin AS. AS 0 marks the blackhole range (RFC 6483 section 4)."""
 
     addr: bytes  # 4 bytes (IPv4) or 16 bytes (IPv6)
     prefix_len: int
@@ -58,7 +58,8 @@ class RoaEntry:
 
 @dataclass(frozen=True)
 class RoaDelta:
-    """One record delta of a completed RTR sync (RFC 8210 §5.6/§5.7).
+    """One record delta of a completed RTR sync (RFC 8210 section 5.6/section
+    5.7).
     `announce=True` is an announcement; `announce=False` is a
     withdrawal. The record is the same `RoaEntry` shape the
     `RoaStore.apply_deltas` Python API takes."""
@@ -69,14 +70,14 @@ class RoaDelta:
 
 @dataclass(frozen=True)
 class RouterKeyEntry:
-    """One BGPsec Router Key entry (RFC 8210 §5.10) — the cache's
+    """One BGPsec Router Key entry (RFC 8210 section 5.10) - the cache's
     attestation for one `(ski, asn)` pair. The `subject_public_key_info`
     is the full DER `subjectPublicKeyInfo` blob the cache vouches for;
     the Python binding copies the bytes into a `bytes` object so the
     value is owned and garbage-collected independently of the step's
     lifetime."""
 
-    ski: bytes  # 20 bytes — SHA-1 hash of the SPKI
+    ski: bytes  # 20 bytes - SHA-1 hash of the SPKI
     asn: int
     subject_public_key_info: bytes  # full DER blob (tag + length + value)
 
@@ -84,7 +85,7 @@ class RouterKeyEntry:
 @dataclass(frozen=True)
 class RouterKeyDelta:
     """One BGPsec Router Key delta of a completed RTR sync (RFC 8210
-    §5.10). `announce=True` is an announcement; `announce=False` is a
+    section 5.10). `announce=True` is an announcement; `announce=False` is a
     withdrawal."""
 
     announce: bool
@@ -93,7 +94,7 @@ class RouterKeyDelta:
 
 @dataclass(frozen=True)
 class AspaEntry:
-    """One ASPA record (RFC 8210 §5.11, SIDROPS ASPA profile) — the
+    """One ASPA record (RFC 8210 section 5.11, SIDROPS ASPA profile) - the
     cache's attestation for one customer ASN's provider set. The
     `providers` tuple is in ascending order (the Rust side
     canonicalises to a `BTreeSet<u32>` so wire order does not affect
@@ -105,7 +106,7 @@ class AspaEntry:
 
 @dataclass(frozen=True)
 class AspaDelta:
-    """One ASPA delta of a completed RTR sync (RFC 8210 §5.11).
+    """One ASPA delta of a completed RTR sync (RFC 8210 section 5.11).
     `announce=True` is an announcement; `announce=False` is a
     withdrawal."""
 
@@ -131,7 +132,7 @@ def _router_key_entry_to_py(e) -> RouterKeyEntry:
     """Copy a C `lr_router_key_entry_t` into a Python `RouterKeyEntry`.
     The SPKI bytes are copied into a `bytes` object so the returned
     value is owned and garbage-collected independently of the step's
-    lifetime — the caller can let the step go out of scope without
+    lifetime - the caller can let the step go out of scope without
     invalidating the entry."""
     ski = bytes(e.ski[i] for i in range(20))
     spki_len = int(e.subject_public_key_info_len)
@@ -163,11 +164,11 @@ def _aspa_entry_to_py(e) -> AspaEntry:
 
 
 class RtrClientStep:
-    """Projection of one RTR protocol step — what the embedder should
+    """Projection of one RTR protocol step - what the embedder should
     do after one state machine transition. Owns the wire bytes
     (`send_bytes`), the ROA deltas (`roa_deltas`), the BGPsec Router
-    Key deltas (`router_key_deltas`, RFC 8210 §5.10), the ASPA deltas
-    (`aspa_deltas`, §5.11) and the diagnostic log lines (`logs`).
+    Key deltas (`router_key_deltas`, RFC 8210 section 5.10), the ASPA deltas
+    (`aspa_deltas`, section 5.11) and the diagnostic log lines (`logs`).
     All five are freed by `close` (or the garbage collector)."""
 
     __slots__ = ("_step", "_freed")
@@ -206,7 +207,7 @@ class RtrClientStep:
     @property
     def expired(self) -> bool:
         """True when the last synced data exceeded its expire interval
-        without a successful poll (§6) — validation must stop."""
+        without a successful poll (section 6) - validation must stop."""
         return bool(self._step.expired)
 
     @property
@@ -260,11 +261,11 @@ class RtrClientStep:
     @property
     def router_key_delta_count(self) -> int:
         """Number of BGPsec Router Key deltas in this step (RFC 8210
-        §5.10 — zero unless `synced`, always zero for v0 caches)."""
+        section 5.10 - zero unless `synced`, always zero for v0 caches)."""
         return int(self._step.router_key_delta_count)
 
     def router_key_delta_at(self, i: int) -> RouterKeyDelta | None:
-        """Read the i-th BGPsec Router Key delta (RFC 8210 §5.10).
+        """Read the i-th BGPsec Router Key delta (RFC 8210 section 5.10).
         Returns `None` on an out-of-bounds index or when the
         underlying array is empty. The SPKI bytes are copied into a
         Python `bytes` object so the returned value is owned and
@@ -296,12 +297,12 @@ class RtrClientStep:
 
     @property
     def aspa_delta_count(self) -> int:
-        """Number of ASPA deltas in this step (RFC 8210 §5.11 — zero
+        """Number of ASPA deltas in this step (RFC 8210 section 5.11 - zero
         unless `synced`, always zero for v0/v1 caches)."""
         return int(self._step.aspa_delta_count)
 
     def aspa_delta_at(self, i: int) -> AspaDelta | None:
-        """Read the i-th ASPA delta (RFC 8210 §5.11). Returns `None`
+        """Read the i-th ASPA delta (RFC 8210 section 5.11). Returns `None`
         on an out-of-bounds index or when the underlying array is
         empty. The provider ASNs are copied into a Python `tuple` so
         the returned value is owned and garbage-collected
@@ -361,7 +362,7 @@ class RtrClientStep:
 
 
 class RtrClient:
-    """Transport-agnostic RTR client state machine (RFC 8210 §6-§8).
+    """Transport-agnostic RTR client state machine (RFC 8210 sections 6-8).
     The embedder owns the TCP connection, the clock and the live
     `RoaStore`; the client owns the protocol."""
 
@@ -390,12 +391,12 @@ class RtrClient:
             self._ptr = None
 
     def version(self) -> int:
-        """The protocol version currently spoken (post-§7 downgrade)."""
+        """The protocol version currently spoken (post-section 7 downgrade)."""
         return int(get_lib().lr_rtr_client_version(self._ptr))
 
     def session_id(self) -> int | None:
         """The remembered session ID, or `None` until the first Cache
-        Response (RFC 8210 §8.2)."""
+        Response (RFC 8210 section 8.2)."""
         out = ffi.new("uint16_t*")
         if get_lib().lr_rtr_client_session_id(self._ptr, out) == 0:
             return None
@@ -421,7 +422,7 @@ class RtrClient:
         return ffi.buffer(buf, n)[:].decode("utf-8", "replace")
 
     def intervals(self) -> tuple[int, int, int]:
-        """§6 timing intervals (refresh, retry, expire — seconds)."""
+        """section 6 timing intervals (refresh, retry, expire - seconds)."""
         r = ffi.new("uint32_t*")
         re = ffi.new("uint32_t*")
         e = ffi.new("uint32_t*")
@@ -431,8 +432,8 @@ class RtrClient:
         return int(r[0]), int(re[0]), int(e[0])
 
     def set_intervals(self, refresh: int, retry: int, expire: int) -> None:
-        """Override the initial §6 intervals. A v1+ cache replaces
-        all three from every End-of-Data PDU (§6), so this only
+        """Override the initial section 6 intervals. A v1+ cache replaces
+        all three from every End-of-Data PDU (section 6), so this only
         shapes behaviour before the first End of Data and for v0
         caches."""
         rc = get_lib().lr_rtr_client_set_intervals(
@@ -442,7 +443,7 @@ class RtrClient:
             raise LrError(f"lr_rtr_client_set_intervals failed (rc={rc}): {last_error()}")
 
     def on_connect(self) -> bytes:
-        """Bytes to transmit when the transport comes up (§8.1): a
+        """Bytes to transmit when the transport comes up (section 8.1): a
         Serial Query when the client remembers an unexpired session,
         a Reset Query otherwise."""
         out = ffi.new("lr_bytes_t*")
@@ -455,8 +456,8 @@ class RtrClient:
         return data
 
     def poll(self, now_ms: int) -> RtrClientStep:
-        """Run the §6 timing rules at `now_ms` (milliseconds since the
-        Unix epoch). Returns the projection of "what to do next" —
+        """Run the section 6 timing rules at `now_ms` (milliseconds since the
+        Unix epoch). Returns the projection of "what to do next" -
         the caller is expected to drain the returned step (`with`
         block, `close`, or rely on the finalizer)."""
         step = ffi.new("lr_rtr_client_step_t*")
@@ -467,7 +468,8 @@ class RtrClient:
 
     def on_pdu_raw(self, data: bytes, now_ms: int) -> RtrClientStep:
         """Decode one RTR PDU from `data` and feed it to the client
-        (RFC 8210 §5 / §8.2 — the receive-side entry point). Returns
+        (RFC 8210 section 5 / section 8.2 - the receive-side entry point).
+        Returns
         the same projection as `poll`."""
         if not data:
             raise LrError("on_pdu_raw: data is empty")

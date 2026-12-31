@@ -204,7 +204,7 @@ func ProtocolDefaultAdminDistance(proto uint8) uint32 {
 }
 
 // ---------------------------------------------------------------------------
-// BGP best-path (RFC 4271 §9.1.2.2)
+// BGP best-path (RFC 4271 section 9.1.2.2)
 // ---------------------------------------------------------------------------
 
 // BestPathConfig mirrors lr_bgp::best_path::BestPathConfig.
@@ -221,7 +221,7 @@ type BestPathConfig struct {
 	PreferNextHopSelf              bool
 }
 
-// DefaultBestPathConfig returns the RFC 4271 §9.1.2.2 defaults.
+// DefaultBestPathConfig returns the RFC 4271 section 9.1.2.2 defaults.
 func DefaultBestPathConfig() BestPathConfig {
 	c := C.lr_best_path_config_default()
 	return bestPathConfigFromC(c)
@@ -270,12 +270,12 @@ func BestPathCompare(a, b *Route, cfg BestPathConfig) (int, error) {
 	return int(rc), nil
 }
 
-// BestPathSelect runs the BGP best-path selection (RFC 4271 §9.1.2.2)
+// BestPathSelect runs the BGP best-path selection (RFC 4271 section 9.1.2.2)
 // over the caller's routes and returns the winner.
 //
-// The returned Route is BORROWED — it is one of the caller's own route
+// The returned Route is BORROWED - it is one of the caller's own route
 // handles from `routes`, not a copy (include/lr_ffi.h: "a pointer into
-// `routes`, NOT a fresh allocation — the caller must NOT free it
+// `routes`, NOT a fresh allocation - the caller must NOT free it
 // separately"). GC does not free the wrapper and callers must not call
 // Free on it; releasing the routes the caller passed (or letting their
 // finalizers run) is what frees it. A nil route aborts the selection
@@ -297,7 +297,7 @@ func BestPathSelect(routes []*Route, cfg BestPathConfig) (*Route, error) {
 	if p == nil {
 		return nil, fmt.Errorf("lr_best_path_select: %s", LastError())
 	}
-	// No runtime finalizer: the handle is borrowed from `routes` —
+	// No runtime finalizer: the handle is borrowed from `routes` -
 	// one of the caller's own Route handles owns the memory.
 	return &Route{ptr: p}, nil
 }
@@ -320,7 +320,7 @@ const (
 )
 
 // Peer topology role constants (the `role` argument of
-// NewBgpPeerTopology; RFC 4271 §10 for eBGP/iBGP, RFC 5065 for the
+// NewBgpPeerTopology; RFC 4271 section 10 for eBGP/iBGP, RFC 5065 for the
 // confederation variants).
 const (
 	PeerRoleEbgp           = C.LR_PEER_ROLE_EBGP
@@ -330,7 +330,7 @@ const (
 )
 
 // OTC role constants (the `otc_role` argument of NewBgpPeerTopology;
-// RFC 9234 §3).
+// RFC 9234 section 3).
 const (
 	OtcRoleUnset       = C.LR_OTC_ROLE_UNSET
 	OtcRoleProvider    = C.LR_OTC_ROLE_PROVIDER

@@ -58,7 +58,7 @@ lr-ldp = { path = "crates/lr-ldp", version = "1.8.0" }
 # workspace writes `lr-ffi.workspace = true` (the FFI crate is built as
 # a standalone target that the Go/Python bindings link against by
 # filesystem path, not as a Cargo dependency of another crate). The
-# `lr-ffi` crate itself stays — it is a workspace member under
+# `lr-ffi` crate itself stays - it is a workspace member under
 # `members`. The entry here was unused metadata that
 # `cargo::unused_workspace_dependencies` flagged on every build.
 
@@ -68,7 +68,7 @@ socket2 = { version = "0.6", features = ["all"] }
 # (`crates/lr-cli/src/bgp_reactor.rs`): one reactor thread drives every
 # established BGP session with readiness events instead of one thread
 # per socket polling on a read timeout. `mio` is the poll(2)/WSAPoll
-# wrapper the ROADMAP's async-I/O item names — the smaller dependency
+# wrapper the ROADMAP's async-I/O item names - the smaller dependency
 # the daemon already avoids `tokio` for (the API and metrics threads
 # are hand-rolled for the same reason). OS-polling only, no async
 # runtime, no task spawning.
@@ -86,14 +86,14 @@ siphasher = "1"
 # The flat hash table `lr-core`'s attribute intern table keys on the
 # bag content (`hashbrown::HashTable`: the caller passes each
 # element's hash by hand, no `Hash` bound on the stored type). The
-# same crate std's own `HashMap` is built on. No features — the
+# same crate std's own `HashMap` is built on. No features - the
 # HashTable needs none, and the feature set matches the build
 # `indexmap` already compiles, so `lr-core` adds no new code to the
 # graph.
 hashbrown = { version = "0.17", default-features = false }
 
 # Test / dev-only workspace deps (ROADMAP-v3 D6). Per-crate opt-in
-# via `[dev-dependencies]` — these are *not* pulled into release
+# via `[dev-dependencies]` - these are *not* pulled into release
 # builds and never reach downstream consumers.
 proptest = "1"
 criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }

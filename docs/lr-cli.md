@@ -3,7 +3,7 @@
 `lr-cli` builds three binaries from `crates/lr-cli`. This page covers
 two of them: `lr`, which decodes wire messages and MRT dumps with no
 daemon running, and `lrctl`, which drives a running `lr-daemon` over its
-runtime API socket. The daemon itself — flags, config keys, lifecycle —
+runtime API socket. The daemon itself - flags, config keys, lifecycle -
 is in [lr-daemon.md](lr-daemon.md), with the exhaustive lists in
 [lr-daemon-reference.md](lr-daemon-reference.md). The module layout
 behind these binaries is in [lr-cli-internals.md](lr-cli-internals.md).
@@ -15,8 +15,8 @@ cargo build --release -p lr-cli
 
 ## Usage banners
 
-Every binary's `--help` output — and the one-line `usage:` hints its
-error paths print — comes from one renderer,
+Every binary's `--help` output - and the one-line `usage:` hints its
+error paths print - comes from one renderer,
 `crates/lr-cli/src/usage.rs`. A banner is declared as data: a title,
 usage synopsis lines, prose paragraphs and `label => help` entries. The
 renderer computes the column alignment and the word wrapping, so an
@@ -26,14 +26,14 @@ the label column cap moves its help to the next line.
 A banner printed to a terminal carries colour: bold title and section
 headings, grey labels. The colour turns on when the destination is a
 terminal, `TERM` names a real terminal type (not `dumb`) and `NO_COLOR`
-is unset or empty — the <https://no-color.org> convention. A pipe or a
+is unset or empty - the <https://no-color.org> convention. A pipe or a
 redirect always receives plain bytes. The banner also wraps at the
 terminal's own width on a terminal, and at 80 columns otherwise.
 
-The runtime API's replies — the daemon's `help` command among them —
+The runtime API's replies - the daemon's `help` command among them -
 always render plain: their bytes are protocol.
 
-## `lr` — the inspection CLI
+## `lr` - the inspection CLI
 
 The subcommands are `version`, `decode <kind> <hex>`, `routes
 <list|add|del>`, `mrt <parse|rib|diff|diff-frr|to-bird>`, `parity-replay`,
@@ -80,7 +80,7 @@ string is an error and exits 1.
 A BFD control packet is 24 bytes. When the A flag is set an
 authentication section follows. The shortest legal section is 3 bytes:
 `Simple Password` is 3 + password length, while the keyed digests are
-24 (MD5) and 28 (SHA1) bytes. RFC 5880 §6.8.6 sets the minimum Length
+24 (MD5) and 28 (SHA1) bytes. RFC 5880 section 6.8.6 sets the minimum Length
 field of an A-flagged packet at 26, which is the threshold
 `crates/lr-bfd/src/packet.rs` enforces.
 
@@ -99,7 +99,7 @@ backend (Linux `rtnetlink`, BSD/macOS `route(4)`, Windows `IP Helper`).
 `metric` and `proto`. `routes add <prefix> <gw> <if_index>` prints
 `added: <prefix> via <gw> dev <if_index>`; `routes del <prefix>` (alias
 `delete`) prints `deleted: <prefix>`. Both mutating forms need
-privilege — `CAP_NET_ADMIN` on Linux, Administrator on Windows — and
+privilege - `CAP_NET_ADMIN` on Linux, Administrator on Windows - and
 where only the `stub` backend exists the connect fails and the command
 exits 1.
 
@@ -107,25 +107,25 @@ exits 1.
 
 MRT (RFC 6396) tooling on top of `lr-mrt`.
 
-- `mrt parse <file>` — one summary line per record (peer index tables,
+- `mrt parse <file>` - one summary line per record (peer index tables,
   RIB sequence and prefix, BGP4MP state changes and messages), then
   `<n> record(s)`.
-- `mrt rib <file>` — the peer index table and one line per (prefix,
+- `mrt rib <file>` - the peer index table and one line per (prefix,
   entry) with AS path, next hop, peer and the RFC 7911 Add-Path
   `PATH-ID`, then `<n> rib record(s)`. A dump with no RIB record exits
   1 with `no RIB records found in dump`.
-- `mrt diff <a> <b>` — content-diff two RIB dumps. Per prefix it
+- `mrt diff <a> <b>` - content-diff two RIB dumps. Per prefix it
   compares AS path, next hop, MED and communities, each as a set. It
   prints `IDENTICAL (<n> prefixes)` and exits 0, or `DIFFER (<a> vs
   <b>):` with one line per difference and exits 1.
-- `mrt diff --prefixes <a> <b>` — set-diff the two dumps' prefixes,
+- `mrt diff --prefixes <a> <b>` - set-diff the two dumps' prefixes,
   ignoring the per-entry fingerprints. The reverse benchmark leg
   compares a reference implementation's own table against what lr
   received this way: a locally-originated route on the source side
   carries no AS path while the receiving side stamps one, so the
   content diff would report every route mismatched. The same output
   and exit codes as `mrt diff`, with `mismatched` always empty.
-- `mrt to-bird <file.mrt> [--cap N]` — write a BIRD 2 static-route
+- `mrt to-bird <file.mrt> [--cap N]` - write a BIRD 2 static-route
   fragment that originates the dump's prefixes, one `protocol
   static` per address family (`feed_v4`/`feed_v6`) with one `route
   <prefix> blackhole;` line per prefix. A reference implementation
@@ -143,7 +143,7 @@ MRT (RFC 6396) tooling on top of `lr-mrt`.
 
 `mrt diff` and `mrt diff-frr` omit LOCAL_PREF.
 `RouteFingerprint` in `crates/lr-cli/src/parity.rs` leaves it out:
-LOCAL_PREF is iBGP-only on the wire (RFC 4271 §4.3), so a dump shows
+LOCAL_PREF is iBGP-only on the wire (RFC 4271 section 4.3), so a dump shows
 the viewer's own default rather than anything the sender advertised.
 
 ### `lr parity-replay`
@@ -164,7 +164,7 @@ file, ready to diff against the reference implementation's own dump.
 `up` is client-to-upstream (lr to the reference), `down` is
 upstream-to-client. The default replays `down`, the stream the reference
 sent. The capture is line-oriented JSON, one message per line, as
-`{"dir":"down","hex":"…"}` with the whole message hex-encoded; blank
+`{"dir":"down","hex":"..."}` with the whole message hex-encoded; blank
 lines and `#` comments are skipped. The interop proxy
 [`tests/parity/capture_proxy.py`](../tests/parity/capture_proxy.py)
 writes that format off the wire.
@@ -172,7 +172,7 @@ writes that format off the wire.
 On success it prints `parity-replay: <n> message(s) replayed, <n> RIB
 record(s) -> <path>` and exits 0. An unknown option, a bad `--local-as`
 or a missing required flag exits 2; a replay whose session never
-reaches Established exits 1. There is no `--help` — an unknown option
+reaches Established exits 1. There is no `--help` - an unknown option
 prints the usage line and exits 2. `lr-cli` declares no library target,
 so there is no in-process capture writer to call from another crate;
 outside the crate's own tests the wire proxy is the only writer.
@@ -186,7 +186,7 @@ prints the saved path on success. A download failure exits 1.
 See the [real-data benchmark guide](examples/real_data_benchmark.md)
 for the BGP replay and reference-router comparison.
 
-## `lrctl` — the operational CLI
+## `lrctl` - the operational CLI
 
 `lrctl` sends commands to a running daemon's runtime API and prints the
 reply. `filter compile` runs client-side through `lr-policy`.
@@ -197,14 +197,14 @@ API endpoint. The flag can appear anywhere in the command.
 The command itself may arrive as one argument or one argument per
 word: `lrctl "routes count"`, `lrctl routes count` and
 `lrctl "show route" all` are the same command. The command argument
-splits on its spaces — the shape `birdc` accepts, so a script
+splits on its spaces - the shape `birdc` accepts, so a script
 migrating from BIRD needs no quoting changes. The arguments after the
 command stay verbatim; `lrctl` refuses a token that carries
 whitespace before it reaches the wire.
 
 Without `--socket`, the endpoint resolves in this order:
 
-1. `LRCTL_SOCKET` — a one-shot override for scripts and sidecars.
+1. `LRCTL_SOCKET` - a one-shot override for scripts and sidecars.
 2. The top-level `api_socket` key of the first readable config in
    `./daemon.lr`, then `/etc/lr-daemon/daemon.lr` (Windows keeps the
    local file only). The daemon opens its management socket exactly
@@ -216,8 +216,8 @@ Without `--socket`, the endpoint resolves in this order:
 
 ### Session targets
 
-Every command that names a session — `show session`, `session
-<target> <op>`, `neighbor <target>` — accepts the configured peer name
+Every command that names a session - `show session`, `session
+<target> <op>`, `neighbor <target>` - accepts the configured peer name
 (the `name` key, else `remote`, else the expected inbound `address`) or
 the numeric session handle. The name is the stable identifier: it
 survives reconnects and reloads, while the handle changes on every
@@ -226,7 +226,7 @@ candidates; an unknown target reports the resolver error.
 
 The `sessions` rows are one per neighbour. A peer that both dials out
 and accepts inbound connections carries two sessions for as long as
-RFC 4271 §6.8 takes to resolve the collision — and the losing direction
+RFC 4271 section 6.8 takes to resolve the collision - and the losing direction
 stays registered afterwards, permanently `Idle` / `Active`. The
 default row merges the two directions into the live one's state and
 tags it `direction=in|out`; `sessions directions` /
@@ -248,28 +248,28 @@ forces colour on (useful with `less -R`); `never` forces it off. The
 
 The three formats:
 
-- `plain` — the daemon's line-oriented `key value` / `key=value` wire
+- `plain` - the daemon's line-oriented `key value` / `key=value` wire
   shape, verbatim. The shape scripts parse. Default for pipes.
-- `pretty` — section headings, aligned tables, colour-coded session
+- `pretty` - section headings, aligned tables, colour-coded session
   state, human-friendly uptime (`1h 2m 3s`) and memory (`12.3 MiB`).
   Default for TTYs.
-- `json` — a JSON value per the shapes in
+- `json` - a JSON value per the shapes in
   [bindings/lrctl-json.md](bindings/lrctl-json.md). `json:pretty`
   pretty-prints with a 2-space indent.
 
 ### Character escaping on the wire
 
-Reply values the daemon did not spell itself — a configured peer
+Reply values the daemon did not spell itself - a configured peer
 name, a peer-advertised hostname or software version, a filesystem
-path, an interface name — can carry characters that would break the
+path, an interface name - can carry characters that would break the
 line-oriented shape: a newline forges a whole reply line (one
 starting with `error:` flips `lrctl`'s exit code), a tab splits a
 field, an ESC opens a terminal escape sequence, and a non-ASCII glyph
 renders differently on every terminal. The daemon escapes every such
 character before writing the value (`lr-cli`'s `display_escape`
 module): printable ASCII passes through, a backslash doubles (`\\`),
-and every other character — the C0/C1 controls, DEL, and all
-non-ASCII — renders as a `\u{…}` spelling (`\u{1b}` for ESC). The
+and every other character - the C0/C1 controls, DEL, and all
+non-ASCII - renders as a `\u{...}` spelling (`\u{1b}` for ESC). The
 spelling is the same form Rust's `char::escape_debug` uses.
 
 Each format treats the spellings its own way:
@@ -290,22 +290,22 @@ Each format treats the spellings its own way:
 | `lrctl sessions directions` | `sessions directions` | One line per session direction |
 | `lrctl session <name> <sub>` | `session <name> <sub>` | Per-session control: `soft-in`, `refresh-in`, etc.; the target is the configured peer name or the numeric handle |
 | `lrctl routes show [prefix]` | `routes [prefix]` | Loc-RIB dump; a prefix narrows it to the one prefix (point read) |
-| `lrctl routes count` | `show routes count` | Loc-RIB size grouped by protocol (reads the shards' running counts — constant in table size) |
+| `lrctl routes count` | `show routes count` | Loc-RIB size grouped by protocol (reads the shards' running counts - constant in table size) |
 | `lrctl routes dump <path>` | `mrt <path>` | Write the Loc-RIB as MRT |
 | `lrctl reload` | `reload` | Re-apply the configuration |
 | `lrctl show status` | `show status` | Extended daemon summary (per-protocol session counts, memory) |
-| `lrctl show sessions [directions] [detail]` | `show sessions …` | Per-neighbour stats: name, direction, transitions, uptime, last error |
+| `lrctl show sessions [directions] [detail]` | `show sessions ...` | Per-neighbour stats: name, direction, transitions, uptime, last error |
 | `lrctl show memory` | `show memory` | Uptime, RSS and virtual size |
-| `lrctl show route [prefix] [all] [protocol <name>]` | `show route …` | Loc-RIB in BIRD's `show route` shape |
-| `lrctl show protocols [name]` | `show protocols …` | One line per BGP neighbour and per OSPF/Babel engine |
-| `lrctl show ospf [name]` | `show ospf …` | OSPF summary, neighbours, interfaces, topology, state, LSDB |
-| `lrctl show babel [name]` | `show babel …` | Babel summary, interfaces, neighbours, entries, routes |
+| `lrctl show route [prefix] [all] [protocol <name>]` | `show route ...` | Loc-RIB in BIRD's `show route` shape |
+| `lrctl show protocols [name]` | `show protocols ...` | One line per BGP neighbour and per OSPF/Babel engine |
+| `lrctl show ospf [name]` | `show ospf ...` | OSPF summary, neighbours, interfaces, topology, state, LSDB |
+| `lrctl show babel [name]` | `show babel ...` | Babel summary, interfaces, neighbours, entries, routes |
 | `lrctl show routes [prefix]` | `routes [prefix]` | Alias for `routes show [prefix]` |
 | `lrctl show routes count` | `show routes count` | Alias for `routes count` |
 | `lrctl show roa` / `lrctl show roa count` | `show roa [count]` | ROA table dump or count |
 | `lrctl show peer-health` | `show peer-health` | Per-session peer-health state |
 | `lrctl roa list` / `lrctl roa count` | `show roa [count]` | Alias of `show roa` |
-| `lrctl neighbor [name]` | `sessions` / `show session <name>` | BIRD-style alias — no argument lists neighbours, a target gives the deep dive |
+| `lrctl neighbor [name]` | `sessions` / `show session <name>` | BIRD-style alias - no argument lists neighbours, a target gives the deep dive |
 | `lrctl memory` | `show memory` | Alias of `show memory` |
 | `lrctl ping` | `help` | Round-trip the API socket (`help` is the cheapest always-succeeding reply) |
 | `lrctl shutdown` | `shutdown` | Graceful shutdown |
@@ -318,7 +318,7 @@ Each format treats the spellings its own way:
 | `lrctl version`, `lrctl help` | (none) | Version or banner |
 
 `routes show` and `show routes` support all output formats. When you
-supply a prefix, the daemon answers the point read — only the named
+supply a prefix, the daemon answers the point read - only the named
 prefix's paths cross the socket, whatever the table size. An empty
 result exits 0. The `pretty` format prints `(no routes)`, and JSON
 prints `[]`. The `plain` format leaves stdout empty and prints
@@ -337,7 +337,7 @@ ranked path set and marks the winner with `best=true`; a bare prefix
 selects that exact prefix, and `protocol <name>` accepts both
 spellings the daemon itself prints: the BIRD protocol name (`bgp`,
 `ospf`, `ospf3`, `babel`, `static`, `direct`) and the `proto=` value
-the `routes` line carries (`Bgp`, `Ospfv2`, …) — a token read off a
+the `routes` line carries (`Bgp`, `Ospfv2`, ...) - a token read off a
 `routes` dump can be pasted straight into the selector. `show route
 count` is the same view as `show routes count`.
 
@@ -348,25 +348,25 @@ name selects one row.
 `show ospf` prints the router ID, area table and interface/neighbour
 counts. The subcommands are:
 
-- `neighbors [iface]` — one line per adjacency, with interface,
+- `neighbors [iface]` - one line per adjacency, with interface,
   Router-ID, FSM state, priority, DR/BDR and dead-time countdown.
-- `interface [iface]` — per-interface state, timers, election result
+- `interface [iface]` - per-interface state, timers, election result
   and the neighbours heard in Hellos.
-- `topology [name]` — the SPF tree (vertex, distance, next hop).
-- `state [name]` — SPF nodes plus the computed prefix routes.
-- `lsadb [name]` — one line per LSA header.
+- `topology [name]` - the SPF tree (vertex, distance, next hop).
+- `state [name]` - SPF nodes plus the computed prefix routes.
+- `lsadb [name]` - one line per LSA header.
 
 `show babel` prints the interface, neighbour and route counts. The
 subcommands are `interfaces`, `neighbors`, `entries` (the
 per-neighbour route cache) and `routes` (the best route per
-destination). Both protocol commands report `error: … is not
+destination). Both protocol commands report `error: ... is not
 running` when the daemon was started without that protocol.
 
 `filter compile <body>` compiles the body through
 `lr_policy::filter::compile`, the same path the daemon runs at startup.
 Arguments after `compile` are joined with spaces, so extra shell quoting
-is optional. Success prints `ok (<n> statement(s))` — with
-`, <n> function(s)` appended when the body defines functions — and
+is optional. Success prints `ok (<n> statement(s))` - with
+`, <n> function(s)` appended when the body defines functions - and
 exits 0. A parse error prints a caret snippet ending in
 `parse error at <line>:<col>: <kind>` on stderr and exits 1.
 

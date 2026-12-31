@@ -47,9 +47,9 @@ def decode_babel(data: bytes) -> bytes:
 
 
 def encode_srv6_srh(sids: bytes) -> bytes:
-    """Encode an SRv6 Segment Routing Header (RFC 8754 §2).
+    """Encode an SRv6 Segment Routing Header (RFC 8754 section 2).
 
-    ``sids`` is a flat byte string of ``n * 16`` bytes — each 16-byte
+    ``sids`` is a flat byte string of ``n * 16`` bytes - each 16-byte
     block is one SID, in traversal order (the first SID becomes the
     destination address at the sender). The function returns the
     on-wire SRH bytes (8-octet fixed header + segment list).
@@ -67,7 +67,7 @@ def encode_srv6_srh(sids: bytes) -> bytes:
 
 
 def decode_srv6_srh(data: bytes) -> bytes:
-    """Decode an SRv6 SRH (RFC 8754 §2) into its segment list.
+    """Decode an SRv6 SRH (RFC 8754 section 2) into its segment list.
 
     Returns the concatenation of the segment list (16 bytes per SID)
     followed by any TLV bytes present in the SRH.
@@ -75,9 +75,9 @@ def decode_srv6_srh(data: bytes) -> bytes:
     return _run_decode(get_lib().lr_srv6_decode_srh, data)
 
 def encode_open(my_as: int, hold_time: int, bgp_id: str, as4: bool = True) -> bytes:
-    """Encode a BGP OPEN message (RFC 4271 §4.2).
+    """Encode a BGP OPEN message (RFC 4271 section 4.2).
 
-    With ``as4`` set (the default — what BIRD/FRR speak today) the
+    With ``as4`` set (the default - what BIRD/FRR speak today) the
     RFC 6793 four-octet-AS capability (code 65) is appended; an AS
     above 65535 then travels as AS_TRANS (23456) in the 16-bit
     field. Hold time must be 0 or >= 3.
@@ -102,7 +102,7 @@ def encode_open(my_as: int, hold_time: int, bgp_id: str, as4: bool = True) -> by
 
 
 def encode_notification(code: int, subcode: int, data: bytes = b"") -> bytes:
-    """Encode a BGP NOTIFICATION message (RFC 4271 §4.5)."""
+    """Encode a BGP NOTIFICATION message (RFC 4271 section 4.5)."""
     b = alloc_bytes()
     rc = get_lib().lr_bgp_encode_notification(
         code, subcode, data if data else ffi.NULL, len(data), b
@@ -132,7 +132,7 @@ def _prefix_specs_to_c(prefixes: list[str]):
 
 
 def encode_update_withdraw_v4(prefixes: list[str]) -> bytes:
-    """Encode a withdraw-only UPDATE (RFC 4271 §4.3): every listed
+    """Encode a withdraw-only UPDATE (RFC 4271 section 4.3): every listed
     IPv4 prefix goes into the withdrawn-routes section. IPv6 entries
     are rejected (the legacy NLRI section carries IPv4 only)."""
     arr = _prefix_specs_to_c(prefixes)
@@ -151,7 +151,7 @@ def encode_update_withdraw_v4(prefixes: list[str]) -> bytes:
 def encode_update_announce_v4(prefixes: list[str], next_hop: str,
                               as_path: list[int] | None = None,
                               origin: int = 0, as4: bool = True) -> bytes:
-    """Encode an announcement UPDATE (RFC 4271 §4.3): ORIGIN +
+    """Encode an announcement UPDATE (RFC 4271 section 4.3): ORIGIN +
     AS_PATH + NEXT_HOP attributes and the IPv4 NLRI.
 
     ``origin`` selects the ORIGIN value (0=IGP, 1=EGP, 2=INCOMPLETE);
@@ -184,20 +184,20 @@ def encode_update_announce_v4(prefixes: list[str], next_hop: str,
 
 # ---- BGP message inspection (parsed-form readers) ----
 #
-# `decode_bgp` (above) returns the canonical re-encoded bytes — useful
+# `decode_bgp` (above) returns the canonical re-encoded bytes - useful
 # for differential checks but not for reading a message's fields. The
 # `BgpMessage` class below wraps the opaque `lr_bgp_message_t` handle
 # and exposes the variant fields, mirroring `lr_bgp::BgpMessage`:
 # OPEN/UPDATE/NOTIFICATION/KEEPALIVE/ROUTE-REFRESH.
 
-# BGP message type codes (RFC 4271 §4.1 + RFC 2918).
+# BGP message type codes (RFC 4271 section 4.1 + RFC 2918).
 BGP_MSG_OPEN = 1
 BGP_MSG_UPDATE = 2
 BGP_MSG_NOTIFICATION = 3
 BGP_MSG_KEEPALIVE = 4
 BGP_MSG_ROUTE_REFRESH = 5
 
-# Route-Refresh subtype (RFC 7313 §3.2).
+# Route-Refresh subtype (RFC 7313 section 3.2).
 BGP_RR_SUBTYPE_NORMAL = 0
 BGP_RR_SUBTYPE_BORR = 1
 BGP_RR_SUBTYPE_EORR = 2
@@ -272,7 +272,7 @@ class BgpMessage:
             raise LrError(f"lr_bgp_message_type failed (rc={rc}): {last_error()}")
         return out[0]
 
-    # -- OPEN readers (RFC 4271 §4.2) --
+    # -- OPEN readers (RFC 4271 section 4.2) --
 
     def open_version(self) -> int:
         out = ffi.new("uint8_t *")
@@ -330,7 +330,7 @@ class BgpMessage:
         """Walk every optional parameter."""
         return [self.open_param_at(i) for i in range(self.open_param_count())]
 
-    # -- NOTIFICATION readers (RFC 4271 §4.5) --
+    # -- NOTIFICATION readers (RFC 4271 section 4.5) --
 
     def notification_code(self) -> int:
         out = ffi.new("uint8_t *")
@@ -379,7 +379,7 @@ class BgpMessage:
             raise LrError(f"route_refresh_subtype failed (rc={rc}): {last_error()}")
         return out[0]
 
-    # -- UPDATE readers (RFC 4271 §4.3) --
+    # -- UPDATE readers (RFC 4271 section 4.3) --
 
     def update_withdrawn_count(self) -> int:
         return int(get_lib().lr_bgp_message_update_withdrawn_count(self._require()))
@@ -414,7 +414,8 @@ class BgpMessage:
 
     def update_attr_at(self, idx: int) -> tuple[int, int, bytes]:
         """Read the path attribute at ``idx`` as ``(attr_type, flags,
-        value_bytes)``. The flags byte is RFC 4271 §5.1 + RFC 9072 §2:
+        value_bytes)``. The flags byte is RFC 4271 section 5.1 + RFC 9072
+        section 2:
         bit 7 optional, bit 6 transitive, bit 5 partial, bit 4
         extended-length."""
         atype = ffi.new("uint8_t *")
@@ -447,8 +448,8 @@ class BgpMessage:
 
     def update_mp_reach_present(self) -> bool:
         """True when the UPDATE carries an MP_REACH_NLRI attribute (RFC
-        4760 §3). False on a non-UPDATE message or when the attribute
-        is absent — distinguishes "absent" from "present with zero
+        4760 section 3). False on a non-UPDATE message or when the attribute
+        is absent - distinguishes "absent" from "present with zero
         NLRI entries" the same way the C ABI's `present` reader does."""
         return get_lib().lr_bgp_message_update_mp_reach_present(self._require()) != 0
 
@@ -470,7 +471,7 @@ class BgpMessage:
         V4_OVER_V6 / V6_LINK_LOCAL / V6_GLOBAL_LINK_LOCAL. For
         V6_GLOBAL_LINK_LOCAL only the global half is exposed; the
         link-local half is dropped (matches the existing
-        :meth:`BgpPathAttrs.mp_reach` behaviour — embedders that need
+        :meth:`BgpPathAttrs.mp_reach` behaviour - embedders that need
         both halves read the raw attribute bytes via
         :meth:`update_attr_at` for the MP_REACH_NLRI index)."""
         from .bgp_path import BgpNextHop, _next_hop_from_c
@@ -489,7 +490,7 @@ class BgpMessage:
         """Number of NLRI entries carried inside the MP_REACH_NLRI
         attribute. Returns 0 on a non-UPDATE message, an UPDATE
         without MP_REACH_NLRI, or an MP_REACH_NLRI with zero NLRI
-        entries — use :meth:`update_mp_reach_present` to distinguish
+        entries - use :meth:`update_mp_reach_present` to distinguish
         the absent case from a zero-NLRI attribute."""
         return int(get_lib().lr_bgp_message_update_mp_reach_nlri_count(self._require()))
 
@@ -514,8 +515,8 @@ class BgpMessage:
 
     def update_mp_unreach_present(self) -> bool:
         """True when the UPDATE carries an MP_UNREACH_NLRI attribute
-        (RFC 4760 §4). MP_UNREACH_NLRI with zero NLRI entries is the
-        End-of-RIB marker for an MP family — `present` is the only
+        (RFC 4760 section 4). MP_UNREACH_NLRI with zero NLRI entries is the
+        End-of-RIB marker for an MP family - `present` is the only
         way to distinguish "EoR marker" from "no MP_UNREACH at all"."""
         return get_lib().lr_bgp_message_update_mp_unreach_present(self._require()) != 0
 
@@ -536,7 +537,7 @@ class BgpMessage:
         """Number of NLRI entries carried inside the MP_UNREACH_NLRI
         attribute. Returns 0 on a non-UPDATE message, an UPDATE
         without MP_UNREACH_NLRI, or an MP_UNREACH_NLRI with zero NLRI
-        entries (End-of-RIB marker) — use
+        entries (End-of-RIB marker) - use
         :meth:`update_mp_unreach_present` to distinguish the absent
         case from an EoR marker."""
         return int(get_lib().lr_bgp_message_update_mp_unreach_nlri_count(self._require()))

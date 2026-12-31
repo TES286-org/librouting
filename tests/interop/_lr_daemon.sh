@@ -12,7 +12,7 @@
 # The helper checks the debug build first (faster to iterate on), then
 # falls back to the release build. The Windows .exe form is checked
 # alongside the Unix form so the same interop scripts run on
-# windows-2022 GitHub Actions runners via Git Bash — no separate
+# windows-2022 GitHub Actions runners via Git Bash - no separate
 # PowerShell port is needed.
 set -euo pipefail
 

@@ -3,7 +3,7 @@
 #
 # Regression for the production bug where build_babel_announcement
 # produced a single BabelFrame whose encoded body exceeded RFC 8966
-# §4's 1496-octet cap. BabelCodec::encode_vec ran out of its fixed
+# section 4's 1496-octet cap. BabelCodec::encode_vec ran out of its fixed
 # 1500-byte buffer and returned Err(BufferFull);
 # build_babel_announcement's unwrap_or_default() then produced an
 # empty Vec, which the daemon sent as a zero-byte UDP datagram.
@@ -14,14 +14,14 @@
 # routes lost periodically, peer receives ~1 Hello, rtt 0').
 #
 # Topology: lr (one veth) <-> BIRD (one veth). lr originates 200
-# static /48 IPv6 routes — enough to overflow a single 1496-byte
+# static /48 IPv6 routes - enough to overflow a single 1496-byte
 # Babel datagram. BIRD is configured to learn them.
 #
 # Success criteria:
 #   1. lr sends at least two distinct Babel datagrams in one
 #      announcement burst (the split is working).
 #   2. Every lr-originated Babel datagram carries a valid babel header
-#      (magic 0x2A, version 2) and a non-empty body — no zero-byte
+#      (magic 0x2A, version 2) and a non-empty body - no zero-byte
 #      payloads, no 'babel [|babel]' truncations.
 #   3. The first datagram of each burst carries a Hello TLV.
 #   4. BIRD learns all 200 routes (no routes lost to dropped/empty
@@ -109,7 +109,7 @@ for i in $(seq 1 30); do
 done
 [ -S "$OUT/bird.ctl" ] || { echo "FAIL: no BIRD control socket"; cat "$OUT/bird.log" 2>/dev/null; exit 1; }
 
-# ---- lr-daemon: 200 static /48 routes — overflows one Babel packet ----
+# ---- lr-daemon: 200 static /48 routes - overflows one Babel packet ----
 # The babeld/BIRD default Hello interval is 4s; the test waits 12s
 # (three Hellos) so at least two announcement bursts land in the
 # capture and BIRD has time to import all routes.
@@ -126,13 +126,13 @@ done
     echo '}'
     echo 'static {'
     for i in $(seq 1 200); do
-        # fd00:0:<i>::/48 — 200 distinct /48s: the <i> hextet sits in
+        # fd00:0:<i>::/48 - 200 distinct /48s: the <i> hextet sits in
         # bits 32..47, inside the /48, so every route is a different
         # network. (The earlier fd00:0:0:<i>::/48 spelling put <i> in
-        # the /48's host bits — one network announced 200 times, and
+        # the /48's host bits - one network announced 200 times, and
         # BIRD learned exactly one route.) Each Update carries
         # ceil(48/8) = 6 prefix octets + a 10-octet fixed body + the
-        # 2-octet TLV header ≈ 18 bytes; 200 of them overflow the
+        # 2-octet TLV header ~ 18 bytes; 200 of them overflow the
         # 1496-octet datagram budget, which is the point of the lab.
         echo "    route \"fd00:0:${i}::/48\" { next_hop \"blackhole\"; metric 10; }"
     done
@@ -180,7 +180,7 @@ echo "PASS: lr sent $lr_pkt_count Babel datagrams (multi-packet split working)"
 # Criterion 2: every lr packet decodes with a valid header and a
 # non-empty TLV list. babel_decode.py renders a stub datagram as
 # EMPTY(len=N), a wrong header as `BAD magic=... version=...` and a
-# mid-TLV cut as TRUNC — the zero-byte datagram the bug produced
+# mid-TLV cut as TRUNC - the zero-byte datagram the bug produced
 # would show as EMPTY.
 truncated=$(echo "$lr_out" | grep -E 'EMPTY|BAD magic|TRUNC' || true)
 if [ -n "$truncated" ]; then
@@ -208,7 +208,7 @@ cat "$OUT/route_count.txt"
 routes=$($BIRDNS birdc -s "$OUT/bird.ctl" 'show route protocol interconn' 2>/dev/null | grep -c '^fd00:' || true)
 if [ "$routes" -lt 200 ]; then
     echo "FAIL: BIRD learned only $routes of 200 routes (expected 200)"
-    echo "(routes lost to empty/malformed lr packets — the bug)"
+    echo "(routes lost to empty/malformed lr packets - the bug)"
     exit 1
 fi
 echo "PASS: BIRD learned all $routes routes"

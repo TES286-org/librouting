@@ -1,13 +1,13 @@
-#!/usr/bin/env bash
-# OSPF Segment Routing slice 3 (RFC 8665 §6 + §4): adjacency segments
-# and the mapping server, two lr-daemons over a veth pair.
+# !/usr/bin/env bash OSPF Segment Routing slice 3 (RFC 8665 section 6 + section
+# 4): adjacency segments and the mapping server, two lr-daemons over a veth
+# pair.
 #
 #   netns r1: lr-daemon 1.1.1.1, SRGB 16000/8000,
 #             prefix-SID 10.99.2.0/24 index 100 (node, no-php),
-#             adj-SID 24000 on veth0 (RFC 8665 §6),
-#             mapping server: 10.77.0.0/24 +3 indexes from 500 (§4),
+#             adj-SID 24000 on veth0 (RFC 8665 section 6),
+#             mapping server: 10.77.0.0/24 +3 indexes from 500 (section 4),
 #                             10.99.3.0/24 index 700 (precedence probe)
-#        ↑↓ OSPFv2 multicast over the veth pair
+#        <-> OSPFv2 multicast over the veth pair
 #   netns r2: lr-daemon 2.2.2.2, SRGB 16000/8000,
 #             prefix-SID 10.99.3.0/24 index 300 (node, no-php),
 #             adj-SID 24001 on veth1,
@@ -16,15 +16,15 @@
 # Success criteria:
 #   1. Full adjacency (both logs).
 #   2. Both routers' runtime API `status` carries the peer's adjacency
-#      segment (ospf-sr adj … label=24000 / label=24001) — Extended
+#      segment (ospf-sr adj ... label=24000 / label=24001) - Extended
 #      Link Opaque LSAs flooded and decoded into the SRDB.
 #   3. r1's Loc-RIB maps r2's mapped stubs through the mapping-server
 #      range: 10.77.0.0/24 label=16500, 10.77.1.0/24 label=16501 (base
-#      + index, offset arithmetic per RFC 8665 §4).
-#   4. Direct advertisements beat the mapping server (RFC 8661 §3.2.3):
+#      + index, offset arithmetic per RFC 8665 section 4).
+#   4. Direct advertisements beat the mapping server (RFC 8661 section 3.2.3):
 #      r1's route for 10.99.3.0/24 keeps label=16300 although the
 #      server also maps it to index 700.
-#   5. §7.4.1 withdrawal: killing r2's daemon ages the adjacency out;
+#   5. section 7.4.1 withdrawal: killing r2's daemon ages the adjacency out;
 #      r1's `status` loses the adjacency-segment line.
 #
 # Rootless: runs inside `unshare -Urn` (CAP_NET_RAW); skips gracefully
@@ -44,7 +44,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed (API queries)"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -79,7 +79,7 @@ nsenter -t "$R1" -n ip link set veth0 up
 nsenter -t "$R2" -n ip addr add 10.99.1.2/24 dev veth1
 nsenter -t "$R2" -n ip addr add 10.99.3.1/24 dev veth1
 # The mapping server's clients: secondary stubs r2 advertises but does
-# not label itself — the classic SRMS deployment (RFC 8661 §3.2).
+# not label itself - the classic SRMS deployment (RFC 8661 section 3.2).
 nsenter -t "$R2" -n ip addr add 10.77.0.1/24 dev veth1
 nsenter -t "$R2" -n ip addr add 10.77.1.1/24 dev veth1
 nsenter -t "$R2" -n ip link set veth1 up
@@ -132,15 +132,15 @@ ospf {
         node true;
         no_php true;
     }
-    # Mapping server (RFC 8665 §4): r2's unlabelled stubs, four
+    # Mapping server (RFC 8665 section 4): r2's unlabelled stubs, four
     # consecutive /24s from index 500.
     mapping-server "10.77.0.0/24" {
         sid 500;
         range_size 4;
         no_php true;
     }
-    # Precedence probe (RFC 8661 §3.2.3): the server maps r2's directly
-    # advertised 10.99.3.0/24 too — the direct advertisement must win.
+    # Precedence probe (RFC 8661 section 3.2.3): the server maps r2's directly
+    # advertised 10.99.3.0/24 too - the direct advertisement must win.
     mapping-server "10.99.3.0/24" {
         sid 700;
         no_php true;
@@ -187,7 +187,7 @@ wait_log "$OUT/r1.log" "route installed 10.77.0.0/24" 20
 wait_log "$OUT/r1.log" "route installed 10.77.1.0/24" 20
 echo "   propagation: OK"
 
-echo "== Extended Link LSAs → SRDB (RFC 8665 §6) =="
+echo "== Extended Link LSAs -> SRDB (RFC 8665 section 6) =="
 # Give the extended LSAs one flooding beat beyond the stub routes.
 sleep 2
 api_cmd "$OUT/r1.ctl" "status" >"$OUT/r1.status"
@@ -207,7 +207,7 @@ if ! grep "ospf-sr adj" "$OUT/r2.status" | grep -qF "router=1.1.1.1 label=24000"
     fail=1
 fi
 
-echo "== mapping-server labels (RFC 8665 §4 + RFC 8661 §3.2) =="
+echo "== mapping-server labels (RFC 8665 section 4 + RFC 8661 section 3.2) =="
 if ! grep "10.77.0.0/24" "$OUT/r1.routes" | grep -qF "label=16500"; then
     echo "FAIL: r1's route for 10.77.0.0/24 does not carry label=16500 (base + index 500)"
     fail=1
@@ -222,7 +222,7 @@ if ! grep "10.99.3.0/24" "$OUT/r1.routes" | grep -qF "label=16300"; then
     fail=1
 fi
 
-echo "== §7.4.1 withdrawal: stopping r2, the adjacency ages out =="
+echo "== section 7.4.1 withdrawal: stopping r2, the adjacency ages out =="
 kill "$DAEMON_B" 2>/dev/null || true
 DAEMON_B=""
 # dead interval 4s + the re-origination cycle.
@@ -231,7 +231,7 @@ api_cmd "$OUT/r1.ctl" "status" >"$OUT/r1.status.after"
 cat "$OUT/r1.status.after"
 # r1 must withdraw its OWN advertisement for the dead adjacency
 # (MaxAge flush of its Extended Link LSA). r2's last LSA instance
-# legitimately lingers in r1's LSDB — a killed originator cannot flush,
+# legitimately lingers in r1's LSDB - a killed originator cannot flush,
 # so the stale copy ages out at MaxAge (standard link-state behaviour).
 if grep "ospf-sr adj" "$OUT/r1.status.after" | grep -qF "router=1.1.1.1 label=24000"; then
     echo "FAIL: r1 still advertises its adjacency segment after the neighbour died"

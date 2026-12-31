@@ -6,7 +6,7 @@
 # docs/INTEROP.md's job matrix promises that the `interop` job runs
 # every reference-daemon lab, and fuzz/README.md promises the nightly
 # fuzz job runs each target for five minutes. Before this guard, both
-# promises were kept by hand — and labs landed with a documentation
+# promises were kept by hand - and labs landed with a documentation
 # row but no workflow step, so no runner ever executed them. The guard
 # makes the promise machine-checked in both directions: a lab or
 # target that lands without a step fails the lint with the exact name
@@ -16,7 +16,7 @@
 # Labs that deliberately run nowhere in CI list their basename in
 # NOT_IN_CI below. Every entry needs a reason on the same line.
 #
-# Dependencies: bash, GNU coreutils — nothing else. It must run on a
+# Dependencies: bash, GNU coreutils - nothing else. It must run on a
 # bare GitHub-hosted runner (no ripgrep there).
 #
 # Usage: tests/lint_ci_wiring.sh   (from the repository root)
@@ -27,7 +27,7 @@ cd "$(dirname "$0")/.."
 NIGHTLY=.github/workflows/nightly.yml
 fail=0
 
-# Allowlist — labs documented in docs/INTEROP.md that intentionally run
+# Allowlist - labs documented in docs/INTEROP.md that intentionally run
 # in no workflow. Every entry needs a reason on the same line; an
 # entry without one is a bug in this file.
 NOT_IN_CI=(

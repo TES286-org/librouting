@@ -21,7 +21,7 @@ contract for consumer scripts.
 ```
 
 The `--format` flag takes precedence over `--json` when both are given
-— `--format=plain --json` is plain. See
+-- `--format=plain --json` is plain. See
 [lr-cli.md](../lr-cli.md) for the format-selection rules and the
 default behaviour under a TTY vs a pipe.
 
@@ -39,17 +39,17 @@ parity for "no value available") becomes a JSON `null`.
 
 String values are the raw string, not the wire spelling: the
 daemon escapes non-printable and non-ASCII characters in free-form
-values as `\u{…}` spellings to keep its line-oriented reply intact
-(see [../lr-cli.md](../lr-cli.md) §Character escaping on the wire),
+values as `\u{...}` spellings to keep its line-oriented reply intact
+(see [../lr-cli.md](../lr-cli.md) section Character escaping on the wire),
 and `lrctl --json` decodes the spellings back before serialising.
 A peer name with an embedded newline therefore arrives as a JSON
-string containing that newline, JSON-escaped by the encoder — never
+string containing that newline, JSON-escaped by the encoder - never
 as a forged second record and never as the literal text `\u{a}`.
 
 ### `lrctl --json status`
 
 The `version` field carries the workspace version from
-`[workspace.package] version` in `Cargo.toml` — shown here as
+`[workspace.package] version` in `Cargo.toml` - shown here as
 `<version>` so the example does not go stale on the next release.
 
 ```json
@@ -72,7 +72,7 @@ directions into the live one's row, so the object carries the live
 session's `handle` (the target the write-side commands act on), the
 configured `name` and the live side's `direction`. `lrctl --json
 sessions directions` returns one object per session direction instead
-— same shape, one object per direction.
+-- same shape, one object per direction.
 
 ```json
 [
@@ -94,9 +94,9 @@ sessions directions` returns one object per session direction instead
 ]
 ```
 
-`name` is the configured peer name — explicit `name`, else `remote`,
-else the expected inbound `address` — and `direction` is `"out"` or
-`"in"` (the RFC 4271 §6.8 side whose state the row reports). Sessions
+`name` is the configured peer name - explicit `name`, else `remote`,
+else the expected inbound `address` - and `direction` is `"out"` or
+`"in"` (the RFC 4271 section 6.8 side whose state the row reports). Sessions
 the daemon did not pair (OSPF, Babel) carry a `kind<handle>` fallback
 name and no `direction` field.
 
@@ -149,17 +149,17 @@ per protocol kind present in the daemon's session table) and a
 
 `routes show` and `show routes` return an array with one object per
 path. With a prefix argument, the daemon answers the exact-prefix
-point read — the array holds the paths of that one prefix. An empty
+point read - the array holds the paths of that one prefix. An empty
 result returns `[]` with exit code 0.
 
 `protocol` uses the daemon's spelling. `metric` and `path_id` are
 numbers. `next_hop` is `null` when the route has no next hop. `label`
 holds the numeric top MPLS label when present and `null` otherwise.
 A BGP row that carries the well-known path attributes appends one
-field per attribute — `as_path` (the comma-joined AS list, a set
+field per attribute - `as_path` (the comma-joined AS list, a set
 braced), `origin` (`igp`, `egp` or `incomplete`), `local_pref`, `med`,
 `communities` and `large_communities` (comma-joined lists, the
-well-known names spelled `no-export` and friends) — each a string or
+well-known names spelled `no-export` and friends) - each a string or
 number and absent when the route does not carry the attribute; rows
 from OSPF, Babel and static carry none of them.
 

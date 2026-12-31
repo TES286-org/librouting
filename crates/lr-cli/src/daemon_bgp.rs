@@ -54,7 +54,7 @@ pub(crate) struct PeerEntry {
     /// initiated); unidirectional peers use it for their single
     /// direction.
     pub(crate) handle: SessionHandle,
-    /// RFC 4271 §6.8 challenger session for bidirectional peers: the
+    /// RFC 4271 section 6.8 challenger session for bidirectional peers: the
     /// session the accept loop binds inbound transports to, so an
     /// inbound connection can coexist with the outbound one while the
     /// router resolves the collision. `None` = single-transport peer.
@@ -63,7 +63,7 @@ pub(crate) struct PeerEntry {
     pub(crate) gtsm: Gtsm,
     /// BFD liveness flags when the peer runs `bfd = true`.
     pub(crate) bfd: Option<BfdFlags>,
-    /// True while a transport thread owns this session — prevents two
+    /// True while a transport thread owns this session - prevents two
     /// concurrent connections racing one FSM.
     pub(crate) busy: Arc<AtomicBool>,
     /// Connector stop flag: a configuration reload that removes or
@@ -80,10 +80,10 @@ pub(crate) struct PeerEntry {
     /// session submission.
     pub(crate) connector_gen: Arc<AtomicU64>,
     pub(crate) connector_exited: Arc<AtomicU64>,
-    /// Set once the outbound transport has LOST a §6.8 collision (the
+    /// Set once the outbound transport has LOST a section 6.8 collision (the
     /// connector's session was closed by the router's resolver). Until
-    /// this latches, the connector always dials: the §6.8 convention
-    /// needs the higher-BGP-Identifier speaker's first dial to happen —
+    /// this latches, the connector always dials: the section 6.8 convention
+    /// needs the higher-BGP-Identifier speaker's first dial to happen -
     /// suppressing it would turn "higher ID wins" into "first dial
     /// wins". After a loss, holding off while the sibling (the
     /// surviving pair) is Established prevents endless
@@ -97,13 +97,13 @@ pub(crate) struct PeerEntry {
     /// when this is `true`; the listener refuses inbound SYNs from this
     /// peer's address with a `peer X admin-down` log line. A
     /// configuration reload flips it live: turning it on closes the
-    /// peer's live sessions (RFC 4486 §4.1 Cease/2) and stops its
+    /// peer's live sessions (RFC 4486 section 4.1 Cease/2) and stops its
     /// connector; turning it off clears the gate and spawns the
     /// connector again.
     pub(crate) admin_down: bool,
     /// draft-ietf-idr-bgp-bfd-strict-mode-19: when `true` and the peer
     /// has `bfd` enabled, the connector blocks session establishment
-    /// until BFD reports Up — not just re-establishment after a BFD
+    /// until BFD reports Up - not just re-establishment after a BFD
     /// Down-to-Up-to-Down cycle. Resolved from
     /// `spec.bfd_strict_mode.unwrap_or(cfg.bfd_strict_mode)`.
     pub(crate) bfd_strict_mode: bool,
@@ -113,7 +113,7 @@ pub(crate) struct PeerEntry {
 /// per accepted connection), the reload path (writes: add, remove,
 /// replace) and status rendering. The gate never holds the lock while
 /// calling into the reactor or the router, and the reload path never
-/// holds it while waiting on the reactor's close handshake — the
+/// holds it while waiting on the reactor's close handshake - the
 /// reactor thread runs the gate, so a write lock held across a close
 /// would deadlock.
 pub(crate) type PeerRegistry = Arc<RwLock<Vec<PeerEntry>>>;
@@ -127,7 +127,7 @@ impl PeerEntry {
 /// Run the BGP engine. `host = None` is the classic standalone
 /// daemon (own router, own running flag, own ticker, own API socket,
 /// own privilege drop); `Some(host)` plugs it into the multi-protocol
-/// supervisor (rc.3) — the supervisor supplies the shared router,
+/// supervisor (rc.3) - the supervisor supplies the shared router,
 /// running flag, ticker and API socket, and the engine waits on the
 /// startup gate between its binds and its main loop.
 pub(crate) fn run_bgp_daemon(
@@ -147,9 +147,9 @@ pub(crate) fn run_bgp_daemon(
     // protocol mode) gets the same application through
     // `daemon_multi::run_multi_daemon`, so both paths share the
     // safety posture. The local-AS for the safety net is the BGP
-    // local AS — the value the AS_PATH loop check counts against —
+    // local AS - the value the AS_PATH loop check counts against -
     // and the local addresses ride the net for the NEXT_HOP check.
-    // `daemon_peer_reload::safety_net_of` is the one construction —
+    // `daemon_peer_reload::safety_net_of` is the one construction -
     // the reload's re-arm builds the identical net.
     match daemon_peer_reload::safety_net_of(cfg) {
         Ok(Some(net)) => {
@@ -194,7 +194,7 @@ pub(crate) fn run_bgp_daemon(
     // ---- Build one router session per configured peer. ----
     let mut entries: Vec<PeerEntry> = Vec::new();
     // RFC 8326 per-peer override: sessions of neighbors configured with
-    // `graceful_shutdown = false` are exempt from the §3.1 sender-side
+    // `graceful_shutdown = false` are exempt from the section 3.1 sender-side
     // LOCAL_PREF zeroing. Collected while the handles exist (the
     // installation below consumes the set).
     let gs_exempt_sessions: Arc<RwLock<std::collections::BTreeSet<u64>>> =
@@ -207,7 +207,7 @@ pub(crate) fn run_bgp_daemon(
         // RFC 8212 default eBGP route behaviors: deny-in/deny-out for
         // external peers without explicit policy ("rfc8212", the
         // default) or the RFC 4271 accept-all deviation the RFC
-        // permits (§3 / Appendix A "insecure-mode").
+        // permits (section 3 / Appendix A "insecure-mode").
         let rfc8212 = cfg.ebgp_policy != "accept-all";
         r.set_ebgp_requires_policy(rfc8212);
         // FRR `bgp enforce-first-as`: drop eBGP UPDATEs whose
@@ -219,28 +219,28 @@ pub(crate) fn run_bgp_daemon(
         // deterministic) when on, or oldest-route-wins when off.
         r.best_path_config_mut().deterministic_router_id = cfg.bestpath_compare_routerid;
         // The remaining best-path selection knobs, one setter per
-        // step of `BestPath::compare` (RFC 4271 §9.1.2.2 plus the
+        // step of `BestPath::compare` (RFC 4271 section 9.1.2.2 plus the
         // documented lr extensions). The library defaults equal the
         // daemon defaults, so each assignment is idempotent at the
-        // default — the point of writing them all is the same as for
+        // default - the point of writing them all is the same as for
         // the two knobs above: an explicit value, default or not,
         // lands on the router a reload can later diff against.
         {
             let bp = r.best_path_config_mut();
             // FRR `bgp always-compare-med`: compare MED across AS
-            // boundaries (RFC 4271 §9.1.2.2 (c) restricts it to
+            // boundaries (RFC 4271 section 9.1.2.2 (c) restricts it to
             // same-neighbor-AS paths by default).
             bp.always_compare_med = cfg.always_compare_med;
             // FRR `bgp bestpath med missing-as-worst`: a missing MED
             // counts as `u32::MAX`, not the best possible 0.
             bp.missing_med_as_infinity = cfg.missing_med_as_infinity;
-            // FRR `bgp bestpath as-path confed` (RFC 5065 §5.3(3)
+            // FRR `bgp bestpath as-path confed` (RFC 5065 section 5.3(3)
             // SHOULD NOT): count confederation members in the AS_PATH
             // length.
             bp.count_confed_in_path_len = cfg.count_confed_in_path_len;
-            // RFC 4271 §9.1.2.2 step (e): eBGP over iBGP.
+            // RFC 4271 section 9.1.2.2 step (e): eBGP over iBGP.
             bp.prefer_externals = cfg.prefer_externals;
-            // RFC 4271 §9.1.2.2 step (f): interior cost to NEXT_HOP
+            // RFC 4271 section 9.1.2.2 step (f): interior cost to NEXT_HOP
             // (the private `LrIgpMetric` tag; absent = `u32::MAX`).
             bp.compare_igp_metric = cfg.compare_igp_metric;
             // lr's own tiebreak past the RFC 4271 (a)-(g) list (see
@@ -248,11 +248,11 @@ pub(crate) fn run_bgp_daemon(
             // peer's own transport source wins.
             bp.prefer_next_hop_self = cfg.prefer_next_hop_self;
         }
-        // RFC 8326 §4: routes carrying the GRACEFUL_SHUTDOWN community
-        // are the least preferred for their prefix. Gated by the global
-        // knob together with the §3.1/§4.1 hooks installed below (the
-        // library default is already true; setting it explicitly makes
-        // the off switch take effect).
+        // RFC 8326 section 4: routes carrying the GRACEFUL_SHUTDOWN community
+        // are the least preferred for their prefix. Gated by the global knob
+        // together with the section 3.1/section 4.1 hooks installed below (the
+        // library default is already true; setting it explicitly makes the off
+        // switch take effect).
         r.best_path_config_mut().graceful_shutdown_least_preferred = cfg.graceful_shutdown;
         // The shared per-peer gates (see
         // `DaemonConfig::validate_peer_startup_gates`): startup, the
@@ -272,15 +272,15 @@ pub(crate) fn run_bgp_daemon(
             };
             let gtsm = build_peer_gtsm(cfg, spec);
             let sc = build_session_config(cfg, spec, rid);
-            // RFC 4271 §6.8: a peer that can end up with two parallel
-            // transports to the same neighbour — its own outbound dial
-            // plus an inbound accepted from that neighbour — needs TWO
+            // RFC 4271 section 6.8: a peer that can end up with two parallel
+            // transports to the same neighbour - its own outbound dial
+            // plus an inbound accepted from that neighbour - needs TWO
             // sessions sharing one collision_group, so the router can
             // resolve the collision when both OPENs land. Without the
             // challenger session the inbound would be dispatched onto
             // the SAME SessionHandle as the outbound connector, and
             // `start_session`'s `peer.reset()` would clobber the
-            // outbound FSM mid-handshake — the router would never
+            // outbound FSM mid-handshake - the router would never
             // detect the collision and the remote (which correctly
             // resolves it on its side) would loop closing our outbound
             // with Cease / Connection Collision Resolution.
@@ -290,7 +290,7 @@ pub(crate) fn run_bgp_daemon(
             // `remote` (no `address`) but the daemon is also
             // listening: the listener still matches the inbound to
             // this peer via `expected_peer_ip` (which falls back to
-            // the host of `remote`), so the inbound does arrive —
+            // the host of `remote`), so the inbound does arrive -
             // without a collision_group to land on. Treat any
             // outbound peer as bidirectional for collision purposes
             // whenever the listener is up. The explicit `address`
@@ -310,7 +310,7 @@ pub(crate) fn run_bgp_daemon(
                 sc_in = Some(c);
             }
             // eBGP without a source address: egress keeps the received
-            // NEXT_HOP, which peers usually reject — warn loudly.
+            // NEXT_HOP, which peers usually reject - warn loudly.
             if cfg.effective_peer_as(spec) != cfg.local_as
                 && sc.local_address.is_none()
                 && spec.is_outbound()
@@ -324,7 +324,7 @@ pub(crate) fn run_bgp_daemon(
             }
             // next-hop-self without a source address: the policy asks
             // the daemon to rewrite the NEXT_HOP to the local address,
-            // but no local address was resolved for the session — the
+            // but no local address was resolved for the session - the
             // advertisement keeps the received NEXT_HOP instead. The
             // preserve policy never rewrites, so it is exempt.
             if sc_out.next_hop_policy != lr_bgp::NextHopPolicy::Role
@@ -341,7 +341,7 @@ pub(crate) fn run_bgp_daemon(
             }
             match r.add_session(sc_out) {
                 Ok(h) => {
-                    // RFC 4271 §6.8 challenger for bidirectional peers.
+                    // RFC 4271 section 6.8 challenger for bidirectional peers.
                     let handle_in = match sc_in {
                         Some(c) => match r.add_session(c) {
                             Ok(h2) => Some(h2),
@@ -359,7 +359,7 @@ pub(crate) fn run_bgp_daemon(
                     };
                     let handles = core::iter::once(h).chain(handle_in);
                     // RFC 8326 per-peer override: this neighbor opted out
-                    // of the §3.1 sender-side rewrite, so exports to its
+                    // of the section 3.1 sender-side rewrite, so exports to its
                     // sessions keep their LOCAL_PREF.
                     if spec.graceful_shutdown == Some(false) {
                         gs_exempt_sessions.write().unwrap().insert(h.0);
@@ -367,10 +367,10 @@ pub(crate) fn run_bgp_daemon(
                             gs_exempt_sessions.write().unwrap().insert(h2.0);
                         }
                     }
-                    // RFC 8212 §3: declare the policy presence of this
+                    // RFC 8212 section 3: declare the policy presence of this
                     // peer so the router knows which directions carry
                     // an explicit policy. Both route-maps and DSL
-                    // filter bindings count — §3 speaks of "policy"
+                    // filter bindings count - section 3 speaks of "policy"
                     // broadly, and FRR treats a distribute-list /
                     // route-map alike for the neighbor's policy
                     // state. External peers missing a direction get
@@ -387,7 +387,7 @@ pub(crate) fn run_bgp_daemon(
                         // Exchange plane (feature `exchange-plane`):
                         // activate the record plane for peers that opted
                         // in. Fail closed on a feature-less binary, on a
-                        // missing key block, or on a bad key — never run
+                        // missing key block, or on a bad key - never run
                         // half-configured.
                         #[cfg(feature = "exchange-plane")]
                         if spec.exchange_plane.unwrap_or(cfg.exchange_plane) {
@@ -433,7 +433,7 @@ pub(crate) fn run_bgp_daemon(
                         log_info!(
                             Component::Bgp,
                             "peer {}: bidirectional (remote{}); \
-                             collision resolution per RFC 4271 §6.8 on sessions \
+                             collision resolution per RFC 4271 section 6.8 on sessions \
                              #{} / #{}",
                             spec.label(),
                             if spec.address.is_some() {
@@ -478,21 +478,21 @@ pub(crate) fn run_bgp_daemon(
 
     // The registry is the daemon's live peer set: the inbound gate
     // reads it per accepted connection and the configuration reload
-    // rewrites it (add / remove / replace) — see
+    // rewrites it (add / remove / replace) - see
     // `daemon_peer_reload::BgpReloadContext`.
     let registry: PeerRegistry = Arc::new(RwLock::new(entries));
 
     // ---- D12.4 observability: filter histograms + session labels. ----
     // The registry exists only when the metrics endpoint is
-    // configured — the filter hooks then record per-route evaluation
+    // configured - the filter hooks then record per-route evaluation
     // latency into it; without `--metrics-addr` the hooks carry no
     // histogram and the hot path stays free of timing cost.
     let filter_registry: Option<Arc<metrics::FilterMetricsRegistry>> = cfg
         .metrics_addr
         .as_ref()
         .map(|_| Arc::new(metrics::FilterMetricsRegistry::new()));
-    // Handle → configured peer identity. Bidirectional peers carry
-    // two sessions per neighbour (RFC 4271 §6.8 collision resolution):
+    // Handle -> configured peer identity. Bidirectional peers carry
+    // two sessions per neighbour (RFC 4271 section 6.8 collision resolution):
     // the outbound session the connector owns, and the challenger
     // slot an accepted connection binds to. Both directions share the
     // configured name and a pair key (the outbound handle), so the
@@ -532,7 +532,7 @@ pub(crate) fn run_bgp_daemon(
     // One swap boundary behind two dispatch hooks: the daemon
     // installs the hooks once here, and a configuration reload
     // re-compiles the state and swaps it (see
-    // `daemon_peer_reload::BgpReloadContext::reload_peers`) —
+    // `daemon_peer_reload::BgpReloadContext::reload_peers`) -
     // route-map and filter changes apply without restarting a single
     // session.
     let live_policy: daemon_policy::SharedPolicyState = Arc::new(RwLock::new(Arc::new(
@@ -550,7 +550,7 @@ pub(crate) fn run_bgp_daemon(
     let route_dispatch = daemon_policy::LiveRouteMapDispatch::new(Arc::clone(&live_policy));
     {
         let mut r = router.write().unwrap();
-        // The route-map dispatch comes first — the same chain order
+        // The route-map dispatch comes first - the same chain order
         // the static shape had: route-maps, then the router-wide ROA
         // validation hook, then the per-session filter DSL.
         r.hooks_mut().import.push(Box::new(route_dispatch.clone()));
@@ -573,7 +573,7 @@ pub(crate) fn run_bgp_daemon(
     // DSL's `roa.state` accessor still works. The table lives in a
     // shared `RoaStore`: the static [[roa]] entries
     // seed the store's config layer and the RTR client thread (below,
-    // D2.4) applies cache syncs on top — the filter contexts see both
+    // D2.4) applies cache syncs on top - the filter contexts see both
     // through one snapshot handle.
     let roa_table = match daemon_policy::build_roa_table(cfg) {
         Ok(t) => t,
@@ -594,7 +594,7 @@ pub(crate) fn run_bgp_daemon(
     // Advanced ROA loading: the inline `[[roa]]` tables
     // and the per-source loader threads share one `RoaLayerRegistry`.
     // The registry recomputes the union (deduplicated, sorted) and
-    // swaps it into the live `RoaStore` on every change — both at
+    // swaps it into the live `RoaStore` on every change - both at
     // startup (here) and on every SIGHUP-driven reload (below).
     let roa_layer_registry = std::sync::Arc::new(std::sync::Mutex::new(
         daemon_roa_loader::RoaLayerRegistry::new(),
@@ -635,7 +635,7 @@ pub(crate) fn run_bgp_daemon(
     // Install the import hook whenever `roa_validate` is on AND
     // any source of ROA data exists: inline `[[roa]]` tables, a
     // `[[bgp.roa_source]]` loader, or a `[bgp.rpki]` RTR cache
-    // (issue #100 — the loader sources will populate the store
+    // (issue #100 - the loader sources will populate the store
     // asynchronously after startup, so we install the hook before
     // the first load lands).
     let has_roa_data =
@@ -643,7 +643,7 @@ pub(crate) fn run_bgp_daemon(
     if cfg.roa_validate && has_roa_data {
         // Install the built-in import hook (RFC 6811 validation is
         // router-wide: it must run for every BGP session, not just one
-        // peer) — the one construction the reload's in-place
+        // peer) - the one construction the reload's in-place
         // replacement shares (daemon_policy::build_roa_import_hook).
         let mut r = router.write().unwrap();
         match daemon_policy::build_roa_import_hook(
@@ -678,7 +678,7 @@ pub(crate) fn run_bgp_daemon(
             .any(|p| p.import_filter.is_some() || p.export_filter.is_some());
         if bound || !cfg.filters.is_empty() {
             // Keep the historical `N compiled, X import / Y export
-            // bindings` shape — the interop lab greps it and
+            // bindings` shape - the interop lab greps it and
             // docs/examples/filter_dsl_roa.md documents it; the
             // per-session dispatch note rides along after the counts.
             let bound_imports = cfg
@@ -705,28 +705,28 @@ pub(crate) fn run_bgp_daemon(
     // ---- RFC 8326 Graceful Session Shutdown (default-on for BGP). ----
     // The community (`GRACEFUL_SHUTDOWN` / `0xFFFF:0000`) is honoured on
     // three surfaces, all gated by the global `bgp graceful_shutdown`
-    // knob (default on — RFC 8326 §4 frames the receiver procedure as a
+    // knob (default on - RFC 8326 section 4 frames the receiver procedure as a
     // SHOULD and FRR ships `bgp graceful-shutdown` opt-in; we follow the
     // same split between "honour the signal" (on by default) and
     // "enter maintenance mode" (an operator action, out of scope here)):
     //
-    //   §3.1 sender side (export hook) — any route that carries the
+    //   section 3.1 sender side (export hook) - any route that carries the
     //     community has its LOCAL_PREF set to zero before advertisement,
     //     so receivers prefer alternatives before the session actually
     //     goes down. Per-peer `graceful_shutdown = false` exempts that
     //     neighbor's sessions from the rewrite.
-    //   §4.1 receiver side (import hook) — an imported route carrying
+    //   section 4.1 receiver side (import hook) - an imported route carrying
     //     the community has its LOCAL_PREF lowered to the RECOMMENDED 0,
     //     which also propagates to downstream iBGP speakers.
-    //   §4 best path — a tagged route is the least preferred for its
+    //   section 4 best path - a tagged route is the least preferred for its
     //     prefix (set alongside the other global knobs above).
     //
     // All three are idempotent and free for routes without the
     // community. The hooks install unconditionally for BGP and carry
     // the shared `gs_enabled` flag (the damping hook's pattern):
-    // `graceful_shutdown = false` leaves them inert — the plain
+    // `graceful_shutdown = false` leaves them inert - the plain
     // RFC 4271 decision process with the community inert for selection
-    // — and a configuration reload flips the flag in place instead of
+    // - and a configuration reload flips the flag in place instead of
     // rebuilding the chain. Embedders that want a different policy can
     // still replace the hook chain.
     let gs_enabled = Arc::new(AtomicBool::new(false));
@@ -763,15 +763,15 @@ pub(crate) fn run_bgp_daemon(
             log_info!(
                 Component::Bgp,
                 "rfc8326:      graceful-shutdown disabled (bgp graceful_shutdown = false); \
-                 the hooks stay installed but inert — a reload arms them in place"
+                 the hooks stay installed but inert - a reload arms them in place"
             );
         }
     }
 
     // ---- RFC 2439 Route Flap Damping (opt-in via [damping]). ----
-    // The damping crate shipped in rc.3 as dead code — wiring it into
+    // The damping crate shipped in rc.3 as dead code - wiring it into
     // the daemon import chain is. Off by default:
-    // RFC 7196 §3 documents that RFC 2439 defaults are harmful on
+    // RFC 7196 section 3 documents that RFC 2439 defaults are harmful on
     // Internet-facing eBGP, so the operator must explicitly opt in
     // with `[damping] enabled = true`. When enabled, the daemon
     // installs a `DampingImportHook` on the import chain and spawns
@@ -837,9 +837,9 @@ pub(crate) fn run_bgp_daemon(
     // thread that calls PeerHealthTable::tick every tick_interval_s.
     //
     // In `shadow-best-path` mode, also installs a
-    // PeerHealthShadowSelectionHook on the selection chain — it
+    // PeerHealthShadowSelectionHook on the selection chain - it
     // records the divergence between the standard and tiered
-    // orderings without affecting routing (issue #99 §Rollout
+    // orderings without affecting routing (issue #99 section Rollout
     // phase 3). The divergence counter is surfaced by
     // `lrctl show peer-health`.
     //
@@ -877,7 +877,7 @@ pub(crate) fn run_bgp_daemon(
             // In shadow-best-path mode, also install the shadow
             // selection hook that records would-be-best-path
             // divergences. The hook always returns None so the
-            // default comparator runs unchanged — routing is
+            // default comparator runs unchanged - routing is
             // unaffected.
             if mode == lr_peer_health::RolloutMode::ShadowBestPath {
                 let shadow_hook =
@@ -891,7 +891,7 @@ pub(crate) fn run_bgp_daemon(
             .name("lr-peer-health-tick".into())
             .spawn(move || {
                 // TIME BASE: the import hook derives `now_ms` from
-                // `route.age_ms` — the router's monotonic
+                // `route.age_ms` - the router's monotonic
                 // milliseconds-since-daemon-start. The ticker must
                 // share that base (mirroring the damping decay
                 // thread's pattern).
@@ -937,7 +937,7 @@ pub(crate) fn run_bgp_daemon(
     );
     println!("  peers:       {}", registry.read().unwrap().len());
     for e in registry.read().unwrap().iter() {
-        // The collision-group label surfaces whether RFC 4271 §6.8
+        // The collision-group label surfaces whether RFC 4271 section 6.8
         // resolution is in play for this peer: a bidirectional peer
         // (handle_in is Some) carries the challenger session that
         // lets two simultaneous dials converge to one Established.
@@ -1017,7 +1017,7 @@ pub(crate) fn run_bgp_daemon(
                     .join(",")
             };
             // The Instance-ID surfaces in the banner only when the
-            // operator pinned a non-zero value (RFC 9552 §3.2's
+            // operator pinned a non-zero value (RFC 9552 section 3.2's
             // single-instance default of 0 is the no-news case and
             // stays out of the banner so the default `--bgp-ls`
             // output stays byte-identical to the previous form).
@@ -1051,7 +1051,7 @@ pub(crate) fn run_bgp_daemon(
                     // (defects.txt L75): FRR `network PREFIX
                     // route-map NAME` qualifier. Look up the per-network
                     // route-map in `[[bgp.network_route_map]]` and apply
-                    // it at origination (RFC 4271 §9.1.2.1 — set
+                    // it at origination (RFC 4271 section 9.1.2.1 - set
                     // actions rewrite the route before it enters the
                     // Loc-RIB; deny verdict suppresses origination).
                     // When no route-map is configured for this prefix,
@@ -1091,7 +1091,7 @@ pub(crate) fn run_bgp_daemon(
                         } else {
                             // finalize_network_route_maps rejects unknown
                             // route-map names at startup; this branch is
-                            // a daemon bug — fall back to plain
+                            // a daemon bug - fall back to plain
                             // origination so the route still lands.
                             r.originate_family(p, family, nh);
                             log_error!(
@@ -1116,8 +1116,8 @@ pub(crate) fn run_bgp_daemon(
         }
         // RFC 8277 labelled networks: each entry is "<prefix> <labels>"
         // where labels is a comma-separated list of 20-bit values. The
-        // family is derived from the prefix (v4 → IPV4_LABELED_UNICAST,
-        // v6 → IPV6_LABELED_UNICAST). Requires `mp-family
+        // family is derived from the prefix (v4 -> IPV4_LABELED_UNICAST,
+        // v6 -> IPV6_LABELED_UNICAST). Requires `mp-family
         // ipv4-labeled-unicast` (or v6) on the peer to be advertised.
         for entry in &cfg.labeled_networks {
             match parse_labeled_network(entry) {
@@ -1147,7 +1147,7 @@ pub(crate) fn run_bgp_daemon(
         // `tests/bench/real_data.sh` uses this to feed a real
         // public routing table to a reference implementation for
         // cross-implementation comparison. A feed that fails to
-        // load is fatal at startup — the operator asked for the
+        // load is fatal at startup - the operator asked for the
         // dump by name, so a daemon that keeps running without it
         // silently voids the comparison the same way a failed API
         // or metrics bind does (both return their own exit code 1).
@@ -1182,7 +1182,7 @@ pub(crate) fn run_bgp_daemon(
             }
             // The feed (its ranked sets) dropped with the closure
             // above: whatever the load churned stays resident in the
-            // allocator's arena unless it is returned — a fed dump
+            // allocator's arena unless it is returned - a fed dump
             // would otherwise pin its load-time peak as the daemon's
             // permanent floor.
             crate::mrt_feed::release_load_transient();
@@ -1215,7 +1215,7 @@ pub(crate) fn run_bgp_daemon(
     )));
     {
         // Validation first (fail closed before any bind), then the
-        // adds — the same two-phase shape the reload runs.
+        // adds - the same two-phase shape the reload runs.
         for entry in registry.read().unwrap().iter() {
             if !cfg.effective_bfd(&entry.spec) {
                 continue;
@@ -1242,7 +1242,7 @@ pub(crate) fn run_bgp_daemon(
         }
         // The snapshot breaks the lock chain: the write-back below
         // must not run under the read guard (the registry RwLock is
-        // not re-entrant — a write under a live read guard on the
+        // not re-entrant - a write under a live read guard on the
         // same thread deadlocks the startup).
         let snapshot: Vec<PeerEntry> = registry.read().unwrap().clone();
         let bfd_count = snapshot
@@ -1323,9 +1323,9 @@ pub(crate) fn run_bgp_daemon(
 
     // ---- Runtime: standalone builds its own (reload over its own
     // router, empty status lines); an embedded engine shares the
-    // supervisor's runtime — one running flag, one reload closure, one
+    // supervisor's runtime - one running flag, one reload closure, one
     // status registry for the whole combination.
-    // RPKI-RTR cache client ([bgp.rpki], RFC 8210 —):
+    // RPKI-RTR cache client ([bgp.rpki], RFC 8210 -):
     // one thread per configured cache, syncing ROA deltas into the
     // shared store. The handle is created before the runtime so the
     // API `status` command can render the live state; the thread uses
@@ -1395,7 +1395,7 @@ pub(crate) fn run_bgp_daemon(
         Some(h) => {
             // Embedded (multi-protocol supervisor): hand the D12.4
             // observability state to the supervisor's runtime before
-            // reporting Started — it spawns the metrics endpoint only
+            // reporting Started - it spawns the metrics endpoint only
             // after every engine is up, so the registry and labels are
             // in place by the first scrape.
             *h.runtime.filter_metrics.lock().unwrap() = filter_registry.clone();
@@ -1434,7 +1434,7 @@ pub(crate) fn run_bgp_daemon(
                     // edits one of those keys answers with a
                     // restart-required line instead of applying
                     // nothing in silence. A flag-only key never
-                    // enters the comparison (a file-only parse — see
+                    // enters the comparison (a file-only parse - see
                     // `daemon_static_surface`).
                     let static_surface = cfg.config_path.as_deref().and_then(|path| {
                         crate::daemon_static_surface::DaemonStaticSurface::of_file(
@@ -1493,13 +1493,13 @@ pub(crate) fn run_bgp_daemon(
                             }
                         }
                         // The BGP engine reloads the peer set per unit
-                        // (add / remove / replace with an RFC 4486 §4.1
+                        // (add / remove / replace with an RFC 4486 section 4.1
                         // Cease; policy swaps in place), and a
                         // speaker-identity change (local AS / router-id)
                         // is applied as one daemon-wide unit: every
                         // session restarts with the fresh identity, the
                         // safety net re-points and the BGP-LS driver
-                        // follows — the daemon process keeps running.
+                        // follows - the daemon process keeps running.
                         lines.push(
                             "reload: note: peer, auth, BFD and policy changes applied per unit; \
                              the router-global posture (RFC 8212, enforce-first-as, bestpath \
@@ -1544,10 +1544,10 @@ pub(crate) fn run_bgp_daemon(
     };
 
     // --- Ticker thread: pump the router clock every 50 ms. It is the
-    // daemon's sole event publisher — it drains `poll_events`, logs
+    // daemon's sole event publisher - it drains `poll_events`, logs
     // and publishes to the event bus, and the kernel-mirror thread
     // (subscribed to that bus) does the kernel route I/O off the
-    // router lock — so the Loc-RIB event order cannot be shuffled
+    // router lock - so the Loc-RIB event order cannot be shuffled
     // across sessions. ---
     // Embedded: the supervisor already spawned one shared ticker (and
     // fed it our live-session counter via the host).
@@ -1582,15 +1582,15 @@ pub(crate) fn run_bgp_daemon(
     // ---- Listeners (inbound), if configured. ----
     // Legacy mode (no [[peer]] tables, a single peer): the gate is
     // strict once the single peer's address is known (see
-    // [`strict_inbound`]) — only the bare `--listen` form without a
+    // [`strict_inbound`]) - only the bare `--listen` form without a
     // peer address keeps the historical accept-any, and `--listen`
     // wins over `--peer` exactly as the historical daemon did.
     // Explicit mode: inbound connections are matched to peers by
     // source address.
-    // Each `listen_addr` entry gets its own bound, armed socket — one
+    // Each `listen_addr` entry gets its own bound, armed socket - one
     // speaker can serve several addresses at once.
     let mut listeners: Vec<(std::net::TcpListener, String)> = Vec::new();
-    // The serving listeners' armed identity — recorded once here and
+    // The serving listeners' armed identity - recorded once here and
     // handed to the reload context below, so the reload's diff and
     // restore work from exactly what startup armed, never a
     // re-derivation that could drift from it. Entry `i` pairs with
@@ -1608,7 +1608,7 @@ pub(crate) fn run_bgp_daemon(
         // Fail closed: if session authentication is configured but cannot
         // be armed on a listener (missing kernel support, bad key), stop
         // instead of accepting unauthenticated connections. All inbound
-        // peers must share one auth configuration — heterogeneous
+        // peers must share one auth configuration - heterogeneous
         // listener keys are future work. One derivation arms every
         // listener socket, exactly like the reload's re-arm.
         let inbound_auth = match listener_auth(cfg, &registry.read().unwrap()) {
@@ -1619,9 +1619,9 @@ pub(crate) fn run_bgp_daemon(
             }
         };
         // RFC 5082 GTSM: arm each listener with the min-TTL filter. Fail
-        // closed when the kernel does not support IP_MINTTL — running
+        // closed when the kernel does not support IP_MINTTL - running
         // without the filter would defeat the purpose of configuring
-        // GTSM — and when the inbound peers configure different hop
+        // GTSM - and when the inbound peers configure different hop
         // counts, the same fail-closed rule the auth set above applies
         // (the filter is one socket option; heterogeneous per-peer hop
         // counts are future work). Like auth, the filter is
@@ -1712,7 +1712,7 @@ pub(crate) fn run_bgp_daemon(
     // Privileged work is done (the listeners, BFD raw sockets and any
     // TCP-MD5/GTSM arming happened above). Standalone: drop root, then
     // create the management socket as the reduced user. Embedded: the
-    // same two steps happen in the supervisor — report readiness and
+    // same two steps happen in the supervisor - report readiness and
     // block on the startup gate so every engine binds before the drop
     // and no connector dials before the API socket exists.
     let has_listeners = !listeners.is_empty();
@@ -1749,7 +1749,7 @@ pub(crate) fn run_bgp_daemon(
     // the reactor pumps them with readiness events, replacing the
     // thread-per-socket model whose 200 ms read timeout was the poll
     // cadence. See `bgp_reactor.rs` for the design. (The reactor
-    // spawns before the Runtime — the reload context carries it.)
+    // spawns before the Runtime - the reload context carries it.)
 
     // ---- Configuration reload context (issue #101). ----
     // Everything the peer-level reload drives: the live registry, the
@@ -1762,7 +1762,7 @@ pub(crate) fn run_bgp_daemon(
         // Attach the startup listeners first: the attach confirms
         // each registration (the reactor's own acknowledgement) and
         // returns the slot id the armed identity records, so the
-        // reload context is handed exactly what serves — the same
+        // reload context is handed exactly what serves - the same
         // record-what-was-armed rule the bind path follows.
         for (i, (listener, _addr)) in listeners.into_iter().enumerate() {
             let gate = build_inbound_gate(
@@ -1773,7 +1773,7 @@ pub(crate) fn run_bgp_daemon(
             match reactor.attach_listener(listener, gate) {
                 Ok(id) => armed_listeners[i].id = id,
                 Err(e) => {
-                    // The reactor thread is gone — the daemon is
+                    // The reactor thread is gone - the daemon is
                     // exiting anyway (the connectors' completions see
                     // the same).
                     log_error!(Component::Bgp, "listener attach: {e}");
@@ -1813,7 +1813,7 @@ pub(crate) fn run_bgp_daemon(
         // loader handles, the RTR client handle and the peer-health
         // table all live in this function and are never surfaced to
         // the supervisor. The engine's reload closure applies the
-        // same re-syncs here — without them, a multi-protocol
+        // same re-syncs here - without them, a multi-protocol
         // daemon's SIGHUP silently ignored an edited `[damping]`,
         // `[[roa]]`, `[[bgp.roa_source]]`, `[bgp.rpki]` or
         // `[bgp.peer_health]` block (the supervisor passes `None`
@@ -1832,7 +1832,7 @@ pub(crate) fn run_bgp_daemon(
             Arc::new(move |fresh: &DaemonConfig| -> Result<Vec<String>, String> {
                 // The router-global posture validates first (the
                 // safety block's finalisation, the ROA hook's compile)
-                // and applies last — inside the same reload, after the
+                // and applies last - inside the same reload, after the
                 // peer table settles. A validation failure keeps the
                 // running configuration entirely, the same atomic
                 // contract the peer reload holds; the apply phase is
@@ -1861,7 +1861,7 @@ pub(crate) fn run_bgp_daemon(
                 }
                 // The config as last applied becomes the next diff
                 // base. `reload_peers` validated the fresh table; the
-                // daemon-level sections (networks, statics, ROA…)
+                // daemon-level sections (networks, statics, ROA...)
                 // validated before it ran.
                 *ctx.current_config.lock().unwrap() = fresh.clone();
                 Ok(out)
@@ -1883,7 +1883,7 @@ pub(crate) fn run_bgp_daemon(
     // historical daemon ignored --peer entirely (listen mode wins).
     // This is the config-shape rule (explicit peers and multi-peer
     // sets always dial), independent of the inbound gate's strictness
-    // above — a single known-address peer is strict at the gate while
+    // above - a single known-address peer is strict at the gate while
     // its connector still stays suppressed in listen mode.
     let legacy_listen_only = !(cfg.explicit_peers || cfg.peers.len() > 1) && has_listeners;
     if !legacy_listen_only {
@@ -1891,7 +1891,7 @@ pub(crate) fn run_bgp_daemon(
         // source IP it would use to reach each outbound peer, and warn
         // at startup when the configured `local_address` is not on the
         // kernel's chosen egress interface. On Windows this is the
-        // Strong Host Model symptom — the kernel silently overrides the
+        // Strong Host Model symptom - the kernel silently overrides the
         // configured source, the peer sees a TCP from an address it
         // does not expect, and the session bounces with Cease /
         // Connection Collision Resolution (RFC 4486 subcode 7) forever.
@@ -1908,7 +1908,7 @@ pub(crate) fn run_bgp_daemon(
                 continue;
             }
             // FRR `neighbor X shutdown` / BIRD `disabled`: the peer is
-            // administratively down. Do NOT spawn the connector — the
+            // administratively down. Do NOT spawn the connector - the
             // peer neither dials out nor accepts inbound (the listener
             // gate below). The connector's own loop reads the spec
             // again on every iteration, but never starting the thread
@@ -1947,7 +1947,7 @@ pub(crate) fn run_bgp_daemon(
     wait_for_shutdown(&runtime);
 
     // Give live session threads a bounded grace period to flush their
-    // close NOTIFICATIONs (RFC 4271 §6.4) before the process exits.
+    // close NOTIFICATIONs (RFC 4271 section 6.4) before the process exits.
     let deadline = WallClock::now() + Duration::from_secs(3);
     while live_sessions.load(Ordering::Relaxed) > 0 && WallClock::now() < deadline {
         thread::sleep(Duration::from_millis(50));
@@ -1956,7 +1956,7 @@ pub(crate) fn run_bgp_daemon(
     // dropped its handle, so the final drain's kernel cleanup raced
     // the exit). A joined ticker guarantees the flush_rib_for_shutdown
     // withdrawals were published; the bus handshake then waits for
-    // the kernel-mirror thread to apply them before returning —
+    // the kernel-mirror thread to apply them before returning -
     // bgp_shutdown_cleanup asserts exactly that.
     // Embedded engines never do either: the supervisor owns the shared
     // ticker and closes the shared bus after every engine joined.
@@ -1974,7 +1974,7 @@ pub(crate) fn run_bgp_daemon(
 }
 
 /// The MP-BGP families one peer's session carries, resolving every
-/// per-peer override against the `[bgp]` globals — the exact list
+/// per-peer override against the `[bgp]` globals - the exact list
 /// `build_session_config` advertises in the OPEN. Shared by the
 /// session builder and the reload's RFC 2918 refresh fan-out so the
 /// two can never drift apart.
@@ -1982,15 +1982,15 @@ pub(crate) fn peer_effective_families(g: &DaemonConfig, p: &PeerSpec) -> Vec<Nlr
     // RFC 4760 MP-BGP: build the family list from the effective config.
     // The name table lives in `mp_family_from_name`
     // (`DaemonConfig::finalize_mp_families` rejects an unknown name on
-    // every load path, so the warn branch below is defence in depth —
+    // every load path, so the warn branch below is defence in depth -
     // a finalised configuration cannot reach it).
     //
-    // FRR `bgp default ipv4-unicast`: when on (the default —
+    // FRR `bgp default ipv4-unicast`: when on (the default -
     // matches FRR and BIRD's MP-BGP capability requirement), ensure
     // IPV4_UNICAST is in the family list so the MP-BGP capability
     // advertises it (BIRD 2 refuses the session without a matching
     // capability). When off, IPV4_UNICAST must be added explicitly to
-    // the peer's `mp_families` to be advertised and processed — the
+    // the peer's `mp_families` to be advertised and processed - the
     // FRR `no bgp default ipv4-unicast` posture. The router's FSM
     // additionally gates legacy-section IPv4 NLRI on the same flag
     // (see `PeerConfig::ipv4_unicast_active`).
@@ -2023,14 +2023,14 @@ pub(crate) fn peer_effective_families(g: &DaemonConfig, p: &PeerSpec) -> Vec<Nlr
     }
     // RFC 7752 BGP-LS. When the daemon's
     // `[bgp_ls] enabled = true` flag is set, every BGP session
-    // additionally advertises the BGP-LS family in OPEN — the
+    // additionally advertises the BGP-LS family in OPEN - the
     // projection driver (running in the ticker thread) then pushes
     // incremental UPDATEs to each session that negotiated the
     // family. A peer can opt out per-peer via `--mp-family bgp-ls`
     // only when the global is off; an explicit family list
     // (peer.mp_families = Some(...)) does NOT inherit the global
     // BGP-LS toggle, mirroring how `default_ipv4_unicast` interacts
-    // with the explicit list — the operator who set an explicit
+    // with the explicit list - the operator who set an explicit
     // peer family list is declaring the entire set.
     if g.bgp_ls.enabled && p.mp_families.is_none() && !families.contains(&NlriFamily::BGP_LS) {
         families.push(NlriFamily::BGP_LS);
@@ -2038,9 +2038,9 @@ pub(crate) fn peer_effective_families(g: &DaemonConfig, p: &PeerSpec) -> Vec<Nlr
     families
 }
 
-/// The RFC 4271 §9.2.1.1 interval one session paces its UPDATEs at:
+/// The RFC 4271 section 9.2.1.1 interval one session paces its UPDATEs at:
 /// the per-peer `mrai_ms` override, else the `[bgp]` global, else the
-/// library default `SessionConfig::bgp` picks — 0, the posture FRR
+/// library default `SessionConfig::bgp` picks - 0, the posture FRR
 /// ships and BIRD's only option (it has no MRAI). Shared by the
 /// session build and the reload apply pass so the two can never
 /// disagree about what a configuration resolves to.
@@ -2058,13 +2058,13 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
         sc = sc.with_add_path();
     }
     let families = peer_effective_families(g, p);
-    // Always override — even when families is empty, this clears the
+    // Always override - even when families is empty, this clears the
     // SessionConfig::bgp() default `[IPV4_UNICAST]` so a
     // `default_ipv4_unicast = false` peer with no configured families
     // does not advertise IPv4 unicast (matches FRR).
     sc = sc.with_mp_families(families);
     // Stash the effective default_ipv4_unicast on the SessionConfig
-    // so add_session propagates it to PeerConfig — the FSM gates
+    // so add_session propagates it to PeerConfig - the FSM gates
     // IPv4 NLRI processing on this flag.
     sc.default_ipv4_unicast = p.default_ipv4_unicast.unwrap_or(g.default_ipv4_unicast);
     // FRR `neighbor X allowas-in N` / BIRD `allow local as`:
@@ -2093,7 +2093,7 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
             // Reconcile with the OTC attribute path: when the
             // capability advertises a role, the OTC attribute path
             // uses the same role. An explicit `peer.otc_role`
-            // (currently FFI-only) still takes precedence — the
+            // (currently FFI-only) still takes precedence - the
             // daemon does not expose a config key for `otc_role`
             // yet.
             sc.otc_role = Some(role);
@@ -2122,7 +2122,7 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
     if hostname.is_some() || domain.is_some() {
         sc.fqdn = Some((hostname.unwrap_or_default(), domain.unwrap_or_default()));
     }
-    // draft-ietf-idr-bgp-bfd-strict-mode-19 §3: `BfdStrictEnabled`
+    // draft-ietf-idr-bgp-bfd-strict-mode-19 section 3: `BfdStrictEnabled`
     // has no impact unless `BfdEnabled` is true, so strict-mode only
     // advertises and gates when BFD is actually configured for this
     // peer.
@@ -2144,7 +2144,7 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
     sc.link_local_next_hop = p.link_local_next_hop.unwrap_or(g.link_local_next_hop);
     // ORF: resolve each OrfEntrySpec to its wire form. A malformed
     // mode string is dropped with a warning rather than refusing the
-    // session — the capability is opt-in and a single bad entry does
+    // session - the capability is opt-in and a single bad entry does
     // not invalidate the rest.
     let orf_spec = p.orf.clone().unwrap_or_else(|| g.orf.clone());
     let mut orf_resolved: Vec<lr_bgp::capabilities_extra::OrfEntry> = Vec::new();
@@ -2171,7 +2171,7 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
         }
     }
     sc.orf = orf_resolved;
-    // RFC 5291 §6: the Address Prefix ORF entries to send once the
+    // RFC 5291 section 6: the Address Prefix ORF entries to send once the
     // session establishes. The router only puts them on the wire when
     // both sides advertised compatible SEND/RECEIVE modes.
     let orf_prefixes = p
@@ -2202,10 +2202,10 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
             );
     }
     // RFC 4724 graceful restart + RFC 9494 long-lived graceful restart.
-    // LLGR requires GR (RFC 9494 §4.1): with_long_lived_gr is therefore
+    // LLGR requires GR (RFC 9494 section 4.1): with_long_lived_gr is therefore
     // only applied when the restart time is nonzero.
     sc = sc.with_graceful_restart(p.gr_restart_time.unwrap_or(g.gr_restart_time));
-    // RFC 4724 §4.1: the speaker-wide restart posture (the daemon
+    // RFC 4724 section 4.1: the speaker-wide restart posture (the daemon
     // resumed with the FIB intact). The OPEN carries the R bit while
     // the recovery runs; the per-family End-of-RIB re-advertisement
     // closes it.
@@ -2260,7 +2260,7 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
             if matches!(ip, IpAddr::V6(_)) {
                 // The session transport: the remote address for outbound
                 // peers, the listeners for inbound/legacy ones (any
-                // IPv6 listener makes an IPv6 transport possible — the
+                // IPv6 listener makes an IPv6 transport possible - the
                 // inbound session lands on whichever address the peer
                 // dialed).
                 let transport_is_v6 = match p.remote.as_deref() {
@@ -2284,26 +2284,25 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
         }
     }
     // The peer's transport source address feeds the best-path
-    // comparator's step 8 — lr's tiebreak past the RFC 4271 §9.1.2.2
+    // comparator's step 8 - lr's tiebreak past the RFC 4271 section 9.1.2.2
     // (a)-(g) list (prefer paths whose
     // NEXT_HOP equals the peer source). `expected_peer_ip` already
     // resolves the configured `address`, else the host part of the
-    // configured `remote` — both are the address the peer's BGP
+    // configured `remote` - both are the address the peer's BGP
     // transport originates from. The router instance stamps the value
     // on every route the session learns under the private
     // `LrPeerSourceAddress` attribute tag at InstallRoute time.
     if let Some(peer_ip) = expected_peer_ip(p) {
         sc = sc.with_peer_address(peer_ip);
     }
-    // RFC 4456 §3 + §10: route-reflector wiring. The local speaker is
-    // a route reflector when either (a) the operator pinned the
-    // cluster id globally (`[bgp] route_reflector_cluster_id`) or
-    // (b) at least one peer is flagged as an RR client — the latter
-    // makes us a reflector by implication, with the cluster id
-    // falling back to the local BGP identifier (the RFC's default).
-    // Per-peer `route_reflector_client = true` then marks this
-    // session's peer as a client. The two flags are independent per
-    // RFC 4456 §3, mirroring `SessionConfig::with_route_reflector` /
+    // RFC 4456 section 3 + section 10: route-reflector wiring. The local
+    // speaker is a route reflector when either (a) the operator pinned the
+    // cluster id globally (`[bgp] route_reflector_cluster_id`) or (b) at least
+    // one peer is flagged as an RR client - the latter makes us a reflector by
+    // implication, with the cluster id falling back to the local BGP identifier
+    // (the RFC's default). Per-peer `route_reflector_client = true` then marks
+    // this session's peer as a client. The two flags are independent per RFC
+    // 4456 section 3, mirroring `SessionConfig::with_route_reflector` /
     // `with_route_reflector_client`.
     if let Some(cidr) = g.route_reflector_cluster_id.as_deref() {
         if let Ok(cluster_id) = lr_bgp::role::ClusterId::from_str(cidr) {
@@ -2318,7 +2317,7 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
         }
     } else if p.route_reflector_client.unwrap_or(false) {
         // No explicit cluster id: enable reflection with the BGP
-        // identifier as the cluster id (the RFC 4456 §10 default).
+        // identifier as the cluster id (the RFC 4456 section 10 default).
         sc = sc.with_route_reflector(None);
     }
     if p.route_reflector_client.unwrap_or(false) {
@@ -2330,7 +2329,7 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
     // flag (see `spawn_connector` and the inbound dispatch loop) so an
     // admin-down peer neither dials out nor accepts inbound SYNs. The
     // `Some(false)` shape carries the FRR `no neighbor X shutdown` /
-    // BIRD `disabled no` semantics — an explicit un-shutdown after a
+    // BIRD `disabled no` semantics - an explicit un-shutdown after a
     // previously-set shutdown.
     if let Some(down) = p.shutdown {
         sc = sc.with_admin_down(down);
@@ -2340,7 +2339,7 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
 
 /// Exchange plane (feature `exchange-plane`): parse one
 /// `"id:secret"` key pair. HMAC-SHA256 is the prototype's only
-/// algorithm (design §8); ids share the TCP-AO range (1..=65535).
+/// algorithm (design section 8); ids share the TCP-AO range (1..=65535).
 #[cfg(feature = "exchange-plane")]
 fn parse_exchange_key(
     spec_str: &str,
@@ -2362,10 +2361,10 @@ fn parse_exchange_key(
 }
 
 /// Exchange plane (feature `exchange-plane`): the canonical
-/// description of one route-map's effective filter/action set — the
+/// description of one route-map's effective filter/action set - the
 /// map's entries plus the definitions of the lists they reference.
 /// The SipHash-2-4 digest over the sorted lines is the policy-intent
-/// record's fingerprint (design §5.2): two sessions reporting the same
+/// record's fingerprint (design section 5.2): two sessions reporting the same
 /// digest announce the same effective filter, and a digest change
 /// between one sender's consecutive records signals a policy edit.
 #[cfg(feature = "exchange-plane")]
@@ -2473,7 +2472,7 @@ fn canonical_policy_lines(cfg: &DaemonConfig, map_name: &str) -> Vec<String> {
 
 /// Exchange plane (feature `exchange-plane`): SipHash-2-4 over the
 /// canonical policy description, keyed with the per-boot nonce (the
-/// design's "keyed per session from the capability nonce" — the nonce
+/// design's "keyed per session from the capability nonce" - the nonce
 /// is per boot + per OPEN instance in this prototype, which is enough
 /// for the digest's actual use: change detection between one sender's
 /// consecutive records).
@@ -2540,14 +2539,14 @@ pub(crate) fn wire_exchange_plane(
     }
     let mut xp = ExchangePlaneConfig::new(nonce);
     xp.keys = keys;
-    // Policy intent (design §5.2): the RFC 9234 §3.1 role the local
-    // speaker claims for this session. The per-peer override
+    // Policy intent (design section 5.2): the RFC 9234 section 3.1 role the
+    // local speaker claims for this session. The per-peer override
     // (`[[peer]] exchange_plane_policy_role`) wins; the router-wide
-    // `[bgp] exchange_plane_policy_role` (or `--exchange-plane-policy-role`
-    // CLI flag) is the fallback. The string is canonicalised at parse
-    // time and re-validated in `finalize_exchange_plane`, so the match
-    // here is exhaustive on the accepted vocabulary — a stray value
-    // would have already failed closed.
+    // `[bgp] exchange_plane_policy_role` (or `--exchange-plane-policy-role` CLI
+    // flag) is the fallback. The string is canonicalised at parse time and
+    // re-validated in `finalize_exchange_plane`, so the match here is
+    // exhaustive on the accepted vocabulary - a stray value would have already
+    // failed closed.
     let role_byte = match g.effective_exchange_plane_policy_role(p) {
         "provider" => ROLE_PROVIDER,
         "customer" => ROLE_CUSTOMER,
@@ -2606,7 +2605,7 @@ pub(crate) fn build_peer_tcp_auth(g: &DaemonConfig, p: &PeerSpec) -> Result<TcpA
     let maclen = p.tcp_ao_maclen.unwrap_or(g.tcp_ao_maclen);
     let mut keys = Vec::with_capacity(ao_keys.len());
     for raw in &ao_keys {
-        // Format: "id:secret" — the id is used as both SendID and RecvID.
+        // Format: "id:secret" - the id is used as both SendID and RecvID.
         // The error messages never echo `raw` (it carries the secret,
         // and the messages reach the startup log and the reload
         // receipt); the parsed id is not secret.
@@ -2643,7 +2642,7 @@ pub(crate) fn build_peer_gtsm(g: &DaemonConfig, p: &PeerSpec) -> Gtsm {
 /// gate above: any outbound peer is inbound-capable when the listener
 /// is up (`expected_peer_ip` matches by `remote` host when `address`
 /// is absent). Otherwise an outbound-only peer with TCP-MD5/AO keyed
-/// sessions would never see its inbound accepted — the listener would
+/// sessions would never see its inbound accepted - the listener would
 /// be armed with no key, and the kernel would drop the SYN.
 fn listener_auth(g: &DaemonConfig, entries: &[PeerEntry]) -> Result<TcpAuth, String> {
     let strict = strict_inbound(g);
@@ -2675,7 +2674,7 @@ fn listener_auth(g: &DaemonConfig, entries: &[PeerEntry]) -> Result<TcpAuth, Str
 
 /// The GTSM filter for the shared listener (same rules as
 /// [`listener_auth`]): every inbound-capable peer must configure the
-/// same GTSM posture — the filter is one socket option on the
+/// same GTSM posture - the filter is one socket option on the
 /// listener, so a heterogeneous combination is refused instead of
 /// silently arming the first peer's hop count (a peer that configured
 /// `gtsm_hops` behind a first inbound peer without GTSM would get no
@@ -2724,7 +2723,7 @@ fn listener_gtsm(g: &DaemonConfig, entries: &[PeerEntry]) -> Result<Gtsm, String
 ///    multihomed Windows hosts the kernel's default source-IP choice
 ///    can pick a different interface, which makes BIRD close the TCP
 ///    without a NOTIFICATION (the `peer closed connection` loop).
-/// 3. `listen_addr` (the historical default — `0.0.0.0:179` → the
+/// 3. `listen_addr` (the historical default - `0.0.0.0:179` -> the
 ///    kernel picks the source IP, the same path that produced the
 ///    Windows closed-connection loop).
 pub(crate) fn peer_local_address(g: &DaemonConfig, p: &PeerSpec) -> Option<IpAddr> {
@@ -2768,7 +2767,7 @@ pub(crate) fn peer_local_address(g: &DaemonConfig, p: &PeerSpec) -> Option<IpAdd
 /// The transport family decides which configured source applies: an
 /// IPv6 dial uses `local_address_v6` (per-peer, then global), an IPv4
 /// dial uses `local_address`. A configured value of the wrong family
-/// is ignored rather than handed to `bind()` — an IPv4 source on an
+/// is ignored rather than handed to `bind()` - an IPv4 source on an
 /// IPv6 socket (or the reverse) fails with `EINVAL`, which the
 /// `connect_bound` guard reports as "local and peer address families
 /// differ" and the session never comes up. A dual-stack peer (an
@@ -2868,7 +2867,7 @@ pub(crate) fn dial_local_address(
 /// The kernel-reported source is canonicalized before the comparison:
 /// a dual-stack IPv6 listener reports IPv4 endpoints in the
 /// IPv4-mapped form (`::ffff:a.b.c.d`), which must match a peer
-/// configured as plain `a.b.c.d` — one address, one spelling, on
+/// configured as plain `a.b.c.d` - one address, one spelling, on
 /// both sides of the comparison.
 pub(crate) fn match_inbound_peer(
     entries: &[PeerEntry],
@@ -2896,9 +2895,9 @@ pub(crate) fn match_inbound_peer(
 
 /// Build the inbound gate the BGP reactor runs per accepted
 /// connection (`BgpReactor::attach_listener`): the accept policy the
-/// main thread's accept loop used to run — source-address peer match,
-/// admin-down refusal, the busy guard, the RFC 4271 §6.8 challenger
-/// rules — ending in the session the reactor registers. The reactor
+/// main thread's accept loop used to run - source-address peer match,
+/// admin-down refusal, the busy guard, the RFC 4271 section 6.8 challenger
+/// rules - ending in the session the reactor registers. The reactor
 /// owns the transport (the accept queue, TCP_NODELAY); the gate owns
 /// the policy, so the decisions and their logs are unchanged from the
 /// main-thread loop.
@@ -2906,7 +2905,7 @@ pub(crate) fn match_inbound_peer(
 /// The gate reads the live [`PeerRegistry`] per connection, so a
 /// reload that adds, removes or replaces a peer is visible to the
 /// next inbound connection without re-attaching the listener. The
-/// lock is held only for the match and the field clones — never
+/// lock is held only for the match and the field clones - never
 /// across a reactor or router call.
 pub(crate) fn build_inbound_gate(
     registry: PeerRegistry,
@@ -2918,7 +2917,7 @@ pub(crate) fn build_inbound_gate(
         log_info!(Component::Bgp, "inbound connection from {peer}");
         // The per-connection decision data, cloned out under the
         // registry read lock. The lock is released before the session
-        // registers — the reactor thread must never block on the
+        // registers - the reactor thread must never block on the
         // registry while the reload path holds it for a write.
         let decision = {
             let entries = registry.read().unwrap();
@@ -2941,7 +2940,7 @@ pub(crate) fn build_inbound_gate(
                         // An empty registry cannot happen while the
                         // listener is attached (the daemon holds at
                         // least one entry), but a reload mid-flight
-                        // can observe a transient empty set — refuse
+                        // can observe a transient empty set - refuse
                         // rather than panic.
                         log_warn!(
                             Component::Bgp,
@@ -2956,10 +2955,10 @@ pub(crate) fn build_inbound_gate(
             // configured for inbound (its `address`/`remote`
             // matches the source IP). When the peer is admin-
             // down the listener drops the inbound TCP without
-            // a NOTIFICATION — the operator has explicitly
+            // a NOTIFICATION - the operator has explicitly
             // asked the daemon not to talk to this peer, so
             // half-opening a session only to send a Cease/2
-            // would defeat the purpose. RFC 4486 §3 says the
+            // would defeat the purpose. RFC 4486 section 3 says the
             // shutdown NOTIFICATION is for an Established
             // session being torn down, not for an inbound SYN
             // arriving while the peer is already configured
@@ -2973,7 +2972,7 @@ pub(crate) fn build_inbound_gate(
                 );
                 return bgp_reactor::Inbound::Rejected;
             }
-            // RFC 4271 §6.8: a bidirectional peer's inbound
+            // RFC 4271 section 6.8: a bidirectional peer's inbound
             // connections run on the challenger session so they
             // can coexist with the outbound transport while the
             // router resolves the collision. For bidirectional
@@ -2982,13 +2981,13 @@ pub(crate) fn build_inbound_gate(
             // inbound may still be tearing down (collision loser
             // dispatch, TCP RST, hold-time sweep) when the remote
             // retries, and dropping the new SYN prevents the
-            // collision resolution from ever converging — both
+            // collision resolution from ever converging - both
             // sessions die and the outbound connector hammers the
             // peer in a 90-second reconnect loop (the production
             // "BGP self-connect" symptom). The router's
             // `resolve_connection_collision` handles duplicate
             // inbounds: an Established sibling closes the new
-            // challenger immediately per §6.8.
+            // challenger immediately per section 6.8.
             let is_bidirectional = entry.handle_in.is_some();
             if !is_bidirectional && entry.busy.swap(true, Ordering::Relaxed) {
                 log_warn!(
@@ -3052,7 +3051,7 @@ pub(crate) fn expected_peer_ip(spec: &PeerSpec) -> Option<IpAddr> {
 /// always been strict. The legacy single-peer form is strict too once
 /// the peer's transport address is a known IP literal: a daemon
 /// configured with one `--peer <ip>` has no reason to accept a
-/// connection from any other source — the accepted connection would
+/// connection from any other source - the accepted connection would
 /// be bound to that peer's session before the OPEN's AS and
 /// router-id are checked, so an arbitrary source could reset the
 /// peer's live session (or hold the challenger slot) without ever
@@ -3073,7 +3072,7 @@ pub(crate) fn strict_inbound(cfg: &DaemonConfig) -> bool {
 /// Ask the kernel what source IP it would use to reach `entry`'s peer,
 /// and warn at startup when the configured `local_address` is not on
 /// the kernel's chosen egress interface. On Windows this is the
-/// Strong Host Model symptom — the kernel silently overrides the
+/// Strong Host Model symptom - the kernel silently overrides the
 /// configured source, the peer sees a TCP from an address it does
 /// not expect, and the session bounces with Cease / Connection
 /// Collision Resolution (RFC 4486 subcode 7) forever.
@@ -3089,7 +3088,7 @@ pub(crate) fn diagnose_source_address(cfg: &DaemonConfig, entry: &PeerEntry) {
     let Some(peer_ip) = transport_ip(remote) else {
         return;
     };
-    // The diagnostic is informational — never block the daemon on a
+    // The diagnostic is informational - never block the daemon on a
     // kernel query that might fail (a peer hostname that does not
     // resolve yet, a route that appears later via Babel, etc.).
     let Some(local) = dial_local_address(cfg, &entry.spec, peer_ip.is_ipv6()) else {
@@ -3101,13 +3100,13 @@ pub(crate) fn diagnose_source_address(cfg: &DaemonConfig, entry: &PeerEntry) {
             // source for the peer matches the configured `local`
             // (Linux `RTM_GETROUTE` `RTA_PREFSRC`), or the platform
             // does not implement the diagnostic (macOS). Either way,
-            // no warning — the daemon's `connect_bound` will use the
+            // no warning - the daemon's `connect_bound` will use the
             // configured `local` as the source.
         }
         lr_osroute::source_check::SourceCheck::NoRoute => {
             log_warn!(
                 Component::Bgp,
-                "peer {}: no kernel route to {} — the \
+                "peer {}: no kernel route to {} - the \
                  outbound TCP will fail with ENETUNREACH unless a route \
                  appears (e.g. via Babel) before the first dial",
                 entry.label(),
@@ -3123,13 +3122,13 @@ pub(crate) fn diagnose_source_address(cfg: &DaemonConfig, entry: &PeerEntry) {
             // diagnostic and never enters this arm. The kernel's
             // default differs from the configured `local`, but the
             // daemon binds (which overrides the default on Linux).
-            // This is informational — no warning needed unless the
+            // This is informational - no warning needed unless the
             // bind also fails (which the Linux diagnostic does not
             // test; only the Windows diagnostic does a real `bind()`).
             log_info!(
                 Component::Bgp,
                 "peer {}: kernel default source for {} is \
-                 {} (if {}) — the daemon binds to {} which overrides this; \
+                 {} (if {}) - the daemon binds to {} which overrides this; \
                  verify the actual source once the dial completes by inspecting \
                  the peer-side session log",
                 entry.label(),
@@ -3144,13 +3143,13 @@ pub(crate) fn diagnose_source_address(cfg: &DaemonConfig, entry: &PeerEntry) {
             kernel_default,
         } => {
             // Windows: the bind() to `configured` fails. The daemon's
-            // fallback uses `kernel_default.source` — the peer will see
+            // fallback uses `kernel_default.source` - the peer will see
             // a different source and reject the session. THIS is the
             // real problem the operator must fix.
             log_warn!(
                 Component::Bgp,
                 "peer {}: bind() to local_address {} \
-                 fails on Windows — the daemon will fall back to the \
+                 fails on Windows - the daemon will fall back to the \
                  kernel's default source {} (if {}) for {}. The peer's \
                  neighbor match will fail. Either assign {} to the \
                  egress interface (if {} or the Babel-learned route's \
@@ -3170,11 +3169,11 @@ pub(crate) fn diagnose_source_address(cfg: &DaemonConfig, entry: &PeerEntry) {
 
 /// Give a zone-less link-local source sockaddr the session link's
 /// zone: when the peer is a link-local address with a scope id, the
-/// source is on the same link (RFC 4291 §2.5.6 — a link-local
+/// source is on the same link (RFC 4291 section 2.5.6 - a link-local
 /// destination is on-link by definition), so the peer's scope names
-/// the interface the source must bind on. Anything else — a scoped
+/// the interface the source must bind on. Anything else - a scoped
 /// source, a non-link-local source, a non-link-local or zone-less
-/// peer — is returned unchanged: a zone is only ever added, never
+/// peer - is returned unchanged: a zone is only ever added, never
 /// guessed, and never overwritten when the operator spelled one.
 pub(crate) fn zone_link_local_source(
     local: std::net::SocketAddr,
@@ -3197,15 +3196,15 @@ pub(crate) fn zone_link_local_source(
 /// Connect with the appropriate transport security:
 /// - TCP auth (MD5/AO) + GTSM: `connect_auth` creates the socket,
 ///   signs the SYN and arms the fd's TTL *and receive-side min-TTL
-///   filter* before `connect(2)` — the SYN itself carries the GTSM
-///   TTL (RFC 5082 §3.1), and every inbound segment of the session,
-///   SYN-ACK included, passes the hop-budget threshold (§2 — the
+///   filter* before `connect(2)` - the SYN itself carries the GTSM
+///   TTL (RFC 5082 section 3.1), and every inbound segment of the session,
+///   SYN-ACK included, passes the hop-budget threshold (section 2 - the
 ///   filter FRR's `bgp_set_socket_ttl` arms on its connect sockets
 ///   too; a peer answering at a kernel-default TTL fails the
 ///   handshake instead of coming up unprotected).
 /// - GTSM only: `connect_gtsm` creates the socket with the same
 ///   two-direction arming.
-/// - Neither: plain connect — bound to `local` when configured so the
+/// - Neither: plain connect - bound to `local` when configured so the
 ///   peer sees the configured source address.
 ///
 /// `local` is honoured in every branch: the auth and GTSM paths
@@ -3215,7 +3214,7 @@ pub(crate) fn zone_link_local_source(
 ///
 /// Lab-config tolerance: when `local` names an address this host does
 /// not own (the `192.0.2.x` next-hop-self-as-hint case), every branch
-/// retries without the bind so the session still comes up — the peer
+/// retries without the bind so the session still comes up - the peer
 /// without GTSM/auth still accepts the kernel-chosen source, and the
 /// peer with auth/GTSM will fail the SYN's MAC/TTL check anyway, so
 /// the retry never makes things worse.
@@ -3231,19 +3230,19 @@ fn connect_secure(
 ) -> Result<TcpStream, (String, bool)> {
     // A link-local source needs its zone to bind: `IpAddr`-configured
     // sources carry none, and `bind(2)` refuses a zone-less link-local
-    // (EINVAL) — the session would never dial. The session link's zone
+    // (EINVAL) - the session would never dial. The session link's zone
     // comes from the peer sockaddr: a link-local destination is
-    // on-link per RFC 4291 §2.5.6, so the egress interface the peer's
-    // scope names is also the interface the source lives on — the
+    // on-link per RFC 4291 section 2.5.6, so the egress interface the peer's
+    // scope names is also the interface the source lives on - the
     // zone of the one is the zone of the other.
     let local = local.map(|l| zone_link_local_source(l, sockaddr));
     if !auth.is_none() {
-        // RFC 5082 §3.1 + §2: the outbound TTL and the receive-side
-        // min-TTL filter both ride the fd arming below, before
-        // connect(2), so the SYN carries the TTL and the session's
-        // inbound segments pass the threshold. GTSM's send TTL is
-        // 255 whenever the feature is on (single-hop and multihop
-        // alike — a GTSM transmitter never lowers it).
+        // RFC 5082 section 3.1 + section 2: the outbound TTL and the
+        // receive-side min-TTL filter both ride the fd arming below, before
+        // connect(2), so the SYN carries the TTL and the session's inbound
+        // segments pass the threshold. GTSM's send TTL is 255 whenever the
+        // feature is on (single-hop and multihop alike - a GTSM transmitter
+        // never lowers it).
         let gtsm_arg = (!gtsm.is_disabled()).then_some(gtsm);
         match lr_osroute::tcp_auth::connect_auth(
             sockaddr,
@@ -3260,7 +3259,7 @@ fn connect_secure(
                     // Lab-config tolerance: the local address is not
                     // assigned to any interface. Fall back to the
                     // kernel-chosen source by retrying without the
-                    // bind — mirrors the `connect_bound` arm below.
+                    // bind - mirrors the `connect_bound` arm below.
                     log_warn!(
                         Component::Bgp,
                         "local address {} not assigned to any interface; \
@@ -3354,8 +3353,8 @@ fn connect_secure(
 /// 127.0.0.1/::1: a daemon with `local_address 127.0.0.2` dialling a
 /// blackholed destination is the same self-delivery as the
 /// kernel-chosen 127.0.0.1 case. The destination test is the mirror
-/// image — it must NOT fire for any loopback destination, because
-/// loopback aliases (127.0.0.2, 127.10.0.1, … — the standard lab
+/// image - it must NOT fire for any loopback destination, because
+/// loopback aliases (127.0.0.2, 127.10.0.1, ... - the standard lab
 /// topology for multi-daemon BGP tests on one host) are legitimate
 /// peers: Linux sources a dial to any 127/8 address from 127.0.0.1,
 /// and the peer daemon listening on the alias receives it. Only a
@@ -3367,7 +3366,7 @@ fn is_self_connect_symptom(local: &std::net::IpAddr, remote: &std::net::IpAddr) 
     local.is_loopback() && !remote.is_loopback()
 }
 
-/// Ask the kernel whether a USABLE route exists to `peer` — a route
+/// Ask the kernel whether a USABLE route exists to `peer` - a route
 /// that would actually deliver the SYN to the peer, not a blackhole.
 ///
 /// On Windows: `GetBestRoute2` returns the best route; if the route's
@@ -3377,7 +3376,7 @@ fn is_self_connect_symptom(local: &std::net::IpAddr, remote: &std::net::IpAddr) 
 /// address is `127.0.0.1`/`::1`, the kernel would route via loopback
 /// (blackhole delivery), so return `false`.
 ///
-/// On Linux: `ip route get` is the authoritative check — a blackhole
+/// On Linux: `ip route get` is the authoritative check - a blackhole
 /// route returns "blackhole" in the output. This module doesn't shell
 /// out (the daemon is platform-independent); instead it relies on the
 /// daemon's own `route_reaches` check after connect (the self-connect
@@ -3400,11 +3399,11 @@ mod route_check {
 
     /// Ask the kernel whether a USABLE route exists to `peer`.
     ///
-    /// Windows has no blackhole route type — lr's "blackhole" installs
+    /// Windows has no blackhole route type - lr's "blackhole" installs
     /// are on-link rows on a real interface (the stack ARP-resolves the
     /// covered destination, resolution fails, traffic dies as
     /// host-unreachable). `GetBestRoute2` returns the on-link row's
-    /// interface and its address as the source — NOT loopback. So
+    /// interface and its address as the source - NOT loopback. So
     /// checking the source for 127.0.0.1 (the previous approach) never
     /// fires: the blackhole looks like a normal on-link route to
     /// `GetBestRoute2`.
@@ -3414,7 +3413,7 @@ mod route_check {
     /// on-link next hop (0.0.0.0 / ::). A Babel-learned route uses
     /// `RouteProtocolRip` with a real gateway (e.g. 169.254.1.6).
     /// A connected route uses `RouteProtocolLocal` with on-link next
-    /// hop — that IS usable (the peer is on-link). So: only treat the
+    /// hop - that IS usable (the peer is on-link). So: only treat the
     /// route as unreachable when it's an lr-installed blackhole
     /// (NetMgmt + on-link next hop). Everything else (Rip with a
     /// gateway, Local on-link, Bgp) is usable.
@@ -3442,7 +3441,7 @@ mod route_check {
         if best_route.Protocol == RouteProtocolNetMgmt {
             let nh = unsafe { inet_addr_of(&best_route.NextHop) };
             if is_zero_addr(&nh) {
-                // lr's blackhole on-link row — don't dial.
+                // lr's blackhole on-link row - don't dial.
                 return false;
             }
         }
@@ -3504,7 +3503,7 @@ mod imp {
     pub fn route_reaches(_peer: &std::net::SocketAddr) -> bool {
         // Non-Windows: Linux's blackhole discards the SYN (no loopback
         // delivery), so the self-connect scenario doesn't arise. Always
-        // dial — the self-connect guard catches the rare case.
+        // dial - the self-connect guard catches the rare case.
         true
     }
 }
@@ -3522,25 +3521,25 @@ impl Drop for ConnectorExitAck {
     }
 }
 
-/// The §6.8 collision-loss reconnect backoff, factored out of the
+/// The section 6.8 collision-loss reconnect backoff, factored out of the
 /// connector loop so the policy is unit-testable. See the backoff-
 /// policy comment inside `spawn_connector` for the loop context.
 ///
-/// `sibling_inbound_established` — the state of this peer's inbound
-/// challenger session (the §6.8 collision sibling the daemon
+/// `sibling_inbound_established` - the state of this peer's inbound
+/// challenger session (the section 6.8 collision sibling the daemon
 /// registers for a bidirectional peer), if one exists:
 ///
-/// - `None` — no challenger session exists (the daemon has no
+/// - `None` - no challenger session exists (the daemon has no
 ///   listener for this peer, or the peer is outbound-only): the
 ///   peer's surviving session is unobservable from here, so the
 ///   hold-window wait is the only protection and applies unchanged.
-/// - `Some(true)` — the challenger is Established: the peer's
+/// - `Some(true)` - the challenger is Established: the peer's
 ///   surviving transport IS our inbound; the churn guard at the loop
 ///   top holds the connector anyway, and the hold-window cadence
 ///   keeps any future dial attempts quiet.
-/// - `Some(false)` — the challenger exists and is not Established:
-///   the total-loss shape. The RFC 4271 §6.8 procedure is
-///   non-convergent under a delivery skew — each side legally
+/// - `Some(false)` - the challenger exists and is not Established:
+///   the total-loss shape. The RFC 4271 section 6.8 procedure is
+///   non-convergent under a delivery skew - each side legally
 ///   resolves against a sibling in OpenConfirm on one side and
 ///   Established on the other, so both transports die (BIRD and FRR
 ///   implement the same arms and share the hole). The "peer holds a
@@ -3566,7 +3565,7 @@ fn collision_loss_backoff_ms(
 }
 
 /// One outbound peer: connect, run the session until it drops, back
-/// off, repeat — for the lifetime of the daemon.
+/// off, repeat - for the lifetime of the daemon.
 pub(crate) fn spawn_connector(
     rt: &Arc<Runtime>,
     reactor: &bgp_reactor::BgpReactor,
@@ -3581,12 +3580,12 @@ pub(crate) fn spawn_connector(
     let handle = entry.handle;
     // Configuration-reload stop flag: the connector's loop and every
     // sleep check it, so a reload that removes or replaces this peer
-    // retires the thread within one sleep slice (≤100 ms) or one
+    // retires the thread within one sleep slice (<=100 ms) or one
     // backoff pass instead of dialing the now-unconfigured address.
     let stop = Arc::clone(&entry.stop);
     // Generation bookkeeping (see `PeerEntry::connector_gen`): this
     // spawn takes the next generation and the ack latches it on every
-    // exit path — plain return, stop flag, daemon shutdown, panic.
+    // exit path - plain return, stop flag, daemon shutdown, panic.
     let connector_gen = Arc::clone(&entry.connector_gen);
     let connector_exited = Arc::clone(&entry.connector_exited);
     let this_generation = connector_gen.fetch_add(1, Ordering::Relaxed) + 1;
@@ -3594,25 +3593,25 @@ pub(crate) fn spawn_connector(
     // `connector_exited` into the thread, so the outer error path
     // needs its own Arc to latch the generation with.
     let exited_on_spawn_fail = Arc::clone(&connector_exited);
-    // RFC 4271 §6.8 churn guard: a bidirectional peer holds one transport
-    // at a time once its inbound challenger session is Established — the
-    // remote's resolver (or ours) has already picked a winner, so a fresh
+    // RFC 4271 section 6.8 churn guard: a bidirectional peer holds one
+    // transport at a time once its inbound challenger session is Established -
+    // the remote's resolver (or ours) has already picked a winner, so a fresh
     // outbound dial would only bounce off the peer's Established-protection
-    // rule (Cease / Connection Collision Resolution) and churn both ends.
-    // Stay passive until the winning session goes away.
+    // rule (Cease / Connection Collision Resolution) and churn both ends. Stay
+    // passive until the winning session goes away.
     let sibling_in = entry.handle_in;
-    // Latched on a §6.8 collision loss (observability + future policy
+    // Latched on a section 6.8 collision loss (observability + future policy
     // hooks; the connector's own backoff policy drives the timing).
     let lost_once = Arc::clone(&entry.outbound_lost_collision);
     let label = entry.spec.label().to_string();
-    // Collision-lost cooldown: after THIS transport loses a §6.8 collision
-    // the peer holds a live session we cannot see. Wait out roughly its
-    // hold-time window (clamped 10–120 s) before dialing again — BIRD/FRR
+    // Collision-lost cooldown: after THIS transport loses a section 6.8
+    // collision the peer holds a live session we cannot see. Wait out roughly
+    // its hold-time window (clamped 10-120 s) before dialing again - BIRD/FRR
     // parity: the losing connection waits out its ConnectRetry instead of
     // hammering the peer at the base delay. The connector's end-handling
-    // narrows this to the shapes where the peer's surviving session is
-    // really unobservable from here (no listener) or is our own inbound
-    // challenger — see the backoff-policy comment there.
+    // narrows this to the shapes where the peer's surviving session is really
+    // unobservable from here (no listener) or is our own inbound challenger -
+    // see the backoff-policy comment there.
     let collision_backoff_ms =
         (entry.spec.hold_time.unwrap_or(cfg.hold_time) as u64).clamp(10, 120) * 1_000;
     let bfd = entry.bfd.clone();
@@ -3637,7 +3636,7 @@ pub(crate) fn spawn_connector(
     if let Err(e) = thread::Builder::new()
         .name(format!("lr-connect-{}", label))
         .spawn(move || {
-            // Latch this connector's generation on exit — every path,
+            // Latch this connector's generation on exit - every path,
             // including a panic unwind, so a reload waiting on the
             // predecessor never waits on a thread that is already
             // gone.
@@ -3648,9 +3647,9 @@ pub(crate) fn spawn_connector(
             let mut backoff_ms: u64 = 1_000;
             // Logs the churn guard's engagement once per continuous
             // hold-off (the guard polls every 500 ms; without the flag
-            // the log would repeat at that cadence — and without the
+            // the log would repeat at that cadence - and without the
             // line at all, an operator watching a silent connector
-            // cannot tell “held off by the inbound winner” from a
+            // cannot tell "held off by the inbound winner" from a
             // stuck dial).
             let mut holding_off_logged = false;
             loop {
@@ -3674,7 +3673,7 @@ pub(crate) fn spawn_connector(
                 // Up at least once (the typical fast-fail gate).
                 // draft-ietf-idr-bgp-bfd-strict-mode-19: when the
                 // peer advertises strict-mode, the gate also blocks
-                // the first establishment — the session does not come
+                // the first establishment - the session does not come
                 // up until BFD reports Up, with no hold-timer
                 // fallback.
                 if let Some(bfd) = &bfd {
@@ -3683,7 +3682,7 @@ pub(crate) fn spawn_connector(
                     let admin_down = bfd.admin_down.load(Ordering::Relaxed);
                     // The draft treats AdminDown as an acceptable
                     // non-Down state for the strict-mode gate
-                    // (§8.5.1), so only a real Down blocks.
+                    // (section 8.5.1), so only a real Down blocks.
                     let block = if entry_bfd_strict_mode {
                         !up && !admin_down
                     } else {
@@ -3694,8 +3693,8 @@ pub(crate) fn spawn_connector(
                         continue;
                     }
                 }
-                // RFC 4271 §6.8 churn guard: the sibling inbound session
-                // is Established — the peer already picked its transport.
+                // RFC 4271 section 6.8 churn guard: the sibling inbound session
+                // is Established - the peer already picked its transport.
                 if let Some(hin) = sibling_in {
                     let hold_off = rt
                         .router
@@ -3709,8 +3708,8 @@ pub(crate) fn spawn_connector(
                             holding_off_logged = true;
                             log_info!(
                                 Component::Bgp,
-                                "peer {label}: inbound session Established — \
-                                 holding the outbound connector (RFC 4271 §6.8: \
+                                "peer {label}: inbound session Established - \
+                                 holding the outbound connector (RFC 4271 section 6.8: \
                                  the peer already picked its transport)"
                             );
                         }
@@ -3743,7 +3742,7 @@ pub(crate) fn spawn_connector(
                     None => {
                         // A resolution failure is usually transient
                         // (the resolver restarting, a cold DNS path at
-                        // boot) — the same class of failure as a
+                        // boot) - the same class of failure as a
                         // refused TCP dial below. Retiring the
                         // connector here meant a single failed lookup
                         // permanently disabled the peer until a daemon
@@ -3765,16 +3764,16 @@ pub(crate) fn spawn_connector(
                 // the kernel has a route to the peer. When the daemon's
                 // own blackhole route covers the peer (the production
                 // topology: static 172.23.10.96/27 blackhole covers
-                // .98/.101), the blackhole is NOT a usable route — the
+                // .98/.101), the blackhole is NOT a usable route - the
                 // SYN would be delivered to loopback (self-connect).
                 // Wait for Babel to install the /32 route that overrides
                 // the blackhole BEFORE dialing.
                 //
-                // This avoids the "backoff expires but no route →
-                // self-connect → backoff again" timing loop the
+                // This avoids the "backoff expires but no route ->
+                // self-connect -> backoff again" timing loop the
                 // production report described. The check uses
                 // GetBestRoute2 (Windows) / ip route get (Linux) to
-                // ask the kernel, NOT a static config lookup — so it
+                // ask the kernel, NOT a static config lookup - so it
                 // adapts to Babel's route install/withdraw cadence in
                 // real time.
                 if !route_reaches(&sockaddr) {
@@ -3782,7 +3781,7 @@ pub(crate) fn spawn_connector(
                         Component::Bgp,
                         "peer {label}: waiting for a kernel route to {remote} (covered by blackhole or no route yet)"
                     );
-                    // Short poll — don't consume the full backoff
+                    // Short poll - don't consume the full backoff
                     // (which would be 30 s on the ladder). Poll every
                     // 1 s so Babel's /32 route lands and the next dial
                     // happens immediately.
@@ -3797,11 +3796,11 @@ pub(crate) fn spawn_connector(
                         // Log the actual source IP the kernel assigned
                         // after the bind+connect. The message shows BOTH
                         // endpoints so the operator can distinguish an
-                        // outbound dial (local → remote) from an inbound
-                        // accept (remote → local). The previous wording
+                        // outbound dial (local -> remote) from an inbound
+                        // accept (remote -> local). The previous wording
                         // "connected from <local>" was ambiguous and was
-                        // read as "the peer connected from <local>" —
-                        // i.e. a self-connect — when <local> is the
+                        // read as "the peer connected from <local>" -
+                        // i.e. a self-connect - when <local> is the
                         // daemon's own interface address.
                         let actual_local = stream.local_addr().ok();
                         if let Some(la) = &actual_local {
@@ -3816,8 +3815,8 @@ pub(crate) fn spawn_connector(
                         // loopback address, the connection was accepted
                         // by THIS daemon's own listener on 0.0.0.0:179.
                         // Both ends of the TCP connection are the same
-                        // process — the BGP OPEN exchange sees the same
-                        // router-id on both sides, and §6.8 collision
+                        // process - the BGP OPEN exchange sees the same
+                        // router-id on both sides, and section 6.8 collision
                         // resolution fires endlessly (Cease/7 every
                         // reconnect cycle). This happens when the
                         // destination is covered by a blackhole route
@@ -3829,14 +3828,14 @@ pub(crate) fn spawn_connector(
                         //
                         // The guard fires only when the destination is
                         // not loopback at all. A dial to a loopback
-                        // alias (127.0.0.2, 127.10.0.1, … — the
+                        // alias (127.0.0.2, 127.10.0.1, ... - the
                         // standard multi-daemon lab topology) also
                         // sources from 127.0.0.1 on Linux, and that
                         // peer is a different daemon listening on the
-                        // alias — not a self-connect. `is_self_connect_symptom`
+                        // alias - not a self-connect. `is_self_connect_symptom`
                         // keeps the two apart.
                         //
-                        // Abort the connection immediately — do NOT
+                        // Abort the connection immediately - do NOT
                         // proceed to BGP OPEN exchange. The connector's
                         // backoff grows the ladder, giving Babel time to
                         // install the /32 route that overrides the
@@ -3846,7 +3845,7 @@ pub(crate) fn spawn_connector(
                             if is_self_connect_symptom(&la.ip(), &sockaddr.ip()) {
                                 log_error!(
                                     Component::Bgp,
-                                    "peer {label}: ABORTED self-connect from {la} — \
+                                    "peer {label}: ABORTED self-connect from {la} - \
                                      the outbound SYN was delivered to this daemon's own \
                                      listener via loopback (the destination is likely \
                                      covered by a blackhole route the daemon installed). \
@@ -3868,7 +3867,7 @@ pub(crate) fn spawn_connector(
                         }
                         live.fetch_add(1, Ordering::Relaxed);
                         // Submit the established socket to the session
-                        // reactor and block on the completion channel —
+                        // reactor and block on the completion channel -
                         // the connector owns the peer lifecycle (dial,
                         // backoff ladder), the reactor owns the session
                         // pump. The old shape called `run_peer_session`
@@ -3879,7 +3878,7 @@ pub(crate) fn spawn_connector(
                         let submitted =
                             reactor.submit(stream, handle, bfd.clone(), Box::new(move |end| {
                                 // The reactor runs this exactly once,
-                                // after the socket is closed — the send
+                                // after the socket is closed - the send
                                 // cannot block (unbounded channel).
                                 let _ = end_tx.send(end);
                             }));
@@ -3914,19 +3913,19 @@ pub(crate) fn spawn_connector(
                         if !rt.running.load(Ordering::Relaxed) {
                             break;
                         }
-                        // Backoff policy: a transport that actually carried
-                        // an Established session resets the ladder; a §6.8
-                        // collision loss waits out the peer's hold window
-                        // (the peer holds a live session we cannot see —
-                        // dialing sooner only bounces off its
-                        // Established-protection rule, RFC 4271 §6.8);
-                        // every other failure grows the ladder. The old
-                        // string-match on `"collision resolution"` is the
-                        // enum equality above. The collision-loss arm
-                        // delegates to `collision_loss_backoff_ms`, which
-                        // narrows the hold-window wait to the shapes where
-                        // the peer's live session is real — see that
-                        // function's docs for the total-loss rationale.
+                        // Backoff policy: a transport that actually carried an
+                        // Established session resets the ladder; a section 6.8
+                        // collision loss waits out the peer's hold window (the
+                        // peer holds a live session we cannot see - dialing
+                        // sooner only bounces off its Established-protection
+                        // rule, RFC 4271 section 6.8); every other failure
+                        // grows the ladder. The old string-match on
+                        // `"collision resolution"` is the enum equality above.
+                        // The collision-loss arm delegates to
+                        // `collision_loss_backoff_ms`, which narrows the
+                        // hold-window wait to the shapes where the peer's live
+                        // session is real - see that function's docs for the
+                        // total-loss rationale.
                         if collision_lost {
                             let sibling_established = sibling_in.map(|hin| {
                                 rt.router
@@ -3965,11 +3964,11 @@ pub(crate) fn spawn_connector(
         })
     {
         // The thread never left the ground (thread-limit / resource
-        // exhaustion — not a dial failure): the peer stays silent
+        // exhaustion - not a dial failure): the peer stays silent
         // with nothing in the log unless this says so. Latch the
         // generation's exit so the reload path's replacement wait
         // does not wait out its window on a thread that never
-        // existed — the same every-path discipline the
+        // existed - the same every-path discipline the
         // `ConnectorExitAck` guard applies to a thread that did
         // (same ordering: Relaxed pairs with the reload's load).
         exited_on_spawn_fail.store(this_generation, Ordering::Relaxed);
@@ -3980,7 +3979,7 @@ pub(crate) fn spawn_connector(
     }
 }
 
-/// Unit tests for the §6.8 collision-loss backoff decision
+/// Unit tests for the section 6.8 collision-loss backoff decision
 /// (`collision_loss_backoff_ms`). The E2E shapes are covered by
 /// `crates/lr-cli/tests/daemon_collision.rs` (the total-loss recovery)
 /// and `tests/interop/bgp_collision_backoff.sh` (the no-listener
@@ -3991,7 +3990,7 @@ mod collision_loss_backoff_tests {
 
     /// No inbound challenger session (the daemon has no listener for
     /// the peer): the peer's surviving session is unobservable, so
-    /// the hold-window wait applies unchanged — the shape the
+    /// the hold-window wait applies unchanged - the shape the
     /// `bgp_collision_backoff.sh` interop lab pins end-to-end.
     #[test]
     fn no_challenger_session_waits_out_the_hold_window() {
@@ -4009,8 +4008,8 @@ mod collision_loss_backoff_tests {
     }
 
     /// The total-loss shape (challenger exists, not Established): both
-    /// transports died in the §6.8 race, nobody holds a session, and
-    /// recovery speed converges the pair — the ordinary doubling
+    /// transports died in the section 6.8 race, nobody holds a session, and
+    /// recovery speed converges the pair - the ordinary doubling
     /// ladder, floored at the base delay and capped at the same
     /// 30 s ceiling the ordinary path uses.
     #[test]
@@ -4032,8 +4031,8 @@ mod collision_loss_backoff_tests {
 }
 
 /// Unit tests for the self-connect guard predicate
-/// (`is_self_connect_symptom`). The E2E shape — a daemon dialling a
-/// peer on a loopback alias establishing a session — is pinned by
+/// (`is_self_connect_symptom`). The E2E shape - a daemon dialling a
+/// peer on a loopback alias establishing a session - is pinned by
 /// `crates/lr-cli/tests/daemon_loopback_peer.rs`; these pin the pure
 /// decision table.
 #[cfg(test)]
@@ -4046,7 +4045,7 @@ mod self_connect_guard_tests {
     }
 
     /// The symptom the guard exists for: the kernel sourced the dial
-    /// from loopback while the destination is not loopback — the SYN
+    /// from loopback while the destination is not loopback - the SYN
     /// was delivered to this daemon's own listener, not to the peer.
     #[test]
     fn loopback_source_to_non_loopback_destination_is_self_connect() {
@@ -4060,7 +4059,7 @@ mod self_connect_guard_tests {
 
     /// The standard multi-daemon lab topology: the peer listens on a
     /// loopback alias and the kernel sources the dial from 127.0.0.1.
-    /// A loopback destination is a peer, not a self-delivery — the
+    /// A loopback destination is a peer, not a self-delivery - the
     /// previous destination test (exactly 127.0.0.1) false-positived
     /// on every alias.
     #[test]

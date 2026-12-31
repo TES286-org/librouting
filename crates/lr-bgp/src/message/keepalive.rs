@@ -1,4 +1,4 @@
-//! KEEPALIVE message (RFC 4271 §4.4).
+//! KEEPALIVE message (RFC 4271 section 4.4).
 //!
 //! Bodyless message; represented as a unit struct.
 

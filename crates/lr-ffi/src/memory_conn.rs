@@ -1,4 +1,4 @@
-//! MemoryConn FFI — `lr_memory_conn_*`.
+//! MemoryConn FFI - `lr_memory_conn_*`.
 //!
 //! Mirrors the public Rust API of `lr_router::connection::MemoryConn`
 //! so C embedders can build deterministic loopback test transports
@@ -12,15 +12,15 @@
 //!
 //! # Surface
 //!
-//! - `lr_memory_conn_new` — empty MemoryConn.
-//! - `lr_memory_conn_pair` — write two freshly-allocated handles to
+//! - `lr_memory_conn_new` - empty MemoryConn.
+//! - `lr_memory_conn_pair` - write two freshly-allocated handles to
 //!   `*out_a` and `*out_b`.
-//! - `lr_memory_conn_push_input` — append bytes to the inbound queue.
-//! - `lr_memory_conn_take_input` — drain the inbound queue into a
+//! - `lr_memory_conn_push_input` - append bytes to the inbound queue.
+//! - `lr_memory_conn_take_input` - drain the inbound queue into a
 //!   freshly-allocated `lr_bytes_t`.
-//! - `lr_memory_conn_put_output` — append bytes to the outbound queue.
-//! - `lr_memory_conn_drain_output` — drain the outbound queue.
-//! - `lr_memory_conn_free` — drop the boxed MemoryConn.
+//! - `lr_memory_conn_put_output` - append bytes to the outbound queue.
+//! - `lr_memory_conn_drain_output` - drain the outbound queue.
+//! - `lr_memory_conn_free` - drop the boxed MemoryConn.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier.
 
@@ -257,7 +257,7 @@ mod tests {
         let bytes = unsafe { bytes_to_vec(&mut out) };
         assert_eq!(bytes, vec![1, 2, 3, 4]);
 
-        // Take again — queue is empty now.
+        // Take again - queue is empty now.
         let rc = unsafe { lr_memory_conn_take_input(c, &raw mut out) };
         assert_eq!(rc, 0);
         let bytes = unsafe { bytes_to_vec(&mut out) };
@@ -309,7 +309,7 @@ mod tests {
         let bytes = unsafe { bytes_to_vec(&mut out) };
         assert_eq!(bytes, vec![42]);
 
-        // b is independent — its queue is empty.
+        // b is independent - its queue is empty.
         let rc = unsafe { lr_memory_conn_take_input(b, &raw mut out) };
         assert_eq!(rc, 0);
         let bytes = unsafe { bytes_to_vec(&mut out) };

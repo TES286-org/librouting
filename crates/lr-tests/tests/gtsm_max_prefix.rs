@@ -30,7 +30,7 @@ fn pump(a: &mut DefaultRouter, ha: SessionHandle, b: &mut DefaultRouter, hb: Ses
             // One more drain: feed_input may have enqueued a response
             // (e.g. a CEASE NOTIFICATION from max-prefix enforcement)
             // that the loop above did not pick up because it drained A
-            // before feeding B→A.
+            // before feeding B->A.
             let late_a = a.drain_output(ha);
             if !late_a.is_empty() {
                 b.feed_input(hb, &late_a).unwrap();
@@ -51,7 +51,7 @@ const V4_B: RouterId = RouterId::from_v4([10, 0, 0, 2]);
 
 /// A peer advertises 5 routes; the limit is 3 with action=warn. The
 /// router must fire MaxPrefixExceeded once (latched) and keep the session
-/// up — all 5 routes land in Adj-RIB-In.
+/// up - all 5 routes land in Adj-RIB-In.
 #[test]
 fn max_prefix_warn_fires_once_and_keeps_session() {
     let mut a = DefaultRouter::new();
@@ -180,7 +180,7 @@ fn max_prefix_teardown_sends_cease_notification() {
 
     // A enqueued a CEASE NOTIFICATION (subcode 8). The pump fed it to B,
     // so B's session should have received it. B's FSM transitions to Idle
-    // on receipt of a NOTIFICATION (RFC 4271 §6.8).
+    // on receipt of a NOTIFICATION (RFC 4271 section 6.8).
     let b_events = b.poll_events();
     let b_idle = b_events.iter().any(|e| matches!(
         e,
@@ -190,7 +190,7 @@ fn max_prefix_teardown_sends_cease_notification() {
 }
 
 // ===========================================================================
-// Maximum-prefix: no limit configured → no events
+// Maximum-prefix: no limit configured -> no events
 // ===========================================================================
 
 /// Without `with_maximum_prefix` the router must never fire
@@ -291,7 +291,7 @@ fn max_prefix_threshold_fires_once() {
 // ===========================================================================
 
 /// The maximum-prefix limit counts every prefix in Adj-RIB-In regardless
-/// of when it arrived — routes from multiple UPDATEs accumulate.
+/// of when it arrived - routes from multiple UPDATEs accumulate.
 #[test]
 fn max_prefix_counts_across_multiple_updates() {
     let mut a = DefaultRouter::new();

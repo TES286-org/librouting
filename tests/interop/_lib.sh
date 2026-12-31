@@ -20,7 +20,7 @@
 #                         separated PIDs for cleanup).
 #   lr_pick_port [addr] [count]
 #                         Print one (or count) TCP port(s) probed free
-#                         on <addr> (default 127.0.0.1) — the labs'
+#                         on <addr> (default 127.0.0.1) - the labs'
 #                         listener-port picker. See _pick_port.sh.
 #   lr_wait_log <file> <pattern> [timeout-s]  Poll a log file for a
 #                         pattern (default 20 s timeout).
@@ -34,7 +34,7 @@
 #                         ip_forward on any transit routers; use
 #                         lr_enable_forwarding for that).
 #   lr_enable_forwarding <pid>  Enable net.ipv4.ip_forward in a
-#                         namespace (requires root — fails in
+#                         namespace (requires root - fails in
 #                         unshare -U user namespaces; the helper
 #                         prints a SKIP message and returns 1).
 #   lr_cleanup  Kill all daemons + namespace holders. Registered as
@@ -94,11 +94,11 @@ lr_resolve_daemon() {
 }
 
 # --- listener port selection ---
-lr_pick_port() { # [address] [count] — print one (or count) probed free ports
+lr_pick_port() { # [address] [count] - print one (or count) probed free ports
     # The labs' PORT defaults used to be fixed numbers; a leftover
     # daemon from a crashed run held the port and every later lab
     # failed at its bind. The helper prints ports probed free on the
-    # address the lab's listener binds (default 127.0.0.1) instead —
+    # address the lab's listener binds (default 127.0.0.1) instead -
     # `_pick_port.sh` carries the probe. Call it once per lab, before
     # the first daemon starts; an operator debugging a single lab can
     # still pin a port through the lab's own `PORT`-style override.
@@ -110,7 +110,7 @@ LR_NAMESPACES=""
 LR_DAEMON_PIDS=""
 LR_ELEVATED_PIDS=""
 LR_VETH_NAMES=""
-# File-based spawn registries — the authoritative record behind
+# File-based spawn registries - the authoritative record behind
 # lr_cleanup. `lr_daemon_spawn` is usually called through command
 # substitution, and a shell variable appended inside `$(...)` dies
 # with the subshell: the parent's EXIT trap then saw an empty list and
@@ -274,7 +274,7 @@ lr_enable_forwarding() { # <pid>
     if nsenter -t "$pid" -n sysctl -w net.ipv4.ip_forward=1 >/dev/null 2>&1; then
         return 0
     fi
-    echo "SKIP: cannot enable ip_forward (user namespace restriction — run as root or in the VM harness)" >&2
+    echo "SKIP: cannot enable ip_forward (user namespace restriction - run as root or in the VM harness)" >&2
     return 1
 }
 
@@ -291,7 +291,7 @@ lr_verify_ping() { # <pid> <dest> [count] [timeout-s]
 lr_cleanup() {
     # The file registries first: `lr_daemon_spawn` is most often called
     # through command substitution (`DAEMON_A=$(lr_daemon_spawn ...)`),
-    # and a variable append dies with the subshell — an empty variable
+    # and a variable append dies with the subshell - an empty variable
     # here meant every spawned daemon outlived the lab, holding its
     # ports against the next lab on the same host. A file append
     # survives the subshell ($$ is the parent's pid in both shells).
@@ -330,7 +330,7 @@ fi
 # Portable helpers (Linux + macOS + Windows/Git-Bash)
 #
 # The netns helpers above build multi-router labs on Linux. The helpers
-# below verify the "learn → install → decide → forward" contract on the
+# below verify the "learn -> install -> decide -> forward" contract on the
 # host itself, so the same script runs on the GitHub macOS and Windows
 # runners where the BSD route(4) / IP-Helper backends live.
 # ==========================================================================
@@ -360,7 +360,7 @@ lr_have_elevation() { # can we touch the kernel route table?
     return 1
 }
 
-lr_elevate() { # <cmd...> — run with elevation when not already root
+lr_elevate() { # <cmd...> - run with elevation when not already root
     if [ "$(id -u)" -eq 0 ]; then
         "$@"
     else
@@ -400,7 +400,7 @@ lr_daemon_spawn_elevated() { # <pidfile> <logfile> <args...>
     # The trailing </dev/null >/dev/null 2>&1 on the backgrounded
     # function call is load-bearing: a backgrounded FUNCTION runs in a
     # subshell that waits for its child, and that subshell inherits the
-    # caller's stdout — inside `$(...)` that is the command-substitution
+    # caller's stdout - inside `$(...)` that is the command-substitution
     # pipe, so the substitution would block until the daemon exits
     # (i.e. forever). Redirecting all three standard fds at the point
     # of backgrounding breaks the inheritance chain.
@@ -460,7 +460,7 @@ lr_daemon_stop() { # <pid>
 
 # --- portable kernel-FIB inspection ---
 
-_lr_fib_grep() { # <prefix> — platform FIB grep pattern for <prefix>
+_lr_fib_grep() { # <prefix> - platform FIB grep pattern for <prefix>
     # Linux `ip route show` prints the prefix verbatim.
     # macOS netstat compresses trailing zero octets ("10.0/8"), so
     # every trailing ".0" becomes an optional group.
@@ -473,7 +473,7 @@ _lr_fib_grep() { # <prefix> — platform FIB grep pattern for <prefix>
         darwin)
             # macOS netstat compresses prefixes aggressively:
             #   198.51.100.0/24 -> "198.51.100"  (trailing zero AND the
-            #                                    /24 omitted — class-C
+            #                                    /24 omitted - class-C
             #                                    natural mask)
             #   10.0.0.0/8      -> "10"
             #   192.168.64.1/32 -> "192.168.64.1/32" (unnatural lengths
@@ -523,7 +523,7 @@ _lr_fib_grep() { # <prefix> — platform FIB grep pattern for <prefix>
     esac
 }
 
-_lr_netmask() { # <prefix-len> — dotted IPv4 netmask
+_lr_netmask() { # <prefix-len> - dotted IPv4 netmask
     local len=$1 out="" i
     for ((i = 1; i <= 4; i++)); do
         local block=0 j
@@ -546,7 +546,7 @@ _lr_fib_show() { # print the host IPv4 FIB (platform tool)
     esac
 }
 
-lr_kernel_route_present_once() { # <prefix> — single FIB check
+lr_kernel_route_present_once() { # <prefix> - single FIB check
     local prefix=$1
     _lr_fib_show 2>/dev/null | grep -Eq "$(_lr_fib_grep "$prefix")($|[[:space:]])"
 }
@@ -564,7 +564,7 @@ lr_wait_kernel_route_host() { # <prefix> <present|absent> [timeout-s]
     return 1
 }
 
-lr_route_decision() { # <dest> — print the OS route decision for dest
+lr_route_decision() { # <dest> - print the OS route decision for dest
     local dest=$1
     case "$(lr_os)" in
         linux)
@@ -594,7 +594,7 @@ lr_kernel_decision_uses() { # <dest> <gateway> [expected-prefix]
     # to the selected route's DestinationPrefix: a next hop equal to
     # the interface's own address (the route-to-self idiom the
     # single-host tests use) is normalised to on-link delivery, so
-    # Find-NetRoute reports NextHop 0.0.0.0 — the gateway is not
+    # Find-NetRoute reports NextHop 0.0.0.0 - the gateway is not
     # printable there, but the selected route's prefix still proves
     # the OS picked the BGP route over the default.
     local dest=$1 gateway=$2 prefix=${3:-}
@@ -624,7 +624,7 @@ lr_kernel_decision_uses() { # <dest> <gateway> [expected-prefix]
     return 0
 }
 
-lr_kernel_route_delete() { # <prefix> <gateway> — best-effort manual cleanup
+lr_kernel_route_delete() { # <prefix> <gateway> - best-effort manual cleanup
     local prefix=$1 gateway=$2
     case "$(lr_os)" in
         linux)
@@ -637,7 +637,7 @@ lr_kernel_route_delete() { # <prefix> <gateway> — best-effort manual cleanup
             # The gateway is deliberately NOT passed: Windows normalises
             # a next hop equal to the interface's own address to on-link,
             # and `route delete <dest> mask <mask> <gw>` only removes
-            # rows whose gateway matches the argument — an On-link row
+            # rows whose gateway matches the argument - an On-link row
             # survives a gateway-qualified delete. Destination+mask alone
             # removes every row for the prefix, which is what a cleanup
             # of RFC 5737 documentation prefixes wants.

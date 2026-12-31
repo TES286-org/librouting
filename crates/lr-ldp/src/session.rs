@@ -1,7 +1,7 @@
-//! LDP session state machine (RFC 5036 §2.5.3 / §2.5.4).
+//! LDP session state machine (RFC 5036 section 2.5.3 / section 2.5.4).
 //!
 //! One [`LdpSession`] drives a single TCP transport connection and the
-//! label-space pair it serves. The five states from the §2.5.4
+//! label-space pair it serves. The five states from the section 2.5.4
 //! initialization state transition table:
 //!
 //! ```text
@@ -16,12 +16,12 @@
 //! Any other message received before OPERATIONAL is answered with an
 //! error Notification and tears the connection down, per the table.
 //!
-//! Parameter negotiation follows §3.5.3: the KeepAlive Time is the
+//! Parameter negotiation follows section 3.5.3: the KeepAlive Time is the
 //! smaller of the two proposals (0 is rejected as
 //! Session Rejected/Bad KeepAlive Time), the Max PDU Length is the
 //! smaller of the two proposals (values of 255 or less mean the 4096
 //! default), and a Downstream Unsolicited vs Downstream On Demand
-//! disagreement resolves to Downstream Unsolicited (non-ATM rule) —
+//! disagreement resolves to Downstream Unsolicited (non-ATM rule) -
 //! rejected with Session Rejected/Parameters Advertisement Mode when
 //! the local speaker cannot support the resolved discipline.
 //!
@@ -35,7 +35,7 @@ use crate::tlv::{AddressList, SessionParams, Status, StatusCode};
 use alloc::vec::Vec;
 use lr_core::time::{Duration, Instant};
 
-/// The §2.5.4 session states.
+/// The section 2.5.4 session states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionState {
     NonExistent,
@@ -46,7 +46,7 @@ pub enum SessionState {
 }
 
 /// Whether the local speaker established the TCP connection (active)
-/// or accepted it (passive), decided by the §2.5.2 transport address
+/// or accepted it (passive), decided by the section 2.5.2 transport address
 /// comparison.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionRole {
@@ -54,7 +54,7 @@ pub enum SessionRole {
     Passive,
 }
 
-/// Session parameters (RFC 5036 §3.5.3 / §2.5.3).
+/// Session parameters (RFC 5036 section 3.5.3 / section 2.5.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionConfig {
     /// The local label space for the session.
@@ -64,7 +64,7 @@ pub struct SessionConfig {
     /// (from the Hello adjacency); learned from the first PDU for the
     /// passive role.
     pub peer: Option<LdpId>,
-    /// Proposed KeepAlive Time in seconds (§3.5.3).
+    /// Proposed KeepAlive Time in seconds (section 3.5.3).
     pub keepalive_time: u16,
     /// Proposed Max PDU Length in octets.
     pub max_pdu_len: u16,
@@ -78,23 +78,23 @@ pub struct SessionConfig {
     pub loop_detection: bool,
     /// Path Vector Limit proposal; 0 when loop detection is off.
     pub path_vector_limit: u8,
-    /// RFC 3478 §2 graceful-restart advertisement: when `Some`, the
+    /// RFC 3478 section 2 graceful-restart advertisement: when `Some`, the
     /// Initialization message carries the FT Session TLV with the
     /// configured timers (the L flag is always set).
     pub graceful_restart: Option<GrAdvise>,
 }
 
-/// The FT Session TLV timers this speaker advertises (RFC 3478 §2).
+/// The FT Session TLV timers this speaker advertises (RFC 3478 section 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GrAdvise {
-    /// FT Reconnect Timeout (ms): how long a peer should wait — and
-    /// keep the forwarding state for our LSPs — when the session with
+    /// FT Reconnect Timeout (ms): how long a peer should wait - and
+    /// keep the forwarding state for our LSPs - when the session with
     /// us fails.
     pub reconnect_ms: u32,
     /// Recovery Time (ms): how long this speaker would keep its own
     /// preserved forwarding state after a restart. 0 = "not
-    /// preserved" — peers delete their stale bindings for us as soon
-    /// as the session is re-established (§3.3).
+    /// preserved" - peers delete their stale bindings for us as soon
+    /// as the session is re-established (section 3.3).
     pub recovery_ms: u32,
 }
 
@@ -116,7 +116,7 @@ impl Default for SessionConfig {
     }
 }
 
-/// The negotiated session parameters (§3.5.3 rules).
+/// The negotiated session parameters (section 3.5.3 rules).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NegotiatedParams {
     pub keepalive_time: u16,
@@ -125,9 +125,9 @@ pub struct NegotiatedParams {
     pub loop_detection: bool,
     pub peer_path_vector_limit: u8,
     /// The peer's FT Session TLV from its Initialization, when it sent
-    /// one (RFC 3478 §2). The Reconnect Timeout caps how long this
+    /// one (RFC 3478 section 2). The Reconnect Timeout caps how long this
     /// speaker retains the peer's bindings after the session fails
-    /// (§3.3); the Recovery Time of a re-established session decides
+    /// (section 3.3); the Recovery Time of a re-established session decides
     /// whether the stale bindings are kept (recovery) or deleted.
     pub peer_graceful_restart: Option<crate::tlv::FtSessionParams>,
 }
@@ -137,7 +137,7 @@ pub struct NegotiatedParams {
 pub enum SessionDownReason {
     /// The peer sent a fatal Notification (Shutdown or other).
     PeerNotification(StatusCode),
-    /// The KeepAlive Timer expired (§3.5.1.2.3).
+    /// The KeepAlive Timer expired (section 3.5.1.2.3).
     KeepAliveExpired,
     /// The transport connection was closed by the embedder.
     TransportClosed,
@@ -152,7 +152,7 @@ pub enum SessionDownReason {
 /// Events surfaced by the session state machine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionEvent {
-    /// The session is fully operational (§2.5.4 OPENREC → OPERATIONAL).
+    /// The session is fully operational (section 2.5.4 OPENREC -> OPERATIONAL).
     SessionUp(NegotiatedParams),
     SessionDown(SessionDownReason),
     /// A Notification was received in the OPERATIONAL state.
@@ -164,7 +164,7 @@ pub enum SessionEvent {
     LabelWithdrawReceived(crate::message::LabelWithdrawMsg),
     LabelReleaseReceived(crate::message::LabelReleaseMsg),
     LabelAbortReceived(crate::message::LabelAbortMsg),
-    /// An unrecognized message arrived (U-bit handling per §3.5).
+    /// An unrecognized message arrived (U-bit handling per section 3.5).
     UnknownMessage(RawMessage),
 }
 
@@ -182,16 +182,16 @@ pub struct LdpSession {
     keepalive_send_interval: u64,
     down: bool,
     /// The state the FSM was in when the first down transition began
-    /// (`None` until then). The §2.5.3 establishment backoff arms on a
-    /// rejected Initialization — a fatal Notification received while
-    /// OPENSENT — so the down's originating state has to survive the
+    /// (`None` until then). The section 2.5.3 establishment backoff arms on a
+    /// rejected Initialization - a fatal Notification received while
+    /// OPENSENT - so the down's originating state has to survive the
     /// transition into the session's events.
     down_from: Option<SessionState>,
 }
 
 impl LdpSession {
     /// Build a session. Call [`start`](Self::start) once the transport
-    /// connection is established (§2.5.4 NON_EXISTENT → INITIALIZED).
+    /// connection is established (section 2.5.4 NON_EXISTENT -> INITIALIZED).
     pub fn new(cfg: SessionConfig) -> Self {
         Self {
             cfg,
@@ -208,7 +208,7 @@ impl LdpSession {
         }
     }
 
-    /// The current §2.5.4 state.
+    /// The current section 2.5.4 state.
     pub fn state(&self) -> SessionState {
         self.state
     }
@@ -219,8 +219,8 @@ impl LdpSession {
         self.peer
     }
 
-    /// This speaker's LDP identifier — the value every PDU header this
-    /// session emits carries as its sender (RFC 5036 §3.1: the PDU
+    /// This speaker's LDP identifier - the value every PDU header this
+    /// session emits carries as its sender (RFC 5036 section 3.1: the PDU
     /// header's LDP identifier is the sender's own, never the peer's).
     pub fn local_id(&self) -> LdpId {
         self.cfg.local_id
@@ -235,10 +235,10 @@ impl LdpSession {
         self.state == SessionState::Operational
     }
 
-    /// The §2.5.4 state the FSM was in when the session went down
+    /// The section 2.5.4 state the FSM was in when the session went down
     /// (`None` while the session is still up or was never up). The
-    /// establishment backoff (§2.5.3) distinguishes a rejected
-    /// Initialization — a down transition that began in OPENSENT —
+    /// establishment backoff (section 2.5.3) distinguishes a rejected
+    /// Initialization - a down transition that began in OPENSENT -
     /// from every other failure.
     pub fn last_down_state(&self) -> Option<SessionState> {
         self.down_from
@@ -246,7 +246,7 @@ impl LdpSession {
 
     /// Begin session establishment (transport connection established).
     /// The active side transmits the Initialization message
-    /// (§2.5.3 step 2); the passive side waits for the peer's Init.
+    /// (section 2.5.3 step 2); the passive side waits for the peer's Init.
     pub fn start(&mut self, now: Instant) -> Vec<SessionEvent> {
         debug_assert_eq!(self.state, SessionState::NonExistent);
         self.state = SessionState::Initialized;
@@ -262,7 +262,7 @@ impl LdpSession {
                     path_vector_limit: self.cfg.path_vector_limit,
                     max_pdu_len: self.cfg.max_pdu_len,
                     // The receiver field identifies the *passive* LSR's
-                    // label space (§3.5.3).
+                    // label space (section 3.5.3).
                     receiver: self.cfg.peer.unwrap_or_default(),
                 },
                 ft_session: self
@@ -276,7 +276,7 @@ impl LdpSession {
             });
             self.outgoing.push(init);
             self.last_tx = now;
-            // §2.5.4: transmit Initialization (Active Role) → OPENSENT.
+            // section 2.5.4: transmit Initialization (Active Role) -> OPENSENT.
             self.state = SessionState::OpenSent;
         }
         Vec::new()
@@ -293,10 +293,10 @@ impl LdpSession {
         self.last_rx = Some(now);
         let mut events = Vec::new();
         for msg in &pdu.messages {
-            // §3.4.1: "Upon receipt of an unknown TLV, if U is clear
+            // section 3.4.1: "Upon receipt of an unknown TLV, if U is clear
             // (=0), a notification MUST be returned to the message
             // originator and the entire message MUST be ignored." The
-            // check precedes the state dispatch — the rule is
+            // check precedes the state dispatch - the rule is
             // message-level and holds in every session state. A U=1
             // unknown TLV never reaches here: the decoder already
             // skipped it and processed the message normally.
@@ -318,12 +318,12 @@ impl LdpSession {
             match self.state {
                 SessionState::NonExistent => break,
                 SessionState::Initialized | SessionState::OpenSent => {
-                    // §2.5.4: "Receive Any other LDP msg" → NAK + close.
-                    // A Notification is not "any other message": §3.5.1.1
-                    // makes a fatal one the peer's verdict on the session
-                    // (an Error Notification during establishment is the
-                    // §2.5.3 rejection path — an echo of our own, not a
-                    // NAK of a foreign message), and a non-fatal one is
+                    // section 2.5.4: "Receive Any other LDP msg" -> NAK +
+                    // close. A Notification is not "any other message": section
+                    // 3.5.1.1 makes a fatal one the peer's verdict on the
+                    // session (an Error Notification during establishment is
+                    // the section 2.5.3 rejection path - an echo of our own,
+                    // not a NAK of a foreign message), and a non-fatal one is
                     // advisory information the receiver processes.
                     match msg {
                         LdpMessage::Initialization(init) => {
@@ -353,11 +353,11 @@ impl LdpSession {
                 }
                 SessionState::OpenRec => {
                     // Only a KeepAlive completes the handshake. A
-                    // Notification follows the same §3.5.1.1 rule as
-                    // above; everything else is a §2.5.4 NAK.
+                    // Notification follows the same section 3.5.1.1 rule as
+                    // above; everything else is a section 2.5.4 NAK.
                     match msg {
                         LdpMessage::KeepAlive(_) => {
-                            // §2.5.4: receive KeepAlive → OPERATIONAL.
+                            // section 2.5.4: receive KeepAlive -> OPERATIONAL.
                             self.state = SessionState::Operational;
                             if let Some(n) = self.negotiated {
                                 events.push(SessionEvent::SessionUp(n));
@@ -393,8 +393,8 @@ impl LdpSession {
     }
 
     /// A Notification received while the handshake is still open
-    /// (§2.5.4 INITIALIZED / OPENSENT / OPENREC). A fatal one is the
-    /// peer's verdict — §3.5.1.1: terminate the session immediately by
+    /// (section 2.5.4 INITIALIZED / OPENSENT / OPENREC). A fatal one is the
+    /// peer's verdict - section 3.5.1.1: terminate the session immediately by
     /// closing the connection; the one exception is a Shutdown during
     /// session initialization, which the same section answers with an
     /// echoed Shutdown before closing. A non-fatal one is advisory
@@ -410,7 +410,7 @@ impl LdpSession {
             return;
         }
         if n.status.code == StatusCode::SHUTDOWN {
-            // §3.5.1.1: "When an LSR receives a Shutdown message during
+            // section 3.5.1.1: "When an LSR receives a Shutdown message during
             // session initialization, it SHOULD transmit a Shutdown
             // message and then close the transport connection."
             self.send_shutdown(now, StatusCode::SHUTDOWN);
@@ -420,7 +420,7 @@ impl LdpSession {
 
     fn handle_init(&mut self, init: &InitMsg, now: Instant, events: &mut Vec<SessionEvent>) {
         let params = &init.params;
-        // §3.5.3: the receiver's label space must be ours (passive role
+        // section 3.5.3: the receiver's label space must be ours (passive role
         // adjacency match; the active side checks it as a courtesy).
         if params.receiver != self.cfg.local_id {
             self.reject(
@@ -431,7 +431,7 @@ impl LdpSession {
             );
             return;
         }
-        // Protocol version (§3.5.3).
+        // Protocol version (section 3.5.3).
         if params.protocol_version != LDP_VERSION {
             self.reject(
                 now,
@@ -441,7 +441,7 @@ impl LdpSession {
             );
             return;
         }
-        // KeepAlive Time must be non-zero (§3.5.3).
+        // KeepAlive Time must be non-zero (section 3.5.3).
         if params.keepalive_time == 0 {
             self.reject(
                 now,
@@ -451,7 +451,7 @@ impl LdpSession {
             );
             return;
         }
-        // Advertisement discipline resolution (§3.5.3): disagreement
+        // Advertisement discipline resolution (section 3.5.3): disagreement
         // resolves to Downstream Unsolicited on non-ATM links.
         let resolved = if params.advertisement == self.cfg.advertisement {
             params.advertisement
@@ -472,7 +472,7 @@ impl LdpSession {
             return;
         }
         // Max PDU Length: a value of 255 or less means the 4096 default
-        // (§3.5.3); the session value is the smaller of the proposals.
+        // (section 3.5.3); the session value is the smaller of the proposals.
         let peer_max = if params.max_pdu_len <= 255 {
             crate::pdu::DEFAULT_MAX_PDU_LEN
         } else {
@@ -495,7 +495,7 @@ impl LdpSession {
 
         match self.cfg.role {
             SessionRole::Passive => {
-                // §2.5.4: receive acceptable Init (Passive Role);
+                // section 2.5.4: receive acceptable Init (Passive Role);
                 // transmit Initialization msg and KeepAlive msg.
                 let reply = LdpMessage::Initialization(InitMsg {
                     message_id: self.alloc_message_id(),
@@ -525,7 +525,7 @@ impl LdpSession {
                 self.state = SessionState::OpenRec;
             }
             SessionRole::Active => {
-                // §2.5.4: receive acceptable Init (in OPENSENT);
+                // section 2.5.4: receive acceptable Init (in OPENSENT);
                 // transmit KeepAlive msg.
                 let message_id = self.alloc_message_id();
                 self.outgoing
@@ -547,7 +547,7 @@ impl LdpSession {
             LdpMessage::Notification(n) => {
                 events.push(SessionEvent::NotificationReceived(n.status));
                 if n.status.code.is_fatal() {
-                    // §3.5.1.2.4: a fatal notification tears the session
+                    // section 3.5.1.2.4: a fatal notification tears the session
                     // down; echo a Shutdown unless it *is* one.
                     if n.status.code != StatusCode::SHUTDOWN {
                         self.send_shutdown(now, n.status.code);
@@ -580,11 +580,12 @@ impl LdpSession {
                 events.push(SessionEvent::LabelAbortReceived(m.clone()))
             }
             LdpMessage::Hello(_) => {
-                // §3.5.2: "MUST NOT be sent on a session TCP connection";
-                // ignore stray hellos rather than tearing the session.
+                // section 3.5.2: "MUST NOT be sent on a session TCP
+                // connection"; ignore stray hellos rather than tearing the
+                // session.
             }
             LdpMessage::Initialization(_) => {
-                // A duplicate Init on an established session: §2.5.4 has
+                // A duplicate Init on an established session: section 2.5.4 has
                 // no transition; treat as a protocol error.
                 self.nak_and_down(
                     now,
@@ -597,10 +598,10 @@ impl LdpSession {
             }
             LdpMessage::Unknown(raw) => {
                 if raw.u_bit {
-                    // §3.5: silently ignored.
+                    // section 3.5: silently ignored.
                     events.push(SessionEvent::UnknownMessage(raw.clone()));
                 } else {
-                    // U=0: notify the originator (§3.5) and keep going.
+                    // U=0: notify the originator (section 3.5) and keep going.
                     let message_id = self.alloc_message_id();
                     self.outgoing
                         .push(LdpMessage::Notification(NotificationMsg {
@@ -620,9 +621,9 @@ impl LdpSession {
 
     /// Milliseconds from `now` until the earliest timer this session
     /// services fires: the keepalive hold expiry (`last_rx` plus the
-    /// negotiated keepalive, §3.5.3) and the keepalive send cadence
+    /// negotiated keepalive, section 3.5.3) and the keepalive send cadence
     /// (`last_tx` plus negotiated/3). `None` while the session is not
-    /// Operational — nothing ticks then. A value already elapsed is
+    /// Operational - nothing ticks then. A value already elapsed is
     /// reported as 0 (due now). The embedder's event loop sleeps until
     /// this deadline instead of waking on a fixed cadence.
     pub fn next_timer_ms(&self, now: Instant) -> Option<u64> {
@@ -654,7 +655,7 @@ impl LdpSession {
         next
     }
 
-    /// Drive the KeepAlive timer. Resets on any PDU receipt (§3.5.3)
+    /// Drive the KeepAlive timer. Resets on any PDU receipt (section 3.5.3)
     /// and transmits a KeepAlive when nothing has been sent for
     /// negotiated/3 seconds, the customary third-of-hold interval.
     pub fn tick(&mut self, now: Instant) -> Vec<SessionEvent> {
@@ -669,7 +670,7 @@ impl LdpSession {
         if keepalive_ms > 0 {
             if let Some(last) = self.last_rx {
                 if now.saturating_sub(last).as_millis() >= keepalive_ms {
-                    // §3.5.1.2.3: send Shutdown + close.
+                    // section 3.5.1.2.3: send Shutdown + close.
                     self.send_shutdown(now, StatusCode::KEEPALIVE_TIMER_EXPIRED);
                     self.transition_down(SessionDownReason::KeepAliveExpired, &mut events);
                     return events;
@@ -692,7 +693,7 @@ impl LdpSession {
         self.transition_down(SessionDownReason::TransportClosed, events);
     }
 
-    /// Local shutdown: transmit a Shutdown notification (§3.5.1.2.4)
+    /// Local shutdown: transmit a Shutdown notification (section 3.5.1.2.4)
     /// and take the session down.
     pub fn shutdown(&mut self, now: Instant) -> Vec<SessionEvent> {
         let mut events = Vec::new();
@@ -729,7 +730,7 @@ impl LdpSession {
     }
 
     /// Queue a Notification carrying one Status TLV (used e.g. for the
-    /// No Route answer to a Label Request, §3.5.8.1).
+    /// No Route answer to a Label Request, section 3.5.8.1).
     pub fn enqueue_notification(&mut self, status: Status) {
         let message_id = self.alloc_message_id();
         self.outgoing
@@ -822,8 +823,8 @@ impl LdpSession {
     }
 }
 
-/// The §2.5.2 transport-address comparison. Returns `None` when the
-/// addresses are in different families (incomparable — no session can
+/// The section 2.5.2 transport-address comparison. Returns `None` when the
+/// addresses are in different families (incomparable - no session can
 /// be established). Compares as unsigned integers with the earliest
 /// byte as the most significant.
 pub fn compare_transport_addrs(
@@ -838,7 +839,7 @@ pub fn compare_transport_addrs(
     }
 }
 
-/// The §2.5.2 role decision: the LSR with the higher transport address
+/// The section 2.5.2 role decision: the LSR with the higher transport address
 /// plays the active role.
 pub fn role_for(local: &crate::IpAddr, remote: &crate::IpAddr) -> Option<SessionRole> {
     match compare_transport_addrs(local, remote) {

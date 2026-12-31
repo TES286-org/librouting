@@ -3,12 +3,12 @@
 //! Windows exposes the forwarding information base (FIB) through the IP
 //! Helper API (`iphlpapi.dll`). The relevant entry points are:
 //!
-//! * [`CreateIpForwardEntry2`] / [`DeleteIpForwardEntry2`] — add/remove a
+//! * [`CreateIpForwardEntry2`] / [`DeleteIpForwardEntry2`] - add/remove a
 //!   row described by `MIB_IPFORWARD_ROW2`.
-//! * [`GetIpForwardTable2`] — snapshot the whole table as an array of
+//! * [`GetIpForwardTable2`] - snapshot the whole table as an array of
 //!   `MIB_IPFORWARD_ROW2`.
-//! * [`FreeMibTable`] — release the buffer returned by the getter.
-//! * [`InitializeIpForwardEntry`] — zero a `MIB_IPFORWARD_ROW2` and apply
+//! * [`FreeMibTable`] - release the buffer returned by the getter.
+//! * [`InitializeIpForwardEntry`] - zero a `MIB_IPFORWARD_ROW2` and apply
 //!   the documented defaults (infinite lifetimes, not published, immortal).
 //!
 //! ## Struct layouts
@@ -16,7 +16,7 @@
 //! All Win32 structs (`MIB_IPFORWARD_ROW2`, `MIB_IPFORWARD_TABLE2`,
 //! `SOCKADDR_INET`, `IP_ADDRESS_PREFIX`, `SOCKADDR_IN`, `SOCKADDR_IN6`,
 //! `IN_ADDR`, `IN6_ADDR`) and the FFI functions are imported from the
-//! `windows-sys` crate — Microsoft's auto-generated, zero-overhead FFI
+//! `windows-sys` crate - Microsoft's auto-generated, zero-overhead FFI
 //! binding. The struct layouts are machine-generated from the official
 //! Windows SDK metadata, so they cannot drift from the SDK the way
 //! hand-rolled `#[repr(C)]` structs can.
@@ -48,7 +48,7 @@ use windows_sys::Win32::Networking::WinSock::{
 /// IP Helper backed implementation of [`OsRouteTable`].
 ///
 /// The struct carries an install ledger (see [`InstalledRow`]) so
-/// withdrawals delete exactly the rows this instance created — never
+/// withdrawals delete exactly the rows this instance created - never
 /// a foreign row that happens to share the prefix.
 pub struct IpHelper {
     /// Rows this instance installed: `(prefix, (next hop, interface
@@ -64,11 +64,11 @@ pub struct IpHelper {
     blackhole_if: [Option<u32>; 2],
 }
 
-/// One ledger entry — the row identity Windows routes are keyed by
+/// One ledger entry - the row identity Windows routes are keyed by
 /// (`CreateIpForwardEntry2` duplicates = same prefix **and** next hop
 /// **and** interface). The next hop recorded here is the *effective*
 /// one read back from the stack after the create (see
-/// [`IpHelper::effective_next_hop`]), not the requested form — the
+/// [`IpHelper::effective_next_hop`]), not the requested form - the
 /// stack normalises gateway-equals-own-address rows to the on-link
 /// shape at create time, and a delete keyed by the requested form
 /// would silently miss the row it must remove.
@@ -78,16 +78,16 @@ struct InstalledRow {
     if_index: u32,
 }
 
-/// The loopback interface index on Windows — always 1 (the "Loopback
+/// The loopback interface index on Windows - always 1 (the "Loopback
 /// Pseudo-Interface 1"). **Not** usable as a blackhole egress: every
 /// delivery form on it is local delivery (weak host), so a daemon
-/// listening on 0.0.0.0 answers SYNs for the covered space — observed
+/// listening on 0.0.0.0 answers SYNs for the covered space - observed
 /// live in production as lr's own BGP listener accepting its own
 /// outbound connections (the "peer closed connection" storm).
 const LOOPBACK_IF_INDEX: u32 = 1;
 
 /// The zero next hop of `prefix`'s family, with the sockaddr family
-/// set — the documented on-link form (`route print` shows it as the
+/// set - the documented on-link form (`route print` shows it as the
 /// "On-link" gateway). This is the row shape WireGuard for Windows
 /// installs for every AllowedIPs route, so it is the best-supported
 /// `CreateIpForwardEntry2` form on real interfaces.
@@ -101,9 +101,9 @@ fn on_link_next_hop(prefix: &Prefix) -> IpAddr {
 /// The egress interface for a blackhole route: the interface that owns
 /// the family's default route (the box's real uplink), else the first
 /// up interface with a family-matching address. Windows has **no**
-/// blackhole route type — every loopback-delivery form is local
+/// blackhole route type - every loopback-delivery form is local
 /// delivery (weak host), and `CreateIpForwardEntry2` rejects loopback
-/// gateways outright with `ERROR_INVALID_PARAMETER` — so the discard
+/// gateways outright with `ERROR_INVALID_PARAMETER` - so the discard
 /// idiom is an on-link row on a *real* interface: the stack resolves
 /// the covered destination itself as a neighbour, the resolution
 /// fails, and matching traffic dies as host-unreachable instead of
@@ -125,7 +125,7 @@ fn blackhole_if_index(prefix: &Prefix) -> u32 {
     blackhole_if_index_by_scan(prefix)
 }
 
-/// The enumeration fallback of [`blackhole_if_index`] — also the
+/// The enumeration fallback of [`blackhole_if_index`] - also the
 /// cache-miss path: one `GetAdaptersAddresses` scan serving every
 /// blackhole install of the family.
 fn blackhole_if_index_by_scan(prefix: &Prefix) -> u32 {
@@ -150,7 +150,7 @@ fn blackhole_if_index_by_scan(prefix: &Prefix) -> u32 {
         }
     }
     // Degenerate host (only loopback exists): the local-accept caveat
-    // applies, but a route beats no route — and this path is all but
+    // applies, but a route beats no route - and this path is all but
     // unreachable in practice.
     LOOPBACK_IF_INDEX
 }
@@ -158,7 +158,7 @@ fn blackhole_if_index_by_scan(prefix: &Prefix) -> u32 {
 /// Map the library's route origin to the MIB `RouteProtocol` tag the
 /// row is created with (and `list_routes` maps back). The tag is what
 /// `route print`/`Get-NetRoute` and `lr routes list` show as the route
-/// origin — tagging every installed row `Bgp` made static blackholes
+/// origin - tagging every installed row `Bgp` made static blackholes
 /// appear as BGP-learned routes in the operator's FIB dumps.
 fn mib_protocol(protocol: Protocol) -> i32 {
     match protocol {
@@ -208,7 +208,7 @@ impl IpHelper {
         // loopback=TRUE`); the SDK never documents that default. A set
         // Loopback flag means loopback delivery under the weak host
         // model, which is exactly the local-accept trap this crate
-        // exists to avoid — clear it explicitly on every row. The
+        // exists to avoid - clear it explicitly on every row. The
         // generated struct spells the SDK BOOLEAN as a `u8`.
         row.Loopback = 0;
         row.InterfaceIndex = if_index;
@@ -226,30 +226,30 @@ impl IpHelper {
         row
     }
 
-    /// Build a blackhole route row — packets matching `prefix` are
+    /// Build a blackhole route row - packets matching `prefix` are
     /// discarded (as host-unreachable) instead of forwarded.
     ///
     /// Windows has no discard route type, and the commonly
     /// suggested forms are all unusable from `CreateIpForwardEntry2`:
     ///
-    /// * loopback *gateway* (the `route add ... 127.0.0.1` idiom) —
+    /// * loopback *gateway* (the `route add ... 127.0.0.1` idiom) -
     ///   rejected with `ERROR_INVALID_PARAMETER` (87); netio refuses
     ///   loopback next hops (observed on production Windows 11, and
     ///   already documented in `tests/interop/bgp_kernel_install.sh`'s
     ///   Windows next-hop selection note);
     /// * any delivery through the loopback *interface* (zero next hop
-    ///   or the `MIB_IPFORWARD_ROW2.Loopback` flag) — local delivery
+    ///   or the `MIB_IPFORWARD_ROW2.Loopback` flag) - local delivery
     ///   under the weak host model, so a daemon listening on 0.0.0.0
     ///   answers SYNs for the covered space (the production "peer
     ///   closed connection" storm).
     ///
-    /// The idiom this installs is the Windows null-route convention —
+    /// The idiom this installs is the Windows null-route convention -
     /// an on-link row on a real egress interface (see
     /// [`blackhole_if_index`]): the stack tries to resolve the covered
     /// destination itself as a neighbour on that link, resolution
     /// fails, and the traffic dies. This is `unreachable`-flavoured
-    /// discard (ARP-fail → host-unreachable), not Linux's silent
-    /// `RTN_BLACKHOLE` — the distinction is invisible to routing
+    /// discard (ARP-fail -> host-unreachable), not Linux's silent
+    /// `RTN_BLACKHOLE` - the distinction is invisible to routing
     /// correctness (nothing is forwarded, nothing loops), which is
     /// what a BGP aggregate anchor or a `next_hop "blackhole"`
     /// static needs.
@@ -268,7 +268,7 @@ impl IpHelper {
             PrefixLength: prefix.prefix_len,
         };
         // The on-link form: family set, address all zeros ("On-link"
-        // in `route print`). Not the `Loopback` flag — see the method
+        // in `route print`). Not the `Loopback` flag - see the method
         // docs for why every loopback-delivery form is a trap.
         row.NextHop = sockaddr_for(&on_link_next_hop(prefix), if_index);
         row.Protocol = RouteProtocolNetMgmt;
@@ -311,13 +311,13 @@ impl IpHelper {
     }
 
     /// Read back the row the stack actually holds for `(prefix,
-    /// if_index)` and return its next hop — the *effective* row
+    /// if_index)` and return its next hop - the *effective* row
     /// identity, which `CreateIpForwardEntry2` is free to normalise at
     /// create time. A next hop equal to the egress interface's own
     /// address (the BGP next-hop-self shape) is stored as the on-link
     /// form (`route print` shows "On-link"), so a ledger holding the
     /// requested next hop would never match the table row again and
-    /// `delete_route` would silently no-op — the run-36121452689
+    /// `delete_route` would silently no-op - the run-36121452689
     /// teardown failure. The per-row getter is O(1); no table scan.
     /// Falls back to `requested` when the row cannot be read (e.g. it
     /// vanished between create and readback).
@@ -340,7 +340,7 @@ impl IpHelper {
         unsafe { inet_addr_of(&row.NextHop) }
     }
 
-    /// Record an installed row in the ledger (deduplicated — repeated
+    /// Record an installed row in the ledger (deduplicated - repeated
     /// idempotent installs of the same row are a no-op).
     fn remember(&mut self, prefix: Prefix, row: InstalledRow) {
         let entry = self.installed.entry(prefix).or_default();
@@ -445,12 +445,12 @@ impl OsRouteTable for IpHelper {
     fn delete_route(&mut self, prefix: Prefix) -> Result<(), Self::Error> {
         // Deleting requires the full row key (prefix + next hop +
         // interface). With an install ledger for the prefix (the normal
-        // lifecycle) delete exactly the rows this instance created —
+        // lifecycle) delete exactly the rows this instance created -
         // a foreign row that happens to share the prefix (a VPN's
         // on-link route for the same allowed-IP, for instance) is
         // never touched. Without a ledger entry (a fresh process
         // withdrawing routes a predecessor installed) fall back to
-        // deleting every protocol-tagged row for the prefix — the
+        // deleting every protocol-tagged row for the prefix - the
         // pre-ledger recovery semantics.
         let ledger: Vec<InstalledRow> = self.installed.get(&prefix).cloned().unwrap_or_default();
         let scoped = !ledger.is_empty();
@@ -514,7 +514,7 @@ impl OsRouteTable for IpHelper {
             self.installed.remove(&prefix);
         }
         if last_rc == ERROR_NOT_FOUND {
-            // Nothing matched — an idempotent delete succeeds.
+            // Nothing matched - an idempotent delete succeeds.
             if scoped {
                 self.installed.remove(&prefix);
             }
@@ -633,7 +633,7 @@ unsafe fn table_rows(table: *mut MIB_IPFORWARD_TABLE2) -> (*const MIB_IPFORWARD_
     // `Table` is a `[MIB_IPFORWARD_ROW2; 1]` flexible-array-style
     // member at offset 8 (after `NumEntries: u32` + 4 bytes padding).
     // We compute the first row address from the struct's `Table`
-    // field directly — the SDK declares it as `[MIB_IPFORWARD_ROW2; 1]`
+    // field directly - the SDK declares it as `[MIB_IPFORWARD_ROW2; 1]`
     // and the rows are contiguous from there.
     let rows = unsafe { core::ptr::addr_of!((*table).Table) as *const MIB_IPFORWARD_ROW2 };
     (rows, n)
@@ -664,9 +664,9 @@ fn addr_eq(a: &IpAddr, b: &IpAddr) -> bool {
 
 fn win_err(api: &str, code: u32) -> OsRouteError {
     let hint = match code {
-        ERROR_INVALID_PARAMETER => " (invalid parameter — check prefix/next-hop family)",
+        ERROR_INVALID_PARAMETER => " (invalid parameter - check prefix/next-hop family)",
         ERROR_NOT_FOUND => " (element not found)",
-        5 => " (access denied — requires elevation)",
+        5 => " (access denied - requires elevation)",
         _ => "",
     };
     OsRouteError(format!("{} failed: error {}{}", api, code, hint))
@@ -695,8 +695,8 @@ mod tests {
         assert_ne!(index, 0);
     }
 
-    /// The blackhole row is the on-link form — family set, address all
-    /// zeros — NOT a loopback gateway: netio rejects 127/8 and ::1 next
+    /// The blackhole row is the on-link form - family set, address all
+    /// zeros - NOT a loopback gateway: netio rejects 127/8 and ::1 next
     /// hops with `ERROR_INVALID_PARAMETER` (the rc.4 production
     /// failure), and any loopback-delivery form is local delivery
     /// under the weak host model.
@@ -711,7 +711,7 @@ mod tests {
         // prefix.
         let next_hop = unsafe { &*core::ptr::addr_of!(row.NextHop).cast::<SOCKADDR_IN>() };
         assert_eq!(next_hop.sin_family, AF_INET);
-        // SAFETY: accessing the S_un union — the Ipv4 arm was initialized.
+        // SAFETY: accessing the S_un union - the Ipv4 arm was initialized.
         let s = unsafe { next_hop.sin_addr.S_un.S_un_b };
         assert_eq!([s.s_b1, s.s_b2, s.s_b3, s.s_b4], [0, 0, 0, 0]);
     }
@@ -729,13 +729,13 @@ mod tests {
         // prefix.
         let next_hop = unsafe { &*core::ptr::addr_of!(row.NextHop).cast::<SOCKADDR_IN6>() };
         assert_eq!(next_hop.sin6_family, AF_INET6);
-        // SAFETY: accessing the u union — the Byte array was initialized.
+        // SAFETY: accessing the u union - the Byte array was initialized.
         let bytes = unsafe { next_hop.sin6_addr.u.Byte };
         assert_eq!(bytes, [0u8; 16]);
     }
 
     /// `InitializeIpForwardEntry` leaves the undocumented `Loopback`
-    /// default TRUE on audited builds (windows-2022 runner — the probe
+    /// default TRUE on audited builds (windows-2022 runner - the probe
     /// transcript's `init-defaults loopback=TRUE` line). Every row this
     /// backend installs must clear it: a set flag is loopback delivery
     /// under the weak host model, the local-accept trap.

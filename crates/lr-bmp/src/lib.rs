@@ -1,4 +1,4 @@
-//! BGP Monitoring Protocol (BMP) — RFC 7854.
+//! BGP Monitoring Protocol (BMP) - RFC 7854.
 //!
 //! BMP is a one-way monitoring protocol: a BGP router sends a mirror
 //! copy of every BGP UPDATE (pre- and post-policy) plus session state
@@ -7,19 +7,19 @@
 //! the sending station into its event pipeline and the daemon the
 //! collector sink.
 //!
-//! # Message types (RFC 7854 §4.1)
+//! # Message types (RFC 7854 section 4.1)
 //!
 //! | Type | Name              | Purpose |
 //! |------|-------------------|---------|
-//! | 0    | Route Monitoring  | Mirror of a BGP UPDATE (§4.6) |
-//! | 1    | Statistics Report | Per-peer counters (§4.8) |
-//! | 2    | Peer Down         | Session went down (§4.9) |
-//! | 3    | Peer Up           | Session came up (§4.10) |
-//! | 4    | Initiation        | Sender handshake (§4.3) |
-//! | 5    | Termination       | Sender goodbye (§4.5) |
-//! | 6    | Route Mirroring   | TLV-framed copy of a received BGP message (§4.7) |
+//! | 0    | Route Monitoring  | Mirror of a BGP UPDATE (section 4.6) |
+//! | 1    | Statistics Report | Per-peer counters (section 4.8) |
+//! | 2    | Peer Down         | Session went down (section 4.9) |
+//! | 3    | Peer Up           | Session came up (section 4.10) |
+//! | 4    | Initiation        | Sender handshake (section 4.3) |
+//! | 5    | Termination       | Sender goodbye (section 4.5) |
+//! | 6    | Route Mirroring   | TLV-framed copy of a received BGP message (section 4.7) |
 //!
-//! Unrecognized type bytes are skipped whole per RFC 7854 §4.1
+//! Unrecognized type bytes are skipped whole per RFC 7854 section 4.1
 //! ("A BMP implementation MUST ignore unrecognized message types
 //! upon receipt").
 //!
@@ -29,15 +29,15 @@
 //! header and payload:
 //!
 //! ```text
-//!  Common Header (RFC 7854 §4.1):
+//!  Common Header (RFC 7854 section 4.1):
 //!    +0  Version        (u8, always 3)
 //!    +1  Message Length (u32, big-endian, includes header)
 //!    +5  Message Type   (u8)
 //!
-//!  Per-Peer Header (RFC 7854 §4.2, for every type except
+//!  Per-Peer Header (RFC 7854 section 4.2, for every type except
 //!  Initiation and Termination):
 //!    +0  Peer Type      (u8, 0=global, 1=RD, 2=local instance,
-//!                        3=Loc-RIB per RFC 9069 §4.1)
+//!                        3=Loc-RIB per RFC 9069 section 4.1)
 //!    +1  Peer Flags     (u8, V=0x80 bit 7, L=0x40 bit 6, A=0x20 bit 5)
 //!    +2  Peer Distinguisher (u64, big-endian, RD or 0)
 //!   +10  Peer Address   (16 bytes, IPv4 in last 4 or full IPv6)
@@ -55,26 +55,26 @@ use lr_core::buf::{ReadBuf, WriteBuf};
 use lr_core::codec::{Decoder, Encoder};
 use lr_core::error::{EncodeError, ParseError};
 
-/// BMP version (RFC 7854 §4.1: always 3).
+/// BMP version (RFC 7854 section 4.1: always 3).
 pub const VERSION: u8 = 3;
 
-/// BMP message types (RFC 7854 §4.1).
+/// BMP message types (RFC 7854 section 4.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum BmpMsgType {
-    /// Route Monitoring (§4.6): a BGP UPDATE mirror.
+    /// Route Monitoring (section 4.6): a BGP UPDATE mirror.
     RouteMonitoring = 0,
-    /// Statistics Report (§4.8): per-peer counters.
+    /// Statistics Report (section 4.8): per-peer counters.
     StatisticsReport = 1,
-    /// Peer Down (§4.9): session went down.
+    /// Peer Down (section 4.9): session went down.
     PeerDown = 2,
-    /// Peer Up (§4.10): session came up.
+    /// Peer Up (section 4.10): session came up.
     PeerUp = 3,
-    /// Initiation (§4.3): sent on connect.
+    /// Initiation (section 4.3): sent on connect.
     Initiation = 4,
-    /// Termination (§4.5): sent on disconnect.
+    /// Termination (section 4.5): sent on disconnect.
     Termination = 5,
-    /// Route Mirroring (§4.7): a received BGP message in TLV form.
+    /// Route Mirroring (section 4.7): a received BGP message in TLV form.
     RouteMirroring = 6,
 }
 
@@ -107,7 +107,7 @@ impl fmt::Display for BmpMsgType {
     }
 }
 
-/// Peer type (RFC 7854 §4.2; Loc-RIB per RFC 9069 §4.1).
+/// Peer type (RFC 7854 section 4.2; Loc-RIB per RFC 9069 section 4.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
 pub enum PeerType {
@@ -118,14 +118,14 @@ pub enum PeerType {
     Rd = 1,
     /// Local instance peer (VRF).
     Local = 2,
-    /// Loc-RIB instance peer (RFC 9069 §4.1): the message mirrors
+    /// Loc-RIB instance peer (RFC 9069 section 4.1): the message mirrors
     /// the local router's own Loc-RIB, not a peer's Adj-RIB-In.
     /// Locally sourced routes MUST be conveyed with this peer type
-    /// (RFC 9069 §4.2).
+    /// (RFC 9069 section 4.2).
     LocRib = 3,
 }
 
-/// Peer flags (RFC 7854 §4.2): `V` (bit 7, 0x80) = the peer address is
+/// Peer flags (RFC 7854 section 4.2): `V` (bit 7, 0x80) = the peer address is
 /// IPv6 (full 16 bytes); `L` (bit 6, 0x40) = the message reflects the
 /// post-policy Adj-RIB-In; `A` (bit 5, 0x20) = the peer AS is encoded in
 /// the legacy 2-byte AS_PATH format.
@@ -136,10 +136,10 @@ impl PeerFlags {
     /// V flag (bit 7, 0x80): peer address is IPv6 (full 16 bytes).
     pub const V: u8 = 0x80;
     /// L flag (bit 6, 0x40): the message reflects the post-policy
-    /// Adj-RIB-In (RFC 7854 §4.2).
+    /// Adj-RIB-In (RFC 7854 section 4.2).
     pub const L: u8 = 0x40;
     /// A flag (bit 5, 0x20): the peer AS is in the legacy 2-byte AS_PATH
-    /// format (RFC 7854 §4.2).
+    /// format (RFC 7854 section 4.2).
     pub const A: u8 = 0x20;
 
     pub fn ipv6() -> Self {
@@ -149,7 +149,7 @@ impl PeerFlags {
         Self(0)
     }
     /// Post-policy flag (L): the message reflects the post-policy
-    /// Adj-RIB-In (RFC 7854 §4.2).
+    /// Adj-RIB-In (RFC 7854 section 4.2).
     pub fn post_policy() -> Self {
         Self(Self::L)
     }
@@ -157,7 +157,7 @@ impl PeerFlags {
         Self(0)
     }
     /// Legacy-AS flag (A): the peer AS is in the 2-byte AS_PATH format
-    /// (RFC 7854 §4.2).
+    /// (RFC 7854 section 4.2).
     pub fn legacy_as_path() -> Self {
         Self(Self::A)
     }
@@ -172,7 +172,7 @@ impl PeerFlags {
     }
 }
 
-/// BMP common header (RFC 7854 §4.1).
+/// BMP common header (RFC 7854 section 4.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BmpHeader {
     pub version: u8,
@@ -186,14 +186,14 @@ impl BmpHeader {
     /// Upper bound on a single BMP message: a Route Monitoring
     /// message wraps one BGP UPDATE, which RFC 8654 lets grow to
     /// 65 535 octets once the Extended Message capability is
-    /// negotiated — the common header and the per-peer header ride
-    /// on top (RFC 7854 §4.1: the length includes headers, data and
+    /// negotiated - the common header and the per-peer header ride
+    /// on top (RFC 7854 section 4.1: the length includes headers, data and
     /// encapsulated messages). A declared length beyond this bound
     /// is treated as malformed.
     pub const MAX_MESSAGE: usize = 65_535 + Self::LEN + PeerHeader::LEN;
 }
 
-/// Per-peer header (RFC 7854 §4.2). Present on every message type
+/// Per-peer header (RFC 7854 section 4.2). Present on every message type
 /// except Initiation and Termination.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerHeader {
@@ -206,7 +206,7 @@ pub struct PeerHeader {
     pub peer_as: u32,
     pub peer_bgp_id: u32,
     /// Timestamp: seconds + microseconds since the Unix epoch
-    /// (RFC 7854 §4.2).
+    /// (RFC 7854 section 4.2).
     pub timestamp_secs: u32,
     pub timestamp_fraction: u32,
 }
@@ -239,9 +239,9 @@ impl BmpMessage {
         }
     }
 
-    /// Build a Peer Up message (type 3). The body is RFC 7854 §4.10:
+    /// Build a Peer Up message (type 3). The body is RFC 7854 section 4.10:
     /// local address (16), local port, remote port, then the full
-    /// Sent and Received OPEN messages — self-delimiting BGP PDUs
+    /// Sent and Received OPEN messages - self-delimiting BGP PDUs
     /// with no length prefixes ("The full OPEN message transmitted
     /// by the monitored router to its peer").
     pub fn peer_up(
@@ -286,7 +286,7 @@ impl BmpMessage {
     }
 
     /// Build an Initiation message (type 4). Each
-    /// `(&[(info_type, info_value)])` pair becomes one §4.4
+    /// `(&[(info_type, info_value)])` pair becomes one section 4.4
     /// Information TLV; values longer than 65 535 octets cannot be
     /// expressed in the 2-octet Information Length and fail at
     /// encode time.
@@ -329,15 +329,15 @@ impl BmpMessage {
     }
 }
 
-/// The §4.4 Information Length is two octets — a longer value is an
+/// The section 4.4 Information Length is two octets - a longer value is an
 /// encode error, not a silent wrap.
 fn checked_tlv_len(len: usize) -> Result<u16, EncodeError> {
     u16::try_from(len)
         .map_err(|_| EncodeError::InvalidValue("bmp info TLV value exceeds 65535 bytes"))
 }
 
-/// Peer Down reason (RFC 7854 §4.9). The data that must follow the
-/// reason byte differs per reason — the variants below name it.
+/// Peer Down reason (RFC 7854 section 4.9). The data that must follow the
+/// reason byte differs per reason - the variants below name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum PeerDownReason {
@@ -347,7 +347,7 @@ pub enum PeerDownReason {
     LocalCloseNotification = 1,
     /// Reason 2: the local system closed the session without a
     /// notification. The data is the 2-byte FSM event code that
-    /// caused the close (RFC 4271 §8.1); `0, 0` means no relevant
+    /// caused the close (RFC 4271 section 8.1); `0, 0` means no relevant
     /// event code is defined.
     LocalCloseNoNotification = 2,
     /// Reason 3: the remote system closed the session with a
@@ -355,7 +355,7 @@ pub enum PeerDownReason {
     /// NOTIFICATION.
     RemoteCloseNotification = 3,
     /// Reason 4: the remote system closed the session without a
-    /// notification — including any unexpected termination of the
+    /// notification - including any unexpected termination of the
     /// transport session. No data follows.
     RemoteClose = 4,
     /// Reason 5: the peer will no longer be reported for
@@ -394,12 +394,12 @@ impl BmpCodec {
     /// A frame whose declared length is below the header size or
     /// beyond [`BmpHeader::MAX_MESSAGE`] is malformed and the whole
     /// buffer is dropped (the declared length cannot be trusted to
-    /// skip). A frame of sane length that fails to decode — unknown
-    /// version, unknown peer type, truncated peer header — is
+    /// skip). A frame of sane length that fails to decode - unknown
+    /// version, unknown peer type, truncated peer header - is
     /// dropped alone and the error is returned; the next call
     /// resynchronizes on the following frame instead of re-failing
     /// on the same bytes forever. Unknown MESSAGE TYPE bytes are
-    /// skipped silently per RFC 7854 §4.1 ("A BMP implementation
+    /// skipped silently per RFC 7854 section 4.1 ("A BMP implementation
     /// MUST ignore unrecognized message types upon receipt").
     pub fn next_message(&mut self) -> Result<Option<BmpMessage>, ParseError> {
         loop {
@@ -413,7 +413,7 @@ impl BmpCodec {
                 self.carryover[4],
             ]) as usize;
             // A declared length below the header size or beyond any
-            // sane BMP message is malformed — do not buffer
+            // sane BMP message is malformed - do not buffer
             // unboundedly waiting for a huge length an attacker
             // keeps feeding.
             if !(BmpHeader::LEN..=BmpHeader::MAX_MESSAGE).contains(&msg_len) {
@@ -429,7 +429,7 @@ impl BmpCodec {
                     self.carryover.drain(0..msg_len);
                     return Ok(Some(msg));
                 }
-                // RFC 7854 §4.1: ignore unrecognized message types.
+                // RFC 7854 section 4.1: ignore unrecognized message types.
                 // The frame is length-framed, so skipping it is
                 // exact; continue with whatever follows in the
                 // buffer.
@@ -438,7 +438,7 @@ impl BmpCodec {
                     continue;
                 }
                 Err(e) => {
-                    // Drop the offending frame only — the stream can
+                    // Drop the offending frame only - the stream can
                     // resynchronize on the next one.
                     self.carryover.drain(0..msg_len);
                     return Err(e);
@@ -457,7 +457,7 @@ impl Encoder<BmpMessage> for BmpCodec {
     fn encode(&self, msg: &BmpMessage, out: &mut WriteBuf<'_>) -> Result<usize, EncodeError> {
         let start = out.position();
         // A per-peer header is required on every type except
-        // Initiation and Termination (RFC 7854 §4.2); refuse the
+        // Initiation and Termination (RFC 7854 section 4.2); refuse the
         // combinations the decoder would reject, so the encoder can
         // never emit a frame this crate cannot read back.
         let needs_peer = !matches!(
@@ -471,7 +471,7 @@ impl Encoder<BmpMessage> for BmpCodec {
         }
         // Common header.
         out.put_u8(VERSION).ok_or(EncodeError::BufferFull)?;
-        // Length placeholder — patched after we know the total size.
+        // Length placeholder - patched after we know the total size.
         out.put_u32_be(0).ok_or(EncodeError::BufferFull)?;
         out.put_u8(msg.header.msg_type as u8)
             .ok_or(EncodeError::BufferFull)?;
@@ -495,7 +495,7 @@ impl Decoder<BmpMessage> for BmpCodec {
         let n = src.remaining();
         src.advance(n);
         // Iterate rather than recurse: a read chunk can carry an
-        // arbitrary number of unrecognized-type frames (RFC 7854 §4.1
+        // arbitrary number of unrecognized-type frames (RFC 7854 section 4.1
         // says to skip each one), and recursion would grow the stack
         // with attacker-controlled input.
         loop {
@@ -522,7 +522,7 @@ impl Decoder<BmpMessage> for BmpCodec {
             }
             let decoded = decode_message(&self.carryover[..msg_len]);
             match decoded {
-                // RFC 7854 §4.1: ignore unrecognized message types.
+                // RFC 7854 section 4.1: ignore unrecognized message types.
                 Ok(None) => {
                     self.carryover.drain(0..msg_len);
                 }
@@ -560,8 +560,8 @@ fn encode_peer_header(peer: &PeerHeader, out: &mut WriteBuf<'_>) -> Result<(), E
 }
 
 /// Decode one complete frame. `Ok(None)` = the message type byte
-/// is not one of the seven assigned values — the caller skips the
-/// frame per RFC 7854 §4.1.
+/// is not one of the seven assigned values - the caller skips the
+/// frame per RFC 7854 section 4.1.
 fn decode_message(buf: &[u8]) -> Result<Option<BmpMessage>, ParseError> {
     if buf.len() < BmpHeader::LEN {
         return Err(ParseError::truncated("bmp.header"));
@@ -579,7 +579,7 @@ fn decode_message(buf: &[u8]) -> Result<Option<BmpMessage>, ParseError> {
     };
     let mut offset = BmpHeader::LEN;
     // Every type except Initiation and Termination carries a
-    // per-peer header (RFC 7854 §4.2).
+    // per-peer header (RFC 7854 section 4.2).
     let peer = match msg_type {
         BmpMsgType::RouteMonitoring
         | BmpMsgType::StatisticsReport
@@ -612,9 +612,9 @@ fn decode_peer_header(buf: &[u8]) -> Result<PeerHeader, ParseError> {
         return Err(ParseError::truncated("bmp.peer_header"));
     }
     // Peer Type is one of the IANA-registered values: 0=Global,
-    // 1=RD, 2=Local Instance (RFC 7854 §4.2) and 3=Loc-RIB
-    // Instance Peer (RFC 9069 §4.1). Values 4..=255 are unassigned
-    // — surface the wire byte as an `UnknownType` parse error so
+    // 1=RD, 2=Local Instance (RFC 7854 section 4.2) and 3=Loc-RIB
+    // Instance Peer (RFC 9069 section 4.1). Values 4..=255 are unassigned
+    // - surface the wire byte as an `UnknownType` parse error so
     // the collector can drop the frame and log the peer byte
     // instead of installing routes attributed to a peer that did
     // not really send them.
@@ -626,7 +626,7 @@ fn decode_peer_header(buf: &[u8]) -> Result<PeerHeader, ParseError> {
         other => {
             return Err(
                 ParseError::unknown_type(0, "bmp.peer_header.peer_type").with_detail(format!(
-                    "peer_type {other} is unassigned (RFC 7854 §4.2 / RFC 9069 §4.1)"
+                    "peer_type {other} is unassigned (RFC 7854 section 4.2 / RFC 9069 section 4.1)"
                 )),
             );
         }
@@ -729,9 +729,9 @@ mod tests {
         let dec = codec.decode_slice(&enc).unwrap().unwrap();
         assert_eq!(dec.header.msg_type, BmpMsgType::PeerUp);
         assert!(dec.peer.is_some());
-        // Payload per RFC 7854 §4.10: local_addr(16) + local_port(2)
+        // Payload per RFC 7854 section 4.10: local_addr(16) + local_port(2)
         // + remote_port(2) + sent_open(29) + recv_open(29) = 78. The
-        // OPENs are self-delimiting BGP PDUs — no length prefixes.
+        // OPENs are self-delimiting BGP PDUs - no length prefixes.
         assert_eq!(dec.payload.len(), 78);
         assert_eq!(&dec.payload[20..20 + 29], &sent_open[..]);
         assert_eq!(&dec.payload[20 + 29..], &received_open[..]);
@@ -793,7 +793,7 @@ mod tests {
         };
         let msg = BmpMessage::route_monitoring(peer, &[]);
         let enc = BmpCodec::new().encode_vec(&msg).unwrap();
-        // Post-policy is the L flag (0x40, bit 6) — byte 7 is the peer
+        // Post-policy is the L flag (0x40, bit 6) - byte 7 is the peer
         // flags octet (6-byte common header + 1).
         assert_eq!(enc[7], PeerFlags::L);
         let mut codec = BmpCodec::new();
@@ -803,8 +803,8 @@ mod tests {
 
     #[test]
     fn peer_flags_match_rfc_7854_4_2() {
-        // RFC 7854 §4.2 peer flags: |V|L|A|Reserved| — V=0x80 (bit 7, IPv6
-        // peer address), L=0x40 (bit 6, message reflects the post-policy
+        // RFC 7854 section 4.2 peer flags: |V|L|A|Reserved| - V=0x80 (bit 7,
+        // IPv6 peer address), L=0x40 (bit 6, message reflects the post-policy
         // Adj-RIB-In), A=0x20 (bit 5, legacy 2-byte AS_PATH).
         assert_eq!(PeerFlags::V, 0x80);
         assert_eq!(PeerFlags::L, 0x40);
@@ -875,12 +875,12 @@ mod tests {
         assert_eq!(BmpMsgType::PeerUp.to_string(), "PeerUp");
     }
 
-    // Regression for the silent peer_type → Global fallback. Before
+    // Regression for the silent peer_type -> Global fallback. Before
     // the fix, `decode_peer_header` mapped unassigned peer_type values
     // to `Global`, masking malformed input as a real global peer. The
     // strict decoder surfaces an `UnknownType` error so the collector
     // can drop the frame and log the wire byte instead. Byte 3 is the
-    // assigned Loc-RIB type (RFC 9069 §4.1) and must decode; byte 4 is
+    // assigned Loc-RIB type (RFC 9069 section 4.1) and must decode; byte 4 is
     // unassigned and must not.
     #[test]
     fn decode_rejects_unassigned_peer_type() {
@@ -888,7 +888,7 @@ mod tests {
         let msg = BmpMessage::route_monitoring(peer, &[]);
         let mut enc = BmpCodec::new().encode_vec(&msg).unwrap();
         // Common header (6) puts the peer header at byte 6. The first
-        // peer-header octet is the peer_type byte (RFC 7854 §4.2).
+        // peer-header octet is the peer_type byte (RFC 7854 section 4.2).
         enc[6] = 4;
         let mut codec = BmpCodec::new();
         let err = codec.decode_slice(&enc).unwrap_err();
@@ -910,7 +910,7 @@ mod tests {
 
     #[test]
     fn decode_accepts_each_assigned_peer_type() {
-        // RFC 7854 §4.2 assigns 0-2; RFC 9069 §4.1 assigns 3
+        // RFC 7854 section 4.2 assigns 0-2; RFC 9069 section 4.1 assigns 3
         // (Loc-RIB). Each must round-trip.
         for (byte, expected) in [
             (0u8, PeerType::Global),
@@ -942,7 +942,7 @@ mod tests {
         // A frame with an unassigned peer type is followed by a good
         // Route Monitoring frame in the same buffer. The first
         // next_message call reports the error but consumes only the bad
-        // frame; the second call decodes the good one — the stream
+        // frame; the second call decodes the good one - the stream
         // resynchronizes instead of re-failing on the same bytes.
         let peer = sample_peer_header();
         let good = BmpMessage::route_monitoring(peer, &[0xAB]);
@@ -959,7 +959,7 @@ mod tests {
 
     #[test]
     fn unknown_message_type_is_skipped_not_fatal() {
-        // RFC 7854 §4.1: "A BMP implementation MUST ignore unrecognized
+        // RFC 7854 section 4.1: "A BMP implementation MUST ignore unrecognized
         // message types upon receipt." An experimental type-251 frame
         // between two Route Monitoring frames must not kill the stream.
         let peer = sample_peer_header();
@@ -1011,7 +1011,7 @@ mod tests {
     #[test]
     fn extended_update_sized_route_monitoring_decodes() {
         // An RFC 8654 extended UPDATE (65 535 octets) wrapped in a Route
-        // Monitoring message is 65 535 + 6 + 42 bytes — above the old
+        // Monitoring message is 65 535 + 6 + 42 bytes - above the old
         // 65 535 cap, which rejected it as bad_length and cleared the
         // buffer.
         let peer = sample_peer_header();
@@ -1052,8 +1052,8 @@ mod tests {
 
     #[test]
     fn initiation_tlv_over_u16_fails_to_encode() {
-        // The §4.4 Information Length is two octets; a longer value is an
-        // error, not a silent wrap.
+        // The section 4.4 Information Length is two octets; a longer value is
+        // an error, not a silent wrap.
         let big = vec![0u8; 65_536];
         let info: &[(u16, &[u8])] = &[(0, &big)];
         assert!(BmpMessage::initiation(info).is_err());

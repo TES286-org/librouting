@@ -26,7 +26,7 @@ pub(crate) fn to_std_ip(ip: IpAddr) -> std::net::IpAddr {
 /// daemon's connections linger in TIME_WAIT. Linux tolerates that
 /// only with the flag set; macOS rejects the rebind outright without
 /// it ("Address already in use", os error 48). The Babel and LDP
-/// sockets already set the flag for exactly this reason — the BGP
+/// sockets already set the flag for exactly this reason - the BGP
 /// and BMP TCP listeners get the same treatment.
 pub(crate) fn bind_tcp_reuse(addr: std::net::SocketAddr) -> std::io::Result<std::net::TcpListener> {
     use socket2::{Domain, Protocol, Socket, Type};
@@ -71,13 +71,13 @@ pub(crate) fn resolve(addr: &str) -> Option<std::net::SocketAddr> {
     None
 }
 
-/// Parse an IPv6 literal that carries a `%zone` suffix — the spelling
+/// Parse an IPv6 literal that carries a `%zone` suffix - the spelling
 /// the standard library's resolvers reject (`Ipv6Addr::from_str`
 /// refuses any zone, and `to_socket_addrs` only understands a numeric
-/// one). The zone becomes the socket's scope id (RFC 4007 §2):
+/// one). The zone becomes the socket's scope id (RFC 4007 section 2):
 /// a numeric zone is the interface index itself, an interface name
 /// resolves through `if_nametoindex`. Accepted shapes: `[v6%zone]:port`,
-/// `[v6%zone]`, and a bare `v6%zone` — the port defaults to 179 like
+/// `[v6%zone]`, and a bare `v6%zone` - the port defaults to 179 like
 /// the bracketless fallback above. Returns `None` for every input
 /// without a zone (the caller's other paths handle those) and for a
 /// zone that names no interface.
@@ -115,7 +115,7 @@ fn resolve_scoped_ipv6(addr: &str) -> Option<std::net::SocketAddr> {
 }
 
 /// Extract the IP component of a `host:port` or `[v6]:port` string.
-/// Returns `None` when the address cannot be parsed — the caller treats
+/// Returns `None` when the address cannot be parsed - the caller treats
 /// this as "no derivable local address" and falls back to other sources.
 ///
 /// A bare IPv6 literal must be parsed whole *before* the `host:port`
@@ -137,7 +137,7 @@ pub(crate) fn transport_ip(addr: &str) -> Option<IpAddr> {
     if let Some(ip) = parse_ip_literal(addr) {
         return Some(ip);
     }
-    // Plain `host:port` — last colon separates port (IPv4 or hostname).
+    // Plain `host:port` - last colon separates port (IPv4 or hostname).
     if let Some((host, _port)) = addr.rsplit_once(':') {
         return parse_ip_literal(host);
     }
@@ -167,11 +167,11 @@ pub(crate) fn lr_ip(addr: std::net::IpAddr) -> lr_core::addr::IpAddr {
 mod resolve_tests {
     use super::*;
 
-    /// The `%zone` suffix — an interface name — resolves to the
+    /// The `%zone` suffix - an interface name - resolves to the
     /// interface's scope id in every spelling the connector accepts.
     /// The expected scope comes from the same `if_nametoindex` helper
     /// the daemon's transport layer uses, so the test pins the wiring
-    /// (zone spelling → scope id), not the platform's index numbers.
+    /// (zone spelling -> scope id), not the platform's index numbers.
     #[test]
     fn interface_name_zone_resolves_to_the_scope_id() {
         let Some(entry) = lr_osroute::ospf_transport::list_interfaces()

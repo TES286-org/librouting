@@ -8,9 +8,9 @@
 //!
 //! # FSM
 //!
-//! - [`neighbor::OspfNeighbor`] — per-neighbor FSM (Down → Init → 2-Way →
-//!   ExStart → Exchange → Loading → Full).
-//! - [`interface::OspfInterface`] — per-interface FSM with DR/BDR election.
+//! - [`neighbor::OspfNeighbor`] - per-neighbor FSM (Down -> Init -> 2-Way ->
+//!   ExStart -> Exchange -> Loading -> Full).
+//! - [`interface::OspfInterface`] - per-interface FSM with DR/BDR election.
 //!
 //! # LSDB
 //!
@@ -38,20 +38,20 @@ pub mod neighbor;
 pub mod nssa;
 pub mod origination;
 pub mod packet;
-/// Per-neighbor LSA retransmission list (RFC 2328 §13.5 / §13.6 / §13.7).
-/// The flood path adds LSAs to the receiving neighbor's list; the
-/// LS-Acknowledgment handler drains them; the poll loop retransmits
-/// any that have waited `RxmtInterval` without an ack.
+/// Per-neighbor LSA retransmission list (RFC 2328 section 13.5 / section 13.6 /
+/// section 13.7). The flood path adds LSAs to the receiving neighbor's list;
+/// the LS-Acknowledgment handler drains them; the poll loop retransmits any
+/// that have waited `RxmtInterval` without an ack.
 pub mod retransmit;
 pub mod spf;
 /// Per-node Segment Routing database (RFC 8665 reception): the SRGBs
 /// and Prefix-SID mappings projected from the area LSDB, plus the
-/// §5 label resolution the router applies to SPF routes.
+/// section 5 label resolution the router applies to SPF routes.
 pub mod srdb;
 
 /// Per-node SRv6 database (RFC 9513 reception): the SRv6 capabilities,
 /// algorithms, MSDs, locators and End SIDs projected from the OSPFv3
-/// area LSDB — the receiving half of the OSPFv3 SRv6 control plane.
+/// area LSDB - the receiving half of the OSPFv3 SRv6 control plane.
 pub mod srv6db;
 
 pub use codec::OspfCodec;

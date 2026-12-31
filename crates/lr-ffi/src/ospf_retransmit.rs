@@ -1,4 +1,5 @@
-//! OSPF Link State Retransmission List FFI (RFC 2328 §13.5/§13.6/§13.7).
+//! OSPF Link State Retransmission List FFI (RFC 2328 section 13.5/section
+//! 13.6/section 13.7).
 //!
 //! Mirrors `lr_ospf::retransmit::{LinkStateRetransmissionList,
 //! RetransmitEntry}`. Every entry point runs inside catch_unwind.
@@ -115,8 +116,8 @@ pub unsafe extern "C" fn lr_ospf_retransmit_contains(
     )
 }
 
-/// Record an LSA as flooded at `now_ms` (RFC 2328 §13.5 step 5). The
-/// `lsa` handle is *consumed* — the boxed LSA is moved into the list,
+/// Record an LSA as flooded at `now_ms` (RFC 2328 section 13.5 step 5). The
+/// `lsa` handle is *consumed* - the boxed LSA is moved into the list,
 /// so the caller must NOT call `lr_ospf_lsa_free` on the same handle
 /// afterwards. Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL
 /// list or LSA handle.
@@ -181,19 +182,19 @@ pub unsafe extern "C" fn lr_ospf_retransmit_clear(r: lr_ospf_retransmit_t) {
     )
 }
 
-/// Apply one LS-Acknowledgment packet (RFC 2328 §13.7) to the
+/// Apply one LS-Acknowledgment packet (RFC 2328 section 13.7) to the
 /// retransmission list: for every header in `acks`, the entry for
 /// the same instance is removed. Returns the number of entries
-/// actually removed — useful for diagnostics when an ack named no
-/// pending instance (§13.7's "questionable acknowledgment": either a
+/// actually removed - useful for diagnostics when an ack named no
+/// pending instance (section 13.7's "questionable acknowledgment": either a
 /// stray ack for an LSA never flooded, or an ack naming a different
 /// instance than the one pending).
 ///
 /// Matching is by the LSA identity (type / LS-ID / advertising
 /// router) plus the instance's sequence number and checksum, per
-/// §13.7: "if the acknowledgment is for the same instance that is
-/// contained on the list, remove the item" — an ack for a different
-/// instance keeps the entry, so the §13.6 retransmission of the
+/// section 13.7: "if the acknowledgment is for the same instance that is
+/// contained on the list, remove the item" - an ack for a different
+/// instance keeps the entry, so the section 13.6 retransmission of the
 /// instance the neighbor still owes continues.
 ///
 /// `acks` is a flat array of `lr_ospf_lsa_hdr_t` structs (the
@@ -238,7 +239,7 @@ pub unsafe extern "C" fn lr_ospf_retransmit_apply_acks(
 }
 
 /// Walk the list and return the LSAs whose `now_ms - last_sent_ms >=
-/// rxmt_interval` (RFC 2328 §13.6). The returned LSAs are NOT
+/// rxmt_interval` (RFC 2328 section 13.6). The returned LSAs are NOT
 /// removed from the list; their `last_sent_ms` is bumped to `now_ms`
 /// so the next retransmit cycle waits another full `rxmt_interval`.
 /// The caller owns the returned `lr_ospf_lsa_box_t*` array and must
@@ -386,7 +387,7 @@ mod tests {
             assert_eq!(lr_ospf_retransmit_record_flood(r, lsa2, 0), 0);
         }
         assert_eq!(unsafe { lr_ospf_retransmit_len(r) }, 2);
-        // Ack the first LSA — only one entry should be removed.
+        // Ack the first LSA - only one entry should be removed.
         let acks = [crate::ospf_lsdb::lr_ospf_lsa_hdr_t {
             ls_age: 0,
             options: 0,
@@ -410,7 +411,7 @@ mod tests {
         let r = lr_ospf_retransmit_new();
         let lsa = make_lsa_box(make_lsa(1, 0xa, 0xa));
         unsafe { assert_eq!(lr_ospf_retransmit_record_flood(r, lsa, 0), 0) };
-        // Ack a stray LSA — 0 entries removed (§13.7 step 5 silent
+        // Ack a stray LSA - 0 entries removed (section 13.7 step 5 silent
         // acceptance).
         let acks = [crate::ospf_lsdb::lr_ospf_lsa_hdr_t {
             ls_age: 0,
@@ -458,7 +459,7 @@ mod tests {
         let r = lr_ospf_retransmit_new();
         let lsa = make_lsa_box(make_lsa(1, 0xa, 0xa));
         unsafe { assert_eq!(lr_ospf_retransmit_record_flood(r, lsa, 1_000), 0) };
-        // Tick to past RxmtInterval — the LSA must retransmit.
+        // Tick to past RxmtInterval - the LSA must retransmit.
         let mut out: *mut lr_ospf_lsa_box_t = std::ptr::null_mut();
         let mut count = 0usize;
         let rc = unsafe { lr_ospf_retransmit_poll(r, 6_000, 5_000, &raw mut out, &raw mut count) };

@@ -3,15 +3,15 @@
 //! MRT is *the* interchange format for routing tables: BIRD (`protocol
 //! mrt`), FRR (`bgpd -M mrt`), RouteViews collectors and every
 //! route-analysis tool speak it. This crate is the format half of the
-//! operational tooling — the counterpart of [`lr_bmp`]:
+//! operational tooling - the counterpart of [`lr_bmp`]:
 //!
 //! - **Reading** ([`MrtReader`], `parse_file`): streaming decoder for
 //!   `TABLE_DUMP_V2` (peer index tables + per-prefix RIB records, IPv4
 //!   and IPv6, plain and RFC 7911 Add-Path) and `BGP4MP` (state changes
 //!   and messages, 2- and 4-byte AS). Unknown records surface as
 //!   [`MrtRecord::Unknown`] so a forward-compatible tool keeps going.
-//! - **Writing** ([`MrtRibDump`]): a full RIB dump — one peer index
-//!   table plus one `RIB_IPV{4,6}_UNICAST[_ADDPATH]` record per prefix —
+//! - **Writing** ([`MrtRibDump`]): a full RIB dump - one peer index
+//!   table plus one `RIB_IPV{4,6}_UNICAST[_ADDPATH]` record per prefix -
 //!   the same shape BIRD's `protocol mrt` emits, verified against
 //!   BIRD 2.17 output by the interop suite.
 //!
@@ -20,7 +20,7 @@
 //! interprets them (AS path, next hop, communities, LOCAL_PREF, MED)
 //! using the `lr-bgp` decoders.
 //!
-//! Layout reference (RFC 6396 §4.3 / §4.4), little detail worth
+//! Layout reference (RFC 6396 section 4.3 / section 4.4), little detail worth
 //! repeating: a `RIB_*` record is `sequence(4) | prefix_len(1) |
 //! prefix(packed) | entry_count(2) | entries[]`, and each entry is
 //! `peer_index(2) | originated_time(4) | [path_id(4)] |
@@ -39,21 +39,21 @@ use lr_core::buf::ReadBuf;
 use lr_core::codec::Decoder;
 use lr_core::error::{EncodeError, ParseError};
 
-/// MRT record types (RFC 6396 §4). Only the types librouting consumes
+/// MRT record types (RFC 6396 section 4). Only the types librouting consumes
 /// are named; everything else decodes as [`MrtRecord::Unknown`].
 pub mod msg_type {
-    /// Legacy TABLE_DUMP (v1) — superseded by `TABLE_DUMP_V2`.
+    /// Legacy TABLE_DUMP (v1) - superseded by `TABLE_DUMP_V2`.
     pub const TABLE_DUMP: u16 = 12;
-    /// TABLE_DUMP_V2 — peer index tables and per-prefix RIB records.
+    /// TABLE_DUMP_V2 - peer index tables and per-prefix RIB records.
     pub const TABLE_DUMP_V2: u16 = 13;
-    /// BGP4MP — BGP message and state-change log (2-byte AS).
+    /// BGP4MP - BGP message and state-change log (2-byte AS).
     pub const BGP4MP: u16 = 16;
     /// BGP4MP with microsecond timestamps.
     pub const BGP4MP_ET: u16 = 17;
 }
 
-/// TABLE_DUMP_V2 subtypes (RFC 6396 §4.3; Add-Path values per
-/// RFC 8050 §5.2, geo value per RFC 6397 §8).
+/// TABLE_DUMP_V2 subtypes (RFC 6396 section 4.3; Add-Path values per
+/// RFC 8050 section 5.2, geo value per RFC 6397 section 8).
 pub mod tdv2_subtype {
     pub const PEER_INDEX_TABLE: u16 = 1;
     pub const RIB_IPV4_UNICAST: u16 = 2;
@@ -61,37 +61,37 @@ pub mod tdv2_subtype {
     pub const RIB_IPV6_UNICAST: u16 = 4;
     pub const RIB_IPV6_MULTICAST: u16 = 5;
     pub const RIB_GENERIC: u16 = 6;
-    /// RFC 6397 §4.1 geo-located peer table. The peer entries carry
+    /// RFC 6397 section 4.1 geo-located peer table. The peer entries carry
     /// latitude/longitude floats this crate does not model, so the
     /// subtype decodes as [`MrtRecord::Unknown`].
     pub const GEO_PEER_TABLE: u16 = 7;
-    /// RFC 8050 §4.1: the per-entry layout gains a 4-octet Path
+    /// RFC 8050 section 4.1: the per-entry layout gains a 4-octet Path
     /// Identifier.
     pub const RIB_IPV4_UNICAST_ADDPATH: u16 = 8;
     pub const RIB_IPV4_MULTICAST_ADDPATH: u16 = 9;
     pub const RIB_IPV6_UNICAST_ADDPATH: u16 = 10;
     pub const RIB_IPV6_MULTICAST_ADDPATH: u16 = 11;
-    /// RFC 8050 §4.2: entries keep the RFC 6396 §4.3.3 layout; the
-    /// Path Identifier rides in the record's Add-Path NLRI.
+    /// RFC 8050 section 4.2: entries keep the RFC 6396 section 4.3.3 layout;
+    /// the Path Identifier rides in the record's Add-Path NLRI.
     pub const RIB_GENERIC_ADDPATH: u16 = 12;
 }
 
-/// BGP4MP subtypes (RFC 6396 §4.4).
+/// BGP4MP subtypes (RFC 6396 section 4.4).
 pub mod bgp4mp_subtype {
     pub const STATE_CHANGE: u16 = 0;
     pub const MESSAGE: u16 = 1;
     /// Deprecated pre-publication layout (Zebra `BGP4MP_ENTRY`,
-    /// RFC 6396 §B.2.6) — decodes as [`MrtRecord::Unknown`].
+    /// RFC 6396 section B.2.6) - decodes as [`MrtRecord::Unknown`].
     pub const ENTRY: u16 = 2;
     /// Deprecated pre-publication layout (Zebra `BGP4MP_SNAPSHOT`,
-    /// RFC 6396 §B.2.6) — decodes as [`MrtRecord::Unknown`].
+    /// RFC 6396 section B.2.6) - decodes as [`MrtRecord::Unknown`].
     pub const SNAPSHOT: u16 = 3;
     pub const MESSAGE_AS4: u16 = 4;
     pub const STATE_CHANGE_AS4: u16 = 5;
-    /// RFC 6396 §4.4.5: a locally generated message; the layout is
+    /// RFC 6396 section 4.4.5: a locally generated message; the layout is
     /// identical to [`MESSAGE`](Self::MESSAGE).
     pub const MESSAGE_LOCAL: u16 = 6;
-    /// RFC 6396 §4.4.6: a locally generated message; the layout is
+    /// RFC 6396 section 4.4.6: a locally generated message; the layout is
     /// identical to [`MESSAGE_AS4`](Self::MESSAGE_AS4).
     pub const MESSAGE_AS4_LOCAL: u16 = 7;
 }
@@ -168,12 +168,12 @@ pub struct Bgp4MpStateChange {
     pub common: Bgp4MpCommon,
     pub old_state: u16,
     pub new_state: u16,
-    /// MRT common-header timestamp (RFC 6396 §2), seconds. BGP4MP
+    /// MRT common-header timestamp (RFC 6396 section 2), seconds. BGP4MP
     /// records carry no other temporal data, so the decode path
     /// surfaces it here instead of dropping it.
     pub timestamp_s: u32,
     /// Microsecond fraction, `Some` only for `BGP4MP_ET` (type 17,
-    /// RFC 6396 §3) records.
+    /// RFC 6396 section 3) records.
     pub timestamp_us: Option<u32>,
 }
 
@@ -182,12 +182,12 @@ pub struct Bgp4MpStateChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bgp4MpMessage {
     pub common: Bgp4MpCommon,
-    /// Complete BGP message — 16-byte marker + length + type + body.
+    /// Complete BGP message - 16-byte marker + length + type + body.
     pub message: Vec<u8>,
-    /// MRT common-header timestamp (RFC 6396 §2), seconds.
+    /// MRT common-header timestamp (RFC 6396 section 2), seconds.
     pub timestamp_s: u32,
     /// Microsecond fraction, `Some` only for `BGP4MP_ET` (type 17,
-    /// RFC 6396 §3) records.
+    /// RFC 6396 section 3) records.
     pub timestamp_us: Option<u32>,
 }
 
@@ -217,13 +217,13 @@ impl MrtRecord {
 /// length(4).
 const HEADER_LEN: usize = 12;
 
-/// Upper bound on a single MRT record body. RFC 6396 §2 puts no
+/// Upper bound on a single MRT record body. RFC 6396 section 2 puts no
 /// maximum on the 4-octet Length field, and legitimate records
 /// exceed 64 KiB (a busy prefix held by hundreds of peers; a
 /// PEER_INDEX_TABLE with more than ~2 600 peers; an entry whose
 /// attributes fill most of the 16-bit Attribute Length). The bound
 /// below is a sanity fence against a hostile declared length growing
-/// the carryover without limit — four orders above the largest
+/// the carryover without limit - four orders above the largest
 /// records seen in public dumps.
 const MAX_RECORD_BODY: usize = 16 * 1024 * 1024;
 
@@ -278,7 +278,7 @@ impl MrtReader {
 
     /// Buffer raw bytes without decoding anything. Every byte fed is
     /// retained until a later [`Self::decode_slice`] or
-    /// [`Self::next_record`] consumes it — unlike `decode_slice`, a chunk
+    /// [`Self::next_record`] consumes it - unlike `decode_slice`, a chunk
     /// holding exactly one complete record does not pop that record
     /// out of the buffer.
     pub fn feed(&mut self, bytes: &[u8]) {
@@ -286,7 +286,7 @@ impl MrtReader {
         self.carryover.extend_from_slice(bytes);
     }
 
-    /// Decode the next complete buffered record, if any — the drain
+    /// Decode the next complete buffered record, if any - the drain
     /// side of a [`Self::feed`] / `next_record` loop. (Named
     /// `next_record`, not `next`, so the reader is not mistaken for
     /// an [`std::iter::Iterator`].)
@@ -347,7 +347,7 @@ fn decode_record(buf: &[u8]) -> Result<MrtRecord, ParseError> {
         msg_type::BGP4MP_ET => {
             // Same layout with a microsecond timestamp: the extra 4
             // bytes sit between the MRT header and the body (RFC
-            // 6396 §3).
+            // 6396 section 3).
             if body.len() < 4 {
                 return Ok(MrtRecord::Unknown { msg_type, subtype });
             }
@@ -372,11 +372,11 @@ fn decode_tdv2(subtype: u16, body: &[u8]) -> Result<MrtRecord, ParseError> {
             | tdv2_subtype::RIB_GENERIC_ADDPATH
     );
     match subtype {
-        // RFC 6396 §4.3.2: AFI/SAFI-specific RIB subtypes. The
+        // RFC 6396 section 4.3.2: AFI/SAFI-specific RIB subtypes. The
         // multicast variants share the entry layout with their
         // unicast counterparts; only the implicit AFI/SAFI differs.
         // The decoder dispatches on the prefix family the same way
-        // for both. RFC 8050 §4.1 Figure 1: the Add-Path subtypes
+        // for both. RFC 8050 section 4.1 Figure 1: the Add-Path subtypes
         // insert a 4-octet Path Identifier into every entry.
         tdv2_subtype::RIB_IPV4_UNICAST
         | tdv2_subtype::RIB_IPV4_UNICAST_ADDPATH
@@ -390,7 +390,7 @@ fn decode_tdv2(subtype: u16, body: &[u8]) -> Result<MrtRecord, ParseError> {
         | tdv2_subtype::RIB_IPV6_MULTICAST_ADDPATH => {
             Ok(MrtRecord::Rib(decode_rib_table(body, add_path, true)?))
         }
-        // RFC 6396 §4.3.3: RIB_GENERIC prepends an AFI (2 octets)
+        // RFC 6396 section 4.3.3: RIB_GENERIC prepends an AFI (2 octets)
         // and SAFI (1 octet) after the sequence number so the prefix
         // family is dynamic. Only AFI 1 (IPv4) and AFI 2 (IPv6) have
         // a known prefix layout here; an unknown AFI keeps the record
@@ -446,7 +446,7 @@ fn decode_peer_index_table(body: &[u8]) -> Result<PeerIndexTable, ParseError> {
     })
 }
 
-/// `RIB_*` body (RFC 6396 §4.3.2): sequence, prefix, entry count,
+/// `RIB_*` body (RFC 6396 section 4.3.2): sequence, prefix, entry count,
 /// entries. The caller passes `ipv6` because the AFI/SAFI-specific
 /// subtypes encode it implicitly in the subtype number; the generic
 /// subtype derives it from the wire AFI.
@@ -479,23 +479,23 @@ fn decode_rib_table(body: &[u8], add_path: bool, ipv6: bool) -> Result<RibTable,
     })
 }
 
-/// `RIB_GENERIC[_ADDPATH]` body (RFC 6396 §4.3.3): the same RIB
+/// `RIB_GENERIC[_ADDPATH]` body (RFC 6396 section 4.3.3): the same RIB
 /// layout as the AFI/SAFI-specific subtypes but with a 2-octet AFI
 /// and 1-octet SAFI inserted between the sequence number and the
-/// NLRI. The prefix family is derived from the AFI — IPv4 (AFI 1)
+/// NLRI. The prefix family is derived from the AFI - IPv4 (AFI 1)
 /// and IPv6 (AFI 2) are the only families whose NLRI layout this
 /// crate decodes; any other AFI keeps the record opaque.
 ///
-/// The SAFI is read for completeness (RFC 6396 §4.3.3 requires it
-/// on the wire) but does not influence the layout — the NLRI for a
+/// The SAFI is read for completeness (RFC 6396 section 4.3.3 requires it
+/// on the wire) but does not influence the layout - the NLRI for a
 /// given AFI is the same shape across SAFIs (unicast, multicast,
 /// MPLS-labeled, ...). A future caller that needs to surface the
 /// AFI/SAFI can extend [`RibTable`] with a separate field.
 ///
-/// RFC 8050 §4.2: the Add-Path generic subtype does NOT redefine
-/// the entries — the Path Identifier rides in the record's Add-Path
-/// NLRI (a 4-octet path id before the prefix, RFC 7911 §3), and the
-/// entries keep the RFC 6396 §4.3.3 layout. Every entry of the
+/// RFC 8050 section 4.2: the Add-Path generic subtype does NOT redefine
+/// the entries - the Path Identifier rides in the record's Add-Path
+/// NLRI (a 4-octet path id before the prefix, RFC 7911 section 3), and the
+/// entries keep the RFC 6396 section 4.3.3 layout. Every entry of the
 /// record shares that NLRI path id, so it is copied into each
 /// decoded entry's `path_id`.
 fn decode_rib_generic(body: &[u8], add_path: bool) -> Result<MrtRecord, ParseError> {
@@ -518,7 +518,7 @@ fn decode_rib_generic(body: &[u8], add_path: bool) -> Result<MrtRecord, ParseErr
             });
         }
     };
-    // RFC 8050 §4.2: the add-path NLRI is `path_id(4) + prefix`.
+    // RFC 8050 section 4.2: the add-path NLRI is `path_id(4) + prefix`.
     let path_id = if add_path { r.u32(ctx)? } else { 0 };
     let prefix = r.prefix(ipv6, ctx)?;
     let entry_count = r.u16(ctx)? as usize;
@@ -554,8 +554,8 @@ fn decode_bgp4mp(
     timestamp_us: Option<u32>,
 ) -> Result<MrtRecord, ParseError> {
     let ctx = "mrt.bgp4mp";
-    // RFC 6396 §4.4.5/§4.4.6: the _LOCAL subtypes (6, 7) use the
-    // MESSAGE / MESSAGE_AS4 layouts unchanged — they only mark the
+    // RFC 6396 section 4.4.5/section 4.4.6: the _LOCAL subtypes (6, 7) use the
+    // MESSAGE / MESSAGE_AS4 layouts unchanged - they only mark the
     // message as locally generated.
     let asn4 = matches!(
         subtype,
@@ -611,7 +611,7 @@ fn read_bgp4mp_common(
     };
     let ifindex = r.u16(ctx)?;
     let af = r.u16(ctx)?;
-    // RFC 6396 §4.4: the AFI names the endpoint address family —
+    // RFC 6396 section 4.4: the AFI names the endpoint address family -
     // AFI 1 (IPv4) or AFI 2 (IPv6). An unassigned AFI sizes both
     // endpoint addresses wrongly, so every field after them would
     // decode from the wrong offset; the record is rejected instead
@@ -743,15 +743,15 @@ pub fn encode_peer_index_table(
 
 /// Encode one `RIB_*` record. The subtype is derived from the prefix
 /// family and `table.add_path` (the AFI/SAFI-specific Add-Path
-/// subtypes of RFC 8050 §5.2; the generic Add-Path subtype's NLRI
+/// subtypes of RFC 8050 section 5.2; the generic Add-Path subtype's NLRI
 /// framing is not expressible here, so it is never selected).
 ///
 /// Each entry carries its own 16-bit Attribute Length (RFC 6396
-/// §4.3.4) and the record length is a 32-bit field, so a table with
+/// section 4.3.4) and the record length is a 32-bit field, so a table with
 /// many entries or a large aggregate attribute total is legal; only
 /// a single entry whose attribute set exceeds 65 535 octets is not.
 /// A prefix longer than its family's bit width is refused the same
-/// way — the reader side rejects it, so the writer must not emit it.
+/// way - the reader side rejects it, so the writer must not emit it.
 pub fn encode_rib_table(timestamp: u32, table: &RibTable) -> Result<Vec<u8>, EncodeError> {
     let subtype = match (table.prefix.is_ipv4(), table.add_path) {
         (true, false) => tdv2_subtype::RIB_IPV4_UNICAST,
@@ -806,21 +806,22 @@ fn put_prefix(out: &mut Vec<u8>, prefix: &Prefix) {
     }
 }
 
-/// Path-attribute flags octet: extended-length bit (RFC 4271 §4.3, bit 4).
+/// Path-attribute flags octet: extended-length bit (RFC 4271 section 4.3, bit
+/// 4).
 const ATTR_FLAG_EXT_LEN: u8 = 0x10;
 
 /// Encode core [`Attributes`] as the raw path-attribute TLV sequence
 /// RIB entries carry: each attribute is `flags | type | len[1|2] |
-/// value` per RFC 4271 §4.3 (extended-length bit `0x10` in the flags
+/// value` per RFC 4271 section 4.3 (extended-length bit `0x10` in the flags
 /// octet selects the 2-octet length form; otherwise the length is one
-/// octet). No `0xff` marker precedes the 2-octet length — the flag bit
+/// octet). No `0xff` marker precedes the 2-octet length - the flag bit
 /// is the selector, as the RFC specifies.
 pub fn encode_attributes(attrs: &lr_core::attr::Attributes) -> Vec<u8> {
     let mut out = Vec::new();
     for a in attrs.iter() {
         // librouting-private tags (the RFC 8277 label stack, the W6.3
         // exchange-plane record store, and the Loc-RIB-only metadata
-        // tags the router stamps — peer-health tier/stale, source
+        // tags the router stamps - peer-health tier/stale, source
         // address, IGP metric, protocol router ids) live in the
         // Loc-RIB only and must never appear in a dump: MRT attribute
         // sets hold wire-form path attributes, and a dump is
@@ -829,7 +830,7 @@ pub fn encode_attributes(attrs: &lr_core::attr::Attributes) -> Vec<u8> {
         if a.tag.0 >= 243 {
             continue;
         }
-        // RFC 6396 §4.3.4: inside a RIB entry the MP_REACH_NLRI
+        // RFC 6396 section 4.3.4: inside a RIB entry the MP_REACH_NLRI
         // attribute drops the AFI, SAFI and Reserved fields (they are
         // implied by the record header) and carries only the Next Hop
         // Address Length and Next Hop Address.
@@ -840,7 +841,7 @@ pub fn encode_attributes(attrs: &lr_core::attr::Attributes) -> Vec<u8> {
         } else {
             a.value
         };
-        // RFC 4271 §4.3 permits a two-octet length even for a short
+        // RFC 4271 section 4.3 permits a two-octet length even for a short
         // value. Preserve that encoding when rewriting dump attributes.
         let flags = if value.len() > 255 {
             a.flags | ATTR_FLAG_EXT_LEN
@@ -859,10 +860,10 @@ pub fn encode_attributes(attrs: &lr_core::attr::Attributes) -> Vec<u8> {
     out
 }
 
-/// Reduce an MP_REACH_NLRI value to the RFC 6396 §4.3.4 RIB-entry
+/// Reduce an MP_REACH_NLRI value to the RFC 6396 section 4.3.4 RIB-entry
 /// form: `next_hop_length + next_hop(s)`, with the AFI, SAFI,
 /// Reserved and NLRI removed. A value that does not parse as the full
-/// UPDATE form (AFI/SAFI/len/nh) is passed through unchanged — a
+/// UPDATE form (AFI/SAFI/len/nh) is passed through unchanged - a
 /// caller that already stored a reduced form must not lose its next
 /// hop.
 fn reduce_mp_reach(value: &[u8]) -> Vec<u8> {
@@ -871,7 +872,7 @@ fn reduce_mp_reach(value: &[u8]) -> Vec<u8> {
     // those next hops end. The full UPDATE form always carries the
     // four-octet AFI/SAFI/NH-length header before the next hops (plus
     // the Reserved octet after them), so its first octet is an AFI
-    // high byte — never a plausible next-hop length — and its length
+    // high byte - never a plausible next-hop length - and its length
     // can never equal `1 + nh_len`. Reading `value[3]` as the
     // next-hop length of an already-reduced value instead treated a
     // next-hop octet as the length and erased the next hop on a
@@ -897,10 +898,10 @@ fn reduce_mp_reach(value: &[u8]) -> Vec<u8> {
 }
 
 /// Decode a raw `flags | type | len | value` path-attribute sequence
-/// into an [`Attributes`](lr_core::attr::Attributes) set — the inverse
+/// into an [`Attributes`](lr_core::attr::Attributes) set - the inverse
 /// of [`encode_attributes`].
 ///
-/// Each entry in `bytes` is parsed per RFC 4271 §4.3: a one-octet
+/// Each entry in `bytes` is parsed per RFC 4271 section 4.3: a one-octet
 /// flags field, a one-octet attribute type, a one- or two-octet
 /// length (the two-octet form is selected by the extended-length
 /// flag bit `0x10` in the flags octet), and `len` value octets. A
@@ -1000,8 +1001,8 @@ impl<'a> Reader<'a> {
 
     /// Read `prefix_len` + packed octets into a [`Prefix`]. The
     /// trailing bits of the last octet are irrelevant per RFC 6396
-    /// §4.3.2 ("The value of trailing bits is irrelevant"), so they
-    /// are masked off — two encoders emitting the same prefix with
+    /// section 4.3.2 ("The value of trailing bits is irrelevant"), so they
+    /// are masked off - two encoders emitting the same prefix with
     /// different padding decode to equal `Prefix` values.
     fn prefix(&mut self, ipv6: bool, ctx: &'static str) -> Result<Prefix, ParseError> {
         let len = self.u8(ctx)?;
@@ -1061,7 +1062,7 @@ pub use interpret::{walk_attributes, AttrSummary};
 mod file {
     use super::{MrtReader, MrtRecord};
 
-    /// Parse a complete MRT file (any chunking is fine — records are
+    /// Parse a complete MRT file (any chunking is fine - records are
     /// length-framed). Trailing truncation is reported as an error: a
     /// trailing partial record means the dump was cut short, which a
     /// tool must not mistake for a clean parse.

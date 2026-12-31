@@ -99,11 +99,11 @@ def test_srv6_srh_roundtrip():
     srh = librouting.encode_srv6_srh(sids)
     # SRH length: 8 fixed + 2*16 segments = 40.
     assert len(srh) == 40
-    # Routing Type at offset 2 = 4 (RFC 8754 §2; IANA "IPv6 Routing
-    # Types" registry — 43 is the Routing header's Next Header value,
+    # Routing Type at offset 2 = 4 (RFC 8754 section 2; IANA "IPv6 Routing
+    # Types" registry - 43 is the Routing header's Next Header value,
     # a different field at a different layer).
     assert srh[2] == 4
-    # Decode back — the returned bytes are the segment list concatenated.
+    # Decode back - the returned bytes are the segment list concatenated.
     decoded = librouting.decode_srv6_srh(srh)
     assert decoded == sids
 
@@ -170,7 +170,7 @@ def test_set_add_path():
 
         # The session is in OpenSent (not established), so the setter
         # still works; once established it must fail. Establish it by
-        # feeding back nothing — instead check the error path with a
+        # feeding back nothing - instead check the error path with a
         # bogus session handle.
         try:
             r.set_add_path(9999, True)
@@ -264,7 +264,7 @@ def test_soft_reconfig_inbound_abi():
             pass
         # soft_reconfig_inbound on a session with the flag off is a
         # no-op (returns 0). An unknown session is also a no-op
-        # (returns 0) — the pre-policy RIB is empty for that origin.
+        # (returns 0) - the pre-policy RIB is empty for that origin.
         n = r.soft_reconfig_inbound(h)
         assert n == 0, f"soft_reconfig_inbound no-op when flag is off: got {n}"
         n = r.soft_reconfig_inbound(9999)
@@ -298,8 +298,8 @@ def test_next_hop_policy_abi():
 
 def test_roa_store_lifecycle():
     """The live ROA store (RFC 6482 / RFC 6811 / RFC 8210, ROADMAP-v3
-    D2.3): static layer replace, RTR delta batch with §5.6 duplicate
-    coalescing, §6 data-expiry clearing, and the three RFC 6811 §2
+    D2.3): static layer replace, RTR delta batch with section 5.6 duplicate
+    coalescing, section 6 data-expiry clearing, and the three RFC 6811 section 2
     outcomes."""
     s = librouting.RoaStore()
     try:
@@ -316,10 +316,10 @@ def test_roa_store_lifecycle():
         # max_length 26 authorizes the /26 but not a /27.
         assert s.validate("203.0.113.0/26", 64512) == librouting.ROA_VALID
         assert s.validate("203.0.113.0/27", 64512) == librouting.ROA_INVALID
-        # No origin AS (no AS_PATH) → not covered by any ROA.
+        # No origin AS (no AS_PATH) -> not covered by any ROA.
         assert s.validate("198.51.100.0/24", None) == librouting.ROA_NOT_FOUND
 
-        # One announce delta + a duplicate: RFC 8210 §5.6 coalescing.
+        # One announce delta + a duplicate: RFC 8210 section 5.6 coalescing.
         s.apply_deltas([
             (True, "192.0.2.0/24", 24, 64512),
             (True, "192.0.2.0/24", 24, 64512),
@@ -353,7 +353,7 @@ def test_roa_store_lifecycle():
 
 
 
-# ===== D4.4 — redistribution / aggregation / damping =====
+# ===== D4.4 - redistribution / aggregation / damping =====
 
 def test_add_redistribution_pipe_and_aggregates():
     with librouting.Router() as r:
@@ -449,7 +449,7 @@ def test_connected_route_lifecycle():
     """install_connected_v4/v6 + uninstall_connected_v4/v6 mirror BIRD
     `protocol direct` and FRR `redistribute connected`. Blackhole
     (next_hop=None), metric, and if_id are exercised; repeated
-    uninstall is an idempotent no-op — exactly the contract
+    uninstall is an idempotent no-op - exactly the contract
     `test_static_route_lifecycle` pins for the static surface."""
     with librouting.Router() as r:
         # Withdrawing a prefix that was never installed is a no-op.
@@ -561,7 +561,7 @@ def test_ospf_and_babel_sessions():
         except librouting.LrError:
             pass
 
-        # RFC 2328 §3.6: the backbone can never be a stub area.
+        # RFC 2328 section 3.6: the backbone can never be a stub area.
         try:
             r.add_ospf_session_ext(
                 r.OSPF_V2, 0x0A000001, 0, area_kind=r.AREA_STUB, default_metric=1000
@@ -747,9 +747,11 @@ def test_route_attribute_readers_and_replacers():
 
 def test_route_d5_4_attribute_readers():
     """Round-trip coverage for the D5.4 per-route BGP / Babel / OSPF
-    attribute readers (RFC 4271 §5.1 / RFC 4456 §8 / RFC 6514 §5 /
-    RFC 7311 / RFC 9231 §4 / RFC 8966 §3.2/§4.6.9 / RFC 2328 §16 /
-    RFC 5340 §4.1) that mirror the ``lr_route_*`` C ABI surface in
+    attribute readers (RFC 4271 section 5.1 / RFC 4456 section 8 / RFC 6514
+    section 5 /
+    RFC 7311 / RFC 9231 section 4 / RFC 8966 section 3.2/section 4.6.9 / RFC
+    2328 section 16 /
+    RFC 5340 section 4.1) that mirror the ``lr_route_*`` C ABI surface in
     crates/lr-ffi/src/route_attrs.rs."""
     rt = librouting.Route(([203, 0, 113, 0], 24), librouting.PROTO_BGP)
 
@@ -807,7 +809,7 @@ def test_route_d5_4_attribute_readers():
     assert rt.has_ospf_router_id() is False
     assert rt.ospf_router_id() is None
 
-    # LRXP exchange-plane readers (design §4–§5). The lr_route_lrxp_*
+    # LRXP exchange-plane readers (design sections 4-5). The lr_route_lrxp_*
     # C ABI surface is always compiled; without the exchange-plane
     # feature every reader returns the "absent / 0 / false" defaults
     # a route with no LRXP attribute would yield.
@@ -853,7 +855,7 @@ def test_filter_context_bgp_local_pref_override():
     rt = librouting.Route(([203, 0, 113, 0], 24), librouting.PROTO_BGP)
     rt.set_local_pref(100)
 
-    # The route's local_pref is 100 — the filter rejects.
+    # The route's local_pref is 100 - the filter rejects.
     f = librouting.compile_filter("py-lp", "if bgp.local_pref >= 200 then { accept; } else { reject; }")
     v, _ = f.evaluate(rt)
     assert v == librouting.FILTER_REJECT
@@ -899,9 +901,10 @@ def test_filter_dsl():
 
 def test_filter_dsl_ospf_metric1():
     """`ospf.metric1` reads `route.preference.metric` for OSPF routes
-    and `0` for non-OSPF routes (RFC 2328 §16 / RFC 5340 §4.1). The
-    binding exercises the full path — Python → FFI → Rust filter
-    eval → `lr-policy::ospf::metric1` accessor — so a regression in
+    and `0` for non-OSPF routes (RFC 2328 section 16 / RFC 5340 section 4.1).
+    The
+    binding exercises the full path - Python -> FFI -> Rust filter
+    eval -> `lr-policy::ospf::metric1` accessor - so a regression in
     any layer surfaces here."""
     # An OSPFv2 route with metric 200: the filter accepts via the
     # `defined()` + `> 100` arm.
@@ -925,7 +928,8 @@ def test_filter_dsl_ospf_metric1():
     bgp.set_metric(200)  # has no effect on `ospf.metric1`
     assert high.evaluate(bgp)[0] == librouting.FILTER_ACCEPT
 
-    # OSPFv3 also surfaces the metric (RFC 5340 §4.1 mirrors OSPFv2 §16).
+    # OSPFv3 also surfaces the metric (RFC 5340 section 4.1 mirrors OSPFv2
+    # section 16).
     ospf3 = librouting.Route(([0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 64), librouting.PROTO_OSPF3)
     ospf3.set_metric(220)
     v3_high = librouting.compile_filter(
@@ -937,10 +941,11 @@ def test_filter_dsl_ospf_metric1():
 
 def test_filter_dsl_ospf_metric2():
     """`ospf.metric2` reads the private `LrOspfMetric2` path-attribute
-    tag (RFC 2328 §16.4 / RFC 5340 §4.8.5) the OSPF route computation
+    tag (RFC 2328 section 16.4 / RFC 5340 section 4.8.5) the OSPF route
+    computation
     attaches to type-2 external routes. The binding exercises the
-    FFI surface — Python → C ABI → Rust filter eval →
-    `lr-policy::ospf::metric2` accessor — so a regression in any
+    FFI surface - Python -> C ABI -> Rust filter eval ->
+    `lr-policy::ospf::metric2` accessor - so a regression in any
     layer surfaces here.
 
     The "present" path (a route carrying the `LrOspfMetric2`
@@ -951,13 +956,13 @@ def test_filter_dsl_ospf_metric2():
     integration test (which populates the attribute via the OSPF
     route computation, the only producer). The binding cannot
     reach that path because the C ABI does not expose a setter for
-    the `LrOspfMetric2` tag — embedders read the field but never
+    the `LrOspfMetric2` tag - embedders read the field but never
     inject it; the OSPF daemon is the only producer. The binding
     test pins the "absent" path (the FFI surface, the parser, the
     protocol-kind fast path, and the absence-handling default),
     which is the layer an embedder's regression would surface
     through."""
-    # An OSPFv2 route without the `LrOspfMetric2` attribute — i.e.
+    # An OSPFv2 route without the `LrOspfMetric2` attribute - i.e.
     # an intra-area, inter-area or type-1 external route (the OSPF
     # route computation only attaches the tag for type-2
     # externals). `defined(ospf.metric2)` is false, so the `&&`
@@ -977,7 +982,7 @@ def test_filter_dsl_ospf_metric2():
     )
     assert read_zero.evaluate(ospf)[0] == librouting.FILTER_ACCEPT
 
-    # OSPFv3 mirrors OSPFv2 (RFC 5340 §4.8.5 mirrors §16.4) — same
+    # OSPFv3 mirrors OSPFv2 (RFC 5340 section 4.8.5 mirrors section 16.4) - same
     # absence-handling default.
     ospf3 = librouting.Route(
         ([0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 64),
@@ -995,7 +1000,7 @@ def test_filter_dsl_ospf_metric2():
     # protocol-kind fast path rejects non-OSPF routes before the
     # attribute lookup), so the `&&` short-circuits and the route
     # is accepted. The protocol-kind fast path is the same shape
-    # `ospf.metric1` exposes — defensive, in case a non-OSPF route
+    # `ospf.metric1` exposes - defensive, in case a non-OSPF route
     # somehow carries the attribute (the OSPF route computation
     # never attaches the tag to a non-OSPF route, but a hand-crafted
     # test route that violates the invariant still reads as 0).
@@ -1006,22 +1011,23 @@ def test_filter_dsl_ospf_metric2():
 
 def test_filter_dsl_ospf_tag():
     """`ospf.tag` reads the route's external route tag (RFC 2328
-    §A.4.5 bullet h / RFC 3101 §2.3 / RFC 5340 §A.4.7 T bit /
-    RFC 8362 §3.6 External-Prefix sub-TLV 3) the OSPF route
+    section A.4.5 bullet h / RFC 3101 section 2.3 / RFC 5340 section A.4.7 T bit
+    /
+    RFC 8362 section 3.6 External-Prefix sub-TLV 3) the OSPF route
     computation populates from the LSA's tag for external routes.
-    The binding exercises the FFI surface — Python → C ABI → Rust
-    filter eval → `lr-policy::ospf::tag` accessor — so a regression
+    The binding exercises the FFI surface - Python -> C ABI -> Rust
+    filter eval -> `lr-policy::ospf::tag` accessor - so a regression
     in any layer surfaces here.
 
     Unlike `ospf.metric2` (whose `LrOspfMetric2` attribute has no
-    C ABI setter — the OSPF daemon is the only producer), `ospf.tag`
+    C ABI setter - the OSPF daemon is the only producer), `ospf.tag`
     reads the existing `Route::tag` field, which the C ABI exposes
     via `lr_route_set_tag`. The binding can therefore exercise
-    both the "absent" path (no tag set — the default for an
+    both the "absent" path (no tag set - the default for an
     intra-area / inter-area OSPF route) and the "present" path (a
     tag set via `set_tag`, mirroring what `ospf_recompute` attaches
     for an external route whose LSA carried a tag)."""
-    # An OSPFv2 route without a tag — i.e. an intra-area /
+    # An OSPFv2 route without a tag - i.e. an intra-area /
     # inter-area route (the OSPF route computation leaves
     # `Route::tag = None` for those). `defined(ospf.tag)` is false,
     # so the `&&` short-circuits and the route is accepted;
@@ -1040,7 +1046,7 @@ def test_filter_dsl_ospf_tag():
     )
     assert read_zero.evaluate(ospf)[0] == librouting.FILTER_ACCEPT
 
-    # An OSPFv2 route with a tag set via `set_tag` — mirrors the
+    # An OSPFv2 route with a tag set via `set_tag` - mirrors the
     # shape `ospf_recompute` attaches for an external route whose
     # LSA carried a tag. `defined(ospf.tag)` is true; the canonical
     # idiom `if defined(ospf.tag) && ospf.tag == 3735928559 then
@@ -1056,9 +1062,9 @@ def test_filter_dsl_ospf_tag():
     assert reject_tagged.evaluate(ospf_tagged)[0] == librouting.FILTER_REJECT
 
     # A v2 external with the default zero tag is "present but
-    # zero" — `defined(ospf.tag)` is true (the v2 LSA body always
+    # zero" - `defined(ospf.tag)` is true (the v2 LSA body always
     # carries a 4-byte tag, zero being well-formed per RFC 2328
-    # §A.4.5), and `ospf.tag == 0` reads 0.
+    # section A.4.5), and `ospf.tag == 0` reads 0.
     ospf_zero_tag = librouting.Route(([203, 0, 113, 0], 24), librouting.PROTO_OSPF)
     ospf_zero_tag.set_metric(10)
     ospf_zero_tag.set_tag(0)
@@ -1073,8 +1079,8 @@ def test_filter_dsl_ospf_tag():
     # not match a route with no tag).
     assert defined_zero.evaluate(ospf)[0] == librouting.FILTER_REJECT
 
-    # OSPFv3 mirrors OSPFv2 (RFC 5340 §A.4.7 T bit mirrors §A.4.5)
-    # — the v3 form surfaces `Some(t)` when the T bit is set, so a
+    # OSPFv3 mirrors OSPFv2 (RFC 5340 section A.4.7 T bit mirrors section A.4.5)
+    # - the v3 form surfaces `Some(t)` when the T bit is set, so a
     # `set_tag` call mirrors the T-bit-set case.
     ospf3_tagged = librouting.Route(
         ([0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 64),
@@ -1102,7 +1108,7 @@ def test_filter_dsl_ospf_tag():
     # BIRD's eattr absence on non-OSPF routes), so the `&&`
     # short-circuits and the route is accepted. The `set_tag` call
     # is the legitimate case where `Route::tag` carries an
-    # operator-assigned tag for OSPF redistribution — `ospf.tag`
+    # operator-assigned tag for OSPF redistribution - `ospf.tag`
     # on the BGP route still reads as `0` / not-defined because
     # the protocol-kind fast path rejects non-OSPF routes.
     bgp = librouting.Route(([203, 0, 113, 0], 24), librouting.PROTO_BGP)
@@ -1118,11 +1124,12 @@ def test_filter_dsl_ospf_tag():
 
 def test_filter_dsl_ospf_router_id():
     """`ospf.router_id` reads the private `LrOspfRouterId` path-attribute
-    tag (RFC 2328 §A.4 `Advertising Router` field / RFC 5340 §A.4 the
+    tag (RFC 2328 section A.4 `Advertising Router` field / RFC 5340 section A.4
+    the
     same field on every v3 LSA) the OSPF route computation attaches to
     every OSPFv2 / OSPFv3 route with a known originating LSA. The
-    binding exercises the FFI surface — Python → C ABI → Rust filter
-    eval → `lr-policy::ospf::router_id` accessor — so a regression in
+    binding exercises the FFI surface - Python -> C ABI -> Rust filter
+    eval -> `lr-policy::ospf::router_id` accessor - so a regression in
     any layer surfaces here.
 
     The "present" path (a route carrying the `LrOspfRouterId`
@@ -1133,16 +1140,16 @@ def test_filter_dsl_ospf_router_id():
     integration test (which populates the attribute via the OSPF
     route computation, the only producer). The binding cannot reach
     that path because the C ABI does not expose a setter for the
-    `LrOspfRouterId` tag — embedders read the field but never inject
+    `LrOspfRouterId` tag - embedders read the field but never inject
     it; the OSPF daemon is the only producer. The binding test pins
     the "absent" path (the FFI surface, the parser, the
     protocol-kind fast path, and the absence-handling default),
     which is the layer an embedder's regression would surface
     through."""
-    # An OSPFv2 route without the `LrOspfRouterId` attribute — i.e.
+    # An OSPFv2 route without the `LrOspfRouterId` attribute - i.e.
     # a synthetic test route (the OSPF route computation would
     # attach the attribute for every received OSPF route per RFC
-    # 2328 §A.4). `defined(ospf.router_id)` is false, so the `&&`
+    # 2328 section A.4). `defined(ospf.router_id)` is false, so the `&&`
     # short-circuits and the route is accepted; `ospf.router_id == 0`
     # reads the unwrap_or(0) default (mirrors BIRD's eattr default
     # for an unattached `ospf_router_id` reference).
@@ -1160,7 +1167,7 @@ def test_filter_dsl_ospf_router_id():
     )
     assert read_zero.evaluate(ospf)[0] == librouting.FILTER_ACCEPT
 
-    # OSPFv3 mirrors OSPFv2 (RFC 5340 §A.4 mirrors §A.4) — same
+    # OSPFv3 mirrors OSPFv2 (RFC 5340 section A.4 mirrors section A.4) - same
     # absence-handling default.
     ospf3 = librouting.Route(
         ([0x20, 0x01, 0x0D, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 64),
@@ -1178,7 +1185,7 @@ def test_filter_dsl_ospf_router_id():
     # (the protocol-kind fast path rejects non-OSPF routes before
     # the attribute lookup), so the `&&` short-circuits and the
     # route is accepted. The protocol-kind fast path is the same
-    # shape `ospf.metric1` / `ospf.metric2` expose — defensive, in
+    # shape `ospf.metric1` / `ospf.metric2` expose - defensive, in
     # case a non-OSPF route somehow carries the attribute (the OSPF
     # route computation never attaches the tag to a non-OSPF route,
     # but a hand-crafted test route that violates the invariant
@@ -1190,11 +1197,12 @@ def test_filter_dsl_ospf_router_id():
 
 def test_filter_dsl_babel_metric():
     """`babel.metric` reads `route.preference.metric` for Babel routes
-    and `0` for non-Babel routes (RFC 8966 §3.2 + §3.4.3 — the value
+    and `0` for non-Babel routes (RFC 8966 section 3.2 + section 3.4.3 - the
+    value
     the Update TLV advertised, folded into `route.preference.metric`
     by the Babel route computation after applying the receiver-side
-    link cost). The binding exercises the full path — Python → FFI
-    → Rust filter eval → `lr-policy::babel::metric` accessor — so a
+    link cost). The binding exercises the full path - Python -> FFI
+    -> Rust filter eval -> `lr-policy::babel::metric` accessor - so a
     regression in any layer surfaces here."""
     babel = librouting.Route(([203, 0, 113, 0], 24), librouting.PROTO_BABEL)
     babel.set_metric(192)
@@ -1224,11 +1232,11 @@ def test_filter_dsl_babel_metric():
 
 def test_filter_dsl_babel_seqno():
     """`babel.seqno` reads the private `LrBabelSeqno` path-attribute
-    tag (RFC 8966 §3.2 + §4.6.9 — the 16-bit unsigned sequence
+    tag (RFC 8966 section 3.2 + section 4.6.9 - the 16-bit unsigned sequence
     number carried in every Update TLV) the Babel route
     computation attaches to every Babel route it publishes. The
-    binding exercises the FFI surface — Python → C ABI → Rust
-    filter eval → `lr-policy::babel::seqno` accessor — so a
+    binding exercises the FFI surface - Python -> C ABI -> Rust
+    filter eval -> `lr-policy::babel::seqno` accessor - so a
     regression in any layer surfaces here.
 
     The "present" path (a route carrying the `LrBabelSeqno`
@@ -1239,7 +1247,7 @@ def test_filter_dsl_babel_seqno():
     integration test (which populates the attribute via the Babel
     route computation, the only producer). The binding cannot
     reach that path because the C ABI does not expose a setter
-    for the `LrBabelSeqno` tag — embedders read the field but
+    for the `LrBabelSeqno` tag - embedders read the field but
     never inject it; the Babel daemon is the only producer. The
     binding test pins the "absent" path (the FFI surface, the
     parser, the protocol-kind fast path, and the
@@ -1265,12 +1273,12 @@ def test_filter_dsl_babel_seqno():
 
 def test_filter_dsl_babel_router_id():
     """`babel.router_id` reads the private `LrBabelRouterId`
-    path-attribute tag (RFC 8966 §3.2 + §4.6.8 — the 64-bit
+    path-attribute tag (RFC 8966 section 3.2 + section 4.6.8 - the 64-bit
     EUI-64-style Router-ID carried in every Update TLV's
     Router-Id TLV) the Babel route computation attaches to
     every Babel route it publishes. The binding exercises the
-    FFI surface — Python → C ABI → Rust filter eval →
-    `lr-policy::babel::router_id` accessor — so a regression in
+    FFI surface - Python -> C ABI -> Rust filter eval ->
+    `lr-policy::babel::router_id` accessor - so a regression in
     any layer surfaces here.
 
     The "present" path (a route carrying the `LrBabelRouterId`
@@ -1281,7 +1289,7 @@ def test_filter_dsl_babel_router_id():
     integration test (which populates the attribute via the Babel
     route computation, the only producer). The binding cannot
     reach that path because the C ABI does not expose a setter
-    for the `LrBabelRouterId` tag — embedders read the field but
+    for the `LrBabelRouterId` tag - embedders read the field but
     never inject it; the Babel daemon is the only producer. The
     binding test pins the "absent" path (the FFI surface, the
     parser, the protocol-kind fast path, and the
@@ -1373,7 +1381,7 @@ def test_bgp_message_decode_open_16bit_no_capability():
     wire = librouting.encode_open(64512, 90, "10.0.0.1", as4=False)
     with librouting.BgpMessage.decode(wire) as m:
         assert m.kind() == librouting.BGP_MSG_OPEN
-        # No Four-Octet-AS capability → the 16-bit field is the answer.
+        # No Four-Octet-AS capability -> the 16-bit field is the answer.
         assert m.open_my_as() == 64512
         assert m.open_param_count() == 0
 
@@ -1453,14 +1461,14 @@ def test_bgp_message_decode_update_announce():
 
 
 def test_bgp_message_decode_keepalive():
-    """KEEPALIVE: variant tag only — no fields to read."""
+    """KEEPALIVE: variant tag only - no fields to read."""
     wire = librouting.encode_keepalive()
     with librouting.BgpMessage.decode(wire) as m:
         assert m.kind() == librouting.BGP_MSG_KEEPALIVE
 
 
 def test_bgp_message_mp_reach_readers():
-    """MP_REACH_NLRI readers on BgpMessage (RFC 4760 §3).
+    """MP_REACH_NLRI readers on BgpMessage (RFC 4760 section 3).
 
     The C ABI has no `lr_bgp_encode_update_mp_reach_v6` helper, so the
     byte sequence is hard-coded from the Rust encoder (see codec.rs
@@ -1518,7 +1526,7 @@ def test_bgp_message_mp_reach_readers():
 
 
 def test_bgp_message_mp_unreach_readers():
-    """MP_UNREACH_NLRI readers on BgpMessage (RFC 4760 §4).
+    """MP_UNREACH_NLRI readers on BgpMessage (RFC 4760 section 4).
 
     Hard-coded byte sequence from the Rust encoder (see codec.rs inline
     test `mp_unreach_round_trip_ipv6`); two IPv6 NLRI entries to
@@ -1559,7 +1567,7 @@ def test_bgp_message_mp_readers_absent_on_plain_update():
 
 
 def test_bgp_message_decode_rejects_truncated():
-    """4 bytes cannot fit a 19-byte BGP header — decode must raise."""
+    """4 bytes cannot fit a 19-byte BGP header - decode must raise."""
     try:
         librouting.BgpMessage.decode(b"\xff\xff\xff\xff")
     except librouting.LrError:
@@ -1673,7 +1681,7 @@ def test_bgp_session_identity_hash_changes_on_session_add():
 
 
 def test_drain_ospf_grace_events_empty():
-    """No GR events on a fresh router — drain returns []."""
+    """No GR events on a fresh router - drain returns []."""
     with librouting.Router() as r:
         assert r.drain_ospf_grace_events() == []
 
@@ -1721,7 +1729,7 @@ def test_router_close_shutdown_session_unknown_handle():
             r.shutdown_session(99999)
         except librouting.LrError:
             pass
-        # The RFC 4486 §4.1 subcode variants share the shape.
+        # The RFC 4486 section 4.1 subcode variants share the shape.
         try:
             r.reset_session(99999)
         except librouting.LrError:
@@ -1734,9 +1742,9 @@ def test_router_close_shutdown_session_unknown_handle():
 
 def test_router_session_close_subcodes():
     """reset_session / deconfigure_session / shutdown_session queue a
-    NOTIFICATION with the RFC 4486 §4.1 Cease subcode each variant is
+    NOTIFICATION with the RFC 4486 section 4.1 Cease subcode each variant is
     defined to carry (4 Administrative Reset, 3 Peer De-configured,
-    2 Administrative Shutdown) — the wire-level contract the daemon's
+    2 Administrative Shutdown) - the wire-level contract the daemon's
     configuration reload drives through the same router API."""
     with librouting.Router() as r:
         for closer, subcode in (

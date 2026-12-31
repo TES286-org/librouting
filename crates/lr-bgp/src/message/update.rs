@@ -1,4 +1,4 @@
-//! UPDATE message (RFC 4271 §4.3 + RFC 4271 §5 path attributes).
+//! UPDATE message (RFC 4271 section 4.3 + RFC 4271 section 5 path attributes).
 
 use lr_core::addr::Prefix;
 use lr_core::nlri::NlriFamily;
@@ -9,7 +9,7 @@ use crate::path::{PathAttribute, PathAttributes};
 ///
 /// When Add-Path is negotiated for the entry's address family, the wire
 /// encoding of each NLRI is a 4-octet path identifier followed by the
-/// prefix (RFC 7911 §4.3); otherwise only the prefix is encoded and
+/// prefix (RFC 7911 section 4.3); otherwise only the prefix is encoded and
 /// `path_id` is meaningless on the wire. `path_id == 0` is the customary
 /// "no add-path discrimination" value for single-path operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -24,7 +24,7 @@ impl Nlri {
         Self { path_id: 0, prefix }
     }
 
-    /// An Add-Path-identified entry (RFC 7911 §4.3).
+    /// An Add-Path-identified entry (RFC 7911 section 4.3).
     pub const fn new(path_id: u32, prefix: Prefix) -> Self {
         Self { path_id, prefix }
     }

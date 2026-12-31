@@ -1,4 +1,4 @@
-# FFI design — `lr-ffi`
+# FFI design - `lr-ffi`
 
 Read this before adding an entry point to `crates/lr-ffi`, or before
 embedding the library from C and needing to know why the ABI is shaped
@@ -53,7 +53,7 @@ in `guarded`
 the body inside `catch_unwind` with `AssertUnwindSafe` and returns a
 fallback when the body panics. The handful of constant and peek-only
 exports (`lr_abi_version`, the last-error peekers, the error-code
-tables) return without the barrier — none of them runs code that can
+tables) return without the barrier - none of them runs code that can
 pan. On a caught panic:
 
 1. `set_last_error` records `"panic caught in FFI"` in the thread-local
@@ -66,7 +66,7 @@ pan. On a caught panic:
 
 `LR_ERR_PANIC` in [`crates/lr-ffi/src/error.rs`](../crates/lr-ffi/src/error.rs)
 is the Rust name for `-4`. It is a Rust `pub const`, not a macro in the C
-header — see §4.
+header - see section 4.
 
 ### What the barrier does not catch
 
@@ -144,7 +144,7 @@ The pipeline:
    - `export.exclude` for `LrError` and `lr_error_t`. cbindgen emits
      `LrError` as a C23 fixed-width enum whose pre-C23 fallback
      (`typedef int32_t LrError`) conflicts with the enum definition. No
-     entry point uses the type — they return plain `int32_t` — so the
+     entry point uses the type - they return plain `int32_t` - so the
      exclusion keeps the header portable.
    - `after_includes`: the `#define` blocks for `LR_PROTO_*`,
      `LR_METRIC_*`, `LR_EVENT_*` and `LR_MAX_PREFIX_*`. cbindgen cannot
@@ -154,7 +154,7 @@ The pipeline:
 4. When `DOCS_RS` is set, `build.rs` returns before writing: the docs.rs
    filesystem is read-only and the header is not needed there.
 
-If cbindgen fails, `build.rs` prints `cargo:warning=cbindgen failed: …`
+If cbindgen fails, `build.rs` prints `cargo:warning=cbindgen failed: ...`
 and the build continues against the header already on disk.
 
 ### What the header defines beyond the exported items
@@ -166,8 +166,8 @@ preprocessor macro rather than an enum, so the set can grow without
 breaking a C consumer.
 
 There is deliberately no `LR_ERR_ABI_MISMATCH`: error values reach C
-as `int32_t` return codes plus `lr_last_error()`, and §10 gives the
-convention. The header *does* define `LR_ABI_VERSION` — the constant
+as `int32_t` return codes plus `lr_last_error()`, and section 10 gives the
+convention. The header *does* define `LR_ABI_VERSION` - the constant
 `lr_abi_version()` returns at runtime, generated from
 `lr_core::ABI_VERSION` by `build.rs`, so it cannot drift from the
 library the header was built with. Adding a macro to `after_includes`
@@ -213,7 +213,7 @@ the panic barrier, so the C side cannot reach the internals at all.
 `lr_router_t` wraps a `Mutex` because the router is the shared state every
 entry point touches. `lr_roa_store_t` needs no lock: `RoaStore` is
 already `Send + Sync`, and validation reads a read-locked `Arc` snapshot.
-The policy objects are single-threaded by construction — the embedder
+The policy objects are single-threaded by construction - the embedder
 builds one, hands it to the router or evaluates it, and does not share it.
 
 ### The destroy contract
@@ -223,7 +223,7 @@ builds one, hands it to the router or evaluates it, and does not share it.
 1. **Must not run concurrently with any other call on the same handle.**
    The `Mutex` is not reentrant, and a destroy that overlaps a call in
    flight is a use-after-free.
-2. **Must not be called from a thread that holds the handle's lock** — for
+2. **Must not be called from a thread that holds the handle's lock** - for
    example from a hook or sink that runs under `lock_router`.
 3. **Must not be called twice.** A double destroy is a double free.
 
@@ -256,8 +256,8 @@ lock and must not re-enter it either.
 
 A panic while the lock is held poisons the mutex. From then on
 `lock_router` returns `None` and every entry point on that router fails.
-The barrier in §2 prevents most panics from reaching that state, but a
-panic that originates outside Rust cannot be recovered from — treat the
+The barrier in section 2 prevents most panics from reaching that state, but a
+panic that originates outside Rust cannot be recovered from - treat the
 handle as poisoned. `lock_router` carries the full note
 ([`crates/lr-ffi/src/handle.rs`](../crates/lr-ffi/src/handle.rs)).
 
@@ -311,27 +311,26 @@ for (;;) {
 
 | Handle | Concurrency |
 | --- | --- |
-| `lr_router_t` | Calls serialise on the internal `Mutex`; the lock is not reentrant (§6) and destroy must not overlap |
+| `lr_router_t` | Calls serialise on the internal `Mutex`; the lock is not reentrant (section 6) and destroy must not overlap |
 | `lr_roa_store_t` | `Send + Sync`; validation reads a snapshot and never blocks a writer |
 | `lr_damping_t` | `Arc<Mutex<DampingTable>>` shared with the import hook, so decay may run on another thread |
 | Policy objects | No lock; build and use on one thread at a time |
 
 Two consequences matter to an embedder.
 
-An `lr_router_t` is safe to call from several threads in the sense that
-the calls serialise rather than corrupt each other, but the deadlock and
-destroy rules in §5 and §6 mean the practical design is one thread per
-router. `lr_damping_decay` is the exception worth using from a second
-thread: the damping table is behind its own `Arc<Mutex>`, and destroying
-the handle releases only the embedder's reference while the hook keeps
-its own.
+An `lr_router_t` is safe to call from several threads in the sense that the
+calls serialise rather than corrupt each other, but the deadlock and destroy
+rules in section 5 and section 6 mean the practical design is one thread per
+router. `lr_damping_decay` is the exception worth using from a second thread:
+the damping table is behind its own `Arc<Mutex>`, and destroying the handle
+releases only the embedder's reference while the hook keeps its own.
 
-Every stateful handle outside the table — the BGP peer, the incremental
-codec families, the Babel tables, the LDP discovery and engine — is
+Every stateful handle outside the table - the BGP peer, the incremental
+codec families, the Babel tables, the LDP discovery and engine - is
 confined to one thread: the Rust object behind it carries mutable state
 with no lock (`lr_bgp_peer_t` is a plain `&mut` borrow away from a data
 race), so calls from two threads at once are undefined behaviour. The
-stateless entry points — the one-shot decoders, the address helpers —
+stateless entry points - the one-shot decoders, the address helpers -
 retain no state between calls, so any thread may call them. The
 per-handle doc comments in the header restate the rule where it bites.
 
@@ -368,7 +367,7 @@ reachable through the C ABI.
 What is not exposed is the engines' I/O. The LDP engine, the BFD
 supervisor and the BMP collector are daemon-driven: the daemon owns
 the sockets, the timers and the thread. No entry point advertises a
-capability the library does not have — an embedder driving the LDP
+capability the library does not have - an embedder driving the LDP
 engine through the C ABI feeds it datagrams and ticks it, the same
 contract the daemon's loop keeps. Read
 [`include/lr_ffi.h`](../include/lr_ffi.h) for the current entry point
@@ -376,7 +375,7 @@ list rather than a list copied here.
 
 ### The exchange-plane surface
 
-The `exchange-plane` feature lives in three crates —
+The `exchange-plane` feature lives in three crates -
 [`lr-bgp`](../crates/lr-bgp/Cargo.toml) (the wire codec),
 [`lr-policy`](../crates/lr-policy/Cargo.toml) (the filter DSL surface)
 and
@@ -390,7 +389,7 @@ C ABI does not expose it: it is daemon-only by design. See
 
 Every entry point returns `int32_t` or `int64_t`: `0` on success and a
 negative value on failure. A handful of calls use a positive result that
-is not a failure — `lr_router_withdraw_v4` and `lr_router_uninstall_static_v4`
+is not a failure - `lr_router_withdraw_v4` and `lr_router_uninstall_static_v4`
 return `1` when the prefix was not locally originated or was not static,
 `lr_router_request_route_refresh` returns `1` when a refresh was queued,
 and `lr_damping_decay` and `lr_router_soft_reconfig_inbound` return a
@@ -407,7 +406,7 @@ if (lr_router_add_bgp_session(r, 64512, 64513, bid, 90, 0, 1, &session) != 0) {
 ```
 
 `lr_last_error()` returns a NUL-terminated UTF-8 string that is valid
-until the next FFI call on the same thread — copy it if you need to keep
+until the next FFI call on the same thread - copy it if you need to keep
 it. It is empty when no call has failed on that thread.
 
 `crates/lr-ffi/src/error.rs` names the values on the Rust side, and the
@@ -423,19 +422,19 @@ header defines the matching `LR_ERR_*` macros:
 | `-5` | `LR_ERR_CODEC` | `Codec` (SRv6 entry points only) |
 | `-6` | `LR_ERR_OTHER` | `Other` |
 
-The enum itself is not exported to C (§4), so the macros are the C-side
+The enum itself is not exported to C (section 4), so the macros are the C-side
 contract. Two names need care:
 
 - **`-3`** is also the documented code for a malformed argument on many
   entry points, not only for a string that was not valid UTF-8.
 - **`-5`** is `LR_ERR_CODEC`. It is **not** a general
   error code: only the codec-class entry points return it for their own
-  encode/decode failures — the SRv6 SRH pair, the wire decoders
+  encode/decode failures - the SRv6 SRH pair, the wire decoders
   (`lr_bgp_decode`, `lr_bfd_decode`, `lr_ospf_decode_*`, `lr_babel_*`,
   `lr_ldp_decode`, `lr_bmp_decode`), the `lr_*_codec_*` /
   `lr_mrt_reader_*` families and the packet feeders, as their doc
   comments in the header state. There is no `AbiMismatch` variant and
-  no entry point performs a compatibility check — the ABI check is the
+  no entry point performs a compatibility check - the ABI check is the
   embedder's, below.
 
 ### Checking the ABI version
@@ -448,4 +447,4 @@ from the library). An embedder that cares calls `lr_abi_version()` at
 startup and compares it against the macro the header it compiled
 against carries. A mismatch means the loaded shared library was built
 from different source than the header; nothing resets or degrades on
-its own — the embedder decides what to do.
+its own - the embedder decides what to do.

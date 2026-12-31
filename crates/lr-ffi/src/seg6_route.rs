@@ -1,17 +1,17 @@
-//! SRv6 netlink route-table FFI — `lr_seg6_route_*` /
+//! SRv6 netlink route-table FFI - `lr_seg6_route_*` /
 //! `lr_seg6_local_route_*` / `lr_seg6_netlink_*`.
 //!
 //! Mirrors the public Rust API of `lr_osroute::seg6_route`:
 //!
-//! - [`Seg6Route`] — `seg6` lwtunnel encap route ("to reach `prefix`,
+//! - [`Seg6Route`] - `seg6` lwtunnel encap route ("to reach `prefix`,
 //!   push this SRH").
-//! - [`Seg6LocalRoute`] — `seg6local` endpoint route ("when a packet
+//! - [`Seg6LocalRoute`] - `seg6local` endpoint route ("when a packet
 //!   arrives addressed to `sid`, run this behavior").
-//! - [`Seg6Netlink`] — `NETLINK_ROUTE` backend for installing /
+//! - [`Seg6Netlink`] - `NETLINK_ROUTE` backend for installing /
 //!   deleting both route kinds.
-//! - [`Seg6EncapMode`] — `Inline` (insert SRH) vs `Encap` (outer
+//! - [`Seg6EncapMode`] - `Inline` (insert SRH) vs `Encap` (outer
 //!   IPv6 + SRH).
-//! - [`Seg6RouteError`] — backend error enum.
+//! - [`Seg6RouteError`] - backend error enum.
 //!
 //! The previous FFI surface only exposed
 //! [`lr_osroute_seg6_enabled`] (the global capability check) via
@@ -21,9 +21,9 @@
 //! # Surface
 //!
 //! Constants:
-//! - `LR_SEG6_ENCAP_INLINE` / `LR_SEG6_ENCAP_ENCAP` — `Seg6EncapMode`
+//! - `LR_SEG6_ENCAP_INLINE` / `LR_SEG6_ENCAP_ENCAP` - `Seg6EncapMode`
 //!   wire values (mirrors `uapi/linux/seg6_iptunnel.h`).
-//! - `LR_SEG6_ERR_*` — `Seg6RouteError` discriminants (positive
+//! - `LR_SEG6_ERR_*` - `Seg6RouteError` discriminants (positive
 //!   integers; the global `LR_ERR_*` codes remain negative).
 //!
 //! `Seg6Route`:
@@ -36,12 +36,12 @@
 //! - `lr_seg6_local_route_new(sid, behavior_wire) -> lr_seg6_local_route_t`
 //! - `lr_seg6_local_route_set_if_index` / `_set_nh4` / `_set_nh6` /
 //!   `_set_iif` / `_set_oif` / `_set_table` / `_set_vrf_table` /
-//!   `_set_srh` — builder-style mutators.
+//!   `_set_srh` - builder-style mutators.
 //! - `lr_seg6_local_route_free(r)`
 //!
 //! `Seg6Netlink`:
 //! - `lr_seg6_netlink_connect() -> lr_seg6_netlink_t` (NULL on
-//!   failure — call `lr_seg6_route_err_code` for the discriminant).
+//!   failure - call `lr_seg6_route_err_code` for the discriminant).
 //! - `lr_seg6_netlink_add_seg6_route(nl, route) -> i32`
 //! - `lr_seg6_netlink_delete_seg6_route(nl, prefix) -> i32`
 //! - `lr_seg6_netlink_add_seg6local_route(nl, route) -> i32`
@@ -51,10 +51,10 @@
 //! - `lr_seg6_netlink_free(nl)`
 //!
 //! Error helpers:
-//! - `lr_seg6_route_err_code() -> i32` — discriminant of the most
+//! - `lr_seg6_route_err_code() -> i32` - discriminant of the most
 //!   recent `Seg6RouteError` recorded in the thread-local
 //!   last-error string.
-//! - `lr_seg6_route_err_name(code) -> *const c_char` — stable name
+//! - `lr_seg6_route_err_name(code) -> *const c_char` - stable name
 //!   for a discriminant.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
@@ -62,7 +62,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under the
 // crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -73,7 +73,7 @@
 // except the error helpers and the opaque typedefs) is Linux-only.
 // On non-Linux platforms we ship matching stubs that return NULL /
 // `LR_ERR_NULL` with `Seg6RouteError::Unsupported` recorded in the
-// last-error string — same shape as `osroute_helpers.rs`'s
+// last-error string - same shape as `osroute_helpers.rs`'s
 // `non_linux_stubs`.
 
 #[cfg(target_os = "linux")]
@@ -103,44 +103,44 @@ const LR_ERR_NULL: i32 = LrError::Null as i32;
 const LR_ERR_INVALID_HANDLE: i32 = LrError::InvalidHandle as i32;
 
 // =========================================================================
-// Constants — Seg6EncapMode (mirrors uapi/linux/seg6_iptunnel.h)
+// Constants - Seg6EncapMode (mirrors uapi/linux/seg6_iptunnel.h)
 // =========================================================================
 
-/// `Seg6EncapMode::Inline` (`SEG6_IPTUN_MODE_INLINE` — insert the SRH
+/// `Seg6EncapMode::Inline` (`SEG6_IPTUN_MODE_INLINE` - insert the SRH
 /// into the existing IPv6 packet without adding an outer header).
 pub const LR_SEG6_ENCAP_INLINE: u32 = 0;
 
-/// `Seg6EncapMode::Encap` (`SEG6_IPTUN_MODE_ENCAP` — wrap the original
+/// `Seg6EncapMode::Encap` (`SEG6_IPTUN_MODE_ENCAP` - wrap the original
 /// packet in an outer IPv6 header carrying the SRH; default).
 pub const LR_SEG6_ENCAP_ENCAP: u32 = 1;
 
 // =========================================================================
-// Constants — Seg6RouteError discriminants
+// Constants - Seg6RouteError discriminants
 // =========================================================================
 
-/// `Seg6RouteError::Unsupported` (the platform has no SRv6 — non-Linux
+/// `Seg6RouteError::Unsupported` (the platform has no SRv6 - non-Linux
 /// builds).
 pub const LR_SEG6_ERR_UNSUPPORTED: i32 = 1;
 /// `Seg6RouteError::NotEnabled` (the kernel's `seg6_enabled` sysctl
-/// is 0 — the embedder must `sysctl -w
+/// is 0 - the embedder must `sysctl -w
 /// net.ipv6.conf.all.seg6_enabled=1` first).
 pub const LR_SEG6_ERR_NOT_ENABLED: i32 = 2;
-/// `Seg6RouteError::Syscall` — a netlink syscall failed (sendmsg /
+/// `Seg6RouteError::Syscall` - a netlink syscall failed (sendmsg /
 /// recv / socket / bind).
 pub const LR_SEG6_ERR_SYSCALL: i32 = 3;
-/// `Seg6RouteError::Kernel` — the kernel rejected the request (e.g.
+/// `Seg6RouteError::Kernel` - the kernel rejected the request (e.g.
 /// EEXIST on a duplicate SID, ENODEV on a device-less IPv6 route).
 pub const LR_SEG6_ERR_KERNEL: i32 = 4;
-/// `Seg6RouteError::BadSrh` — the SRH encode failed (RFC 8754 §2
+/// `Seg6RouteError::BadSrh` - the SRH encode failed (RFC 8754 section 2
 /// validation: empty segment list, reserved flag bits, out-of-range
 /// segments_left, etc.).
 pub const LR_SEG6_ERR_BAD_SRH: i32 = 5;
-/// `Seg6RouteError::UnsupportedAction` — the behavior cannot be
+/// `Seg6RouteError::UnsupportedAction` - the behavior cannot be
 /// encoded as a `seg6local` action (the kernel's
 /// `seg6_action_table` has no descriptor for it, or the route's
 /// parameter set does not satisfy the kernel's contract for it).
 pub const LR_SEG6_ERR_UNSUPPORTED_ACTION: i32 = 6;
-/// Unknown `Seg6RouteError` variant (forward-compat sentinel — kept
+/// Unknown `Seg6RouteError` variant (forward-compat sentinel - kept
 /// in the discriminant space so a future variant is visible to a C
 /// embedder as a distinct code).
 pub const LR_SEG6_ERR_UNKNOWN: i32 = -1;
@@ -274,17 +274,17 @@ unsafe fn unbox_seg6_netlink(n: lr_seg6_netlink_t) -> Option<Box<Seg6Netlink>> {
 // Seg6Route surface
 // =========================================================================
 
-/// Construct a `Seg6Route` (RFC 8754 §2 — `seg6` lwtunnel encap
+/// Construct a `Seg6Route` (RFC 8754 section 2 - `seg6` lwtunnel encap
 /// route) from an IPv6 prefix and an SRH handle. The default encap
 /// mode is `Encap` (mirrors `ip route add ... encap seg6 mode encap
 /// ...` and is what most operators want); pass the SRH by value
-/// (the handle is borrowed — the constructor clones the inner `Srh`).
+/// (the handle is borrowed - the constructor clones the inner `Srh`).
 ///
 /// Returns NULL on a NULL `srh` or when `prefix` carries an IPv4
-/// address (the `seg6` lwtunnel only accepts IPv6 routes — `ip -6
+/// address (the `seg6` lwtunnel only accepts IPv6 routes - `ip -6
 /// route add ... encap seg6 ...` rejects an IPv4 prefix at the
 /// iproute2 layer too). The error code is recorded in the
-/// thread-local last-error string — recover it with
+/// thread-local last-error string - recover it with
 /// [`lr_seg6_route_err_code`].
 ///
 /// # Safety
@@ -327,7 +327,7 @@ pub unsafe extern "C" fn lr_seg6_route_new(
     )
 }
 
-/// Set the encap mode on a `Seg6Route` (RFC 8754 §2 — `Inline`
+/// Set the encap mode on a `Seg6Route` (RFC 8754 section 2 - `Inline`
 /// inserts the SRH into the existing IPv6 packet; `Encap` wraps it
 /// in an outer IPv6 header carrying the SRH).
 ///
@@ -405,15 +405,15 @@ pub unsafe extern "C" fn lr_seg6_route_free(r: lr_seg6_route_t) {
 // Seg6LocalRoute surface
 // =========================================================================
 
-/// Construct a `Seg6LocalRoute` (RFC 8986 §4 — `seg6local` endpoint
+/// Construct a `Seg6LocalRoute` (RFC 8986 section 4 - `seg6local` endpoint
 /// route) from a SID handle and an IANA behavior wire value (one of
-/// the `lr_srv6::Behavior` wire codes — End=1, End.X=5, End.T=9, …).
+/// the `lr_srv6::Behavior` wire codes - End=1, End.X=5, End.T=9, ...).
 /// The behavior is resolved via `Behavior::from_wire`; an unknown
 /// wire value (40+ which the crate does not yet model) is rejected
 /// with `LR_ERR_OTHER`.
 ///
 /// Returns NULL on a NULL `sid` or an unrecognized behavior. The
-/// error code is recorded in the thread-local last-error string —
+/// error code is recorded in the thread-local last-error string -
 /// recover it with [`lr_seg6_route_err_code`].
 ///
 /// # Safety
@@ -483,14 +483,14 @@ pub unsafe extern "C" fn lr_seg6_local_route_set_if_index(
     )
 }
 
-/// Set the IPv4 next-hop (`SEG6_LOCAL_NH4` — the `End.DX4` parameter).
+/// Set the IPv4 next-hop (`SEG6_LOCAL_NH4` - the `End.DX4` parameter).
 /// `nh4` is a 4-byte buffer in network byte order.
 ///
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL handle or a NULL
 /// `nh4` pointer.
 ///
 /// # Safety
-/// `nh4` must point to 4 readable bytes (or be NULL — the call returns
+/// `nh4` must point to 4 readable bytes (or be NULL - the call returns
 /// `LR_ERR_NULL` early without reading).
 #[cfg(target_os = "linux")]
 #[no_mangle]
@@ -515,7 +515,7 @@ pub unsafe extern "C" fn lr_seg6_local_route_set_nh4(
     )
 }
 
-/// Set the IPv6 next-hop (`SEG6_LOCAL_NH6` — the `End.X` /
+/// Set the IPv6 next-hop (`SEG6_LOCAL_NH6` - the `End.X` /
 /// `End.DX6` parameter). `nh6` is a 16-byte buffer in network byte
 /// order.
 ///
@@ -523,7 +523,7 @@ pub unsafe extern "C" fn lr_seg6_local_route_set_nh4(
 /// `nh6` pointer.
 ///
 /// # Safety
-/// `nh6` must point to 16 readable bytes (or be NULL — the call
+/// `nh6` must point to 16 readable bytes (or be NULL - the call
 /// returns `LR_ERR_NULL` early without reading).
 #[cfg(target_os = "linux")]
 #[no_mangle]
@@ -550,7 +550,7 @@ pub unsafe extern "C" fn lr_seg6_local_route_set_nh6(
 
 /// Set the input interface index (`SEG6_LOCAL_IIF`). Note: no
 /// mainline kernel `seg6local` action consumes the IIF parameter
-/// today — the install will fail with a descriptive error until a
+/// today - the install will fail with a descriptive error until a
 /// kernel action adopts it.
 ///
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL handle.
@@ -572,7 +572,7 @@ pub unsafe extern "C" fn lr_seg6_local_route_set_iif(r: lr_seg6_local_route_t, i
     )
 }
 
-/// Set the output interface index (`SEG6_LOCAL_OIF` — the
+/// Set the output interface index (`SEG6_LOCAL_OIF` - the
 /// `End.DX2` parameter; an optional `End.X` steering parameter).
 ///
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL handle.
@@ -594,10 +594,10 @@ pub unsafe extern "C" fn lr_seg6_local_route_set_oif(r: lr_seg6_local_route_t, o
     )
 }
 
-/// Set the routing table ID (`SEG6_LOCAL_TABLE` — the `End.T`
+/// Set the routing table ID (`SEG6_LOCAL_TABLE` - the `End.T`
 /// parameter; also tolerated by the legacy `End.DT6` path on a
 /// non-L3-master kernel). Mutually exclusive with
-/// [`lr_seg6_local_route_set_vrf_table`] in practice — the encoder's
+/// [`lr_seg6_local_route_set_vrf_table`] in practice - the encoder's
 /// parameter contract check rejects a route that sets both.
 ///
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL handle.
@@ -622,7 +622,7 @@ pub unsafe extern "C" fn lr_seg6_local_route_set_table(
     )
 }
 
-/// Set the VRF table ID (`SEG6_LOCAL_VRFTABLE` — the `End.DT4` /
+/// Set the VRF table ID (`SEG6_LOCAL_VRFTABLE` - the `End.DT4` /
 /// `End.DT46` parameter; also accepted by the L3-master-dev form of
 /// `End.DT6`). Mutually exclusive with
 /// [`lr_seg6_local_route_set_table`].
@@ -649,12 +649,12 @@ pub unsafe extern "C" fn lr_seg6_local_route_set_vrf_table(
     )
 }
 
-/// Set the SRv6 Routing Header (`SEG6_LOCAL_SRH` — the
+/// Set the SRv6 Routing Header (`SEG6_LOCAL_SRH` - the
 /// `End.B6.Insert` / `End.B6.Encaps` parameter). The SRH is the
-/// same wire form a `seg6` encap route pushes (RFC 8754 §2); the
+/// same wire form a `seg6` encap route pushes (RFC 8754 section 2); the
 /// endpoint inserts (End.B6.Insert) or wraps (End.B6.Encaps) it
 /// onto the packet at the binding-SID endpoint. The handle is
-/// borrowed — the setter clones the inner `Srh`.
+/// borrowed - the setter clones the inner `Srh`.
 ///
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL handle or a NULL
 /// `srh`.
@@ -735,7 +735,7 @@ pub extern "C" fn lr_seg6_netlink_connect() -> lr_seg6_netlink_t {
     )
 }
 
-/// Install a `seg6` encap route (RFC 8754 §2 — the LSP head-end:
+/// Install a `seg6` encap route (RFC 8754 section 2 - the LSP head-end:
 /// push an SRH on packets matching `prefix`). The kernel's
 /// `fib6_nh_init` rejects a route that names neither an egress
 /// device nor a gateway, so the caller usually sets `if_index` via
@@ -807,7 +807,7 @@ pub unsafe extern "C" fn lr_seg6_netlink_delete_seg6_route(
     )
 }
 
-/// Install a `seg6local` endpoint route (RFC 8986 §4 — the LSP
+/// Install a `seg6local` endpoint route (RFC 8986 section 4 - the LSP
 /// tail-end: run `behavior` when a packet arrives addressed to
 /// `sid`). The kernel's `seg6_action_table` requires a per-behavior
 /// parameter set; the encoder fails fast with
@@ -848,7 +848,7 @@ pub unsafe extern "C" fn lr_seg6_netlink_add_seg6local_route(
 
 /// Delete a `seg6local` endpoint route by SID (the same minimal
 /// prefix-shaped delete as `lr_seg6_netlink_delete_seg6_route`,
-/// against the local table — seg6local rows are /128 SIDs).
+/// against the local table - seg6local rows are /128 SIDs).
 ///
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL handle / sid, and
 /// a positive `LR_SEG6_ERR_*` discriminant on a backend error.
@@ -887,18 +887,18 @@ pub unsafe extern "C" fn lr_seg6_netlink_delete_seg6local_route(
 }
 
 /// Write the most recent request bytes (the diagnostic for "the
-/// kernel rejected this and I need to see what \"this\" was" —
+/// kernel rejected this and I need to see what \"this\" was" -
 /// hex-dump it on failure and compare against a reference
 /// implementation's bytes) to `*out`. The bytes are owned by the
 /// caller and must be released with [`lr_bytes_free`].
 ///
-/// Returns 0 on success (including the no-bytes case — `out` is set
+/// Returns 0 on success (including the no-bytes case - `out` is set
 /// to an empty `lr_bytes_t`), `LR_ERR_NULL` on a NULL handle / out
 /// pointer.
 ///
 /// # Safety
 /// `nl` must be a valid `lr_seg6_netlink_t`; `out` must point to a
-/// writable `lr_bytes_t` (uninitialized is fine — the function writes
+/// writable `lr_bytes_t` (uninitialized is fine - the function writes
 /// the whole struct).
 #[cfg(target_os = "linux")]
 #[no_mangle]
@@ -976,7 +976,7 @@ pub unsafe extern "C" fn lr_seg6_netlink_free(nl: lr_seg6_netlink_t) {
 
 /// Return the discriminant of the most recent `Seg6RouteError`
 /// recorded in the thread-local last-error string. The Display form
-/// is parsed back into a discriminant by substring match — kept in
+/// is parsed back into a discriminant by substring match - kept in
 /// the C ABI's own surface so a future typed-error-pointer surface
 /// can call into `seg6_route_err_code` directly without going
 /// through the thread-local string. Returns `LR_SEG6_ERR_UNKNOWN`
@@ -1013,7 +1013,7 @@ pub extern "C" fn lr_seg6_route_err_code() -> i32 {
 /// Return a stable, NUL-terminated name for a `Seg6RouteError`
 /// discriminant. Returns `"unknown"` for an unrecognized code. The
 /// returned pointer is valid until the next
-/// `lr_seg6_route_err_name` call on this thread — same lifetime
+/// `lr_seg6_route_err_name` call on this thread - same lifetime
 /// contract as `lr_rtr_error_code_name` (the function writes the
 /// name into a thread-local buffer).
 #[no_mangle]
@@ -1045,18 +1045,18 @@ pub extern "C" fn lr_seg6_route_err_name(code: i32) -> *const std::os::raw::c_ch
 }
 
 // =========================================================================
-// Non-Linux stubs — the underlying `lr_osroute::seg6_route` module is
+// Non-Linux stubs - the underlying `lr_osroute::seg6_route` module is
 // gated behind `#[cfg(all(feature = "std", target_os = "linux"))]`, so
 // on non-Linux platforms the construction / install surface returns
 // NULL / LR_ERR_NULL with `Seg6RouteError::Unsupported` recorded in the
-// last-error string — same shape as `osroute_helpers.rs`'s
+// last-error string - same shape as `osroute_helpers.rs`'s
 // `non_linux_stubs`. The error helpers (`lr_seg6_route_err_code` /
 // `_err_name`) are any-platform and live above.
 // =========================================================================
 
 #[cfg(not(target_os = "linux"))]
 mod non_linux_stubs {
-    // Suppress `unused_variables` on every stub parameter — they exist
+    // Suppress `unused_variables` on every stub parameter - they exist
     // only to match the Linux signature for cbindgen to emit the same
     // header. The Linux version is the canonical parameter-naming
     // surface; we keep names in sync so the abi-freeze gate stays
@@ -1370,7 +1370,7 @@ mod tests {
     #[test]
     fn seg6_local_route_new_returns_handle() {
         let sid = make_sid_handle();
-        // End behavior (RFC 8986 §4.1) — IANA wire value 1.
+        // End behavior (RFC 8986 section 4.1) - IANA wire value 1.
         let r = unsafe { lr_seg6_local_route_new(sid, 1) };
         assert!(!r.is_null(), "lr_seg6_local_route_new returned NULL");
         unsafe { lr_seg6_local_route_free(r) };
@@ -1409,7 +1409,7 @@ mod tests {
         assert_eq!(unsafe { lr_seg6_local_route_set_table(r, 254) }, 0);
         assert_eq!(unsafe { lr_seg6_local_route_set_vrf_table(r, 100) }, 0);
 
-        // SRH setter — borrow the SRH handle from a real one.
+        // SRH setter - borrow the SRH handle from a real one.
         let srh = make_srh_handle();
         assert_eq!(unsafe { lr_seg6_local_route_set_srh(r, srh) }, 0);
         unsafe { crate::srv6_srh::lr_srv6_srh_free(srh) };
@@ -1448,7 +1448,7 @@ mod tests {
         // discriminant recorded in the last-error string.
         let nl = lr_seg6_netlink_connect();
         if nl.is_null() {
-            // Either NotEnabled or Unsupported — both are valid outcomes
+            // Either NotEnabled or Unsupported - both are valid outcomes
             // depending on the platform.
             let code = lr_seg6_route_err_code();
             assert!(
@@ -1457,7 +1457,7 @@ mod tests {
             );
             return;
         }
-        // On a system with SRv6 enabled we leak a handle — release it.
+        // On a system with SRv6 enabled we leak a handle - release it.
         unsafe { lr_seg6_netlink_free(nl) };
     }
 

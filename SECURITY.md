@@ -8,7 +8,7 @@ The latest minor is the only supported branch; older minors are not. If
 you run an older build, move to the latest tag.
 
 The workspace version is `[workspace.package] version` in
-[`Cargo.toml`](Cargo.toml) — check that file for what "latest" means
+[`Cargo.toml`](Cargo.toml) - check that file for what "latest" means
 today.
 
 ## Reporting a vulnerability
@@ -21,13 +21,13 @@ Mail **<security@tes286.top>** with:
 2. A minimal reproducer: configuration, commands, and observed versus
    expected behaviour. For a live protocol session a packet capture
    (`tcpdump -w`) is ideal.
-3. The affected version — the output of `lr version`, or the `Cargo.toml`
+3. The affected version - the output of `lr version`, or the `Cargo.toml`
    revision you depend on.
 4. Anything you already tried as a mitigation.
 
 You should get an acknowledgement within 72 hours. If you do not, open a
-public issue that discloses nothing about the vulnerability — just that
-the mailbox has not acknowledged a report — so the maintainers see it.
+public issue that discloses nothing about the vulnerability - just that
+the mailbox has not acknowledged a report - so the maintainers see it.
 
 ## Coordinated disclosure
 
@@ -36,8 +36,8 @@ A 90-day embargo, modelled on the Linux kernel's policy:
 | Day | What happens |
 | --- | --- |
 | 0 | You report privately; we acknowledge within 72 hours. |
-| 0–14 | We reproduce, triage and assign a severity. |
-| 14–30 | We develop and privately verify a fix. |
+| 0-14 | We reproduce, triage and assign a severity. |
+| 14-30 | We develop and privately verify a fix. |
 | 30 | If the fix is ready we coordinate a release with you. If it needs longer we negotiate an extension. |
 | 90 | Public disclosure with credit, or earlier if the fix has shipped. |
 

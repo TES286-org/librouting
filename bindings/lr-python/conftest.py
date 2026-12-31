@@ -7,7 +7,7 @@ manipulation that ``test_librouting.py`` historically carried inline
 
 Also locates the workspace's built ``liblr_ffi.so`` and exports it
 through the ``LIBROUTING_LIB`` environment variable when the caller
-has not — the same fallback ``test_librouting.py`` performed inline,
+has not - the same fallback ``test_librouting.py`` performed inline,
 now shared by every test module in ``bindings/lr-python/tests/`` so
 ``test_bfd.py`` and ``test_mpls.py`` no longer have to duplicate it.
 """

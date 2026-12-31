@@ -2,23 +2,23 @@
 //!
 //! The router pipeline ([`lr_router`]) is poll-driven and deliberately
 //! leaves LSA/packet origination to the embedder: it processes what
-//! arrives on a session and floods what changed. A real speaker —
-//! `lr-daemon` or an embedder — must additionally *produce* its own
+//! arrives on a session and floods what changed. A real speaker -
+//! `lr-daemon` or an embedder - must additionally *produce* its own
 //! artifacts. This module is the unified entry point for both OSPFv2
 //! and OSPFv3 self-origination.
 //!
 //! # OSPFv2 (RFC 2328)
 //!
-//! - **Router-LSAs** (RFC 2328 §12.4.1) describing the router's
+//! - **Router-LSAs** (RFC 2328 section 12.4.1) describing the router's
 //!   interfaces: one stub link per attached network plus one
 //!   point-to-point link per adjacent neighbor.
-//! - **Network-LSAs** (RFC 2328 §12.4.2) describing the transit
+//! - **Network-LSAs** (RFC 2328 section 12.4.2) describing the transit
 //!   network's attached routers when the local router is the DR.
-//! - **Hello packets** (RFC 2328 §A.3.2) with a correct OSPFv2 packet
+//! - **Hello packets** (RFC 2328 section A.3.2) with a correct OSPFv2 packet
 //!   checksum so peers that validate checksums (BIRD, FRR) accept them.
 //!
 //! Both constructors return *finalized* artifacts: the Router-LSA gets
-//! its length and RFC 2328 §C.4 checksum; [`finalize_v2_packet`] patches
+//! its length and RFC 2328 section C.4 checksum; [`finalize_v2_packet`] patches
 //! the one's-complement checksum into an encoded OSPFv2 packet (the
 //! codec leaves it zeroed).
 //!
@@ -27,22 +27,22 @@
 //! - **Packet checksum finalize** lives in this module:
 //!   [`finalize_v3_packet`] / [`finalize_v3_stream`] patch the IPv6
 //!   pseudo-header one's-complement checksum into encoded OSPFv3
-//!   packets (RFC 5340 §3.3 — the codec leaves it zeroed because it
+//!   packets (RFC 5340 section 3.3 - the codec leaves it zeroed because it
 //!   cannot reach the IPv6 pseudo-header), and [`v3_packet_checksum_ok`]
 //!   is the receive-side gate the codec uses to drop forged or
 //!   corrupted v3 frames.
 //! - **LSA origination** lives in three sibling modules and is
 //!   re-exported here so an embedder building an OSPFv3 speaker has one
-//!   module to grep — `lr_ospf::origination::originate_v3_*` mirrors the
+//!   module to grep - `lr_ospf::origination::originate_v3_*` mirrors the
 //!   v2 origination helpers (`originate_router_lsa`,
 //!   `originate_network_lsa`) already in this module:
-//!   - [`crate::lsa::v3`] — the fixed-format RFC 5340 LSAs:
+//!   - [`crate::lsa::v3`] - the fixed-format RFC 5340 LSAs:
 //!     [`originate_v3_router_lsa`], [`originate_v3_router_lsa_fragment`],
 //!     [`originate_v3_network_lsa`], [`originate_v3_link_lsa`],
 //!     [`originate_v3_intra_area_prefix_lsa`],
 //!     [`originate_v3_inter_area_router_lsa`],
 //!     [`originate_v3_as_external_lsa`], [`originate_v3_nssa_lsa`].
-//!   - [`crate::lsa::e_v3`] — the TLV-bodied RFC 8362 Extended LSAs:
+//!   - [`crate::lsa::e_v3`] - the TLV-bodied RFC 8362 Extended LSAs:
 //!     [`originate_v3_e_router_lsa`],
 //!     [`originate_v3_e_router_lsa_fragment`],
 //!     [`originate_v3_e_network_lsa`], [`originate_v3_e_link_lsa`],
@@ -50,13 +50,13 @@
 //!     [`originate_v3_e_inter_area_prefix_lsa`],
 //!     [`originate_v3_e_inter_area_router_lsa`],
 //!     [`originate_v3_e_as_external_lsa`].
-//!   - [`crate::abr::originate_v3_inter_area_prefix_lsa`] — the v3
+//!   - [`crate::abr::originate_v3_inter_area_prefix_lsa`] - the v3
 //!     type-3 summary-LSA equivalent (the ABR owns the LS-ID-to-prefix
 //!     mapping, so the helper lives in `abr`, not in `lsa`).
 //!
 //!   The re-exports are name aliases; they do not change behaviour. A
 //!   call through the unified path produces the same LSA as a call
-//!   through the original module path — see
+//!   through the original module path - see
 //!   `v3_origination_re_exports_alias_the_originals` in
 //!   `origination_v3_tests.rs`.
 
@@ -67,9 +67,9 @@ use crate::lsa::{Lsa, LsaHeader, LsaTypeV2, RouterLink, RouterLinkType};
 // live in `crate::lsa::v3` (the fixed-format RFC 5340 LSAs),
 // `crate::lsa::e_v3` (the TLV-bodied RFC 8362 Extended LSAs) and
 // `crate::abr` (`originate_v3_inter_area_prefix_lsa` for the type-3
-// summary-LSA equivalent — the ABR owns the LS-ID-to-prefix mapping).
+// summary-LSA equivalent - the ABR owns the LS-ID-to-prefix mapping).
 // They are re-exported here so an embedder building an OSPFv3 speaker
-// has one module to grep — `lr_ospf::origination::originate_v3_*` —
+// has one module to grep - `lr_ospf::origination::originate_v3_*` -
 // mirroring the v2 origination helpers (`originate_router_lsa`,
 // `originate_network_lsa`) already in this module. The re-exports are
 // name aliases; they do not change behaviour.
@@ -89,14 +89,14 @@ pub use crate::lsa::v3::{
 /// One entry in a Router-LSA under construction: one [`Stub`] per
 /// attached network plus one [`PointToPoint`] per adjacent neighbor.
 /// Broadcast/NBMA segments with an elected DR advertise a [`Transit`]
-/// link instead of a p2p link (RFC 2328 §12.4.1.2); raw links cover
+/// link instead of a p2p link (RFC 2328 section 12.4.1.2); raw links cover
 /// virtual links.
 ///
 /// [`Stub`]: RouterLsaLink::Stub
 /// [`PointToPoint`]: RouterLsaLink::PointToPoint
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RouterLsaLink {
-    /// Stub network (§A.4.2 type 3): `link_id` = network address,
+    /// Stub network (section A.4.2 type 3): `link_id` = network address,
     /// `link_data` = network mask, `metric` = interface cost.
     Stub {
         network: u32,
@@ -111,7 +111,7 @@ pub enum RouterLsaLink {
         local_addr: u32,
         metric: u16,
     },
-    /// Transit network link (type 2, RFC 2328 §12.4.1.2): `dr_addr` is
+    /// Transit network link (type 2, RFC 2328 section 12.4.1.2): `dr_addr` is
     /// the DR's IP interface address on the segment (our own address
     /// when we are the DR), `local_addr` is our interface address,
     /// `metric` = interface cost.
@@ -165,16 +165,16 @@ impl RouterLsaLink {
     }
 }
 
-/// Router-LSA body flag bits (RFC 2328 §A.4.2).
+/// Router-LSA body flag bits (RFC 2328 section A.4.2).
 ///
-/// * `V` — the router is an endpoint of an active virtual link
-///   (advertised in the *transit* area's Router-LSA, §15).
-/// * `E` — the router is an AS boundary router: it originates
-///   AS-external (type-5) LSAs. Peers key §16.4 external-route
-///   eligibility on this bit — BIRD and FRR skip a type-5 LSA whose
+/// * `V` - the router is an endpoint of an active virtual link
+///   (advertised in the *transit* area's Router-LSA, section 15).
+/// * `E` - the router is an AS boundary router: it originates
+///   AS-external (type-5) LSAs. Peers key section 16.4 external-route
+///   eligibility on this bit - BIRD and FRR skip a type-5 LSA whose
 ///   advertising router's Router-LSA lacks it.
-/// * `B` — the router is an area border router (attached to multiple
-///   areas, §12.4.1).
+/// * `B` - the router is an area border router (attached to multiple
+///   areas, section 12.4.1).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RouterLsaFlags {
     pub virtual_link: bool,
@@ -190,7 +190,7 @@ impl RouterLsaFlags {
     /// The 2-byte flags word that opens the Router-LSA body: the V/E/B
     /// bits live in the FIRST byte (FRR `stream_putc(router_lsa_flags)`
     /// then a zero byte; BIRD serializes `OPT_RT_E = 0x02 << 24` through
-    /// htonl — both leave byte 1 zero), so the bits shift up into the
+    /// htonl - both leave byte 1 zero), so the bits shift up into the
     /// high half of the word.
     pub fn to_word(self) -> u16 {
         let mut bits = 0u8;
@@ -218,20 +218,20 @@ impl RouterLsaFlags {
     }
 }
 
-/// Originate the router's own Router-LSA for an area (RFC 2328 §12.4.1).
+/// Originate the router's own Router-LSA for an area (RFC 2328 section 12.4.1).
 ///
-/// `flags` carries the V/E/B body bits (§A.4.2) — `E` (ASBR) must be
+/// `flags` carries the V/E/B body bits (section A.4.2) - `E` (ASBR) must be
 /// set whenever this router redistributes external routes, or peers
-/// will refuse to compute §16.4 routes from its type-5 LSAs.
+/// will refuse to compute section 16.4 routes from its type-5 LSAs.
 ///
 /// `prev_seq` carries the sequence number of the router's current
 /// instance (if any) so re-origination advances the sequence space;
 /// otherwise the LSA starts at the initial sequence number. The link
 /// state id of a Router-LSA is the originating router-id itself.
 ///
-/// The returned LSA is finalized — length fixed, RFC 2328 §C.4 checksum
+/// The returned LSA is finalized - length fixed, RFC 2328 section C.4 checksum
 /// computed. Returns `None` only when the sequence space is exhausted
-/// (§12.1.2: the caller must flush and re-originate).
+/// (section 12.1.2: the caller must flush and re-originate).
 pub fn originate_router_lsa(
     router_id: u32,
     flags: RouterLsaFlags,
@@ -268,24 +268,24 @@ pub fn originate_router_lsa(
 }
 
 /// Originate a Network-LSA for a transit broadcast/NBMA segment where
-/// this router is the Designated Router (RFC 2328 §12.4.2).
+/// this router is the Designated Router (RFC 2328 section 12.4.2).
 ///
 /// `dr_router_id` is the DR's OSPF Router ID (the LSA's Advertising
-/// Router, §12.1.4); `dr_addr` is the DR's IP interface address on the
-/// segment — the Link State ID (§12.4.2: "The Link State ID for a
+/// Router, section 12.1.4); `dr_addr` is the DR's IP interface address on the
+/// segment - the Link State ID (section 12.4.2: "The Link State ID for a
 /// network-LSA is the IP interface address of the Designated Router").
 /// The two differ in general; the RFC's example shows the same value
 /// only because RT4's router-id happens to equal its interface
 /// address. `mask` is the network's address mask; `attached_routers`
 /// are the router-ids of every router fully adjacent to the DR
-/// **including the DR itself** (§12.4.2: "The Designated Router
+/// **including the DR itself** (section 12.4.2: "The Designated Router
 /// includes itself in this list"). The caller only originates when at
-/// least one other router is fully adjacent (§12.4.2).
+/// least one other router is fully adjacent (section 12.4.2).
 ///
 /// `prev_seq` carries the sequence number of the current instance (if
 /// any) so re-origination advances the sequence space. The returned LSA
-/// is finalized — length fixed, RFC 2328 §C.4 checksum computed.
-/// Returns `None` only when the sequence space is exhausted (§12.1.2).
+/// is finalized - length fixed, RFC 2328 section C.4 checksum computed.
+/// Returns `None` only when the sequence space is exhausted (section 12.1.2).
 pub fn originate_network_lsa(
     dr_router_id: u32,
     dr_addr: u32,
@@ -318,18 +318,18 @@ pub fn originate_network_lsa(
 
 /// Patch the OSPFv2 packet checksum into an encoded packet.
 ///
-/// The codec emits the checksum field zeroed; RFC 2328 §A.1 requires the
+/// The codec emits the checksum field zeroed; RFC 2328 section A.1 requires the
 /// standard one's-complement checksum over the whole packet (header
 /// *excluding* the 8 authentication bytes, plus body) with the checksum
 /// field treated as zero. The AuType and authentication bytes are
-/// excluded, exactly like OSPFv2's own definition (§A.1: "the checksum
+/// excluded, exactly like OSPFv2's own definition (section A.1: "the checksum
 /// ... is calculated over the whole OSPF packet, excluding the 64-bit
 /// authentication field").
 ///
 /// A packet already marked for cryptographic authentication (AuType 2)
-/// does not get a checksum: RFC 2328 §D.4.3(2) sets the checksum field
-/// to 0 — "The checksum field in the standard OSPF header is not
-/// calculated, but is instead set to 0" — and the appended digest
+/// does not get a checksum: RFC 2328 section D.4.3(2) sets the checksum field
+/// to 0 - "The checksum field in the standard OSPF header is not
+/// calculated, but is instead set to 0" - and the appended digest
 /// carries the integrity. The field is written as zero so a re-run on
 /// a finalized packet leaves it as the RFC's wire form.
 ///
@@ -358,7 +358,7 @@ pub fn finalize_v2_stream(bytes: &mut [u8]) -> usize {
     while off + crate::packet::OspfHeader::LEN <= bytes.len() {
         let len = u16::from_be_bytes([bytes[off + 2], bytes[off + 3]]) as usize;
         if len < crate::packet::OspfHeader::LEN || off + len > bytes.len() {
-            break; // malformed tail — leave the rest untouched
+            break; // malformed tail - leave the rest untouched
         }
         finalize_v2_packet(&mut bytes[off..off + len]);
         off += len;
@@ -371,7 +371,7 @@ pub fn finalize_v2_stream(bytes: &mut [u8]) -> usize {
 /// ignored, authentication bytes excluded). The body slice is bounded by
 /// the OSPF length field at offset 2..4 so that an appended RFC 5709
 /// authentication trailer (which is NOT counted in the OSPF length per
-/// §3) stays out of the checksum — exactly the same shape the receive
+/// section 3) stays out of the checksum - exactly the same shape the receive
 /// path's `v2_packet_checksum_ok(&bytes[..ospf_len])` verifier uses.
 ///
 /// The checksum field itself (offsets 12..14) is excluded from the
@@ -382,7 +382,7 @@ pub fn finalize_v2_stream(bytes: &mut [u8]) -> usize {
 /// (because the standard IP checksum makes the all-words sum equal
 /// to `0xffff`), causing [`finalize_v2_packet`] to overwrite the
 /// correct value with `0` whenever the caller re-finalized. Crypto
-/// auth (AuType 2, RFC 2328 §D.4.3(2)) keeps the checksum field at 0
+/// auth (AuType 2, RFC 2328 section D.4.3(2)) keeps the checksum field at 0
 /// on the wire, so a re-finalize of a crypto packet writes 0 back and
 /// never corrupts the already-MAC'd header.
 fn v2_packet_checksum(bytes: &[u8]) -> u16 {
@@ -391,7 +391,7 @@ fn v2_packet_checksum(bytes: &[u8]) -> u16 {
     }
     let ospf_len = u16::from_be_bytes([bytes[2], bytes[3]]) as usize;
     // Clamp the body end to the OSPF length, then to the buffer's
-    // actual length — a mis-set OSPF length on a malformed packet
+    // actual length - a mis-set OSPF length on a malformed packet
     // cannot read past the buffer.
     let body_end = ospf_len
         .min(bytes.len())
@@ -399,9 +399,9 @@ fn v2_packet_checksum(bytes: &[u8]) -> u16 {
     let mut sum: u32 = 0;
     // Header bytes 0..12 (everything before the checksum field).
     fold(&bytes[..12], &mut sum);
-    // Header bytes 14..16 (the AuType field) — the 8-byte
+    // Header bytes 14..16 (the AuType field) - the 8-byte
     // authentication field at offsets 16..24 is excluded per RFC 2328
-    // §A.1, and the 2-byte checksum field at offsets 12..14 is
+    // section A.1, and the 2-byte checksum field at offsets 12..14 is
     // excluded so the helper is idempotent on a finalized packet.
     fold(&bytes[14..16], &mut sum);
     // Body: from the 24-byte header to the OSPF length (excludes the
@@ -413,7 +413,7 @@ fn v2_packet_checksum(bytes: &[u8]) -> u16 {
 /// Verify the checksum of a received OSPFv2 packet.
 ///
 /// The whole-packet sum (checksum field included, authentication bytes
-/// excluded) must be `0xffff` for an intact packet — the defining
+/// excluded) must be `0xffff` for an intact packet - the defining
 /// property of one's-complement checksums.
 pub fn v2_packet_checksum_ok(bytes: &[u8]) -> bool {
     if bytes.len() < crate::packet::OspfHeader::LEN {
@@ -429,7 +429,7 @@ pub fn v2_packet_checksum_ok(bytes: &[u8]) -> bool {
 
 /// The AuType field (header offset 14..16) of an OSPFv2 packet, or 0
 /// for a short slice. AuType 2 is cryptographic authentication
-/// (RFC 2328 §D.3).
+/// (RFC 2328 section D.3).
 fn v2_au_type(bytes: &[u8]) -> u16 {
     if bytes.len() < 16 {
         return 0;
@@ -437,12 +437,12 @@ fn v2_au_type(bytes: &[u8]) -> u16 {
     u16::from_be_bytes([bytes[14], bytes[15]])
 }
 
-/// The receive-side OSPFv2 checksum gate (RFC 2328 §8.2: packets whose
+/// The receive-side OSPFv2 checksum gate (RFC 2328 section 8.2: packets whose
 /// checksum fails are discarded).
 ///
 /// Cryptographic-auth packets (AuType 2) pass without a checksum: the
-/// sender sets the checksum field to 0 (RFC 2328 §D.4.3(2)) and there
-/// is nothing to verify — the appended digest carries the packet's
+/// sender sets the checksum field to 0 (RFC 2328 section D.4.3(2)) and there
+/// is nothing to verify - the appended digest carries the packet's
 /// integrity. The reference implementations gate the same way: BIRD's
 /// `ospf_rx_hook` verifies the checksum only when
 /// `pkt->autype != OSPF_AUTH_CRYPT`, and FRR's `ospf_fill_header`
@@ -461,13 +461,13 @@ pub fn v2_packet_checksum_gate_ok(bytes: &[u8]) -> bool {
 
 /// Patch the OSPFv3 packet checksum into an encoded packet.
 ///
-/// RFC 5340 §A.3.1: the v3 checksum is the standard IPv6 upper-layer
-/// checksum (RFC 1071 / RFC 2460 §8.1) — the one's complement of the
+/// RFC 5340 section A.3.1: the v3 checksum is the standard IPv6 upper-layer
+/// checksum (RFC 1071 / RFC 2460 section 8.1) - the one's complement of the
 /// one's complement sum over the IPv6 pseudo-header (source, destination,
 /// upper-layer packet length, next header 89) plus the OSPF packet, with
 /// the checksum field itself treated as zero. `src` and `dst` are the
 /// IPv6 addresses the packet is sent from/to (link-local for multicast,
-/// RFC 5340 §4.2.1).
+/// RFC 5340 section 4.2.1).
 ///
 /// `bytes` must be a complete encoded packet of at least the 16-byte
 /// header. The value at offset 12..14 is overwritten.
@@ -490,7 +490,7 @@ pub fn finalize_v3_stream(bytes: &mut [u8], src: &[u8; 16], dst: &[u8; 16]) -> u
     while off + crate::packet::OspfHeader::LEN_V3 <= bytes.len() {
         let len = u16::from_be_bytes([bytes[off + 2], bytes[off + 3]]) as usize;
         if len < crate::packet::OspfHeader::LEN_V3 || off + len > bytes.len() {
-            break; // malformed tail — leave the rest untouched
+            break; // malformed tail - leave the rest untouched
         }
         finalize_v3_packet(&mut bytes[off..off + len], src, dst);
         off += len;
@@ -519,20 +519,20 @@ fn v3_packet_checksum(bytes: &[u8], src: &[u8; 16], dst: &[u8; 16]) -> u16 {
 
 /// Verify the checksum of a received OSPFv3 packet.
 ///
-/// RFC 5340 §A.4.3.3 (carried from RFC 2328 §8.2): a packet whose
+/// RFC 5340 section A.4.3.3 (carried from RFC 2328 section 8.2): a packet whose
 /// checksum does not verify MUST be discarded. The codec's
 /// [`decode_slice`](crate::codec::OspfCodec::decode_slice) cannot
-/// compute the v3 checksum because it does not see the IPv6 header —
+/// compute the v3 checksum because it does not see the IPv6 header -
 /// the v3 checksum folds in the IPv6 pseudo-header (source, destination,
-/// upper-layer packet length, next header 89) per RFC 5340 §A.3.1 /
-/// RFC 2460 §8.1. Embedders that own the L3 frame (the daemon does,
+/// upper-layer packet length, next header 89) per RFC 5340 section A.3.1 /
+/// RFC 2460 section 8.1. Embedders that own the L3 frame (the daemon does,
 /// via raw `IPPROTO_OSPF` socket) supply the IPv6 source and
 /// destination observed on receive and call this helper, or use
 /// [`OspfCodec::decode_slice_v3_with_checksum`](crate::codec::OspfCodec::decode_slice_v3_with_checksum)
 /// to fold the verification into the decode step.
 ///
 /// The whole-packet sum (IPv6 pseudo-header + checksum field included)
-/// must be `0` for an intact packet — the defining property of
+/// must be `0` for an intact packet - the defining property of
 /// one's-complement checksums.
 pub fn v3_packet_checksum_ok(bytes: &[u8], src: &[u8; 16], dst: &[u8; 16]) -> bool {
     if bytes.len() < crate::packet::OspfHeader::LEN_V3 {
@@ -546,7 +546,7 @@ pub fn v3_packet_checksum_ok(bytes: &[u8], src: &[u8; 16], dst: &[u8; 16]) -> bo
     fold(&(bytes.len() as u32).to_be_bytes(), &mut sum);
     // 3 zero bytes + next header 89 (IPPROTO_OSPFIGP).
     fold(&[0, 0, 0, 89], &mut sum);
-    // The packet with the checksum field INCLUDED (offsets 12..14) —
+    // The packet with the checksum field INCLUDED (offsets 12..14) -
     // a correct checksum makes the one's-complement sum fold to 0.
     fold(bytes, &mut sum);
     finish(sum) == 0

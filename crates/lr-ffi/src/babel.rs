@@ -9,7 +9,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -65,7 +65,7 @@ pub(crate) unsafe fn borrow_frame(f: lr_babel_frame_t) -> Option<&'static BabelF
 // definition makes cbindgen's header emission order-dependent and
 // previously dropped the whole set from `lr_ffi.h`.
 //
-// MAGIC/VERSION live in [`crate::constants`] as literals — a
+// MAGIC/VERSION live in [`crate::constants`] as literals - a
 // cross-crate value (`lr_babel::MAGIC`) is a path cbindgen cannot
 // evaluate, which previously emitted `#define LR_BABEL_MAGIC
 // lr_babel::MAGIC`-style broken defines or dropped the constant.

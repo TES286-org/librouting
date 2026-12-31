@@ -6,48 +6,48 @@
 //!
 //! | RFC section | Requirement | Implementation |
 //! |-------------|-------------|-----------------|
-//! | §3 | Capability with restart flags/time + per-family F bits | `Capability::graceful_restart` |
-//! | §4.1 | Restarting speaker sets the R bit in its OPEN | [`open_capability_for`] reads the live recovery state |
-//! | §4.1 | Restarting speaker defers selection until EoR | embedder policy; the FSM emits `EndOfRib` |
-//! | §4.1 | EoR marker sent after the initial table dump | `BgpPeer::send_end_of_rib` |
-//! | §4.2 | Helper retains routes of the listed families on session loss | `lr-router` retention state |
-//! | §4.2 | Routes are deleted when the advertised Restart Time elapses | `DefaultRouter::tick` retention expiry |
-//! | §4.2 | Stale routes the peer did not refresh are removed at EoR | `lr-router::on_end_of_rib` |
+//! | section 3 | Capability with restart flags/time + per-family F bits | `Capability::graceful_restart` |
+//! | section 4.1 | Restarting speaker sets the R bit in its OPEN | [`open_capability_for`] reads the live recovery state |
+//! | section 4.1 | Restarting speaker defers selection until EoR | embedder policy; the FSM emits `EndOfRib` |
+//! | section 4.1 | EoR marker sent after the initial table dump | `BgpPeer::send_end_of_rib` |
+//! | section 4.2 | Helper retains routes of the listed families on session loss | `lr-router` retention state |
+//! | section 4.2 | Routes are deleted when the advertised Restart Time elapses | `DefaultRouter::tick` retention expiry |
+//! | section 4.2 | Stale routes the peer did not refresh are removed at EoR | `lr-router::on_end_of_rib` |
 //!
 //! This module computes what a session should advertise and what it may
 //! consume after the OPEN exchange, so the FSM does not have to inline
 //! the same checks at every call site:
 //!
-//! - [`advertised`] — whether the local config opts the session into
+//! - [`advertised`] - whether the local config opts the session into
 //!   the RFC 4724 capability. The FSM gates the OPEN advertisement on
 //!   this; the helper centralises the check so a caller can test the
 //!   posture without constructing a peer (mirrors
 //!   [`crate::extensions::enhanced_rr::advertised`] /
 //!   [`crate::extensions::asn4::advertised`]).
-//! - [`advertised_families`] — the address-family list to put in the
+//! - [`advertised_families`] - the address-family list to put in the
 //!   capability. Shared with [`crate::extensions::long_lived`] because
-//!   RFC 9494 §3.1 reuses the GR family list shape; LLGR re-exports
+//!   RFC 9494 section 3.1 reuses the GR family list shape; LLGR re-exports
 //!   this helper so a caller can build either capability from the same
 //!   source.
-//! - [`peer_offered`] — whether the peer advertised the RFC 4724
+//! - [`peer_offered`] - whether the peer advertised the RFC 4724
 //!   capability in its OPEN, regardless of value well-formedness. The
-//!   FSM uses this for the per-session retention policy (§4.2).
-//! - [`peer_restart_time`] — the peer's advertised Restart Time (§3),
+//!   FSM uses this for the per-session retention policy (section 4.2).
+//! - [`peer_restart_time`] - the peer's advertised Restart Time (section 3),
 //!   in seconds. Returns `None` when the peer did not advertise the
 //!   capability or its value is malformed; the FSM uses this to set the
 //!   retention deadline.
-//! - [`peer_restart_state`] — whether the peer's R bit (Restart State,
-//!   §3) is set, so the local helper-of-record knows the peer is in
+//! - [`peer_restart_state`] - whether the peer's R bit (Restart State,
+//!   section 3) is set, so the local helper-of-record knows the peer is in
 //!   the process of restoring its routes. The restarting speaker sets
 //!   the R bit in its OPEN; the receiver keys its retention policy on
-//!   it (§4.2 step 2).
-//! - [`negotiated`] — whether both speakers advertised the
-//!   capability, so the helper-of-record retention policy (§4.2)
+//!   it (section 4.2 step 2).
+//! - [`negotiated`] - whether both speakers advertised the
+//!   capability, so the helper-of-record retention policy (section 4.2)
 //!   applies. Mirrors
 //!   [`crate::extensions::asn4::negotiated`] /
 //!   [`crate::extensions::enhanced_rr::negotiated`] in shape so the
 //!   FSM can call them uniformly.
-//! - [`open_capability`] — the capability to put in the OPEN, or
+//! - [`open_capability`] - the capability to put in the OPEN, or
 //!   `None` when the knob is off. Mirrors
 //!   [`crate::extensions::enhanced_rr::open_capability`] /
 //!   [`crate::extensions::long_lived::open_capability`] in shape so
@@ -55,7 +55,7 @@
 //!
 //! # Negotiation posture
 //!
-//! RFC 4724 §4.2: "If the peer did not advertise the Graceful Restart
+//! RFC 4724 section 4.2: "If the peer did not advertise the Graceful Restart
 //! capability, the local speaker MUST NOT retain any routes from the
 //! peer." The FSM gates retention on [`negotiated`]; the helper
 //! centralises the local-knob + peer-capability check so a caller can
@@ -66,7 +66,7 @@
 //! # Capability negotiation
 //!
 //! The RFC 9494 Long-Lived Graceful Restart extension (a second, longer
-//! retention window with `LLGR_STALE` marking) builds on this module — see
+//! retention window with `LLGR_STALE` marking) builds on this module - see
 //! [`crate::extensions::long_lived`].
 
 use crate::capabilities::{Capability, CapabilityCode};
@@ -74,9 +74,9 @@ use crate::peer::PeerConfig;
 
 use lr_core::nlri::NlriFamily;
 
-/// R bit (RFC 4724 §3): set in the Restart Flags when the speaker has
+/// R bit (RFC 4724 section 3): set in the Restart Flags when the speaker has
 /// restarted its control plane and is in the process of restoring its
-/// routes — the local OPEN carries it while
+/// routes - the local OPEN carries it while
 /// [`PeerConfig::graceful_restart_state`] is set (a restart with the
 /// forwarding state preserved). Cleared otherwise. The receiver keys
 /// its retention policy on the *peer's* R bit (see
@@ -97,11 +97,11 @@ pub fn advertised(cfg: &PeerConfig) -> bool {
     cfg.graceful_restart
 }
 
-/// Address families to list in the local GR and LLGR capabilities
-/// (RFC 4724 §3 and RFC 9494 §3.1). List the configured MP families
-/// and include legacy IPv4 unicast when it is enabled, even alongside
-/// other MP families. Listing IPv4 here leaves its UPDATE encoding
-/// and Multiprotocol capability advertisement unchanged.
+/// Address families to list in the local GR and LLGR capabilities (RFC 4724
+/// section 3 and RFC 9494 section 3.1). List the configured MP families and
+/// include legacy IPv4 unicast when it is enabled, even alongside other MP
+/// families. Listing IPv4 here leaves its UPDATE encoding and Multiprotocol
+/// capability advertisement unchanged.
 ///
 /// Re-exported by [`crate::extensions::long_lived`] so the LLGR
 /// capability and the GR capability list the same families from one
@@ -118,7 +118,7 @@ pub fn advertised_families(cfg: &PeerConfig) -> Vec<NlriFamily> {
 }
 
 fn peer_capability(peer_caps: &[Capability]) -> Option<&Capability> {
-    // RFC 4724 §3 uses the last GR capability when an OPEN repeats it.
+    // RFC 4724 section 3 uses the last GR capability when an OPEN repeats it.
     peer_caps
         .iter()
         .rfind(|cap| cap.code == CapabilityCode::GracefulRestart)
@@ -126,7 +126,7 @@ fn peer_capability(peer_caps: &[Capability]) -> Option<&Capability> {
 
 /// Whether the peer advertised the RFC 4724 capability in its OPEN,
 /// regardless of whether the value is well-formed. The FSM uses this
-/// for the per-session retention policy (RFC 4724 §4.2: "if the peer
+/// for the per-session retention policy (RFC 4724 section 4.2: "if the peer
 /// did not advertise the Graceful Restart capability, the local
 /// speaker MUST NOT retain any routes from the peer").
 ///
@@ -137,12 +137,12 @@ pub fn peer_offered(peer_caps: &[Capability]) -> bool {
     peer_capability(peer_caps).is_some()
 }
 
-/// The peer's advertised Restart Time (RFC 4724 §3), in seconds.
+/// The peer's advertised Restart Time (RFC 4724 section 3), in seconds.
 /// Returns `None` when the peer did not advertise the capability or
 /// when no well-formed GR capability is present (length < 2).
 ///
 /// The Restart Time is the maximum number of seconds the helper
-/// retains the peer's routes after a session reset (§4.2). The FSM
+/// retains the peer's routes after a session reset (section 4.2). The FSM
 /// uses this to set the retention deadline in `lr-router`.
 pub fn peer_restart_time(peer_caps: &[Capability]) -> Option<u16> {
     peer_capability(peer_caps)
@@ -150,14 +150,14 @@ pub fn peer_restart_time(peer_caps: &[Capability]) -> Option<u16> {
         .map(|(_, time)| time)
 }
 
-/// Whether the peer's R bit (Restart State, RFC 4724 §3) is set, so
+/// Whether the peer's R bit (Restart State, RFC 4724 section 3) is set, so
 /// the local helper-of-record knows the peer has just restarted its
 /// control plane and is in the process of restoring its routes.
 /// Returns `false` when the peer did not advertise the capability or
 /// when the value is malformed.
 ///
 /// The R bit signals that the peer has restarted. The receiver must
-/// advertise its routes without waiting for that peer's End-of-RIB (§3).
+/// advertise its routes without waiting for that peer's End-of-RIB (section 3).
 pub fn peer_restart_state(peer_caps: &[Capability]) -> bool {
     peer_capability(peer_caps)
         .and_then(Capability::as_graceful_restart)
@@ -165,14 +165,14 @@ pub fn peer_restart_state(peer_caps: &[Capability]) -> bool {
 }
 
 /// Whether *both* speakers advertised the RFC 4724 capability, so
-/// the helper-of-record retention policy (§4.2) applies. Mirrors
+/// the helper-of-record retention policy (section 4.2) applies. Mirrors
 /// [`crate::extensions::asn4::negotiated`] /
 /// [`crate::extensions::enhanced_rr::negotiated`] in shape so the
 /// FSM can call them uniformly.
 ///
 /// `cfg.graceful_restart` is the local policy; `peer_offered(peer_caps)`
 /// is the peer's posture read from its OPEN's capabilities. The
-/// session retains the peer's routes only when both are true —
+/// session retains the peer's routes only when both are true -
 /// otherwise the FSM does not install the retention deadline in
 /// `lr-router`.
 pub fn negotiated(cfg: &PeerConfig, peer_caps: &[Capability]) -> bool {
@@ -180,13 +180,13 @@ pub fn negotiated(cfg: &PeerConfig, peer_caps: &[Capability]) -> bool {
 }
 
 /// Build the RFC 4724 capability for a configured peer's OPEN.
-/// Returns `None` when the local config has the knob off — the OPEN
+/// Returns `None` when the local config has the knob off - the OPEN
 /// does not advertise the capability, and the receiver must not
-/// retain the speaker's routes (§4.2).
+/// retain the speaker's routes (section 4.2).
 ///
-/// The R bit (Restart State, §3) comes from
+/// The R bit (Restart State, section 3) comes from
 /// [`PeerConfig::graceful_restart_state`]: set while the speaker is
-/// in the §4.1 restart state (its control plane restarted with the
+/// in the section 4.1 restart state (its control plane restarted with the
 /// forwarding state preserved), clear otherwise. The F bit per
 /// family is set: the library keeps Adj-RIB-In across reconnects
 /// within the same process (the reference daemon), so the forwarding
@@ -266,7 +266,7 @@ mod tests {
 
     #[test]
     fn open_capability_lists_implicit_ipv4_when_no_mp_families() {
-        // No mp_families ⇒ implicit IPv4 unicast (RFC 4271 default).
+        // No mp_families => implicit IPv4 unicast (RFC 4271 default).
         let cap = open_capability(&cfg(true)).unwrap();
         let families = cap.as_graceful_restart_families().unwrap();
         assert_eq!(families, vec![(1, 1, true)]);
@@ -300,7 +300,7 @@ mod tests {
     #[test]
     fn open_capability_keeps_explicit_ipv4_when_default_off() {
         // Explicit IPv4 unicast in mp_families is kept even when the
-        // default is off — the operator opted in for this session.
+        // default is off - the operator opted in for this session.
         let mut c = cfg(true);
         c.default_ipv4_unicast = false;
         c.mp_families = vec![NlriFamily::IPV4_UNICAST, NlriFamily::IPV6_UNICAST];
@@ -313,8 +313,8 @@ mod tests {
 
     #[test]
     fn open_capability_carries_the_r_bit_in_restart_state() {
-        // RFC 4724 §4.1: a speaker that restarted with its forwarding
-        // state preserved announces the R bit (§3 Restart Flags).
+        // RFC 4724 section 4.1: a speaker that restarted with its forwarding
+        // state preserved announces the R bit (section 3 Restart Flags).
         let mut c = cfg(true);
         c.graceful_restart_state = true;
         let (flags, _time) = open_capability(&c).unwrap().as_graceful_restart().unwrap();
@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn peer_restart_state_set_when_peer_signalled_restart() {
-        // Restarting speaker sets the R bit (RFC 4724 §3 bit 0x8).
+        // Restarting speaker sets the R bit (RFC 4724 section 3 bit 0x8).
         let cap = Capability::graceful_restart(FLAG_RESTART_STATE, 120, &[(1, 1, true)]);
         assert!(peer_restart_state(&[cap]));
     }
@@ -434,14 +434,14 @@ mod tests {
 
     #[test]
     fn negotiated_requires_local_knob() {
-        // No local knob → not negotiated even if the peer advertised.
+        // No local knob -> not negotiated even if the peer advertised.
         let peer_caps = vec![open_capability(&cfg(true)).unwrap()];
         assert!(!negotiated(&cfg(false), &peer_caps));
     }
 
     #[test]
     fn negotiated_requires_peer_cap() {
-        // Local knob on, but peer did not advertise → not negotiated.
+        // Local knob on, but peer did not advertise -> not negotiated.
         assert!(!negotiated(&cfg(true), &[]));
     }
 

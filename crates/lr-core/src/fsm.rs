@@ -2,7 +2,7 @@
 //!
 //! Used by `lr-bgp::fsm`, `lr-ospf::neighbor`, `lr-babel::fsm`. Each protocol
 //! supplies its own `State`, `Event` and `Action` enums and implements the
-//! [`StateMachine`] trait. The engine itself is intentionally minimal — no
+//! [`StateMachine`] trait. The engine itself is intentionally minimal - no
 //! timers, no I/O. FSMs emit [`Action`]s which the embedder dispatches
 //! (sending bytes, arming timers, installing routes, etc.).
 

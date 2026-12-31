@@ -5,8 +5,8 @@ return codes and `lr_bytes_t` for owned buffers. Read this if you are
 embedding the library in a C program and you own the transport and the
 event loop.
 
-The design behind the ABI — the panic barrier, the buffer ownership
-model and the locking rules — is in [`../ffi_design.md`](../ffi_design.md).
+The design behind the ABI - the panic barrier, the buffer ownership
+model and the locking rules - is in [`../ffi_design.md`](../ffi_design.md).
 The header is generated; do not edit it. Regenerate it with
 `cargo build -p lr-ffi` after any change to `crates/lr-ffi`.
 
@@ -22,7 +22,7 @@ The program below creates a router, adds an eBGP session, originates a
 prefix, drains the OPEN the session produces, and cleans up.
 
 ```c
-/* lr_quickstart.c — build with:
+/* lr_quickstart.c - build with:
  *   cc -Iinclude lr_quickstart.c -Ltarget/release -llr_ffi \
  *      -o lr_quickstart
  * Run with:
@@ -127,8 +127,8 @@ The header defines `LR_ERR_OK`, `LR_ERR_NULL`, `LR_ERR_INVALID_HANDLE`,
 `LR_ERR_BAD_UTF8`, `LR_ERR_PANIC`, `LR_ERR_CODEC` and `LR_ERR_OTHER`
 for the codes a caller is likely to branch on; an entry point whose doc
 comment names a different value is authoritative for that call.
-[`../ffi_design.md`](../ffi_design.md) §10 lists every value and notes
-where the Rust variant names do not match the practice — `-5`
+[`../ffi_design.md`](../ffi_design.md) section 10 lists every value and notes
+where the Rust variant names do not match the practice - `-5`
 (`LR_ERR_CODEC`) in particular is reserved for the SRv6 codec entry
 points' own encode/decode failures, not a general error code.
 
@@ -138,7 +138,7 @@ The library performs no I/O. Per iteration: call `lr_router_tick` with
 your monotonic millisecond clock, drain each session with
 `lr_router_drain_output` and send the bytes, push inbound bytes back with
 `lr_router_feed_input`, and collect events with `lr_router_poll_events`.
-[`../ffi_design.md`](../ffi_design.md) §7 has a worked loop.
+[`../ffi_design.md`](../ffi_design.md) section 7 has a worked loop.
 
 `lr_router_poll_events` requeues events that did not fit the buffer, so
 polling with a small array loses nothing.
@@ -179,7 +179,7 @@ first:
 | Observability | `lr_router_rib_len`, `lr_router_rib_dump`, `lr_router_sessions_dump` |
 
 The codec round-trip surface (`lr_bgp_decode` etc.) returns the
-canonical re-encoded bytes — useful for differential checks. The
+canonical re-encoded bytes - useful for differential checks. The
 parsed-form BGP inspection surface keeps the structured
 `BgpMessage` alive behind an opaque `lr_bgp_message_t` handle so
 an embedder can read the variant fields (OPEN's AS, NOTIFICATION's

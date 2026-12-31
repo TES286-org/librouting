@@ -1,5 +1,6 @@
-//! LDP engine FFI (RFC 5036 §2.8 + §3.5 + RFC 7552 dual-stack + RFC 3478
-//! §3.3 graceful restart + §3.5.7.1.1 transit allocation).
+//! LDP engine FFI (RFC 5036 section 2.8 + section 3.5 + RFC 7552 dual-stack +
+//! RFC 3478 section 3.3 graceful restart + section 3.5.7.1.1 transit
+//! allocation).
 //!
 //! Mirrors the public Rust API of `lr_ldp::engine::{LdpEngine,
 //! LdpEngineConfig, EngineEvent}` so an embedder can drive a full LDP
@@ -8,45 +9,45 @@
 //!
 //! # Surface
 //!
-//! - `lr_ldp_engine_config_new` / `_free` — build / drop the engine
+//! - `lr_ldp_engine_config_new` / `_free` - build / drop the engine
 //!   config (the engine mirrors `LdpEngineConfig`).
-//! - `lr_ldp_engine_config_set_*` — set every documented field
+//! - `lr_ldp_engine_config_set_*` - set every documented field
 //!   (transport_addr, transport_addr_v6, prefer_ipv6, keepalive_time,
 //!   max_pdu_len, advertisement, link_hello_hold,
 //!   targeted_hello_hold, accept_targeted, loop_detection,
 //!   path_vector_limit, label_min, label_max).
 //! - `lr_ldp_engine_config_add_targeted_peer` /
-//!   `_add_interface_address` / `_add_reserved_label` — append to the
+//!   `_add_interface_address` / `_add_reserved_label` - append to the
 //!   Vec fields.
-//! - `lr_ldp_engine_new` / `_free` — construct / drop a `LdpEngine`
+//! - `lr_ldp_engine_new` / `_free` - construct / drop a `LdpEngine`
 //!   from a config.
-//! - `lr_ldp_engine_feed_udp` / `_feed_tcp` — drive the receive path
+//! - `lr_ldp_engine_feed_udp` / `_feed_tcp` - drive the receive path
 //!   (the embedder owns the sockets).
 //! - `lr_ldp_engine_on_connected` / `_on_connect_failed` /
-//!   `_on_accepted` / `_on_closed` — TCP transport callbacks.
-//! - `lr_ldp_engine_tick` — drive timers (RFC 5036 §3.5.1.2 hold +
-//!   keepalive, §3.5.7.1.1 transit, RFC 3478 §3.3 stale / recovery
-//!   windows).
-//! - `lr_ldp_engine_advertise_mapping` / `_withdraw_mapping` —
+//!   `_on_accepted` / `_on_closed` - TCP transport callbacks.
+//! - `lr_ldp_engine_tick` - drive timers (RFC 5036 section 3.5.1.2 hold +
+//!   keepalive, section 3.5.7.1.1 transit, RFC 3478 section 3.3 stale /
+//!   recovery windows).
+//! - `lr_ldp_engine_advertise_mapping` / `_withdraw_mapping` -
 //!   locally originate label bindings (egress side).
-//! - `lr_ldp_engine_send_link_hello` — emit one Link Hello to the
+//! - `lr_ldp_engine_send_link_hello` - emit one Link Hello to the
 //!   given destination.
-//! - `lr_ldp_engine_shutdown_peer` — graceful shutdown of one peer.
-//! - `lr_ldp_engine_drain_udp` — drain queued UDP datagrams (each
+//! - `lr_ldp_engine_shutdown_peer` - graceful shutdown of one peer.
+//! - `lr_ldp_engine_drain_udp` - drain queued UDP datagrams (each
 //!   returns a destination address + bytes).
-//! - `lr_ldp_engine_drain_tcp` — drain queued bytes for one
+//! - `lr_ldp_engine_drain_tcp` - drain queued bytes for one
 //!   connection.
-//! - `lr_ldp_engine_drain_tcp_all` — drain queued bytes for every
+//! - `lr_ldp_engine_drain_tcp_all` - drain queued bytes for every
 //!   connection (paired `(conn_id, bytes)`).
-//! - `lr_ldp_engine_take_events` — drain queued engine events into a
+//! - `lr_ldp_engine_take_events` - drain queued engine events into a
 //!   fixed-layout C struct array; events that don't fit are requeued
 //!   (front of the queue, order preserved), so polling with a
 //!   too-small buffer loses nothing.
 //! - `lr_ldp_engine_transit_label_of` / `_transit_label_count` /
-//!   `_transit_next_hop` — transit-LSR introspection (§3.5.7.1.1).
-//! - `lr_ldp_engine_adjacency_count` / `_adjacency_at` — read live
+//!   `_transit_next_hop` - transit-LSR introspection (section 3.5.7.1.1).
+//! - `lr_ldp_engine_adjacency_count` / `_adjacency_at` - read live
 //!   adjacencies.
-//! - `lr_ldp_engine_session_state` — read one peer's session state
+//! - `lr_ldp_engine_session_state` - read one peer's session state
 //!   (one of the `LR_LDP_SESSION_STATE_*` constants).
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
@@ -57,7 +58,7 @@
 // by-value `[u8; 4]`: cbindgen silently DROPS every function whose
 // signature carries a by-value array from the generated header, and
 // the ten LDP engine entry points below were entirely absent from
-// `lr_ffi.h` — the LDP engine was unusable from C, C++, Go and
+// `lr_ffi.h` - the LDP engine was unusable from C, C++, Go and
 // Python. The pointer form is the shape every other address-taking
 // entry point in this crate already uses.
 #![allow(unused_unsafe)]
@@ -83,7 +84,7 @@ const LR_ERR_OTHER: i32 = LrError::Other as i32;
 pub const LR_LDP_ADVERTISEMENT_DOWNSTREAM_UNSOLICITED: i32 = 1;
 pub const LR_LDP_ADVERTISEMENT_DOWNSTREAM_ON_DEMAND: i32 = 2;
 
-// `LR_LDP_DISCOVERY_KIND_*` — single crate-level definition in
+// `LR_LDP_DISCOVERY_KIND_*` - single crate-level definition in
 // [`crate::ldp_discovery`] (LINK = 0, TARGETED = 1, the values the
 // header has always advertised). This module previously re-declared
 // the names with DIFFERENT values (LINK = 1, TARGETED = 2) and wrote
@@ -94,7 +95,7 @@ pub const LR_LDP_ADVERTISEMENT_DOWNSTREAM_ON_DEMAND: i32 = 2;
 // numbering.
 pub use crate::ldp_discovery::{LR_LDP_DISCOVERY_KIND_LINK, LR_LDP_DISCOVERY_KIND_TARGETED};
 
-// `LR_LDP_SESSION_STATE_*` — single crate-level definition in
+// `LR_LDP_SESSION_STATE_*` - single crate-level definition in
 // [`crate::ldp_session`]; a second identical definition here made
 // cbindgen's header emission order-dependent.
 pub use crate::ldp_session::{
@@ -214,7 +215,7 @@ pub unsafe extern "C" fn lr_ldp_engine_config_free(c: lr_ldp_engine_config_t) {
     )
 }
 
-/// Set the IPv6 transport address (RFC 7552 §6.1 rule 5: a global
+/// Set the IPv6 transport address (RFC 7552 section 6.1 rule 5: a global
 /// unicast address). Pass `transport_addr_v6 = NULL` to clear.
 ///
 /// # Safety
@@ -242,7 +243,7 @@ pub unsafe extern "C" fn lr_ldp_engine_config_set_transport_addr_v6(
     )
 }
 
-/// Set the §6.1.1 transport-connection preference (`1` for IPv6,
+/// Set the section 6.1.1 transport-connection preference (`1` for IPv6,
 /// `0` for IPv4). The RFC default is LDPoIPv6.
 #[no_mangle]
 pub extern "C" fn lr_ldp_engine_config_set_prefer_ipv6(
@@ -261,7 +262,7 @@ pub extern "C" fn lr_ldp_engine_config_set_prefer_ipv6(
     )
 }
 
-/// Set the proposed KeepAlive Time (RFC 5036 §3.5.3). 0 means
+/// Set the proposed KeepAlive Time (RFC 5036 section 3.5.3). 0 means
 /// the local default (180 s).
 #[no_mangle]
 pub extern "C" fn lr_ldp_engine_config_set_keepalive_time(
@@ -328,7 +329,7 @@ pub extern "C" fn lr_ldp_engine_config_set_advertisement(
     )
 }
 
-/// Set the proposed Link Hello hold time (0 → 15 s default).
+/// Set the proposed Link Hello hold time (0 -> 15 s default).
 #[no_mangle]
 pub extern "C" fn lr_ldp_engine_config_set_link_hello_hold(
     c: lr_ldp_engine_config_t,
@@ -346,7 +347,7 @@ pub extern "C" fn lr_ldp_engine_config_set_link_hello_hold(
     )
 }
 
-/// Set the proposed Targeted Hello hold time (0 → 45 s default).
+/// Set the proposed Targeted Hello hold time (0 -> 45 s default).
 #[no_mangle]
 pub extern "C" fn lr_ldp_engine_config_set_targeted_hello_hold(
     c: lr_ldp_engine_config_t,
@@ -383,7 +384,7 @@ pub extern "C" fn lr_ldp_engine_config_set_accept_targeted(
     )
 }
 
-/// Set whether Loop Detection is enabled (RFC 5036 §3.4.5.1).
+/// Set whether Loop Detection is enabled (RFC 5036 section 3.4.5.1).
 /// `path_vector_limit` MUST be 0 when loop detection is off.
 #[no_mangle]
 pub extern "C" fn lr_ldp_engine_config_set_loop_detection(
@@ -406,7 +407,7 @@ pub extern "C" fn lr_ldp_engine_config_set_loop_detection(
 
 /// Set the local transit label allocation range. Labels in
 /// `[label_min, label_max]` are eligible for transit allocation.
-/// RFC 3032 §2.1 reserves labels 0..=15; the FFI does not enforce
+/// RFC 3032 section 2.1 reserves labels 0..=15; the FFI does not enforce
 /// this (the daemon's runtime check does).
 #[no_mangle]
 pub extern "C" fn lr_ldp_engine_config_set_label_range(
@@ -465,7 +466,7 @@ pub unsafe extern "C" fn lr_ldp_engine_config_add_targeted_peer(
 }
 
 /// Append a local interface address advertised in the Address
-/// message (RFC 5036 §3.5.6).
+/// message (RFC 5036 section 3.5.6).
 ///
 /// # Safety
 /// At least one of `addr_v4` / `addr_v6` must be non-NULL.
@@ -500,7 +501,7 @@ pub unsafe extern "C" fn lr_ldp_engine_config_add_interface_address(
 }
 
 /// Append a reserved label that must not be allocated as a transit
-/// label (RFC 3032 §2.1 reserves 0..=15; the operator may reserve
+/// label (RFC 3032 section 2.1 reserves 0..=15; the operator may reserve
 /// additional labels).
 #[no_mangle]
 pub extern "C" fn lr_ldp_engine_config_add_reserved_label(
@@ -638,7 +639,7 @@ pub unsafe extern "C" fn lr_ldp_engine_on_connected(
 
 /// Notify the engine that an active-role TCP connection attempt
 /// failed. The peer returns to "awaiting transport"; the next Hello
-/// re-runs the §2.5.2 role decision.
+/// re-runs the section 2.5.2 role decision.
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_engine_on_connect_failed(
     e: lr_ldp_engine_t,
@@ -659,7 +660,7 @@ pub unsafe extern "C" fn lr_ldp_engine_on_connect_failed(
 
 /// Notify the engine that a passive-role connection was accepted.
 /// `local_addr` fixes the session's address family for the RFC 7552
-/// §7.1 rules.
+/// section 7.1 rules.
 ///
 /// # Safety
 /// At least one of `local_addr_v4` / `local_addr_v6` must be non-NULL.
@@ -871,7 +872,7 @@ pub unsafe extern "C" fn lr_ldp_engine_send_link_hello(
     )
 }
 
-/// Gracefully shut down one peer (RFC 5036 §3.5.1.2). The engine
+/// Gracefully shut down one peer (RFC 5036 section 3.5.1.2). The engine
 /// emits a Shutdown Notification and tears down the session.
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_engine_shutdown_peer(
@@ -900,7 +901,7 @@ pub unsafe extern "C" fn lr_ldp_engine_shutdown_peer(
 /// Drain queued UDP datagrams. Each datagram is paired with its
 /// destination address. The returned `lr_bytes_t` carries the full
 /// list of `(dest_addr_v4_or_v6, datagram_bytes)` records as a flat
-/// sequence — use [`lr_ldp_engine_udp_drain_count`] / `_at` to
+/// sequence - use [`lr_ldp_engine_udp_drain_count`] / `_at` to
 /// enumerate them.
 ///
 /// # Safety
@@ -956,7 +957,7 @@ pub unsafe extern "C" fn lr_ldp_engine_drain_tcp(
 
 /// Drain queued bytes for every connection (paired
 /// `(conn_id, bytes)`). The returned `lr_bytes_t` carries the flat
-/// list — use [`lr_ldp_engine_tcp_drain_count`] / `_at` to
+/// list - use [`lr_ldp_engine_tcp_drain_count`] / `_at` to
 /// enumerate them.
 ///
 /// # Safety
@@ -991,7 +992,7 @@ pub unsafe extern "C" fn lr_ldp_engine_drain_tcp_all(
 // ---- Introspection ----
 
 /// The locally allocated transit label for a FEC, when the engine
-/// allocated one (§3.5.7.1.1). Writes the label value to
+/// allocated one (section 3.5.7.1.1). Writes the label value to
 /// `*out_label` and returns 1 when present, 0 when absent, negative
 /// on error.
 ///
@@ -1135,7 +1136,7 @@ pub unsafe extern "C" fn lr_ldp_engine_adjacency_count(e: lr_ldp_engine_t) -> us
 /// # Safety
 /// All scalar out-pointers must point to writable memory; a NULL one
 /// fails the whole call with `LR_ERR_NULL` before anything is
-/// written. `source_addr` / `transport_addr` are optional — a NULL
+/// written. `source_addr` / `transport_addr` are optional - a NULL
 /// buffer skips that one write. When provided, `transport_addr` must
 /// point to at least 16 writable bytes (the FFI writes the first 4
 /// for IPv4, all 16 for IPv6).
@@ -1160,7 +1161,7 @@ pub unsafe extern "C" fn lr_ldp_engine_adjacency_at(
     guarded(
         || unsafe {
             // The crate's null-checking contract (lib.rs): every
-            // scalar out-pointer is mandatory — check them all before
+            // scalar out-pointer is mandatory - check them all before
             // the first write so a rejected call never leaves a
             // partially filled adjacency. The two address buffers
             // stay optional (a NULL skips that one write), matching
@@ -1342,9 +1343,9 @@ pub enum lr_ldp_engine_event_kind_t {
     /// A targeted Hello requested that we send targeted Hellos back
     /// (R=1, accepted).
     TargetedHelloRequested = 3,
-    /// A Hello was discarded (RFC 7552 §6.1.1 checks).
+    /// A Hello was discarded (RFC 7552 section 6.1.1 checks).
     HelloDiscarded = 4,
-    /// Loop detected (RFC 5036 §3.4.4.1/A.2.6).
+    /// Loop detected (RFC 5036 section 3.4.4.1/A.2.6).
     LoopDetected = 5,
     /// Open a TCP connection to the peer's transport address. Use
     /// `peer_lsr`, `peer_label_space`, `transport_*`.
@@ -1391,26 +1392,26 @@ pub enum lr_ldp_engine_event_kind_t {
     /// a new transit FEC. Use `prefix_*`.
     TransitLabelExhausted = 19,
     /// The peer aborted an outstanding Label Request (RFC 5036
-    /// §3.5.9). Use `peer_lsr`, `peer_label_space`, `message_id`,
+    /// section 3.5.9). Use `peer_lsr`, `peer_label_space`, `message_id`,
     /// `request_message_id`, `prefix_count`, `prefixes`.
     LabelAbortReceived = 20,
-    /// The peer rejected the Initialization (RFC 5036 §2.5.3): the
+    /// The peer rejected the Initialization (RFC 5036 section 2.5.3): the
     /// next transport-establishment attempt is held back for the
     /// backoff window. Use `peer_lsr`, `peer_label_space`, `conn`
     /// (the retry window in milliseconds: 15 000 after the first NAK,
-    /// doubling to the 120 000 maximum). No action is owed — the
+    /// doubling to the 120 000 maximum). No action is owed - the
     /// engine re-runs the establishment decision itself once the
     /// window expires.
     EstablishmentBackoff = 21,
     /// A queued outbound message was dropped: its encoded form cannot
     /// fit any conforming PDU under the session's negotiated Max PDU
     /// Length, and LDP defines no message fragmentation (RFC 5036
-    /// §3.5.3). Use `conn`, `negotiated_max_pdu_len` (the cap that
+    /// section 3.5.3). Use `conn`, `negotiated_max_pdu_len` (the cap that
     /// decided), `text` (the message type and encoded length).
     MessageDiscarded = 22,
     /// An accepted connection was refused before session
     /// establishment: its Initialization came from a peer whose
-    /// RFC 5036 §2.5.2 transport-address comparison assigns the
+    /// RFC 5036 section 2.5.2 transport-address comparison assigns the
     /// active role to this LSR, so the peer dialled out of turn. Use
     /// `peer_lsr`, `peer_label_space`, `conn`, `text` (the reason).
     /// The connection closes via the accompanying CloseConnection.
@@ -1438,7 +1439,7 @@ pub struct lr_ldp_engine_event_t {
     pub transport_is_ipv6: u8,
     pub transport_addr: [u8; 16],
     /// Connection id (SessionUp / SessionDown / CloseConnection); the
-    /// §2.5.3 establishment-backoff retry window in milliseconds
+    /// section 2.5.3 establishment-backoff retry window in milliseconds
     /// (EstablishmentBackoff); the connection a MessageDiscarded
     /// message was bound for.
     pub conn: u64,
@@ -1455,7 +1456,7 @@ pub struct lr_ldp_engine_event_t {
     pub status_code: u32,
     /// 1 when the status is fatal (NotificationReceived).
     pub status_is_fatal: u8,
-    /// 1 when the session-down event was graceful (RFC 3478 §3.3
+    /// 1 when the session-down event was graceful (RFC 3478 section 3.3
     /// stale retention applies).
     pub graceful: u8,
     /// Prefix (MappingLearned / MappingReleased / TransitSwap* /
@@ -1845,7 +1846,7 @@ fn engine_event_to_c(ev: EngineEvent) -> lr_ldp_engine_event_t {
         // required. Future variants carry no C-side representation
         // until the FFI surface explicitly learns them; an unknown
         // variant is dropped here (kind=0 leaves the embedder with
-        // nothing to consume — the event is effectively swallowed,
+        // nothing to consume - the event is effectively swallowed,
         // matching the daemon's no-op for unknown events).
         _ => {
             out.kind = 0;
@@ -1938,7 +1939,7 @@ mod tests {
             lr_ldp_engine_config_set_advertisement(c, LR_LDP_ADVERTISEMENT_DOWNSTREAM_ON_DEMAND),
             0
         );
-        // Bad advertisement mode → -6.
+        // Bad advertisement mode -> -6.
         assert_eq!(lr_ldp_engine_config_set_advertisement(c, 99), LR_ERR_OTHER);
         assert_eq!(lr_ldp_engine_config_set_link_hello_hold(c, 30), 0);
         assert_eq!(lr_ldp_engine_config_set_targeted_hello_hold(c, 90), 0);
@@ -1956,7 +1957,7 @@ mod tests {
             },
             0
         );
-        // SAFETY: same — IPv4 path.
+        // SAFETY: same - IPv4 path.
         assert_eq!(
             unsafe {
                 lr_ldp_engine_config_add_interface_address(
@@ -2030,7 +2031,7 @@ mod tests {
             0
         );
         // advertise_mapping (egress side) does NOT allocate a transit
-        // label — only learned peer mappings do (the §3.5.7.1.1 transit
+        // label - only learned peer mappings do (the section 3.5.7.1.1 transit
         // path is fed by feed_tcp / on_ls_update, which is exercised in
         // the integration tests). The engine simply records the
         // advertised label in the LIB; the egress-side label is the
@@ -2099,7 +2100,7 @@ mod tests {
 
         // Local transport 10.0.0.2, peer advertises 10.0.0.1: the
         // local address is greater, so the local speaker takes the
-        // active role (RFC 5036 §2.5 / RFC 7552 §6.1.1) and the
+        // active role (RFC 5036 section 2.5 / RFC 7552 section 6.1.1) and the
         // engine queues AdjacencyUp *and* EstablishTransport.
         let c = unsafe { lr_ldp_engine_config_new(0x01020304, 0, [10u8, 0, 0, 2].as_ptr()) };
         let e = unsafe { lr_ldp_engine_new(c) };
@@ -2261,7 +2262,7 @@ mod tests {
     /// The two address buffers stay optional: a call that provides
     /// every scalar pointer but NULL buffers still resolves the index
     /// (an out-of-range index keeps the `LR_ERR_INVALID_HANDLE`
-    /// contract — the buffers were never the reason to fail).
+    /// contract - the buffers were never the reason to fail).
     #[test]
     fn engine_adjacency_at_null_buffers_do_not_fail_the_call() {
         let c = unsafe { lr_ldp_engine_config_new(0x01020304, 0, [10u8, 0, 0, 1].as_ptr()) };
@@ -2297,7 +2298,7 @@ mod tests {
             )
         };
         // No adjacency exists on a fresh engine, so this is the
-        // index error — not a NULL rejection.
+        // index error - not a NULL rejection.
         assert_eq!(rc, LR_ERR_INVALID_HANDLE);
         unsafe { lr_ldp_engine_free(e) };
     }

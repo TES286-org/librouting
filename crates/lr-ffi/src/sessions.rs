@@ -8,22 +8,23 @@
 //! The entries here mirror `SessionConfig`'s protocol builders on
 //! `lr-router`:
 //!
-//! * [`lr_router_add_ospf_session`] / [`lr_router_add_ospfv3_session`] —
+//! * [`lr_router_add_ospf_session`] / [`lr_router_add_ospfv3_session`] -
 //!   the defaults BIRD/FRR ship for a `type ptp` interface (MTU 1500,
 //!   point-to-point network, Normal area).
-//! * [`lr_router_add_ospf_session_ext`] — the full knob set: area kind
-//!   (RFC 2328 §3.6 stub / RFC 3101 NSSA with their totally- variants),
-//!   MTU (§10.6), network type (§9.1) and the §10.4 segment identities.
-//! * [`lr_router_add_babel_session`] — one interface session keyed by
-//!   the local (link-local) address (RFC 8966 §4.2.1).
+//! * [`lr_router_add_ospf_session_ext`] - the full knob set: area kind (RFC
+//!   2328 section 3.6 stub / RFC 3101 NSSA with their totally- variants), MTU
+//!   (section 10.6), network type (section 9.1) and the section 10.4 segment
+//!   identities.
+//! * [`lr_router_add_babel_session`] - one interface session keyed by
+//!   the local (link-local) address (RFC 8966 section 4.2.1).
 //!
 //! Sessions created here are the router's in-memory sessions: drive them
 //! with `lr_router_start_session`, `lr_router_feed_input`,
 //! `lr_router_drain_output` and `lr_router_tick`, and read their
-//! liveness through `lr_router_poll_events` / `lr_router_sessions_dump` —
+//! liveness through `lr_router_poll_events` / `lr_router_sessions_dump` -
 //! exactly like BGP.
 //!
-//! LDP is deliberately absent: `lr-router` has no LDP session kind — the
+//! LDP is deliberately absent: `lr-router` has no LDP session kind - the
 //! `LdpEngine` lives in `lr-ldp` and is driven by the daemon's discovery
 //! and transport threads (UDP/TCP 646), not by `RouterInstance`. An
 //! `lr_router_add_ldp_session` would advertise a capability the library
@@ -43,11 +44,10 @@ use crate::handle::{lock_router, lr_router_t};
 use lr_core::addr::IpAddr;
 use lr_router::{OspfAreaType, OspfNetworkType, RouterInstance, SessionConfig, SessionKind};
 
-/// Area kind ids shared by `lr_router_add_ospf_session_ext`. The stub
-/// and NSSA kinds carry a `default_metric` (the border-router-injected
-/// default route, RFC 2328 §3.6 / RFC 3101 §2.7); the `*_NO_SUMMARY`
-/// variants suppress inter-area summaries ("totally stubby / totally
-/// NSSA").
+/// Area kind ids shared by `lr_router_add_ospf_session_ext`. The stub and NSSA
+/// kinds carry a `default_metric` (the border-router-injected default route,
+/// RFC 2328 section 3.6 / RFC 3101 section 2.7); the `*_NO_SUMMARY` variants
+/// suppress inter-area summaries ("totally stubby / totally NSSA").
 ///
 /// Single crate-level definition in [`crate::router`]; a second
 /// definition here (even identical) made cbindgen's header emission
@@ -56,7 +56,7 @@ pub use crate::router::{
     LR_AREA_NORMAL, LR_AREA_NSSA, LR_AREA_NSSA_NO_SUMMARY, LR_AREA_STUB, LR_AREA_STUB_NO_SUMMARY,
 };
 
-/// Interface network-type ids (RFC 2328 §9.1), shared by
+/// Interface network-type ids (RFC 2328 section 9.1), shared by
 /// `lr_router_add_ospf_session_ext`.
 pub const LR_NET_PTP: i32 = 0;
 pub const LR_NET_BROADCAST: i32 = 1;
@@ -89,7 +89,7 @@ fn network_type_from(net: i32) -> Option<OspfNetworkType> {
 /// the handle written to `out_handle`, `-1` on a null out pointer,
 /// `-2` on an invalid router handle, `-3` when the router rejects the
 /// configuration (mismatched router-id, area kind conflict, backbone
-/// stub — the last-error string says which).
+/// stub - the last-error string says which).
 ///
 /// # Safety
 /// `out_handle` must be a writable `u64` when non-null.
@@ -162,27 +162,28 @@ pub unsafe extern "C" fn lr_router_add_ospfv3_session(
 
 /// Add an OSPF session with the full knob set.
 ///
-/// * `version` — [`LR_OSPF_V2`] or [`LR_OSPF_V3`].
-/// * `area_kind` — [`LR_AREA_NORMAL`], [`LR_AREA_STUB`],
+/// * `version` - [`LR_OSPF_V2`] or [`LR_OSPF_V3`].
+/// * `area_kind` - [`LR_AREA_NORMAL`], [`LR_AREA_STUB`],
 ///   [`LR_AREA_STUB_NO_SUMMARY`], [`LR_AREA_NSSA`],
 ///   [`LR_AREA_NSSA_NO_SUMMARY`]. The stub/NSSA kinds use
 ///   `default_metric` for the border-router-injected default route.
-/// * `mtu` — interface MTU announced in DBD packets (§10.6); 0 falls
+/// * `mtu` - interface MTU announced in DBD packets (section 10.6); 0 falls
 ///   back to the 1500 default.
-/// * `network_type` — [`LR_NET_PTP`] or [`LR_NET_BROADCAST`] (§9.4;
-///   broadcast gates adjacency on the elected DR/BDR, §10.4).
-/// * `has_interface_ip` / `interface_ip` — our identity on the segment:
-///   the IPv4 interface address on v2 (§10.4, §12.4.1.2) or the Router
-///   ID on v3 (RFC 5340 §4.1.2). Ignored when `has_interface_ip` is 0.
-/// * `has_neighbor_ip` / `neighbor_ip` — the neighbor's identity on
+/// * `network_type` - [`LR_NET_PTP`] or [`LR_NET_BROADCAST`] (section 9.4;
+///   broadcast gates adjacency on the elected DR/BDR, section 10.4).
+/// * `has_interface_ip` / `interface_ip` - our identity on the segment: the
+///   IPv4 interface address on v2 (section 10.4, section 12.4.1.2) or the
+///   Router ID on v3 (RFC 5340 section 4.1.2). Ignored when `has_interface_ip`
+///   is 0.
+/// * `has_neighbor_ip` / `neighbor_ip` - the neighbor's identity on
 ///   the segment (v2 interface address / v3 Router ID), what the
 ///   elected DR/BDR is compared against. Ignored when 0.
-/// * `instance_id` — the RFC 5340 §A.3.1 Instance ID the session's
+/// * `instance_id` - the RFC 5340 section A.3.1 Instance ID the session's
 ///   v3 packets carry in header byte 14 (FRR `ipv6 ospf6
 ///   instance-id`, BIRD `instance id`). Only meaningful with
 ///   [`LR_OSPF_V3`]; the v2 path ignores it (the same header slot is
 ///   the authentication AuType under v2). 0 keeps the RFC 5340
-///   §4.2.2 default.
+///   section 4.2.2 default.
 ///
 /// Return codes: 0 ok, -1 null out pointer, -2 invalid handle, -3
 /// malformed argument (unknown version/area kind/network type) or
@@ -265,7 +266,7 @@ pub unsafe extern "C" fn lr_router_add_ospf_session_ext(
 }
 
 /// Add one Babel interface session (RFC 8966). `local_addr` is the
-/// 16-byte IPv6 address the interface announces in Hellos (§4.2.1) —
+/// 16-byte IPv6 address the interface announces in Hellos (section 4.2.1) -
 /// for IPv4 operation the embedder passes the v4-mapped form
 /// (`::ffff:a.b.c.d`, `is_ipv6 = 0` selects the first four bytes).
 ///
@@ -332,7 +333,7 @@ pub extern "C" fn lr_router_ospf_network_type_name(v: i32) -> *const std::os::ra
     guarded(
         || {
             // OspfNetworkType has two variants (PointToPoint=0,
-            // Broadcast=1) — walk the documented wire values.
+            // Broadcast=1) - walk the documented wire values.
             let s = match v {
                 0 => "PointToPoint",
                 1 => "Broadcast",
@@ -505,7 +506,7 @@ mod tests {
             },
             -1
         );
-        // RFC 2328 §3.6: the backbone cannot be a stub.
+        // RFC 2328 section 3.6: the backbone cannot be a stub.
         assert_eq!(
             unsafe {
                 lr_router_add_ospf_session_ext(
@@ -604,8 +605,8 @@ mod tests {
 
     #[test]
     fn ospf_v3_session_ext_carries_the_instance_id() {
-        // RFC 5340 §A.3.1: the ext entry point's `instance_id` reaches
-        // the session surface — every packet the router emits for the
+        // RFC 5340 section A.3.1: the ext entry point's `instance_id` reaches
+        // the session surface - every packet the router emits for the
         // session (the flood path re-encodes a received LS-Update here)
         // carries it in header byte 14. The v2 path ignores the knob
         // (the same slot is the auth AuType under v2).

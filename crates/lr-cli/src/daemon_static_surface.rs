@@ -6,7 +6,7 @@
 //! `kernel { export_filter }`, the preferred source it
 //! stamps), the BMP sender (`bmp_target`, where a BGP engine runs)
 //! and the privilege drop (`user` / `group`). A SIGHUP reload swaps
-//! none of them — their sockets, threads and netlink handles are
+//! none of them - their sockets, threads and netlink handles are
 //! owned by the threads that spawned them.
 //!
 //! The reload paths used to leave that gap silent: an operator who
@@ -15,8 +15,8 @@
 //! honesty contract the protocol surfaces already follow
 //! ([`crate::daemon_ldp::LdpStaticSurface`], the OSPF identity
 //! snapshot): the daemon snapshots the startup file's own surface at
-//! boot — a file-only parse, so a CLI flag that set a key never
-//! enters the comparison — and every reload diffs the fresh parse
+//! boot - a file-only parse, so a CLI flag that set a key never
+//! enters the comparison - and every reload diffs the fresh parse
 //! against the snapshot, reporting one restart-required line per
 //! moved group instead of applying nothing in silence.
 
@@ -50,7 +50,7 @@ impl SurfaceEngines {
 }
 
 /// The `[shutdown]` block a daemon that installed the drain controller
-/// booted with — the comparison behind the restart-required receipt
+/// booted with - the comparison behind the restart-required receipt
 /// every such daemon's reload owes the block (the controller and its
 /// front-of-chain import gate are built once, at startup, so a swap
 /// under a running daemon would leave the old gate guarding the
@@ -59,11 +59,11 @@ impl SurfaceEngines {
 /// compare one.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct ShutdownSurface {
-    /// `mode` — `immediate` (the default) or `drain`.
+    /// `mode` - `immediate` (the default) or `drain`.
     pub(crate) mode: String,
-    /// `drain_rate` — the per-second withdrawal cap of the drain.
+    /// `drain_rate` - the per-second withdrawal cap of the drain.
     pub(crate) drain_rate: u32,
-    /// `max_wait` — the drain's hard ceiling, in seconds.
+    /// `max_wait` - the drain's hard ceiling, in seconds.
     pub(crate) max_wait: u32,
 }
 
@@ -78,7 +78,7 @@ impl ShutdownSurface {
     }
 
     /// One restart-required line per moved key, empty for an unchanged
-    /// block — the same discipline every other reload diff keeps.
+    /// block - the same discipline every other reload diff keeps.
     pub(crate) fn moved_lines(&self, fresh: &Self) -> Vec<String> {
         if *self == *fresh {
             return Vec::new();
@@ -111,13 +111,13 @@ impl ShutdownSurface {
 /// where the engine that consumes them is not running.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct DaemonStaticSurface {
-    /// `api_socket` — the runtime API Unix socket path (0600).
+    /// `api_socket` - the runtime API Unix socket path (0600).
     pub(crate) api_socket: Option<String>,
-    /// `metrics_addr` — the Prometheus endpoint listener.
+    /// `metrics_addr` - the Prometheus endpoint listener.
     pub(crate) metrics_addr: Option<String>,
-    /// `install_kernel` — the netlink mirror's lifetime.
+    /// `install_kernel` - the netlink mirror's lifetime.
     pub(crate) install_kernel: bool,
-    /// `kernel { export_filter }` — the filter compiled at mirror
+    /// `kernel { export_filter }` - the filter compiled at mirror
     /// spawn. The name alone is not the identity: a body edit changes
     /// the referenced `[[filter]]` table while the mirror keeps the
     /// definition it compiled at spawn, so the surface compares the
@@ -125,34 +125,34 @@ pub(crate) struct DaemonStaticSurface {
     /// and a body edit gets the same restart-required receipt.
     pub(crate) kernel_export_filter: Option<String>,
     /// The rendered `[[filter]]` body `kernel_export_filter` resolves
-    /// to — `None` when no filter is named. The rendered form (the
+    /// to - `None` when no filter is named. The rendered form (the
     /// same Debug shape the policy digest hashes) means two spellings
     /// of one body compare equal, and a whitespace-only edit does not
     /// fire a false receipt.
     pub(crate) kernel_export_filter_body: Option<String>,
     /// The preferred source the mirror stamps (the global
-    /// `local_address`, `local_address_v6` pair — `KernelPrefsrc`).
+    /// `local_address`, `local_address_v6` pair - `KernelPrefsrc`).
     /// Only meaningful while the mirror runs, so a comparison where
     /// neither side sets `install_kernel` skips the pair.
     pub(crate) prefsrc_v4: Option<String>,
     pub(crate) prefsrc_v6: Option<String>,
-    /// `bmp_target` — the BMP sender's monitoring station.
+    /// `bmp_target` - the BMP sender's monitoring station.
     pub(crate) bmp_target: Option<String>,
-    /// `user` / `group` — the privilege drop, applied once at boot.
+    /// `user` / `group` - the privilege drop, applied once at boot.
     pub(crate) user: Option<String>,
     pub(crate) group: Option<String>,
-    /// `protocol` / `protocols` — the resolved protocol set. Always
+    /// `protocol` / `protocols` - the resolved protocol set. Always
     /// compared: changing the set starts engines a running daemon
     /// never entered.
     pub(crate) protocol_set: Vec<String>,
-    /// `[[redistribute]]` and `[[aggregate]]` — installed once on the
+    /// `[[redistribute]]` and `[[aggregate]]` - installed once on the
     /// shared router at startup.
     pub(crate) redistributes: Vec<crate::daemon_config::RedistributeSpec>,
     pub(crate) aggregates: Vec<crate::daemon_config::AggregateSpec>,
-    /// `[babel] import_kernel_routes` — read once by the startup
+    /// `[babel] import_kernel_routes` - read once by the startup
     /// connected-route import.
     pub(crate) babel_import_kernel_routes: bool,
-    /// `[babel] import_filter` / `export_filter` — the filter names
+    /// `[babel] import_filter` / `export_filter` - the filter names
     /// the Babel engine compiles once, at startup (the import hook is
     /// pushed onto the router's chain; the export filter is captured
     /// by the announce loop). A change reports a restart-required
@@ -160,22 +160,22 @@ pub(crate) struct DaemonStaticSurface {
     /// follows. Zeroed on both sides where no Babel engine runs.
     pub(crate) babel_import_filter: Option<String>,
     pub(crate) babel_export_filter: Option<String>,
-    /// The rendered `[[filter]]` bodies the two names resolve to —
+    /// The rendered `[[filter]]` bodies the two names resolve to -
     /// `None` when a name is absent, `Some(None)` when the name
     /// references no filter (a broken reference the startup path
     /// logged). A body edit under an unchanged name counts as a
     /// filter change, exactly like the kernel mirror's twin.
     pub(crate) babel_filter_bodies: (Option<String>, Option<String>),
-    /// `networks` labelled sibling `labeled_networks` — originated
+    /// `networks` labelled sibling `labeled_networks` - originated
     /// once at BGP startup.
     pub(crate) labeled_networks: Vec<String>,
-    /// `[ospf] version` — selects the OSPFv2 or OSPFv3 engine before
+    /// `[ospf] version` - selects the OSPFv2 or OSPFv3 engine before
     /// startup.
     pub(crate) ospf_version: String,
 }
 
 impl DaemonStaticSurface {
-    /// Resolve a filter name to the `[[filter]]` body it references —
+    /// Resolve a filter name to the `[[filter]]` body it references -
     /// `None` when the name references no filter (a broken reference
     /// the consuming startup path logged). The rendered `Debug` form
     /// means the comparison sees the same shape on both sides without
@@ -189,7 +189,7 @@ impl DaemonStaticSurface {
     }
 
     /// Resolve `kernel { export_filter }` to the `[[filter]]` body it
-    /// references — `None` when no filter is named.
+    /// references - `None` when no filter is named.
     fn kernel_filter_body(cfg: &DaemonConfig, name: &Option<String>) -> Option<String> {
         Self::filter_body(cfg, name.as_deref()?)
     }
@@ -261,7 +261,7 @@ impl DaemonStaticSurface {
     /// [`crate::daemon_ldp::ldp_static_surface_of_file`] uses, so a
     /// CLI flag that set a key never enters the comparison and
     /// cannot raise a false "requires a restart" against a file that
-    /// does not mention the key. `None` — reporting disabled — when
+    /// does not mention the key. `None` - reporting disabled - when
     /// the daemon carries no file or the re-parse fails (the file
     /// parsed at startup through the same loader, so a failure here
     /// is an I/O race, not a config problem; the reload itself
@@ -281,7 +281,7 @@ impl DaemonStaticSurface {
         };
         let mut fresh = DaemonConfig::with_defaults();
         // The running identity rides the parse (the file still
-        // overrides every field it carries) — without the seed a
+        // overrides every field it carries) - without the seed a
         // flag-started daemon would parse its own file as a
         // default-identity config and `finalize` would refuse a
         // snapshot for a field the file never mentions.
@@ -299,7 +299,7 @@ impl DaemonStaticSurface {
 
 /// Restart-required lines for the daemon-owned groups a reload does
 /// not re-apply, one line per moved group. A steady-state reload
-/// over an unedited file compares equal and stays quiet — the same
+/// over an unedited file compares equal and stays quiet - the same
 /// discipline every other reload diff keeps.
 pub(crate) fn static_surface_lines(
     fresh: &DaemonStaticSurface,
@@ -315,7 +315,7 @@ pub(crate) fn static_surface_lines(
     // The kernel mirror: the netlink table's lifetime is the
     // process's, the export filter is compiled at mirror spawn and
     // the preferred source is fixed at spawn. A body edit under the
-    // same filter name counts as a filter change — the mirror holds
+    // same filter name counts as a filter change - the mirror holds
     // the definition it compiled at spawn and nothing re-compiles it,
     // so the surface compares the resolved body beside the name. The
     // preferred-source pair only matters while a mirror runs, so a
@@ -452,7 +452,7 @@ mod tests {
     }
 
     /// A Babel filter name or body change reports the restart the
-    /// engine's startup compile needs — and a BGP-only daemon, whose
+    /// engine's startup compile needs - and a BGP-only daemon, whose
     /// engines flag zeroes the pair, never sees the keys.
     #[test]
     fn babel_filter_changes_report_a_restart() {
@@ -469,7 +469,7 @@ mod tests {
             lines[0].contains("babel import_filter / export_filter changes require a restart"),
             "the line names the engine filters: {lines:?}"
         );
-        // A body edit under the same name counts too — the engine
+        // A body edit under the same name counts too - the engine
         // compiled the startup body.
         let mut body_edit = base.clone();
         body_edit.babel_import_filter = Some("babel-in".into());
@@ -490,7 +490,7 @@ mod tests {
     }
 
     /// The `[shutdown]` receipt names every moved key and stays quiet
-    /// over an unchanged block — the shape the shared reload path and
+    /// over an unchanged block - the shape the shared reload path and
     /// the standalone daemons both report.
     #[test]
     fn shutdown_surface_names_each_moved_key() {
@@ -564,7 +564,7 @@ mod tests {
             "no mirror runs: a preferred-source edit is not a mirror line"
         );
 
-        // The install toggle itself always reports — the mirror's
+        // The install toggle itself always reports - the mirror's
         // lifetime is the process's.
         let mut on_fresh = off.clone();
         on_fresh.install_kernel = true;
@@ -722,7 +722,7 @@ mod tests {
     }
 
     /// The file-only parse carries the running protocol set when the
-    /// file omits the key, and reflects a file edit that spells it —
+    /// file omits the key, and reflects a file edit that spells it -
     /// so a protocol-set change answers with a restart line.
     #[test]
     fn the_file_only_parse_diffs_a_spelled_protocol_set() {

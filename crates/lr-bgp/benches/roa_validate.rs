@@ -1,4 +1,4 @@
-//! `cargo bench -p lr-bgp --bench roa_validate` — measure ROA
+//! `cargo bench -p lr-bgp --bench roa_validate` - measure ROA
 //! validation throughput.
 //!
 //! Since D8.4, `RoaTable::validate` walks a path-compressed prefix
@@ -8,15 +8,15 @@
 //! exercises the two query shapes and the three table sizes the
 //! operations community actually deploys:
 //!
-//! * 1k entries  — a single AS with a few delegated prefixes.
-//! * 10k entries — a small ISP / IXP route-server.
-//! * 100k entries — a regional RPKI cache snapshot.
+//! * 1k entries  - a single AS with a few delegated prefixes.
+//! * 10k entries - a small ISP / IXP route-server.
+//! * 100k entries - a regional RPKI cache snapshot.
 //!
-//! * `uncovered` validates a route whose prefix no ROA covers — for
+//! * `uncovered` validates a route whose prefix no ROA covers - for
 //!   the pre-trie linear scan this was the worst case (every entry
 //!   visited before the `NotFound` decision); for the trie it is a
 //!   shallow walk that terminates at the root.
-//! * `covered` validates a route that IS authorized by an exact ROA —
+//! * `covered` validates a route that IS authorized by an exact ROA -
 //!   the trie's worst case, walking the full prefix depth to the
 //!   matching node.
 //!
@@ -32,7 +32,7 @@ use std::hint::black_box;
 /// Build a ROA table of `n` entries: each entry authorizes
 /// `10.{i}.0.0/16` for AS 65000. The probe route covers
 /// `10.0.0.0/8` so every entry must be visited before the
-/// `NotFound` decision is returned — the worst case for the
+/// `NotFound` decision is returned - the worst case for the
 /// linear scan.
 fn build_table(n: usize) -> RoaTable {
     let mut builder = RoaTableBuilder::new();
@@ -50,7 +50,7 @@ fn build_table(n: usize) -> RoaTable {
 
 fn bench_roa_validate(c: &mut Criterion) {
     let uncovered = Prefix::new_v4([10, 0, 0, 0], 8);
-    // An exact /24 from the table: covered and authorized — the
+    // An exact /24 from the table: covered and authorized - the
     // deepest possible walk for this shape.
     let covered = Prefix::new_v4([10, 0, 0, 0], 24);
     let origin = Asn(65000);

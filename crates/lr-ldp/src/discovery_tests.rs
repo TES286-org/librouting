@@ -78,15 +78,15 @@ fn adjacency_created_and_refreshed() {
 fn hold_time_negotiated_to_minimum() {
     let now = Instant::from_secs(0);
     let mut d = LdpDiscovery::new(cfg());
-    // Peer proposes 0 → the targeted default 45; we propose 45 → 45.
+    // Peer proposes 0 -> the targeted default 45; we propose 45 -> 45.
     let (pdu, msg) = hello_pdu(id(2), true, 0, None);
     let _ = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 2]));
     assert_eq!(d.adjacencies()[0].hold_time.as_secs(), 45);
-    // Peer proposes 10 → min(10, 45) = 10.
+    // Peer proposes 10 -> min(10, 45) = 10.
     let (pdu, msg) = hello_pdu(id(3), true, 10, None);
     let _ = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 3]));
     assert_eq!(d.adjacencies()[1].hold_time.as_secs(), 10);
-    // Link Hello: peer 0 → the link default 15; we propose 15 → 15.
+    // Link Hello: peer 0 -> the link default 15; we propose 15 -> 15.
     let (pdu, msg) = hello_pdu(id(4), false, 0, None);
     let _ = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 4]));
     assert_eq!(d.adjacencies()[2].hold_time.as_secs(), 15);
@@ -94,18 +94,18 @@ fn hold_time_negotiated_to_minimum() {
 
 #[test]
 fn zero_and_infinite_hold_proposals_resolve_per_hello_type() {
-    // §3.5.2: "A value of 0 means use the default, which is 15
+    // section 3.5.2: "A value of 0 means use the default, which is 15
     // seconds for Link Hellos and 45 seconds for Targeted Hellos. A
     // value of 0xffff means infinite." Both sides of the negotiation
-    // resolve through the Hello type's default — the kind picks 15
+    // resolve through the Hello type's default - the kind picks 15
     // or 45, never the other proposal's value and never a raw 0.
     let now = Instant::from_secs(0);
     let mut d = LdpDiscovery::new(cfg());
-    // Targeted, both sides propose 0 → the 45 s targeted default.
+    // Targeted, both sides propose 0 -> the 45 s targeted default.
     let (pdu, msg) = hello_pdu(id(2), true, 0, None);
     let _ = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 2]));
     assert_eq!(d.adjacencies()[0].hold_time.as_secs(), 45);
-    // Link, both sides propose 0 → the 15 s link default.
+    // Link, both sides propose 0 -> the 15 s link default.
     let (pdu, msg) = hello_pdu(id(3), false, 0, None);
     let _ = d.feed_hello(now, &pdu, &msg, IpAddr::V4([192, 0, 2, 3]));
     assert_eq!(d.adjacencies()[1].hold_time.as_secs(), 15);
@@ -287,7 +287,7 @@ fn transport_address_falls_back_to_source() {
     );
 }
 
-// ---- RFC 7552 §6.1: per-family transport-address handling ----
+// ---- RFC 7552 section 6.1: per-family transport-address handling ----
 
 fn hello_pdu_full(
     sender: LdpId,
@@ -335,7 +335,7 @@ fn dual_cfg() -> LdpDiscoveryConfig {
 #[test]
 fn rfc7552_same_af_transport_tlv_wins() {
     // A (noncompliant) Hello carrying both families inside an IPv6
-    // datagram: only the v6 transport address may be used (§6.1
+    // datagram: only the v6 transport address may be used (section 6.1
     // rule 2).
     let now = Instant::from_secs(0);
     let mut d = LdpDiscovery::new(dual_cfg());
@@ -366,7 +366,7 @@ fn rfc7552_same_af_transport_tlv_wins() {
 #[test]
 fn rfc7552_dual_stack_v6_hello_without_v6_tlv_uses_source() {
     // A v6 Hello with no v6 transport TLV: the source-address
-    // fallback of §3.5.2.1 applies (not the v4 TLV!).
+    // fallback of section 3.5.2.1 applies (not the v4 TLV!).
     let now = Instant::from_secs(0);
     let mut d = LdpDiscovery::new(dual_cfg());
     let (pdu, msg) = hello_pdu_full(
@@ -391,8 +391,8 @@ fn rfc7552_dual_stack_v6_hello_without_v6_tlv_uses_source() {
 
 #[test]
 fn rfc7552_preference_mismatch_discards_hello() {
-    // §6.1.1 rule 1: local prefers IPv6, the peer advertises
-    // TR=LDPoIPv4 — the Hello MUST be discarded and an error
+    // section 6.1.1 rule 1: local prefers IPv6, the peer advertises
+    // TR=LDPoIPv4 - the Hello MUST be discarded and an error
     // logged.
     let now = Instant::from_secs(0);
     let mut d = LdpDiscovery::new(dual_cfg()); // prefer_ipv6 default true
@@ -434,8 +434,8 @@ fn rfc7552_matching_preference_creates_adjacency() {
 
 #[test]
 fn rfc7552_single_stack_speaker_ignores_capability() {
-    // §6.1.1: "A Single-stack LSR ... SHOULD ignore this
-    // capability if received" — no preference enforcement.
+    // section 6.1.1: "A Single-stack LSR ... SHOULD ignore this
+    // capability if received" - no preference enforcement.
     let now = Instant::from_secs(0);
     let mut d = LdpDiscovery::new(cfg()); // v4-only speaker
     let (pdu, msg) = hello_pdu_full(
@@ -471,7 +471,7 @@ fn rfc7552_targeted_hello_per_family_transport() {
         other => panic!("expected a v6 transport TLV, got {other:?}"),
     }
     assert!(hello.transport_addr.is_none());
-    // The dual-stack capability rides along (§6.1.1: "in all of
+    // The dual-stack capability rides along (section 6.1.1: "in all of
     // its LDP Hellos").
     assert_eq!(
         hello.dual_stack.map(|c| c.preference),
@@ -490,8 +490,8 @@ fn rfc7552_targeted_hello_per_family_transport() {
     assert!(d.drain_outgoing().is_empty());
 }
 
-/// RFC 5036 §3.5.2: "An LSR initiating Extended Discovery sets R to
-/// 1" — the request bit is how an initiating speaker tells the
+/// RFC 5036 section 3.5.2: "An LSR initiating Extended Discovery sets R to
+/// 1" - the request bit is how an initiating speaker tells the
 /// targeted peer to send periodic Targeted Hellos back without the
 /// peer holding a configuration of its own. Pre-fix, every Hello
 /// lr originated carried R=0, so an asymmetric deployment (one side
@@ -520,7 +520,7 @@ fn initiated_targeted_hellos_carry_the_request_bit() {
 }
 
 /// The answering side of the same rule: a Hello sent toward a peer
-/// that requested it (R=1 received, target learned) carries R=0 —
+/// that requested it (R=1 received, target learned) carries R=0 -
 /// the requester already sends its own Hellos. FRR flags exactly
 /// this subset (`send_hello`: `F_HELLO_REQ_TARG` only for a
 /// configured tnbr or one its pseudowires/RLFA created).
@@ -566,7 +566,7 @@ fn responsive_targeted_hellos_do_not_carry_the_request_bit() {
 /// The asymmetric extended-discovery shape end to end at the library
 /// level: A is configured to target B; B holds no configuration but
 /// accepts targeted Hellos. A's R=1 is what makes B answer, and the
-/// answer is what makes A's adjacency come up — without the request
+/// answer is what makes A's adjacency come up - without the request
 /// bit the session exists only on B's side.
 #[test]
 fn asymmetric_extended_discovery_comes_up_on_both_sides() {

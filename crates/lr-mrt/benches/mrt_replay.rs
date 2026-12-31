@@ -1,4 +1,4 @@
-//! `cargo bench -p lr-mrt --bench mrt_replay` — real-data replay
+//! `cargo bench -p lr-mrt --bench mrt_replay` - real-data replay
 //! throughput: parse a public MRT RIB dump, install every route into
 //! a fresh `LocRib`, measure the install rate.
 //!
@@ -19,7 +19,7 @@
 //! runner without network egress.
 //!
 //! The synthetic dump carries 1 000 prefixes with one path each and
-//! empty attribute sets — the same shape the unit tests use, scaled
+//! empty attribute sets - the same shape the unit tests use, scaled
 //! to give criterion a non-trivial sample size. A real RouteViews
 //! IPv4 RIB carries ~1M prefixes with non-empty attribute sets; the
 //! throughput numbers from a real dump are the ones to track for
@@ -104,7 +104,7 @@ fn load_routes(n: u32) -> (Vec<Route>, &'static str) {
     (synthetic_routes(n), "synthetic")
 }
 
-// Keep the `PeerEntry` import honest — the bench's real-data path
+// Keep the `PeerEntry` import honest - the bench's real-data path
 // references the type when a future enrichment surfaces peer
 // identity in the Route's origin. The binding never fires today;
 // dropping it would let the import lint fire on a clean build.
@@ -117,7 +117,7 @@ fn _peer_entry_anchor() -> PeerEntry {
 }
 
 fn bench_mrt_replay_install(c: &mut Criterion) {
-    // The synthetic fallback is 1 000 routes — small enough to keep
+    // The synthetic fallback is 1 000 routes - small enough to keep
     // the bench under criterion's per-iteration budget on a slow
     // runner, large enough that the install path's per-call overhead
     // is amortised. A real dump carries whatever `LR_BENCH_MRT`
@@ -127,12 +127,12 @@ fn bench_mrt_replay_install(c: &mut Criterion) {
     // second entry with the same (key, path_id) replaces the stored
     // route and a byte-identical repeat is a silent no-op. The
     // replay set is therefore the dump reduced by (key, path_id)
-    // with the last entry winning — the end state a raw replay
+    // with the last entry winning - the end state a raw replay
     // reaches, and the only accounting the assertions below can
     // check against. A real multipath dump carries several entries
     // per prefix (one per peer), where the pre-fix bench asserted
-    // `rib.len() == routes.len()` — unique prefixes against entry
-    // count — and panicked on the first real RouteViews bview.
+    // `rib.len() == routes.len()` - unique prefixes against entry
+    // count - and panicked on the first real RouteViews bview.
     let mut replay = std::collections::BTreeMap::<(RouteKey, u32), Route>::new();
     for r in dump_routes {
         replay.insert((r.key.clone(), r.path_id), r);

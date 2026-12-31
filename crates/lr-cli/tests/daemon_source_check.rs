@@ -3,16 +3,16 @@
 //!
 //! The unit tests in `lr-osroute/src/source_check.rs` pin the
 //! `RTM_GETROUTE` helper against the loopback / routable-peer /
-//! documentation-IP cases. This file pins the *daemon wiring* — the
+//! documentation-IP cases. This file pins the *daemon wiring* - the
 //! log lines `check_source_compatibility` produces when the daemon
 //! boots, before any TCP dial. Two shapes are covered:
 //!
-//! - **Loopback-to-loopback** — the kernel's preferred source for
+//! - **Loopback-to-loopback** - the kernel's preferred source for
 //!   `127.0.0.1` is `127.0.0.1`, so a `local_address = 127.0.0.1`
 //!   peer on `127.0.0.1` produces `SourceCheck::Ok`. The daemon
 //!   startup log must NOT carry the `kernel default source for`
 //!   info line (no mismatch).
-//! - **Loopback `local`, routable `peer`** — the kernel's preferred
+//! - **Loopback `local`, routable `peer`** - the kernel's preferred
 //!   source for `1.1.1.1` is the egress interface's address (NOT
 //!   `127.0.0.1`), so a `local_address = 127.0.0.1` peer on `1.1.1.1`
 //!   produces `SourceCheck::Mismatch` and the daemon startup log
@@ -128,7 +128,7 @@ fn wait_log_any(path: &std::path::Path, needles: &[&str]) -> String {
 /// daemon log carries no `kernel default source for` mismatch line.
 ///
 /// The peer listener is unreachable (no real daemon on the far side),
-/// so the dial eventually fails — but the diagnostic runs *before*
+/// so the dial eventually fails - but the diagnostic runs *before*
 /// the dial, so its absence is observable in the log before the
 /// connection-failure retry loop fills the file.
 #[test]
@@ -136,7 +136,7 @@ fn loopback_local_loopback_peer_is_ok() {
     let dir =
         std::env::temp_dir().join(format!("lr-daemon-source-check-lo-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // A port nothing listens on — the dial fails fast, but the
+    // A port nothing listens on - the dial fails fast, but the
     // diagnostic runs first.
     let port = 18471u16;
 
@@ -162,7 +162,7 @@ fn loopback_local_loopback_peer_is_ok() {
 
     let daemon = Daemon::spawn(&["--config", conf.to_str().unwrap()], "lo");
 
-    // The daemon reaches the dial phase — its log shows either an
+    // The daemon reaches the dial phase - its log shows either an
     // outbound TCP attempt or a connect failure for the unreachable
     // peer. This is the proof the diagnostic ran without blocking
     // the daemon.
@@ -199,7 +199,7 @@ fn loopback_local_routable_peer_logs_mismatch() {
         std::process::id()
     ));
     std::fs::create_dir_all(&dir).unwrap();
-    // 1.1.1.1 is a stable globally routed anycast address — the
+    // 1.1.1.1 is a stable globally routed anycast address - the
     // kernel's RTM_GETROUTE returns a real route with a non-loopback
     // preferred source (the egress interface's address). No listener
     // is on the far side, but the diagnostic runs before the dial.
@@ -224,7 +224,7 @@ fn loopback_local_routable_peer_logs_mismatch() {
     let daemon = Daemon::spawn(&["--config", conf.to_str().unwrap()], "mismatch");
 
     // The daemon reaches the dial phase, so the diagnostic has run.
-    // Either the dial completes (unlikely — 1.1.1.1:179 is filtered)
+    // Either the dial completes (unlikely - 1.1.1.1:179 is filtered)
     // or it fails; either way the log shows the daemon got past the
     // startup source check.
     wait_log_any(&daemon.log, &["outbound TCP established", "connect failed"]);

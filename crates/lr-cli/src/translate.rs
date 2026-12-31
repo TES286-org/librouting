@@ -1,9 +1,9 @@
-//! `lr translate bird|frr <config>` — best-effort conversion of BIRD 2
+//! `lr translate bird|frr <config>` - best-effort conversion of BIRD 2
 //! and FRR BGP configurations into the native `.lr` DSL (the
 //! W5.1 compatibility-layer slice).
 //!
 //! The converter is deliberately *line-based and shallow*: it maps the
-//! shapes operators actually deploy — peers (AS, transport, auth,
+//! shapes operators actually deploy - peers (AS, transport, auth,
 //! timers), the router-id/local AS, and the common policy idioms
 //! (prefix lists, route-map sequences, import/export none|all).
 //! Everything it cannot map faithfully is preserved as an explicit
@@ -13,82 +13,82 @@
 //!
 //! The mapping target is the typed [`DaemonConfig`] IR
 //! ([`to_daemon_config`]), rendered through the one shared DSL
-//! emitter (`config_dsl::to_dsl` — the same code
+//! emitter (`config_dsl::to_dsl` - the same code
 //! `lr-daemon config to-dsl` runs), so the converter's output and the
 //! migration tool can never drift apart. The TOML subset is no
 //! longer involved: the converter stopped rendering into the
 //! deprecated dialect as its intermediate representation (issue
-//! #101 — the 2.0 TOML-removal prerequisite), and the daemon's
+//! #101 - the 2.0 TOML-removal prerequisite), and the daemon's
 //! compat mode feeds the rendered DSL through the regular `.lr`
 //! loader (`crate::compat`).
 //!
-//! Mappings (BIRD 2 / FRR → lr, in the dotted IR key spelling both
+//! Mappings (BIRD 2 / FRR -> lr, in the dotted IR key spelling both
 //! config frontends share):
-//! - `router id` / `bgp router-id` → `bgp.router_id`
-//! - `local as` / `router bgp <as>` → `bgp.local_as`
-//! - `protocol bgp` / `neighbor … remote-as` → one `peer` block each
-//! - `neighbor … as` (BIRD) → `remote` + `peer_as`
-//! - `password` / `neighbor … password` → `md5_key`
-//! - `local address` / `update-source` → `local_address`
-//! - `neighbor … port N` / `local port N` → `remote` ADDR:PORT /
+//! - `router id` / `bgp router-id` -> `bgp.router_id`
+//! - `local as` / `router bgp <as>` -> `bgp.local_as`
+//! - `protocol bgp` / `neighbor ... remote-as` -> one `peer` block each
+//! - `neighbor ... as` (BIRD) -> `remote` + `peer_as`
+//! - `password` / `neighbor ... password` -> `md5_key`
+//! - `local address` / `update-source` -> `local_address`
+//! - `neighbor ... port N` / `local port N` -> `remote` ADDR:PORT /
 //!   UNMAPPED note (lr has no per-peer listen port)
-//! - `hold time` → `hold_time`
-//! - `bfd on|off` / `neighbor … bfd` → `bfd`
-//! - `import|export none` → a generated deny-all `route-map` block
-//! - `import|export all` → nothing: `ebgp_policy "accept-all"`
+//! - `hold time` -> `hold_time`
+//! - `bfd on|off` / `neighbor ... bfd` -> `bfd`
+//! - `import|export none` -> a generated deny-all `route-map` block
+//! - `import|export all` -> nothing: `ebgp_policy "accept-all"`
 //!   already has exactly that meaning (see Policy semantics below)
-//! - `route-map NAME permit|deny SEQ` + `match`/`set` clauses →
+//! - `route-map NAME permit|deny SEQ` + `match`/`set` clauses ->
 //!   `route-map` blocks (prefix-list, as-path, community matches;
 //!   next-hop, local-pref, MED, prepend, add-community actions)
-//! - `bgp as-path access-list` → `as-path-list` blocks,
-//!   `bgp community-list standard` → `community-list` blocks
+//! - `bgp as-path access-list` -> `as-path-list` blocks,
+//!   `bgp community-list standard` -> `community-list` blocks
 //! - `network PREFIX` (FRR) / `route PREFIX` inside `protocol static`
-//!   (BIRD) → `networks`
+//!   (BIRD) -> `networks`
 //! - FRR `ip route PREFIX GATEWAY [tag N] [(1-255)]` / `ipv6 route
-//!   PREFIX GATEWAY [qualifiers]` → `static.route` rows (address
-//!   gateway → `next_hop`, `blackhole`/`Null0` → the missing
-//!   `next_hop`, `tag` → `tag`, the administrative distance →
+//!   PREFIX GATEWAY [qualifiers]` -> `static.route` rows (address
+//!   gateway -> `next_hop`, `blackhole`/`Null0` -> the missing
+//!   `next_hop`, `tag` -> `tag`, the administrative distance ->
 //!   `metric` with a note); interface-form gateways, `reject` and the
 //!   per-nexthop qualifiers carry unmapped notes
-//! - `ip prefix-list … seq … permit|deny` → `prefix-list` blocks
-//! - BIRD `filter NAME { … }` / `function NAME(…) { … }` → `filter`
+//! - `ip prefix-list ... seq ... permit|deny` -> `prefix-list` blocks
+//! - BIRD `filter NAME { ... }` / `function NAME(...) { ... }` -> `filter`
 //!   bodies in the lr filter DSL (fail-closed: a
 //!   filter with any unfaithfully-translatable construct is not
 //!   emitted and the offending constructs are reported; see
 //!   `translate_bird_filter.rs` for the verified operator/attribute
 //!   mapping)
-//! - BIRD `import|export filter NAME` / `import where EXPR` →
+//! - BIRD `import|export filter NAME` / `import where EXPR` ->
 //!   `import_filter` / `export_filter` peer wiring (`where` becomes a
 //!   generated `bird-<dir>-<peer>` filter)
-//! - BIRD `roa table NAME { roa …; }` → `roa` blocks; the
-//!   single-table `roa_check(t) = ROA_*` idiom → `roa.state` string
+//! - BIRD `roa table NAME { roa ...; }` -> `roa` blocks; the
+//!   single-table `roa_check(t) = ROA_*` idiom -> `roa.state` string
 //!   comparisons
-//! - BIRD `ipv4 { … }` / `ipv6 { … }` channels → `mp_families` (+
+//! - BIRD `ipv4 { ... }` / `ipv6 { ... }` channels -> `mp_families` (+
 //!   `default_ipv4_unicast = false` for an ipv6-only peer)
-//! - FRR `address-family ipv6 unicast` + `neighbor … activate` →
+//! - FRR `address-family ipv6 unicast` + `neighbor ... activate` ->
 //!   `mp_families += ipv6-unicast`
-//! - BIRD `rr client;` (RFC 4456 §3) → per-peer
+//! - BIRD `rr client;` (RFC 4456 section 3) -> per-peer
 //!   `route_reflector_client = true`. BIRD `route reflector cluster_id
-//!   A.B.C.D;` (RFC 4456 §10) → `bgp.route_reflector_cluster_id`
+//!   A.B.C.D;` (RFC 4456 section 10) -> `bgp.route_reflector_cluster_id`
 //!   (router-wide, last write wins; `cluster_id 0.0.0.0` silently
 //!   dropped as it is lr's default fall-through to the local BGP
 //!   identifier).
-//! - FRR `bgp cluster-id A.B.C.D` (RFC 4456 §10) →
+//! - FRR `bgp cluster-id A.B.C.D` (RFC 4456 section 10) ->
 //!   `bgp.route_reflector_cluster_id`; FRR
-//!   `neighbor … route-reflector-client` (inside `address-family`) →
+//!   `neighbor ... route-reflector-client` (inside `address-family`) ->
 //!   per-peer `route_reflector_client = true`.
 //! - FRR `aggregate-address A.B.C.D/M [summary-only] [as-set]
-//!   [route-map NAME]` → `[[aggregate]]` rows (RFC 4271 §9.2.2.2);
+//!   [route-map NAME]` -> `[[aggregate]]` rows (RFC 4271 section 9.2.2.2);
 //!   `summary-only` (suppress the specifics from the Adj-RIB-Out)
 //!   and `as-set` (build an `AS_SET` segment in the aggregate's
 //!   AS_PATH) carry through to the `summary_only` / `as_set` keys;
 //!   `route-map NAME` (per-aggregate attribute hook) carries an
-//!   unmapped note — lr's `[[aggregate]]` has no per-aggregate
+//!   unmapped note - lr's `[[aggregate]]` has no per-aggregate
 //!   route-map surface today.
 //! - FRR `redistribute <proto> [metric M] [route-map NAME]` (inside
-//!   `router bgp`/`router ospf`/`router ospfv3`) → `[[redistribute]]`
+//!   `router bgp`/`router ospf`/`router ospfv3`) -> `[[redistribute]]`
 //!   rows. Sources `bgp`/`ospf`/`ospf3`/`babel`/`static`/`connected`
-//!   map (the daemon's injection surface — `static`/`connected` ride
+//!   map (the daemon's injection surface - `static`/`connected` ride
 //!   `install_static`/`install_connected`, BIRD `redistribute static`
 //!   / `redistribute direct` and FRR `redistribute static` /
 //!   `redistribute connected` parity); `kernel`/`rip`/`isis` carry
@@ -105,51 +105,51 @@
 //!   `allow` field is the bit-level containment check executed by
 //!   `RedistributionPipe::matches` (see `lr-router::redistribution`).
 //!   A pipe whose source engine is not `bgp` triggers a top-level
-//!   `protocol "bgp,<engine>,…"` key so the generated
+//!   `protocol "bgp,<engine>,..."` key so the generated
 //!   config is loadable as-is (the daemon's `finalize` rejects a
 //!   `[[redistribute]]` whose source engine it does not run).
 //! - FRR `frr defaults datacenter` switches the eBGP policy default
 //!   to `ebgp_policy = "accept-all"` (the profile runs without
-//!   `bgp ebgp-requires-policy`); the traditional profile — FRR's
+//!   `bgp ebgp-requires-policy`); the traditional profile - FRR's
 //!   compiled-in default and the shape every config without a
-//!   `frr defaults` line runs — keeps lr's own `rfc8212` default
+//!   `frr defaults` line runs - keeps lr's own `rfc8212` default
 //!   (FRR 7.4+ defaults `bgp ebgp-requires-policy` on; the gate maps
 //!   1:1 onto lr's per-direction RFC 8212 check).
-//! - FRR `no bgp ebgp-requires-policy` → `ebgp_policy "accept-all"`
+//! - FRR `no bgp ebgp-requires-policy` -> `ebgp_policy "accept-all"`
 //!   (the explicit opt-out of the default-deny gate).
-//! - FRR `bgp ebgp-requires-policy` — the explicit opt-in — is
+//! - FRR `bgp ebgp-requires-policy` - the explicit opt-in - is
 //!   consumed silently; under the traditional profile it re-arms
 //!   nothing lr does not already deny, and after `frr defaults
 //!   datacenter` it restores the default-deny (last line wins,
 //!   as in FRR).
-//! - FRR `[no] bgp enforce-first-as` (router level) → the lr
+//! - FRR `[no] bgp enforce-first-as` (router level) -> the lr
 //!   `enforce_first_as` global key. FRR's default is on, so a
 //!   `router bgp` stanza arms the check and only an explicit `no
 //!   bgp enforce-first-as` turns it back off.
-//! - FRR `no bgp default ipv4-unicast` → the per-peer
+//! - FRR `no bgp default ipv4-unicast` -> the per-peer
 //!   `default_ipv4_unicast = false` (IPv4 unicast is not
-//!   auto-activated; an explicit `neighbor … activate` inside
+//!   auto-activated; an explicit `neighbor ... activate` inside
 //!   `address-family ipv4 unicast` re-arms the per-peer default).
-//! - FRR `ospf router-id A.B.C.D` inside `router ospf` →
+//! - FRR `ospf router-id A.B.C.D` inside `router ospf` ->
 //!   `bgp.router_id` (the router-wide identity; the bare `router-id`
 //!   spelling FRR marks DEFUN_HIDDEN lands on the same key).
-//! - FRR `network PREFIX route-map NAME` → the prefix joins
+//! - FRR `network PREFIX route-map NAME` -> the prefix joins
 //!   `networks` AND one `[[bgp.network_route_map]]` row is emitted
 //!   so the daemon applies the route-map at origination (RFC 4271
-//!   §9.1.2.1 — `set` actions rewrite the route before it enters
+//!   section 9.1.2.1 - `set` actions rewrite the route before it enters
 //!   the Loc-RIB; `deny` verdict suppresses origination). The
 //!   route-map name is resolved by the daemon's finalize step
 //!   (fail-closed on typos); see issue #92 (defects.txt L75).
 //!
 //! Policy semantics: BIRD admits every route a peer sends unless a
 //! filter says otherwise (its BGP has no RFC 8212 gate), so a BIRD
-//! conversion always carries `ebgp_policy "accept-all"` — the RFC
+//! conversion always carries `ebgp_policy "accept-all"` - the RFC
 //! 8212 insecure deviation. An FRR conversion instead follows the
 //! source's profile: FRR 7.4+ under the traditional profile (the
 //! default) runs `bgp ebgp-requires-policy` on, which is exactly
-//! lr's own `rfc8212` default-deny — a peer without an explicit
+//! lr's own `rfc8212` default-deny - a peer without an explicit
 //! import/export policy exchanges nothing in FRR and the same in
-//! lr, per direction — so the converter emits no override at all;
+//! lr, per direction - so the converter emits no override at all;
 //! `frr defaults datacenter`, `no bgp ebgp-requires-policy` or an
 //! `lr: ebgp-policy` directive switches the conversion to
 //! `accept-all`. Explicit maps, including the generated deny-alls
@@ -160,28 +160,28 @@
 //! BIRD keeps it off.
 //!
 //! lr-specific extensions: `lr:` comment directives ride along in both
-//! dialects (`# lr: …` in BIRD and FRR, `! lr: …` also accepted in
-//! FRR) and map onto the daemon's key schema — see `LrDirective`.
+//! dialects (`# lr: ...` in BIRD and FRR, `! lr: ...` also accepted in
+//! FRR) and map onto the daemon's key schema - see `LrDirective`.
 //! Inside a BIRD `protocol bgp` block a directive scopes to that
-//! peer; in FRR the `# lr: neighbor ADDR …` form scopes to a peer.
+//! peer; in FRR the `# lr: neighbor ADDR ...` form scopes to a peer.
 //! Directives are invisible to the reference implementations, so a
 //! config carrying them still loads in real BIRD / FRR.
 //!
 //! Not mapped (no lr equivalent): BIRD `multihop`, FRR
 //! `ebgp-multihop`, VRFs, and anything inside non-BGP
-//! protocol stanzas. Non-BGP routing protocols (`protocol ospf …`,
-//! `router ospf`, …) are reported as ignored — the converter covers
+//! protocol stanzas. Non-BGP routing protocols (`protocol ospf ...`,
+//! `router ospf`, ...) are reported as ignored - the converter covers
 //! the BGP control plane. Lines inside a BGP stanza that have no
 //! mapping are kept as `# UNMAPPED:` comments, and so is any line
-//! inside an FRR `router …` stanza; FRR top-level housekeeping
-//! (`hostname`, `log …`, `line vty`, `service …`, `frr version`,
+//! inside an FRR `router ...` stanza; FRR top-level housekeeping
+//! (`hostname`, `log ...`, `line vty`, `service ...`, `frr version`,
 //! `end`, `!`) and non-OSPF interface-block lines (`description`,
-//! `ip address`, …) are consumed silently — they configure the box
+//! `ip address`, ...) are consumed silently - they configure the box
 //! lr does not model, not routing behaviour. FRR peers whose
 //! `remote-as` never appears are dropped with a note instead of
 //! emitting a peer that cannot start. FRR `neighbor X shutdown` /
 //! `no neighbor X shutdown` and BIRD `disabled (yes|no|...);` map
-//! onto the per-peer `shutdown` key (RFC 4486 §3 + RFC 8203 §2).
+//! onto the per-peer `shutdown` key (RFC 4486 section 3 + RFC 8203 section 2).
 
 use std::process::ExitCode;
 
@@ -211,7 +211,7 @@ struct LrDirective {
 struct PeerOut {
     name: Option<String>,
     remote: Option<String>,
-    /// FRR `neighbor … port N` — the port to CONNECT to, merged into
+    /// FRR `neighbor ... port N` - the port to CONNECT to, merged into
     /// `remote` at render time (ADDR:PORT).
     remote_port: Option<String>,
     peer_as: Option<u32>,
@@ -228,10 +228,10 @@ struct PeerOut {
     import_filter: Option<String>,
     export_filter: Option<String>,
     /// MP-BGP families beyond the daemon's implicit ipv4-unicast
-    /// (BIRD channels / FRR `address-family … activate`). Rendered as
+    /// (BIRD channels / FRR `address-family ... activate`). Rendered as
     /// the peer's `mp_families` list when non-empty.
     families: Vec<String>,
-    /// BIRD channel presence (`ipv4 { … }` / `ipv6 { … }`), the input
+    /// BIRD channel presence (`ipv4 { ... }` / `ipv6 { ... }`), the input
     /// to the family mapping above. Always false for FRR peers.
     channel_v4: bool,
     channel_v6: bool,
@@ -242,10 +242,10 @@ struct PeerOut {
     /// stanza / FRR `neighbor ADDR` form).
     ext: Vec<LrDirective>,
     /// BIRD `rr client;` / FRR `neighbor ADDR route-reflector-client`
-    /// → `route_reflector_client = true`. Per RFC 4456 §3 the flag
+    /// -> `route_reflector_client = true`. Per RFC 4456 section 3 the flag
     /// marks this peer as a route-reflector client; the local
     /// speaker's route-reflector enablement (the cluster id half of
-    /// the RFC 4456 §10 contract) is the global
+    /// the RFC 4456 section 10 contract) is the global
     /// [`ConfigOut::route_reflector_cluster_id`] (FRR `bgp cluster-id`).
     /// `None` means neither source dialect set the flag for this peer.
     route_reflector_client: Option<bool>,
@@ -254,7 +254,7 @@ struct PeerOut {
     /// dialect set the flag for this peer. `Some(true)` becomes
     /// `shutdown = true` in the rendered DSL; `Some(false)`
     /// becomes `shutdown = false` (FRR `no neighbor X shutdown`,
-    /// BIRD `disabled no` — explicit un-shutdown).
+    /// BIRD `disabled no` - explicit un-shutdown).
     shutdown: Option<bool>,
     /// FRR `neighbor X next-hop-self` / BIRD `next hop self`:
     /// `Some(true)` becomes `next_hop_self = true`. FRR's `force`
@@ -269,8 +269,8 @@ struct PeerOut {
     /// next-hop`: `Some(true)` becomes `next_hop_preserve = true`.
     next_hop_preserve: Option<bool>,
     /// BIRD `protocol bgp NAME from TEMPLATE` / `template bgp NAME
-    /// from PARENT` (nest/proto/config.Y: `proto_name: … FROM
-    /// CF_SYM_KNOWN`) — the template the stanza inherits its options
+    /// from PARENT` (nest/proto/config.Y: `proto_name: ... FROM
+    /// CF_SYM_KNOWN`) - the template the stanza inherits its options
     /// from. Rendered as the peer's `extends` key: lr resolves the
     /// inheritance at finalize with the same most-specific-wins merge
     /// BIRD's `proto_copy_config` performs at instantiation.
@@ -282,7 +282,7 @@ struct PeerOut {
 /// One `[[prefix-list]]` table: (name, seq, permit, prefix, ge, le).
 type PrefixListRow = (String, u32, bool, String, Option<u8>, Option<u8>);
 
-/// A pending BIRD `import|export filter NAME` / `… where EXPR`
+/// A pending BIRD `import|export filter NAME` / `... where EXPR`
 /// attachment, resolved after the whole file is scanned (BIRD lets
 /// filters be defined after the protocol that uses them).
 struct PendingFilter {
@@ -292,9 +292,9 @@ struct PendingFilter {
 }
 
 enum PendingTarget {
-    /// `filter NAME` — a named top-level filter.
+    /// `filter NAME` - a named top-level filter.
     Named(String),
-    /// `where EXPR` — an inline expression.
+    /// `where EXPR` - an inline expression.
     Where(String),
 }
 
@@ -364,12 +364,12 @@ pub(super) struct ConfigOut {
     /// Locally originated prefixes (FRR `network`, BIRD static
     /// `route` inside a static protocol).
     networks: Vec<String>,
-    /// FRR `network PREFIX route-map NAME` qualifiers (issue #92 —
+    /// FRR `network PREFIX route-map NAME` qualifiers (issue #92 -
     /// defects.txt L75). Each entry names one prefix in `networks`
     /// and one `route_map` already pushed to `route_maps`. The
     /// render pass emits one `[[bgp.network_route_map]]` table per
     /// entry; the daemon applies the route-map at origination (RFC
-    /// 4271 §9.1.2.1 — `set` actions rewrite the route before it
+    /// 4271 section 9.1.2.1 - `set` actions rewrite the route before it
     /// enters the Loc-RIB; `deny` verdict suppresses origination).
     network_route_maps: Vec<NetworkRouteMapSpec>,
     peers: Vec<PeerOut>,
@@ -382,53 +382,53 @@ pub(super) struct ConfigOut {
     /// ROA entries captured from BIRD `roa table` blocks.
     roas: Vec<RoaRow>,
     /// BIRD filters that could not be translated faithfully:
-    /// `(bird name, notes)` — rendered as UNMAPPED.
+    /// `(bird name, notes)` - rendered as UNMAPPED.
     failed_filters: Vec<(String, Vec<String>)>,
     /// BIRD `protocol babel` interface blocks (D14.2): the spec plus
     /// the per-interface unmapped notes.
     babel_ifaces: Vec<(BabelInterfaceSpec, Vec<String>)>,
     /// OSPF areas and interfaces captured from BIRD `protocol ospf` or
     /// FRR `router ospf` / `interface IFNAME` blocks. Each pair carries
-    /// the spec plus the per-block unmapped notes — surfaced as
+    /// the spec plus the per-block unmapped notes - surfaced as
     /// `# UNMAPPED:` comments at render so a gap is visible instead of
     /// silent.
     ospf_areas: Vec<(OspfAreaSpec, Vec<String>)>,
     ospf_ifaces: Vec<(OspfIfSpec, Vec<String>)>,
-    /// BIRD `template bgp NAME { … }` stanzas, in definition order.
+    /// BIRD `template bgp NAME { ... }` stanzas, in definition order.
     /// A template is a peer whose keys the inheriting peer pulls in
-    /// through `extends` at finalize (most specific key wins — the
+    /// through `extends` at finalize (most specific key wins - the
     /// same merge BIRD's `proto_copy_config` performs at
     /// instantiation); rendering emits each one as a
     /// `peer-template` block. Templates of protocols other than BGP
     /// carry an ignored note instead (BIRD itself has no template
-    /// inheritance for OSPF — nest/proto/config.Y's `proto_name`).
+    /// inheritance for OSPF - nest/proto/config.Y's `proto_name`).
     peer_templates: Vec<(String, PeerOut)>,
-    /// OSPF wire version the source config requests: `None` — the
+    /// OSPF wire version the source config requests: `None` - the
     /// source has no OSPF stanza (or only an unmarked v2 one);
-    /// `Some(false)` — BIRD `protocol ospf v2` / FRR `router ospf`;
-    /// `Some(true)` — BIRD `protocol ospf v3` / FRR `router ospfv3`.
+    /// `Some(false)` - BIRD `protocol ospf v2` / FRR `router ospf`;
+    /// `Some(true)` - BIRD `protocol ospf v3` / FRR `router ospfv3`.
     /// The daemon runs one OSPF engine per process
     /// (`ospf_version`), so a config carrying both versions notes
     /// the conflict and keeps the first.
     ospf_v3: Option<bool>,
     /// FRR `aggregate-address A.B.C.D/M [summary-only] [as-set]
-    /// [route-map NAME]` (RFC 4271 §9.2.2.2) → `[[aggregate]]` rows.
+    /// [route-map NAME]` (RFC 4271 section 9.2.2.2) -> `[[aggregate]]` rows.
     /// `summary-only` and `as-set` carry through to the row's
     /// `summary_only` / `as_set` keys; `route-map NAME` carries an
-    /// unmapped note — lr's `[[aggregate]]` has no per-aggregate
+    /// unmapped note - lr's `[[aggregate]]` has no per-aggregate
     /// route-map surface today.
     aggregates: Vec<AggregateSpec>,
     /// FRR `ip route` / `ipv6 route` (staticd, `staticd/static_vty.c`
-    /// `ip_route_cmd` / `ipv6_route_cmd`) → the daemon's own
+    /// `ip_route_cmd` / `ipv6_route_cmd`) -> the daemon's own
     /// `[[static.route]]` rows: address gateways map onto `next_hop`,
     /// `blackhole` and the `Null0` interface onto the missing
     /// `next_hop` (the daemon's own doc names both spellings), `tag N`
     /// onto `tag`, and FRR's administrative `distance` onto lr's
     /// `metric` (the right half of `Preference`, the knob that ranks
-    /// within the static protocol) with a note — FRR's distance ranks
+    /// within the static protocol) with a note - FRR's distance ranks
     /// the route against *every* protocol, so a floating static's
     /// cross-protocol precedence cannot carry over unchanged. An
-    /// interface-form gateway, `reject` (ICMP unreachable — lr
+    /// interface-form gateway, `reject` (ICMP unreachable - lr
     /// blackholes silently) and the per-nexthop qualifiers
     /// (`vrf`/`table`/`label`/`nexthop-vrf`/`weight`/`color`/`bfd`/
     /// `segments`/`metric`) carry unmapped notes; a second gateway
@@ -437,9 +437,9 @@ pub(super) struct ConfigOut {
     /// static holds one next hop).
     static_routes: Vec<StaticRouteSpec>,
     /// FRR `redistribute <proto> [metric M] [route-map NAME]` (inside
-    /// `router bgp` + `address-family …`) → `[[redistribute]]` rows.
+    /// `router bgp` + `address-family ...`) -> `[[redistribute]]` rows.
     /// Sources `bgp`, `ospf`, `ospf3`, `babel`, `static`, `connected`
-    /// map (the daemon's injection surface — `static`/`connected`
+    /// map (the daemon's injection surface - `static`/`connected`
     /// ride `install_static`/`install_connected`); `kernel`, `rip`,
     /// `isis` carry unmapped notes instead (the daemon has no
     /// injection surface for the kernel RIB or for protocols it
@@ -462,7 +462,7 @@ pub(super) struct ConfigOut {
     /// `route_maps` and `prefix_lists`. FRR allows the route-map and
     /// prefix-list definitions to appear *after* the `redistribute`
     /// line, so the resolution cannot run inline; this side-channel
-    /// keeps the order so multiple `redistribute … route-map …`
+    /// keeps the order so multiple `redistribute ... route-map ...`
     /// lines each get their own resolution. Drained by
     /// `resolve_redistribute_route_maps`.
     pending_redistribute_route_maps: Vec<(usize, String, String)>,
@@ -472,7 +472,7 @@ pub(super) struct ConfigOut {
     unmapped_global: Vec<String>,
     /// `lr:` directives at global scope (outside any BGP stanza).
     ext_global: Vec<LrDirective>,
-    /// Non-BGP routing protocols seen in the source config — reported
+    /// Non-BGP routing protocols seen in the source config - reported
     /// as ignored (the converter covers the BGP control plane).
     /// Read by `compat` to surface them as operator warnings.
     pub(super) ignored_protocols: Vec<String>,
@@ -480,7 +480,7 @@ pub(super) struct ConfigOut {
     /// `bgp enforce-first-as` on, so an FRR config keeps that.
     enforce_first_as: Option<bool>,
     /// Whether the conversion carries lr's `ebgp_policy "accept-all"`
-    /// (the RFC 8212 insecure deviation). BIRD sets this — its BGP
+    /// (the RFC 8212 insecure deviation). BIRD sets this - its BGP
     /// imports every route unless a filter says otherwise. An FRR
     /// conversion starts from the traditional profile's default-deny
     /// (`rfc8212`) and flips to `true` only when the source config
@@ -488,20 +488,20 @@ pub(super) struct ConfigOut {
     /// `no bgp ebgp-requires-policy`). Read by `compat` so the
     /// dialect-defaults startup line states which policy was applied.
     pub(super) ebgp_policy_accept_all: bool,
-    /// FRR `no bgp default ipv4-unicast` — FRR turns the implicit
+    /// FRR `no bgp default ipv4-unicast` - FRR turns the implicit
     /// IPv4-unicast activation off for every peer without an explicit
-    /// `neighbor … activate`; the post-pass at the end of the parse
+    /// `neighbor ... activate`; the post-pass at the end of the parse
     /// applies the per-peer `default_ipv4_unicast = false` (the
-    /// converter's IR cannot express the global key — the shared
+    /// converter's IR cannot express the global key - the shared
     /// emitter diffs against the zero-default base).
     default_ipv4_unicast: Option<bool>,
     /// FRR `bgp cluster-id A.B.C.D` / BIRD `route reflector cluster_id
-    /// A.B.C.D;` → `[bgp] route_reflector_cluster_id`. Per RFC 4456
-    /// §10 the local speaker's cluster id; absent in the source
+    /// A.B.C.D;` -> `[bgp] route_reflector_cluster_id`. Per RFC 4456
+    /// section 10 the local speaker's cluster id; absent in the source
     /// config falls back to the local BGP identifier (the RFC's
     /// default), and the daemon-side wiring turns the global flag
     /// into `SessionConfig::route_reflector.enabled = true` on every
-    /// BGP session — even without the per-peer
+    /// BGP session - even without the per-peer
     /// [`PeerOut::route_reflector_client`] flag set (the local speaker
     /// is still a reflector for the configured cluster id; the
     /// per-peer flag only decides who is a client).
@@ -527,7 +527,7 @@ pub(super) fn translate(args: &[String]) -> ExitCode {
         }
     };
     // BIRD resolves `include` directives before parsing, against the
-    // including file's directory — a converter that skipped them
+    // including file's directory - a converter that skipped them
     // would print a config missing every included peer table. An
     // unreadable include is fatal, the same failure BIRD itself
     // answers with.
@@ -555,11 +555,11 @@ pub(super) fn translate(args: &[String]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    // Non-BGP protocols are reported even in the standalone converter —
+    // Non-BGP protocols are reported even in the standalone converter -
     // a silent omission here would look like lost routing config.
     for proto in &out.ignored_protocols {
         eprintln!(
-            "translate: note: `{proto}` ignored — the compat surface runs the BGP control plane only"
+            "translate: note: `{proto}` ignored - the compat surface runs the BGP control plane only"
         );
     }
     match render_dsl(&out) {
@@ -575,7 +575,7 @@ pub(super) fn translate(args: &[String]) -> ExitCode {
 }
 
 // ---------------------------------------------------------------------------
-// Native-run surface (compat mode) — used by crate::compat
+// Native-run surface (compat mode) - used by crate::compat
 // ---------------------------------------------------------------------------
 
 /// Parse a BIRD 2 config into the intermediate form. `pub(super)` so
@@ -593,7 +593,7 @@ pub(super) fn parse_frr_config(text: &str) -> ConfigOut {
 
 /// Render the intermediate form as the native `.lr` DSL (see
 /// [`parse_bird_config`]). The output is byte-identical to what
-/// `lr translate <dialect>` prints — compat mode and the converter
+/// `lr translate <dialect>` prints - compat mode and the converter
 /// share this one renderer.
 pub(super) fn render_config(out: &ConfigOut) -> Result<String, String> {
     render_dsl(out)
@@ -603,10 +603,10 @@ pub(super) fn render_config(out: &ConfigOut) -> Result<String, String> {
 // BIRD 2 parser
 // ---------------------------------------------------------------------------
 
-/// Parse a BIRD 2 config: `router id` plus `protocol bgp <name> { … }`
+/// Parse a BIRD 2 config: `router id` plus `protocol bgp <name> { ... }`
 /// stanzas (one peer each). Stanza boundaries come from whole-line
-/// brace counting — BIRD closes channel blocks with `};` and may put
-/// the opening brace inline (`ipv4 { … };`) or on its own line, so
+/// brace counting - BIRD closes channel blocks with `};` and may put
+/// the opening brace inline (`ipv4 { ... };`) or on its own line, so
 /// per-keyword brace arms would leak depth; counting every `{`/`}`
 /// on the (comment-stripped) line keeps any nesting shape balanced.
 ///
@@ -616,7 +616,7 @@ pub(super) fn render_config(out: &ConfigOut) -> Result<String, String> {
 /// arm below notes each of them instead of dropping it silently.
 fn translate_bird(text: &str) -> ConfigOut {
     // BIRD's BGP admits every route a peer sends unless an explicit
-    // filter says otherwise — there is no RFC 8212 default-deny gate.
+    // filter says otherwise - there is no RFC 8212 default-deny gate.
     // The conversion keeps that semantics: lr's `ebgp_policy
     // "accept-all"` mode (the RFC 8212 Appendix A insecure deviation).
     let mut out = ConfigOut {
@@ -627,16 +627,16 @@ fn translate_bird(text: &str) -> ConfigOut {
     let mut depth_in_peer = 0usize;
     // Discriminates whether the open `current` stanza is a
     // `protocol bgp` (lands in `peers`) or a `template bgp` (lands in
-    // `peer_templates`) — the body mapping is shared.
+    // `peer_templates`) - the body mapping is shared.
     let mut current_is_template = false;
-    // `protocol static <name> { route PREFIX …; }` — the prefixes the
+    // `protocol static <name> { route PREFIX ...; }` - the prefixes the
     // operator seeds for origination. lr's `networks` list has the
     // same role in the converted config, so they carry over.
     let mut in_static = false;
     let mut static_depth = 0usize;
     // D14.1 captures: BIRD top-level `filter` / `function` /
     // `roa table` blocks and `define` constants. Filter attachment is
-    // deferred — BIRD lets a filter be defined after the protocol
+    // deferred - BIRD lets a filter be defined after the protocol
     // that uses it.
     let mut capture: Option<BirdCapture> = None;
     let mut defines: Vec<(String, String)> = Vec::new();
@@ -645,7 +645,7 @@ fn translate_bird(text: &str) -> ConfigOut {
     let mut roa_tables: Vec<Vec<RoaRow>> = Vec::new();
     let mut pending: Vec<PendingFilter> = Vec::new();
     // Counter for the generated names of unnamed `protocol bgp`
-    // stanzas — BIRD's own `bgp%d` default-name template
+    // stanzas - BIRD's own `bgp%d` default-name template
     // (conf/cf-lex.l `cf_default_name`, with BGP's `.template =
     // "bgp%d"`): bgp1, bgp2, ..., skipping names the config already
     // defined.
@@ -657,7 +657,7 @@ fn translate_bird(text: &str) -> ConfigOut {
         let opens = line.matches('{').count();
         let closes = line.matches('}').count();
 
-        // An active capture swallows its body lines whole — they
+        // An active capture swallows its body lines whole - they
         // belong to the filter text, not to the peer scan below.
         if let Some(cap) = capture.as_mut() {
             if cap.feed(line, opens, closes) {
@@ -672,7 +672,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                         let proto = &mut *proto;
                         finish_babel_iface(proto);
                         // Protocol-level `next hop` statements may
-                        // appear after the interface blocks — backfill
+                        // appear after the interface blocks - backfill
                         // every interface still lacking one.
                         for (spec, _) in &mut proto.ifaces {
                             if spec.next_hop_ipv4.is_none() {
@@ -684,7 +684,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                         }
                         // The interface parameters carry over and a
                         // daemon loading the converted config infers
-                        // the protocol set from its content — the
+                        // the protocol set from its content - the
                         // babel interfaces activate the babel engine
                         // (alongside any BGP peers, which the
                         // multi-protocol supervisor runs in the same
@@ -720,7 +720,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                         }
                         // The area/interface blocks carry over and a
                         // daemon loading the converted config infers
-                        // the protocol set from its content — the OSPF
+                        // the protocol set from its content - the OSPF
                         // tables activate the ospf engine (alongside
                         // any BGP peers). The per-block notes follow.
                         out.unmapped_global.push(
@@ -741,7 +741,7 @@ fn translate_bird(text: &str) -> ConfigOut {
         }
 
         // `lr:` directives live in comments that strip_comments would
-        // eat — scan the raw line first, but never inside captured
+        // eat - scan the raw line first, but never inside captured
         // bodies (a directive there is BIRD filter text, not lr
         // config). Inside `protocol bgp` a directive scopes to that
         // peer, outside it is global.
@@ -754,7 +754,7 @@ fn translate_bird(text: &str) -> ConfigOut {
         if tokens.is_empty() {
             continue;
         }
-        // Capture starts (top level only — BIRD has no filters inside
+        // Capture starts (top level only - BIRD has no filters inside
         // protocol stanzas).
         if current.is_none() {
             match tokens[0] {
@@ -787,7 +787,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                             closes,
                         ));
                     } else {
-                        // `roa table t4;` — an empty table (populated
+                        // `roa table t4;` - an empty table (populated
                         // via RTR in BIRD; lr's [[roa]] stays empty and
                         // the roa_check mapping still knows it exists).
                         roa_tables.push(Vec::new());
@@ -795,7 +795,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                     continue;
                 }
                 "define" if tokens.len() >= 4 && tokens[2] == "=" => {
-                    // `define NAME = value;` — parsed from the line so
+                    // `define NAME = value;` - parsed from the line so
                     // quoted values keep their inner spaces.
                     if let Some((name, value)) = parse_bird_define(line) {
                         defines.push((name, value));
@@ -803,8 +803,8 @@ fn translate_bird(text: &str) -> ConfigOut {
                     continue;
                 }
                 "protocol" if tokens.len() >= 3 && tokens[1] == "babel" => {
-                    // D14.2: `protocol babel NAME { interface …; }` —
-                    // per-interface parameter capture (RFC 8966 §A.2).
+                    // D14.2: `protocol babel NAME { interface ...; }` -
+                    // per-interface parameter capture (RFC 8966 section A.2).
                     capture = Some(BirdCapture::new(
                         BirdCaptureKind::Babel(Box::default()),
                         line,
@@ -814,15 +814,14 @@ fn translate_bird(text: &str) -> ConfigOut {
                     continue;
                 }
                 "protocol" if tokens.len() >= 3 && tokens[1] == "ospf" => {
-                    // RFC 2328 §C / RFC 5340 §A.4 — area and interface
-                    // blocks nested inside `protocol ospf NAME { … }`.
-                    // The `ospf_variant` grammar (proto/ospf/config.Y)
-                    // also carries an explicit `v2`/`v3` marker — the
-                    // version switches the daemon's one-per-process
-                    // engine (`ospf_version`), recorded here so the
-                    // rendered config runs the right wire format
-                    // instead of the operator reading a note and
-                    // setting the key by hand.
+                    // RFC 2328 section C / RFC 5340 section A.4 - area and
+                    // interface blocks nested inside
+                    // `protocol ospf NAME { ... }`. The `ospf_variant` grammar
+                    // (proto/ospf/config.Y) also carries an explicit `v2`/`v3`
+                    // marker - the version switches the daemon's
+                    // one-per-process engine (`ospf_version`), recorded here so
+                    // the rendered config runs the right wire format instead of
+                    // the operator reading a note and setting the key by hand.
                     let version = tokens.get(2).map(|t| t.trim_end_matches('{'));
                     match version {
                         Some("v2") => note_ospf_version(&mut out, false, "protocol ospf v2"),
@@ -848,8 +847,8 @@ fn translate_bird(text: &str) -> ConfigOut {
             static_depth = 0;
         }
         match tokens[0] {
-            // `route PREFIX [blackhole|via …];` inside a static
-            // protocol — the announce intent maps to `networks`.
+            // `route PREFIX [blackhole|via ...];` inside a static
+            // protocol - the announce intent maps to `networks`.
             "route" if in_static && tokens.len() >= 2 && tokens[1].contains('/') => {
                 out.networks.push(clean(tokens[1]).to_string());
             }
@@ -864,11 +863,11 @@ fn translate_bird(text: &str) -> ConfigOut {
                 let name = match name {
                     Some(n) => Some(n.to_string()),
                     None => {
-                        // BIRD accepts an unnamed `protocol bgp { … }`
-                        // (and `protocol bgp from TEMPLATE { … }`) and
+                        // BIRD accepts an unnamed `protocol bgp { ... }`
+                        // (and `protocol bgp from TEMPLATE { ... }`) and
                         // gives it a generated `bgpN` name. The name is
-                        // referenceable — a filter attachment finds the
-                        // protocol through it — so the conversion must
+                        // referenceable - a filter attachment finds the
+                        // protocol through it - so the conversion must
                         // generate one too: without it the deferred
                         // `import|export filter` attachments resolved no
                         // peer and dropped the filter silently, leaving
@@ -899,7 +898,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                 });
                 current_is_template = false;
             }
-            // BIRD `template bgp NAME [from PARENT] { … }` — the
+            // BIRD `template bgp NAME [from PARENT] { ... }` - the
             // stanza body parses with the same per-line mapping a
             // `protocol bgp` body uses (a template holds the same
             // options); the finished PeerOut lands in the template
@@ -926,14 +925,14 @@ fn translate_bird(text: &str) -> ConfigOut {
                     None => {
                         let from = from.map(|f| format!(" from {f}")).unwrap_or_default();
                         out.ignored_protocols.push(format!(
-                            "template bgp{from} (unnamed — the generated BIRD \
+                            "template bgp{from} (unnamed - the generated BIRD \
                              name cannot be referenced)"
                         ));
                     }
                 }
             }
             "template" if tokens.len() >= 3 => {
-                // `template <other protocol>` — nothing lr maps (and
+                // `template <other protocol>` - nothing lr maps (and
                 // BIRD itself has no template inheritance for OSPF).
                 out.ignored_protocols.push(format!(
                     "template {} {}",
@@ -942,7 +941,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                 ));
             }
             // Non-BGP routing protocols are reported as ignored instead
-            // of vanishing silently — the converter covers the BGP
+            // of vanishing silently - the converter covers the BGP
             // control plane (Babel's interface parameters and OSPF's
             // area/interface blocks are the exceptions, handled by
             // their own captures above). `protocol device` is BIRD
@@ -968,9 +967,9 @@ fn translate_bird(text: &str) -> ConfigOut {
             // Full `local` clause: `local [address A] [port P] [as ASN]`
             // in any order (the interop configs use `local port P as N`).
             // `port` has no per-peer lr equivalent (the daemon listens
-            // on its own global listener) — noted, the AS still maps.
+            // on its own global listener) - noted, the AS still maps.
             "local" if current.is_some() && tokens.len() >= 3 => {
-                // Walk the clause list first, apply afterwards — keeps
+                // Walk the clause list first, apply afterwards - keeps
                 // the peer borrow out of the local_as update path.
                 let mut addr: Option<String> = None;
                 let mut port: Option<String> = None;
@@ -990,7 +989,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                             port = tokens.get(i + 1).map(|v| clean(v).to_string());
                             i += 1;
                         }
-                        // `local 10.0.0.1 as N` — a bare address first.
+                        // `local 10.0.0.1 as N` - a bare address first.
                         addr_like if addr.is_none() => addr = Some(clean(addr_like).to_string()),
                         _ => {}
                     }
@@ -1009,9 +1008,9 @@ fn translate_bird(text: &str) -> ConfigOut {
                     apply_bird_local_as(&mut out, peer, &a);
                 }
             }
-            // `neighbor ADDR [port N] as ASN` — the `as` clause may be
+            // `neighbor ADDR [port N] as ASN` - the `as` clause may be
             // preceded by a non-default `port`; lr's `remote` accepts
-            // ADDR:PORT. Dynamic-BGP ranges (`neighbor 192.168.0.0/24 …`)
+            // ADDR:PORT. Dynamic-BGP ranges (`neighbor 192.168.0.0/24 ...`)
             // have no lr equivalent and are noted instead.
             "neighbor" if current.is_some() && tokens.len() >= 4 && tokens[1..].contains(&"as") => {
                 let peer = current.as_mut().unwrap();
@@ -1046,7 +1045,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                     peer.unmapped.push(line.trim().to_string());
                 }
             }
-            // Channel openings: `ipv4 { … }` / `ipv6 { … }`. A peer's
+            // Channel openings: `ipv4 { ... }` / `ipv6 { ... }`. A peer's
             // channel set decides its MP-BGP families (mapped after
             // the loop). Inline bodies (`ipv4 { import all; };`) split
             // on `;` and run the same statement mapping; the shapes
@@ -1096,7 +1095,7 @@ fn translate_bird(text: &str) -> ConfigOut {
             }
             "bfd" if current.is_some() => {
                 // BIRD's tokenizer leaves the trailing `;` on the last
-                // token (`bfd off;` tokenizes as `off;`) — trim it
+                // token (`bfd off;` tokenizes as `off;`) - trim it
                 // before comparing, the same way `hold time` above
                 // does, or the comparison never matches.
                 if let Some(peer) = current.as_mut() {
@@ -1115,7 +1114,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                     "export"
                 };
                 // Keep the whole filter expression visible in notes
-                // (`export filter export_to_lr`, `import where …`).
+                // (`export filter export_to_lr`, `import where ...`).
                 let value = tokens[1..]
                     .iter()
                     .map(|t| clean(t))
@@ -1158,9 +1157,9 @@ fn translate_bird(text: &str) -> ConfigOut {
                     }
                 }
             }
-            // BIRD `rr client;` (RFC 4456 §3): mark the peer as an
+            // BIRD `rr client;` (RFC 4456 section 3): mark the peer as an
             // RR client. The cluster id half of the route-reflector
-            // contract is router-wide — BIRD lets the operator set
+            // contract is router-wide - BIRD lets the operator set
             // it per-peer with `route reflector cluster_id X.X.X.X;`,
             // but lr keys it off `[bgp] route_reflector_cluster_id`,
             // so the per-peer form lands as an UNMAPPED note (the
@@ -1177,13 +1176,13 @@ fn translate_bird(text: &str) -> ConfigOut {
                 }
             }
             // BIRD `disabled;` / `disabled yes;` / `disabled no;` /
-            // `disabled "reason";` (BIRD User's Guide §3.1: the
-            // protocol-level disable/enable knob — a BIRD BGP
+            // `disabled "reason";` (BIRD User's Guide section 3.1: the
+            // protocol-level disable/enable knob - a BIRD BGP
             // protocol block represents one peer, so the directive
             // is per-peer in lr's shape). The bare form is `yes`; the
             // `disabled "reason"` form (RFC 8203 shutdown
             // communication) is accepted but the message is not
-            // modelled. Maps to `peer.shutdown = Some(true|false)` —
+            // modelled. Maps to `peer.shutdown = Some(true|false)` -
             // the daemon's connector stays passive and the listener
             // refuses inbound SYNs when true. The `disabled no;`
             // form is the explicit un-shutdown (lr's default).
@@ -1197,7 +1196,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                     // BIRD's default for `disabled` (no value) is `yes`;
                     // `disabled yes;` is the explicit form; `disabled
                     // no;` is the explicit un-shutdown. Anything else
-                    // (a quoted reason string) is treated as `yes` —
+                    // (a quoted reason string) is treated as `yes` -
                     // BIRD's own grammar accepts a free-form string
                     // here and treats it as truthy.
                     let value = tokens.get(1).map(|t| t.trim_end_matches(';'));
@@ -1211,18 +1210,18 @@ fn translate_bird(text: &str) -> ConfigOut {
                     peer.shutdown = Some(yes);
                 }
             }
-            // BIRD `route reflector cluster_id A.B.C.D;` (RFC 4456 §10):
+            // BIRD `route reflector cluster_id A.B.C.D;` (RFC 4456 section 10):
             // the local speaker's cluster id. BIRD lets this directive
             // appear inside a `protocol bgp` stanza, but lr keys it off
             // `[bgp] route_reflector_cluster_id` (router-wide). When the
             // source has multiple RR-client peers each carrying its own
-            // `cluster_id` line, the last one wins — the operator
+            // `cluster_id` line, the last one wins - the operator
             // almost always pins one cluster id per reflector, and a
             // mismatched pair would silently reflect with two ids, so
             // the resulting UNMAPPED note from the second peer's value
             // keeps the conflict visible. `cluster_id 0.0.0.0` is BIRD's
             // spelling for "use the local router id", which is lr's
-            // default too — silently ignored to keep the generated
+            // default too - silently ignored to keep the generated
             // config clean.
             "route"
                 if current.is_some()
@@ -1235,7 +1234,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                     out.route_reflector_cluster_id = Some(value.to_string());
                 }
             }
-            // An unexpanded `include "…";` — the caller had no
+            // An unexpanded `include "...";` - the caller had no
             // filesystem anchor to resolve it against (inline text).
             // BIRD splices the referenced files at this line; the
             // referenced content is absent from this conversion, and
@@ -1245,7 +1244,7 @@ fn translate_bird(text: &str) -> ConfigOut {
             "include" if current.is_some() || tokens.len() >= 2 => {
                 let arg = tokens.get(1).map(|t| t.trim_end_matches(';')).unwrap_or("");
                 let note = format!(
-                    "include {arg} — not expanded (no source path to resolve \
+                    "include {arg} - not expanded (no source path to resolve \
                      it against); the referenced content is absent from \
                      this conversion"
                 );
@@ -1254,9 +1253,9 @@ fn translate_bird(text: &str) -> ConfigOut {
                     None => out.unmapped_global.push(note),
                 }
             }
-            // Anything else inside the BGP stanza has no lr mapping —
+            // Anything else inside the BGP stanza has no lr mapping -
             // keep it visible instead of dropping it silently. Lines
-            // outside `protocol bgp { … }` (top-level filters, device
+            // outside `protocol bgp { ... }` (top-level filters, device
             // protocols) are out of scope by design, and bare block
             // punctuation is counted below, not noted.
             _ if current.is_some() && !is_brace_noise(line.trim()) => {
@@ -1266,7 +1265,7 @@ fn translate_bird(text: &str) -> ConfigOut {
             _ => {}
         }
         // Stanza boundary: the whole-line brace count decides when
-        // the opened `protocol bgp { … }` (or `template bgp { … }`)
+        // the opened `protocol bgp { ... }` (or `template bgp { ... }`)
         // block closes again. Pushing only on a line that closed a
         // brace keeps a brace-less `protocol bgp <name>` opener from
         // ending the stanza early.
@@ -1312,14 +1311,14 @@ fn translate_bird(text: &str) -> ConfigOut {
         }
     });
     out.unmapped_global.extend(dropped);
-    // Channels → MP-BGP families. The daemon implicitly activates
+    // Channels -> MP-BGP families. The daemon implicitly activates
     // ipv4-unicast (FRR parity) unless the peer opts out, so:
-    // - ipv4-only channel: the default already matches — nothing to do;
+    // - ipv4-only channel: the default already matches - nothing to do;
     // - ipv4 + ipv6: keep the implicit v4 and list both families;
     // - ipv6 only: opt out of the implicit v4 activation and list v6
     //   (BIRD would never exchange IPv4 NLRI with this peer).
     //
-    // Templates take the same pass — a template carrying a channel
+    // Templates take the same pass - a template carrying a channel
     // definition is the default its inheriting peers start from (BIRD
     // inherits channel definitions, and an inheriting peer's own
     // channel lines re-map on top through `extends`).
@@ -1343,7 +1342,7 @@ fn translate_bird(text: &str) -> ConfigOut {
     // `peer-template`, so a from-reference that is not a captured
     // template (a name BIRD resolved against a non-template protocol,
     // or a template of an untranslated protocol) drops its extends
-    // with an unmapped note — the generated DSL must stay loadable
+    // with an unmapped note - the generated DSL must stay loadable
     // (finalize fails closed on unknown template names).
     let template_names: Vec<String> = out
         .peer_templates
@@ -1408,7 +1407,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                         notes
                     };
                     peer.unmapped.push(format!(
-                        "{} filter {name}: filter NOT attached — {reason}",
+                        "{} filter {name}: filter NOT attached - {reason}",
                         p.dir
                     ));
                 }
@@ -1426,7 +1425,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                     }
                     Err(notes) => {
                         peer.unmapped.push(format!(
-                            "{} where {expr}: filter NOT attached — {}",
+                            "{} where {expr}: filter NOT attached - {}",
                             p.dir,
                             notes.join("; ")
                         ));
@@ -1463,19 +1462,19 @@ enum BirdCaptureKind {
     Filter(String),
     Function(String),
     RoaTable,
-    /// `protocol babel NAME` — interface-block parsing state plus
+    /// `protocol babel NAME` - interface-block parsing state plus
     /// protocol-level next hops. Boxed: by far the largest variant.
     Babel(Box<BabelProtoCapture>),
-    /// `protocol ospf NAME` — area-block and interface-block parsing
-    /// state (RFC 2328 §C / RFC 5340 §A.4). Boxed so adding the variant
-    /// does not grow the common small arms.
+    /// `protocol ospf NAME` - area-block and interface-block parsing state (RFC
+    /// 2328 section C / RFC 5340 section A.4). Boxed so adding the variant does
+    /// not grow the common small arms.
     Ospf(Box<OspfProtoCapture>),
 }
 
 /// State accumulated while scanning a `protocol babel` stanza.
 #[derive(Default)]
 struct BabelProtoCapture {
-    /// Name of the `interface "…" { … }` block being captured
+    /// Name of the `interface "..." { ... }` block being captured
     /// (`None` while at protocol level).
     iface: Option<BabelInterfaceSpec>,
     iface_notes: Vec<String>,
@@ -1487,14 +1486,14 @@ struct BabelProtoCapture {
     ifaces: Vec<(BabelInterfaceSpec, Vec<String>)>,
 }
 
-/// State accumulated while scanning a BIRD `protocol ospf NAME { … }`
-/// stanza (RFC 2328 §C for v2; the v3 shape from RFC 5340 §A.4 carries
-/// the same area/interface nesting). The BIRD dialect nests interfaces
-/// inside `area N { … }` blocks, so the capture tracks three layers:
-/// protocol-level statements, the currently-open area block, and the
-/// currently-open interface block inside it. Closing braces close the
-/// innermost open layer; the protocol block itself closes when the
-/// outer brace count returns to zero (handled by the caller).
+/// State accumulated while scanning a BIRD `protocol ospf NAME { ... }` stanza
+/// (RFC 2328 section C for v2; the v3 shape from RFC 5340 section A.4 carries
+/// the same area/interface nesting). The BIRD dialect nests interfaces inside
+/// `area N { ... }` blocks, so the capture tracks three layers: protocol-level
+/// statements, the currently-open area block, and the currently-open interface
+/// block inside it. Closing braces close the innermost open layer; the protocol
+/// block itself closes when the outer brace count returns to zero (handled by
+/// the caller).
 #[derive(Default)]
 struct OspfProtoCapture {
     /// Finished areas with their per-area unmapped notes.
@@ -1504,27 +1503,27 @@ struct OspfProtoCapture {
     /// Currently-open area (id set on the `area N {` line).
     area: Option<OspfAreaSpec>,
     area_notes: Vec<String>,
-    /// Currently-open interface (name set on `interface "…" {` line).
+    /// Currently-open interface (name set on `interface "..." {` line).
     /// The `area` field on the spec is filled from `area.id` when the
     /// interface is finished, so a `None` area still produces interfaces
-    /// — they fall back to the daemon's `ospf_area` default at finalize.
+    /// -- they fall back to the daemon's `ospf_area` default at finalize.
     iface: Option<OspfIfSpec>,
     iface_notes: Vec<String>,
     /// Protocol-level unmapped notes (carried to render).
     proto_notes: Vec<String>,
-    /// The stanza header's `v3` marker (`protocol ospf v3 … {`). The
-    /// BIRD `instance` keys mean the RFC 5340 §A.3.1 Instance ID only
+    /// The stanza header's `v3` marker (`protocol ospf v3 ... {`). The
+    /// BIRD `instance` keys mean the RFC 5340 section A.3.1 Instance ID only
     /// on the v3 plane; on v2 they are the RFC 6549 multi-instance
     /// reading, which is out of scope and noted instead.
     is_v3: bool,
     /// The protocol-level `instance id N` (BIRD: "the default instance
-    /// ID for all interfaces", overridable per interface) — applied to
+    /// ID for all interfaces", overridable per interface) - applied to
     /// every finished interface without its own instance at render.
     default_instance: Option<u8>,
 }
 
 impl BirdCapture {
-    /// Start a capture from the header line (its braces count too —
+    /// Start a capture from the header line (its braces count too -
     /// a single-line stanza closes immediately).
     fn new(kind: BirdCaptureKind, header: &str, opens: usize, closes: usize) -> Self {
         let mut cap = Self {
@@ -1566,7 +1565,7 @@ impl BirdCapture {
 
 /// One line inside a `protocol babel` stanza: interface-block
 /// bookkeeping plus the parameter statements that map onto
-/// [`BabelInterfaceSpec`] (D14.2, RFC 8966 §A.2).
+/// [`BabelInterfaceSpec`] (D14.2, RFC 8966 section A.2).
 fn absorb_babel_line(proto: &mut BabelProtoCapture, line: &str) {
     let trimmed = line.trim();
     let mut tokens = trimmed.split_whitespace();
@@ -1632,7 +1631,7 @@ fn absorb_babel_line(proto: &mut BabelProtoCapture, line: &str) {
             // Protocol-level keys/other statements: keep visible.
             t if !t.is_empty() && !is_brace_noise(trimmed) => {
                 proto.iface_notes.push(format!(
-                    "protocol-level babel statement `{t}` — lr carries it per babel interface block"
+                    "protocol-level babel statement `{t}` - lr carries it per babel interface block"
                 ));
             }
             _ => {}
@@ -1661,7 +1660,7 @@ fn absorb_babel_line(proto: &mut BabelProtoCapture, line: &str) {
                     .next()
                     .and_then(|v| v.trim_end_matches(';').parse().ok());
             }
-            // `rtt min 10 ms;` / `rtt max 120 ms;` — value and unit
+            // `rtt min 10 ms;` / `rtt max 120 ms;` - value and unit
             // are separate words (bare numbers are seconds in BIRD).
             Some("min") => {
                 let v = words.next().unwrap_or("");
@@ -1707,7 +1706,7 @@ fn absorb_babel_line(proto: &mut BabelProtoCapture, line: &str) {
         }
         t if !t.is_empty() && !is_brace_noise(trimmed) => {
             proto.iface_notes.push(format!(
-                "babel interface parameter `{t}` — no lr equivalent"
+                "babel interface parameter `{t}` - no lr equivalent"
             ));
         }
         _ => {}
@@ -1729,21 +1728,21 @@ fn finish_babel_iface(proto: &mut BabelProtoCapture) {
     }
 }
 
-/// One line inside a `protocol ospf NAME { … }` stanza: track the
+/// One line inside a `protocol ospf NAME { ... }` stanza: track the
 /// three-layer nesting (protocol / area / interface) and map the
 /// parameters onto [`OspfAreaSpec`] / [`OspfIfSpec`]. Brace noise
-/// (`{`, `}`, `};`) closes the innermost open layer — a single `}`
+/// (`{`, `}`, `};`) closes the innermost open layer - a single `}`
 /// inside an interface block closes the interface (and stays in the
 /// area), a `}` inside an area but outside an interface closes the
 /// area. The protocol-level `}` closes the whole stanza and is
 /// detected by the caller's depth check.
 ///
-/// RFC 2328 §C spells out the v2 parameters; RFC 5340 §A.4 carries the
-/// v3 counterparts. BIRD 2 unifies the two under `protocol ospf` with
-/// a `v2`/`v3` selector on the channel — lr's daemon runs one version
-/// per process (the `ospf_version` config key), so the converter does
-/// not switch the protocol key automatically and emits a note telling
-/// the operator to pick `protocol = "ospf"`.
+/// RFC 2328 section C spells out the v2 parameters; RFC 5340 section A.4
+/// carries the v3 counterparts. BIRD 2 unifies the two under `protocol ospf`
+/// with a `v2`/`v3` selector on the channel - lr's daemon runs one version per
+/// process (the `ospf_version` config key), so the converter does not switch
+/// the protocol key automatically and emits a note telling the operator to pick
+/// `protocol = "ospf"`.
 fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
     let trimmed = line.trim();
     // A pure close line ends the innermost open block.
@@ -1778,9 +1777,9 @@ fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
     }
     // `interface "eth0" [instance N] {` opens an interface block
     // inside the current area (or at protocol level if no area is
-    // open — BIRD tolerates that and lr's daemon falls back to the
+    // open - BIRD tolerates that and lr's daemon falls back to the
     // configured default area). The optional `instance N` suffix is
-    // BIRD's per-interface RFC 5340 §A.3.1 Instance ID override (the
+    // BIRD's per-interface RFC 5340 section A.3.1 Instance ID override (the
     // protocol-level `instance id N` default the suffix overrides).
     if t0 == "interface" {
         finish_ospf_iface(proto);
@@ -1793,13 +1792,13 @@ fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
             match num.trim_end_matches('{').parse::<u8>() {
                 Ok(id) => instance = Some(id),
                 Err(_) => open_notes.push(format!(
-                    "interface {raw_name} instance {num} — not a value in 0..=255; instance_id not set"
+                    "interface {raw_name} instance {num} - not a value in 0..=255; instance_id not set"
                 )),
             }
         }
         if instance.is_some() && !proto.is_v3 {
             open_notes.push(
-                "interface instance N — RFC 6549 OSPFv2 multi-instance is out of scope".to_string(),
+                "interface instance N - RFC 6549 OSPFv2 multi-instance is out of scope".to_string(),
             );
             instance = None;
         }
@@ -1824,10 +1823,10 @@ fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
     }
     // Protocol-level statements: BIRD 2 OSPF has `rfc1583 yes;`,
     // `stub router yes;`, `ecmp yes;`, `tick N;`, `instance id N;`,
-    // `area …` (handled above) and a few others. `instance id N` maps
+    // `area ...` (handled above) and a few others. `instance id N` maps
     // onto every interface of the stanza on the v3 plane (the
     // per-interface suffix overrides it); the rest have no per-instance
-    // lr equivalent — noted instead of silently dropped. The stanza
+    // lr equivalent - noted instead of silently dropped. The stanza
     // header itself (`protocol ospf [v3] [NAME] {`) reaches this
     // function too (the capture absorbs its opening line); it is not
     // a statement, so it is skipped without a note.
@@ -1836,12 +1835,12 @@ fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
         if !proto.is_v3 {
             proto
                 .proto_notes
-                .push("instance id N — RFC 6549 OSPFv2 multi-instance is out of scope".to_string());
+                .push("instance id N - RFC 6549 OSPFv2 multi-instance is out of scope".to_string());
         } else {
             match num.trim_end_matches(';').parse::<u8>() {
                 Ok(id) => proto.default_instance = Some(id),
                 Err(_) => proto.proto_notes.push(format!(
-                    "instance id {num} — not a value in 0..=255; instance_id not set"
+                    "instance id {num} - not a value in 0..=255; instance_id not set"
                 )),
             }
         }
@@ -1849,15 +1848,15 @@ fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
     }
     if !t0.is_empty() && t0 != "protocol" {
         proto.proto_notes.push(format!(
-            "protocol-level ospf statement `{t0}` — no lr equivalent"
+            "protocol-level ospf statement `{t0}` - no lr equivalent"
         ));
     }
 }
 
-/// One line inside an `area N { … }` block (BIRD 2 OSPF): `stub yes`,
+/// One line inside an `area N { ... }` block (BIRD 2 OSPF): `stub yes`,
 /// `nssa yes`, `summary no`, `default cost N`, `default nssa yes`,
-/// `interface "…" { … }` (handled by the caller), `ranges { … }`,
-/// `hosts { … }`. The first four map onto [`OspfAreaSpec`]; the rest
+/// `interface "..." { ... }` (handled by the caller), `ranges { ... }`,
+/// `hosts { ... }`. The first four map onto [`OspfAreaSpec`]; the rest
 /// are noted.
 fn absorb_ospf_area_line(
     proto: &mut OspfProtoCapture,
@@ -1871,7 +1870,7 @@ fn absorb_ospf_area_line(
         .expect("absorb_ospf_area_line called without an open area");
     match t0 {
         "stub" => {
-            // `stub yes;` / `stub no;` — only the `yes` form flips the
+            // `stub yes;` / `stub no;` - only the `yes` form flips the
             // kind; BIRD's default is non-stub, so `stub no;` is a
             // no-op (and stays silent rather than emitting a note).
             if trimmed.contains("yes") {
@@ -1884,7 +1883,7 @@ fn absorb_ospf_area_line(
             }
         }
         "summary" => {
-            // `summary no;` — totally stubby / totally NSSA: suppress
+            // `summary no;` - totally stubby / totally NSSA: suppress
             // type-3 summary LSAs. `summary yes;` is the default and
             // stays silent.
             if trimmed.contains("no") {
@@ -1892,7 +1891,7 @@ fn absorb_ospf_area_line(
             }
         }
         "default" => {
-            // `default cost N;` — metric of the default route injected
+            // `default cost N;` - metric of the default route injected
             // into stub/NSSA areas. `default nssa yes;` controls
             // NSSA default injection (lr has no separate knob; the
             // stub_metric applies to both).
@@ -1908,31 +1907,31 @@ fn absorb_ospf_area_line(
                 Some("nssa") => {
                     if !trimmed.contains("yes") {
                         proto.area_notes.push(
-                            "default nssa no — lr has no separate NSSA-default knob".to_string(),
+                            "default nssa no - lr has no separate NSSA-default knob".to_string(),
                         );
                     }
                 }
                 _ => {
                     proto
                         .area_notes
-                        .push(format!("default … (unrecognised form): {trimmed}"));
+                        .push(format!("default ... (unrecognised form): {trimmed}"));
                 }
             }
         }
         _ => {
             proto
                 .area_notes
-                .push(format!("ospf area statement `{t0}` — no lr equivalent"));
+                .push(format!("ospf area statement `{t0}` - no lr equivalent"));
         }
     }
 }
 
-/// One line inside an `interface "…" { … }` block (BIRD 2 OSPF): the
-/// interface parameters from RFC 2328 §C.1 — `cost`, `hello`,
+/// One line inside an `interface "..." { ... }` block (BIRD 2 OSPF): the
+/// interface parameters from RFC 2328 section C.1 - `cost`, `hello`,
 /// `retransmit` (RFC 2328 Appendix B `RxmtInterval`), `transmit delay`,
 /// `dead count`, `dead interval`, `wait`, `type
-/// broadcast|pointopoint|nbma|ptmp`, `priority`, `authentication …`,
-/// `password "…"`, `neighbors { … }`, `stub yes`. The ones lr carries
+/// broadcast|pointopoint|nbma|ptmp`, `priority`, `authentication ...`,
+/// `password "..."`, `neighbors { ... }`, `stub yes`. The ones lr carries
 /// map directly onto [`OspfIfSpec`]; the rest are noted so a gap is
 /// visible instead of silent.
 fn absorb_ospf_iface_line(proto: &mut OspfProtoCapture, trimmed: &str, t0: &str) {
@@ -1956,7 +1955,7 @@ fn absorb_ospf_iface_line(proto: &mut OspfProtoCapture, trimmed: &str, t0: &str)
                 .and_then(|v| v.trim_end_matches(';').parse().ok());
         }
         "dead" => {
-            // `dead interval N;` (seconds) — the explicit form BIRD 2
+            // `dead interval N;` (seconds) - the explicit form BIRD 2
             // added alongside the legacy `dead count N`. lr carries
             // the explicit interval.
             if tokens.next() == Some("interval") {
@@ -1966,7 +1965,7 @@ fn absorb_ospf_iface_line(proto: &mut OspfProtoCapture, trimmed: &str, t0: &str)
             } else {
                 proto
                     .iface_notes
-                    .push("dead count … — lr uses dead_interval (seconds)".to_string());
+                    .push("dead count ... - lr uses dead_interval (seconds)".to_string());
             }
         }
         "priority" => {
@@ -1983,7 +1982,7 @@ fn absorb_ospf_iface_line(proto: &mut OspfProtoCapture, trimmed: &str, t0: &str)
                 "pointopoint" => iface.network_type = Some("p2p".to_string()),
                 other => proto
                     .iface_notes
-                    .push(format!("type {other} — lr supports broadcast and p2p only")),
+                    .push(format!("type {other} - lr supports broadcast and p2p only")),
             }
         }
         // BIRD `retransmit N;` (RFC 2328 Appendix B `RxmtInterval`):
@@ -1999,46 +1998,46 @@ fn absorb_ospf_iface_line(proto: &mut OspfProtoCapture, trimmed: &str, t0: &str)
                 Ok(_) => {
                     proto
                         .iface_notes
-                        .push("retransmit 0 — lr rejects 0 s; use a positive value".to_string());
+                        .push("retransmit 0 - lr rejects 0 s; use a positive value".to_string());
                 }
                 Err(_) => {
                     proto.iface_notes.push(format!(
-                        "retransmit {raw} — not a whole-seconds value; rxmt_interval not set"
+                        "retransmit {raw} - not a whole-seconds value; rxmt_interval not set"
                     ));
                 }
             }
         }
-        // BIRD OSPF parameters with no direct lr equivalent — noted.
+        // BIRD OSPF parameters with no direct lr equivalent - noted.
         "wait" => {
             proto
                 .iface_notes
-                .push(format!("{t0} … — no lr equivalent (BIRD OSPF timer)"));
+                .push(format!("{t0} ... - no lr equivalent (BIRD OSPF timer)"));
         }
         "transmit" => {
             proto
                 .iface_notes
-                .push("transmit delay … — no lr equivalent (BIRD OSPF timer)".to_string());
+                .push("transmit delay ... - no lr equivalent (BIRD OSPF timer)".to_string());
         }
         "authentication" => {
             proto.iface_notes.push(
-                "authentication … — lr OSPF auth is configured via [ospf] keys, not per-interface"
+                "authentication ... - lr OSPF auth is configured via [ospf] keys, not per-interface"
                     .to_string(),
             );
         }
         "password" => {
             proto.iface_notes.push(
-                "password … — lr OSPF auth is configured via [ospf] keys, not per-interface"
+                "password ... - lr OSPF auth is configured via [ospf] keys, not per-interface"
                     .to_string(),
             );
         }
         "neighbors" | "can" | "real" | "stub" => {
             proto.iface_notes.push(format!(
-                "{t0} … — no lr equivalent (BIRD OSPF interface option)"
+                "{t0} ... - no lr equivalent (BIRD OSPF interface option)"
             ));
         }
         _ if !t0.is_empty() => {
             proto.iface_notes.push(format!(
-                "ospf interface parameter `{t0}` — no lr equivalent"
+                "ospf interface parameter `{t0}` - no lr equivalent"
             ));
         }
         _ => {}
@@ -2076,7 +2075,7 @@ fn parse_area_id_text(text: &str) -> Option<u32> {
     if let Ok(n) = text.parse::<u32>() {
         return Some(n);
     }
-    // Dotted quad — `0.0.0.0` to `255.255.255.255`.
+    // Dotted quad - `0.0.0.0` to `255.255.255.255`.
     let parts: Vec<&str> = text.split('.').collect();
     if parts.len() == 4 {
         let mut acc: u32 = 0;
@@ -2103,7 +2102,7 @@ fn parse_time_ms(text: &str) -> Option<u32> {
     Some((secs * 1000.0).round() as u32)
 }
 
-/// The text between the first `{` and the matching final `}` — the
+/// The text between the first `{` and the matching final `}` - the
 /// filter body the translator works on, trimmed per line.
 fn extract_block_body(text: &str) -> Vec<String> {
     let start = text.find('{').map(|i| i + 1).unwrap_or(0);
@@ -2116,7 +2115,7 @@ fn extract_block_body(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// `define NAME = value;` — name plus the verbatim value text
+/// `define NAME = value;` - name plus the verbatim value text
 /// (quotes preserved, trailing `;` stripped).
 fn parse_bird_define(line: &str) -> Option<(String, String)> {
     let rest = line.strip_prefix("define")?.trim_start();
@@ -2131,7 +2130,7 @@ fn parse_bird_define(line: &str) -> Option<(String, String)> {
 }
 
 /// One `roa <prefix> [max <n>] as <asn>;` entry inside a
-/// `roa table { … }` block.
+/// `roa table { ... }` block.
 fn parse_roa_line(line: &str) -> Option<RoaRow> {
     let rest = line.trim().strip_prefix("roa")?.trim_start();
     if rest.starts_with("table") {
@@ -2167,7 +2166,7 @@ fn parse_roa_line(line: &str) -> Option<RoaRow> {
     })
 }
 
-/// A line made purely of block punctuation (`{`, `};`, `}};`, …) —
+/// A line made purely of block punctuation (`{`, `};`, `}};`, ...) -
 /// structural noise the brace counter owns, not an unmapped feature.
 fn is_brace_noise(line: &str) -> bool {
     !line.is_empty() && line.chars().all(|c| matches!(c, '{' | '}' | ';'))
@@ -2187,8 +2186,8 @@ fn finish_bird_stanza(out: &mut ConfigOut, finished: PeerOut, is_template: bool)
     }
 }
 
-/// Parse the header tail of a `protocol bgp …` / `template bgp …`
-/// stanza — the four shapes of BIRD's `proto_name` grammar
+/// Parse the header tail of a `protocol bgp ...` / `template bgp ...`
+/// stanza - the four shapes of BIRD's `proto_name` grammar
 /// (nest/proto/config.Y): bare, named, unnamed-with-from and
 /// named-with-from. An inline `{` may ride on the last token.
 /// Returns `(name, from)`; `from` names the inherited template.
@@ -2213,7 +2212,7 @@ fn parse_bird_proto_header<'a>(tail: &[&'a str]) -> (Option<&'a str>, Option<&'a
     }
 }
 
-/// Record an OSPF wire-version request (`v3` — false means v2) from
+/// Record an OSPF wire-version request (`v3` - false means v2) from
 /// a source stanza. The daemon runs one OSPF engine per process
 /// (`ospf_version`), so the first stanza's version wins and is
 /// carried into the rendered config; a later stanza of the other
@@ -2226,7 +2225,7 @@ fn note_ospf_version(out: &mut ConfigOut, v3: bool, label: &str) {
             out.unmapped_global.push(format!(
                 "{label}: this config runs both OSPF wire versions; lr runs one \
                  OSPF engine per process, so every area and interface lands on the \
-                 v{} engine — split the daemon to run the other version",
+                 v{} engine - split the daemon to run the other version",
                 if seen { 3 } else { 2 },
             ));
         }
@@ -2234,7 +2233,7 @@ fn note_ospf_version(out: &mut ConfigOut, v3: bool, label: &str) {
     }
 }
 
-/// A BIRD `local … as ASN` clause. lr carries one global `local_as`;
+/// A BIRD `local ... as ASN` clause. lr carries one global `local_as`;
 /// a per-peer divergence cannot map and is noted on the peer.
 fn apply_bird_local_as(out: &mut ConfigOut, peer: &mut PeerOut, asn_text: &str) {
     match asn_text.parse::<u32>() {
@@ -2249,7 +2248,7 @@ fn apply_bird_local_as(out: &mut ConfigOut, peer: &mut PeerOut, asn_text: &str) 
     }
 }
 
-/// One BIRD `import|export VALUE` statement — from a channel block
+/// One BIRD `import|export VALUE` statement - from a channel block
 /// line or an inline channel body. `all` / `none` map immediately
 /// (see [`apply_bird_policy`]); `filter NAME` / `where EXPR` defer to
 /// the post-scan resolution (BIRD lets filters be defined after the
@@ -2264,7 +2263,7 @@ fn apply_bird_import_export(
     if let Some(rest) = value.strip_prefix("filter ") {
         if rest.trim().starts_with('{') {
             peer.unmapped.push(format!(
-                "{dir} filter {{ … }} (inline filter block) — use a named top-level filter"
+                "{dir} filter {{ ... }} (inline filter block) - use a named top-level filter"
             ));
         } else {
             pending.push(PendingFilter {
@@ -2290,7 +2289,7 @@ fn apply_bird_import_export(
 /// route-map (the one policy the source had that must be preserved
 /// explicitly); `all` is exactly what `ebgp_policy = "accept-all"`
 /// already means, so it attaches nothing; BIRD filter expressions
-/// have no lr equivalent — recorded as unmapped.
+/// have no lr equivalent - recorded as unmapped.
 fn apply_bird_policy(peer: &mut PeerOut, dir: &str, value: &str) {
     // The caller passes only the first argument token: `none`, `all`,
     // or `filter NAME` / `where EXPR` (the unmapped shapes).
@@ -2316,25 +2315,25 @@ fn apply_bird_policy(peer: &mut PeerOut, dir: &str, value: &str) {
 /// Parse an FRR bgpd config: `router bgp <as>` context plus
 /// `neighbor` lines and the policy tables. `address-family` blocks
 /// are tracked shallowly (one nesting level, vtysh output shape) so
-/// `neighbor … activate` lines land in the right family.
+/// `neighbor ... activate` lines land in the right family.
 fn translate_frr(text: &str) -> ConfigOut {
     let mut out = ConfigOut::default();
     // `Some("ipv4-unicast")` / `Some("ipv6-unicast")` inside the
-    // matching `address-family …` block, `None` in router context.
+    // matching `address-family ...` block, `None` in router context.
     let mut af_ctx: Option<String> = None;
     // FRR stanzas are flat: `router bgp N`, `router ospf [N]`,
-    // `interface IFNAME`, `address-family …` each open a section that
+    // `interface IFNAME`, `address-family ...` each open a section that
     // a bare `!` line closes. The OSPF capture needs both an
-    // interface-section context (for `ip ospf …` directives) and a
-    // router-ospf context (for `area N …`, `router-id`, `network …
-    // area …`). The two are mutually exclusive — only one is set at a
+    // interface-section context (for `ip ospf ...` directives) and a
+    // router-ospf context (for `area N ...`, `router-id`, `network ...
+    // area ...`). The two are mutually exclusive - only one is set at a
     // time, and a new `router`/`interface` line replaces whichever was
     // active.
     let mut iface_ctx: Option<String> = None;
     let mut in_router_ospf: bool = false;
     // `true` when the open `router ospfv3 [N]` block sets OSPFv3
     // (`router ospf` clears it). Read only when `in_router_ospf` is
-    // true; routes the `ospfv3 …` router-level directives to the
+    // true; routes the `ospfv3 ...` router-level directives to the
     // OSPFv3-specific arms.
     let mut router_ospf_v3: bool = false;
     // `true` while inside a `router bgp <as>` stanza (closed by a
@@ -2345,7 +2344,7 @@ fn translate_frr(text: &str) -> ConfigOut {
     // `[[redistribute]]` lands on the right target engine.
     let mut in_router_bgp: bool = false;
     for raw in text.lines() {
-        // FRR directive scan: `# lr: KEY [VALUE]` / `! lr: …` are
+        // FRR directive scan: `# lr: KEY [VALUE]` / `! lr: ...` are
         // global; `# lr: neighbor ADDR KEY [VALUE]` scopes to that
         // peer (FRR has no stanza braces to inherit scope from).
         if let Some(body) = lr_marker_body(raw, "#!") {
@@ -2355,7 +2354,7 @@ fn translate_frr(text: &str) -> ConfigOut {
                 let d = parse_lr_body(&tokens[2..].join(" "));
                 if d.key.is_empty() {
                     out.unmapped_global
-                        .push(format!("lr: neighbor {addr} — no directive given"));
+                        .push(format!("lr: neighbor {addr} - no directive given"));
                 } else if let Some(peer) = peer_for_or_create(&mut out, addr) {
                     attach_peer_directive(peer, d);
                 }
@@ -2369,14 +2368,14 @@ fn translate_frr(text: &str) -> ConfigOut {
         if tokens.is_empty() {
             continue;
         }
-        // `!` alone on a line is FRR's section terminator — closes the
+        // `!` alone on a line is FRR's section terminator - closes the
         // open interface/router-ospf/address-family context. A trailing
         // `!` after content (`ip ospf cost 10 !`) is rare and tolerated
         // by the per-line handlers below.
         //
         // FRR's vtysh output also uses `!` as a *visual separator*
         // inside `router bgp` (between the peer lines and the
-        // `address-family` block, between AF blocks, etc.) — those `!`
+        // `address-family` block, between AF blocks, etc.) - those `!`
         // lines do NOT close the BGP stanza. Only `interface` blocks
         // (and the OSPF `router ospf` stanza in older vtysh output)
         // are actually closed by `!`. We therefore clear `iface_ctx`
@@ -2408,7 +2407,7 @@ fn translate_frr(text: &str) -> ConfigOut {
                 out.local_as = tokens[2].parse().ok();
                 // FRR's documented default: `bgp enforce-first-as` is
                 // ON. The native run keeps the source implementation's
-                // semantics, so the rendered config turns it on too —
+                // semantics, so the rendered config turns it on too -
                 // unless an explicit `no bgp enforce-first-as` later in
                 // the stanza overrides the arm.
                 out.enforce_first_as = Some(true);
@@ -2443,8 +2442,8 @@ fn translate_frr(text: &str) -> ConfigOut {
                 ));
             }
             // Non-BGP routing protocols other than OSPF (`router isis`,
-            // `router rip`, …) are reported as ignored instead of
-            // vanishing silently — the converter covers the BGP and
+            // `router rip`, ...) are reported as ignored instead of
+            // vanishing silently - the converter covers the BGP and
             // OSPF control planes.
             "router" if tokens.len() >= 2 => {
                 if iface_ctx.is_some() {
@@ -2458,10 +2457,10 @@ fn translate_frr(text: &str) -> ConfigOut {
                 out.ignored_protocols.push(format!("router {}", tokens[1]));
             }
             // `interface IFNAME` opens a top-level interface block.
-            // Used for `ip ospf …`, `ip address …`, `ipv6 …`,
-            // `bfd …` directives. Only the OSPF subset is captured;
+            // Used for `ip ospf ...`, `ip address ...`, `ipv6 ...`,
+            // `bfd ...` directives. Only the OSPF subset is captured;
             // the rest are ignored (lr has no per-interface BGP/BFD
-            // config — those are peer-scoped).
+            // config - those are peer-scoped).
             "interface" if tokens.len() >= 2 => {
                 if iface_ctx.is_some() {
                     finish_frr_ospf_iface(&mut out, &iface_ctx);
@@ -2472,13 +2471,13 @@ fn translate_frr(text: &str) -> ConfigOut {
                 af_ctx = None;
                 iface_ctx = Some(tokens[1].to_string());
             }
-            // `frr defaults traditional|datacenter` — the profile that
+            // `frr defaults traditional|datacenter` - the profile that
             // sets FRR's behaviour defaults (bgpd/bgp_vty.c
-            // `FRR_CFG_DEFAULT_BOOL(BGP_EBGP_REQUIRES_POLICY, …)`):
+            // `FRR_CFG_DEFAULT_BOOL(BGP_EBGP_REQUIRES_POLICY, ...)`):
             // `datacenter` runs without `bgp ebgp-requires-policy`
-            // (lr's `ebgp_policy "accept-all"`), while `traditional` —
+            // (lr's `ebgp_policy "accept-all"`), while `traditional` -
             // FRR's compiled-in default and what a config without the
-            // statement runs — keeps the gate on (lr's own `rfc8212`
+            // statement runs - keeps the gate on (lr's own `rfc8212`
             // default-deny, so no override is emitted). An explicit
             // `no bgp ebgp-requires-policy` still wins over either
             // profile, as in FRR.
@@ -2487,14 +2486,14 @@ fn translate_frr(text: &str) -> ConfigOut {
                     "datacenter" => out.ebgp_policy_accept_all = true,
                     "traditional" => {}
                     other => out.unmapped_global.push(format!(
-                        "frr defaults {other} — unknown FRR defaults profile (expected traditional or datacenter)"
+                        "frr defaults {other} - unknown FRR defaults profile (expected traditional or datacenter)"
                     )),
                 }
             }
             "bgp" if tokens.len() >= 3 && tokens[1] == "router-id" => {
                 out.router_id = Some(tokens[2].to_string());
             }
-            // `bgp enforce-first-as` (router level) — FRR's default is
+            // `bgp enforce-first-as` (router level) - FRR's default is
             // on, so the explicit on-form only re-arms what the `router
             // bgp` arm already set; consuming it silently keeps a
             // last-line-wins `no bgp enforce-first-as` from being
@@ -2502,7 +2501,7 @@ fn translate_frr(text: &str) -> ConfigOut {
             "bgp" if in_router_bgp && tokens.len() >= 2 && tokens[1] == "enforce-first-as" => {
                 out.enforce_first_as = Some(true);
             }
-            // `bgp ebgp-requires-policy` (router level) — the explicit
+            // `bgp ebgp-requires-policy` (router level) - the explicit
             // opt-in. FRR 7.4+ under the traditional profile (the
             // compiled-in default) runs the gate on, which is lr's own
             // `rfc8212` default; the arm still re-arms the flag so an
@@ -2513,7 +2512,7 @@ fn translate_frr(text: &str) -> ConfigOut {
             "bgp" if in_router_bgp && tokens.len() >= 2 && tokens[1] == "ebgp-requires-policy" => {
                 out.ebgp_policy_accept_all = false;
             }
-            // `bgp default ipv4-unicast` — the explicit re-enable of
+            // `bgp default ipv4-unicast` - the explicit re-enable of
             // the IPv4-unicast default activation (lr's own default),
             // kept for symmetry with the `no` form below.
             "bgp"
@@ -2524,10 +2523,10 @@ fn translate_frr(text: &str) -> ConfigOut {
             {
                 out.default_ipv4_unicast = Some(true);
             }
-            // FRR `bgp cluster-id A.B.C.D` (RFC 4456 §10): the local
+            // FRR `bgp cluster-id A.B.C.D` (RFC 4456 section 10): the local
             // speaker's cluster id. Maps onto lr's router-wide
             // `[bgp] route_reflector_cluster_id`. FRR also accepts the
-            // integer form (`bgp cluster-id 16843009`) — lr keeps the
+            // integer form (`bgp cluster-id 16843009`) - lr keeps the
             // IPv4-dotted-quad spelling, so the integer form lands as
             // UNMAPPED with the original line preserved so the
             // operator can convert it manually.
@@ -2537,11 +2536,11 @@ fn translate_frr(text: &str) -> ConfigOut {
                     out.route_reflector_cluster_id = Some(v.to_string());
                 } else {
                     out.unmapped_global.push(format!(
-                        "{line} — integer cluster-id form not mapped (use A.B.C.D)"
+                        "{line} - integer cluster-id form not mapped (use A.B.C.D)"
                     ));
                 }
             }
-            // `bgp as-path access-list NAME permit|deny PATTERN` —
+            // `bgp as-path access-list NAME permit|deny PATTERN` -
             // lr's [[as-path-list]] rows. The pattern must fit lr's
             // dialect (anchors, separators, decimal AS numbers); an
             // FRR regex (`_6500[0-9]_`) cannot be mapped, so the row
@@ -2549,7 +2548,7 @@ fn translate_frr(text: &str) -> ConfigOut {
             // filter that would silently never match.
             "bgp" if tokens.len() >= 6 && tokens[1] == "as-path" && tokens[2] == "access-list" => {
                 // The regex may contain spaces (`_65001 _65002_`)
-                // — keep the tail verbatim.
+                // - keep the tail verbatim.
                 let pattern = tokens[5..].join(" ");
                 if lr_policy::as_path_filter::validate_pattern(&pattern).is_err() {
                     out.unmapped_global.push(format!(
@@ -2564,8 +2563,8 @@ fn translate_frr(text: &str) -> ConfigOut {
                     });
                 }
             }
-            // `bgp community-list standard NAME permit|deny C1 [C2 …]`.
-            // `expanded` lists are regexes — no lr equivalent.
+            // `bgp community-list standard NAME permit|deny C1 [C2 ...]`.
+            // `expanded` lists are regexes - no lr equivalent.
             "bgp" if tokens.len() >= 6 && tokens[1] == "community-list" => {
                 if tokens[2] == "standard" {
                     if let Some(action_pos) = tokens[4..]
@@ -2595,7 +2594,7 @@ fn translate_frr(text: &str) -> ConfigOut {
             }
             // FRR's `ipv6 prefix-list NAME [seq N] permit|deny PREFIX
             // [ge G] [le L]` is the IPv6 equivalent of `ip prefix-list`
-            // — same name slot, same shape, v6 prefix. Both share the
+            // - same name slot, same shape, v6 prefix. Both share the
             // same `out.prefix_lists` table (FRR allows the same name
             // for v4 and v6 lists; the redistribute route-map's
             // `match ip address prefix-list NAME` only matches v4 and
@@ -2605,7 +2604,7 @@ fn translate_frr(text: &str) -> ConfigOut {
                 parse_frr_prefix_list(&mut out, line);
             }
             // `ipv6 route X:X::X:X/M <gateway|INTERFACE|Null0>
-            // [qualifiers]` — the v6 twin of `ip route` above; the one
+            // [qualifiers]` - the v6 twin of `ip route` above; the one
             // parse helper covers both (the `from X:X::X:X/M`
             // source-specific form is a qualifier it notes).
             "ipv6" if tokens.len() >= 4 && tokens[1] == "route" => {
@@ -2613,8 +2612,8 @@ fn translate_frr(text: &str) -> ConfigOut {
             }
             "ip" if iface_ctx.is_some() && tokens.len() >= 3 && tokens[1] == "ospf" => {
                 // `ip ospf cost|hello-interval|dead-interval|priority|
-                // network|area …` inside an `interface IFNAME` block
-                // (RFC 2328 §C.1, the FRR spelling of the BIRD
+                // network|area ...` inside an `interface IFNAME` block
+                // (RFC 2328 section C.1, the FRR spelling of the BIRD
                 // interface parameters).
                 apply_frr_ospf_iface(
                     "ip ospf",
@@ -2626,17 +2625,17 @@ fn translate_frr(text: &str) -> ConfigOut {
             "ospfv3" if iface_ctx.is_some() && tokens.len() >= 2 => {
                 // OSPFv3 interface-level directives (`ospfv3 cost`,
                 // `ospfv3 hello-interval`, `ospfv3 dead-interval`,
-                // `ospfv3 priority`, `ospfv3 network …`, `ospfv3 area
-                // N`, …) inside an `interface IFNAME` block — the
-                // OSPFv3 counterparts of the v2 `ip ospf …` directives
-                // (RFC 5340 §A.4, FRR `ospf6d`). The parameter shape is
+                // `ospfv3 priority`, `ospfv3 network ...`, `ospfv3 area
+                // N`, ...) inside an `interface IFNAME` block - the
+                // OSPFv3 counterparts of the v2 `ip ospf ...` directives
+                // (RFC 5340 section A.4, FRR `ospf6d`). The parameter shape is
                 // identical to v2, so the same helper maps both; only
                 // the directive stem (`ospfv3` here vs `ip ospf` for
                 // v2) is passed so the unmapped-note text is accurate.
                 // FRR does not require the `interface` block to be
                 // nested inside a `router ospfv3` stanza for these
                 // directives to take effect, so we route them whether
-                // or not `in_router_ospf` is set — same as the v2 `ip
+                // or not `in_router_ospf` is set - same as the v2 `ip
                 // ospf` arm.
                 apply_frr_ospf_iface(
                     "ospfv3",
@@ -2645,13 +2644,13 @@ fn translate_frr(text: &str) -> ConfigOut {
                     &mut out,
                 );
             }
-            // `ospf router-id A.B.C.D` inside `router ospf` — the
-            // OSPFv2 router identifier (RFC 2328 §C.1). This is the
+            // `ospf router-id A.B.C.D` inside `router ospf` - the
+            // OSPFv2 router identifier (RFC 2328 section C.1). This is the
             // spelling current FRR writes (`ospfd/ospf_vty.c`
             // `ospf_router_id_cmd`); the bare `router-id` form is
             // FRR's DEFUN_HIDDEN legacy alias, kept for configs that
             // still carry it. Maps onto the same `router_id` field the
-            // BGP and v3 arms fill (first writer wins — lr has one
+            // BGP and v3 arms fill (first writer wins - lr has one
             // router-wide identity, FRR has one per daemon).
             "ospf"
                 if in_router_ospf
@@ -2663,8 +2662,8 @@ fn translate_frr(text: &str) -> ConfigOut {
                     out.router_id = Some(tokens[2].to_string());
                 }
             }
-            // `ospfv3 router-id A.B.C.D` inside `router ospfv3` — the
-            // OSPFv3 router identifier (RFC 5340 §C.1 / FRR `ospf6d`'s
+            // `ospfv3 router-id A.B.C.D` inside `router ospfv3` - the
+            // OSPFv3 router identifier (RFC 5340 section C.1 / FRR `ospf6d`'s
             // v3 spelling of the v2 `ospf router-id`). Maps onto the
             // same `router_id` field the v2 arm fills.
             "ospfv3"
@@ -2678,15 +2677,15 @@ fn translate_frr(text: &str) -> ConfigOut {
                 }
             }
             // `ospfv3 area N stub|nssa|default-cost M|range PREFIX`
-            // inside `router ospfv3` — the v3 spelling of the area
-            // policy. The shape is identical to the bare `area N …`
+            // inside `router ospfv3` - the v3 spelling of the area
+            // policy. The shape is identical to the bare `area N ...`
             // form; route through the same helper.
             "ospfv3"
                 if in_router_ospf && router_ospf_v3 && tokens.len() >= 3 && tokens[1] == "area" =>
             {
                 apply_frr_ospf_area(&tokens[2..], &mut out);
             }
-            // `ospfv3 network PREFIX area N` inside `router ospfv3` —
+            // `ospfv3 network PREFIX area N` inside `router ospfv3` -
             // FRR's v3 interface-to-area mapping by prefix. lr keys
             // interfaces by name, not prefix (same gap as v2); noted
             // with a hint instead of silently dropping.
@@ -2698,12 +2697,12 @@ fn translate_frr(text: &str) -> ConfigOut {
                     && tokens[3] == "area" =>
             {
                 out.unmapped_global.push(format!(
-                    "ospfv3 network {} area {} — lr keys its ospf interface blocks by interface name; map the matching interface manually",
+                    "ospfv3 network {} area {} - lr keys its ospf interface blocks by interface name; map the matching interface manually",
                     tokens[2], tokens[4]
                 ));
             }
-            // Other `ospfv3 …` router-level directives inside
-            // `router ospfv3` — `ospfv3 abr-type …`,
+            // Other `ospfv3 ...` router-level directives inside
+            // `router ospfv3` - `ospfv3 abr-type ...`,
             // `ospfv3 log-adjacency-changes`, `ospfv3 write-multiplier
             // N`, `ospfv3 rfc1583compatibility`, etc. None of them
             // have a per-instance lr equivalent; noted so the gap is
@@ -2712,10 +2711,10 @@ fn translate_frr(text: &str) -> ConfigOut {
             // too.)
             "ospfv3" if in_router_ospf && router_ospf_v3 => {
                 out.unmapped_global.push(format!(
-                    "{line} — no lr equivalent (FRR OSPFv3 router-level directive)"
+                    "{line} - no lr equivalent (FRR OSPFv3 router-level directive)"
                 ));
             }
-            // `router-id A.B.C.D` inside `router ospf` — the
+            // `router-id A.B.C.D` inside `router ospf` - the
             // DEFUN_HIDDEN legacy spelling of `ospf router-id` (the
             // v3 arm's comment above covers `ospfv3 router-id`; the BGP
             // arm earlier covers `bgp router-id`). First writer wins
@@ -2726,18 +2725,18 @@ fn translate_frr(text: &str) -> ConfigOut {
                 }
             }
             // `area N stub|nssa|default-cost M|range PREFIX` inside
-            // `router ospf` — area-level policy (RFC 2328 §C.2).
+            // `router ospf` - area-level policy (RFC 2328 section C.2).
             "area" if tokens.len() >= 3 && in_router_ospf => {
                 apply_frr_ospf_area(&tokens[1..], &mut out);
             }
-            // `network PREFIX area N` inside `router ospf` — FRR's
+            // `network PREFIX area N` inside `router ospf` - FRR's
             // interface-to-area mapping by prefix. lr's
             // `[[ospf.interface]]` is keyed by interface name, not
             // prefix, so the conversion is not mechanical; noted with
             // a hint instead of silently dropping.
             "network" if tokens.len() >= 4 && tokens[2] == "area" && in_router_ospf => {
                 out.unmapped_global.push(format!(
-                    "network {} area {} — lr keys its ospf interface blocks by interface name; map the matching interface manually",
+                    "network {} area {} - lr keys its ospf interface blocks by interface name; map the matching interface manually",
                     tokens[1], tokens[3]
                 ));
             }
@@ -2809,8 +2808,8 @@ fn translate_frr(text: &str) -> ConfigOut {
                 }
             }
             "address-family" if tokens.len() >= 3 => {
-                // `address-family ipv4|ipv6 unicast` (others — vpnv4,
-                // l2vpn — carry no lr mapping; their neighbors still
+                // `address-family ipv4|ipv6 unicast` (others - vpnv4,
+                // l2vpn - carry no lr mapping; their neighbors still
                 // resolve through the generic attribute path).
                 af_ctx = Some(format!(
                     "{}-{}",
@@ -2836,10 +2835,10 @@ fn translate_frr(text: &str) -> ConfigOut {
             }
             "network" if tokens.len() >= 2 && tokens[1].contains('/') => {
                 // `network PREFIX` (router or address-family context)
-                // — locally originated, same as lr's `networks`. The
+                // - locally originated, same as lr's `networks`. The
                 // optional `route-map NAME` qualifier (FRR's per-route
-                // attribute hook on origination, RFC 4271 §9.1.2.1)
-                // maps onto `[[bgp.network_route_map]]` (issue #92 —
+                // attribute hook on origination, RFC 4271 section 9.1.2.1)
+                // maps onto `[[bgp.network_route_map]]` (issue #92 -
                 // defects.txt L75); the daemon applies the route-map
                 // at origination (set actions rewrite the route
                 // before it enters the Loc-RIB; deny verdict
@@ -2855,20 +2854,20 @@ fn translate_frr(text: &str) -> ConfigOut {
                         });
                     } else {
                         out.unmapped_global
-                            .push(format!("network {} route-map — missing name", tokens[1]));
+                            .push(format!("network {} route-map - missing name", tokens[1]));
                     }
                 }
             }
             // `aggregate-address A.B.C.D/M [summary-only] [as-set]
-            // [route-map NAME]` (RFC 4271 §9.2.2.2, FRR `router bgp`
-            // + `address-family …`). lr's `[[aggregate]]` carries the
+            // [route-map NAME]` (RFC 4271 section 9.2.2.2, FRR `router bgp`
+            // + `address-family ...`). lr's `[[aggregate]]` carries the
             // `summary_only` and `as_set` knobs (mirrors of the FRR
             // qualifiers); the aggregate is originated while any more-
             // specific route is present, suppressed from the Adj-RIB-Out
             // toward every peer when `summary_only` is set, and the
             // AS_PATH carries an `AS_SET` of contributing ASes when
             // `as_set` is set. `route-map NAME` (per-aggregate attribute
-            // hook) carries an unmapped note — the lr schema has no
+            // hook) carries an unmapped note - the lr schema has no
             // per-aggregate route-map surface today.
             "aggregate-address" if tokens.len() >= 2 && in_router_bgp => {
                 let prefix = tokens[1].to_string();
@@ -2888,12 +2887,12 @@ fn translate_frr(text: &str) -> ConfigOut {
                         "route-map" => {
                             if let Some(name) = tokens.get(i + 1) {
                                 out.unmapped_global.push(format!(
-                                    "aggregate-address {prefix} route-map {name} — lr's aggregate block has no per-aggregate attribute hook; route-map dropped"
+                                    "aggregate-address {prefix} route-map {name} - lr's aggregate block has no per-aggregate attribute hook; route-map dropped"
                                 ));
                                 i += 2;
                             } else {
                                 out.unmapped_global.push(format!(
-                                    "aggregate-address {prefix} route-map — missing name"
+                                    "aggregate-address {prefix} route-map - missing name"
                                 ));
                                 i += 1;
                             }
@@ -2907,13 +2906,13 @@ fn translate_frr(text: &str) -> ConfigOut {
                     as_set,
                 });
             }
-            // `redistribute <proto> [metric M] [route-map NAME]` —
+            // `redistribute <proto> [metric M] [route-map NAME]` -
             // FRR's inter-protocol pipe into the active router
             // context. Inside `router bgp` (with or without an
             // `address-family` block) the target is bgp; inside
             // `router ospf`/`ospfv3` the target is ospf/ospf3.
             // bgp/ospf/ospf3/babel/static/connected sources map (the
-            // daemon's injection surface — `static`/`connected` ride
+            // daemon's injection surface - `static`/`connected` ride
             // `install_static`/`install_connected`); `kernel`, `rip`,
             // `isis` carry unmapped notes (the daemon has no
             // injection surface for the kernel RIB or for protocols
@@ -2928,31 +2927,31 @@ fn translate_frr(text: &str) -> ConfigOut {
                     line,
                 );
             }
-            // `no redistribute <proto> …` — FRR's removal form. lr
+            // `no redistribute <proto> ...` - FRR's removal form. lr
             // starts from an empty `[[redistribute]]` set, so the
             // removal is a no-op; consume silently instead of noting.
             "no" if tokens.len() >= 2 && tokens[1] == "redistribute" => {}
-            // `no ip route …` / `no ipv6 route …` — staticd's removal
+            // `no ip route ...` / `no ipv6 route ...` - staticd's removal
             // form (the `[no]` prefix in `ip_route_cmd`). Unlike `no
             // redistribute` (lr starts from an empty set, so the
             // removal is a no-op) a static-route removal may cancel a
             // route this very file added earlier, and the rendered
             // config builds its `static.route` set from the additions
-            // alone — the operator has to review which rows survive,
+            // alone - the operator has to review which rows survive,
             // so the line stays visible as a note.
             "no" if tokens.len() >= 4
                 && (tokens[1] == "ip" || tokens[1] == "ipv6")
                 && tokens[2] == "route" =>
             {
                 out.unmapped_global.push(format!(
-                    "{line} — a static-route removal cannot carry into the \
+                    "{line} - a static-route removal cannot carry into the \
                      generated config; review the static route rows it names"
                 ));
             }
-            // `no bgp ebgp-requires-policy` — FRR 7.4+ defaults to
+            // `no bgp ebgp-requires-policy` - FRR 7.4+ defaults to
             // `ebgp-requires-policy` on (traditional profile); turning
             // it off is lr's `ebgp_policy "accept-all"` mode (the RFC
-            // 8212 Appendix A insecure deviation). Consume silently —
+            // 8212 Appendix A insecure deviation). Consume silently -
             // emitting a note would be noise since the rendered config
             // carries exactly the source's intent.
             "no" if tokens.len() >= 3
@@ -2961,7 +2960,7 @@ fn translate_frr(text: &str) -> ConfigOut {
             {
                 out.ebgp_policy_accept_all = true;
             }
-            // `no bgp enforce-first-as` — the explicit opt-out of the
+            // `no bgp enforce-first-as` - the explicit opt-out of the
             // leftmost-AS check. FRR's default is on, so without this
             // arm an operator who turned the check off would get the
             // dialect default back: the opposite of what the source
@@ -2972,13 +2971,13 @@ fn translate_frr(text: &str) -> ConfigOut {
             {
                 out.enforce_first_as = Some(false);
             }
-            // `no bgp default ipv4-unicast` — FRR turns the implicit IPv4-unicast
+            // `no bgp default ipv4-unicast` - FRR turns the implicit IPv4-unicast
             // activation off for every peer that has no explicit
-            // `neighbor … activate` of its own. lr's per-peer
+            // `neighbor ... activate` of its own. lr's per-peer
             // `default_ipv4_unicast = false` is the same knob, so the
             // line maps onto a per-peer value in the post-pass at the
             // end of the parse (the converter's IR cannot express the
-            // global key — the shared emitter diffs against the
+            // global key - the shared emitter diffs against the
             // zero-default base).
             "no" if tokens.len() >= 4
                 && tokens[1] == "bgp"
@@ -2987,7 +2986,7 @@ fn translate_frr(text: &str) -> ConfigOut {
             {
                 out.default_ipv4_unicast = Some(false);
             }
-            // `no bgp network import-check` — FRR originates a
+            // `no bgp network import-check` - FRR originates a
             // `network` prefix without requiring a matching route in
             // the RIB. That is lr's own origination behaviour (the
             // daemon injects every `networks` entry unconditionally),
@@ -3003,35 +3002,35 @@ fn translate_frr(text: &str) -> ConfigOut {
             "no" if tokens.len() >= 4 && tokens[1] == "neighbor" => {
                 apply_frr_neighbor(&mut out, &tokens[3..], tokens[2], true, af_ctx.as_deref());
             }
-            // A statement inside a `router …` stanza that no arm
-            // above mapped (`timers bgp …`, `maximum-paths …`,
-            // `distance bgp …`, …) changes routing behaviour in the
+            // A statement inside a `router ...` stanza that no arm
+            // above mapped (`timers bgp ...`, `maximum-paths ...`,
+            // `distance bgp ...`, ...) changes routing behaviour in the
             // source implementation, so it stays visible as an
-            // UNMAPPED note — the converter's documented never-silent
+            // UNMAPPED note - the converter's documented never-silent
             // contract. Top-level housekeeping (`hostname`,
-            // `log …`, `line vty`, `service …`, `frr version`,
-            // `end`, …) and interface-block lines outside the OSPF
+            // `log ...`, `line vty`, `service ...`, `frr version`,
+            // `end`, ...) and interface-block lines outside the OSPF
             // subset fall through silently: they configure the box,
             // not the routing, and lr models neither.
             _ => {
                 if in_router_bgp || in_router_ospf {
                     let stanza = if in_router_bgp { "bgp" } else { "ospf" };
                     out.unmapped_global.push(format!(
-                        "{line} — no lr equivalent (FRR router {stanza} directive)"
+                        "{line} - no lr equivalent (FRR router {stanza} directive)"
                     ));
                 }
             }
         }
     }
     // A config without a trailing `!` on the last section leaves the
-    // interface context open — flush it so the tail is not lost.
+    // interface context open - flush it so the tail is not lost.
     if iface_ctx.is_some() {
         finish_frr_ospf_iface(&mut out, &iface_ctx);
     }
     // Peer-group resolution: membership edges are complete only now
     // (a member line may precede the group's declaration, and a
     // group may join a group). Dangling edges and cycles drop with
-    // a note — the rendered DSL must stay loadable.
+    // a note - the rendered DSL must stay loadable.
     resolve_frr_peer_groups(&mut out);
     // Peers whose `remote-as` never arrived on their own line nor
     // through their peer-group chain: lr would refuse to start them
@@ -3053,7 +3052,7 @@ fn translate_frr(text: &str) -> ConfigOut {
     out.peers
         .retain(|p| chain_peer_as(&out.peer_templates, p).is_some());
     out.unmapped_global.extend(dropped);
-    // Every policy reference must resolve — the daemon's policy
+    // Every policy reference must resolve - the daemon's policy
     // compiler treats unknown names as startup errors (fail closed),
     // so a dangling `match` would make the converted config refuse to
     // boot. Clear unmatched references with a note instead.
@@ -3083,21 +3082,21 @@ fn translate_frr(text: &str) -> ConfigOut {
             }
         }
     }
-    // Resolve `redistribute … route-map NAME` references now that the
+    // Resolve `redistribute ... route-map NAME` references now that the
     // route_map and prefix_list tables are complete and the dangling
     // `match_*` references above have been cleared. The resolver
     // either copies the prefix-list entries onto the pipe's `allow`
     // list (when the route-map is a pure prefix-list allow) or pushes
     // an unmapped note describing what was lost.
     resolve_redistribute_route_maps(&mut out);
-    // `no bgp default ipv4-unicast` — the per-peer post-pass. FRR's
+    // `no bgp default ipv4-unicast` - the per-peer post-pass. FRR's
     // form turns the implicit IPv4-unicast activation off for every
-    // peer without an explicit `neighbor … activate` of its own;
+    // peer without an explicit `neighbor ... activate` of its own;
     // lr's per-peer `default_ipv4_unicast = false` is the same knob.
     // Applied after the dropped-stub retain so it reaches only peers
     // that actually convert, and after the parse loop so the
     // directive's position in the file (before or after the
-    // neighbor lines) cannot matter — FRR applies it per peer at
+    // neighbor lines) cannot matter - FRR applies it per peer at
     // commit time the same way.
     if out.default_ipv4_unicast == Some(false) {
         // The group decision is read through an owned snapshot (the
@@ -3107,7 +3106,7 @@ fn translate_frr(text: &str) -> ConfigOut {
             // A member whose group already decided the family (an
             // explicit `neighbor PG activate` or its `no` form inside
             // the address-family block) inherits that value through
-            // `extends` — inserting the implicit off here would shadow
+            // `extends` - inserting the implicit off here would shadow
             // it, because the per-peer key always wins over the
             // template's.
             if peer.default_ipv4_unicast.is_none() && !chain_sets_ipv4(&templates, peer) {
@@ -3116,7 +3115,7 @@ fn translate_frr(text: &str) -> ConfigOut {
         }
         if out.peers.is_empty() {
             out.unmapped_global.push(
-                "no bgp default ipv4-unicast — no peer survived the conversion; \
+                "no bgp default ipv4-unicast - no peer survived the conversion; \
                  set `default_ipv4_unicast = false` on each peer manually"
                     .to_string(),
             );
@@ -3126,12 +3125,12 @@ fn translate_frr(text: &str) -> ConfigOut {
 }
 
 /// `ip prefix-list NAME [seq N] permit|deny PREFIX [ge G] [le L]` and
-/// the IPv6 equivalent `ipv6 prefix-list NAME …` — both share the
+/// the IPv6 equivalent `ipv6 prefix-list NAME ...` - both share the
 /// same shape (name at index 2).
 fn parse_frr_prefix_list(out: &mut ConfigOut, line: &str) {
     let tokens: Vec<&str> = line.split_whitespace().collect();
     // `ip prefix-list NAME ...` and `ipv6 prefix-list NAME ...` share
-    // the same shape — the name is at index 2 in both forms.
+    // the same shape - the name is at index 2 in both forms.
     let name = tokens[2].to_string();
     let mut idx = 3;
     let mut seq = 10u32;
@@ -3164,16 +3163,16 @@ fn parse_frr_prefix_list(out: &mut ConfigOut, line: &str) {
         .push((name, seq, permit, prefix.to_string(), ge, le));
 }
 
-/// One FRR static-route line — `ip route …` / `ipv6 route …` after the
+/// One FRR static-route line - `ip route ...` / `ipv6 route ...` after the
 /// `route` keyword, i.e. `tokens[0]` is the destination prefix. The
 /// grammar (`staticd/static_vty.c`, `ip_route_cmd` / `ipv6_route_cmd`):
 ///
 /// ```text
 /// ip route  <A.B.C.D/M | A.B.C.D A.B.C.D> <GATEWAY | INTERFACE | Null0 | reject | blackhole>
 ///           [{ tag N | (1-255) | metric N | vrf NAME | label WORD | table N
-///            | nexthop-vrf NAME | weight N | color N | bfd … | segments … }]
+///            | nexthop-vrf NAME | weight N | color N | bfd ... | segments ... }]
 /// ipv6 route X:X::X:X/M [from X:X::X:X/M] <GATEWAY | INTERFACE | Null0>
-///           [{ … the same qualifier set … }]
+///           [{ ... the same qualifier set ... }]
 /// ```
 ///
 /// A gateway that parses as an address maps onto `next_hop`;
@@ -3182,8 +3181,8 @@ fn parse_frr_prefix_list(out: &mut ConfigOut, line: &str) {
 /// blackholes too but carries a note (FRR answers with an ICMP
 /// unreachable, lr drops silently). The dotted-quad mask form folds
 /// into one CIDR prefix. The qualifiers lr has no surface for carry
-/// notes; the administrative distance (a bare 1–255 number) maps onto
-/// `metric` with a note — FRR's distance ranks the route against every
+/// notes; the administrative distance (a bare 1-255 number) maps onto
+/// `metric` with a note - FRR's distance ranks the route against every
 /// protocol, lr's `metric` ranks within the static protocol only, so a
 /// floating static's precedence cannot carry over unchanged.
 fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
@@ -3194,20 +3193,20 @@ fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
         Some((p, next)) => (p, next),
         None => {
             out.unmapped_global.push(format!(
-                "{line} — a static route needs a CIDR destination \
+                "{line} - a static route needs a CIDR destination \
                  (A.B.C.D/M or X:X::X:X/M; the dotted-mask form folds in)"
             ));
             return;
         }
     };
     let mut rest = &toks[gateway_idx..];
-    // `from X:X::X:X/M` — the source-specific prefix FRR's
+    // `from X:X::X:X/M` - the source-specific prefix FRR's
     // `ipv6_route_cmd` accepts between the destination and the
     // gateway. lr has no source-specific routing surface, so it
     // becomes a note and the gateway scan shifts past it.
     if rest.first() == Some(&"from") {
         out.unmapped_global.push(format!(
-            "{line} — the source-specific 'from' prefix has no lr \
+            "{line} - the source-specific 'from' prefix has no lr \
              equivalent; the destination route alone converts"
         ));
         rest = rest.get(2..).unwrap_or(&[]);
@@ -3228,7 +3227,7 @@ fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
         }
         "reject" => {
             out.unmapped_global.push(format!(
-                "{line} — 'reject' blackholes in lr without the ICMP \
+                "{line} - 'reject' blackholes in lr without the ICMP \
                  unreachable FRR sends"
             ));
         }
@@ -3237,12 +3236,12 @@ fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
                 row.next_hop = Some(gate.to_string());
             } else {
                 // An interface-form gateway (`eth0`, a vlan subinterface,
-                // …) is a reachable direct route in FRR; mapping it onto
+                // ...) is a reachable direct route in FRR; mapping it onto
                 // the missing next_hop would install a blackhole
                 // instead. lr's `next_hop` takes an address, so the row
                 // is left out and named.
                 out.unmapped_global.push(format!(
-                    "{line} — the interface-form gateway '{gate}' has no \
+                    "{line} - the interface-form gateway '{gate}' has no \
                      lr static-route surface (next_hop takes an address); \
                      the route is not converted"
                 ));
@@ -3250,7 +3249,7 @@ fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
             }
         }
     }
-    // Qualifier scan. `tag N` maps onto the row's tag; a bare 1–255
+    // Qualifier scan. `tag N` maps onto the row's tag; a bare 1-255
     // number is FRR's administrative distance; every other qualifier
     // names a field lr does not model.
     let mut notes: Vec<String> = Vec::new();
@@ -3292,7 +3291,7 @@ fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
                 i += 2;
             }
             "bfd" => {
-                // `bfd [{multi-hop|source ADDR|profile NAME}]` —
+                // `bfd [{multi-hop|source ADDR|profile NAME}]` -
                 // liveness-protected gateways cannot carry; consume
                 // the keyword arguments so they are not misread as
                 // bare distances.
@@ -3322,14 +3321,14 @@ fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
             other => match other.parse::<u8>() {
                 Ok(d) if (1..=255).contains(&d) => {
                     // FRR's administrative distance. lr's `metric` is
-                    // the within-protocol ranking half of Preference —
+                    // the within-protocol ranking half of Preference -
                     // the closest surface, but the cross-protocol
                     // precedence a floating static encodes cannot
                     // carry, so the value maps and the approximation is
                     // named.
                     row.metric = Some(u32::from(d));
                     notes.push(format!(
-                        "distance {d} maps onto metric {d} — lr ranks it \
+                        "distance {d} maps onto metric {d} - lr ranks it \
                          within the static protocol, FRR ranks the route \
                          against every protocol"
                     ));
@@ -3352,7 +3351,7 @@ fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
         .any(|r| r.prefix.as_deref() == row.prefix.as_deref())
     {
         out.unmapped_global.push(format!(
-            "{line} — a second next hop for {} (FRR models the repeats \
+            "{line} - a second next hop for {} (FRR models the repeats \
              as one multipath route; lr's static row holds one)",
             row.prefix.as_deref().unwrap_or("<unset>")
         ));
@@ -3360,14 +3359,14 @@ fn parse_frr_static_route(out: &mut ConfigOut, toks: &[&str], line: &str) {
     }
     for n in notes {
         out.unmapped_global
-            .push(format!("{line} — {n} (static route still converts)"));
+            .push(format!("{line} - {n} (static route still converts)"));
     }
     out.static_routes.push(row);
 }
 
 /// Fold the dotted-quad mask form of an FRR static route into one CIDR
 /// prefix. `toks` starts at the destination. Returns the folded prefix
-/// text and the index of the token *after* the destination — or `None`
+/// text and the index of the token *after* the destination - or `None`
 /// when the destination is neither a CIDR nor the `A.B.C.D A.B.C.D`
 /// mask pair.
 fn static_prefix_with_mask(toks: &[&str]) -> Option<(String, usize)> {
@@ -3375,7 +3374,7 @@ fn static_prefix_with_mask(toks: &[&str]) -> Option<(String, usize)> {
     if dest.contains('/') {
         return Some((dest.to_string(), 1));
     }
-    // `A.B.C.D A.B.C.D` — the second quad is the mask. The route FRR
+    // `A.B.C.D A.B.C.D` - the second quad is the mask. The route FRR
     // installs covers the destination AND-masked by the mask, with the
     // mask's leading-one count as the length; a mask whose set bits are
     // not one contiguous top run cannot fold into a CIDR length, so
@@ -3393,22 +3392,22 @@ fn static_prefix_with_mask(toks: &[&str]) -> Option<(String, usize)> {
     Some((format!("{net}/{ones}"), 2))
 }
 
-/// One `ip ospf …` or `ospfv3 …` directive inside an FRR `interface
-/// IFNAME` block (RFC 2328 §C.1 for v2, RFC 5340 §A.4 / FRR `ospf6d`
-/// for v3). `prefix` is the directive stem as it appears in the source
-/// (`"ip ospf"` for v2, `"ospfv3"` for v3); `tokens` starts at the
-/// keyword after the stem (`cost`, `hello-interval`, …). The interface
-/// row is created on first reference and looked up by name on
-/// subsequent lines, so the directives may appear in any order — same
-/// shape as FRR's `neighbor` attribute handling above. Per-interface
-/// unmapped notes land directly on the row's notes vector and carry the
-/// `prefix` so the operator sees whether the gap is on a v2 or v3 line.
+/// One `ip ospf ...` or `ospfv3 ...` directive inside an FRR `interface IFNAME`
+/// block (RFC 2328 section C.1 for v2, RFC 5340 section A.4 / FRR `ospf6d` for
+/// v3). `prefix` is the directive stem as it appears in the source (`"ip ospf"`
+/// for v2, `"ospfv3"` for v3); `tokens` starts at the keyword after the stem
+/// (`cost`, `hello-interval`, ...). The interface row is created on first
+/// reference and looked up by name on subsequent lines, so the directives may
+/// appear in any order - same shape as FRR's `neighbor` attribute handling
+/// above. Per-interface unmapped notes land directly on the row's notes vector
+/// and carry the `prefix` so the operator sees whether the gap is on a v2 or v3
+/// line.
 fn apply_frr_ospf_iface(prefix: &str, iface_name: &str, tokens: &[&str], out: &mut ConfigOut) {
     let Some(keyword) = tokens.first() else {
         return;
     };
     // Find or create the [[ospf.interface]] row for this interface.
-    // A `name` match is sufficient — FRR declares each interface once.
+    // A `name` match is sufficient - FRR declares each interface once.
     let idx = out
         .ospf_ifaces
         .iter()
@@ -3453,12 +3452,12 @@ fn apply_frr_ospf_iface(prefix: &str, iface_name: &str, tokens: &[&str], out: &m
             }
             Some(_) => {
                 spec_notes.push(format!(
-                    "{prefix} retransmit-interval 0 — lr rejects 0 s; use a positive value"
+                    "{prefix} retransmit-interval 0 - lr rejects 0 s; use a positive value"
                 ));
             }
             None => {
                 spec_notes.push(format!(
-                        "{prefix} retransmit-interval … — not a whole-seconds value; rxmt_interval not set"
+                        "{prefix} retransmit-interval ... - not a whole-seconds value; rxmt_interval not set"
                     ));
             }
         },
@@ -3468,61 +3467,61 @@ fn apply_frr_ospf_iface(prefix: &str, iface_name: &str, tokens: &[&str], out: &m
             }
         }
         "network" => {
-            // `ip ospf network broadcast|point-to-point|nbma|…`.
+            // `ip ospf network broadcast|point-to-point|nbma|...`.
             match tokens.get(1).copied() {
                 Some("broadcast") => spec.network_type = Some("broadcast".to_string()),
                 Some("point-to-point") => spec.network_type = Some("p2p".to_string()),
                 Some(other) => spec_notes.push(format!(
-                    "ip ospf network {other} — lr supports broadcast and p2p only"
+                    "ip ospf network {other} - lr supports broadcast and p2p only"
                 )),
                 None => {}
             }
         }
         "area" => {
-            // `ip ospf area N` — the per-interface area assignment FRR
-            // supports as an alternative to `network … area`. Maps
+            // `ip ospf area N` - the per-interface area assignment FRR
+            // supports as an alternative to `network ... area`. Maps
             // directly onto the [[ospf.interface]] `area` field.
             if let Some(v) = tokens.get(1).and_then(|v| parse_area_id_text(v)) {
                 spec.area = Some(v);
             }
         }
-        // RFC 5340 §A.3.1: `ospfv3 instance-id N` maps onto the
+        // RFC 5340 section A.3.1: `ospfv3 instance-id N` maps onto the
         // per-interface `instance_id` (the header byte 14 every v3
         // packet of this community carries). Under v2
         // (`ip ospf instance-id`, RFC 6549 multi-instance) lr has no
-        // equivalent — the note stays.
+        // equivalent - the note stays.
         "instance-id" => {
             if prefix == "ospfv3" {
                 match tokens.get(1).and_then(|v| v.parse::<u8>().ok()) {
                     Some(id) => spec.instance_id = Some(id),
                     None => spec_notes.push(format!(
-                        "{prefix} instance-id … — not a value in 0..=255; instance_id not set"
+                        "{prefix} instance-id ... - not a value in 0..=255; instance_id not set"
                     )),
                 }
             } else {
                 spec_notes.push(format!(
-                    "{prefix} instance-id … — no lr equivalent (RFC 6549 OSPFv2 multi-instance is out of scope)"
+                    "{prefix} instance-id ... - no lr equivalent (RFC 6549 OSPFv2 multi-instance is out of scope)"
                 ));
             }
         }
         // FRR OSPF interface directives with no direct lr equivalent
-        // — noted so the operator sees the gap.
+        // - noted so the operator sees the gap.
         "authentication" | "authentication-key" | "message-digest-key" | "transmit-delay" => {
             spec_notes.push(format!(
-                "{prefix} {keyword} … — no lr equivalent (FRR OSPF interface option)"
+                "{prefix} {keyword} ... - no lr equivalent (FRR OSPF interface option)"
             ));
         }
         _ => {
-            spec_notes.push(format!("{prefix} {keyword} … — no lr equivalent"));
+            spec_notes.push(format!("{prefix} {keyword} ... - no lr equivalent"));
         }
     }
 }
 
-/// One `area N …` directive inside an FRR `router ospf` block (RFC
-/// 2328 §C.2). `tokens` starts at the area id (the keyword after
+/// One `area N ...` directive inside an FRR `router ospf` block (RFC
+/// 2328 section C.2). `tokens` starts at the area id (the keyword after
 /// `area`). FRR spells the area-level stub/NSSA knobs differently
 /// from BIRD: `area N stub`, `area N nssa`, `area N default-cost M`,
-/// `area N range PREFIX`, `area N export-list …`. The first three map
+/// `area N range PREFIX`, `area N export-list ...`. The first three map
 /// onto [`OspfAreaSpec`]; the rest are noted.
 fn apply_frr_ospf_area(tokens: &[&str], out: &mut ConfigOut) {
     let Some(id_text) = tokens.first() else {
@@ -3533,7 +3532,7 @@ fn apply_frr_ospf_area(tokens: &[&str], out: &mut ConfigOut) {
     };
     let kind_or_sub = tokens.get(1).copied().unwrap_or("");
     // `area N stub` / `area N nssa` / `area N stub no-summary` /
-    // `area N nssa no-summary` — find or create the area row, then
+    // `area N nssa no-summary` - find or create the area row, then
     // flip the kind. A repeat declaration updates the same row.
     let idx = out
         .ospf_areas
@@ -3553,7 +3552,7 @@ fn apply_frr_ospf_area(tokens: &[&str], out: &mut ConfigOut) {
     match kind_or_sub {
         "stub" => {
             spec.kind = Some("stub".to_string());
-            // `area N stub no-summary` — totally stubby.
+            // `area N stub no-summary` - totally stubby.
             if tokens.get(2).copied() == Some("no-summary") {
                 spec.no_summary = Some(true);
             }
@@ -3571,30 +3570,30 @@ fn apply_frr_ospf_area(tokens: &[&str], out: &mut ConfigOut) {
         }
         "range" => {
             notes.push(format!(
-                "area {id} range {} — lr has no area-range knob (filter summaries manually)",
+                "area {id} range {} - lr has no area-range knob (filter summaries manually)",
                 tokens.get(2).copied().unwrap_or("?")
             ));
         }
         "export-list" | "import-list" | "filter-list" => {
             notes.push(format!(
-                "area {id} {kind_or_sub} … — lr has no area-list knob (use a filter block instead)"
+                "area {id} {kind_or_sub} ... - lr has no area-list knob (use a filter block instead)"
             ));
         }
         "" => {
-            // `area N` alone — declares the area without policy. The
+            // `area N` alone - declares the area without policy. The
             // row already exists from the lookup above; nothing to do.
         }
         other => {
-            notes.push(format!("area {id} {other} … — no lr equivalent"));
+            notes.push(format!("area {id} {other} ... - no lr equivalent"));
         }
     }
 }
 
 /// Close the open FRR interface block: drop the row if the interface
 /// had no OSPF directives at all (a plain `interface IFNAME` block
-/// with only `ip address …` lines is the common case and should not
+/// with only `ip address ...` lines is the common case and should not
 /// produce an empty `[[ospf.interface]]` table). Rows with only
-/// notes (no mapped parameters) are kept — the notes are the
+/// notes (no mapped parameters) are kept - the notes are the
 /// operator-facing report.
 fn finish_frr_ospf_iface(out: &mut ConfigOut, iface_ctx: &Option<String>) {
     let Some(name) = iface_ctx.as_ref() else {
@@ -3613,8 +3612,8 @@ fn finish_frr_ospf_iface(out: &mut ConfigOut, iface_ctx: &Option<String>) {
     });
 }
 
-/// One `neighbor ADDR …` line in the FRR dialect. `tokens` starts at
-/// the attribute (`remote-as`, …); `negated` marks a `no neighbor`
+/// One `neighbor ADDR ...` line in the FRR dialect. `tokens` starts at
+/// the attribute (`remote-as`, ...); `negated` marks a `no neighbor`
 /// line; `af` is the enclosing `address-family` context, if any.
 ///
 /// Attribute lines may precede `remote-as` (vtysh accepts any order),
@@ -3630,7 +3629,7 @@ fn apply_frr_neighbor(
 ) {
     let addr = addr.to_string();
     let rest: Vec<&str> = tokens.to_vec();
-    // `remote-as` may ride anywhere on the line — FRR's own output
+    // `remote-as` may ride anywhere on the line - FRR's own output
     // gives it a dedicated line, but hand-written configs combine it
     // with the other attributes (`neighbor A port P remote-as N`).
     // Extract it first so the per-attribute dispatch below only owns
@@ -3646,7 +3645,7 @@ fn apply_frr_neighbor(
     }
     if negated {
         match rest[0] {
-            // `no neighbor X peer-group [PG]` — membership removal:
+            // `no neighbor X peer-group [PG]` - membership removal:
             // the peer (or nested group) stops inheriting. FRR's own
             // refusal of an unattached member is matched by keeping
             // the (never-set) extends clear.
@@ -3657,14 +3656,14 @@ fn apply_frr_neighbor(
             }
             // `no neighbor ADDR activate` inside `address-family ipv4
             // unicast` is the FRR way of turning implicit IPv4
-            // unicast off — lr has the same knob per peer.
+            // unicast off - lr has the same knob per peer.
             "activate" if af != Some("ipv6-unicast") => {
                 if let Some(peer) = neighbor_target(out, &addr) {
                     peer.default_ipv4_unicast = Some(false);
                 }
             }
             // The v6 twin cannot map onto the same knob (lr keys
-            // families off `mp_families`, which only adds) — visible
+            // families off `mp_families`, which only adds) - visible
             // note instead of a silent no-op.
             "activate" => {
                 if let Some(peer) = neighbor_target(out, &addr) {
@@ -3684,7 +3683,7 @@ fn apply_frr_neighbor(
                     peer.shutdown = Some(false);
                 }
             }
-            // `no neighbor ADDR next-hop-self [force]` — the explicit
+            // `no neighbor ADDR next-hop-self [force]` - the explicit
             // un-set of the NEXT_HOP policy. `next_hop_self = false`
             // turns an inherited (translated) value back off.
             "next-hop-self" => {
@@ -3703,18 +3702,18 @@ fn apply_frr_neighbor(
         return;
     }
     match rest[0] {
-        // `neighbor X peer-group PG` — membership: X inherits PG's
+        // `neighbor X peer-group PG` - membership: X inherits PG's
         // settings. lr's `extends` is the same inheritance (the
         // daemon's finalize resolves it most-specific-wins), and a
         // group may join another group (FRR nested peer-groups) the
-        // same way. The declaration form — `neighbor PG peer-group`
-        // with no trailing word — is the next arm.
+        // same way. The declaration form - `neighbor PG peer-group`
+        // with no trailing word - is the next arm.
         "peer-group" if rest.len() >= 2 => {
             if let Some(target) = neighbor_target(out, &addr) {
                 target.extends = Some(rest[1].trim_end_matches(';').to_string());
             }
         }
-        // `neighbor PG peer-group` — the declaration. The group's
+        // `neighbor PG peer-group` - the declaration. The group's
         // settings live in a `peer-template` block; members reference
         // it through `extends`. A name that earlier lines already
         // materialised as a peer (settings written before the
@@ -3765,7 +3764,7 @@ fn apply_frr_neighbor(
                 peer.local_address = rest.get(1).map(|s| s.to_string());
             }
         }
-        // `neighbor ADDR port N` — the TCP port for the active
+        // `neighbor ADDR port N` - the TCP port for the active
         // connection; lr keeps it in `remote` as ADDR:PORT. A
         // non-numeric port would produce an unloadable `remote`, so
         // it is noted instead of emitted.
@@ -3789,16 +3788,15 @@ fn apply_frr_neighbor(
             }
         }
         "shutdown" => {
-            // FRR `neighbor ADDR shutdown` — the peer is
-            // administratively down. RFC 4486 §3 / RFC 8203 §2 say a
-            // session that was already Established would be torn down
-            // with a Cease NOTIFICATION carrying subcode 2
-            // "Administrative Shutdown"; lr's daemon additionally
-            // keeps the connector passive and refuses inbound SYNs
+            // FRR `neighbor ADDR shutdown` - the peer is administratively down.
+            // RFC 4486 section 3 / RFC 8203 section 2 say a session that was
+            // already Established would be torn down with a Cease NOTIFICATION
+            // carrying subcode 2 "Administrative Shutdown"; lr's daemon
+            // additionally keeps the connector passive and refuses inbound SYNs
             // (see `crates/lr-cli/tests/daemon_peer_shutdown.rs`).
-            // `neighbor ADDR shutdown message MSG...` (RFC 8203) and
-            // the `rtt`/`count` qualifiers are accepted but not
-            // modelled — the converter strips them.
+            // `neighbor ADDR shutdown message MSG...` (RFC 8203) and the
+            // `rtt`/`count` qualifiers are accepted but not modelled - the
+            // converter strips them.
             if let Some(peer) = neighbor_target(out, &addr) {
                 peer.shutdown = Some(true);
             }
@@ -3808,12 +3806,12 @@ fn apply_frr_neighbor(
                 peer.bfd = Some(true);
             }
         }
-        // FRR `neighbor ADDR next-hop-self [force]` — the per-neighbor
+        // FRR `neighbor ADDR next-hop-self [force]` - the per-neighbor
         // NEXT_HOP policy. The plain form rewrites the advertised
         // NEXT_HOP to the local address except for iBGP-learned routes
         // toward an internal peer; `force` covers those too. The `no`
         // form (handled with the negated lines below) turns it back
-        // off. Both flags are set for `force` — the daemon's finalize
+        // off. Both flags are set for `force` - the daemon's finalize
         // fails closed on force without self.
         "next-hop-self" => {
             if let Some(peer) = neighbor_target(out, &addr) {
@@ -3822,7 +3820,7 @@ fn apply_frr_neighbor(
                     .map(|t| t.trim_end_matches(';') == "force")
                     .unwrap_or(false);
                 peer.next_hop_self = Some(true);
-                // Only the `force` qualifier carries the bit — the
+                // Only the `force` qualifier carries the bit - the
                 // plain form leaves it unset instead of an explicit
                 // `false` the rendered DSL would carry around.
                 if force {
@@ -3833,7 +3831,7 @@ fn apply_frr_neighbor(
         // FRR `neighbor ADDR attribute-unchanged [as-path] [med]
         // [next-hop]`: only the next-hop qualifier has an lr knob
         // (`next_hop_preserve`). A line that also freezes as-path or
-        // med has no single-key equivalent — noted instead of being
+        // med has no single-key equivalent - noted instead of being
         // silently narrowed to the next-hop half.
         "attribute-unchanged" => {
             let quals: Vec<&str> = rest
@@ -3885,14 +3883,14 @@ fn apply_frr_neighbor(
                 }
             }
         }
-        // FRR `neighbor ADDR route-reflector-client` (RFC 4456 §3):
+        // FRR `neighbor ADDR route-reflector-client` (RFC 4456 section 3):
         // mark the peer as an RR client. FRR only allows this inside
         // an `address-family` block; lr scopes it per-peer (the
         // family-agnostic form), so the directive maps regardless of
-        // the active AF context — a v6-only RR client carries the
+        // the active AF context - a v6-only RR client carries the
         // same per-peer flag. The local speaker's reflector
         // enablement comes from `bgp cluster-id` (mapped above) or
-        // falls back to the local BGP identifier (RFC 4456 §10).
+        // falls back to the local BGP identifier (RFC 4456 section 10).
         "route-reflector-client" => {
             if let Some(peer) = neighbor_target(out, &addr) {
                 peer.route_reflector_client = Some(true);
@@ -3923,9 +3921,9 @@ fn peer_for_or_create<'a>(out: &'a mut ConfigOut, addr: &str) -> Option<&'a mut 
         .find(|p| p.remote.as_deref() == Some(addr))
 }
 
-/// The target a `neighbor <word> …` line writes to: the declared
+/// The target a `neighbor <word> ...` line writes to: the declared
 /// peer-group's template when `<word>` names one (FRR: a group-scoped
-/// setting applies to every member — the members pull it in through
+/// setting applies to every member - the members pull it in through
 /// `extends`, which the daemon's finalize resolves with the same
 /// most-specific-wins merge BIRD's `from` inheritance performs), the
 /// peer itself otherwise. A name that no `neighbor WORD peer-group`
@@ -3943,11 +3941,11 @@ fn neighbor_target<'a>(out: &'a mut ConfigOut, addr: &str) -> Option<&'a mut Pee
 
 /// Resolve the peer-group `extends` edges after the whole file is
 /// scanned (a membership line may name a group declared later, and a
-/// group may join a group — FRR nested peer-groups). Two edges cannot
+/// group may join a group - FRR nested peer-groups). Two edges cannot
 /// be rendered: a membership naming a group the file never declared
 /// (the daemon's finalize fails closed on unknown peer-templates), and
 /// a chain that reaches itself (finalize rejects extends cycles). Each
-/// drops its edge with a note — the converter's never-silent contract,
+/// drops its edge with a note - the converter's never-silent contract,
 /// the same resolution the BIRD side runs over `from TEMPLATE`.
 fn resolve_frr_peer_groups(out: &mut ConfigOut) {
     let names: Vec<String> = out.peer_templates.iter().map(|(n, _)| n.clone()).collect();
@@ -3996,7 +3994,7 @@ fn resolve_frr_peer_groups(out: &mut ConfigOut) {
 
 /// The remote-as a peer starts sessions with: its own `remote-as`
 /// line, or the first one its peer-group chain carries (FRR: members
-/// inherit the group's AS; a member with its own line keeps it — the
+/// inherit the group's AS; a member with its own line keeps it - the
 /// per-peer key wins over the template, exactly what the daemon's
 /// merge does at load time).
 fn chain_peer_as(templates: &[(String, PeerOut)], peer: &PeerOut) -> Option<u32> {
@@ -4044,12 +4042,12 @@ fn chain_sets_ipv4(templates: &[(String, PeerOut)], peer: &PeerOut) -> bool {
     false
 }
 
-/// `redistribute <proto> [metric M] [route-map NAME]` — FRR's
+/// `redistribute <proto> [metric M] [route-map NAME]` - FRR's
 /// inter-protocol pipe. The target engine depends on the active
 /// router context: `bgp` inside `router bgp`, `ospf`/`ospf3` inside
 /// `router ospf`/`ospfv3`. Sources `bgp`/`ospf`/`ospf3`/`babel`/
 /// `static`/`connected` map onto lr's `[[redistribute]]` (the
-/// daemon's injection surface — `static`/`connected` ride
+/// daemon's injection surface - `static`/`connected` ride
 /// `install_static`/`install_connected`, BIRD `redistribute static` /
 /// `redistribute direct` and FRR `redistribute static` /
 /// `redistribute connected` parity); `kernel`/`rip`/`isis` carry
@@ -4058,14 +4056,14 @@ fn chain_sets_ipv4(templates: &[(String, PeerOut)], peer: &PeerOut) -> bool {
 /// through; `route-map NAME` is
 /// recorded into `out.pending_redistribute_route_maps` for the
 /// post-pass that runs after the whole file is scanned (FRR allows
-/// forward references) — see `resolve_redistribute_route_maps` for the
+/// forward references) - see `resolve_redistribute_route_maps` for the
 /// shapes it can map onto the pipe's `allow` list and the unmapped
 /// notes it emits when it cannot.
 ///
 /// `tokens` is the slice after the `redistribute` keyword (`PROTO
 /// [metric M] [route-map NAME]`); `line` is the original (trimmed)
 /// line for the unmapped note. The `in_router_*` flags describe the
-/// active stanza — exactly one is true at any call site (the caller's
+/// active stanza - exactly one is true at any call site (the caller's
 /// `if tokens.len() >= 2` guard ensures we never see a bare
 /// `redistribute` with no protocol).
 fn apply_frr_redistribute(
@@ -4079,10 +4077,10 @@ fn apply_frr_redistribute(
     let proto = tokens[0];
     // Resolve the target engine from the active router context. FRR
     // lets `redistribute` appear at the router-bgp level (defaulting
-    // to IPv4 unicast) or inside an `address-family …` block; both
+    // to IPv4 unicast) or inside an `address-family ...` block; both
     // map to the same target (`bgp`). Inside `router ospf` the target
     // is `ospf`; inside `router ospfv3` it is `ospf3` (the daemon's
-    // spelling — the engine name stays `ospf` either way).
+    // spelling - the engine name stays `ospf` either way).
     let target = if in_router_bgp {
         Some("bgp")
     } else if in_router_ospf {
@@ -4092,11 +4090,11 @@ fn apply_frr_redistribute(
             Some("ospf")
         }
     } else {
-        // `redistribute` outside a router stanza — likely a config
+        // `redistribute` outside a router stanza - likely a config
         // error or a context the converter does not track (e.g. a
         // vendor extension). Note and bail.
         out.unmapped_global.push(format!(
-            "{line} — outside a router bgp/ospf context; not mapped"
+            "{line} - outside a router bgp/ospf context; not mapped"
         ));
         return;
     };
@@ -4107,7 +4105,7 @@ fn apply_frr_redistribute(
     // daemon's `install_connected` / `install_static` push the routes
     // through any matching pipe (BIRD `redistribute direct` /
     // `redistribute static` and FRR `redistribute connected` /
-    // `redistribute static` parity). `kernel` (the kernel RIB — i.e.
+    // `redistribute static` parity). `kernel` (the kernel RIB - i.e.
     // routes installed by another daemon or by `ip route add`) is a
     // distinct concept that lr does not have an injection surface for;
     // `rip`, `isis` are protocols the daemon does not run. Each lands
@@ -4121,7 +4119,7 @@ fn apply_frr_redistribute(
         "static" => Some("static"),
         _ => {
             out.unmapped_global.push(format!(
-                "{line} — lr has no daemon injection surface for source '{proto}' \
+                "{line} - lr has no daemon injection surface for source '{proto}' \
                  (kernel RIB or unsupported protocol); not mapped"
             ));
             return;
@@ -4144,7 +4142,7 @@ fn apply_frr_redistribute(
                     metric = v.parse().ok();
                     if metric.is_none() {
                         out.unmapped_global.push(format!(
-                            "{line} — bad metric '{v}' (expected u32); metric dropped"
+                            "{line} - bad metric '{v}' (expected u32); metric dropped"
                         ));
                     }
                     i += 2;
@@ -4158,7 +4156,7 @@ fn apply_frr_redistribute(
                     // route-map and prefix-list definitions can appear
                     // later in the file than this `redistribute` line
                     // (FRR allows forward references). Only the last
-                    // `route-map NAME` on this line survives — matching
+                    // `route-map NAME` on this line survives - matching
                     // FRR's own "last write wins" for repeated
                     // qualifiers on one line.
                     route_map = Some(name.to_string());
@@ -4168,7 +4166,7 @@ fn apply_frr_redistribute(
                 }
             }
             // FRR also accepts `metric-type (1|2|external|type-1|...)`
-            // for OSPF targets and a few other knobs — none map onto
+            // for OSPF targets and a few other knobs - none map onto
             // lr's [[redistribute]] today. Skip the value token if
             // the next token does not look like another keyword.
             _ => i += 1,
@@ -4178,7 +4176,7 @@ fn apply_frr_redistribute(
     // emit `protocol = "bgp,ospf"` (or `bgp,babel`). `bgp` is the
     // converter's baseline; OSPF (any version) is one engine name;
     // babel is another. The source engine is always the "extra" one
-    // relative to the target (a bgp→bgp pipe needs nothing extra).
+    // relative to the target (a bgp->bgp pipe needs nothing extra).
     let source_engine = match source {
         "bgp" => None,
         "ospf" | "ospf3" => Some("ospf"),
@@ -4213,7 +4211,7 @@ fn apply_frr_redistribute(
     }
 }
 
-/// Resolve every `redistribute … route-map NAME` recorded by
+/// Resolve every `redistribute ... route-map NAME` recorded by
 /// `apply_frr_redistribute` against the parsed `route_maps` and
 /// `prefix_lists` tables. FRR allows the route-map and prefix-list
 /// definitions to appear after the `redistribute` line, so this pass
@@ -4226,7 +4224,7 @@ fn apply_frr_redistribute(
 /// as-path / community match, no set clause, no unmapped tail), and
 /// every referenced prefix-list contains only `permit` rows whose
 /// `le` equals the family's max prefix length (32 for v4, 128 for v6)
-/// and whose `ge` is unset — that is the only shape whose FRR
+/// and whose `ge` is unset - that is the only shape whose FRR
 /// semantics ("any prefix inside one of these networks") matches
 /// `RedistributionPipe::matches`'s bit-level containment check
 /// against `allow`. Any richer shape (deny entries, `ge` ranges,
@@ -4252,7 +4250,7 @@ fn resolve_redistribute_route_maps(out: &mut ConfigOut) {
             .collect();
         if entries.is_empty() {
             out.unmapped_global.push(format!(
-                "{line} — route-map {rm_name} not defined; route-map dropped"
+                "{line} - route-map {rm_name} not defined; route-map dropped"
             ));
             continue;
         }
@@ -4287,7 +4285,7 @@ fn resolve_redistribute_route_maps(out: &mut ConfigOut) {
         }
         if !reasons.is_empty() {
             out.unmapped_global.push(format!(
-                "{line} — route-map {rm_name} cannot be translated to the redistribute \
+                "{line} - route-map {rm_name} cannot be translated to the redistribute \
                  allow list ({}); route-map dropped",
                 reasons.join(", ")
             ));
@@ -4297,7 +4295,7 @@ fn resolve_redistribute_route_maps(out: &mut ConfigOut) {
         // (every entry has `match_prefix = Some(...)` after the
         // checks above, but the validation pass earlier may have
         // cleared a dangling `match_prefix` to `None` and pushed an
-        // `unmapped` note — that surfaced as "route-map has unmapped
+        // `unmapped` note - that surfaced as "route-map has unmapped
         // clauses" above, so we never reach this branch with a
         // cleared match).
         let pl_names: Vec<&str> = entries
@@ -4342,7 +4340,7 @@ fn resolve_redistribute_route_maps(out: &mut ConfigOut) {
         }
         if !pl_reasons.is_empty() {
             out.unmapped_global.push(format!(
-                "{line} — route-map {rm_name} references prefix-lists that cannot be \
+                "{line} - route-map {rm_name} references prefix-lists that cannot be \
                  translated ({}); route-map dropped",
                 pl_reasons.join(", ")
             ));
@@ -4350,7 +4348,7 @@ fn resolve_redistribute_route_maps(out: &mut ConfigOut) {
         }
         // Success: deduplicate (a route-map may legitimately list the
         // same prefix-list twice, and a prefix-list may carry the
-        // same prefix in two rows — FRR evaluates both, but `allow`
+        // same prefix in two rows - FRR evaluates both, but `allow`
         // is a set membership check) and write into the spec.
         if !allow_prefixes.is_empty() {
             let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -4368,7 +4366,7 @@ fn resolve_redistribute_route_maps(out: &mut ConfigOut) {
 // ---------------------------------------------------------------------------
 
 /// A peer's reviewable label: the stanza name when BIRD/FRR gave it
-/// one, else the remote address — enough context to find the peer an
+/// one, else the remote address - enough context to find the peer an
 /// unmapped note belongs to.
 fn peer_label(peer: &PeerOut) -> String {
     peer.name
@@ -4379,9 +4377,9 @@ fn peer_label(peer: &PeerOut) -> String {
 
 /// Build the daemon IR from a converted config: every mapped source
 /// field lands in one [`DaemonConfig`]. The IR is built on
-/// [`DaemonConfig::with_defaults`] — the same defaults the daemon
+/// [`DaemonConfig::with_defaults`] - the same defaults the daemon
 /// seeds its own parse with and the same base `config_dsl::to_dsl`
-/// diffs against — so the rendered DSL carries exactly the mapping:
+/// diffs against - so the rendered DSL carries exactly the mapping:
 /// a source knob the converter leaves unset renders to nothing (the
 /// daemon's shipped default stands, as it did before), while an
 /// explicit off/zero posture the source carries renders as the key
@@ -4394,8 +4392,8 @@ fn peer_label(peer: &PeerOut) -> String {
 /// turns them into startup warnings. A note is never a silent drop.
 ///
 /// `Err` is the fail-loud path: a source value the daemon's schema
-/// cannot honour (a hold time past the RFC 4271 §4.2 65535-second
-/// ceiling, say) aborts the conversion — the same load failure the
+/// cannot honour (a hold time past the RFC 4271 section 4.2 65535-second
+/// ceiling, say) aborts the conversion - the same load failure the
 /// rendered config would have produced under the daemon's loader,
 /// instead of silently running with a substituted default.
 fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), String> {
@@ -4414,15 +4412,15 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
     if !out.networks.is_empty() {
         cfg.networks = out.networks.clone();
     }
-    // BIRD has no RFC 8212 gate — its BGP imports every route a peer
+    // BIRD has no RFC 8212 gate - its BGP imports every route a peer
     // sends unless a filter says otherwise, so a BIRD conversion runs
     // lr's `accept-all` mode (the RFC 8212 Appendix A insecure
     // deviation) or the converted config would silently drop routes
     // the source accepted. An FRR conversion follows the source's
     // profile instead: the traditional profile (FRR's default, and
     // what a config without `frr defaults` runs) keeps the
-    // `bgp ebgp-requires-policy` gate on — exactly lr's own
-    // `rfc8212` default, so no override is emitted — and
+    // `bgp ebgp-requires-policy` gate on - exactly lr's own
+    // `rfc8212` default, so no override is emitted - and
     // `frr defaults datacenter` / `no bgp ebgp-requires-policy`
     // flips it to `accept-all`. Per-peer maps, explicit or generated,
     // still apply in either mode, so `import none` conversions keep
@@ -4440,13 +4438,13 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
         cfg.enforce_first_as = true;
     }
     if let Some(cidr) = &out.route_reflector_cluster_id {
-        // FRR `bgp cluster-id` / BIRD `route reflector cluster_id` —
+        // FRR `bgp cluster-id` / BIRD `route reflector cluster_id` -
         // already validated to parse as an IPv4 dotted-quad at the
         // parse site.
         cfg.route_reflector_cluster_id = Some(cidr.clone());
     }
     // A translated redistribute whose source engine is not bgp needs
-    // the daemon to run that engine too — otherwise `finalize`
+    // the daemon to run that engine too - otherwise `finalize`
     // rejects the pipe with "the daemon does not run the <engine>
     // engine". Set `protocol` so the generated config is loadable
     // as-is. The list is de-duplicated and keeps `bgp` first so a
@@ -4474,7 +4472,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
     }
     notes.extend(out.unmapped_global.iter().cloned());
 
-    // lr prefix-lists evaluate in document order — build them sorted
+    // lr prefix-lists evaluate in document order - build them sorted
     // by their source sequence number.
     let mut prefix_lists = out.prefix_lists.clone();
     prefix_lists.sort_by_key(|(_, seq, _, _, _, _)| *seq);
@@ -4542,7 +4540,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
             ..Default::default()
         });
     }
-    // BIRD `roa table` entries carry over as `roa` blocks — the
+    // BIRD `roa table` entries carry over as `roa` blocks - the
     // translated filters' `roa.state` checks and the daemon's
     // `roa_validate` both read the same store.
     for row in &out.roas {
@@ -4563,8 +4561,8 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
         }
     }
     // OSPF areas and interfaces captured from BIRD `protocol ospf` or
-    // FRR `router ospf` / `interface IFNAME` blocks (RFC 2328 §C /
-    // RFC 5340 §A.4).
+    // FRR `router ospf` / `interface IFNAME` blocks (RFC 2328 section C /
+    // RFC 5340 section A.4).
     for (spec, spec_notes) in &out.ospf_areas {
         cfg.ospf_areas.push(spec.clone());
         for n in spec_notes {
@@ -4585,7 +4583,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
             ));
         }
     }
-    // Translated BIRD filters — the body rides the IR verbatim (the
+    // Translated BIRD filters - the body rides the IR verbatim (the
     // DSL emitter writes it between braces byte-exact). Filters that
     // could not be translated faithfully stay visible: silently
     // re-filtering a route policy is worse than a gap.
@@ -4598,14 +4596,14 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
     }
     for (name, filter_notes) in &out.failed_filters {
         notes.push(format!(
-            "filter {name} not translated — {}",
+            "filter {name} not translated - {}",
             filter_notes.join("; ")
         ));
     }
-    // FRR `aggregate-address … [summary-only] [as-set]` (RFC 4271
-    // §9.2.2.2) and `network PREFIX route-map NAME` (RFC 4271
-    // §9.1.2.1 — issue #92, defects.txt L75): the parse side already
-    // built the daemon's own spec shapes — clone them across. The
+    // FRR `aggregate-address ... [summary-only] [as-set]` (RFC 4271
+    // section 9.2.2.2) and `network PREFIX route-map NAME` (RFC 4271
+    // section 9.1.2.1 - issue #92, defects.txt L75): the parse side already
+    // built the daemon's own spec shapes - clone them across. The
     // route-map name is resolved by the daemon's finalize step
     // (fail-closed on typos).
     for agg in &out.aggregates {
@@ -4614,7 +4612,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
     for nr in &out.network_route_maps {
         cfg.network_route_maps.push(nr.clone());
     }
-    // FRR `ip route` / `ipv6 route` — the parse side built the
+    // FRR `ip route` / `ipv6 route` - the parse side built the
     // daemon's own `static.route` rows (prefix, next_hop, metric,
     // tag); the daemon's finalize validates each row (bad prefix,
     // family mismatch) exactly as a hand-written one.
@@ -4638,7 +4636,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
         // notes.
         collect_peer_notes(&mut cfg, &mut notes, peer);
     }
-    // BIRD `template bgp` stanzas render as `peer-template` blocks —
+    // BIRD `template bgp` stanzas render as `peer-template` blocks -
     // peers reference them through `extends`, which the daemon's
     // finalize resolves with the same most-specific-wins merge the
     // BIRD-side `from` inheritance performs. The templates take the
@@ -4657,7 +4655,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
         cfg.explicit_peers = true;
     }
     // The source config's OSPF wire version (`protocol ospf v3` /
-    // `router ospfv3`) — the daemon runs one OSPF engine per process,
+    // `router ospfv3`) - the daemon runs one OSPF engine per process,
     // and the first recorded version decides which one.
     if out.ospf_v3 == Some(true) {
         cfg.ospf_version = "v3".to_string();
@@ -4666,7 +4664,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
 }
 
 /// Build the IR [`PeerSpec`] from one parsed peer-or-template stanza
-/// — shared by the peer loop and the `peer-template` loop so the two
+/// -- shared by the peer loop and the `peer-template` loop so the two
 /// surfaces cannot drift apart.
 fn peer_out_to_spec(peer: &PeerOut) -> Result<PeerSpec, String> {
     let mut spec = PeerSpec {
@@ -4681,36 +4679,36 @@ fn peer_out_to_spec(peer: &PeerOut) -> Result<PeerSpec, String> {
         import_filter: peer.import_filter.clone(),
         export_filter: peer.export_filter.clone(),
         // BIRD `rr client;` / FRR `neighbor ADDR
-        // route-reflector-client` — already validated at the parse
+        // route-reflector-client` - already validated at the parse
         // site.
         route_reflector_client: peer.route_reflector_client,
         // FRR `neighbor X shutdown` / BIRD `disabled` (RFC 4486
-        // §3): `Some(false)` is the explicit un-shutdown and
+        // section 3): `Some(false)` is the explicit un-shutdown and
         // carries through.
         shutdown: peer.shutdown,
         // FRR `neighbor X next-hop-self [force]` / BIRD
-        // `next hop self` / `next hop keep` — the NEXT_HOP egress
+        // `next hop self` / `next hop keep` - the NEXT_HOP egress
         // policy keys. `Some(false)` carries the explicit un-set.
         next_hop_self: peer.next_hop_self,
         next_hop_self_force: peer.next_hop_self_force,
         next_hop_preserve: peer.next_hop_preserve,
-        // BIRD `protocol bgp NAME from TEMPLATE` — the inheritance
+        // BIRD `protocol bgp NAME from TEMPLATE` - the inheritance
         // resolves at the daemon's finalize (`merge_spec`: the
         // per-peer key wins, unset keys fill from the template).
         extends: peer.extends.clone(),
         ..Default::default()
     };
     if let Some(r) = &peer.remote {
-        // FRR `neighbor … port N` appends the connect port.
+        // FRR `neighbor ... port N` appends the connect port.
         spec.remote = Some(match &peer.remote_port {
             Some(p) => format!("{r}:{p}"),
             None => r.clone(),
         });
     }
     if let Some(h) = peer.hold_time {
-        // The IR stores seconds in a u16 (RFC 4271 §4.2 caps the
+        // The IR stores seconds in a u16 (RFC 4271 section 4.2 caps the
         // Hold Time at 65535). A value past the ceiling fails the
-        // conversion loudly — the daemon's loader would reject it
+        // conversion loudly - the daemon's loader would reject it
         // the same way, and substituting the default timer would
         // silently change session semantics.
         spec.hold_time = Some(u16::try_from(h).map_err(|_| {
@@ -4731,7 +4729,7 @@ fn peer_out_to_spec(peer: &PeerOut) -> Result<PeerSpec, String> {
 
 /// Surface one peer stanza's `lr:` directives and unmapped lines as
 /// config keys and render notes. The peer must already sit at the
-/// end of `cfg.peers` — the dispatch resolves peer-scoped keys
+/// end of `cfg.peers` - the dispatch resolves peer-scoped keys
 /// against the last pushed peer.
 fn collect_peer_notes(cfg: &mut DaemonConfig, notes: &mut Vec<String>, peer: &PeerOut) {
     for d in &peer.ext {
@@ -4773,11 +4771,11 @@ fn collect_template_notes(
 /// deterministic program body from the one shared emitter
 /// (`config_dsl::to_dsl`). The output is exactly what
 /// `lr-daemon translate` prints and what compat mode feeds through
-/// the regular `.lr` loader — one mapping, one renderer.
+/// the regular `.lr` loader - one mapping, one renderer.
 fn render_dsl(out: &ConfigOut) -> Result<String, String> {
     let (cfg, notes) = to_daemon_config(out)?;
     let mut s = String::new();
-    s.push_str("# Generated by `lr translate` — best-effort conversion.\n");
+    s.push_str("# Generated by `lr translate` - best-effort conversion.\n");
     s.push_str("# Lines the converter could not map are kept as UNMAPPED comments.\n");
     s.push_str("# Review the result before pointing lr-daemon at it.\n");
     for note in &notes {
@@ -4785,7 +4783,7 @@ fn render_dsl(out: &ConfigOut) -> Result<String, String> {
     }
     for proto in &out.ignored_protocols {
         s.push_str(&format!(
-            "# UNMAPPED: {proto} — the lr compat surface runs the BGP control plane only\n"
+            "# UNMAPPED: {proto} - the lr compat surface runs the BGP control plane only\n"
         ));
     }
     s.push('\n');
@@ -4798,7 +4796,7 @@ fn clean(token: &str) -> &str {
     token.trim_end_matches(';').trim_end_matches('{').trim()
 }
 
-/// Strip BIRD `#` comments (not inside quotes — configs in the wild
+/// Strip BIRD `#` comments (not inside quotes - configs in the wild
 /// do not put `#` in passwords, and the converter is best-effort).
 fn strip_comments(line: &str) -> &str {
     match line.find('#') {
@@ -4821,7 +4819,7 @@ fn unquote(s: &str) -> String {
 const BIRD_MAX_INCLUDE_DEPTH: usize = 8;
 
 /// Expand a BIRD config's `include "pattern";` directives against the
-/// directory the text was read from — the entry the `translate` CLI
+/// directory the text was read from - the entry the `translate` CLI
 /// and the daemon's compat mode call before parsing. Every error is
 /// fatal for the caller (BIRD answers an unreadable include with a
 /// configuration error, and a daemon that started with a silent hole
@@ -4853,7 +4851,7 @@ fn expand_bird_includes(
 ) -> Result<(), String> {
     if depth > BIRD_MAX_INCLUDE_DEPTH {
         return Err(format!(
-            "include depth exceeds {} levels — an include cycle?",
+            "include depth exceeds {} levels - an include cycle?",
             BIRD_MAX_INCLUDE_DEPTH
         ));
     }
@@ -4881,7 +4879,7 @@ fn expand_bird_includes(
 }
 
 /// Recognise a BIRD include directive on its own line: `include
-/// "pattern";` — leading whitespace only, the quoted pattern, then
+/// "pattern";` - leading whitespace only, the quoted pattern, then
 /// the mandatory semicolon (the lexer rule ends in `;`). `None` for
 /// every other line.
 fn parse_bird_include_line(line: &str) -> Option<&str> {
@@ -4901,7 +4899,7 @@ fn parse_bird_include_line(line: &str) -> Option<&str> {
 }
 
 /// Expand one glob path pattern against the filesystem. Returns the
-/// matched paths in alphabetic order — the order BIRD's `glob(3)` call
+/// matched paths in alphabetic order - the order BIRD's `glob(3)` call
 /// (no `GLOB_NOSORT`) includes files in. Walks the pattern one path
 /// component at a time: wildcard-free components are joined as-is,
 /// components with wildcards are matched against the directory
@@ -4924,7 +4922,7 @@ fn glob_expand_bird(
             let entries = match entries {
                 Ok(e) => e,
                 // A pattern component that names no directory simply
-                // matches nothing — glob(3) answers GLOB_NOMATCH, not
+                // matches nothing - glob(3) answers GLOB_NOMATCH, not
                 // an error, for a path whose directory is absent.
                 // Only a real read failure (permissions, I/O) is the
                 // GLOB_ERR abort.
@@ -4958,7 +4956,7 @@ fn glob_expand_bird(
 
 /// Match one path component against a glob(3)-style pattern:
 /// `*` (any run), `?` (one char), `[...]` (class, ranges, `!`/`^`
-/// negation). No escapes — BIRD globs with `GLOB_NOESCAPE`, so a
+/// negation). No escapes - BIRD globs with `GLOB_NOESCAPE`, so a
 /// backslash is a literal. A leading `.` in the name matches only
 /// when the pattern starts with a literal `.` (the glob(3) default;
 /// `*` never sees dot-files).
@@ -4972,7 +4970,7 @@ fn glob_match_bird(pattern: &str, name: &str) -> bool {
         }
         match p[0] {
             b'*' => {
-                // Collapsed stars: `**` behaves as `*` — glob(3)
+                // Collapsed stars: `**` behaves as `*` - glob(3)
                 // has no recursive-descent special case.
                 let mut rest = p;
                 while rest.first() == Some(&b'*') {
@@ -5048,7 +5046,7 @@ fn lr_marker_body(raw: &str, comment_chars: &str) -> Option<String> {
 
 /// Split a directive body into its normalised key (snake_case) and
 /// optional value (whitespace-joined remainder, quotes stripped).
-/// Both `key value` and `key = value` spellings are accepted — the
+/// Both `key value` and `key = value` spellings are accepted - the
 /// latter is what operators coming from a `key = value` habit write
 /// naturally. A bare `=` separator is stripped, `key=` with no value
 /// keeps the empty value (surfaced as "needs a value" at render).
@@ -5089,7 +5087,7 @@ fn extract_lr_directive(raw: &str, comment_chars: &str) -> Option<LrDirective> {
 /// Attach a peer-scoped directive: list-shaped ones (`mp-family`,
 /// `tcp-ao-key`) fold into the peer's arrays immediately; scalar ones
 /// resolve against the peer key schema at IR-build time. Unknown keys
-/// surface as UNMAPPED notes at render — never silently dropped.
+/// surface as UNMAPPED notes at render - never silently dropped.
 fn attach_peer_directive(peer: &mut PeerOut, d: LrDirective) {
     match fold_peer_list_directive(peer, &d) {
         Ok(()) => {}
@@ -5097,7 +5095,7 @@ fn attach_peer_directive(peer: &mut PeerOut, d: LrDirective) {
     }
 }
 
-/// Where a directive was found — decides the key schema it resolves
+/// Where a directive was found - decides the key schema it resolves
 /// against (the top-level/bgp globals vs the per-peer keys).
 #[derive(Clone, Copy, PartialEq)]
 enum DirScope {
@@ -5106,10 +5104,10 @@ enum DirScope {
 }
 
 /// Resolve one directive to a `(section, key, raw value)` triple for
-/// the shared key dispatch ([`daemon_config::apply_config_key`] — the
+/// the shared key dispatch ([`daemon_config::apply_config_key`] - the
 /// same entry both config frontends drive, so the directive
 /// vocabulary and the key schemas cannot drift). List-shaped
-/// directives (`mp-family`, `tcp-ao-key`) are NOT handled here — the
+/// directives (`mp-family`, `tcp-ao-key`) are NOT handled here - the
 /// parser folds them into the peer's existing arrays. `Err` carries a
 /// human-readable note that the callers render as an UNMAPPED comment
 /// instead of applying the directive.
@@ -5249,7 +5247,7 @@ fn directive_apply(cfg: &mut DaemonConfig, d: &LrDirective, scope: DirScope) -> 
 }
 
 /// Apply the list-shaped peer directives that fold into existing
-/// `PeerOut` arrays (`mp-family` → `families`, `tcp-ao-key` →
+/// `PeerOut` arrays (`mp-family` -> `families`, `tcp-ao-key` ->
 /// `tcp_ao_keys`). Returns an error note when the directive is not
 /// list-shaped here or the value is not a known family.
 fn fold_peer_list_directive(peer: &mut PeerOut, d: &LrDirective) -> Result<(), String> {

@@ -116,7 +116,7 @@ func TestSeg6LocalRouteNewReturnsHandle(t *testing.T) {
 		t.Fatalf("NewSRv6Sid: %v", err)
 	}
 	defer sid.Free()
-	// End behavior (RFC 8986 §4.1) — IANA wire value 1.
+	// End behavior (RFC 8986 section 4.1) - IANA wire value 1.
 	r, err := NewSeg6LocalRoute(sid, 1)
 	if err != nil {
 		t.Fatalf("NewSeg6LocalRoute: %v", err)
@@ -160,7 +160,7 @@ func TestSeg6LocalRouteSettersRoundTrip(t *testing.T) {
 	if _, err := r.WithNh4([4]byte{203, 0, 113, 1}); err != nil {
 		t.Errorf("WithNh4: %v", err)
 	}
-	// WithNh6 — see TestSeg6LocalRouteWithNh6 for the dedicated test.
+	// WithNh6 - see TestSeg6LocalRouteWithNh6 for the dedicated test.
 	if _, err := r.WithIif(2); err != nil {
 		t.Errorf("WithIif: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestSeg6NetlinkDeleteSeg6RouteRejectsIPv4(t *testing.T) {
 
 func TestSeg6NetlinkLastRequestBytesNilHandle(t *testing.T) {
 	// LastRequestBytes returns nil (no error) when no request has
-	// been sent yet — the C ABI writes an empty lr_bytes_t.
+	// been sent yet - the C ABI writes an empty lr_bytes_t.
 	n, err := NewSeg6Netlink()
 	if err != nil {
 		t.Skipf("NewSeg6Netlink: %v", err)

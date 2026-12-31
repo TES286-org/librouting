@@ -25,7 +25,7 @@ ospf {
     hello_interval 10s;
     dead_interval 40s;
 
-    # A non-backbone area may appear anywhere in the file — the daemon
+    # A non-backbone area may appear anywhere in the file - the daemon
     # collects every area before it resolves interface references.
     area 1 {
         type "stub";          # normal | stub | nssa
@@ -80,12 +80,12 @@ fn main() {
     let dest = SummaryDestination::new(Prefix::new_v4([10, 10, 0, 0], 16), 30);
 
     // First origination: no previous instance, so the sequence space
-    // starts at the initial value. The LSA comes back finalized — length
-    // fixed and the RFC 2328 §C.4 checksum computed — ready to flood.
+    // starts at the initial value. The LSA comes back finalized - length
+    // fixed and the RFC 2328 section C.4 checksum computed - ready to flood.
     let lsa = originate_summary_lsa(0x01010101, &dest, None).unwrap();
 
-    // Later refreshes continue the sequence space (§12.4). Returning
-    // None means the space is exhausted: flush and re-originate (§12.1.2).
+    // Later refreshes continue the sequence space (section 12.4). Returning
+    // None means the space is exhausted: flush and re-originate (section 12.1.2).
     let refresh = originate_summary_lsa(
         0x01010101,
         &dest,
@@ -94,14 +94,14 @@ fn main() {
     assert!(refresh.is_some());
 
     // A destination that leaves the area is flushed, not silently
-    // dropped: age the LSA to MaxAge and flood it (§14.1).
+    // dropped: age the LSA to MaxAge and flood it (section 14.1).
     let _flush = flush_summary_lsa(&lsa);
 }
 ```
 
 The ABR summarizes into a non-backbone area only the routes it derived
 from the backbone, never summaries read from another non-backbone area
-(RFC 2328 §16.2). That is what keeps inter-area paths loop-free and
+(RFC 2328 section 16.2). That is what keeps inter-area paths loop-free and
 confines every inter-area route to area 0.
 
 ## NSSA translation
@@ -127,11 +127,11 @@ lrctl --socket /run/lr-daemon.api routes show 10.10.0.0/16
 The stub area's routers see the ABR's default route and no externals.
 In the NSSA, a type-7 LSA that is translated appears in the backbone as
 a type-5 for the same prefix with the forwarding address per RFC 3101
-§2.5; a P-bit-clear LSA is never translated.
+section 2.5; a P-bit-clear LSA is never translated.
 
 ## Reference
 
-- RFC 2328 §12.4.3, §16.2 — summary-LSA origination and the backbone
-  rule
-- RFC 3101 — The OSPF Not-So-Stubby Area Option
-- [`ospfv3_srv6.md`](ospfv3_srv6.md) — OSPFv3 with SRv6 locators
+- RFC 2328 section 12.4.3, section 16.2 - summary-LSA origination and the
+  backbone rule
+- RFC 3101 - The OSPF Not-So-Stubby Area Option
+- [`ospfv3_srv6.md`](ospfv3_srv6.md) - OSPFv3 with SRv6 locators

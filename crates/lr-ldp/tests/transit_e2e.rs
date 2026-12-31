@@ -1,11 +1,11 @@
 //! Three-speaker LDP transit E2E over real loopback sockets.
 //!
-//! A (127.0.0.1) — B (127.0.0.2) — C (127.0.0.3): C originates a FEC
-//! binding, B — the transit LSR with `transit_allocation` on —
+//! A (127.0.0.1) - B (127.0.0.2) - C (127.0.0.3): C originates a FEC
+//! binding, B - the transit LSR with `transit_allocation` on -
 //! allocates its own label and re-advertises it upstream to A
-//! (RFC 5036 §3.5.7.1.1, downstream unsolicited + independent
+//! (RFC 5036 section 3.5.7.1.1, downstream unsolicited + independent
 //! control). The tests pin the whole transit lifecycle: allocation,
-//! §3.4.4.1 hop-count propagation, next-hop fallback on withdrawal,
+//! section 3.4.4.1 hop-count propagation, next-hop fallback on withdrawal,
 //! label release, bind exclusion and session re-establishment.
 //!
 //! Linux-only: each speaker binds its UDP/TCP sockets to its own
@@ -15,7 +15,7 @@
 //! only carries 127.0.0.1 on `lo0` by default (an `ifconfig lo0
 //! alias` step needs root, unavailable on CI runners). Making the
 //! test portable would require a port-to-peer reverse map and
-//! source-address rewriting — invasive enough to defer. The transit
+//! source-address rewriting - invasive enough to defer. The transit
 //! behavior this test pins is covered end-to-end on Linux by the
 //! `tests/interop/ldp_frr.sh` interop lab as well.
 
@@ -43,7 +43,7 @@ struct Speaker {
     next_conn: u64,
 }
 
-/// The harness's address book: peer address → (UDP port, TCP port).
+/// The harness's address book: peer address -> (UDP port, TCP port).
 type Ports = HashMap<IpAddr, (u16, u16)>;
 
 impl Speaker {
@@ -56,7 +56,8 @@ impl Speaker {
         let mut cfg = LdpEngineConfig::new(LdpId::new(lsr_id, 0), addr);
         cfg.targeted_peers = targeted_peers;
         cfg.accept_targeted = true;
-        cfg.keepalive_time = 2; // short for test pacing (§3.5.3: non-zero)
+        // Short for test pacing (section 3.5.3: non-zero).
+        cfg.keepalive_time = 2;
         cfg.targeted_hello_hold = 9; // hello every hold/3 = 3s
         cfg.transit_allocation = true;
         tweak(&mut cfg);
@@ -234,7 +235,7 @@ impl V4Octets for IpAddr {
     }
 }
 
-/// The A—B—C lab: targeted discovery between the loopback neighbors,
+/// The A-B-C lab: targeted discovery between the loopback neighbors,
 /// B with transit allocation on.
 struct Lab {
     speakers: Vec<Speaker>,
@@ -305,8 +306,8 @@ impl Lab {
 }
 
 fn fec(octet: u8) -> Prefix {
-    // The wire form (§3.4.1.1): host bits do not fit the FEC encoding,
-    // so every peer sees the masked prefix — assert against that.
+    // The wire form (section 3.4.1.1): host bits do not fit the FEC encoding,
+    // so every peer sees the masked prefix - assert against that.
     let p = Prefix::new_v4([203, 0, 113, octet], 24);
     Prefix {
         addr: p.network(),
@@ -315,7 +316,7 @@ fn fec(octet: u8) -> Prefix {
 }
 
 fn wait_for_session_up(lab: &mut Lab, now_ms: &mut u64) {
-    // A—B and B—C: four SessionUp events in total (one per side).
+    // A-B and B-C: four SessionUp events in total (one per side).
     let mut ups = 0;
     for _ in 0..200 {
         let events = lab.pump_n(1, now_ms);
@@ -345,7 +346,7 @@ fn transit_chain_allocates_and_propagates() {
         .engine
         .advertise_mapping(fec(1), GenericLabel(24000));
 
-    // C→B mapping, then B's transit allocation → B→A mapping.
+    // C->B mapping, then B's transit allocation -> B->A mapping.
     let mut b_swap = None;
     let mut a_learned = None;
     for _ in 0..50 {
@@ -393,7 +394,7 @@ fn transit_chain_allocates_and_propagates() {
         lab.speakers[0].engine.transit_next_hop(&fec(1)),
         Some((LdpId::new([2, 0, 0, 1], 0), GenericLabel(16)))
     );
-    // Hop counts propagate per §3.4.4.1: C advertised HC 1, B
+    // Hop counts propagate per section 3.4.4.1: C advertised HC 1, B
     // re-advertises HC 2, A would re-advertise HC 3.
     assert_eq!(
         lab.speakers[0].engine.transit_label_of(&fec(1)),
@@ -477,8 +478,8 @@ fn transit_withdrawal_releases_and_withdraws_upstream() {
 fn runtime_binding_reservation_displaces_a_live_transit_fec() {
     // The reload twin of the startup `reserved_labels` seeding: a
     // binding whose label arrives after the engine is running must
-    // take its value out of the transit pool — displacing a live
-    // transit FEC that already holds it (the RFC 5036 §3.5.7.1.1
+    // take its value out of the transit pool - displacing a live
+    // transit FEC that already holds it (the RFC 5036 section 3.5.7.1.1
     // label-change flow: withdraw upstream, re-allocate,
     // re-advertise) instead of leaving one incoming label serving two
     // FECs.
@@ -507,7 +508,7 @@ fn runtime_binding_reservation_displaces_a_live_transit_fec() {
         Some(GenericLabel(16))
     );
 
-    // A binding added by reload claims 16 — the value B's transit
+    // A binding added by reload claims 16 - the value B's transit
     // FEC holds.
     let displaced = lab.speakers[1]
         .engine
@@ -561,9 +562,9 @@ fn runtime_binding_reservation_displaces_a_live_transit_fec() {
 
     // The reserved value never serves another FEC: C originates
     // fec(2) and B's allocation is not 16. (The displacement's
-    // upstream withdrawal echoes through the three engines — the
+    // upstream withdrawal echoes through the three engines - the
     // originator's transit for the re-advertised mapping tears down
-    // and re-learns too — so the exact fresh value depends on where
+    // and re-learns too - so the exact fresh value depends on where
     // the echo settles; the reserved value itself must never come
     // back out of the pool.)
     lab.speakers[2]
@@ -600,7 +601,7 @@ fn runtime_binding_reservation_displaces_a_live_transit_fec() {
 
 #[test]
 fn transit_skips_bound_fecs_and_honors_hop_count_cap() {
-    // B has an explicit binding for fec(4) — a learned mapping for the
+    // B has an explicit binding for fec(4) - a learned mapping for the
     // same FEC must NOT trigger a second (transit) allocation, and the
     // egress label must keep flowing.
     let mut lab = Lab::new(|cfg| {
@@ -614,19 +615,19 @@ fn transit_skips_bound_fecs_and_honors_hop_count_cap() {
         .engine
         .advertise_mapping(fec(4), GenericLabel(24010));
 
-    // A hop count of 255 cannot be incremented (§A.1.1.2.3): B keeps
+    // A hop count of 255 cannot be incremented (section A.1.1.2.3): B keeps
     // the binding but must not propagate a transit label upstream.
     lab.speakers[2]
         .engine
         .advertise_mapping(fec(5), GenericLabel(25001));
-    // Wait: B's own advertise_mapping sends HC 1 — the cap path needs
+    // Wait: B's own advertise_mapping sends HC 1 - the cap path needs
     // the RECEIVED HC to be 255. Craft it via the engine API instead:
     // re-advertise from B with the cap is not reachable through the
     // public surface, so verify the exclusion case only and assert the
     // cap through the unit-level helper below.
     let _ = fec(5);
 
-    // A learns B's egress binding for fec(4) (24010, HC 1) — A's
+    // A learns B's egress binding for fec(4) (24010, HC 1) - A's
     // transit allocation kicks in for it (16, HC 2), which is correct:
     // from A's perspective the FEC's egress is B.
     let mut a_learned = None;
@@ -653,11 +654,11 @@ fn transit_skips_bound_fecs_and_honors_hop_count_cap() {
 
 #[test]
 fn hop_count_cap_stops_propagation() {
-    // Unit-level check of the §A.1.1.2.3 cap: HC 255 cannot be
+    // Unit-level check of the section A.1.1.2.3 cap: HC 255 cannot be
     // incremented, so the mapping must not be propagated. Drive it
-    // through a two-engine lab where C sends HC 255 — reachable by
+    // through a two-engine lab where C sends HC 255 - reachable by
     // configuring C's engine to advertise with a high hop count via a
-    // transit chain of two allocators (B: HC 254 → capped).
+    // transit chain of two allocators (B: HC 254 -> capped).
     // Simpler equivalent: assert the helper directly.
     use lr_ldp::engine::LdpEngineConfig;
     use lr_ldp::IpAddr as LrIpAddr;
@@ -734,7 +735,7 @@ fn transit_teardown_on_transport_close() {
 }
 
 /// Drive the lab until C's session with B is down, the transit LSP for
-/// `target` is removed on B and A received the upstream withdrawal —
+/// `target` is removed on B and A received the upstream withdrawal -
 /// the observable triple of a teardown that flushed the transit state.
 /// Panics after 300 pump rounds without progress.
 fn wait_for_teardown_flush(lab: &mut Lab, now_ms: &mut u64, target: Prefix) {
@@ -779,7 +780,7 @@ fn wait_for_teardown_flush(lab: &mut Lab, now_ms: &mut u64, target: Prefix) {
     );
 }
 
-/// Write raw bytes into C's single TCP connection to B — the wire the
+/// Write raw bytes into C's single TCP connection to B - the wire the
 /// attacker (or a buggy peer) controls.
 fn write_to_b_from_c(lab: &mut Lab, bytes: &[u8]) {
     assert_eq!(
@@ -792,15 +793,15 @@ fn write_to_b_from_c(lab: &mut Lab, bytes: &[u8]) {
         .values_mut()
         .next()
         .expect("C's connection to B");
-    stream.write_all(bytes).expect("injecting into C→B works");
+    stream.write_all(bytes).expect("injecting into C->B works");
 }
 
 #[test]
 fn spoofed_ldp_identifier_teardown_flushes_transit_state() {
-    // RFC 5036 §2.5.3: a connection carries exactly one session and a
+    // RFC 5036 section 2.5.3: a connection carries exactly one session and a
     // PDU whose sender LDP-ID mismatches the session bound to the
     // connection is a fatal Bad LDP Identifier error. The innocent
-    // session's teardown must run the full transit bookkeeping — label
+    // session's teardown must run the full transit bookkeeping - label
     // released, upstream withdrawal, next-hop binding dropped. The
     // hand-rolled teardown once removed only the session and left
     // B's transit state pointing at the dead peer (regression).
@@ -843,7 +844,7 @@ fn spoofed_ldp_identifier_teardown_flushes_transit_state() {
 
 #[test]
 fn oversized_pdu_teardown_flushes_transit_state() {
-    // RFC 5036 §3.5.3: a PDU longer than the negotiated Max PDU
+    // RFC 5036 section 3.5.3: a PDU longer than the negotiated Max PDU
     // Length is a fatal Bad PDU Length error. The session teardown
     // must run the full transit bookkeeping, exactly like the
     // transport-close path (regression: this hand-rolled teardown
@@ -868,7 +869,7 @@ fn oversized_pdu_teardown_flushes_transit_state() {
         Some((LdpId::new([3, 0, 0, 1], 0), GenericLabel(24008)))
     );
 
-    // 513 KeepAlive messages: 6 + 513*8 = 4110 octets of PDU body —
+    // 513 KeepAlive messages: 6 + 513*8 = 4110 octets of PDU body -
     // one message past the 4096 default maximum. The sender is C's
     // honest LDP-ID (this is a size violation, not a spoof).
     let keepalives = 513usize;
@@ -887,12 +888,12 @@ fn oversized_pdu_teardown_flushes_transit_state() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 3478 graceful restart (§3.3): the surviving speaker retains the
+// RFC 3478 graceful restart (section 3.3): the surviving speaker retains the
 // failed peer's bindings and the dataplane keeps forwarding while the
 // peer restarts.
 // ---------------------------------------------------------------------------
 
-/// Replace speaker 0 (A) with a fresh engine — the "control plane
+/// Replace speaker 0 (A) with a fresh engine - the "control plane
 /// restart". Drops A's sockets (the FIN is what B observes) and hands
 /// back a speaker with new ports (which the harness's address book
 /// picks up).
@@ -961,7 +962,7 @@ fn gr_zero_recovery_deletes_stale_on_reconnect_then_relearns() {
     );
 
     // A's control plane dies: B must RETAIN the binding (no
-    // withdrawal — the dataplane keeps forwarding).
+    // withdrawal - the dataplane keeps forwarding).
     restart_a(&mut lab, 0);
     let mut retained = false;
     let mut purged_on_reconnect = false;
@@ -976,7 +977,7 @@ fn gr_zero_recovery_deletes_stale_on_reconnect_then_relearns() {
                     purged_on_reconnect = true;
                 }
                 // Only A's fresh advertisement (a distinct label)
-                // counts as the relearn — C's transit re-advertisement
+                // counts as the relearn - C's transit re-advertisement
                 // of the same FEC also arrives here.
                 (1, EngineEvent::MappingLearned { label, .. }) if *label == GenericLabel(24009) => {
                     relearned = Some(*label);
@@ -991,7 +992,7 @@ fn gr_zero_recovery_deletes_stale_on_reconnect_then_relearns() {
         "session down was not marked as graceful retention"
     );
     // The stale window expired (0 ms effective: the peer advertised a
-    // zero Recovery Time) — the binding is deleted the moment the
+    // zero Recovery Time) - the binding is deleted the moment the
     // session is re-established, then relearned from A's fresh
     // advertisement.
     lab.speakers[0]
@@ -1075,7 +1076,7 @@ fn gr_recovery_preserves_stale_without_withdrawal() {
 #[test]
 fn gr_reconnect_window_expiry_purges_stale() {
     // The peer never comes back: the Neighbor Liveness window (short
-    // for the test) expires and the stale bindings are withdrawn —
+    // for the test) expires and the stale bindings are withdrawn -
     // including their transit LSP.
     let mut lab = Lab::new_with(
         |cfg| {
@@ -1103,7 +1104,7 @@ fn gr_reconnect_window_expiry_purges_stale() {
     );
 
     // Kill A without restarting it: drop its sockets AND replace the
-    // speaker with an inert one (no Hellos, no engine — the harness
+    // speaker with an inert one (no Hellos, no engine - the harness
     // never pumps a speaker whose engine is not driven here).
     lab.speakers[0].conns.clear();
     lab.ports.remove(&IpAddr::V4([127, 0, 0, 1]));

@@ -53,16 +53,16 @@ pub enum NextHopKind {
 pub struct NextHop(pub NextHopKind);
 
 /// Whether an IPv4 next-hop value names anything but a usable unicast
-/// host address — RFC 4271 §6.3's "valid IP host address" for the
+/// host address - RFC 4271 section 6.3's "valid IP host address" for the
 /// NEXT_HOP attribute. The set is the two blocks that can never name
-/// one host: `0.0.0.0/8` ("this network" — the addresses are not
+/// one host: `0.0.0.0/8` ("this network" - the addresses are not
 /// assignable to an interface) and `224.0.0.0/4` (multicast group
 /// addresses, unusable as a unicast next hop).
 ///
 /// `127.0.0.0/8` stays admissible, a deliberate divergence from
 /// FRRouting's default (`ipv4_martian` also withdraws loopback unless
 /// `allow-martian-nexthop` is set): the loopback blocks are the
-/// standard laboratory transport — two daemons (or a daemon and a
+/// standard laboratory transport - two daemons (or a daemon and a
 /// BIRD/FRR reference peer, the shape every lab under
 /// `tests/interop/` drives) peering over `127.x` addresses name each
 /// other as next hops, and FRR's own escape knob exists for exactly
@@ -70,13 +70,13 @@ pub struct NextHop(pub NextHopKind);
 /// the policy layer's `reject_invalid_next_hop`. BIRD has no
 /// decode-time validation at all (its `bgp_decode_next_hop_ip`
 /// carries a `// XXXX validate next hop` placeholder).
-/// `240.0.0.0/4` also stays usable — the reserved-block reclamation
+/// `240.0.0.0/4` also stays usable - the reserved-block reclamation
 /// drafts (draft-schoen-intarea-unicast-240) FRRouting follows keep
 /// class E assignable.
 ///
 /// A martian here makes the attribute's value syntactically incorrect
-/// under §6.3 — a NOTIFICATION case the base text spells "Invalid
-/// NEXT_HOP Attribute". RFC 7606 §5.2(e) reclassifies exactly this
+/// under section 6.3 - a NOTIFICATION case the base text spells "Invalid
+/// NEXT_HOP Attribute". RFC 7606 section 5.2(e) reclassifies exactly this
 /// session-reset case to "treat-as-withdraw", so the value the caller
 /// holds should withdraw the message's routes and keep the session.
 pub fn is_martian_v4(octets: &[u8; 4]) -> bool {
@@ -103,19 +103,18 @@ impl NextHop {
         }
     }
 
-    /// Decode a well-known NEXT_HOP attribute (RFC 4271 §5.1.3).
+    /// Decode a well-known NEXT_HOP attribute (RFC 4271 section 5.1.3).
     ///
     /// Wire widths:
     /// - 4 bytes: IPv4 next-hop (the historical default for IPv4 NLRI).
-    /// - 16 bytes: not a legal well-known NEXT_HOP form — RFC 4271
-    ///   §5.1.3 fixes the width at 4 octets and RFC 5549 §3 extends
-    ///   only MP_REACH_NLRI, never this attribute. The branch decodes
-    ///   the 16-octet field as `V4OverV6` so the codec can represent
-    ///   what a non-conformant speaker sent (MRT replay, packet
-    ///   capture); the FSM's RFC 7606 validator rejects it as
-    ///   malformed before it reaches route state.
+    /// - 16 bytes: not a legal well-known NEXT_HOP form - RFC 4271 section
+    ///   5.1.3 fixes the width at 4 octets and RFC 5549 section 3 extends only
+    ///   MP_REACH_NLRI, never this attribute. The branch decodes the 16-octet
+    ///   field as `V4OverV6` so the codec can represent what a non-conformant
+    ///   speaker sent (MRT replay, packet capture); the FSM's RFC 7606
+    ///   validator rejects it as malformed before it reaches route state.
     ///
-    /// The 32-byte form is not a valid well-known NEXT_HOP encoding — the
+    /// The 32-byte form is not a valid well-known NEXT_HOP encoding - the
     /// MP_REACH_NLRI `V6GlobalLinkLocal` (global + link-local) form lives
     /// behind the MP_REACH attribute, not NEXT_HOP.
     pub fn decode(b: &[u8]) -> Option<Self> {
@@ -126,7 +125,7 @@ impl NextHop {
                 Some(Self::from_v4(a))
             }
             16 => {
-                // RFC 5549 §3: IPv6 next-hop for IPv4 NLRI.
+                // RFC 5549 section 3: IPv6 next-hop for IPv4 NLRI.
                 let mut a = [0u8; 16];
                 a.copy_from_slice(b);
                 Some(Self::from_v4_over_v6(a))
@@ -205,7 +204,7 @@ impl Aggregator {
     }
 }
 
-/// ORIGINATOR_ID path attribute (RFC 4456 §8).
+/// ORIGINATOR_ID path attribute (RFC 4456 section 8).
 ///
 /// A 4-byte BGP Identifier carried by a route-reflected route; the
 /// originator is the BGP speaker that first injected the route into
@@ -214,7 +213,7 @@ impl Aggregator {
 ///
 /// The attribute is optional non-transitive (flags `0x80`); a
 /// route-reflector creates it only when it is absent, and never
-/// overwrites an existing value (RFC 4456 §8 p3).
+/// overwrites an existing value (RFC 4456 section 8 p3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct OriginatorId(pub RouterId);
 
@@ -230,7 +229,7 @@ impl OriginatorId {
     }
 
     /// Decode the 4-byte wire form. Returns `None` for any other
-    /// length — RFC 4456 §8 fixes ORIGINATOR_ID at exactly 4 bytes.
+    /// length - RFC 4456 section 8 fixes ORIGINATOR_ID at exactly 4 bytes.
     pub fn decode(b: &[u8]) -> Option<Self> {
         if b.len() != 4 {
             return None;
@@ -249,7 +248,7 @@ impl OriginatorId {
     }
 }
 
-/// CLUSTER_LIST path attribute (RFC 4456 §8).
+/// CLUSTER_LIST path attribute (RFC 4456 section 8).
 ///
 /// A sequence of 4-byte CLUSTER_ID values tracing the reflection
 /// path the route has taken. A route-reflector prepends its local
@@ -269,19 +268,19 @@ impl ClusterList {
         Self::default()
     }
 
-    /// Push a CLUSTER_ID at the front of the list (RFC 4456 §8
+    /// Push a CLUSTER_ID at the front of the list (RFC 4456 section 8
     /// "MUST prepend the local CLUSTER_ID").
     pub fn prepend(&mut self, id: RouterId) {
         self.0.insert(0, id);
     }
 
-    /// True when `id` is anywhere in the list (RFC 4456 §8 loop check).
+    /// True when `id` is anywhere in the list (RFC 4456 section 8 loop check).
     pub fn contains(&self, id: RouterId) -> bool {
         self.0.contains(&id)
     }
 
     /// Decode the wire form. Returns `None` when the length is not
-    /// a multiple of 4 (RFC 4456 §8 fixes CLUSTER_ID at 4 bytes).
+    /// a multiple of 4 (RFC 4456 section 8 fixes CLUSTER_ID at 4 bytes).
     pub fn decode(b: &[u8]) -> Option<Self> {
         if !b.len().is_multiple_of(4) {
             return None;
@@ -315,16 +314,16 @@ impl ClusterList {
 /// administrative domain's end-to-end IGP distance so BGP can
 /// select paths by metric across contiguous ASes under one
 /// administration. The attribute is optional non-transitive
-/// (flags `0x80`); its value field is a TLV stream (RFC 7311 §3):
+/// (flags `0x80`); its value field is a TLV stream (RFC 7311 section 3):
 ///
-/// - Type 1 — AIGP: an 8-byte big-endian unsigned integer, the
+/// - Type 1 - AIGP: an 8-byte big-endian unsigned integer, the
 ///   accumulated metric.
-/// - Other types: preserved verbatim by the codec (RFC 7311 §3 p5:
+/// - Other types: preserved verbatim by the codec (RFC 7311 section 3 p5:
 ///   "an AIGP TLV that is not understood MUST be preserved") so the
 ///   attribute round-trips byte-for-byte.
 ///
-/// The typed view surfaces the *accumulated metric* — the value of
-/// the **first** type-1 TLV. RFC 7311 §3: an attribute SHOULD carry
+/// The typed view surfaces the *accumulated metric* - the value of
+/// the **first** type-1 TLV. RFC 7311 section 3: an attribute SHOULD carry
 /// no more than one AIGP TLV, and "if it contains more than one
 /// AIGP TLV, only the first one is used"; any later AIGP TLVs are
 /// passed along unchanged. The codec preserves the raw bytes, so
@@ -336,7 +335,7 @@ impl ClusterList {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, PartialOrd, Ord)]
 pub struct Aigp(pub u64);
 
-/// AIGP TLV type codes (RFC 7311 §3, IANA "BGP AIGP TLV Types"
+/// AIGP TLV type codes (RFC 7311 section 3, IANA "BGP AIGP TLV Types"
 /// registry). The Type field is a single octet.
 pub const AIGP_TLV_AIGP: u8 = 1;
 
@@ -352,16 +351,16 @@ impl Aigp {
     }
 
     /// Decode the AIGP attribute's value field (a TLV stream) and
-    /// return the accumulated metric — the 8-byte big-endian value
-    /// of the **first** type-1 (AIGP) TLV (RFC 7311 §3). Returns
+    /// return the accumulated metric - the 8-byte big-endian value
+    /// of the **first** type-1 (AIGP) TLV (RFC 7311 section 3). Returns
     /// `None` when the TLV stream is malformed (a TLV length runs
     /// past the end of the attribute, the length is below its
     /// 3-octet header, or a type-1 TLV is not the fixed 11-octet
     /// form). Unknown TLV types are skipped, and duplicate type-1
     /// TLVs are not an error, preserving forward compatibility
-    /// (RFC 7311 §3.2).
+    /// (RFC 7311 section 3.2).
     ///
-    /// An empty value field decodes to `Aigp(0)` — RFC 7311 does not
+    /// An empty value field decodes to `Aigp(0)` - RFC 7311 does not
     /// forbid an AIGP attribute without an AIGP TLV, and a
     /// non-originator that receives one cannot add to a metric that
     /// does not exist, so the attribute is treated as "present,
@@ -373,14 +372,14 @@ impl Aigp {
         let mut i = 0;
         while i < bytes.len() {
             // TLV header: 1-octet type + 2-octet length (RFC 7311
-            // §3, Figure 1).
+            // section 3, Figure 1).
             if i + 3 > bytes.len() {
                 return None;
             }
             let tlv_type = bytes[i];
             let tlv_len = u16::from_be_bytes([bytes[i + 1], bytes[i + 2]]) as usize;
             // The length field includes the Type and Length fields;
-            // the minimum is 3 (RFC 7311 §3).
+            // the minimum is 3 (RFC 7311 section 3).
             if tlv_len < 3 {
                 return None;
             }
@@ -390,7 +389,7 @@ impl Aigp {
                 return None;
             }
             if tlv_type == AIGP_TLV_AIGP {
-                // RFC 7311 §3: the AIGP TLV is Type 1, Length 11,
+                // RFC 7311 section 3: the AIGP TLV is Type 1, Length 11,
                 // and an 8-octet value.
                 if tlv_len != 11 {
                     return None;
@@ -413,8 +412,8 @@ impl Aigp {
 
     /// Encode a single type-1 AIGP TLV carrying `self.0` as the
     /// accumulated metric. Originators emit exactly one type-1 TLV
-    /// (RFC 7311 §3.4.1); non-originators modify the existing
-    /// TLV's value in place (§3.4.3) rather than appending.
+    /// (RFC 7311 section 3.4.1); non-originators modify the existing
+    /// TLV's value in place (section 3.4.3) rather than appending.
     pub fn encode(self) -> Vec<u8> {
         let mut out = Vec::with_capacity(11);
         out.push(AIGP_TLV_AIGP); // type
@@ -424,7 +423,7 @@ impl Aigp {
     }
 }
 
-/// PMSI Tunnel attribute (RFC 6514 §5).
+/// PMSI Tunnel attribute (RFC 6514 section 5).
 ///
 /// The P-Multicast Service Interface Tunnel attribute carries the
 /// provider-tunnel binding a BGP UPDATE advertises for an MVPN
@@ -446,65 +445,65 @@ impl Aigp {
 /// +---------------------------------+
 /// ```
 ///
-/// The Flags byte defines one bit (RFC 6514 §5): bit 0 = Leaf
+/// The Flags byte defines one bit (RFC 6514 section 5): bit 0 = Leaf
 /// Information Required (`L`). Bits 7..1 are reserved and MUST be
 /// zero on originate. The Tunnel Type field selects the
 /// provider-tunnel technology; the codec preserves every Tunnel
 /// Type value (the BIRD filter surfaces the attribute as a presence
 /// probe, not a structured value, so an unknown Tunnel Type still
-/// round-trips byte-for-byte). The MPLS Label is the RFC 3032 §2.1
-/// 3-octet label encoding — the high-order 20 bits are the label
+/// round-trips byte-for-byte). The MPLS Label is the RFC 3032 section 2.1
+/// 3-octet label encoding - the high-order 20 bits are the label
 /// value, the low 3 bits are the EXP, the low 1 bit is the
 /// End-of-Stack flag; the codec surfaces the 20-bit label value
 /// and re-emits the full 3-byte wire form on encode (an all-zero
 /// field means "no MPLS label").
 ///
 /// `PathAttribute::value` stores the raw attribute bytes verbatim,
-/// so any well-formed attribute round-trips byte-for-byte —
+/// so any well-formed attribute round-trips byte-for-byte -
 /// including attributes whose Tunnel Type the codec does not
 /// interpret and attributes whose Flags violate the "MUST be zero
 /// on originate" constraint. This type is the typed view the filter
 /// DSL's `bgp.pmsi_tunnel` field reads.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct PmsiTunnel {
-    /// The attribute's Flags byte (RFC 6514 §5). Only bit 0 (L =
+    /// The attribute's Flags byte (RFC 6514 section 5). Only bit 0 (L =
     /// Leaf Information Required) is defined; the codec preserves
     /// every bit so a Flags value that violates the "MUST be zero
     /// on originate" constraint still round-trips byte-for-byte.
     /// [`Self::leaf_info_required`] is the named accessor for the L
     /// bit.
     pub flags: u8,
-    /// The Tunnel Type byte (RFC 6514 §5). The named values live
+    /// The Tunnel Type byte (RFC 6514 section 5). The named values live
     /// in the [`TUNNEL_TYPE_*`](self#constants) constants.
     pub tunnel_type: u8,
     /// The 20-bit MPLS label value extracted from the high-order
     /// bits of the 3-octet MPLS Label field. An all-zero field
-    /// decodes to `0` ("no MPLS label" per RFC 6514 §5).
+    /// decodes to `0` ("no MPLS label" per RFC 6514 section 5).
     pub mpls_label: u32,
-    /// The variable-length Tunnel Identifier (RFC 6514 §5). Its
+    /// The variable-length Tunnel Identifier (RFC 6514 section 5). Its
     /// syntax depends on `tunnel_type`; the codec preserves the
     /// bytes verbatim.
     pub tunnel_id: Vec<u8>,
 }
 
-/// Flags bit 0 of the PMSI Tunnel attribute (RFC 6514 §5).
+/// Flags bit 0 of the PMSI Tunnel attribute (RFC 6514 section 5).
 pub const PMSI_FLAG_LEAF_INFO_REQUIRED: u8 = 0b0000_0001;
 
-/// RFC 6514 §5 — Tunnel Type "No tunnel information present".
+/// RFC 6514 section 5 - Tunnel Type "No tunnel information present".
 pub const TUNNEL_TYPE_NO_INFO: u8 = 0;
-/// RFC 6514 §5 — Tunnel Type "RSVP-TE P2MP LSP".
+/// RFC 6514 section 5 - Tunnel Type "RSVP-TE P2MP LSP".
 pub const TUNNEL_TYPE_RSVP_TE_P2MP: u8 = 1;
-/// RFC 6514 §5 — Tunnel Type "mLDP P2MP LSP".
+/// RFC 6514 section 5 - Tunnel Type "mLDP P2MP LSP".
 pub const TUNNEL_TYPE_MLDP_P2MP: u8 = 2;
-/// RFC 6514 §5 — Tunnel Type "PIM-SSM Tree".
+/// RFC 6514 section 5 - Tunnel Type "PIM-SSM Tree".
 pub const TUNNEL_TYPE_PIM_SSM: u8 = 3;
-/// RFC 6514 §5 — Tunnel Type "PIM-SM Tree".
+/// RFC 6514 section 5 - Tunnel Type "PIM-SM Tree".
 pub const TUNNEL_TYPE_PIM_SM: u8 = 4;
-/// RFC 6514 §5 — Tunnel Type "BIDIR-PIM Tree".
+/// RFC 6514 section 5 - Tunnel Type "BIDIR-PIM Tree".
 pub const TUNNEL_TYPE_BIDIR_PIM: u8 = 5;
-/// RFC 6514 §5 — Tunnel Type "Ingress Replication".
+/// RFC 6514 section 5 - Tunnel Type "Ingress Replication".
 pub const TUNNEL_TYPE_INGRESS_REPLICATION: u8 = 6;
-/// RFC 6514 §5 — Tunnel Type "mLDP MP2MP LSP".
+/// RFC 6514 section 5 - Tunnel Type "mLDP MP2MP LSP".
 pub const TUNNEL_TYPE_MLDP_MP2MP: u8 = 7;
 
 impl PmsiTunnel {
@@ -522,7 +521,7 @@ impl PmsiTunnel {
     }
 
     /// True when the Leaf Information Required (L) flag is set
-    /// (RFC 6514 §5). A receiver that sees this flag set on an
+    /// (RFC 6514 section 5). A receiver that sees this flag set on an
     /// Inter-As I-PMSI A-D route or an S-PMSI A-D route originates
     /// a Leaf A-D route in response.
     pub const fn leaf_info_required(&self) -> bool {
@@ -530,10 +529,10 @@ impl PmsiTunnel {
     }
 
     /// Decode the PMSI Tunnel attribute's value field (RFC 6514
-    /// §5). Returns `None` when the value is shorter than the
+    /// section 5). Returns `None` when the value is shorter than the
     /// 5-byte header (Flags + Tunnel Type + MPLS Label), or when
     /// the Tunnel Identifier length is inconsistent with the Tunnel
-    /// Type's hard rule — Tunnel Type 0 ("No tunnel information
+    /// Type's hard rule - Tunnel Type 0 ("No tunnel information
     /// present") MUST carry no Tunnel Identifier, and Tunnel Type
     /// 6 ("Ingress Replication") MUST carry a 4-byte (IPv4) or
     /// 16-byte (IPv6) endpoint address. Every other Tunnel Type
@@ -548,7 +547,7 @@ impl PmsiTunnel {
         }
         let flags = bytes[0];
         let tunnel_type = bytes[1];
-        // RFC 3032 §2.1: 3-byte label field = 20-bit label +
+        // RFC 3032 section 2.1: 3-byte label field = 20-bit label +
         // 3-bit EXP + 1-bit S. The high-order 20 bits are the
         // label value; the low 4 bits are encoding overhead the
         // codec surfaces only through the encoded wire form on
@@ -581,7 +580,7 @@ impl PmsiTunnel {
     /// shift). The codec preserves the raw bytes verbatim at the
     /// `PathAttribute::value` level so a PMSI Tunnel attribute a
     /// peer sent with non-zero EXP/S bits round-trips byte-exact
-    /// through the codec — this encoder is for originating a fresh
+    /// through the codec - this encoder is for originating a fresh
     /// attribute, not for round-tripping a received one.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(5 + self.tunnel_id.len());
@@ -613,7 +612,7 @@ mod tests {
 
     #[test]
     fn originator_id_rejects_wrong_widths() {
-        // RFC 4456 §8 fixes ORIGINATOR_ID at 4 bytes; any other
+        // RFC 4456 section 8 fixes ORIGINATOR_ID at 4 bytes; any other
         // width is malformed.
         assert!(OriginatorId::decode(&[]).is_none());
         assert!(OriginatorId::decode(&[1, 2, 3]).is_none());
@@ -633,7 +632,7 @@ mod tests {
     #[test]
     fn cluster_list_roundtrips_three_ids() {
         let mut list = ClusterList::new();
-        // RFC 4456 §8: prepend on every reflection, so the most
+        // RFC 4456 section 8: prepend on every reflection, so the most
         // recent cluster ends up first.
         list.prepend(RouterId::from_v4([10, 0, 3, 1]));
         list.prepend(RouterId::from_v4([10, 0, 2, 1]));
@@ -649,7 +648,7 @@ mod tests {
 
     #[test]
     fn cluster_list_rejects_partial_tail() {
-        // RFC 4456 §8 fixes CLUSTER_ID at 4 bytes; a 5-byte body
+        // RFC 4456 section 8 fixes CLUSTER_ID at 4 bytes; a 5-byte body
         // is malformed.
         assert!(ClusterList::decode(&[1, 2, 3, 4, 5]).is_none());
         // A multiple of 4 always decodes (including zero).
@@ -685,7 +684,7 @@ mod tests {
             bytes in prop::collection::vec(0u8..=255, 0..=64)
         ) {
             // The decoder must either return Some (4-byte input) or
-            // None (any other width) — never panic.
+            // None (any other width) - never panic.
             let decoded = OriginatorId::decode(&bytes);
             if let Some(id) = decoded {
                 // Round-trip contract: encode is the inverse of decode
@@ -726,13 +725,13 @@ mod tests {
         fn aigp_decode_never_panics(
             bytes in prop::collection::vec(0u8..=255, 0..=256)
         ) {
-            // The decoder must return Some or None — never panic —
+            // The decoder must return Some or None - never panic -
             // for any byte slice. A None means the TLV stream was
             // malformed (a length runs past the end, or a type-1 TLV
             // value is not 8 bytes).
             let decoded = Aigp::decode(&bytes);
             if let Some(aigp) = decoded {
-                // The accumulated metric is a u64 — every accepted
+                // The accumulated metric is a u64 - every accepted
                 // input decodes to a finite value.
                 let _ = aigp.metric();
             }
@@ -765,7 +764,7 @@ mod tests {
     #[test]
     fn aigp_empty_value_decodes_as_zero() {
         // An empty AIGP attribute value field decodes to Aigp(0)
-        // — RFC 7311 does not forbid an empty value, and a
+        // - RFC 7311 does not forbid an empty value, and a
         // non-originator cannot add to a metric that does not exist.
         let back = Aigp::decode(&[]).expect("empty value decodes");
         assert_eq!(back, Aigp::from_metric(0));
@@ -773,7 +772,7 @@ mod tests {
 
     #[test]
     fn aigp_unknown_tlv_skipped_metric_preserved() {
-        // RFC 7311 §3.2: an unknown TLV MUST NOT make the attribute
+        // RFC 7311 section 3.2: an unknown TLV MUST NOT make the attribute
         // malformed. The typed view skips it; the codec preserves
         // the raw bytes.
         // Build: [unknown type-99 TLV] [type-1 TLV metric=100].
@@ -787,7 +786,7 @@ mod tests {
 
     #[test]
     fn aigp_uses_first_type1_tlv() {
-        // RFC 7311 §3: "if it contains more than one AIGP TLV, only
+        // RFC 7311 section 3: "if it contains more than one AIGP TLV, only
         // the first one is used". Later TLVs are passed along
         // unchanged and do not contribute to the metric.
         let mut wire = Aigp::from_metric(100).encode();
@@ -799,14 +798,14 @@ mod tests {
     #[test]
     fn aigp_no_type1_tlv_decodes_as_zero() {
         // An attribute carrying only unknown TLVs has no AIGP TLV;
-        // RFC 7311 §3.2 does not make it malformed.
+        // RFC 7311 section 3.2 does not make it malformed.
         let wire = [99u8, 0, 3]; // type 99, length 3, empty value
         assert_eq!(Aigp::decode(&wire), Some(Aigp::from_metric(0)));
     }
 
     #[test]
     fn aigp_rejects_truncated_tlv_header() {
-        // 2 bytes — not enough for the 3-byte TLV header.
+        // 2 bytes - not enough for the 3-byte TLV header.
         assert!(Aigp::decode(&[1, 0]).is_none());
     }
 
@@ -820,7 +819,7 @@ mod tests {
 
     #[test]
     fn aigp_rejects_length_below_header() {
-        // RFC 7311 §3: the length includes the Type and Length
+        // RFC 7311 section 3: the length includes the Type and Length
         // fields, so its minimum is 3.
         assert!(Aigp::decode(&[99, 0, 2]).is_none());
     }
@@ -846,14 +845,14 @@ mod tests {
     /// `PathAttributes::aigp` reads by tag through the typed
     /// accessor and stays `None` on the absent and malformed cases.
     /// Mirrors the `path_attributes_otc_accessor_round_trips` test
-    /// in `role::otc` — the codec half of the `bgp.aigp` filter DSL
+    /// in `role::otc` - the codec half of the `bgp.aigp` filter DSL
     /// field (RFC 7311).
     #[test]
     fn path_attributes_aigp_accessor_round_trips() {
         use crate::path::{AttrType, PathAttrFlags, PathAttribute, PathAttributes};
 
         let mut attrs = PathAttributes::new();
-        // Absent — None on both `aigp()` and `has_aigp()`.
+        // Absent - None on both `aigp()` and `has_aigp()`.
         assert!(attrs.aigp().is_none());
         assert!(!attrs.has_aigp());
 
@@ -870,7 +869,7 @@ mod tests {
         assert_eq!(a.metric(), 64512);
         assert!(attrs.has_aigp());
 
-        // Present, metric 0 — "set but zero". `aigp()` returns
+        // Present, metric 0 - "set but zero". `aigp()` returns
         // `Some(Aigp(0))`; `has_aigp()` reports presence. This is
         // the case `defined(bgp.aigp)` in the filter DSL must
         // distinguish from "absent".
@@ -885,7 +884,7 @@ mod tests {
         assert_eq!(attrs_zero.aigp(), Some(Aigp::from_metric(0)));
         assert!(attrs_zero.has_aigp());
 
-        // Empty value field — decodes to `Aigp(0)` (RFC 7311 does
+        // Empty value field - decodes to `Aigp(0)` (RFC 7311 does
         // not forbid an empty value). `has_aigp()` reports presence;
         // `aigp()` reports `Some(Aigp(0))`.
         let mut attrs_empty = PathAttributes::new();
@@ -899,7 +898,7 @@ mod tests {
         assert_eq!(attrs_empty.aigp(), Some(Aigp::from_metric(0)));
         assert!(attrs_empty.has_aigp());
 
-        // Malformed TLV stream — None on `aigp()`, but `has_aigp()`
+        // Malformed TLV stream - None on `aigp()`, but `has_aigp()`
         // still reports presence (the attribute is on the route; only
         // the value is unreadable). Mirrors the `otc()` accessor's
         // behaviour on a malformed width.
@@ -915,11 +914,11 @@ mod tests {
         assert!(attrs_bad.has_aigp());
     }
 
-    // ---- RFC 6514 §5: PMSI Tunnel attribute ----
+    // ---- RFC 6514 section 5: PMSI Tunnel attribute ----
 
     #[test]
     fn pmsi_tunnel_roundtrips_no_info() {
-        // Tunnel Type 0 ("No tunnel information present") — the
+        // Tunnel Type 0 ("No tunnel information present") - the
         // attribute carries no Tunnel Identifier; the codec round-
         // trips the 5-byte header verbatim.
         let p = PmsiTunnel::new(0, TUNNEL_TYPE_NO_INFO, 0, Vec::new());
@@ -945,8 +944,8 @@ mod tests {
         assert_eq!(wire[0], 0b0000_0001);
         assert_eq!(wire[1], 6);
         // The 24-bit label field carries the 20-bit label value
-        // in its high-order 20 bits (RFC 3032 §2.1). 64512 =
-        // 0x0FC00; <<4 = 0x0FC000 → bytes [0x0F, 0xC0, 0x00].
+        // in its high-order 20 bits (RFC 3032 section 2.1). 64512 =
+        // 0x0FC00; <<4 = 0x0FC000 -> bytes [0x0F, 0xC0, 0x00].
         assert_eq!(&wire[2..5], &[0x0F, 0xC0, 0x00]);
         let back = PmsiTunnel::decode(&wire).expect("ingress replication decodes");
         assert_eq!(back, p);
@@ -967,10 +966,10 @@ mod tests {
 
     #[test]
     fn pmsi_tunnel_unknown_type_round_trips_verbatim() {
-        // RFC 6514 §5: an undefined Tunnel Type is malformed in
+        // RFC 6514 section 5: an undefined Tunnel Type is malformed in
         // the spec sense but BIRD's decoder accepts it and sets
         // the Partial bit. The lr codec preserves the bytes
-        // verbatim so the attribute round-trips byte-for-byte —
+        // verbatim so the attribute round-trips byte-for-byte -
         // the typed view does not interpret the Tunnel
         // Identifier. This is the byte-exact contract that
         // matches AIGP's "unknown TLV preserved" behaviour.
@@ -1002,7 +1001,7 @@ mod tests {
 
     #[test]
     fn pmsi_tunnel_rejects_truncated_header() {
-        // 4 bytes — the 5-byte minimum (Flags + Tunnel Type +
+        // 4 bytes - the 5-byte minimum (Flags + Tunnel Type +
         // MPLS Label) is missing.
         assert!(PmsiTunnel::decode(&[0, 0, 0, 0]).is_none());
         assert!(PmsiTunnel::decode(&[]).is_none());
@@ -1011,7 +1010,7 @@ mod tests {
     #[test]
     fn pmsi_tunnel_rejects_no_info_with_tunnel_id() {
         // Tunnel Type 0 MUST carry no Tunnel Identifier
-        // (RFC 6514 §5).
+        // (RFC 6514 section 5).
         let mut wire = vec![0, TUNNEL_TYPE_NO_INFO, 0, 0, 0];
         wire.push(0xaa);
         assert!(PmsiTunnel::decode(&wire).is_none());
@@ -1020,7 +1019,7 @@ mod tests {
     #[test]
     fn pmsi_tunnel_rejects_ingress_replication_wrong_endpoint_width() {
         // Tunnel Type 6 MUST carry a 4-byte (IPv4) or 16-byte
-        // (IPv6) endpoint address (RFC 6514 §5). A 5-byte
+        // (IPv6) endpoint address (RFC 6514 section 5). A 5-byte
         // endpoint is malformed.
         let mut wire = vec![0, TUNNEL_TYPE_INGRESS_REPLICATION, 0, 0, 0];
         wire.extend_from_slice(&[10, 0, 0, 1, 0]);
@@ -1032,7 +1031,7 @@ mod tests {
         use crate::path::{AttrType, PathAttrFlags, PathAttribute, PathAttributes};
 
         let mut attrs = PathAttributes::new();
-        // Absent — None on `pmsi_tunnel()`, false on
+        // Absent - None on `pmsi_tunnel()`, false on
         // `has_pmsi_tunnel()`.
         assert!(attrs.pmsi_tunnel().is_none());
         assert!(!attrs.has_pmsi_tunnel());
@@ -1057,7 +1056,7 @@ mod tests {
         assert!(back.leaf_info_required());
         assert!(attrs.has_pmsi_tunnel());
 
-        // Malformed value (truncated header) — None on
+        // Malformed value (truncated header) - None on
         // `pmsi_tunnel()`, but `has_pmsi_tunnel()` still reports
         // presence (the attribute is on the route; only the value
         // is unreadable). Mirrors the AIGP accessor's behaviour
@@ -1075,7 +1074,7 @@ mod tests {
     proptest! {
         /// CONTRIBUTING.md: a new wire codec needs a fuzz target or
         /// a proptest strategy. The decoder must never panic on
-        /// arbitrary byte input — return `Some` (the byte stream
+        /// arbitrary byte input - return `Some` (the byte stream
         /// parsed) or `None` (the byte stream was malformed).
         #[test]
         fn pmsi_tunnel_decode_never_panics(

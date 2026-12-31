@@ -1,21 +1,21 @@
-//! AS_PATH attribute (RFC 4271 §5.1.2 + RFC 4893 §7 AS4_PATH).
+//! AS_PATH attribute (RFC 4271 section 5.1.2 + RFC 4893 section 7 AS4_PATH).
 
 use core::fmt;
 use lr_core::addr::Asn;
 
-/// RFC 6793 §3: the reserved two-octet AS number that stands in for a
+/// RFC 6793 section 3: the reserved two-octet AS number that stands in for a
 /// non-mappable four-octet AS number inside an AS_PATH encoded with
 /// two-octet AS numbers.
 pub const AS_TRANS: u32 = 23_456;
 
-/// RFC 4271 §4.3: the Path Segment Length field is one octet, so a
+/// RFC 4271 section 4.3: the Path Segment Length field is one octet, so a
 /// wire segment carries at most 255 AS numbers. `encode_2` /
 /// `encode_4` split a longer segment into consecutive segments of the
-/// same kind — concatenation preserves an AS_SEQUENCE exactly, and
+/// same kind - concatenation preserves an AS_SEQUENCE exactly, and
 /// consecutive AS_SETs union to the original set (the unordered
-/// semantics of §4.3 are unchanged). Writing the count with a bare
+/// semantics of section 4.3 are unchanged). Writing the count with a bare
 /// `as u8` instead wrapped: a 256-AS path produced a zero-length
-/// segment, which RFC 7606 §7.2 makes malformed — the receiver
+/// segment, which RFC 7606 section 7.2 makes malformed - the receiver
 /// treat-as-withdrew the whole UPDATE.
 pub const MAX_SEGMENT_ASES: usize = 255;
 
@@ -72,10 +72,10 @@ impl AsPath {
         }
     }
 
-    /// Length of the AS_PATH in number of AS hops per RFC 4271 §9.1.2.2(a):
-    /// each AS in an AS_SEQUENCE counts as one and an AS_SET counts as 1
-    /// regardless of how many ASes it contains. AS_CONFED_SEQUENCE and
-    /// AS_CONFED_SET segments are not counted (RFC 5065 §5.3).
+    /// Length of the AS_PATH in number of AS hops per RFC 4271 section
+    /// 9.1.2.2(a): each AS in an AS_SEQUENCE counts as one and an AS_SET counts
+    /// as 1 regardless of how many ASes it contains. AS_CONFED_SEQUENCE and
+    /// AS_CONFED_SET segments are not counted (RFC 5065 section 5.3).
     pub fn length(&self) -> usize {
         self.segments
             .iter()
@@ -90,7 +90,7 @@ impl AsPath {
     /// Length of the AS_PATH counting every member of every segment
     /// (used when the operator opts into counting confederation segments
     /// via `BestPathConfig::count_confed_in_path_len`; the AS_SET rule
-    /// from RFC 4271 §9.1.2.2(a) still applies).
+    /// from RFC 4271 section 9.1.2.2(a) still applies).
     pub fn length_with_confed(&self) -> usize {
         self.segments
             .iter()
@@ -113,7 +113,7 @@ impl AsPath {
     }
 
     /// Every AS number in the path, in wire order, every segment kind
-    /// flattened — AS_SET and AS_CONFED_SET members each become one
+    /// flattened - AS_SET and AS_CONFED_SET members each become one
     /// element. This is the view an AS-path filter matches against:
     /// FRR's `bgp as-path access-list` translates `_` into
     /// `(^|[,{}() ]|$)` (`bgpd/bgp_regex.c`) and runs the regex over the
@@ -129,12 +129,12 @@ impl AsPath {
 
     /// The route's origin AS for prefix-origin validation (RFC 6811):
     /// the rightmost AS of the final AS_SEQUENCE, or `None` when the
-    /// path is empty or ends in an AS_SET — an aggregate's origin is
+    /// path is empty or ends in an AS_SET - an aggregate's origin is
     /// a set, not a single AS, so no origin can be validated
     /// (FRR `bgp_rpki.c` `rpki_validate_prefix` returns NOTFOUND for
     /// the same case). A path ending in AS_CONFED_* is likewise not
     /// externally originated; FRR falls back to the local AS there,
-    /// which the caller must know — this method returns `None` and
+    /// which the caller must know - this method returns `None` and
     /// the caller decides.
     pub fn origin_as(&self) -> Option<Asn> {
         let last = self.segments.last()?;
@@ -146,24 +146,24 @@ impl AsPath {
 
     /// True if `my_as` appears anywhere in the path (AS loop): any
     /// segment kind, sequence or set, confederation included. RFC 4271
-    /// §9.1.2: "AS loop detection is done by scanning the full AS path
-    /// (as specified in the AS_PATH attribute)" — an aggregate that
-    /// folded the local AS into an AS_SET (§9.2.4.2) is as much a loop
+    /// section 9.1.2: "AS loop detection is done by scanning the full AS path
+    /// (as specified in the AS_PATH attribute)" - an aggregate that
+    /// folded the local AS into an AS_SET (section 9.2.4.2) is as much a loop
     /// as a sequence containing it.
     pub fn loop_check(&self, my_as: Asn) -> bool {
         self.segments.iter().any(|s| s.ases.contains(&my_as))
     }
 
-    /// Prepend an AS at the start of the path (RFC 4271 §5.1.2).
+    /// Prepend an AS at the start of the path (RFC 4271 section 5.1.2).
     /// Extend the first segment if it is a sequence with room.
     pub fn prepend(&mut self, as_: Asn) {
         self.prepend_to_path(AsPathType::Sequence, as_);
     }
 
-    /// Prepend `as` as an `AS_CONFED_SEQUENCE` segment (RFC 5065 §4.1(b)):
-    /// used when advertising to a peer in another Member-AS of the same
-    /// confederation. The local AS is recorded in a confederation segment so
-    /// it is invisible to peers outside the confederation after the
+    /// Prepend `as` as an `AS_CONFED_SEQUENCE` segment (RFC 5065 section
+    /// 4.1(b)): used when advertising to a peer in another Member-AS of the
+    /// same confederation. The local AS is recorded in a confederation segment
+    /// so it is invisible to peers outside the confederation after the
     /// confederation identifier is substituted on egress (see
     /// [`AsPath::strip_confed`]).
     ///
@@ -189,11 +189,11 @@ impl AsPath {
     }
 
     /// Remove every `AS_CONFED_SEQUENCE` / `AS_CONFED_SET` segment in place
-    /// (RFC 5065 §4.1(c)(1)). A speaker advertising to a peer outside its
-    /// confederation MUST strip the confederation-private segments: leaving
+    /// (RFC 5065 section 4.1(c)(1)). A speaker advertising to a peer outside
+    /// its confederation MUST strip the confederation-private segments: leaving
     /// them on the wire is a malformed-AS_PATH error that resets the session
-    /// (RFC 4271 §6.3, RFC 5065 §5). Returns `true` if any segment was
-    /// removed so the caller can decide whether to re-encode.
+    /// (RFC 4271 section 6.3, RFC 5065 section 5). Returns `true` if any
+    /// segment was removed so the caller can decide whether to re-encode.
     pub fn strip_confed(&mut self) -> bool {
         let before = self.segments.len();
         self.segments
@@ -204,7 +204,7 @@ impl AsPath {
     /// True if the path carries any confederation-private segment
     /// (`AS_CONFED_SEQUENCE` / `AS_CONFED_SET`). Used by the ingress
     /// validator: a peer that is not a member of the local confederation
-    /// MUST NOT send these (RFC 5065 §5).
+    /// MUST NOT send these (RFC 5065 section 5).
     pub fn has_confed(&self) -> bool {
         self.segments
             .iter()
@@ -232,7 +232,7 @@ impl AsPath {
             let kind = AsPathType::from_u8(b[i])?;
             let count = b[i + 1] as usize;
             i += 2;
-            // RFC 7606 §7.2: a Path Segment Length of zero is a
+            // RFC 7606 section 7.2: a Path Segment Length of zero is a
             // malformed segment. Reject the attribute rather than
             // carrying an empty segment no conforming peer emits.
             if count == 0 {
@@ -256,9 +256,9 @@ impl AsPath {
         Some(out)
     }
 
-    /// Encode with 2-byte ASNs (legacy AS_PATH). Per RFC 6793 §4.2.2
+    /// Encode with 2-byte ASNs (legacy AS_PATH). Per RFC 6793 section 4.2.2
     /// a non-mappable four-octet AS number is represented by AS_TRANS
-    /// (23456), preserving the path-length property — never truncated
+    /// (23456), preserving the path-length property - never truncated
     /// to its low 16 bits.
     pub fn encode_2(&self) -> Vec<u8> {
         let mut out = Vec::new();
@@ -291,9 +291,9 @@ impl AsPath {
     }
 
     /// Whether every AS number is mappable to the two-octet space
-    /// (RFC 6793 §3). A NEW speaker paired with an OLD peer uses this
+    /// (RFC 6793 section 3). A NEW speaker paired with an OLD peer uses this
     /// to decide whether the AS4_PATH attribute carries information
-    /// beyond the two-octet AS_PATH (§4.2.2: AS4_PATH is sent except
+    /// beyond the two-octet AS_PATH (section 4.2.2: AS4_PATH is sent except
     /// when all of the path is mappable).
     pub fn all_mappable(&self) -> bool {
         self.segments
@@ -302,7 +302,7 @@ impl AsPath {
     }
 
     /// The path with every AS_CONFED_SEQUENCE / AS_CONFED_SET segment
-    /// removed (RFC 6793 §4.2.2: those segments are excluded from the
+    /// removed (RFC 6793 section 4.2.2: those segments are excluded from the
     /// AS4_PATH attribute a NEW speaker constructs for an OLD peer).
     /// The non-mutating form of [`Self::strip_confed`].
     pub fn without_confed_segments(&self) -> AsPath {
@@ -318,13 +318,13 @@ impl AsPath {
 }
 
 /// Reconstruct the canonical (4-byte) AS path from the 2-byte AS_PATH and
-/// the AS4_PATH attributes per RFC 6793 §4.2.3.
+/// the AS4_PATH attributes per RFC 6793 section 4.2.3.
 ///
 /// Rules applied:
 /// - If `as4` is absent, the wire path is the answer.
 /// - If the AS_PATH count is smaller than the AS4_PATH count, the AS4_PATH
 ///   is ignored and the wire path is used.
-/// - Otherwise the leading `count(AS_PATH) − count(AS4_PATH)` AS numbers
+/// - Otherwise the leading `count(AS_PATH) - count(AS4_PATH)` AS numbers
 ///   are taken from the wire path and prepended to the AS4_PATH. The
 ///   prefix includes leading and adjacent confederation segments.
 ///

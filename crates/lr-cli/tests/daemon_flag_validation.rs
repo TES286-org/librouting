@@ -97,7 +97,7 @@ fn cli_allow_local_as_typo_fails() {
     assert!(out.contains("bad --allow-local-as 'anY'"), "{out}");
 }
 
-/// RFC 6286 §2.2: a BGP Identifier of 0.0.0.0 is reserved — every
+/// RFC 6286 section 2.2: a BGP Identifier of 0.0.0.0 is reserved - every
 /// FRR or BIRD peer answers the resulting OPEN with Bad BGP
 /// Identifier (2/3), so the session can never form. The daemon names
 /// the mistake at startup instead of running into a dead session

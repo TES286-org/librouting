@@ -1,8 +1,8 @@
-//! End-to-end OSPF external-route tests (RFC 2328 §12.4.3 / §16.4):
-//! type-5 AS-external-LSA origination, AS-scope flooding across an ABR,
-//! type-4 summary-ASBR origination, the external route calculation at a
-//! remote router, the forwarding-address next hop and the un-redistribute
-//! (MaxAge flush) lifecycle.
+//! End-to-end OSPF external-route tests (RFC 2328 section 12.4.3 / section
+//! 16.4): type-5 AS-external-LSA origination, AS-scope flooding across an ABR,
+//! type-4 summary-ASBR origination, the external route calculation at a remote
+//! router, the forwarding-address next hop and the un-redistribute (MaxAge
+//! flush) lifecycle.
 //!
 //! Topology: ASBR-Z (area 1) -- ABR-X (areas 0+1) -- BR-Y (area 0).
 
@@ -20,21 +20,21 @@ const P2P: u8 = 1;
 const STUB: u8 = 3;
 
 // Each router's own interface address on a p2p link, carried as the
-// Router-LSA Link Data (RFC 2328 §A.4.2) so the SPF resolves real
-// first hops (§16.1.1 (5) — a neighbour's address is the Link Data of
+// Router-LSA Link Data (RFC 2328 section A.4.2) so the SPF resolves real
+// first hops (section 16.1.1 (5) - a neighbour's address is the Link Data of
 // the link it points back at us with).
-const X_BB_IF: u32 = 0x0a00_0001; // ABR-X on the X–Y backbone link
-const Y_BB_IF: u32 = 0x0a00_0002; // BR-Y on the X–Y backbone link
-const X_A1_IF: u32 = 0x0a01_0101; // ABR-X on the X–Z area-1 link
-const Z_A1_IF: u32 = 0x0a01_0102; // ASBR-Z on the X–Z area-1 link
-                                  // A stub network behind ASBR-Z in area 1 — the prefix ABR-X summarizes
+const X_BB_IF: u32 = 0x0a00_0001; // ABR-X on the X-Y backbone link
+const Y_BB_IF: u32 = 0x0a00_0002; // BR-Y on the X-Y backbone link
+const X_A1_IF: u32 = 0x0a01_0101; // ABR-X on the X-Z area-1 link
+const Z_A1_IF: u32 = 0x0a01_0102; // ASBR-Z on the X-Z area-1 link
+                                  // A stub network behind ASBR-Z in area 1 - the prefix ABR-X summarizes
                                   // into the backbone so BR-Y sees an inter-area route.
 const Z_STUB_NET: u32 = 0x0a09_0900;
 const Z_STUB_MASK: u32 = 0xffff_ff00;
 
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`.
-/// The returned instance is finalized — a wire-faithful peer LSA,
-/// which the RFC 2328 §13(1) receive gate requires.
+/// The returned instance is finalized - a wire-faithful peer LSA,
+/// which the RFC 2328 section 13(1) receive gate requires.
 fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
     let mut body = Vec::new();
     body.extend_from_slice(&0u16.to_be_bytes()); // flags
@@ -85,7 +85,7 @@ fn lsu(sender: u32, area: u32, lsas: Vec<Lsa>) -> Vec<u8> {
         .encode_vec(&packet)
         .expect("encode LS-Update");
     // The codec zeroes the packet checksum; the router validates it on
-    // receive (RFC 2328 §8.2), so finalize before feeding.
+    // receive (RFC 2328 section 8.2), so finalize before feeding.
     assert!(lr_ospf::origination::finalize_v2_packet(&mut bytes));
     bytes
 }
@@ -211,7 +211,7 @@ fn ospf_external_propagates_as_scope_with_type4_asbr_leg() {
 
     // BR-Y resolves the external through: type-5 (re-flooded by the ABR
     // at AS scope) + type-4 summary-ASBR (Z via X at metric 5; Y's cost
-    // to X is 3 → internal cost 8). Type-2 metric is the external one.
+    // to X is 3 -> internal cost 8). Type-2 metric is the external one.
     let snap = t.br_y.rib_snapshot();
     let ext = snap
         .iter()
@@ -223,12 +223,12 @@ fn ospf_external_propagates_as_scope_with_type4_asbr_leg() {
         ext.next_hop,
         Some(lr_core::addr::IpAddr::V4([10, 0, 0, 1])),
         "no forwarding address: the next hop is the border router's \
-         address on the type-4 leg toward the ASBR (§16.4 (b))"
+         address on the type-4 leg toward the ASBR (section 16.4 (b))"
     );
 
     // The ABR itself also routes the external (Z intra-reachable in
-    // area 1 at metric 5) — its next hop is the ASBR's own address on
-    // the intra-area leg (§16.4 (a)).
+    // area 1 at metric 5) - its next hop is the ASBR's own address on
+    // the intra-area leg (section 16.4 (a)).
     let snap_x = t.abr.rib_snapshot();
     let ext_x = snap_x
         .iter()
@@ -241,7 +241,7 @@ fn ospf_external_propagates_as_scope_with_type4_asbr_leg() {
         "the ABR's intra-area leg to the ASBR resolves the ASBR address"
     );
 
-    // RFC 2328 §16.4 (2): the ASBR ignores its own AS-external-LSA
+    // RFC 2328 section 16.4 (2): the ASBR ignores its own AS-external-LSA
     // in the route calculation. The redistributed source route (not
     // an OSPF copy) is what stays in the ASBR's RIB.
     let snap_z = t.asbr.rib_snapshot();
@@ -274,9 +274,9 @@ fn ospf_external_type1_sums_internal_and_external_cost() {
 fn ospf_external_forwarding_address_sets_next_hop() {
     let mut t = Topology::new();
 
-    // Forwarding address inside BR-Y's intra-area stub 10.30.30.0/24 —
+    // Forwarding address inside BR-Y's intra-area stub 10.30.30.0/24 -
     // reachable at every computing router, so the external is usable and
-    // the next hop becomes the forwarding address (§16.4 (c)).
+    // the next hop becomes the forwarding address (section 16.4 (c)).
     let mut dest = ExternalDestination::new(external_net(), 40, ExternalMetricType::Type2);
     dest.forwarding_addr = 0x0a1e_1e01; // 10.30.30.1
     assert!(t.asbr.ospf_redistribute(dest));
@@ -337,7 +337,7 @@ fn ospf_external_type1_preferred_over_type2() {
         ExternalMetricType::Type2,
     )));
     // ...must lose to a type-1 from the same prefix advertised by the
-    // ABR itself (§16.4 (6)). ABR-X is an ASBR of its own now.
+    // ABR itself (section 16.4 (6)). ABR-X is an ASBR of its own now.
     assert!(t.abr.ospf_redistribute(ExternalDestination::new(
         external_net(),
         60,
@@ -360,7 +360,7 @@ fn ospf_inter_area_route_carries_the_border_router_next_hop() {
     let t = Topology::new();
 
     // Z's stub behind the ABR: BR-Y reaches it through ABR-X's type-3
-    // summary (§16.2) — the route's next hop must be the border
+    // summary (section 16.2) - the route's next hop must be the border
     // router's address, not None. A `None` next hop never installs
     // into the kernel FIB, which turns every inter-area prefix into a
     // silent blackhole.
@@ -377,6 +377,6 @@ fn ospf_inter_area_route_carries_the_border_router_next_hop() {
     assert_eq!(
         route.next_hop,
         Some(lr_core::addr::IpAddr::V4([10, 0, 0, 1])),
-        "the inter-area route forwards through the border router (§16.2)"
+        "the inter-area route forwards through the border router (section 16.2)"
     );
 }

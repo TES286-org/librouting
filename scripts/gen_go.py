@@ -16,7 +16,7 @@ For each free function ``lr_Y_Z(...)`` not bound to an opaque handle:
   - emits a Go function ``Y_Z(...)`` that calls the C ABI directly.
 
 The generated file is a drop-in addition to the existing
-``bindings/lr-go/*.go`` modules — the existing hand-written wrappers
+``bindings/lr-go/*.go`` modules - the existing hand-written wrappers
 remain authoritative.
 """
 
@@ -47,7 +47,7 @@ _EXCHANGE_PLANE_PREFIXES = (
 )
 
 # Functions whose first handle parameter is consumed (freed or moved)
-# by the C call — the same table gen_cpp.py carries (see the ownership
+# by the C call - the same table gen_cpp.py carries (see the ownership
 # prose next to each declaration in include/lr_ffi.h). A generated
 # wrapper must detach the Go-side handle (`ptr = nil`) right after the
 # call: the runtime finalizer would otherwise free the C-side handle a
@@ -76,7 +76,7 @@ CONSUMED_LATER_PARAMS: dict[str, set[str]] = {
     "lr_bfd_session_set_keyed_auth": {"auth"},
 }
 
-# Functions whose RETURN value is a borrowed pointer — the C side
+# Functions whose RETURN value is a borrowed pointer - the C side
 # keeps ownership (see the ownership prose next to each declaration
 # in include/lr_ffi.h). The value names the handle that outlives the
 # return. A generated wrapper must NOT attach the runtime finalizer:
@@ -97,7 +97,7 @@ BORROWED_RETURNS: dict[str, str] = {
     # place and return the SAME handle ("Returns the same handle" in
     # include/lr_ffi.h). A finalizer on the returned wrapper would
     # free the receiver's handle a second time once the receiver is
-    # collected — the receiver's own finalizer stays the only owner.
+    # collected - the receiver's own finalizer stays the only owner.
     "lr_session_config_with_add_path": "the receiver",
     "lr_session_config_with_extended_next_hop": "the receiver",
     "lr_session_config_with_extended_next_hop_tuple": "the receiver",
@@ -122,7 +122,7 @@ def _raw_local(param_name: str) -> str:
 def existing_go_symbols() -> set[str]:
     """Set of ``lr_*`` C ABI entry points already called by hand-written
     Go files. Excludes ``generated.go`` so that re-running the generator
-    is idempotent — previously-emitted wrappers are regenerated rather
+    is idempotent - previously-emitted wrappers are regenerated rather
     than skipped as if they were hand-written.
     """
     out: set[str] = set()
@@ -152,7 +152,7 @@ def existing_go_types() -> set[str]:
 C_TO_GO_TYPE = {
     "void": "",
     # The call-argument cast needs the CGO name: `C.bool(x)` is
-    # `_Ctype__Bool(x)` — Go's own `bool(x)` does not convert to it
+    # `_Ctype__Bool(x)` - Go's own `bool(x)` does not convert to it
     # (a `bool` parameter reached the generator once before through
     # a hand-corrected output, so the gap only surfaced when the
     # regeneration ran). Return-direction conversion goes through
@@ -205,7 +205,7 @@ def to_go_ptr_type(c_type: str) -> str:
     parameter as `**C.X` (which is also forbidden in cgo) OR use
     a hand-written wrapper that allocates the pointer via C.Calloc.
     For the generated low-level surface, we declare such out-params
-    as `**C.X` — cgo accepts this in function signatures, but not in
+    as `**C.X` - cgo accepts this in function signatures, but not in
     function arguments when passing `unsafe.Pointer`.
 
     To make the generated code buildable, we use `**C.X` for the
@@ -229,7 +229,7 @@ def to_go_ptr_type(c_type: str) -> str:
     else:
         base = "C." + s
     if star_count >= 2:
-        # **C.X is expressible in cgo as a parameter type — the caller
+        # **C.X is expressible in cgo as a parameter type - the caller
         # must allocate `*C.X` and pass `&that`.
         return "*" * star_count + base
     if star_count == 1:
@@ -306,7 +306,7 @@ def to_handle_struct_name_or_cgo(p_type: str) -> str:
         # Generated handle struct.
         return "*" + to_handle_struct_name(p_type)
     if p_type in EXISTING_GO_TYPES and p_type not in HANDLE_SET:
-        # Hand-written struct or value struct — use the cgo type.
+        # Hand-written struct or value struct - use the cgo type.
         return "C." + p_type
     if p_type in EXISTING_GO_TYPES:
         # Hand-written handle struct (e.g. BgpMessage).
@@ -365,7 +365,7 @@ EXISTING_GO_TYPES: set[str] = set()
 # named `handle` instead of `ptr`. Detected by scanning the existing
 # .go files for `type X struct { handle C.lr_*_t; ... }`.
 HANDWRITTEN_HANDLE_FIELD: set[str] = set()
-# Hand-written Go value-type wrappers around C structs —
+# Hand-written Go value-type wrappers around C structs -
 # `type X struct { <field> C.struct_lr_yyy_t; ... }`. The value maps the
 # Go struct name to the field name holding the C struct.
 HANDWRITTEN_VALUE_STRUCTS: dict[str, str] = {}
@@ -400,8 +400,8 @@ def render_call_arg(p: dict, idx: int, handle: str | None = None) -> str:
     # `handle` is only information for param rendering; the receiver
     # itself is consumed by `render_method` (its first handle-typed
     # parameter becomes `x.ptr`). A LATER parameter that happens to
-    # share the receiver's handle type — `lr_best_path_compare(a, b)`,
-    # `lr_bgp_peer_topology_can_advertise(to, from, ...)` — is a
+    # share the receiver's handle type - `lr_best_path_compare(a, b)`,
+    # `lr_bgp_peer_topology_can_advertise(to, from, ...)` - is a
     # distinct argument and must keep its own name; it renders through
     # the regular handle-struct path below (`name.ptr`).
     if "raw" in p:
@@ -411,7 +411,7 @@ def render_call_arg(p: dict, idx: int, handle: str | None = None) -> str:
     c_type = p["type"]
     # For double-pointer out-params (`**C.X`), the caller must pass the
     # address of a pre-allocated `*C.X` variable. We pass the param
-    # through directly — cgo accepts this when the parameter is
+    # through directly - cgo accepts this when the parameter is
     # declared as `**C.X`.
     star_count = 0
     s = c_type.strip()
@@ -477,10 +477,10 @@ def render_method_body(name: str, ret: str, call_args: list[str],
                        detach_on_success: str = "") -> str:
     """Render the body of a generated wrapper.
 
-    ``detach_after_call`` is emitted immediately after the C call —
+    ``detach_after_call`` is emitted immediately after the C call -
     for a consumed *receiver* handle whose box the C side moves
     before it can fail (``CONSUMED_FIRST_HANDLE``). 
-    ``detach_on_success`` is emitted past the error check — for a
+    ``detach_on_success`` is emitted past the error check - for a
     consumed *argument* handle the error paths leave with the caller
     (``CONSUMED_LATER_PARAMS``). Both are Go statements (with
     leading tab, trailing newline).
@@ -533,7 +533,7 @@ def render_method_body(name: str, ret: str, call_args: list[str],
                     + detach_on_success
                     + f"\treturn &{struct_name}{{handle: p}}, nil")
         if name in BORROWED_RETURNS:
-            # The C side keeps ownership — no finalizer. Freeing the
+            # The C side keeps ownership - no finalizer. Freeing the
             # wrapper would free the parent's memory mid-box and the
             # parent's own free would then free it again.
             return _after_call(f"\tp := {call}\n"
@@ -542,7 +542,7 @@ def render_method_body(name: str, ret: str, call_args: list[str],
                     f"\t}}\n"
                     + detach_on_success
                     + f"\twrapped := &{struct_name}{{ptr: p}}\n"
-                    f"\t// Borrowed from the C side — no finalizer here; the\n"
+                    f"\t// Borrowed from the C side - no finalizer here; the\n"
                     f"\t// owner handle frees it. Do not call Free on the wrapper.\n"
                     f"\treturn wrapped, nil")
         return _after_call(f"\tp := {call}\n"
@@ -554,7 +554,7 @@ def render_method_body(name: str, ret: str, call_args: list[str],
                 f"\truntime.SetFinalizer(wrapped, (*{struct_name}).destroy)\n"
                 f"\treturn wrapped, nil")
     if ret.startswith("struct ") and ret.endswith("_t"):
-        # Value struct return — cgo returns the C struct directly.
+        # Value struct return - cgo returns the C struct directly.
         return (f"\tres := {call}\n"
                 f"\treturn res, nil")
     if ret == "const char *" or ret == "char *":
@@ -564,7 +564,7 @@ def render_method_body(name: str, ret: str, call_args: list[str],
                 f"\t}}\n"
                 f"\treturn C.GoString(cp), nil")
     if ret == "const uint8_t *" or ret == "uint8_t *":
-        # Byte pointer return — keep as *C.uint8_t; the caller can
+        # Byte pointer return - keep as *C.uint8_t; the caller can
         # copy via C.GoBytes if needed. Return as `*C.uint8_t` directly.
         return (f"\tres := {call}\n"
                 f"\treturn res, nil")
@@ -633,10 +633,10 @@ def render_method(f: dict, handle: str) -> str:
                              detach_on_success=detach_on_success)
     doc = ""
     if detach_after_call or detach_lines:
-        doc = (f"// {method_name}: the C ABI consumes the passed handle(s) —\n"
+        doc = (f"// {method_name}: the C ABI consumes the passed handle(s) -\n"
                f"// do not Free them or reuse them after this call.\n")
     if name in BORROWED_RETURNS:
-        doc += (f"// {method_name} returns a handle borrowed from {BORROWED_RETURNS[name]} — GC does\n"
+        doc += (f"// {method_name} returns a handle borrowed from {BORROWED_RETURNS[name]} - GC does\n"
                 f"// not free the underlying handle and callers must not call Free\n"
                 f"// on it; {BORROWED_RETURNS[name]} frees it.\n")
     return doc + sig + "\n" + ("\n".join(prelude) + "\n" if prelude else "") + body + "\n}\n"
@@ -681,11 +681,11 @@ def render_constructor(f: dict, handle: str, free_standing: bool = False) -> str
     if consumed_first and f["params"]:
         # The factory's first handle parameter is moved into the
         # returned object (for example `lr_ldp_engine_new` takes the
-        # config handle). Detach it right after the call — the box is
+        # config handle). Detach it right after the call - the box is
         # gone on the C side either way.
         pname = sanitize_ident(f["params"][0].get("name") or "a0")
         detach = f"\t{pname}.ptr = nil // The C ABI consumed the handle.\n"
-        doc = (f"// {factory_name}: the C ABI consumes the {pname} handle —\n"
+        doc = (f"// {factory_name}: the C ABI consumes the {pname} handle -\n"
                f"// do not Free it or reuse it after this call.\n")
     body = (f"\tp := C.{name}({', '.join(call_args)})\n"
             f"{detach}"
@@ -709,7 +709,7 @@ def render_struct_and_free(
     if free_fn is None and info.get("alias_of") and alias_methods is not None:
         # An alias handle (a C typedef of another handle type, e.g.
         # `lr_ospf_nssa_route_vec_t` is `lr_ospf_external_route_vec_t`)
-        # frees through the aliased type's destructor — the producer
+        # frees through the aliased type's destructor - the producer
         # allocates the aliased type and hands the pointer over, so
         # the alias's own method list carries no `_free` and the
         # no-op fallback would leak every allocation.
@@ -759,7 +759,7 @@ def render_free_function(f: dict) -> str:
     body = render_method_body(name, ret, call_args)
     doc = ""
     if name in BORROWED_RETURNS:
-        doc = (f"// {go_name} returns a handle borrowed from {BORROWED_RETURNS[name]} — GC does\n"
+        doc = (f"// {go_name} returns a handle borrowed from {BORROWED_RETURNS[name]} - GC does\n"
                f"// not free the underlying handle and callers must not call Free\n"
                f"// on it; {BORROWED_RETURNS[name]} frees it.\n")
     return doc + sig + "\n" + body + "\n}\n"
@@ -795,7 +795,7 @@ def main() -> int:
           f"handwritten-handle: {len(HANDWRITTEN_HANDLE_FIELD)}, "
           f"value-structs: {len(HANDWRITTEN_VALUE_STRUCTS)}")
     out_lines = []
-    out_lines.append("// Code generated by scripts/gen_go.py — DO NOT EDIT.")
+    out_lines.append("// Code generated by scripts/gen_go.py - DO NOT EDIT.")
     out_lines.append("//")
     out_lines.append("// Low-level Go wrappers for every C ABI entry point in include/lr_ffi.h")
     out_lines.append("// that does not already have a hand-written wrapper in this package.")
@@ -890,14 +890,14 @@ def main() -> int:
             existing_method_names.add((m.group(1), m.group(2)))
     # Hand-written struct types that take a `lr_X_t` opaque handle as
     # their FIRST parameter but the hand-written Go struct doesn't have
-    # a `.ptr` field — these methods need to be skipped from generation
+    # a `.ptr` field - these methods need to be skipped from generation
     # (the hand-written wrappers cover them).
     hand_written_no_ptr: set[str] = set()
     # Also track which hand-written struct types are NOT handle
-    # wrappers at all — they're value-type wrappers around a C struct
+    # wrappers at all - they're value-type wrappers around a C struct
     # (e.g. `type NlriFamily struct { c C.struct_lr_afi_safi_t }`).
     # Methods that take such a value-type wrapper by value can still be
-    # generated — we just need to use the wrapper's `.c` field instead
+    # generated - we just need to use the wrapper's `.c` field instead
     # of `.ptr`.
     hand_written_value_structs: dict[str, str] = {}  # struct name -> C field name
     for path in sorted(GO_DIR.glob("*.go")):
@@ -924,7 +924,7 @@ def main() -> int:
         # The destructor symbol `destroy()` already wraps (and Free()
         # publishes): a raw method spelling of the same function would
         # be a second way to free the handle, and the generic method
-        # renderer does not clear `ptr` after the call — a second
+        # renderer does not clear `ptr` after the call - a second
         # call (or GC after it) would double-free. `lr_osroute_destroy`
         # keeps its raw spelling through CONSUMED_FIRST_HANDLE, which
         # the renderer special-cases to detach; the plain `_free`
@@ -942,7 +942,7 @@ def main() -> int:
                 continue
             # Skip methods whose non-receiver parameters include a
             # hand-written struct that has neither a `.ptr` field, nor
-            # a `handle` field, nor a `c` (value-struct) field — there
+            # a `handle` field, nor a `c` (value-struct) field - there
             # is no way to translate the Go wrapper to a C call.
             skip = False
             if f["params"] and len(f["params"]) >= 2:

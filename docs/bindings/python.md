@@ -37,7 +37,7 @@ shared library, then `dlopen`s that absolute path. It tries, in order:
 
 If neither finds a file, importing raises `RuntimeError("librouting
 shared library not found. Set LIBROUTING_LIB.")`. No `LD_LIBRARY_PATH`
-is consulted — the loader is handed an absolute path, so the dynamic
+is consulted - the loader is handed an absolute path, so the dynamic
 linker's search path is irrelevant.
 
 ## A first program
@@ -91,7 +91,7 @@ except LrError as exc:
     print(f"raw last error: {last_error()}")
 ```
 
-`LrError` derives from `Exception` and adds nothing to it — there is no
+`LrError` derives from `Exception` and adds nothing to it - there is no
 error-code attribute, so parse the message or call `last_error()`
 directly. `librouting.last_error()` returns the C-side string for the
 current thread.
@@ -115,22 +115,22 @@ native state goes away at a known point.
 
 `RoaStore` follows the same pattern and adds `__len__` and `validate`.
 The policy objects in
-[`policy.py`](../../bindings/lr-python/src/librouting/policy.py) —
-`Route`, `PrefixList`, `RouteMap`, `Resolver`, `CompiledFilter` — hold
+[`policy.py`](../../bindings/lr-python/src/librouting/policy.py) -
+`Route`, `PrefixList`, `RouteMap`, `Resolver`, `CompiledFilter` - hold
 their own handles and are freed the same way.
 
 The FFI destroy contract forbids destroying a handle while another call
-is in flight ([`../ffi_design.md`](../ffi_design.md) §5), so keep the
+is in flight ([`../ffi_design.md`](../ffi_design.md) section 5), so keep the
 router referenced while any session handle is live and let the `with`
 block, not the collector, close it.
 
 ### Same-handle returns and destructor spellings
 
 The `SessionConfig.with_*` methods (`with_add_path`,
-`with_extended_next_hop`, `with_mrai_ms`, …) mutate the receiver and
+`with_extended_next_hop`, `with_mrai_ms`, ...) mutate the receiver and
 return the same C handle, so the returned wrapper adopts nothing: the
 receiver's own `__del__` stays the single owner. Chaining is safe, but
-only the wrapper you started from owns the handle — do not call
+only the wrapper you started from owns the handle - do not call
 `free()` on a chained wrapper.
 
 The generated layer resolves a handle's destructor by spelling as well
@@ -172,7 +172,7 @@ smaller than the C side writes. Two rules keep it honest:
   ```
 
   It re-parses the header and compares every shared struct's ordered
-  field list — names, resolved array dimensions, function pointers.
+  field list - names, resolved array dimensions, function pointers.
   The `abi-export` CI job runs it on every pull request.
   `bindings/lr-python/tests/test_ffi_layout.py` pins the three structs
   that carry inline arrays and drives them end to end.
@@ -214,12 +214,12 @@ with librouting.BgpMessage.decode(wire) as m:
     assert m.open_my_as() == 4_200_000_000  # unwraps AS_TRANS
     assert m.open_param_count() == 1
     ptype, pvalue = m.open_param_at(0)
-    # pvalue[0] == 65 → RFC 6793 Four-Octet-AS capability code.
+    # pvalue[0] == 65 -> RFC 6793 Four-Octet-AS capability code.
 ```
 
 `add_bgp_session` takes the full graceful-restart knob set:
 `hold_time`, `keepalive`, `asn4`, `graceful_restart`, `gr_restart_time`
 (RFC 4724), `long_lived_gr` and `llgr_stale_time` (RFC 9494), and
 `llgr_max_stale_time`, the local cap on the peer's advertised stale time
-(RFC 9494 §4.2). LLGR requires GR, so `long_lived_gr` with
+(RFC 9494 section 4.2). LLGR requires GR, so `long_lived_gr` with
 `graceful_restart` off advertises nothing.

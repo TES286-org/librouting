@@ -8,14 +8,14 @@
 //!
 //! Cases:
 //!
-//! 1. `drain_status_reports_running_before_drain` — fresh daemon with
+//! 1. `drain_status_reports_running_before_drain` - fresh daemon with
 //!    `[shutdown] mode = "drain"` reports `state=running` plus the
 //!    queued-route count.
-//! 2. `drain_command_exits_daemon_with_empty_queue` — `lrctl shutdown
+//! 2. `drain_command_exits_daemon_with_empty_queue` - `lrctl shutdown
 //!    drain` on a daemon with one locally-originated route observes
 //!    `state=draining`, then `state=drained`, then the process exits
 //!    with code 0.
-//! 3. `drain_refused_when_not_configured` — a daemon in immediate
+//! 3. `drain_refused_when_not_configured` - a daemon in immediate
 //!    mode refuses `shutdown drain` with a clear "drain not
 //!    configured" diagnostic, so the operator cannot accidentally
 //!    trigger a no-op drain.
@@ -125,7 +125,7 @@ impl Drop for Daemon {
 
 /// One round trip on the runtime API socket: send a command, collect
 /// the reply bytes until a short idle silence. Retries the connect for
-/// up to 15 s — under parallel test execution the accept loop's 100 ms
+/// up to 15 s - under parallel test execution the accept loop's 100 ms
 /// poll gap combined with a slow CI runner's scheduler can leave a
 /// fresh connection's first attempt refused for a brief window after
 /// the daemon logs "runtime API on" (the log line is written after
@@ -217,7 +217,7 @@ fn drain_status_reports_running_before_drain() {
         status.contains("state=running"),
         "shutdown status: {status}"
     );
-    // Two --network flags → two queued routes.
+    // Two --network flags -> two queued routes.
     assert!(
         status.contains("remaining=2"),
         "shutdown status should report 2 remaining routes: {status}"
@@ -228,7 +228,7 @@ fn drain_status_reports_running_before_drain() {
 /// route: the API replies `drain started`, the worker walks the queue
 /// at the configured rate, tears down sessions, then exits. The
 /// daemon's drain worker sets `running=false` at the end, so the
-/// main loop notices and the process exits — the test observes the
+/// main loop notices and the process exits - the test observes the
 /// exit through `wait_exit` rather than polling `shutdown status`
 /// because the API socket is torn down the moment `running` flips.
 /// The drain's own log line in the daemon log attests to the
@@ -337,7 +337,7 @@ fn drain_refused_when_not_configured() {
         "abort in immediate mode must be refused: {abort_refused}"
     );
 
-    // The daemon is still running — plain `shutdown` exits it.
+    // The daemon is still running - plain `shutdown` exits it.
     let shutting = api_ask(&socket, "shutdown");
     assert!(
         shutting.contains("shutting down"),
@@ -376,7 +376,7 @@ fn drain_abort_cancels_in_progress_drain() {
             // A very low rate (1/s) keeps the worker in its first
             // iteration long enough for the abort to land. With one
             // route in the queue and rate=1/s, the first drain step
-            // takes up to 1 s — plenty of time for the abort to win.
+            // takes up to 1 s - plenty of time for the abort to win.
             "--shutdown-drain-rate",
             "1",
             "--shutdown-drain-max-wait",
@@ -392,7 +392,7 @@ fn drain_abort_cancels_in_progress_drain() {
         "shutdown drain reply: {started}"
     );
 
-    // Abort immediately — the worker has not had time to finish.
+    // Abort immediately - the worker has not had time to finish.
     let aborted = api_ask(&socket, "shutdown abort");
     assert!(
         aborted.contains("drain aborted"),
@@ -400,7 +400,7 @@ fn drain_abort_cancels_in_progress_drain() {
     );
 
     // Status must report state=running (the abort reset it). The
-    // remaining-route count is best-effort — the worker may have
+    // remaining-route count is best-effort - the worker may have
     // drained one route before the abort took effect, so accept either
     // 0 or 1.
     let status = api_ask(&socket, "shutdown status");
@@ -409,7 +409,7 @@ fn drain_abort_cancels_in_progress_drain() {
         "status after abort should be running: {status}"
     );
 
-    // The daemon is still alive — verify by issuing a plain status
+    // The daemon is still alive - verify by issuing a plain status
     // command (which would fail to connect if the daemon had exited).
     let general_status = api_ask(&socket, "status");
     assert!(
@@ -436,14 +436,14 @@ fn drain_abort_cancels_in_progress_drain() {
 /// in drain mode, install the `DrainModeImportHook` on the import
 /// chain, and the API must report `state=running`. The LDP daemon
 /// uses UDP discovery + TCP sessions on the configured `--ldp-port`
-/// (default 646 — needs root; the test uses 6460 so it runs without
-/// privileges). Covers item (a) of the issue #53 follow-up — drain
+/// (default 646 - needs root; the test uses 6460 so it runs without
+/// privileges). Covers item (a) of the issue #53 follow-up - drain
 /// support for the standalone non-BGP engines.
 #[test]
 fn ldp_standalone_drain_mode_is_wired() {
     // The loopback interface name differs by platform: `lo` on
     // Linux, `lo0` on macOS and the BSDs. The test does not need a
-    // working LDP adjacency — it only needs the daemon to come up
+    // working LDP adjacency - it only needs the daemon to come up
     // far enough to bind the API socket and install the drain
     // controller. Picking the right loopback name per-platform
     // lets the test run on every native CI leg without privileges.
@@ -486,7 +486,7 @@ fn ldp_standalone_drain_mode_is_wired() {
         "LDP daemon drain status: {status}"
     );
     // The LDP daemon has no [[static.route]] entries and no
-    // BGP-originated routes — the queue is empty. `remaining=0`
+    // BGP-originated routes - the queue is empty. `remaining=0`
     // confirms the snapshot path runs without panic.
     assert!(
         status.contains("remaining=0"),

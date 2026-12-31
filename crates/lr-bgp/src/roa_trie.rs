@@ -10,7 +10,7 @@
 //!
 //! Each node owns a *segment*: a run of key bits starting with the
 //! branch bit that selected it (the root owns zero bits). The trie is
-//! path-compressed — a node's segment spans every bit down to the
+//! path-compressed - a node's segment spans every bit down to the
 //! next branching point, so a chain of `n` ROAs with shared high bits
 //! costs `O(n)` nodes, not `O(sum of prefix lengths)`. Nodes live in
 //! a flat arena (`Vec<TrieNode>`, `u32` indices) for cache-friendly
@@ -25,7 +25,7 @@
 //!
 //! # Covering walk
 //!
-//! RFC 6811 §2 needs every ROA whose prefix *covers* the route — the
+//! RFC 6811 section 2 needs every ROA whose prefix *covers* the route - the
 //! ROA prefix must be a bit-prefix of the route prefix. Those are
 //! exactly the trie nodes on the root-to-route path, so `validate`
 //! walks down following the route's bits and consults each node it
@@ -106,7 +106,7 @@ fn encode_prefix(prefix: &Prefix) -> (u128, u8, usize) {
 }
 
 impl RoaTrie {
-    /// Empty trie — no roots, no nodes.
+    /// Empty trie - no roots, no nodes.
     pub(crate) fn new() -> Self {
         Self::default()
     }
@@ -163,7 +163,7 @@ impl RoaTrie {
                 // node and hang both off it. Both operands are
                 // high-aligned to the segment start (u128 bit 127 -
                 // i is segment index i), and the xor is masked to the
-                // compared region — so the first differing index is
+                // compared region - so the first differing index is
                 // the leading-zero count of the masked xor.
                 let j = xor.leading_zeros() as u8;
                 let branch_idx = self.nodes.len() as u32;
@@ -252,8 +252,8 @@ impl RoaTrie {
     /// Walk the covering path for `prefix` and invoke `f` on every
     /// covered entry (in root-to-node order), stopping early when `f`
     /// returns `true`. Returns whether any covering entry was seen
-    /// and whether `f` matched one — exactly the `any_covered` /
-    /// `Valid` pair RFC 6811 §2 needs.
+    /// and whether `f` matched one - exactly the `any_covered` /
+    /// `Valid` pair RFC 6811 section 2 needs.
     pub(crate) fn walk_covering<'a, F>(
         &self,
         entries: &'a [RoaEntry],
@@ -294,7 +294,7 @@ impl RoaTrie {
                 }
             }
             if remaining == skip {
-                // Route exhausted exactly at this node — deeper nodes
+                // Route exhausted exactly at this node - deeper nodes
                 // have longer prefixes and cannot cover it.
                 break;
             }

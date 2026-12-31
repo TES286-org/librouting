@@ -1,6 +1,6 @@
 //! Routing information base (RIB).
 //!
-//! Implements the four-tier RIB model from RFC 4271 §9 (Adj-RIB-In,
+//! Implements the four-tier RIB model from RFC 4271 section 9 (Adj-RIB-In,
 //! Adj-RIB-Out, Loc-RIB) plus a cross-protocol mux that selects routes by
 //! admin distance. Per-protocol route selection lives in `selection`.
 

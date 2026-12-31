@@ -1,4 +1,5 @@
-"""MPLS Label / LabelStack tests (RFC 3032 §2.1, RFC 8277 §2.2/§2.3).
+"""MPLS Label / LabelStack tests (RFC 3032 section 2.1, RFC 8277 section
+2.2/section 2.3).
 
 These tests exercise the Python binding through the public
 ``librouting.Label`` / ``librouting.LabelStack`` API and the
@@ -108,12 +109,12 @@ def test_stack_push_pop():
         assert len(s) == 2
         # Top is at index 0.
         assert s.at(0).value == 100
-        # Pop the top — pops 100.
+        # Pop the top - pops 100.
         assert s.pop() is True
         assert len(s) == 1
         # The bottom label (200) is now at index 0.
         assert s.at(0).value == 200
-        # Pop again — pops 200.
+        # Pop again - pops 200.
         assert s.pop() is True
         assert s.is_empty()
         # Pop on an empty stack returns False (no label was popped).

@@ -167,7 +167,7 @@ impl Component {
         }
     }
 
-    /// Every variant, in declaration order — used by `--help` and by
+    /// Every variant, in declaration order - used by `--help` and by
     /// config validators that need to enumerate the recognised names.
     pub(crate) fn all() -> &'static [Component] {
         &[
@@ -198,7 +198,7 @@ pub(crate) enum LogFormat {
     /// `2026-10-08T12:34:56Z INFO  [bgp] peer up ...`
     #[default]
     Plain,
-    /// `{"ts":"...","level":"INFO","component":"bgp","msg":"..."}` — one
+    /// `{"ts":"...","level":"INFO","component":"bgp","msg":"..."}` - one
     /// object per line, suitable for structured log shippers.
     Json,
 }
@@ -254,7 +254,7 @@ pub(crate) struct LogConfig {
     /// [`init_logger`] when the fresh block names a file and falls
     /// back to [`reopen_log_file`] otherwise. The standard
     /// log-rotation workflow is therefore `logrotate`'
-    /// `postrotate`/`prerotate` sending SIGHUP — the daemon drops
+    /// `postrotate`/`prerotate` sending SIGHUP - the daemon drops
     /// the old fd and re-opens the path so the new file receives the
     /// next record (no in-place rename tracking, no inode games).
     pub file: Option<PathBuf>,
@@ -319,7 +319,7 @@ pub(crate) static LOGGER_TEST_GUARD: std::sync::Mutex<()> = std::sync::Mutex::ne
 
 /// Install the logger configuration. Call once at startup, before any
 /// `log_*!` macro fires. Re-call on a config reload to replace the
-/// active configuration and reopen the file destination — every
+/// active configuration and reopen the file destination - every
 /// daemon mode replays its fresh `[logging]` block through
 /// [`replay_logging`](crate::replay_logging), which calls this when
 /// the block names a file destination and falls back to
@@ -359,7 +359,7 @@ pub(crate) fn init_logger(cfg: LogConfig) -> Result<(), String> {
 /// per-component overrides) untouched. The operator's `logrotate`
 /// `postrotate`/`prerotate` script sends SIGHUP and the daemon
 /// re-opens the file so the new file receives the next record (no
-/// in-place rename tracking, no inode games — the old fd is dropped).
+/// in-place rename tracking, no inode games - the old fd is dropped).
 ///
 /// [`replay_logging`](crate::replay_logging) uses this as the fallback
 /// when the fresh `[logging]` block names no file (preserving a
@@ -371,7 +371,7 @@ pub(crate) fn init_logger(cfg: LogConfig) -> Result<(), String> {
 /// rest of the block can change too.
 ///
 /// Returns `Ok(())` when the file was re-opened (or there was no file
-/// configured — the `Option::None` case is a successful no-op). On
+/// configured - the `Option::None` case is a successful no-op). On
 /// `Err(message)` the existing file destination is left in place so
 /// the daemon keeps logging to the old fd; the caller surfaces the
 /// error in its reload report so the operator can investigate.
@@ -394,7 +394,7 @@ pub(crate) fn reopen_log_file() -> Result<(), String> {
     // Flush the prior handle before swapping it out: a std::fs::File
     // opened with O_APPEND writes through to the kernel page cache on
     // every `write(2)`, but `writeln!`'s `write_fmt` may have left the
-    // libc FILE* equivalent (none here — Rust's `File` is unbuffered,
+    // libc FILE* equivalent (none here - Rust's `File` is unbuffered,
     // but a `BufWriter` upstream or a future refactor could reintroduce
     // one) with unflushed bytes. Calling `flush()` on the new handle is
     // a no-op (it just opened), but flushing the OLD handle before
@@ -570,7 +570,7 @@ fn format_timestamp(now: SystemTime) -> String {
 
 /// Convert a Unix second count to a (year, month, day, hour, minute,
 /// second) tuple in UTC. Implemented after the well-known
-/// `days_from_civil` algorithm (Howard Hinnant) — no `chrono`
+/// `days_from_civil` algorithm (Howard Hinnant) - no `chrono`
 /// dependency, no allocation, O(1).
 fn civil_from_unix(secs: u64) -> (i32, u8, u8, u8, u8, u8) {
     let days = (secs / 86_400) as i64;
@@ -757,7 +757,7 @@ mod tests {
     // signal the daemon to reopen).
     //
     // `init_logger` and `reopen_log_file` both target the same
-    // `LOG_FILE` static — the tests serialize through a process-wide
+    // `LOG_FILE` static - the tests serialize through a process-wide
     // mutex so a parallel test runner does not see one test's handle
     // through another test's `LOG_FILE` slot (a SIGHUP-driven reopen
     // in one test would close the file another test just opened).
@@ -768,7 +768,7 @@ mod tests {
     /// `LOG_FILE` is shared across tests in the same binary, so a
     /// file-touching test that re-opens the file would close the fd
     /// another test just opened. Holding this guard for the whole
-    /// test body keeps the file-touching tests strictly serial — and
+    /// test body keeps the file-touching tests strictly serial - and
     /// the same file-scope [`LOGGER_TEST_GUARD`] covers the other
     /// test modules that capture log output, so every LOG_FILE
     /// consumer serializes on one mutex.
@@ -811,7 +811,7 @@ mod tests {
 
         // Re-call init_logger with a fresh config pointing at file B.
         // This is the BGP / Babel / multi-protocol daemon's SIGHUP
-        // path — `reload_config` re-parses the logging block and
+        // path - `reload_config` re-parses the logging block and
         // re-calls init_logger with it.
         let path_b = unique_log_path("reopen-b");
         let _ = std::fs::remove_file(&path_b);
@@ -910,7 +910,7 @@ mod tests {
     fn reopen_log_file_returns_ok_when_no_file_configured() {
         let _guard = LOG_FILE_TEST_GUARD.lock().unwrap();
         // A daemon that did not configure a file destination at all
-        // (logging only to stdout/stderr) re-opens to "no file" — the
+        // (logging only to stdout/stderr) re-opens to "no file" - the
         // call must be a clean no-op rather than an error so a SIGHUP
         // on a no-file daemon does not produce a bogus "cannot
         // reopen" diagnostic.
@@ -941,7 +941,7 @@ mod tests {
             file: Some(bad.clone()),
             ..Default::default()
         };
-        // `init_logger` fails first — the path's parent does not
+        // `init_logger` fails first - the path's parent does not
         // exist, so `OpenOptions::open` returns ENOENT. The reload
         // path mirrors this when the fresh logging block points at a
         // bad path.

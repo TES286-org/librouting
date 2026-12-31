@@ -1,19 +1,21 @@
-"""SRv6 structured types — Segment Identifier, Locator, Routing Header, Behavior.
+"""SRv6 structured types - Segment Identifier, Locator, Routing Header, Behavior.
 
 Mirrors the `lr_srv6` Rust crate (RFC 8754 SRv6 data-plane primitives +
 RFC 8986 endpoint behavior registry). Each type wraps an opaque C ABI
 handle and owns its lifetime through `__del__` / context-manager
 protocols. The class surface mirrors the Rust API hierarchy:
 
-* `Sid`           — `lr_srv6::Sid`           (RFC 8754 §3)
-* `Locator`       — `lr_srv6::Locator`       (RFC 8754 §3.1)
-* `Srh`           — `lr_srv6::Srh`           (RFC 8754 §2)
-* `SrhError`      — `lr_srv6::SrhError`      (RFC 8754 §2 — discriminant codes)
-* `Behavior`      — `lr_srv6::Behavior`      (RFC 8986 §4 — endpoint behaviors)
-* `SidParseError` — `lr_srv6::SidParseError`
-* `LocatorParseError` — `lr_srv6::LocatorParseError`
+* `Sid`           - `lr_srv6::Sid`           (RFC 8754 section 3)
+* `Locator`       - `lr_srv6::Locator`       (RFC 8754 section 3.1)
+* `Srh`           - `lr_srv6::Srh`           (RFC 8754 section 2)
+* `SrhError`      - `lr_srv6::SrhError`      (RFC 8754 section 2 -
+  discriminant codes)
+* `Behavior`      - `lr_srv6::Behavior`      (RFC 8986 section 4 -
+  endpoint behaviors)
+* `SidParseError` - `lr_srv6::SidParseError`
+* `LocatorParseError` - `lr_srv6::LocatorParseError`
 
-The class methods are the FFI-shaped counterparts of the Rust methods —
+The class methods are the FFI-shaped counterparts of the Rust methods -
 `Sid.from_str`, `Sid.octets`, `Sid.is_unspecified`,
 `Sid.locator_slice`, `Sid.from_locator_tail`, `Sid.is_inside_locator`,
 `Locator.new`, `Locator.from_sid`, `Locator.contains_sid`,
@@ -29,20 +31,20 @@ from ._ffi import ffi, get_lib, alloc_bytes, free_bytes, copy_bytes
 from .router import LrError
 
 # ----------------------------------------------------------------------
-# Constants — mirror lr_srv6::srh / lr_srv6::behavior pub consts and
+# Constants - mirror lr_srv6::srh / lr_srv6::behavior pub consts and
 # the LR_SRV6_* #defines in include/lr_ffi.h.
 # ----------------------------------------------------------------------
 
-# SRH routing type (RFC 8754 §2, IANA "IPv6 Routing Types" registry).
+# SRH routing type (RFC 8754 section 2, IANA "IPv6 Routing Types" registry).
 ROUTING_TYPE_SRH = 4
 
-# SRH flag bits (RFC 8754 §2.1 + the Linux uapi deployed set).
+# SRH flag bits (RFC 8754 section 2.1 + the Linux uapi deployed set).
 FLAG_OAM = 0x20
 FLAG_HMAC = 0x08
 FLAG_ALERT = 0x10
 FLAG_PROTECTED = 0x40
 
-# SRH layout (RFC 8754 §2).
+# SRH layout (RFC 8754 section 2).
 SRH_FIXED_LEN = 8
 SRH_SEGMENT_LEN = 16
 SRH_TLV_PAD1 = 0
@@ -50,7 +52,7 @@ SRH_TLV_PADN = 4
 MAX_SEGMENTS = 127
 MAX_BLOCK_BITS = 128
 
-# SrhError discriminants — mirror lr_srv6::SrhError variants.
+# SrhError discriminants - mirror lr_srv6::SrhError variants.
 SRH_ERR_TOO_SHORT = 0
 SRH_ERR_LENGTH_MISMATCH = 1
 SRH_ERR_EMPTY_SEGMENT_LIST = 2
@@ -61,7 +63,7 @@ SRH_ERR_WRONG_ROUTING_TYPE = 6
 SRH_ERR_RESERVED_FLAG_BITS = 7
 SRH_ERR_UNKNOWN = -1
 
-# Names for the discriminant codes — used by `SrhError.name_of`.
+# Names for the discriminant codes - used by `SrhError.name_of`.
 _SRH_ERR_NAMES = {
     SRH_ERR_TOO_SHORT: "TooShort",
     SRH_ERR_LENGTH_MISMATCH: "LengthMismatch",
@@ -76,7 +78,7 @@ _SRH_ERR_NAMES = {
 
 
 class SidParseError(Exception):
-    """A SID string failed to parse (RFC 5952 §4).
+    """A SID string failed to parse (RFC 5952 section 4).
 
     Discriminant codes mirror the C ABI's
     `lr_srv6_sid_parse_error_name` mapping (1..=4):
@@ -109,7 +111,8 @@ class SidParseError(Exception):
 
 
 class LocatorParseError(Exception):
-    """A Locator string failed to parse (RFC 8754 §3.1 + RFC 5952 §4).
+    """A Locator string failed to parse (RFC 8754 section 3.1 + RFC 5952 section
+    4).
 
     Discriminant codes mirror the C ABI's
     `lr_srv6_locator_parse_error_name` mapping (1..=3):
@@ -141,7 +144,8 @@ class LocatorParseError(Exception):
 
 
 class SrhError(Exception):
-    """An SRH encode/decode error (RFC 8754 §2 — `SrhError` discriminant)."""
+    """An SRH encode/decode error (RFC 8754 section 2 - `SrhError`
+    discriminant)."""
 
     def __init__(self, code: int, message: str = ""):
         self.code = code
@@ -182,7 +186,8 @@ def _u8_buf(n: int):
 
 
 def _sid_bytes_to_str(b: bytes) -> str:
-    """Format 16 raw bytes as the canonical IPv6 textual form (RFC 5952 §4)."""
+    """Format 16 raw bytes as the canonical IPv6 textual form (RFC 5952 section
+    4)."""
     # Pass the bytes through the C ABI's `lr_srv6_sid_to_str` so the
     # Python binding renders SIDs identically to the Rust crate's
     # Display impl. The C function uses a thread-local static buffer
@@ -196,7 +201,7 @@ def _sid_bytes_to_str(b: bytes) -> str:
 
 
 class Sid:
-    """A 128-bit SRv6 Segment Identifier (RFC 8754 §3).
+    """A 128-bit SRv6 Segment Identifier (RFC 8754 section 3).
 
     Wraps an `lr_srv6_sid_t` opaque handle. The class mirrors
     `lr_srv6::Sid`'s public API: construction from raw bytes
@@ -209,7 +214,7 @@ class Sid:
     __slots__ = ("_ptr",)
 
     def __init__(self, ptr):
-        # Private ctor — use a factory (from_octets / from_str /
+        # Private ctor - use a factory (from_octets / from_str /
         # from_locator_tail) so we always go through the C ABI.
         self._ptr = ptr
 
@@ -228,7 +233,7 @@ class Sid:
         return f"Sid({self})"
 
     def __str__(self) -> str:
-        """Canonical IPv6 textual form (RFC 5952 §4)."""
+        """Canonical IPv6 textual form (RFC 5952 section 4)."""
         return _sid_bytes_to_str(self.octets())
 
     def __eq__(self, other) -> bool:
@@ -253,15 +258,16 @@ class Sid:
 
     @classmethod
     def UNSPECIFIED(cls) -> "Sid":
-        """All-zeros SID — `::` per RFC 8754 §3.1."""
+        """All-zeros SID - `::` per RFC 8754 section 3.1."""
         return cls.from_octets(b"\x00" * 16)
 
     @classmethod
     def from_str(cls, s: str) -> "Sid":
-        """Parse a SID from the canonical IPv6 textual form (RFC 5952 §4).
+        """Parse a SID from the canonical IPv6 textual form (RFC 5952 section
+        4).
 
         Mirrors `Sid::from_str` in `lr_srv6::sid`.
-        Raises `SidParseError` on malformed input — the discriminant code
+        Raises `SidParseError` on malformed input - the discriminant code
         mirrors `lr_srv6::SidParseError` (1..=4).
         Raises `LrError` for non-parse failures (NULL, bad UTF-8, panic).
         """
@@ -283,7 +289,7 @@ class Sid:
         cls, locator: bytes, tail: bytes, locator_block_bits: int
     ) -> "Sid":
         """Build a SID from a locator prefix and a function/argument tail
-        (RFC 8754 §3.1). Mirrors `Sid::from_locator_tail`."""
+        (RFC 8754 section 3.1). Mirrors `Sid::from_locator_tail`."""
         loc_bytes = (locator_block_bits + 7) // 8
         if len(locator) != loc_bytes:
             raise ValueError(
@@ -315,7 +321,7 @@ class Sid:
         return bool(get_lib().lr_srv6_sid_is_unspecified(self._ptr))
 
     def locator_slice(self, locator_block_bits: int) -> tuple[int, int] | None:
-        """Slice the locator prefix out of the SID (RFC 8754 §3.1).
+        """Slice the locator prefix out of the SID (RFC 8754 section 3.1).
 
         Returns `(offset_bytes, byte_count)` so the caller can borrow the
         slice via `sid.octets()[offset:offset+len]`. Returns `None` if
@@ -333,9 +339,9 @@ class Sid:
     def is_inside_locator(
         self, locator: bytes, locator_block_bits: int
     ) -> bool:
-        """True when the SID falls inside the given locator block (RFC 8754 §3.1).
+        """True when the SID falls inside the given locator block (RFC 8754 section 3.1).
 
-        Returns `False` (rather than raising) on an invalid bit length —
+        Returns `False` (rather than raising) on an invalid bit length -
         the contract is a plain membership check.
         """
         if not isinstance(locator, (bytes, bytearray)):
@@ -348,7 +354,8 @@ class Sid:
 
 
 class Locator:
-    """A locator block: an IPv6 prefix plus its bit length (RFC 8754 §3.1).
+    """A locator block: an IPv6 prefix plus its bit length (RFC 8754 section
+    3.1).
 
     Wraps an `lr_srv6_locator_t` opaque handle. Mirrors `lr_srv6::Locator`:
     `Locator.new(addr, block_bits)`, `Locator.from_sid(sid, block_bits)`,
@@ -376,7 +383,7 @@ class Locator:
         return f"Locator({self}/{self.block_bits()})"
 
     def __str__(self) -> str:
-        """Canonical `addr/prefixlen` textual form (RFC 5952 §4 + RFC 8754 §3.1)."""
+        """Canonical `addr/prefixlen` textual form (RFC 5952 section 4 + RFC 8754 section 3.1)."""
         addr = self.addr()
         ptr = get_lib().lr_srv6_locator_to_str(addr, self.block_bits())
         if ptr == ffi.NULL:
@@ -397,7 +404,7 @@ class Locator:
     def new(cls, addr: bytes, block_bits: int) -> "Locator":
         """Construct a Locator from a 16-byte address and a bit length.
 
-        The address is masked so host bits are zero (RFC 8754 §3.1).
+        The address is masked so host bits are zero (RFC 8754 section 3.1).
         Raises `ValueError` if `block_bits > 128`.
         """
         if len(addr) != 16:
@@ -419,10 +426,10 @@ class Locator:
 
     @classmethod
     def from_str(cls, s: str) -> "Locator":
-        """Parse `"fcbb:bb00::/48"` (RFC 5952 §4 + a `/prefix` suffix).
+        """Parse `"fcbb:bb00::/48"` (RFC 5952 section 4 + a `/prefix` suffix).
 
         Mirrors `Locator::from_str` in `lr_srv6::locator`.
-        Raises `LocatorParseError` on malformed input — the discriminant
+        Raises `LocatorParseError` on malformed input - the discriminant
         code mirrors `lr_srv6::LocatorParseError` (1..=3).
         Raises `LrError` for non-parse failures (NULL, bad UTF-8, panic).
         """
@@ -450,7 +457,7 @@ class Locator:
         return bytes(ffi.buffer(out, 16))
 
     def block_bits(self) -> int:
-        """The locator prefix length in bits (RFC 8754 §3.1)."""
+        """The locator prefix length in bits (RFC 8754 section 3.1)."""
         return int(get_lib().lr_srv6_locator_block_bits(self._ptr))
 
     def block_bytes(self) -> int:
@@ -482,7 +489,7 @@ class Locator:
 
 
 class Srh:
-    """The IPv6 Segment Routing Header (RFC 8754 §2).
+    """The IPv6 Segment Routing Header (RFC 8754 section 2).
 
     Wraps an `lr_srv6_srh_t` opaque handle. Mirrors `lr_srv6::Srh`:
     `Srh.new(segments)`, `Srh.with_segments_left(segments, sl)`,
@@ -520,12 +527,12 @@ class Srh:
         """Build an SRH from a segment list.
 
         `segments` is a list of `Sid` instances or 16-byte `bytes`/`bytearray`
-        values in VISIT ORDER — index 0 is the first segment visited (the
+        values in VISIT ORDER - index 0 is the first segment visited (the
         destination address at the sender), the last element is the final
-        segment. The wire order is the reverse (RFC 8754 §2: Segment
+        segment. The wire order is the reverse (RFC 8754 section 2: Segment
         List[0] carries the last segment of the SR Policy); encode/decode
         do the reversal in both directions. `segments_left` defaults to
-        `len(segments) - 1` (RFC 8754 §4.1 — the source view).
+        `len(segments) - 1` (RFC 8754 section 4.1 - the source view).
         Raises `SrhError` on an empty list, a too-long list, or an
         out-of-range `segments_left`.
         """
@@ -574,25 +581,25 @@ class Srh:
     # ---- builder setters (return self for chaining) ----
 
     def with_next_header(self, next_header: int) -> "Srh":
-        """Set the Next Header field (RFC 8200 §2)."""
+        """Set the Next Header field (RFC 8200 section 2)."""
         rc = get_lib().lr_srv6_srh_set_next_header(self._ptr, next_header)
         _check(rc, "lr_srv6_srh_set_next_header")
         return self
 
     def with_flags(self, flags: int) -> "Srh":
-        """Set the flags (RFC 8754 §2.1)."""
+        """Set the flags (RFC 8754 section 2.1)."""
         rc = get_lib().lr_srv6_srh_set_flags(self._ptr, flags)
         _check(rc, "lr_srv6_srh_set_flags")
         return self
 
     def with_tag(self, tag: int) -> "Srh":
-        """Set the Tag field (RFC 8754 §2.4)."""
+        """Set the Tag field (RFC 8754 section 2.4)."""
         rc = get_lib().lr_srv6_srh_set_tag(self._ptr, tag)
         _check(rc, "lr_srv6_srh_set_tag")
         return self
 
     def with_tlvs(self, tlvs: bytes) -> "Srh":
-        """Set the TLV bytes (RFC 8754 §2.6)."""
+        """Set the TLV bytes (RFC 8754 section 2.6)."""
         if not isinstance(tlvs, (bytes, bytearray)):
             raise TypeError(f"tlvs must be bytes, got {type(tlvs).__name__}")
         rc = get_lib().lr_srv6_srh_set_tlvs(self._ptr, bytes(tlvs), len(tlvs))
@@ -633,7 +640,7 @@ class Srh:
         return [self.segment_at(i) for i in range(n)]  # type: ignore[misc]
 
     def tlvs(self) -> bytes:
-        """The TLV bytes following the segment list (RFC 8754 §2.6)."""
+        """The TLV bytes following the segment list (RFC 8754 section 2.6)."""
         b = alloc_bytes()
         rc = get_lib().lr_srv6_srh_tlvs(self._ptr, b)
         _check(rc, "lr_srv6_srh_tlvs")
@@ -642,8 +649,9 @@ class Srh:
         return out
 
     def first_segment(self) -> bytes | None:
-        """The first segment visited — the outer DA at the sender (RFC 8754
-        §4.1); on the wire it sits at Segment List[Last Entry] (§2)."""
+        """The first segment visited - the outer DA at the sender (RFC 8754
+        section 4.1); on the wire it sits at Segment List[Last Entry] (section
+        2)."""
         out = _u8_buf(16)
         rc = get_lib().lr_srv6_srh_first_segment(self._ptr, out)
         if rc != 0:
@@ -651,7 +659,7 @@ class Srh:
         return bytes(ffi.buffer(out, 16))
 
     def current_destination(self) -> bytes | None:
-        """Segment List[Segments Left] — the current destination (RFC 8754 §4.1)."""
+        """Segment List[Segments Left] - the current destination (RFC 8754 section 4.1)."""
         out = _u8_buf(16)
         rc = get_lib().lr_srv6_srh_current_destination(self._ptr, out)
         if rc != 0:
@@ -673,11 +681,12 @@ class Srh:
         return bool(get_lib().lr_srv6_srh_is_empty(self._ptr))
 
     def hdr_ext_len(self) -> int:
-        """The Hdr Ext Len field (RFC 8200 §4.8 — 8-octet units, minus 1)."""
+        """The Hdr Ext Len field (RFC 8200 section 4.8 - 8-octet units, minus
+        1)."""
         return int(get_lib().lr_srv6_srh_hdr_ext_len(self._ptr))
 
     def encode(self) -> bytes:
-        """Encode the SRH into wire bytes (RFC 8754 §2 — auto-padded to
+        """Encode the SRH into wire bytes (RFC 8754 section 2 - auto-padded to
         a multiple of 8 octets). Raises `SrhError` on encode failure."""
         b = alloc_bytes()
         rc = get_lib().lr_srv6_srh_encode(self._ptr, b)
@@ -693,16 +702,16 @@ class Srh:
 
 
 class Behavior:
-    """RFC 8986 endpoint behavior registry — End, End.X, End.DX6, End.DT4,
+    """RFC 8986 endpoint behavior registry - End, End.X, End.DX6, End.DT4,
     End.B6.Encaps.Red, etc. with the exact 16-bit IANA wire values.
 
     The class is a thin wrapper around the C ABI's `lr_srv6_behavior_*`
-    functions; instances are not constructed — all methods are class
+    functions; instances are not constructed - all methods are class
     methods or static, mirroring the Rust `Behavior` enum's
     `from_wire` / `wire_value` / `is_psp` / `name` shape.
     """
 
-    # No instances — every method is class-level.
+    # No instances - every method is class-level.
     def __init__(self):
         raise TypeError("Behavior is a static registry; do not instantiate")
 
@@ -732,7 +741,7 @@ class Behavior:
         """Canonical wire value for `wire` (strips reserved bits)."""
         return int(get_lib().lr_srv6_behavior_wire_value(wire))
 
-    # ---- flag-bit queries (RFC 8986 §4.1 — PSP/USP/USD) ----
+    # ---- flag-bit queries (RFC 8986 section 4.1 - PSP/USP/USD) ----
 
     @classmethod
     def is_psp(cls, wire: int) -> bool:

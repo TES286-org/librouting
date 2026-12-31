@@ -8,7 +8,7 @@ the library calls an embedder makes to run the same engine by hand.
 ## Topology
 
 ```text
-   LSR A  eth0 ────────────────────────────── eth0  LSR B
+   LSR A  eth0 ------------------------------ eth0  LSR B
    transport 10.0.0.1                         transport 10.0.0.2
    binds 203.0.113.0/24 label 24000
 ```
@@ -60,7 +60,7 @@ namespace's own interfaces.
    configured binding.
 2. Discovers the peer and reports
    `ldp: session up peer ... keepalive 15s max-pdu ...` once the
-   Initialization and KeepAlive exchange completes (RFC 5036 §2.5.4).
+   Initialization and KeepAlive exchange completes (RFC 5036 section 2.5.4).
 3. Logs `ldp: mapping learned <prefix> label <label> from <peer>` and
    installs the head of the LSP, an encap route pushing that label
    toward the peer.
@@ -70,7 +70,7 @@ namespace's own interfaces.
 
 With `install_kernel true` the daemon connects to the kernel MPLS table
 at startup and logs
-`daemon: mpls route table connected — installing LDP LSPs`.
+`daemon: mpls route table connected - installing LDP LSPs`.
 
 ## Verify
 
@@ -147,7 +147,7 @@ the swap then arrives as `EngineEvent::TransitSwapChanged`.
 
 ## Reference
 
-- RFC 5036 — LDP Specification
-- RFC 7552 — LDP over IPv6 (dual-stack discovery and transport)
-- [`bgp_labeled_unicast.md`](bgp_labeled_unicast.md) — the same MPLS
+- RFC 5036 - LDP Specification
+- RFC 7552 - LDP over IPv6 (dual-stack discovery and transport)
+- [`bgp_labeled_unicast.md`](bgp_labeled_unicast.md) - the same MPLS
   dataplane with BGP-LU signalling

@@ -87,7 +87,7 @@ sudo lr-daemon --config ingress.lr
    that pushes `100` toward `192.0.2.2`
    (`MplsNetlink::add_encap_route`).
 
-A label stack whose top label is implicit-null (3, RFC 3032 §2.1) means
+A label stack whose top label is implicit-null (3, RFC 3032 section 2.1) means
 penultimate-hop popping: the tail originates it instead of a real label,
 and the ingress forwards unlabelled.
 
@@ -140,7 +140,7 @@ fn top_label(route: &Route) -> Option<Label> {
 
 ## Reference
 
-- RFC 8277 — Using BGP to Bind MPLS Labels to Address Prefixes
-- RFC 3032 §2.1 — reserved label values
-- [`ldp_basic.md`](ldp_basic.md) — the same dataplane with LDP signalling
-- [`../INTEROP.md`](../INTEROP.md) — running the labelled-unicast lab
+- RFC 8277 - Using BGP to Bind MPLS Labels to Address Prefixes
+- RFC 3032 section 2.1 - reserved label values
+- [`ldp_basic.md`](ldp_basic.md) - the same dataplane with LDP signalling
+- [`../INTEROP.md`](../INTEROP.md) - running the labelled-unicast lab

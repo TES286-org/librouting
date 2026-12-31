@@ -1,4 +1,4 @@
-"""BFD Control packet wire codec (RFC 5880 §4.1).
+"""BFD Control packet wire codec (RFC 5880 section 4.1).
 
 Mirrors the C ABI surface lr_bfd_* in lr_ffi.h and the Rust pub API
 of lr_bfd::{BfdCodec, BfdPacket, State, Diagnostic, PacketFlags}.
@@ -37,7 +37,7 @@ def _check_rc(rc: int, what: str) -> None:
 
 
 class BfdPacket:
-    """An owned handle to one BFD Control packet (RFC 5880 §4.1).
+    """An owned handle to one BFD Control packet (RFC 5880 section 4.1).
 
     Construct with :meth:`BfdPacket.new` (empty defaults) or
     :meth:`BfdPacket.heartbeat` (Up-state heartbeat). Read fields via
@@ -47,7 +47,7 @@ class BfdPacket:
     """
 
     def __init__(self) -> None:
-        # Not meant to be called directly — use BfdPacket.new() /
+        # Not meant to be called directly - use BfdPacket.new() /
         # BfdPacket.heartbeat() / decode_bfd_packet().
         self._ptr = ffi.NULL
 
@@ -93,7 +93,7 @@ class BfdPacket:
 
     @property
     def version(self) -> int:
-        """The BFD version (always 1 per RFC 5880 §4.1)."""
+        """The BFD version (always 1 per RFC 5880 section 4.1)."""
         return int(get_lib().lr_bfd_packet_version(self._ptr))
 
     @property
@@ -192,12 +192,12 @@ class BfdPacket:
         finally:
             free_bytes(b)
 
-    # ---- BfdPacket auth integration (RFC 5880 §4.1 A bit) ----
+    # ---- BfdPacket auth integration (RFC 5880 section 4.1 A bit) ----
 
     def set_auth(self, section: "BfdAuthSection | None") -> None:
         """Install (or replace) the Authentication Section on the packet.
 
-        The section handle is *consumed* — the boxed AuthSection is
+        The section handle is *consumed* - the boxed AuthSection is
         moved into the packet, so the caller must NOT call ``close()``
         on the same ``BfdAuthSection`` afterwards. Pass ``None`` to
         clear the auth field.
@@ -222,7 +222,7 @@ class BfdPacket:
         """Read a *copy* of the packet's Authentication Section.
 
         Returns ``None`` when the packet has no auth section. The
-        returned :class:`BfdAuthSection` is owned by the caller —
+        returned :class:`BfdAuthSection` is owned by the caller -
         ``close()`` it (or let GC pick it up).
         """
         out = ffi.new("lr_bfd_auth_section_t*")
@@ -252,7 +252,7 @@ def decode_bfd_packet(data: bytes) -> BfdPacket:
     return p
 
 
-# ---- AuthType constants (RFC 5880 §8 IANA registry) ----
+# ---- AuthType constants (RFC 5880 section 8 IANA registry) ----
 
 AUTH_TYPE_SIMPLE_PASSWORD = 1
 AUTH_TYPE_KEYED_MD5 = 2
@@ -269,7 +269,7 @@ AUTH_ALGO_METICULOUS_KEYED_SHA1 = 4
 
 def auth_type_expected_digest_len(auth_type: int) -> int:
     """Expected digest length for the keyed-hash auth types
-    (RFC 5880 §4.3 / §4.4). Returns ``-1`` for Simple Password and
+    (RFC 5880 section 4.3 / section 4.4). Returns ``-1`` for Simple Password and
     unknown types (no fixed length to validate against).
     """
     return int(get_lib().lr_bfd_auth_type_expected_digest_len(auth_type))
@@ -286,10 +286,10 @@ def auth_type_is_meticulous(auth_type: int) -> bool:
 
 
 class BfdAuthKey:
-    """An owned handle to one BFD AuthKey (RFC 5880 §4.2).
+    """An owned handle to one BFD AuthKey (RFC 5880 section 4.2).
 
     Construct with :meth:`BfdAuthKey.new` (raw secret) or
-    :meth:`BfdAuthKey.simple_password` (the §4.2 convenience
+    :meth:`BfdAuthKey.simple_password` (the section 4.2 convenience
     constructor). Read fields via the properties.
     """
 
@@ -351,7 +351,7 @@ class BfdAuthKey:
 
 class BfdAuthSection:
     """An owned handle to one BFD Authentication Section
-    (RFC 5880 §4.2-§4.4).
+    (RFC 5880 sections 4.2-4.4).
 
     Construct with one of the five type-specific class methods
     (:meth:`simple_password` / :meth:`keyed_md5` /
@@ -458,7 +458,7 @@ class BfdAuthSection:
 
 class BfdKeyedAuth:
     """An owned handle to one BFD keyed-hash auth state
-    (RFC 5880 §6.7 / §6.8.5).
+    (RFC 5880 section 6.7 / section 6.8.5).
 
     Construct with :meth:`BfdKeyedAuth.new`. Read state via the
     properties; produce the wire auth section via
@@ -532,7 +532,7 @@ class BfdKeyedAuth:
 
     def auth_section_for_tx(self) -> BfdAuthSection:
         """Build the wire auth section to ride the next outbound packet
-        (RFC 5880 §6.7.3 / §6.7.4): the auth type, key ID, current
+        (RFC 5880 section 6.7.3 / section 6.7.4): the auth type, key ID, current
         transmit sequence and the shared key in the digest field.
         """
         ptr = get_lib().lr_bfd_keyed_auth_auth_section_for_tx(self._ptr)
@@ -542,7 +542,8 @@ class BfdKeyedAuth:
 
     def sign_packet(self, packet: bytearray) -> None:
         """Sign an encoded outbound BFD Control packet in place
-        (RFC 5880 §6.7.3 / §6.7.4). The packet MUST be the full encoded
+        (RFC 5880 section 6.7.3 / section 6.7.4). The packet MUST be the full
+        encoded
         packet with the auth section's digest field carrying the
         shared key (as produced by ``auth_section_for_tx`` +
         :meth:`BfdPacket.encode`).
@@ -557,7 +558,8 @@ class BfdKeyedAuth:
 
     def verify_inbound(self, packet: bytes, section: BfdAuthSection, detect_mult: int) -> bool:
         """Verify an inbound BFD Control packet against this auth state
-        (RFC 5880 §6.7.3 / §6.7.4 anti-replay + digest check). Returns
+        (RFC 5880 section 6.7.3 / section 6.7.4 anti-replay + digest check).
+        Returns
         ``True`` when the packet authenticates and the sequence
         number is within the anti-replay window (the receive state is
         updated in place); ``False`` otherwise.

@@ -26,20 +26,20 @@ use crate::daemon_config::DaemonConfig;
 use crate::{signal, Component};
 
 /// BMP collector mode (`--protocol bmp --listen ADDR:PORT`): the
-/// monitoring-station side of RFC 7854 — accept BMP sessions from
+/// monitoring-station side of RFC 7854 - accept BMP sessions from
 /// routers (BIRD's `protocol bmp`, FRR's bmpbgpd), decode Peer Up/Down
 /// and Route Monitoring, and mirror the observed prefixes into the
 /// Loc-RIB so the runtime API (`routes`, `mrt <path>`) serves them like
 /// any other source. One thread per BMP connection; BGP UPDATEs are
-/// decoded with the `lr-bgp` codec (the 19-byte header included) —
+/// decoded with the `lr-bgp` codec (the 19-byte header included) -
 /// both the legacy IPv4 NLRI section and the MP_REACH_NLRI /
 /// MP_UNREACH_NLRI forms (RFC 4760), so a v6 monitoring stream
-/// installs and retracts like a v4 one — and a station's whole
+/// installs and retracts like a v4 one - and a station's whole
 /// monitored view is retracted when its connection ends, so no
 /// prefix outlives the stream that reported it.
 ///
 /// Scope note: the Loc-RIB keys routes by prefix, so a prefix monitored
-/// through several peers keeps the last-received path — the collector
+/// through several peers keeps the last-received path - the collector
 /// is an operational view, not a full Adj-RIB-In replay (W5.3's
 /// wire-parity harness will build that).
 pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
@@ -71,7 +71,7 @@ pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         return ExitCode::from(1);
     }
     // Privileged work is done (the listener is bound): drop root
-    // before the accept loop parses fully untrusted TCP input — the
+    // before the accept loop parses fully untrusted TCP input - the
     // same order every other engine runs (bind, drop, then the
     // management sockets). Without this, a `--protocol bmp` daemon
     // parsed the routers' BMP feeds as root and ignored `--user`.
@@ -214,7 +214,7 @@ pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             .expect("spawn ticker thread");
     }
     // The accept loop: the same mio-driven reactor the metrics
-    // endpoint runs (`accept_reactor::tcp_accept_loop`) — a readable
+    // endpoint runs (`accept_reactor::tcp_accept_loop`) - a readable
     // event drains the accept queue, the shutdown waker ends the
     // loop. It runs on its own thread because this main thread keeps
     // the signal dispatch cadence every engine loop owns
@@ -304,14 +304,14 @@ fn serve_bmp_station(
     log_info!(Component::Bmp, "station disconnected");
     // The station's monitored view leaves with the station: every
     // prefix this stream originated is retracted, or the prefixes
-    // outlive the connection as phantoms — a reconnect builds a
+    // outlive the connection as phantoms - a reconnect builds a
     // fresh `installed` table whose withdrawal lookups can never
     // match the stranded keys, so the stale view would sit in the
     // Loc-RIB (and every `routes` / MRT dump) forever.
     retract_installed(router, &installed);
 }
 
-/// Retract every prefix one station's `installed` table holds — the
+/// Retract every prefix one station's `installed` table holds - the
 /// disconnect path above and the test harness share this.
 fn retract_installed(
     router: &Arc<RwLock<DefaultRouter>>,
@@ -340,8 +340,8 @@ fn handle_bmp_message(
         .as_ref()
         .map(|p| {
             // The per-peer header's address: the V flag names the
-            // family — 16 bytes of IPv6, or the low 4 bytes of IPv4
-            // (RFC 7854 §3.3). Surfacing it makes the monitoring
+            // family - 16 bytes of IPv6, or the low 4 bytes of IPv4
+            // (RFC 7854 section 3.3). Surfacing it makes the monitoring
             // attributable to a transport endpoint, which the AS and
             // BGP-ID alone are not.
             let addr = if p.peer_flags.is_ipv6() {
@@ -385,8 +385,8 @@ fn handle_bmp_message(
                     r.unoriginate(&key);
                 }
             }
-            // MP_UNREACH_NLRI (RFC 4760 §4) carries the withdrawals of
-            // the family the UPDATE names — a v6 Route Monitoring
+            // MP_UNREACH_NLRI (RFC 4760 section 4) carries the withdrawals of
+            // the family the UPDATE names - a v6 Route Monitoring
             // stream withdrawals exclusively through this attribute,
             // so ignoring it stranded every retracted prefix.
             if let Some(mp) = update.attributes.mp_unreach() {
@@ -415,8 +415,8 @@ fn handle_bmp_message(
                     peer_desc
                 );
             }
-            // MP_REACH_NLRI (RFC 4760 §3) carries the routes of the
-            // family the UPDATE names — a v6 stream speaks only this
+            // MP_REACH_NLRI (RFC 4760 section 3) carries the routes of the
+            // family the UPDATE names - a v6 stream speaks only this
             // form, so ignoring it dropped the entire family from
             // the monitored view with no log line. Only the unicast
             // families map onto Loc-RIB origination; other families
@@ -448,7 +448,7 @@ fn handle_bmp_message(
                     other => {
                         log_debug!(
                             Component::Bmp,
-                            "mp_reach family {other:?} has no Loc-RIB origination — skipped"
+                            "mp_reach family {other:?} has no Loc-RIB origination - skipped"
                         );
                     }
                 }
@@ -478,9 +478,9 @@ fn fmt_bgp_id(id: u32) -> String {
 /// Messages the BMP sender keeps queued between the router's sink
 /// callback and the writer thread. The bound caps the memory a
 /// disconnected or stalled monitoring station can pin: BMP
-/// monitoring tolerates gaps on the exporter side (RFC 7854 §9 has
+/// monitoring tolerates gaps on the exporter side (RFC 7854 section 9 has
 /// the station correlate and resolve what arrives), so overflow drops
-/// the newest message instead of growing the queue without limit — a
+/// the newest message instead of growing the queue without limit - a
 /// full-table feed is roughly a million messages, which the pre-bound
 /// queue accumulated in RAM for as long as the station stayed
 /// unreachable.
@@ -490,8 +490,8 @@ const BMP_SINK_QUEUE_CAPACITY: usize = 4096;
 /// writer thread drains. [`BmpSinkQueue::deliver`] never blocks, so
 /// the router write lock the callback runs under is never held on
 /// the writer thread; a full queue drops the message and counts it
-/// (the counter logs at a log2-spaced cadence — the first drop, then
-/// every doubling — so a sustained overflow stays observable without
+/// (the counter logs at a log2-spaced cadence - the first drop, then
+/// every doubling - so a sustained overflow stays observable without
 /// flooding the log).
 struct BmpSinkQueue {
     tx: std::sync::mpsc::SyncSender<Vec<u8>>,
@@ -543,7 +543,7 @@ impl BmpSinkQueue {
 /// backoff. A bounded queue carries the messages to the writer
 /// thread: while the station is unreachable (or too slow to drain
 /// its socket), the queue fills and further messages are dropped and
-/// counted — the log line reports the running total. What fitted in
+/// counted - the log line reports the running total. What fitted in
 /// the queue is delivered after the reconnect, in order.
 pub(crate) fn spawn_bmp_sender(
     target: &str,
@@ -573,7 +573,7 @@ pub(crate) fn spawn_bmp_sender(
                             }
                         }
                         if !station_alive {
-                            continue; // station dropped — reconnect
+                            continue; // station dropped - reconnect
                         }
                         // recv() only fails when the sink is dropped,
                         // i.e. the router is gone: exit.
@@ -596,7 +596,7 @@ mod sink_queue_tests {
 
     /// The queue holds exactly the capacity, drops what arrives while
     /// full, keeps FIFO order for what fitted, and counts every drop
-    /// — the pre-bound channel grew without limit instead and its
+    /// -- the pre-bound channel grew without limit instead and its
     /// comment claimed the opposite.
     #[test]
     fn full_queue_drops_and_counts_instead_of_growing() {
@@ -694,7 +694,7 @@ mod route_monitoring_tests {
     /// MP_UNREACH_NLRI (RFC 4760): the legacy IPv4 NLRI section the
     /// collector read is empty. The MP attributes were never
     /// extracted, so the whole v6 family was silently dropped from
-    /// the monitored view — and an MP_UNREACH withdrawal retracted
+    /// the monitored view - and an MP_UNREACH withdrawal retracted
     /// nothing.
     #[test]
     fn mp_reach_v6_monitors_and_mp_unreach_retracts() {

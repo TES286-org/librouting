@@ -20,8 +20,8 @@ fn community_syntaxes() {
 
 /// Every well-known name pins its library constant, so the config
 /// layer cannot drift from the codec again: `llgr-stale` once mapped
-/// onto `GRACEFUL_SHUTDOWN` (RFC 8326 §4) and `no-peer` onto
-/// `NO_EXPORT_SUBCONFED` — the opposite communities of what an
+/// onto `GRACEFUL_SHUTDOWN` (RFC 8326 section 4) and `no-peer` onto
+/// `NO_EXPORT_SUBCONFED` - the opposite communities of what an
 /// operator writing those names means.
 #[test]
 fn well_known_community_names_carry_their_iana_values() {
@@ -41,8 +41,8 @@ fn well_known_community_names_carry_their_iana_values() {
     );
     assert_eq!(parse_community("no-llgr"), Ok(Community::NO_LLGR.as_u32()));
     // The registry values themselves, spelled out once so a change
-    // to the constants cannot pass unnoticed either (RFC 1997 §5,
-    // RFC 9494 §3.2/§3.3).
+    // to the constants cannot pass unnoticed either (RFC 1997 section 5,
+    // RFC 9494 section 3.2/section 3.3).
     assert_eq!(Community::NO_EXPORT.as_u32(), 0xFFFF_FF01);
     assert_eq!(Community::NO_ADVERTISE.as_u32(), 0xFFFF_FF02);
     assert_eq!(Community::NO_EXPORT_SUBCONFED.as_u32(), 0xFFFF_FF03);
@@ -320,7 +320,7 @@ fn babel_filter_builds_from_named_filter() {
     assert_eq!(f.name, "babel-in");
 }
 
-/// Unknown babel filter name → startup error (typo protection;
+/// Unknown babel filter name -> startup error (typo protection;
 /// the daemon must not silently run with no filter).
 #[test]
 fn babel_filter_unknown_name_fails() {
@@ -330,14 +330,14 @@ fn babel_filter_unknown_name_fails() {
     assert!(err.contains("unknown filter 'ghost'"), "{err}");
 }
 
-/// `None` filter name → no filter (the historical accept-all
+/// `None` filter name -> no filter (the historical accept-all
 /// behaviour). This is the path every existing config takes.
 #[test]
 fn babel_filter_none_when_unconfigured() {
     let cfg = DaemonConfig::with_defaults();
     let roa = std::sync::Arc::new(lr_bgp::RoaStore::new());
     let f = build_babel_filter(&cfg, &None, &roa).unwrap();
-    assert!(f.is_none(), "no filter name → no filter");
+    assert!(f.is_none(), "no filter name -> no filter");
 }
 
 /// The BabelFilterImportHook only runs the DSL against
@@ -349,7 +349,7 @@ fn babel_import_hook_skips_non_babel_routes() {
     use lr_core::rib::Route;
     use lr_policy::hooks::{HookVerdict, ImportHook};
 
-    // The filter rejects everything — but the hook must only
+    // The filter rejects everything - but the hook must only
     // apply to Babel routes, so a BGP route passing through this
     // hook should still be kept (it never reaches the DSL).
     let cfg = parse("[[filter]]\nname = \"drop-all\"\nbody = \"reject;\"\n");
@@ -396,7 +396,7 @@ fn babel_import_hook_skips_non_babel_routes() {
 }
 
 /// A filter that hits a runtime error must drop the route through the
-/// daemon hook — the fail-closed verdict (BIRD: "If there is a runtime
+/// daemon hook - the fail-closed verdict (BIRD: "If there is a runtime
 /// error in filter, the route is rejected"). Before the fix the error
 /// mapped to Fallthrough and `map_verdict` turned that into Keep: a
 /// filter with a typo on a taken branch was a permit-all.
@@ -442,7 +442,7 @@ fn babel_import_hook_runtime_error_drops_route() {
 }
 
 /// The export-side `BabelFilter::accepts` mirrors the import-side
-/// verdict: accept → true, reject and fall-through → false.
+/// verdict: accept -> true, reject and fall-through -> false.
 #[test]
 fn babel_export_filter_accepts_routes() {
     let cfg = parse(
@@ -467,10 +467,10 @@ fn babel_export_filter_accepts_routes() {
         path_id: 0,
         tag: None,
     };
-    assert!(f.accepts(&route), "10.0.0.0/8 matches → accept");
+    assert!(f.accepts(&route), "10.0.0.0/8 matches -> accept");
 
     route.key.prefix = lr_core::addr::Prefix::new_v4([192, 0, 2, 0], 24);
-    assert!(!f.accepts(&route), "192.0.2.0/24 does not match → reject");
+    assert!(!f.accepts(&route), "192.0.2.0/24 does not match -> reject");
 }
 
 #[test]
@@ -497,7 +497,7 @@ fn shared_filter_function_is_callable_from_filter() {
 #[test]
 fn shared_filter_function_with_return_type_compiles() {
     // The preamble renders the `=> type` annotation the DSL
-    // grammar expects (TokenKind::Arrow — the lexer's `=` + `>`
+    // grammar expects (TokenKind::Arrow - the lexer's `=` + `>`
     // form); a `->` rendering lexes as `Minus` + `Gt` and failed
     // to parse.
     let cfg = parse(
@@ -622,7 +622,7 @@ fn prefix_list_defaults_to_exact_match() {
 
 #[test]
 fn prefix_list_ge_alone_widens_to_family_max() {
-    // `ge` without `le`: the window is [ge, 32] — FRR semantics.
+    // `ge` without `le`: the window is [ge, 32] - FRR semantics.
     let cfg = parse(
         "[[prefix-list]]\nname = \"w\"\nprefix = \"198.51.100.0/24\"\nge = 26\n\n\
              [[route-map]]\nname = \"in\"\nentry = 10\nmatch_prefix = \"w\"\npermit = true\n\n\
@@ -697,7 +697,7 @@ fn prefix_list_impossible_windows_fail_closed() {
 /// list (the `seq` order is the file order here), and the converter
 /// emits one row per FRR line. The rows must merge instead of each
 /// re-binding the name: with the last-row-wins binding, every prefix
-/// of the earlier rows silently stopped matching — the in-tree
+/// of the earlier rows silently stopped matching - the in-tree
 /// corpus golden (`tests/corpus/frr/bgp-policy.expected.lr`) carries
 /// exactly this two-row `CUSTOMERS` shape.
 #[test]
@@ -919,7 +919,7 @@ fn as_path_list_pattern_outside_the_dialect_fails_the_load() {
     build_policy_set(&cfg).unwrap();
 }
 
-/// A body that ends without a terminal statement drops the route —
+/// A body that ends without a terminal statement drops the route -
 /// BIRD's implicit verdict (a BIRD filter that falls off the end
 /// rejects), and the same fail-closed posture the route-map path
 /// takes (an entry that matches nothing is an implicit deny). Before
@@ -989,7 +989,7 @@ fn filter_fallthrough_drops_the_route() {
 /// The `roa_invalid_action = "warn"` arm of the built-in ROA
 /// validation: an Invalid route is kept, and one warning names the
 /// prefix and the origin AS. The regression this guards against: the
-/// arm compiled to a plain `accept;` — behaviourally identical to
+/// arm compiled to a plain `accept;` - behaviourally identical to
 /// `"accept"`, no warning ever fired, and the operator who picked
 /// `warn` had no signal at all.
 #[test]
@@ -1003,7 +1003,7 @@ fn roa_warn_hook_accepts_and_logs_the_invalid_route() {
     let _guard = crate::daemon_logger::LOGGER_TEST_GUARD.lock().unwrap();
 
     // A ROA authorizes 203.0.113.0/24 for AS 64512; the route below
-    // arrives with origin AS 64513 — RFC 6811 §2's Invalid shape.
+    // arrives with origin AS 64513 - RFC 6811 section 2's Invalid shape.
     let store = std::sync::Arc::new(RoaStore::new());
     store.add_static(RoaEntry::exact(
         lr_core::addr::Prefix::new_v4([203, 0, 113, 0], 24),

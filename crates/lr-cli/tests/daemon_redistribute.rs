@@ -2,17 +2,17 @@
 //! `[[redistribute]]` and `[[aggregate]]`
 //! on the real `lr-daemon` binary.
 //!
-//! Topology: the same loopback BGP shape the policy tests use — real
+//! Topology: the same loopback BGP shape the policy tests use - real
 //! TCP sessions between real daemon processes, assertions against the
 //! daemons' logs.
 //!
-//! - redistribution: A (AS64512, two prefixes) → B (AS64513) with a
-//!   `bgp → bgp` pipe whose allow-list covers only one of them. The
+//! - redistribution: A (AS64512, two prefixes) -> B (AS64513) with a
+//!   `bgp -> bgp` pipe whose allow-list covers only one of them. The
 //!   router logs `redistribute: <prefix> -> BGP` exactly for the
 //!   re-originated prefixes, so the allow-list decision is directly
 //!   observable.
-//! - aggregation: A (two covering specifics) → B (AS64513) with
-//!   `[[aggregate]] 198.51.100.0/23`, B → C (AS64514). The aggregate
+//! - aggregation: A (two covering specifics) -> B (AS64513) with
+//!   `[[aggregate]] 198.51.100.0/23`, B -> C (AS64514). The aggregate
 //!   exists only when the daemon registered it, so C installing
 //!   198.51.100.0/23 proves the whole chain (origination at B,
 //!   export, install at C).
@@ -104,7 +104,7 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 }
 
 /// Wait until the log stops growing for 1s (convergence), then
-/// return it — used for negative assertions (a line must NOT appear).
+/// return it - used for negative assertions (a line must NOT appear).
 fn wait_quiet(path: &std::path::Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut last = String::new();
@@ -136,7 +136,7 @@ fn free_port() -> u16 {
     panic!("could not bind a free port after 5 attempts");
 }
 
-/// A `bgp → bgp` pipe with an allow-list re-originates exactly the
+/// A `bgp -> bgp` pipe with an allow-list re-originates exactly the
 /// covered prefix. The router emits one `redistribute: <prefix> ->
 /// BGP` log event per re-originated route, so both the positive and
 /// the (allow-listed-out) negative case are observable in B's log.
@@ -211,7 +211,7 @@ allow ["203.0.113.0/24"];
     std::fs::remove_file(&cfg_b).ok();
 }
 
-/// The `[[aggregate]]` table registers a real RFC 4271 §9.2.2.2
+/// The `[[aggregate]]` table registers a real RFC 4271 section 9.2.2.2
 /// aggregate on the router: C (one hop past the aggregating daemon)
 /// installs 198.51.100.0/23, which exists only because B registered
 /// it, originated it when A's specifics landed, and exported it.

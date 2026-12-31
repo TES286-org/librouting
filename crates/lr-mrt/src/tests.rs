@@ -281,7 +281,7 @@ fn peer_index_table_encodes_and_decodes() {
 
 #[test]
 fn bgp4mp_as4_subtype_numbers_match_rfc_6396() {
-    // RFC 6396 §4.4: 0=STATE_CHANGE, 1=MESSAGE, 2=ENTRY (deprecated),
+    // RFC 6396 section 4.4: 0=STATE_CHANGE, 1=MESSAGE, 2=ENTRY (deprecated),
     // 3=SNAPSHOT (deprecated), 4=MESSAGE_AS4, 5=STATE_CHANGE_AS4,
     // 6=MESSAGE_LOCAL, 7=MESSAGE_AS4_LOCAL. The pre-publication Zebra
     // numbering (BGP4MP_ENTRY=2, BGP4MP_SNAPSHOT=3, AS4 at 4/5 swapped
@@ -300,7 +300,7 @@ fn bgp4mp_as4_subtype_numbers_match_rfc_6396() {
 
 #[test]
 fn bgp4mp_message_as4_decodes() {
-    // Hand-built BGP4MP_MESSAGE_AS4 (literal RFC 6396 §4.4 subtype 4):
+    // Hand-built BGP4MP_MESSAGE_AS4 (literal RFC 6396 section 4.4 subtype 4):
     // peer AS 65010, local AS 65000, ifindex 4, AF 1, IPv4 peer/local,
     // then a KEEPALIVE (19 bytes, marker all-FF, length 19, type 4).
     let mut body = Vec::new();
@@ -339,7 +339,7 @@ fn bgp4mp_message_as4_decodes() {
 
 #[test]
 fn bgp4mp_unassigned_afi_is_rejected_not_guessed_as_ipv4() {
-    // RFC 6396 §4.4 names AFI 1 (IPv4) and AFI 2 (IPv6) for the
+    // RFC 6396 section 4.4 names AFI 1 (IPv4) and AFI 2 (IPv6) for the
     // BGP4MP endpoints. Any other AFI sizes both endpoint addresses
     // wrongly, so the decoder refuses the record instead of guessing
     // IPv4 and misparsing every field behind the header.
@@ -372,10 +372,10 @@ fn bgp4mp_unassigned_afi_is_rejected_not_guessed_as_ipv4() {
 
 #[test]
 fn bgp4mp_entry_subtype_2_is_unknown_not_message() {
-    // RFC 6396 §4.4 subtype 2 is the deprecated BGP4MP_ENTRY (a different
-    // body layout), NOT BGP4MP_MESSAGE_AS4 (which is 4). A record
-    // carrying subtype 2 must decode as Unknown, never as a message —
-    // this is what the pre-publication numbering got wrong.
+    // RFC 6396 section 4.4 subtype 2 is the deprecated BGP4MP_ENTRY (a
+    // different body layout), NOT BGP4MP_MESSAGE_AS4 (which is 4). A record
+    // carrying subtype 2 must decode as Unknown, never as a message - this is
+    // what the pre-publication numbering got wrong.
     let mut body = Vec::new();
     body.extend_from_slice(&65010u16.to_be_bytes()); // peer AS (2-byte)
     body.extend_from_slice(&65000u16.to_be_bytes()); // local AS
@@ -405,7 +405,7 @@ fn bgp4mp_entry_subtype_2_is_unknown_not_message() {
 
 #[test]
 fn bgp4mp_state_change_as4_subtype_5_decodes() {
-    // Literal RFC 6396 §4.4 subtype 5 (BGP4MP_STATE_CHANGE_AS4) with
+    // Literal RFC 6396 section 4.4 subtype 5 (BGP4MP_STATE_CHANGE_AS4) with
     // 4-byte AS numbers: 2-byte-AS variants read a 4-byte offset here.
     let mut body = Vec::new();
     body.extend_from_slice(&65010u32.to_be_bytes());
@@ -570,9 +570,9 @@ fn short_attribute_with_extended_length_roundtrips() {
 #[test]
 fn extended_length_attribute_uses_two_octet_length() {
     use lr_core::attr::{AttrTag, Attribute};
-    // RFC 4271 §4.3: values > 255 octets use the extended-length form:
+    // RFC 4271 section 4.3: values > 255 octets use the extended-length form:
     // the 0x10 flag bit set in the flags octet plus a 2-octet length
-    // field. No 0xff marker precedes the length — the flag bit is the
+    // field. No 0xff marker precedes the length - the flag bit is the
     // selector, matching what BIRD, FRR and every MRT-reading tool
     // emit and consume.
     let big = vec![0xabu8; 300];
@@ -641,7 +641,7 @@ fn parse_file_roundtrip() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 6396 §4.3.2 multicast RIB subtypes and §4.3.3 RIB_GENERIC.
+// RFC 6396 section 4.3.2 multicast RIB subtypes and section 4.3.3 RIB_GENERIC.
 //
 // Before these subtypes were wired through `decode_rib_table`, the
 // multicast v4/v6 (3, 5, 8, 10) and generic (6, 11) subtypes
@@ -662,7 +662,7 @@ fn mrt_header(subtype: u16, body_len: u32) -> [u8; 12] {
 
 #[test]
 fn decodes_rib_ipv4_multicast() {
-    // RFC 6396 §4.3.2: layout identical to RIB_IPV4_UNICAST. One
+    // RFC 6396 section 4.3.2: layout identical to RIB_IPV4_UNICAST. One
     // 198.51.100.0/24 entry, one peer, empty attribute set.
     let body = &[
         0x00, 0x00, 0x00, 0x07, // sequence 7
@@ -689,7 +689,7 @@ fn decodes_rib_ipv4_multicast() {
 
 #[test]
 fn decodes_rib_ipv6_multicast_addpath() {
-    // RFC 6396 §4.3.2 + RFC 8050: layout identical to
+    // RFC 6396 section 4.3.2 + RFC 8050: layout identical to
     // RIB_IPV6_UNICAST_ADDPATH. The entry carries a path identifier.
     let body = &[
         0x00, 0x00, 0x00, 0x42, // sequence 0x42
@@ -718,9 +718,9 @@ fn decodes_rib_ipv6_multicast_addpath() {
 
 #[test]
 fn decodes_rib_generic_v4() {
-    // RFC 6396 §4.3.3: RIB_GENERIC prepends AFI(2) + SAFI(1) between
+    // RFC 6396 section 4.3.3: RIB_GENERIC prepends AFI(2) + SAFI(1) between
     // the sequence number and the NLRI. AFI=1 (IPv4), SAFI=1 (unicast)
-    // — the multicast SAFI (2) shares the layout.
+    // - the multicast SAFI (2) shares the layout.
     let body = &[
         0x00, 0x00, 0x00, 0x09, // sequence 9
         0x00, 0x01, // AFI = IPv4
@@ -748,10 +748,11 @@ fn decodes_rib_generic_v4() {
 
 #[test]
 fn decodes_rib_generic_v6_addpath() {
-    // RFC 6396 §4.3.3 + RFC 8050 §4.2: RIB_GENERIC_ADDPATH (subtype
-    // 12) keeps the plain RIB_GENERIC entry layout — the Path
+    // RFC 6396 section 4.3.3 + RFC 8050 section 4.2: RIB_GENERIC_ADDPATH
+    // (subtype
+    // 12) keeps the plain RIB_GENERIC entry layout - the Path
     // Identifier rides in the record's Add-Path NLRI, before the
-    // prefix (RFC 7911 §3). Every entry of the record shares it.
+    // prefix (RFC 7911 section 3). Every entry of the record shares it.
     let body = &[
         0x00, 0x00, 0x00, 0x11, // sequence 0x11
         0x00, 0x02, // AFI = IPv6
@@ -781,7 +782,7 @@ fn decodes_rib_generic_v6_addpath() {
 
 #[test]
 fn rib_generic_unknown_afi_stays_unknown() {
-    // RFC 6396 §4.3.3: "An implementation that does not recognize
+    // RFC 6396 section 4.3.3: "An implementation that does not recognize
     // particular AFI and SAFI values SHOULD discard the remainder of
     // the MRT record." AFI=42 (unassigned) keeps the record opaque
     // so a forward-compatible consumer can skip past it without
@@ -812,8 +813,8 @@ fn rib_generic_unknown_afi_stays_unknown() {
 
 #[test]
 fn tdv2_subtype_values_match_the_registries() {
-    // RFC 6396 §4.3, RFC 6397 §8 and RFC 8050 §5.2 literal values.
-    // The pre-correction constants started the Add-Path block at 7,
+    // RFC 6396 section 4.3, RFC 6397 section 8 and RFC 8050 section 5.2 literal
+    // values. The pre-correction constants started the Add-Path block at 7,
     // colliding with GEO_PEER_TABLE and shifting the rest down.
     assert_eq!(tdv2_subtype::GEO_PEER_TABLE, 7);
     assert_eq!(tdv2_subtype::RIB_IPV4_UNICAST_ADDPATH, 8);
@@ -825,8 +826,8 @@ fn tdv2_subtype_values_match_the_registries() {
 
 #[test]
 fn geo_peer_table_subtype_7_is_unknown() {
-    // RFC 6397 §4.1 peer entries carry geo coordinates this crate
-    // does not model — the record must stay opaque, not misparse as
+    // RFC 6397 section 4.1 peer entries carry geo coordinates this crate
+    // does not model - the record must stay opaque, not misparse as
     // an add-path RIB table (the old numbering's collision).
     let mut wire = mrt_header(tdv2_subtype::GEO_PEER_TABLE, 8).to_vec();
     wire.extend_from_slice(&[0x02, 0x02, 0x02, 0x02, 0, 0, 0, 0]);
@@ -840,7 +841,7 @@ fn geo_peer_table_subtype_7_is_unknown() {
 
 #[test]
 fn bgp4mp_message_local_subtype_6_decodes_as_message() {
-    // RFC 6396 §4.4.5: the fields are identical to BGP4MP_MESSAGE —
+    // RFC 6396 section 4.4.5: the fields are identical to BGP4MP_MESSAGE -
     // 2-byte AS, ifindex, AF, IPv4 peer/local, then the BGP PDU.
     let mut body = Vec::new();
     body.extend_from_slice(&65010u16.to_be_bytes());
@@ -878,7 +879,7 @@ fn bgp4mp_message_local_subtype_6_decodes_as_message() {
 
 #[test]
 fn bgp4mp_et_timestamp_micros_surface() {
-    // RFC 6396 §3: the ET types insert a 4-byte microsecond field
+    // RFC 6396 section 3: the ET types insert a 4-byte microsecond field
     // between the common header and the body.
     let mut body = Vec::new();
     body.extend_from_slice(&65010u16.to_be_bytes());
@@ -910,8 +911,8 @@ fn bgp4mp_et_timestamp_micros_surface() {
 
 #[test]
 fn mp_reach_reduced_rfc_6396_form_interprets() {
-    // RFC 6396 §4.3.4: inside a RIB entry the MP_REACH_NLRI value is
-    // `next_hop_length + next hop` — AFI/SAFI/Reserved omitted. This
+    // RFC 6396 section 4.3.4: inside a RIB entry the MP_REACH_NLRI value is
+    // `next_hop_length + next hop` - AFI/SAFI/Reserved omitted. This
     // is the form conformant dumps (and this crate's encoder) write.
     let mut attrs = Vec::new();
     attrs.extend_from_slice(&[0x80, 0x0e, 17]); // flags, type 14, len 17
@@ -943,7 +944,7 @@ fn mp_reach_reduced_rfc_6396_form_interprets() {
 
 #[test]
 fn encode_attributes_reduces_mp_reach_to_rib_entry_form() {
-    // The encoder must write the RFC 6396 §4.3.4 reduced form into RIB
+    // The encoder must write the RFC 6396 section 4.3.4 reduced form into RIB
     // entries, not the full RFC 4760 UPDATE form.
     use lr_core::attr::{AttrTag, Attribute};
     let mut mp = Vec::new();
@@ -985,7 +986,7 @@ fn encode_attributes_reduces_mp_reach_to_rib_entry_form() {
 
 #[test]
 fn encode_attributes_keeps_a_reduced_mp_reach_value_intact() {
-    // decode_attributes keeps a RIB entry's RFC 6396 §4.3.4 attribute
+    // decode_attributes keeps a RIB entry's RFC 6396 section 4.3.4 attribute
     // values verbatim, so re-dumping a table built by decode_attributes
     // feeds an ALREADY reduced MP_REACH value back through
     // encode_attributes. The reducer must recognize its own output:
@@ -1026,7 +1027,7 @@ fn encode_attributes_keeps_a_reduced_mp_reach_value_intact() {
 #[test]
 fn encode_attributes_drops_all_private_tags_from_243() {
     // The private block starts at 243 (peer-health stale/tier, source
-    // address, IGP metric, protocol router ids) — not at 254.
+    // address, IGP metric, protocol router ids) - not at 254.
     use lr_core::attr::{AttrTag, Attribute};
     let mut attrs = lr_core::attr::Attributes::new();
     attrs.insert(Attribute {
@@ -1050,7 +1051,7 @@ fn encode_attributes_drops_all_private_tags_from_243() {
 
 #[test]
 fn prefix_decode_masks_irrelevant_trailing_bits() {
-    // RFC 6396 §4.3.2: "The value of trailing bits is irrelevant."
+    // RFC 6396 section 4.3.2: "The value of trailing bits is irrelevant."
     // The same prefix with different padding must decode equal.
     // A /22 packs 3 octets with the last 2 bits irrelevant.
     let body_a = &[
@@ -1063,7 +1064,7 @@ fn prefix_decode_masks_irrelevant_trailing_bits() {
         0x00, 0x00, // attribute length 0
     ];
     let mut body_b = body_a.to_vec();
-    // body layout: sequence(4) prefix_len(1) prefix(3) — flip the two
+    // body layout: sequence(4) prefix_len(1) prefix(3) - flip the two
     // irrelevant trailing bits of the third prefix octet (0x64 ->
     // 0x66: same /22 network, different padding).
     body_b[7] = 0x66;
@@ -1153,8 +1154,8 @@ fn rib_entry_attribute_set_over_u16_errors() {
 fn rib_table_prefix_longer_than_the_family_errors() {
     // The prefix-length octet names a bit count within the address
     // family; the reader rejects a v4 length above 32 (RFC 6396
-    // §4.3.2 carries no wider form). The writer must not emit a
-    // record its own parser — and no reference reader — accepts:
+    // section 4.3.2 carries no wider form). The writer must not emit a
+    // record its own parser - and no reference reader - accepts:
     // a /33 would previously encode as length 33 plus the four
     // address octets, with put_prefix clamping the octet count
     // but still writing the impossible length.

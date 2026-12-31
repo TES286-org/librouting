@@ -3,14 +3,14 @@
 //! Implements RFC 4271 (BGP-4) message codec, peer FSM, path attributes and
 //! capability negotiation. Optional extensions under feature flags:
 //!
-//! - `asn4` (default) — 4-byte AS (RFC 6793)
-//! - `mp_bgp` (default) — RFC 4760 multiprotocol BGP
-//! - `addpath` (default) — RFC 7911 AddPath
-//! - `graceful_restart` (default) — RFC 4724
-//! - `enhanced_rr` (default) — RFC 7313 enhanced route refresh
-//! - `extended_communities` (default) — RFC 4360
-//! - `long_lived` — RFC 9494 Long-Lived Graceful Restart
-//! - `labeled_unicast` (default) — RFC 8277 BGP labelled unicast (MPLS)
+//! - `asn4` (default) - 4-byte AS (RFC 6793)
+//! - `mp_bgp` (default) - RFC 4760 multiprotocol BGP
+//! - `addpath` (default) - RFC 7911 AddPath
+//! - `graceful_restart` (default) - RFC 4724
+//! - `enhanced_rr` (default) - RFC 7313 enhanced route refresh
+//! - `extended_communities` (default) - RFC 4360
+//! - `long_lived` - RFC 9494 Long-Lived Graceful Restart
+//! - `labeled_unicast` (default) - RFC 8277 BGP labelled unicast (MPLS)
 //!
 //! # Layer 1: codec
 //!

@@ -23,16 +23,16 @@ jobs:
         run: cargo miri test -p lr-ffi --all-features
         continue-on-error: true # nightly + experimental
 
-  # Supply-chain security — ROADMAP-v3 D7.
+  # Supply-chain security - ROADMAP-v3 D7.
   #
   # Two independent scanners run every night against the same
   # Cargo.lock CI builds with:
   #
-  #   * `cargo audit`  — checks the RustSec advisory database for
+  #   * `cargo audit`  - checks the RustSec advisory database for
   #     any dependency with a known unpatched vulnerability. Pinned
   #     to the latest cargo-audit at install time so the advisory
   #     database is fresh.
-  #   * `cargo deny`   — three independent invariants from
+  #   * `cargo deny`   - three independent invariants from
   #     `deny.toml` at the repo root: advisories (mirrors
   #     cargo-audit so we get a second parser), licenses (no
   #     unexpected license terms), bans (duplicate versions,
@@ -40,7 +40,7 @@ jobs:
   #
   # Both jobs are required-passing on `main`. A failure here means
   # either a dependency shipped a CVE or someone added a dependency
-  # with a license we did not pre-approve in `deny.toml` — review
+  # with a license we did not pre-approve in `deny.toml` - review
   # the report, then either bump, replace, or update `deny.toml`.
   supply-chain:
     name: Supply-chain (cargo audit + cargo deny)
@@ -61,7 +61,7 @@ jobs:
         run: cargo install cargo-deny --locked || cargo install cargo-deny
       - name: cargo audit
         # Checks the RustSec advisory database. No `--ignore` here
-        # — advisories that need to be ignored are listed in
+        # - advisories that need to be ignored are listed in
         # `deny.toml` so cargo-deny stays the single source of
         # truth for ignores.
         run: cargo audit
@@ -71,7 +71,7 @@ jobs:
         # operates on `Cargo.lock`, so it scans every transitive
         # dependency of every workspace member regardless of feature
         # flags. The `--all-features` flag was rejected by cargo-deny
-        # 0.20+ — the manifest build is performed by `cargo audit`
+        # 0.20+ - the manifest build is performed by `cargo audit`
         # above, which is the right tool for resolving feature
         # unification before scanning the lock file.
         run: cargo deny check
@@ -80,12 +80,12 @@ jobs:
 # hardware lives in `nightly-native.yml`. The jobs run on the IBM
 # Power-Z GitHub App runner labels
 # (https://github.com/marketplace/power-z-gha-runner,
-# https://github.com/IBM/actionspz) — the repository is approved
+# https://github.com/IBM/actionspz) - the repository is approved
 # for the `ubuntu-26.04-s390x` and `ubuntu-26.04-ppc64le-p10`
-# images (issue #95) — and used to run here, but a matrix entry
+# images (issue #95) - and used to run here, but a matrix entry
 # whose label matches no runner does not fail fast: it queues,
 # GitHub cancels it 24 hours later, and the whole nightly run sat
-# without a conclusion for that day — every other job green, no
+# without a conclusion for that day - every other job green, no
 # red/green signal. The native matrix got its own workflow
 # (scheduled 15 minutes after this one) so this workflow always
 # concludes the same day; a Power-Z label GitHub cannot serve queues
@@ -96,17 +96,17 @@ jobs:
 # Self-test of the tests/vm harness: boot a minimal initramfs VM with
   # the runner's own kernel (6.8+ has TCP-AO + the MPLS modules) and run
   # the kernel-gated interop scripts (tcp_ao.sh, mpls_lsp.sh, ldp.sh,
-  # ospf.sh, bgp_kernel_install.sh, bgp_transit.sh) inside it as root —
+  # ospf.sh, bgp_kernel_install.sh, bgp_transit.sh) inside it as root -
   # the same path restricted environments use.
   #
   # The guest userland is copied from the runner, so the guest CPU must
   # cover the runner's build baseline: the ubuntu-26.04 image builds its
   # userland for x86-64-v3 (Ubuntu's amd64v3, AVX2 unconditionally), and
-  # QEMU's default qemu64 CPU model has no AVX — the guest died with
+  # QEMU's default qemu64 CPU model has no AVX - the guest died with
   # SIGILL before the first /init line ("Attempted to kill init!").
   # run_vm.sh therefore passes `-cpu max` (everything the accelerator
   # can emulate; AVX2 under TCG needs QEMU 7.2+). pack_cpio.py additionally
-  # dedups identical files into newc hardlink groups — the runner's
+  # dedups identical files into newc hardlink groups - the runner's
   # single-binary coreutils otherwise pack ~40 copies of one ~11 MiB
   # multi-call binary into a ~370 MiB initramfs that exceeds the 1 GiB
   # guest during unpack.
@@ -125,7 +125,7 @@ jobs:
         # (base); mpls_router / mpls_iptunnel live in
         # linux-modules-extra-$(uname -r). Without them the VM's
         # modprobe fails silently and the MPLS dataplane phases of
-        # mpls_lsp.sh + ldp.sh SKIP — which is how the nightly log
+        # mpls_lsp.sh + ldp.sh SKIP - which is how the nightly log
         # showed "load mpls_router to exercise it" while claiming
         # success. The initramfs copies the dependency closure of
         # the modules the guest modprobes (resolved from this tree),
@@ -145,7 +145,7 @@ jobs:
           LR_VM_TIMEOUT: 1500
         run: tests/vm/run_vm.sh
 
-  # Fuzzing — ROADMAP-v3 D6.4.
+  # Fuzzing - ROADMAP-v3 D6.4.
   #
   # Coverage-guided fuzzing of every target under
   # `fuzz/fuzz_targets/` (the wiring is machine-checked by
@@ -157,7 +157,7 @@ jobs:
   # The job is non-blocking by design: every run step carries
   # `continue-on-error: true`, so a crashing input is uploaded as a
   # workflow artifact (the `if: always()` step below) while the job
-  # stays green and no issue is filed — fuzzing is exploratory and a
+  # stays green and no issue is filed - fuzzing is exploratory and a
   # nightly crash from a corner case should not gate the next day's
   # release. The GitHub UI still marks the offending step with a red
   # annotation, which is the visible signal.
@@ -216,7 +216,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # Benchmark smoke — ROADMAP-v3 D6.2.
+  # Benchmark smoke - ROADMAP-v3 D6.2.
   #
   # Runs the four criterion bench harnesses with a reduced sample
   # size so the whole job fits in ~5 minutes. The numbers are
@@ -253,7 +253,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # Public API surface + semver check — ROADMAP "Supply-chain
+  # Public API surface + semver check - ROADMAP "Supply-chain
   # follow-ups".
   #
   # The third gap in the ROADMAP entry is a static-analysis scan of
@@ -272,7 +272,7 @@ jobs:
   #     `rustdoc-json`-based semver lints against the same baseline
   #     and fails the job if any check finds a violation. This is
   #     the gate the pre-1.0 freeze criteria in
-  #     `docs/RELEASE-PLAN.md` §1 already imply: a breaking change
+  #     `docs/RELEASE-PLAN.md` section 1 already imply: a breaking change
   #     is a minor bump, and `cargo semver-checks` catches the
   #     accidental kind.
   #
@@ -318,7 +318,7 @@ jobs:
         # `cargo semver-checks --baseline-rev`.
         #
         # If the workspace version in Cargo.toml is AHEAD of the
-        # latest tag (a release-cut branch — the version has been
+        # latest tag (a release-cut branch - the version has been
         # bumped but the new tag has not been pushed yet), the
         # semver-checks gate is skipped too. The new tag will start
         # pointing at the bumped version's commit once it lands; at
@@ -339,7 +339,7 @@ jobs:
             echo "tag=$TAG" >> "$GITHUB_OUTPUT"
             # Compare the workspace version in Cargo.toml to the
             # tag. If the workspace version is ahead, this is a
-            # release-cut branch — the version bump is the very
+            # release-cut branch - the version bump is the very
             # change that clears any pre-existing semver debt.
             WORKSPACE=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -1)
             TAG_VER=${TAG#v}
@@ -352,7 +352,7 @@ jobs:
               echo "skip=false" >> "$GITHUB_OUTPUT"
             fi
           fi
-      - name: cargo public-api diff (latest tag → HEAD)
+      - name: cargo public-api diff (latest tag -> HEAD)
         # Per-crate diff against the latest tag. The output is the
         # triage surface: an Added/Changed/Removed breakdown per
         # crate, captured to a single text artifact for review.
@@ -361,7 +361,7 @@ jobs:
         # the Send/Sync/Unpin noise the compiler emits on every
         # struct.
         #
-        # Only library crates are diffable — `cargo public-api`
+        # Only library crates are diffable - `cargo public-api`
         # walks `rustdoc --output-format json` of a `[lib]` target,
         # which binary-only crates (e.g. `lr-cli`) lack. The
         # `targets` field on each `cargo metadata` package
@@ -404,13 +404,13 @@ jobs:
         #
         # The gate is skipped on a release-cut branch (the
         # workspace version in Cargo.toml is ahead of the latest
-        # tag — the version bump IS the change that clears the
+        # tag - the version bump IS the change that clears the
         # debt). See the `Resolve the latest tag` step above for
         # the skip-condition logic.
         #
         # The step is `continue-on-error: true` while the workspace is
         # on the 1.x line but accumulating the 2.0 breaking changes
-        # (issue #101) — the same treatment the PR-level gate in
+        # (issue #101) - the same treatment the PR-level gate in
         # `.github/workflows/ci.yml` already carries. Without it the
         # nightly fails every night on the intentional debt, and on
         # the tooling shape where a crate added after the baseline
@@ -440,7 +440,7 @@ jobs:
   # replaying a public RIPE RIS dump.
   #
   # The replay is uncapped: the whole public table (the RRC26 dump
-  # carries the dual-stack DFZ — every prefix the collector's peers
+  # carries the dual-stack DFZ - every prefix the collector's peers
   # see) flows through the lr / BIRD / FRR targets, so the nightly
   # numbers are the full-table ones an operator cares about, not a
   # thousand-prefix slice. The full table also means minutes, not
@@ -477,7 +477,7 @@ jobs:
           # 0 = no cap: the source feeds and every target replays the
           # whole dump. The full table takes minutes to load (the
           # source's ready window) and minutes per target to settle,
-          # and a soft re-dump takes as long again — the deadlines
+          # and a soft re-dump takes as long again - the deadlines
           # below carry all of it with headroom. The FRR leg is the
           # slow one: its refresh re-delivery walks the Loc-RIB's
           # packed attribute sets (~1 UPDATE per prefix on a real
@@ -505,7 +505,7 @@ jobs:
           retention-days: 30
       - name: Run the Criterion replay benchmark on the real dump
         # The bench measures the library-level storage hot path (parse
-        # + LocRib install — no reactor, no locks, no API socket); the
+        # + LocRib install - no reactor, no locks, no API socket); the
         # daemon-pipeline numbers come from the replay legs above.
         # Pointing it at the dump the replay just resolved keeps the
         # two on the same table, where the synthetic fallback (1 000
@@ -531,8 +531,8 @@ jobs:
   # three RIPE RIS collectors on three continents, one source daemon
   # per collector dump each speaking from its own ASN, all feeding one
   # target daemon. The target holds the multi-peer dual-stack table a
-  # transit router sees — the same prefixes from several vantage
-  # points with distinct paths — where the comparison leg above
+  # transit router sees - the same prefixes from several vantage
+  # points with distinct paths - where the comparison leg above
   # measures one peer's view. No BIRD/FRR here: the reference parity
   # is the comparison job's job; this one measures lr's own data
   # plane at multi-peer scale.
@@ -572,7 +572,7 @@ jobs:
   # routes silently go missing. Here the table originates on the
   # reference side: the dump's prefixes become BIRD static routes,
   # BIRD exports its own table over eBGP, and the target's received
-  # prefix set is compared against what the source holds — a
+  # prefix set is compared against what the source holds - a
   # receive-side gap shows up as a prefix the target never received.
   bench-real-data-reverse-feed:
     name: Bench real-data reverse (BIRD source, lr target)
@@ -612,21 +612,21 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # macOS moved from the per-push CI to the nightly — the same trade
+  # macOS moved from the per-push CI to the nightly - the same trade
   # the IBM Power-Z nightly-native matrix makes: one daily pass
   # covering the day's commits instead of a leg on every push. The
   # three jobs carry over unchanged:
   #
-  #   * macos-native — the per-OS clippy/build/nextest/doctest pass
+  #   * macos-native - the per-OS clippy/build/nextest/doctest pass
   #     the `cross-platform` matrix used to run (platform-conditional
-  #     code — the BSD route-socket backend — only compiles on its
+  #     code - the BSD route-socket backend - only compiles on its
   #     own OS, so clippy keeps running per-OS here).
-  #   * macos-interop — the lr-vs-lr labs plus bgp_kernel_install.sh
+  #   * macos-interop - the lr-vs-lr labs plus bgp_kernel_install.sh
   #     against the real BSD route(4) socket: sudo is passwordless on
   #     GitHub macOS runners, so the script elevates the daemons
   #     itself and asserts the learn -> install -> decide -> teardown
   #     chain against the real macOS kernel FIB.
-  #   * cross-macos-intel — the x86_64-apple-darwin cross-build (the
+  #   * cross-macos-intel - the x86_64-apple-darwin cross-build (the
   #     universal Apple clang on the Apple Silicon runner targets
   #     both arches; the lr-osroute BSD backend has no
   #     Intel/Apple-Silicon conditional, so a build check covers the
@@ -666,7 +666,7 @@ jobs:
         run: cargo build --workspace --all-features
       - name: cargo nextest (workspace, unit + integration)
         # nextest + .config/nextest.toml's slow-timeout is the
-        # per-test layer of the hang defense — see the per-push
+        # per-test layer of the hang defense - see the per-push
         # cross-platform job's copy of this step for the history.
         timeout-minutes: 30
         run: cargo nextest run --workspace --all-features
@@ -677,7 +677,7 @@ jobs:
         run: cargo test --doc --workspace --all-features
 
   macos-interop:
-    name: macOS interop (lr ↔ lr, BSD route socket)
+    name: macOS interop (lr <-> lr, BSD route socket)
     runs-on: macos-latest
     timeout-minutes: 30
     steps:
@@ -690,11 +690,11 @@ jobs:
       - name: Build lr-daemon (debug)
         timeout-minutes: 25
         run: cargo build -p lr-cli
-      - name: Two-daemon TCP interop (lr ↔ lr)
+      - name: Two-daemon TCP interop (lr <-> lr)
         timeout-minutes: 10
         shell: bash
         run: ./tests/interop/two_daemon.sh
-      - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
+      - name: RFC 8277 labelled-unicast interop (lr <-> lr)
         timeout-minutes: 10
         shell: bash
         run: ./tests/interop/labeled_unicast.sh

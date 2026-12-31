@@ -1,4 +1,4 @@
-//! BFD keyed authentication FFI (RFC 5880 §6.7 / §6.8.5).
+//! BFD keyed authentication FFI (RFC 5880 section 6.7 / section 6.8.5).
 #![allow(unused_unsafe)]
 
 use lr_bfd::keyed_auth::{BfdKeyedAuth, KeyedAuthAlgorithm};
@@ -194,13 +194,12 @@ pub unsafe extern "C" fn lr_bfd_keyed_auth_advance_xmit_seq(a: lr_bfd_keyed_auth
     )
 }
 
-/// Build the wire auth section to ride the next outbound packet
-/// (RFC 5880 §6.7.3 / §6.7.4): the auth type, key ID, current transmit
-/// sequence and the **shared key in the digest field** (the
-/// placeholder the hash is computed over). The returned
-/// `lr_bfd_auth_section_t` is owned by the caller; free it via
-/// [`crate::bfd_auth_section::lr_bfd_auth_section_free`]. Returns
-/// NULL on a NULL `BfdKeyedAuth` or on panic.
+/// Build the wire auth section to ride the next outbound packet (RFC 5880
+/// section 6.7.3 / section 6.7.4): the auth type, key ID, current transmit
+/// sequence and the **shared key in the digest field** (the placeholder the
+/// hash is computed over). The returned `lr_bfd_auth_section_t` is owned by the
+/// caller; free it via [`crate::bfd_auth_section::lr_bfd_auth_section_free`].
+/// Returns NULL on a NULL `BfdKeyedAuth` or on panic.
 ///
 /// Mirrors `lr_bfd::keyed_auth::BfdKeyedAuth::auth_section_for_tx`.
 ///
@@ -223,13 +222,13 @@ pub unsafe extern "C" fn lr_bfd_keyed_auth_auth_section_for_tx(
 }
 
 /// Sign an encoded outbound BFD Control packet in place (RFC 5880
-/// §6.7.3 / §6.7.4). The `packet` slice MUST be the full encoded
+/// section 6.7.3 / section 6.7.4). The `packet` slice MUST be the full encoded
 /// packet with the auth section's digest field carrying the shared
 /// key (as produced by `auth_section_for_tx` + `BfdCodec::encode`).
 /// The last `digest_len` bytes of the slice are replaced with the
 /// computed digest. Returns 0 on success, `LR_ERR_NULL` (-1) on a
 /// NULL handle / NULL packet, `LR_ERR_OTHER` (-6) when the packet is
-/// shorter than the digest length (defensive — the caller has
+/// shorter than the digest length (defensive - the caller has
 /// already encoded a valid section).
 ///
 /// Mirrors `lr_bfd::keyed_auth::BfdKeyedAuth::sign_packet`.
@@ -272,12 +271,11 @@ pub unsafe extern "C" fn lr_bfd_keyed_auth_sign_packet(
     )
 }
 
-/// Verify an inbound BFD Control packet against this auth state
-/// (RFC 5880 §6.7.3 / §6.7.4 anti-replay + digest check). Returns 1
-/// when the packet authenticates and the sequence number is within
-/// the anti-replay window (the receive state is updated in place),
-/// 0 when it does not, `LR_ERR_NULL` (-1) on a NULL handle / NULL
-/// packet / NULL section.
+/// Verify an inbound BFD Control packet against this auth state (RFC 5880
+/// section 6.7.3 / section 6.7.4 anti-replay + digest check). Returns 1 when
+/// the packet authenticates and the sequence number is within the anti-replay
+/// window (the receive state is updated in place), 0 when it does not,
+/// `LR_ERR_NULL` (-1) on a NULL handle / NULL packet / NULL section.
 ///
 /// `received_packet` is the full encoded packet bytes as received;
 /// `section` is the parsed auth section (the received digest lives
@@ -333,7 +331,7 @@ pub unsafe extern "C" fn lr_bfd_keyed_auth_free(a: lr_bfd_keyed_auth_t) {
 // ---- BfdSession auth integration ----
 
 /// Install (or replace) the keyed-auth state on a BFD session. The
-/// `auth` handle is *consumed* — the boxed `BfdKeyedAuth` is moved
+/// `auth` handle is *consumed* - the boxed `BfdKeyedAuth` is moved
 /// into the session, so the caller must NOT call
 /// `lr_bfd_keyed_auth_free` on the same handle afterwards (the same
 /// ownership rule as `lr_bfd_packet_set_auth`). Pass `NULL` to clear
@@ -385,13 +383,13 @@ pub unsafe extern "C" fn lr_bfd_session_keyed_auth_present(
     )
 }
 
-/// Change a session's timer parameters at runtime, RFC 5880 §6.8.3:
+/// Change a session's timer parameters at runtime, RFC 5880 section 6.8.3:
 /// `desired_min_tx` / `required_min_rx` are microseconds; an
-/// interval change while Up is confirmed through the §6.5
+/// interval change while Up is confirmed through the section 6.5
 /// Poll/Final sequence. `detect_mult` is the new detection
-/// multiplier — not a negotiated interval, so it never initiates a
+/// multiplier - not a negotiated interval, so it never initiates a
 /// Poll sequence on its own: the next packet this session transmits
-/// carries it (§6.8.4), and the peer's detection time follows from
+/// carries it (section 6.8.4), and the peer's detection time follows from
 /// the packet it holds last. Zero is clamped to one.
 ///
 /// Events the re-point produced (state changes, outbound queue
@@ -455,10 +453,10 @@ pub unsafe extern "C" fn lr_bfd_session_poll_active(s: crate::bfd_session::lr_bf
 // ===========================================================================
 // lr-bfd gap-fill: covered by existing bfd_auth.rs (lr_bfd_keyed_auth_*)
 // and bfd_session.rs. The earlier gap analysis flagged these because of
-// the heuristic — the existing surface is comprehensive.
+// the heuristic - the existing surface is comprehensive.
 // ===========================================================================
 
-// (Empty — kept as a marker for the gap analysis tooling.)
+// (Empty - kept as a marker for the gap analysis tooling.)
 
 // BFD keyed-auth algorithm constants kept here for backward
 // compatibility with embedders that may have imported them. The
@@ -468,10 +466,10 @@ pub const LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_MD5: i32 = 2;
 pub const LR_BFD_KEYED_AUTH_ALGO_KEYED_SHA1: i32 = 3;
 pub const LR_BFD_KEYED_AUTH_ALGO_METICULOUS_KEYED_SHA1: i32 = 4;
 
-/// Read the AuthType wire code (`LR_BFD_AUTH_TYPE_*` per RFC 5880 §8)
+/// Read the AuthType wire code (`LR_BFD_AUTH_TYPE_*` per RFC 5880 section 8)
 /// for a keyed-auth algorithm id (`LR_BFD_AUTH_ALGO_*`). Returns
 /// `LR_BFD_AUTH_TYPE_SIMPLE_PASSWORD` (1) for an unknown algorithm
-/// id (defensive — RFC 5880 §8 reserves 0 as reserved).
+/// id (defensive - RFC 5880 section 8 reserves 0 as reserved).
 ///
 /// Stateless. Mirrors `KeyedAuthAlgorithm::auth_type().to_u8()`.
 /// The canonical `LR_BFD_AUTH_TYPE_*` constants live in
@@ -567,8 +565,8 @@ mod tests {
     }
 
     /// `lr_bfd_keyed_auth_auth_section_for_tx` mirrors
-    /// `BfdKeyedAuth::auth_section_for_tx` (RFC 5880 §6.7.3 / §6.7.4):
-    /// the returned section carries the auth type, key id, current
+    /// `BfdKeyedAuth::auth_section_for_tx` (RFC 5880 section 6.7.3 / section
+    /// 6.7.4): the returned section carries the auth type, key id, current
     /// xmit_seq and the shared key in the digest field.
     #[test]
     fn ffi_keyed_auth_auth_section_for_tx() {
@@ -631,7 +629,8 @@ mod tests {
         // consumes the section handle.
         let p = lr_bfd_packet_heartbeat(0x1111_2222, 0x3333_4444);
         let s = unsafe { lr_bfd_keyed_auth_auth_section_for_tx(a) };
-        // Set the A flag bit (RFC 5880 §4.1) so the codec emits the section.
+        // Set the A flag bit (RFC 5880 section 4.1) so the codec emits the
+        // section.
         unsafe {
             assert_eq!(lr_bfd_packet_set_flags(p, 0b0000_0100), 0);
             assert_eq!(lr_bfd_packet_set_auth(p, s), 0);
@@ -639,7 +638,7 @@ mod tests {
         }
 
         // Encode the packet (the section's digest field carries the
-        // shared key at this stage — exactly what sign_packet expects).
+        // shared key at this stage - exactly what sign_packet expects).
         let mut out = lr_bytes_t {
             ptr: std::ptr::null_mut(),
             len: 0,
@@ -649,12 +648,12 @@ mod tests {
         assert_eq!(rc, 0);
         assert!(!out.ptr.is_null());
 
-        // Sign the encoded packet in place — the last 16 bytes
+        // Sign the encoded packet in place - the last 16 bytes
         // (MD5 digest) are replaced with the computed hash.
         let rc = unsafe { lr_bfd_keyed_auth_sign_packet(a, out.ptr, out.len) };
         assert_eq!(rc, 0);
 
-        // Decode the signed packet — the auth section's `data` field
+        // Decode the signed packet - the auth section's `data` field
         // now carries the received digest (not the shared key).
         let mut decoded: lr_bfd_packet_t = std::ptr::null_mut();
         let rc = unsafe { lr_bfd_decode(out.ptr, out.len, &raw mut decoded) };
@@ -665,8 +664,8 @@ mod tests {
         assert_eq!(rc, 0);
         assert!(!sec_out.is_null());
 
-        // Verify the inbound packet — should authenticate (first
-        // packet, AuthSeqKnown=0 → accept any sequence).
+        // Verify the inbound packet - should authenticate (first
+        // packet, AuthSeqKnown=0 -> accept any sequence).
         let rc = unsafe { lr_bfd_keyed_auth_verify_inbound(a, out.ptr, out.len, sec_out, 3) };
         assert_eq!(rc, 1, "the signed packet must verify against its own key");
         assert_eq!(unsafe { lr_bfd_keyed_auth_rcv_auth_seq_known(a) }, 1);

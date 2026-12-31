@@ -1,4 +1,4 @@
-//! Linux SRv6 route tables — `seg6` (encap) and `seg6local` (endpoint)
+//! Linux SRv6 route tables - `seg6` (encap) and `seg6local` (endpoint)
 //! netlink.
 //!
 //! Linux exposes SRv6 through two lwtunnel encap types, both riding on
@@ -9,11 +9,11 @@
 //!   head-end. The `ip route add <prefix> encap seg6 mode encap segs
 //!   <SID,...> dev <oif>` form. The encap attribute carries a single
 //!   `SEG6_IPTUNNEL_SRH` (type 1) sub-attribute whose payload is the
-//!   binary SRH (RFC 8754 §2 wire format, `struct
+//!   binary SRH (RFC 8754 section 2 wire format, `struct
 //!   seg6_iptunnel_encap` in `uapi/linux/seg6_iptunnel.h`).
 //!
 //! - **`seg6local`** (lwtunnel encap type 7,
-//!   `LWTUNNEL_ENCAP_SEG6_LOCAL`): the endpoint table — what a node
+//!   `LWTUNNEL_ENCAP_SEG6_LOCAL`): the endpoint table - what a node
 //!   does when a packet's destination address equals a locally-owned
 //!   SID. The `ip route add <SID> encap seg6local action End` form.
 //!   The encap attribute carries a `SEG6_LOCAL_ACTION` (type 1)
@@ -21,17 +21,17 @@
 //!   **kernel's** `SEG6_LOCAL_ACTION_*` numbering, followed by the
 //!   action's parameters as sibling nested attributes
 //!   (`SEG6_LOCAL_NH4`/`NH6`/`IIF`/`OIF`/`TABLE`). The IANA registry
-//!   values `lr_srv6::Behavior` carries are a DIFFERENT numbering —
-//!   see the translation table in [`kernel_action_for`] — and the
+//!   values `lr_srv6::Behavior` carries are a DIFFERENT numbering -
+//!   see the translation table in [`kernel_action_for`] - and the
 //!   kernel's uapi enum order (UNSPEC, ACTION, SRH, TABLE, NH4, NH6,
-//!   IIF, OIF, …) positions the parameter attributes differently
+//!   IIF, OIF, ...) positions the parameter attributes differently
 //!   than a doc-order reading suggests.
 //!
 //! ## Egress device requirement
 //!
 //! Linux's `fib6_nh_init` (net/ipv6/route.c) refuses every IPv6 route
 //! that names neither an egress device (`RTA_OIF`) nor a gateway with
-//! `ENODEV` — there is no implicit device pick. `iproute2` commands
+//! `ENODEV` - there is no implicit device pick. `iproute2` commands
 //! and FRR (`zclient_send_localsid`, which pins every local SID to a
 //! real interface) therefore always carry a device. Callers must do
 //! the same: `Seg6Route::with_if_index` /
@@ -44,7 +44,7 @@
 //! The kernel gates SRv6 on `CONFIG_IPV6_SEG6_LWTUNNEL` and the per-
 //! interface `seg6_enabled` sysctl (`/proc/sys/net/conf/<iface>/
 //! seg6_enabled`). The crate exposes [`seg6_enabled`] for the global
-//! check — operators should set `net.ipv6.conf.all.seg6_enabled=1`
+//! check - operators should set `net.ipv6.conf.all.seg6_enabled=1`
 //! before installing routes. The `seg6local` table additionally
 //! requires `CONFIG_IPV6_SEG6_LWTUNNEL` (built into most distribution
 //! kernels since 4.14).
@@ -55,7 +55,7 @@
 //!   `uapi/linux/seg6_local.h`, `uapi/linux/lwtunnel.h`.
 //! - `net/ipv6/seg6_iptunnel.c`, `net/ipv6/seg6_local.c`.
 //! - `Documentation/networking/seg6-sysctl.rst`.
-//! - RFC 8754 §2 (SRH wire format), RFC 8986 §4 (behaviors).
+//! - RFC 8754 section 2 (SRH wire format), RFC 8986 section 4 (behaviors).
 
 use std::fs;
 use std::os::unix::io::RawFd;
@@ -80,7 +80,7 @@ const RTA_DST: u16 = 1;
 const RTA_OIF: u16 = 4;
 const RTA_ENCAP_TYPE: u16 = 21;
 const RTA_ENCAP: u16 = 22;
-/// `NLA_F_NESTED` — the flag bit marking an attribute whose payload
+/// `NLA_F_NESTED` - the flag bit marking an attribute whose payload
 /// is itself a list of attributes. iproute2's `rta_nest()` sets it on
 /// `RTA_ENCAP` for every encap route; the kernel's nested parsers
 /// read it (strict contexts require it), so the canonical wire form
@@ -105,13 +105,13 @@ const RTPROT_BGP: u8 = 186;
 // Lightweight-tunnel encap (uapi/linux/lwtunnel.h, seg6_iptunnel.h,
 // seg6_local.h).
 const LWTUNNEL_ENCAP_SEG6: u32 = 5;
-/// `LWTUNNEL_ENCAP_SEG6_LOCAL` — 7 in the kernel's uapi enum
-/// (`NONE, MPLS, IP, ILA, IP6, SEG6, BPF, SEG6_LOCAL, …`). The value
+/// `LWTUNNEL_ENCAP_SEG6_LOCAL` - 7 in the kernel's uapi enum
+/// (`NONE, MPLS, IP, ILA, IP6, SEG6, BPF, SEG6_LOCAL, ...`). The value
 /// 6 in that same position is `LWTUNNEL_ENCAP_BPF`: sending it makes
 /// the kernel hand the nested `RTA_ENCAP` payload to the BPF parser,
 /// whose `LWT_BPF_IN` (attr 1, the same number as
 /// `SEG6_LOCAL_ACTION`) rejects the 4-byte action payload with
-/// `EINVAL` — exactly the run-36153545939 failure this constant got
+/// `EINVAL` - exactly the run-36153545939 failure this constant got
 /// wrong for.
 const LWTUNNEL_ENCAP_SEG6_LOCAL: u32 = 7;
 const SEG6_IPTUNNEL_SRH: u16 = 1;
@@ -121,7 +121,7 @@ const SEG6LOCAL_ACTION: u16 = 1;
 const SEG6_IPTUN_MODE_INLINE: u32 = 0;
 const SEG6_IPTUN_MODE_ENCAP: u32 = 1;
 
-// seg6_local action param types (uapi/linux/seg6_local.h — the enum
+// seg6_local action param types (uapi/linux/seg6_local.h - the enum
 // order is UNSPEC, ACTION, SRH, TABLE, NH4, NH6, IIF, OIF, BPF,
 // VRFTABLE, COUNTERS, FLAVORS).
 const SEG6_LOCAL_SRH: u16 = 2;
@@ -130,7 +130,7 @@ const SEG6_LOCAL_NH4: u16 = 4;
 const SEG6_LOCAL_NH6: u16 = 5;
 const SEG6_LOCAL_IIF: u16 = 6;
 const SEG6_LOCAL_OIF: u16 = 7;
-/// `SEG6_LOCAL_VRFTABLE` — uapi value 9. End.DT4, End.DT46 and the
+/// `SEG6_LOCAL_VRFTABLE` - uapi value 9. End.DT4, End.DT46 and the
 /// VRF-mode End.DT6 path use this in place of `SEG6_LOCAL_TABLE`
 /// when the lookup table is bound to a VRF device (Linux
 /// `CONFIG_NET_L3_MASTER_DEV`). The kernel's `seg6_action_table`
@@ -145,22 +145,22 @@ const SEG6_LOCAL_VRFTABLE: u16 = 9;
 /// (net/ipv6/seg6_local.c) requires and tolerates for it.
 ///
 /// The kernel numbers its actions in its OWN uapi order (End=1,
-/// End.X=2, End.T=3, End.DX2=4, …) — deliberately different from
+/// End.X=2, End.T=3, End.DX2=4, ...) - deliberately different from
 /// the IANA registry values [`lr_srv6::Behavior`] carries (End=1,
-/// End.X=5, End.T=9, …). The two tables must never be conflated:
+/// End.X=5, End.T=9, ...). The two tables must never be conflated:
 /// the IANA value rides in control-plane identifiers, the kernel
 /// value only inside the `SEG6_LOCAL_ACTION` netlink attribute.
 /// Behaviors the kernel does not implement (the PSP/USP/USD flavor
-/// combinations, End.B6.Red variants, End.MAP, …) map to `Err` —
+/// combinations, End.B6.Red variants, End.MAP, ...) map to `Err` -
 /// encoding them would be a silent kernel `EINVAL` at install time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct KernelAction {
     /// `SEG6_LOCAL_ACTION_*` value (uapi/linux/seg6_local.h).
     code: u32,
-    /// Param attributes the kernel REQUIRES (missing → `EINVAL`).
+    /// Param attributes the kernel REQUIRES (missing -> `EINVAL`).
     requires: ParamSet,
     /// Param attributes the kernel TOLERATES in addition (present but
-    /// not in requires ∪ tolerates → `EINVAL`, per `parse_nla_action`).
+    /// not in requires or tolerates -> `EINVAL`, per `parse_nla_action`).
     tolerates: ParamSet,
 }
 
@@ -177,12 +177,12 @@ struct ParamSet {
     iif: bool,
     oif: bool,
     table: bool,
-    /// `SEG6_LOCAL_SRH` (uapi 2) — the SRv6 Routing Header an
+    /// `SEG6_LOCAL_SRH` (uapi 2) - the SRv6 Routing Header an
     /// `End.B6.Insert` / `End.B6.Encaps` route pushes onto the
     /// packet. Required by both behaviors (kernel action codes 9 and
     /// 10).
     srh: bool,
-    /// `SEG6_LOCAL_VRFTABLE` (uapi 9) — the VRF device's routing
+    /// `SEG6_LOCAL_VRFTABLE` (uapi 9) - the VRF device's routing
     /// table id an `End.DT4` / `End.DT46` (and the L3-master-dev form
     /// of `End.DT6`) route forwards the decapsulated packet into.
     /// Required by End.DT4 (kernel action 8) and End.DT46 (kernel
@@ -242,19 +242,19 @@ impl ParamSet {
 /// parameter contract (net/ipv6/seg6_local.c `seg6_action_table`):
 ///
 /// - End: no params.
-/// - End.X: requires NH6; OIF tolerated (steering — post-6.16
+/// - End.X: requires NH6; OIF tolerated (steering - post-6.16
 ///   kernels pass it to the lookup; older kernels ignore it).
 /// - End.T: requires TABLE.
 /// - End.DX2: requires OIF.
 /// - End.DX6: requires NH6.
 /// - End.DX4: requires NH4.
-/// - End.DT6: TABLE XOR VRFTABLE — the legacy lookup-table form
+/// - End.DT6: TABLE XOR VRFTABLE - the legacy lookup-table form
 ///   (`attrs = TABLE` on kernels without `CONFIG_NET_L3_MASTER_DEV`)
 ///   or the VRF form (`attrs = 0`, both in `optattrs`, the build step
-///   demanding exactly one — `seg6_end_dt6_build`'s "table or
+///   demanding exactly one - `seg6_end_dt6_build`'s "table or
 ///   vrftable must be specified"). The XOR itself is enforced below
 ///   in [`Seg6Netlink::build_seg6local_request`].
-/// - End.DT4: requires VRFTABLE (`CONFIG_NET_L3_MASTER_DEV` only —
+/// - End.DT4: requires VRFTABLE (`CONFIG_NET_L3_MASTER_DEV` only -
 ///   a non-L3-master kernel has no descriptor and the install fails
 ///   with EINVAL).
 /// - End.DT46: requires VRFTABLE (same `CONFIG_NET_L3_MASTER_DEV`
@@ -267,14 +267,14 @@ impl ParamSet {
 ///   combinations and the `.Red` variants: the kernel either has no
 ///   descriptor or a parameter this API does not model (the FLAVORS
 ///   attribute carries the PSP/USP/USD bits at runtime instead of a
-///   distinct action code) — rejected with a descriptive error
+///   distinct action code) - rejected with a descriptive error
 ///   instead of a wire-level EINVAL.
 ///
 /// The `requires`/`tolerates` sets mirror the descriptor's
 /// `attrs`/`optattrs`: a missing required attribute fails the
 /// kernel's `parse_nla_action` with EINVAL. A stray attribute in
 /// neither set, however, is *silently ignored* by the kernel (4.14,
-/// 6.6 and current master all parse only the listed attributes) —
+/// 6.6 and current master all parse only the listed attributes) -
 /// the encoder rejects such routes locally anyway, so a typo'd
 /// parameter surfaces as a descriptive error here instead of a
 /// route that installs fine while quietly dropping the operator's
@@ -316,39 +316,39 @@ fn kernel_action_for(behavior: Behavior) -> Result<KernelAction, Seg6RouteError>
             // Both forms are optattrs on L3-master-dev kernels
             // (Linux 6.6 `seg6_action_table`: attrs = 0, optattrs =
             // COUNTERS | TABLE | VRFTABLE, with
-            // `seg6_end_dt6_build` demanding exactly one — see the
+            // `seg6_end_dt6_build` demanding exactly one - see the
             // XOR check in `build_seg6local_request`). Kernels
             // without CONFIG_NET_L3_MASTER_DEV require TABLE and
             // ignore VRFTABLE.
             requires: ParamSet::NONE,
             tolerates: ParamSet::TABLE.union(ParamSet::VRFTABLE),
         },
-        // End.DT4 (RFC 8986 §4.8): decap an inner IPv4 packet and
+        // End.DT4 (RFC 8986 section 4.8): decap an inner IPv4 packet and
         // look it up in a VRF-bound table. The kernel's
         // `seg6_action_table` descriptor requires `SEG6_LOCAL_VRFTABLE`
-        // (uapi 9) — `SEG6_LOCAL_TABLE` (uapi 3) is NOT accepted and
+        // (uapi 9) - `SEG6_LOCAL_TABLE` (uapi 3) is NOT accepted and
         // `parse_nla_action` answers EINVAL. The descriptor only
         // exists when the kernel was built with
         // `CONFIG_NET_L3_MASTER_DEV` (the `input_action_end_dt4`
         // function is `#ifdef`'d on it); on a kernel without that
-        // config the install still fails with EINVAL — but the error
+        // config the install still fails with EINVAL - but the error
         // is then the kernel's, not ours.
         Behavior::EndDT4 => KernelAction {
             code: 8, // SEG6_LOCAL_ACTION_END_DT4
             requires: ParamSet::VRFTABLE,
             tolerates: ParamSet::NONE,
         },
-        // End.B6.Insert (RFC 8986 §4.14): the endpoint inserts the
+        // End.B6.Insert (RFC 8986 section 4.14): the endpoint inserts the
         // specified SRH into the packet immediately after the IPv6
         // header. The kernel's `seg6_action_table` descriptor requires
-        // `SEG6_LOCAL_SRH` (uapi 2) — the SRH bytes the endpoint
+        // `SEG6_LOCAL_SRH` (uapi 2) - the SRH bytes the endpoint
         // pushes.
         Behavior::EndB6Insert => KernelAction {
             code: 9, // SEG6_LOCAL_ACTION_END_B6
             requires: ParamSet::SRH,
             tolerates: ParamSet::NONE,
         },
-        // End.B6.Encaps (RFC 8986 §4.14): the endpoint wraps the
+        // End.B6.Encaps (RFC 8986 section 4.14): the endpoint wraps the
         // packet in an outer IPv6 header carrying the specified SRH.
         // Same SRH parameter contract as End.B6.Insert; the kernel
         // additionally reserves headroom for the outer IPv6 header
@@ -359,7 +359,7 @@ fn kernel_action_for(behavior: Behavior) -> Result<KernelAction, Seg6RouteError>
             requires: ParamSet::SRH,
             tolerates: ParamSet::NONE,
         },
-        // End.DT46 (RFC 8986 §4.9): decap an inner IPv4 or IPv6
+        // End.DT46 (RFC 8986 section 4.9): decap an inner IPv4 or IPv6
         // packet and look it up in a VRF-bound table. Same
         // `SEG6_LOCAL_VRFTABLE` parameter contract as End.DT4; same
         // `CONFIG_NET_L3_MASTER_DEV` dependency.
@@ -380,11 +380,11 @@ fn kernel_action_for(behavior: Behavior) -> Result<KernelAction, Seg6RouteError>
     Ok(action)
 }
 
-// Netlink flags. NB: the flag bits are NAMESPACED per message kind —
+// Netlink flags. NB: the flag bits are NAMESPACED per message kind -
 // for RTM_NEWROUTE, 0x100/0x200/0x400 read as REPLACE/EXCL/CREATE,
 // while the same bits in an *ack* mean CAPPED/ACK_TLVS. Requesting
 // extended acks therefore belongs on the SOCKET (NETLINK_EXT_ACK /
-// NETLINK_CAP_ACK via setsockopt), never in nlmsg_flags — setting
+// NETLINK_CAP_ACK via setsockopt), never in nlmsg_flags - setting
 // 0x200 "for extack" on a route add silently demands exclusivity and
 // every re-install over an existing row returns EEXIST.
 const NLM_F_REQUEST: u16 = 0x01;
@@ -408,7 +408,7 @@ const SOL_NETLINK: i32 = 270;
 /// Include extended-ack attributes in acks (uapi/linux/netlink.h).
 const NETLINK_EXT_ACK: i32 = 11;
 /// Cap the original message echo in acks to the bare header
-/// (uapi/linux/netlink.h) — fixes the extack TLVs' offset at 36.
+/// (uapi/linux/netlink.h) - fixes the extack TLVs' offset at 36.
 const NETLINK_CAP_ACK: i32 = 10;
 
 /// Error returned by SRv6 netlink operations.
@@ -416,22 +416,22 @@ const NETLINK_CAP_ACK: i32 = 10;
 pub enum Seg6RouteError {
     /// The platform does not implement SRv6 (non-Linux builds).
     Unsupported,
-    /// SRv6 is not enabled in the kernel — set
+    /// SRv6 is not enabled in the kernel - set
     /// `/proc/sys/net/conf/all/seg6_enabled` to 1.
     NotEnabled,
     /// A netlink syscall failed.
     Syscall(String),
     /// The kernel rejected the request (e.g. SID already installed).
     Kernel(String),
-    /// The SRH encode failed (RFC 8754 §2 validation: empty segment
+    /// The SRH encode failed (RFC 8754 section 2 validation: empty segment
     /// list, reserved flag bits, out-of-range segments_left, etc.).
     BadSrh(String),
     /// The behavior cannot be encoded as a `seg6local` action: either
     /// the Linux kernel's `seg6_action_table` has no descriptor for it
-    /// (flavor combinations, .Red variants, End.MAP, …), or the route's
+    /// (flavor combinations, .Red variants, End.MAP, ...), or the route's
     /// parameter set does not satisfy the kernel's contract for it
     /// (missing a required parameter, or carrying one the action
-    /// rejects — `parse_nla_action` answers both with `EINVAL`).
+    /// rejects - `parse_nla_action` answers both with `EINVAL`).
     UnsupportedAction(String),
 }
 
@@ -493,17 +493,17 @@ impl Seg6EncapMode {
 /// Wire shape: an ordinary IPv6 `RTM_NEWROUTE` with
 /// `RTA_ENCAP_TYPE = LWTUNNEL_ENCAP_SEG6` and a nested `RTA_ENCAP`
 /// carrying `SEG6_IPTUNNEL_SRH`. The `SEG6_IPTUNNEL_SRH` payload is
-/// `struct seg6_iptunnel_encap` (a u32 mode + the SRH bytes — see
+/// `struct seg6_iptunnel_encap` (a u32 mode + the SRH bytes - see
 /// `uapi/linux/seg6_iptunnel.h`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seg6Route {
-    /// The IPv6 prefix this route applies to (RFC 4271 §5.1.1 — the
+    /// The IPv6 prefix this route applies to (RFC 4271 section 5.1.1 - the
     /// destination of the inner packet).
     pub prefix: lr_core::addr::Prefix,
-    /// The SRH to push. RFC 8754 §2 wire format.
+    /// The SRH to push. RFC 8754 section 2 wire format.
     pub srh: Srh,
     /// Inline (insert SRH) vs Encap (outer IPv6 + SRH). Default is
-    /// `Encap` — that matches `ip route add ... encap seg6 mode
+    /// `Encap` - that matches `ip route add ... encap seg6 mode
     /// encap ...` and is what most operators want.
     pub mode: Seg6EncapMode,
     /// Output interface index (0 to let the kernel resolve via the
@@ -540,12 +540,12 @@ impl Seg6Route {
 
 /// A `seg6local` route: "when a packet's destination equals `sid`,
 /// execute `behavior`". The route is installed into the local table
-/// (RT_TABLE_LOCAL) — the kernel matches it against the IPv6
+/// (RT_TABLE_LOCAL) - the kernel matches it against the IPv6
 /// destination and runs the SID behavior.
 ///
 /// Wire shape: an IPv6 `RTM_NEWROUTE` with `RTA_ENCAP_TYPE =
 /// LWTUNNEL_ENCAP_SEG6_LOCAL` (7) and a nested `RTA_ENCAP` carrying
-/// `SEG6_LOCAL_ACTION` (a u32 action code in the KERNEL's numbering —
+/// `SEG6_LOCAL_ACTION` (a u32 action code in the KERNEL's numbering -
 /// translated from the behavior's IANA value) followed by the
 /// action's parameter attributes as siblings inside the same nested
 /// payload.
@@ -558,14 +558,14 @@ impl Seg6Route {
 ///
 /// `#[non_exhaustive]` allows new fields (e.g. `vrf_table`, `srh`) to
 /// land on `main` between releases without forcing every literal
-/// `Seg6LocalRoute { … }` site to add the new field at every minor.
+/// `Seg6LocalRoute { ... }` site to add the new field at every minor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Seg6LocalRoute {
-    /// The SID this endpoint matches (RFC 8754 §3 — becomes the IPv6
+    /// The SID this endpoint matches (RFC 8754 section 3 - becomes the IPv6
     /// destination address, /128).
     pub sid: Sid,
-    /// The behavior the kernel runs when the SID is hit (RFC 8986 §4).
+    /// The behavior the kernel runs when the SID is hit (RFC 8986 section 4).
     pub behavior: Behavior,
     /// Route-level egress interface index (`RTA_OIF`). The kernel's
     /// `fib6_nh_init` refuses every IPv6 route that names neither an
@@ -584,7 +584,7 @@ pub struct Seg6LocalRoute {
     pub nh6: Option<[u8; 16]>,
     /// Optional input interface index. The kernel uapi defines
     /// `SEG6_LOCAL_IIF`, but no mainline `seg6_action_table`
-    /// descriptor consumes it — the kernel silently drops attributes
+    /// descriptor consumes it - the kernel silently drops attributes
     /// a descriptor does not list, so a route that sets `iif` would
     /// install with the parameter ignored. The encoder rejects it
     /// with a descriptive error instead, so the typo surfaces here
@@ -593,36 +593,36 @@ pub struct Seg6LocalRoute {
     /// mapping entry.
     pub iif: Option<u32>,
     /// Optional output interface index (the `End.DX2` parameter; an
-    /// optional `End.X` steering parameter — kernels after 6.16 pass
+    /// optional `End.X` steering parameter - kernels after 6.16 pass
     /// it to the next-hop lookup, older ones ignore it).
     pub oif: Option<u32>,
-    /// Optional table ID — the `SEG6_LOCAL_TABLE` parameter used by
+    /// Optional table ID - the `SEG6_LOCAL_TABLE` parameter used by
     /// `End.T` and the legacy `End.DT6` form. NOT accepted by
     /// `End.DT4` / `End.DT46` (their descriptors require
-    /// [`Seg6LocalRoute::vrf_table`] instead — the kernel silently
+    /// [`Seg6LocalRoute::vrf_table`] instead - the kernel silently
     /// drops a stray `table` on those behaviors, so the encoder
     /// rejects it with a descriptive error rather than letting the
     /// parameter vanish).
     pub table: Option<u32>,
-    /// Optional VRF table ID — the `SEG6_LOCAL_VRFTABLE` parameter
+    /// Optional VRF table ID - the `SEG6_LOCAL_VRFTABLE` parameter
     /// used by `End.DT4`, `End.DT46` and the L3-master-dev form of
     /// `End.DT6` (with `End.DT6`, exactly one of [`Self::table`] and
-    /// `vrf_table` must be set — the kernel's `seg6_end_dt6_build`
+    /// `vrf_table` must be set - the kernel's `seg6_end_dt6_build`
     /// answers EINVAL with "table or vrftable must be specified"
     /// for both absent and both present). The argument is a
     /// routing-table id bound to a VRF device (Linux
     /// `CONFIG_NET_L3_MASTER_DEV`); the kernel additionally requires
     /// the VRF's strict-mode sysctl (`net.vrf.strict_mode=1`) for the
-    /// install to succeed — see iproute2's `ip-route.8.in`
+    /// install to succeed - see iproute2's `ip-route.8.in`
     /// `End.DT4 vrftable TABLEID` description. For every behavior
     /// other than `End.DT6`, setting both `table` and `vrf_table` is
     /// rejected by the encoder before the wire (at most one of the
     /// two is ever accepted).
     pub vrf_table: Option<u32>,
-    /// Optional SRv6 Routing Header — the `SEG6_LOCAL_SRH`
-    /// parameter required by `End.B6.Insert` (RFC 8986 §4.14) and
-    /// `End.B6.Encaps` (RFC 8986 §4.14). The SRH is the same wire
-    /// form a `seg6` encap route pushes (RFC 8754 §2); the
+    /// Optional SRv6 Routing Header - the `SEG6_LOCAL_SRH`
+    /// parameter required by `End.B6.Insert` (RFC 8986 section 4.14) and
+    /// `End.B6.Encaps` (RFC 8986 section 4.14). The SRH is the same wire
+    /// form a `seg6` encap route pushes (RFC 8754 section 2); the
     /// endpoint inserts (End.B6.Insert) or wraps (End.B6.Encaps) it
     /// onto the packet at the binding-SID endpoint.
     pub srh: Option<Srh>,
@@ -631,7 +631,7 @@ pub struct Seg6LocalRoute {
 impl Seg6LocalRoute {
     /// Build a `seg6local` route with no extra parameters. The kernel
     /// rejects behaviors that require parameters (End.DX6 needs NH6,
-    /// End.DT6 needs TABLE, etc.) — the caller adds them via the
+    /// End.DT6 needs TABLE, etc.) - the caller adds them via the
     /// builder methods. Set the egress device with
     /// [`Seg6LocalRoute::with_if_index`] unless the environment
     /// guarantees one is already implied (it never is on Linux: the
@@ -678,7 +678,7 @@ impl Seg6LocalRoute {
 
     /// Set the input interface index. Builder-style. Note: no
     /// mainline kernel `seg6local` action consumes the IIF parameter
-    /// today — see the `iif` field's documentation; the install will
+    /// today - see the `iif` field's documentation; the install will
     /// fail with a descriptive error until a kernel action adopts it.
     #[must_use]
     pub fn with_iif(mut self, iif: u32) -> Self {
@@ -700,12 +700,12 @@ impl Seg6LocalRoute {
         self
     }
 
-    /// Set the VRF table ID — the `SEG6_LOCAL_VRFTABLE` parameter
+    /// Set the VRF table ID - the `SEG6_LOCAL_VRFTABLE` parameter
     /// (uapi 9) used by `End.DT4`, `End.DT46` and the L3-master-dev
     /// form of `End.DT6`. The argument is a routing-table id bound to
     /// a VRF device; the kernel additionally requires
     /// `net.vrf.strict_mode=1` for the install to succeed. Mutually
-    /// exclusive with [`Seg6LocalRoute::with_table`] in practice —
+    /// exclusive with [`Seg6LocalRoute::with_table`] in practice -
     /// every kernel action descriptor accepts at most one of the
     /// two, and the encoder's parameter contract check rejects a
     /// route that sets both. Builder-style.
@@ -715,10 +715,10 @@ impl Seg6LocalRoute {
         self
     }
 
-    /// Set the SRv6 Routing Header — the `SEG6_LOCAL_SRH` parameter
-    /// (uapi 2) required by `End.B6.Insert` (RFC 8986 §4.14) and
-    /// `End.B6.Encaps` (RFC 8986 §4.14). The SRH is the same wire
-    /// form a `seg6` encap route pushes (RFC 8754 §2); the endpoint
+    /// Set the SRv6 Routing Header - the `SEG6_LOCAL_SRH` parameter
+    /// (uapi 2) required by `End.B6.Insert` (RFC 8986 section 4.14) and
+    /// `End.B6.Encaps` (RFC 8986 section 4.14). The SRH is the same wire
+    /// form a `seg6` encap route pushes (RFC 8754 section 2); the endpoint
     /// inserts or wraps it at the binding-SID endpoint. Builder-style.
     #[must_use]
     pub fn with_srh(mut self, srh: Srh) -> Self {
@@ -754,12 +754,12 @@ pub struct Seg6Netlink {
 impl Seg6Netlink {
     /// Open a `NETLINK_ROUTE` socket. Returns
     /// [`Seg6RouteError::NotEnabled`] when SRv6 is not enabled in the
-    /// kernel — callers should check [`seg6_enabled`] first.
+    /// kernel - callers should check [`seg6_enabled`] first.
     ///
     /// The socket opts `NETLINK_EXT_ACK` + `NETLINK_CAP_ACK` (the same
     /// pair iproute2 sets, lib/libnetlink.c) request the kernel's
     /// extended-ack attributes on error replies and cap the echoed
-    /// request to its bare header — the correct mechanism for extacks,
+    /// request to its bare header - the correct mechanism for extacks,
     /// since the 0x100/0x200 bits in `nlmsg_flags` are namespaced to
     /// the route operation (REPLACE/EXCL), not to ack shaping.
     pub fn connect() -> Result<Self, Seg6RouteError> {
@@ -833,7 +833,7 @@ impl Seg6Netlink {
         })
     }
 
-    /// The exact bytes of the most recent request sent — the
+    /// The exact bytes of the most recent request sent - the
     /// diagnostic for "the kernel rejected this and I need to see
     /// what \"this\" was" (hex-dump it on failure and compare against
     /// a reference implementation's bytes).
@@ -841,7 +841,7 @@ impl Seg6Netlink {
         self.last_req.borrow().clone()
     }
 
-    /// The exact bytes of the most recent response received — the
+    /// The exact bytes of the most recent response received - the
     /// raw NAK, extack attributes included, for the same purpose as
     /// [`Seg6Netlink::last_request_bytes`].
     pub fn last_response_bytes(&self) -> Option<Vec<u8>> {
@@ -886,7 +886,7 @@ impl Seg6Netlink {
             )));
         }
         // Only the datagram whose first message echoes the request's
-        // `nlmsg_seq` and this socket's port ID is accepted — the
+        // `nlmsg_seq` and this socket's port ID is accepted - the
         // same correlation `linux::RtNetlink` applies (see
         // `linux::reply_is_correlated`). Uncorrelated datagrams are
         // skipped, up to the shared budget. Every read waits for
@@ -940,7 +940,7 @@ impl Seg6Netlink {
     /// Delete a `seg6` encap route. The request is the minimal
     /// prefix-shaped delete iproute2 sends (`ip route del PREFIX`):
     /// matching in `ip6_route_del` is by table + prefix (+ optional
-    /// metric/protocol/oif filters) — the encap attributes are not
+    /// metric/protocol/oif filters) - the encap attributes are not
     /// part of the delete key, and carrying them would run the request
     /// through `lwtunnel_valid_encap_type` needlessly (and fail on
     /// kernels without SRv6 compiled in).
@@ -961,7 +961,7 @@ impl Seg6Netlink {
         check_ack(&resp)
     }
 
-    /// Delete a `seg6local` endpoint route — the same minimal
+    /// Delete a `seg6local` endpoint route - the same minimal
     /// prefix-shaped delete as [`Seg6Netlink::delete_seg6_route`],
     /// against the local table (seg6local rows are /128 SIDs).
     pub fn delete_seg6local_route(&mut self, sid: Sid) -> Result<(), Seg6RouteError> {
@@ -975,8 +975,8 @@ impl Seg6Netlink {
     }
 
     /// Build the minimal `RTM_DELROUTE` request for `prefix` in
-    /// `table`: nlmsghdr + rtmsg + RTA_DST (+ nothing else — the
-    /// kernel's delete matcher walks table → prefix, and every extra
+    /// `table`: nlmsghdr + rtmsg + RTA_DST (+ nothing else - the
+    /// kernel's delete matcher walks table -> prefix, and every extra
     /// attribute is either ignored or, for encap attributes, an
     /// avoidable validation pass).
     fn build_prefix_delete(
@@ -1009,9 +1009,9 @@ impl Seg6Netlink {
         buf[18] = 0;
         buf[19] = 0;
         buf[20] = table;
-        buf[21] = 0; // RTPROT_UNSPEC — no protocol filter on delete
+        buf[21] = 0; // RTPROT_UNSPEC - no protocol filter on delete
         buf[22] = 0; // scope: not part of the v6 delete matcher
-        buf[23] = 0; // RTN_UNSPEC — no type filter
+        buf[23] = 0; // RTN_UNSPEC - no type filter
         buf[24..28].copy_from_slice(&0u32.to_ne_bytes());
         buf[28..28 + attrs.len()].copy_from_slice(&attrs);
         Ok(buf)
@@ -1068,7 +1068,7 @@ impl Seg6Netlink {
                 &route.if_index.to_ne_bytes(),
             ));
         }
-        // NLA_U16 payload — the rtnetlink policy for RTA_ENCAP_TYPE is
+        // NLA_U16 payload - the rtnetlink policy for RTA_ENCAP_TYPE is
         // `.type = NLA_U16`; iproute2 sends the two-byte form.
         attrs.extend(Self::build_rta_attribute(
             RTA_ENCAP_TYPE,
@@ -1112,12 +1112,12 @@ impl Seg6Netlink {
     ///   rtm_dst_len = 128
     ///   rtm_table  = RT_TABLE_LOCAL
     ///   RTA_DST = sid (16 bytes)
-    ///   RTA_OIF  = if_index (4 bytes — the egress device, fib6_nh_init
+    ///   RTA_OIF  = if_index (4 bytes - the egress device, fib6_nh_init
     ///              refuses a device-less route with ENODEV)
     ///   RTA_ENCAP_TYPE = LWTUNNEL_ENCAP_SEG6_LOCAL (7)
     ///   RTA_ENCAP = nested {
     ///     SEG6_LOCAL_ACTION (type 1) = <u32 action code>   (4-byte payload, KERNEL numbering)
-    ///     SEG6_LOCAL_SRH    (type 2) = <SRH bytes>        (variable, RFC 8754 §2 wire form)
+    ///     SEG6_LOCAL_SRH    (type 2) = <SRH bytes>        (variable, RFC 8754 section 2 wire form)
     ///     SEG6_LOCAL_TABLE  (type 3) = <routing table id>  (4-byte payload, optional)
     ///     SEG6_LOCAL_NH4    (type 4) = <IPv4 next-hop>      (4-byte payload, optional)
     ///     SEG6_LOCAL_NH6    (type 5) = <IPv6 next-hop>      (16-byte payload, optional)
@@ -1131,11 +1131,11 @@ impl Seg6Netlink {
     /// (uapi/linux/seg6_local.h: UNSPEC, ACTION, SRH, TABLE, NH4,
     /// NH6, IIF, OIF, BPF, VRFTABLE, COUNTERS, FLAVORS). The ACTION
     /// code is the kernel's own numbering, translated from the IANA
-    /// registry value the behavior carries — see [`kernel_action_for`].
+    /// registry value the behavior carries - see [`kernel_action_for`].
     ///
     /// The kernel's `seg6_local_cmp_lwtunnel` /
     /// `parse_nla_action` walks `RTA_ENCAP` as a list of nested
-    /// attributes — the action code is one attribute (with a 4-byte
+    /// attributes - the action code is one attribute (with a 4-byte
     /// `u32` payload), each parameter is its own attribute. iproute2
     /// does the same: `addattr32(nlh, RTA_ENCAP, SEG6_LOCAL_ACTION,
     /// action); ...; addattr_l(nlh, RTA_ENCAP, SEG6_LOCAL_OIF, ...)`.
@@ -1147,7 +1147,7 @@ impl Seg6Netlink {
     ) -> Result<Vec<u8>, Seg6RouteError> {
         // Translate the IANA behavior into the kernel's ACTION code
         // and check the parameter set against the kernel's contract
-        // BEFORE encoding — `parse_nla_action` (net/ipv6/seg6_local.c)
+        // BEFORE encoding - `parse_nla_action` (net/ipv6/seg6_local.c)
         // rejects a missing required parameter and an unrecognised one
         // with the same bare EINVAL, so surfacing the contract here
         // turns a kernel round-trip into a local, descriptive error.
@@ -1195,7 +1195,7 @@ impl Seg6Netlink {
         // End.DT6 is the one action whose two lookup selectors are
         // both optional at the `parse_nla_action` level: the kernel's
         // `seg6_end_dt6_build` (CONFIG_NET_L3_MASTER_DEV) then demands
-        // exactly one — "table or vrftable must be specified" — with
+        // exactly one - "table or vrftable must be specified" - with
         // both absent AND both present failing. The legacy form
         // (table) is the only one kernels without
         // CONFIG_NET_L3_MASTER_DEV accept.
@@ -1203,7 +1203,7 @@ impl Seg6Netlink {
         {
             return Err(Seg6RouteError::UnsupportedAction(
                 "End.DT6 needs exactly one of the table (legacy lookup form) or \
-                 vrf_table (L3-master-dev VRF form) parameters — the kernel's \
+                 vrf_table (L3-master-dev VRF form) parameters - the kernel's \
                  seg6_end_dt6_build answers EINVAL with \"table or vrftable must \
                  be specified\" when both are absent or both are present"
                     .to_string(),
@@ -1211,7 +1211,7 @@ impl Seg6Netlink {
         }
 
         let mut encap = Vec::new();
-        // SEG6_LOCAL_ACTION: 4-byte u32 action code — the KERNEL's
+        // SEG6_LOCAL_ACTION: 4-byte u32 action code - the KERNEL's
         // numbering (uapi/linux/seg6_local.h), translated from the
         // IANA registry value the behavior carries (see
         // `kernel_action_for`; iproute2 emits this same u32 via
@@ -1252,11 +1252,11 @@ impl Seg6Netlink {
         }
         if let Some(srh) = &route.srh {
             // The SEG6_LOCAL_SRH payload is the SRH bytes (RFC 8754
-            // §2 wire form) — the same `encode_vec()` output a `seg6`
+            // section 2 wire form) - the same `encode_vec()` output a `seg6`
             // encap route's `SEG6_IPTUNNEL_SRH` attribute carries
             // (minus the 4-byte mode prefix the encap form prepends).
             // The kernel's `parse_nla_srh` (net/ipv6/seg6_local.c)
-            // validates the bytes against RFC 8754 §2 and rejects
+            // validates the bytes against RFC 8754 section 2 and rejects
             // malformed SRHs with EINVAL, so a `Srh::encode_vec()`
             // failure surfaces here as `BadSrh` before the wire.
             let srh_bytes = srh.encode_vec()?;
@@ -1274,7 +1274,7 @@ impl Seg6Netlink {
                 &route.if_index.to_ne_bytes(),
             ));
         }
-        // NLA_U16 payload — the rtnetlink policy for RTA_ENCAP_TYPE is
+        // NLA_U16 payload - the rtnetlink policy for RTA_ENCAP_TYPE is
         // `.type = NLA_U16`; iproute2 sends the two-byte form.
         attrs.extend(Self::build_rta_attribute(
             RTA_ENCAP_TYPE,
@@ -1296,7 +1296,7 @@ impl Seg6Netlink {
         buf[12..16].copy_from_slice(&self.pid.to_ne_bytes());
         // rtmsg (12 bytes):
         buf[16] = AF_INET6 as u8; // rtm_family
-        buf[17] = 128; // rtm_dst_len — /128, a SID is one address
+        buf[17] = 128; // rtm_dst_len - /128, a SID is one address
         buf[18] = 0; // rtm_src_len
         buf[19] = 0; // rtm_tos
         buf[20] = RT_TABLE_LOCAL;
@@ -1336,10 +1336,10 @@ impl Drop for Seg6Netlink {
 /// or a `NLMSG_ERROR` carrying a non-zero errno (failure). The errno
 /// is in host byte order (it's a plain `int`). When the socket opts
 /// of [`Seg6Netlink::connect`] were honoured, the error reply also
-/// carries the kernel's extended-ack attributes —
+/// carries the kernel's extended-ack attributes -
 /// `NLMSGERR_ATTR_MSG` is the netlink-level reason in the kernel's
 /// own words ("Egress device not specified", "Nexthop device is not
-/// up", …), which the bare errno cannot convey. Folding it into the
+/// up", ...), which the bare errno cannot convey. Folding it into the
 /// error string turns a bare `EINVAL` into an actionable diagnostic.
 fn check_ack(resp: &[u8]) -> Result<(), Seg6RouteError> {
     match ack_errno(resp)? {
@@ -1350,7 +1350,7 @@ fn check_ack(resp: &[u8]) -> Result<(), Seg6RouteError> {
 
 /// The delete-path variant of [`check_ack`]: `-ESRCH` (no such
 /// entry) maps to success, mirroring the Linux route backend's
-/// idempotent-withdrawal contract — deleting an already-gone row is
+/// idempotent-withdrawal contract - deleting an already-gone row is
 /// not an error.
 fn check_ack_idempotent(resp: &[u8]) -> Result<(), Seg6RouteError> {
     match ack_errno(resp)? {
@@ -1446,7 +1446,7 @@ fn errno_str(err: i32) -> &'static str {
         -2 => "ENOENT (no such entry)",
         -13 => "EACCES (IPv6 is disabled on the egress device)",
         -17 => "EEXIST (entry already installed)",
-        -19 => "ENODEV (egress device not specified or does not exist — set the route's if_index)",
+        -19 => "ENODEV (egress device not specified or does not exist - set the route's if_index)",
         -22 => "EINVAL (malformed request)",
         -95 => "EOPNOTSUPP (SRv6 not supported)",
         -99 => "EADDRNOTAVAIL",

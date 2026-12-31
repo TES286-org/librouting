@@ -1,4 +1,4 @@
-//! Windows implementation — runtime API over a named pipe
+//! Windows implementation - runtime API over a named pipe
 //! (`\\.\pipe\<name>`), the Windows analogue of a Unix domain socket.
 //!
 //! The same line-oriented command protocol runs over the pipe:
@@ -15,10 +15,10 @@
 //! communication without a network stack, and carry a Windows
 //! security descriptor that scopes the pipe to the daemon's own
 //! account, `SYSTEM` and the local Administrators group (the Unix
-//! `chmod 0600` parity — see [`PipeSecurity`]). TCP would require
+//! `chmod 0600` parity - see [`PipeSecurity`]). TCP would require
 //! port allocation, expose the management surface to the network stack,
 //! and add an authentication requirement that does not exist on the
-//! Unix side — named pipes are the right primitive for the
+//! Unix side - named pipes are the right primitive for the
 //! management channel on Windows.
 
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
@@ -51,7 +51,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken}
 
 use super::{ApiContext, DaemonInfo};
 
-/// Named-pipe handles are safe to move between threads — the kernel
+/// Named-pipe handles are safe to move between threads - the kernel
 /// handles the synchronization. `HANDLE` is `*mut c_void` which is
 /// not `Send` by default; we store the handle as `isize` (the same
 /// bit pattern) and cast to `HANDLE` at the FFI boundary, mirroring
@@ -59,7 +59,7 @@ use super::{ApiContext, DaemonInfo};
 unsafe impl Send for NamedPipeStream {}
 
 // ---------------------------------------------------------------------------
-// NamedPipeStream — Read/Write wrapper over a raw pipe handle
+// NamedPipeStream - Read/Write wrapper over a raw pipe handle
 // ---------------------------------------------------------------------------
 
 /// One end of an established named-pipe connection. `Read` and
@@ -88,7 +88,7 @@ impl NamedPipeStream {
                 current,
                 &mut new_handle as *mut isize as *mut HANDLE,
                 0,
-                1, // TRUE — inherit handle
+                1, // TRUE - inherit handle
                 DUPLICATE_SAME_ACCESS,
             )
         };
@@ -115,7 +115,7 @@ impl NamedPipeStream {
 
 impl Read for NamedPipeStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        // Probe the pipe's input buffer without blocking — the modern
+        // Probe the pipe's input buffer without blocking - the modern
         // alternative to the legacy `PIPE_NOWAIT` mode (which fails
         // with `ERROR_PIPE_BUSY` on some pipe handles).
         // `PeekNamedPipe` returns immediately with the number of bytes
@@ -144,7 +144,7 @@ impl Read for NamedPipeStream {
         if available == 0 {
             return Err(io::Error::from(io::ErrorKind::WouldBlock));
         }
-        // Data is buffered — `ReadFile` returns immediately with up
+        // Data is buffered - `ReadFile` returns immediately with up
         // to `buf.len()` of it.
         let mut bytes_read: u32 = 0;
         let rc = unsafe {
@@ -237,7 +237,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
     // at startup, not on the first client connect. No retry here by
     // design: a name that cannot be created at all is a bind error
     // the operator must see immediately. The instance carries the
-    // DACL-scoped security attributes every later instance reuses —
+    // DACL-scoped security attributes every later instance reuses -
     // a descriptor that cannot build fails the spawn rather than
     // falling back to the permissive default pipe ACL.
     let security = PipeSecurity::build()?;
@@ -303,7 +303,7 @@ pub fn spawn(path: &str, ctx: ApiContext) -> Result<String, String> {
 }
 
 /// Create one listening pipe instance (same arguments at every
-/// call site). Plain creation — the retry policy lives in
+/// call site). Plain creation - the retry policy lives in
 /// [`create_listening_instance`].
 fn create_pipe_instance(name_wide: &[u16], security: &PipeSecurity) -> isize {
     unsafe {
@@ -323,17 +323,17 @@ fn create_pipe_instance(name_wide: &[u16], security: &PipeSecurity) -> isize {
 /// The security attributes every listening instance of the runtime
 /// API's named pipe is created with: a DACL that grants connect
 /// rights (generic read/write) to the daemon's own account, `SYSTEM`
-/// and the local Administrators group — and, deliberately, to nobody
+/// and the local Administrators group - and, deliberately, to nobody
 /// else.
 ///
 /// A pipe created with a null `lpSecurityAttributes` carries the
 /// Windows *default* pipe ACL, which grants read access to Everyone
-/// and to the anonymous logon — on a duplex pipe that read grant
+/// and to the anonymous logon - on a duplex pipe that read grant
 /// reaches the write side too, and the runtime API's command set
-/// (`shutdown`, `reload`, `mrt <path>` — a file write as the daemon's
+/// (`shutdown`, `reload`, `mrt <path>` - a file write as the daemon's
 /// account) must not be reachable by every local principal. The Unix
 /// side's parity is the 0600 socket mode plus the `SO_PEERCRED`
-/// owner gate; the DACL is the Windows form of the same 0600 wall —
+/// owner gate; the DACL is the Windows form of the same 0600 wall -
 /// the kernel refuses a foreign account's `CreateFileW` before any
 /// command is read, so no per-connection credential check is owed.
 ///
@@ -345,7 +345,7 @@ struct PipeSecurity {
     /// The descriptor `ConvertStringSecurityDescriptorToSecurityDescriptorW`
     /// allocated; freed with `LocalFree` on drop.
     sd: PSECURITY_DESCRIPTOR,
-    /// The attribute blob `CreateNamedPipeW` reads — `nLength`, a
+    /// The attribute blob `CreateNamedPipeW` reads - `nLength`, a
     /// pointer at `sd`, and no handle inheritance.
     sa: SECURITY_ATTRIBUTES,
 }
@@ -369,9 +369,9 @@ impl PipeSecurity {
     /// SID: `D:P` (the descriptor carries a DACL, protected), then
     /// connect-rights grants for `SY` (the operating system), `BA`
     /// (the local Administrators group) and the account the daemon
-    /// runs under. The mask is `GRGW` — generic read and write, the
+    /// runs under. The mask is `GRGW` - generic read and write, the
     /// exact access a client's `CreateFileW(GENERIC_READ |
-    /// GENERIC_WRITE)` asks for — and deliberately nothing more: a
+    /// GENERIC_WRITE)` asks for - and deliberately nothing more: a
     /// `GA` (full pipe access) grant also carries
     /// `FILE_CREATE_PIPE_INSTANCE`, which would let a compromised
     /// client process running as one of the three principals mint
@@ -416,7 +416,7 @@ impl PipeSecurity {
 }
 
 /// The running account's SID as an SDDL string, read from this
-/// process's own token — the same account `CreateNamedPipeW` names as
+/// process's own token - the same account `CreateNamedPipeW` names as
 /// the pipe's owner, so the owner grant in [`PipeSecurity::build`]'s
 /// SDDL always names exactly the account the daemon runs under.
 fn user_sid_sddl() -> Result<String, String> {
@@ -501,7 +501,7 @@ impl Drop for OwnedLocal {
 /// exhaustion on a loaded host, a transient handle-table limit)
 /// must not drop the pipe name until the daemon restarts: with no
 /// open instance the name vanishes and every client's `CreateFileW`
-/// fails with `ERROR_FILE_NOT_FOUND` — the failure the 2 s client
+/// fails with `ERROR_FILE_NOT_FOUND` - the failure the 2 s client
 /// retry window was widened for, which observed stalls longer than
 /// that on the windows-latest CI runner. The retry cadence is
 /// 200 ms with a one-time log naming the error; it exits (returning
@@ -526,7 +526,7 @@ fn create_listening_instance(
             let err = unsafe { GetLastError() };
             log_warn!(
                 crate::daemon_logger::Component::Daemon,
-                "runtime API: creating the next pipe instance failed (error {err}) — \
+                "runtime API: creating the next pipe instance failed (error {err}) - \
                  retrying every 200 ms while the daemon runs"
             );
         }
@@ -594,7 +594,7 @@ fn accept_loop(
                 // continuously) and close the failed one only after
                 // the replacement exists. A client may still
                 // connect to the replacement during the throttle
-                // sleep below — the kernel completes the connection
+                // sleep below - the kernel completes the connection
                 // and the next ConnectNamedPipe reports
                 // ERROR_PIPE_CONNECTED, which the accept path above
                 // handles.
@@ -613,10 +613,10 @@ fn accept_loop(
                 continue;
             }
         }
-        // The client is connected: hand the stream off first — the
+        // The client is connected: hand the stream off first - the
         // connected instance holds the pipe name, so the next
         // listening instance can be created after the handoff with
-        // no zero-instance window — then create the next instance
+        // no zero-instance window - then create the next instance
         // with the retry policy. A client that connected between the
         // accept and the next instance's creation lands on the
         // connected instance's name and is served by the handler.
@@ -628,13 +628,13 @@ fn accept_loop(
 
 /// Shared state one API connection reads. Bundled so the serve
 /// function keeps a short parameter list (mirrors the Unix side's
-/// `ConnDeps`, minus the `socket_path` field — Windows named pipes
+/// `ConnDeps`, minus the `socket_path` field - Windows named pipes
 /// are kernel-namespace objects that vanish when the last handle
 /// closes, so there is no socket file to remove on `shutdown`).
 struct ConnDeps<'a> {
     info: &'a DaemonInfo,
     router: &'a Arc<RwLock<DefaultRouter>>,
-    /// The shared Loc-RIB handle — the RIB-dumping commands read
+    /// The shared Loc-RIB handle - the RIB-dumping commands read
     /// through the per-family shard locks, never
     /// through the router's `RwLock` (mirrors the Unix side).
     rib: &'a Arc<lr_rib::LocRib>,
@@ -642,19 +642,19 @@ struct ConnDeps<'a> {
     reload: &'a Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     status_lines: &'a Arc<dyn Fn() -> Vec<String> + Send + Sync>,
     /// Daemon-wide graceful drain controller. `None`
-    /// when the daemon was started in immediate mode — the API
+    /// when the daemon was started in immediate mode - the API
     /// refuses `shutdown drain` with a clear "not configured"
     /// diagnostic instead of silently accepting.
     shutdown: Option<&'a Arc<crate::shutdown::ShutdownController>>,
     /// Live ROA store for `show roa`. `None`
-    /// on daemon modes without a ROA store (OSPF/Babel/BMP) — the
+    /// on daemon modes without a ROA store (OSPF/Babel/BMP) - the
     /// renderer then reports `roa-total 0` instead of refusing.
     roa_store: Option<&'a Arc<lr_bgp::RoaStore>>,
     /// Peer-health table for `show peer-health`.
     /// `None` when peer-health flap suppression is off.
     peer_health_table: Option<&'a Arc<std::sync::Mutex<lr_peer_health::PeerHealthTable>>>,
-    /// Session handle → configured peer identity (the session views,
-    /// `show protocols`, name-based session targets — the same map
+    /// Session handle -> configured peer identity (the session views,
+    /// `show protocols`, name-based session targets - the same map
     /// the Unix side's shared command bodies resolve through).
     session_idents: &'a crate::show::SessionIdents,
     /// Daemon-published OSPF/Babel snapshots.
@@ -666,7 +666,7 @@ struct ConnDeps<'a> {
 /// Unix `serve_connection` line for line.
 fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
     // Duplicate the handle so the BufReader (read half) and
-    // BufWriter (write half) own independent handles — the borrow
+    // BufWriter (write half) own independent handles - the borrow
     // checker would reject sharing `&mut stream` between both.
     let Ok(write_half) = stream.try_clone() else {
         return;
@@ -758,7 +758,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
         }
         // The MRT dump command takes a path argument. The line is
         // trimmed before dispatch, so a bare `mrt` (and a path that is
-        // only whitespace) reaches this arm — it answers with the
+        // only whitespace) reaches this arm - it answers with the
         // usage hint, not the unknown-command reply.
         if cmd == "mrt"
             || cmd
@@ -779,7 +779,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
             // session summaries stay on the router read lock.
             let (routes, summaries) = {
                 let summaries = deps.router.read().unwrap().session_summaries();
-                // The owned snapshot itself — see the Unix side's
+                // The owned snapshot itself - see the Unix side's
                 // note on `iter_paths().collect()`.
                 (deps.rib.snapshot_paths(), summaries)
             };
@@ -805,11 +805,11 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
             }
             continue;
         }
-        // `show roa` — the runtime API half of `lrctl roa list`
+        // `show roa` - the runtime API half of `lrctl roa list`
         // (ROADMAP "lrctl roa list"). Rendered
         // by the shared `roa_view` module so the Unix and Windows
-        // paths stay byte-identical. Lives ahead of the `show …`
-        // family below so it wins for `show roa` specifically —
+        // paths stay byte-identical. Lives ahead of the `show ...`
+        // family below so it wins for `show roa` specifically -
         // the family's dispatcher does not (yet) recognise `roa`
         // as a sub-command.
         if cmd == "show roa" {
@@ -820,7 +820,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
             }
             continue;
         }
-        // `show roa count` — the summary line alone, matching the
+        // `show roa count` - the summary line alone, matching the
         // Unix arm (the RUNBOOK's scripted-polling form).
         if cmd == "show roa count" {
             let body = crate::roa_view::render_count(deps.roa_store);
@@ -831,7 +831,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
             continue;
         }
         // `show peer-health`. Same shape on Windows and
-        // Unix — the renderer is shared.
+        // Unix - the renderer is shared.
         if cmd == "show peer-health" {
             let body = crate::peer_health_view::render(deps.peer_health_table);
             let _ = out.write_all(body.as_bytes());
@@ -840,7 +840,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
             }
             continue;
         }
-        // BIRD-style `show …` family. Delegated to the
+        // BIRD-style `show ...` family. Delegated to the
         // shared `show` module so the Unix and Windows surfaces
         // render identically. `show` (no sub) maps to `show status`,
         // matching BIRD's `show` shortcut.
@@ -862,7 +862,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                 continue;
             }
         }
-        // `session <name | handle> <op>` — write-side fine-grained
+        // `session <name | handle> <op>` - write-side fine-grained
         // operations on one session. The shared `handle_session_op`
         // (the module is `super::` from this `imp` child) resolves
         // the peer name or the numeric handle, so the two
@@ -875,7 +875,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
             }
             continue;
         }
-        // `routes <prefix>` — the point form of the dump, mirroring
+        // `routes <prefix>` - the point form of the dump, mirroring
         // the Unix side (the Loc-RIB's exact-prefix point read).
         if let Some(arg) = cmd.strip_prefix("routes ") {
             let arg = arg.trim();
@@ -996,7 +996,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                             let _ = writeln!(
                                 out,
                                 "drain failed to start (state=running); \
-                                 the drain worker could not be spawned — \
+                                 the drain worker could not be spawned - \
                                  see the daemon log and retry"
                             );
                         } else {

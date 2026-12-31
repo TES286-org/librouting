@@ -1,24 +1,24 @@
-//! RPKI-RTR cache client thread — `lr-daemon`'s transport layer for
+//! RPKI-RTR cache client thread - `lr-daemon`'s transport layer for
 //! `lr_bgp::rtr::client::RtrClient` (RFC 8210).
 //!
 //! The library side is transport-agnostic: `RtrClient` owns the
 //! protocol and emits `ClientStep`s; this module is the "embedder"
-//! the rtr docs talk about — it owns the TCP connection, the clock
+//! the rtr docs talk about - it owns the TCP connection, the clock
 //! and the live `lr_bgp::RoaStore`. One thread per configured cache:
 //!
-//! * connect / reconnect with the §6 retry backoff,
-//! * `on_connect()` on every established connection (§8.1),
+//! * connect / reconnect with the section 6 retry backoff,
+//! * `on_connect()` on every established connection (section 8.1),
 //! * decode + `on_pdu()` for inbound bytes (framing-aware),
-//! * `poll()` applies the §6 refresh + expiry timers while idle,
+//! * `poll()` applies the section 6 refresh + expiry timers while idle,
 //! * every completed sync's delta batch applies atomically to the
 //!   `RoaStore`,
-//! * on data expiry (§6) the RTR-sourced ROAs are withdrawn and the
-//!   session resets — a stale serial is worse than none,
+//! * on data expiry (section 6) the RTR-sourced ROAs are withdrawn and the
+//!   session resets - a stale serial is worse than none,
 //! * SIGHUP reload swaps the cache address through the control
 //!   channel ([`RpkiCommand::Reconnect`]); removing the
 //!   `[bgp.rpki] cache` block tears the thread down through
 //!   [`RpkiCommand::Shutdown`] (RTR-sourced ROAs withdrawn, thread
-//!   exits, the channel dies — restart the daemon to re-enable
+//!   exits, the channel dies - restart the daemon to re-enable
 //!   RPKI from a re-added `[bgp.rpki]` block).
 //!
 //! Operational visibility: [`RpkiHandle::status_line`] renders the
@@ -40,13 +40,13 @@ use lr_bgp::{RoaStore, RtrClient};
 use crate::Component;
 
 /// Connected-socket read timeout: bounds how long one `read` blocks
-/// before the loop falls through to `poll()` — the refresh and expiry
+/// before the loop falls through to `poll()` - the refresh and expiry
 /// timers must run even when the cache goes quiet.
 const READ_TIMEOUT_MS: u64 = 500;
 
 /// Connected-socket write timeout: a cache that stops reading while
 /// its receive buffer fills would otherwise park `write_all`
-/// indefinitely — the client thread stalls past every backoff and
+/// indefinitely - the client thread stalls past every backoff and
 /// the status surface keeps reporting a session that no longer
 /// exchanges PDUs. Five seconds is an order of magnitude past the
 /// round trip of any cache worth reaching, and a fraction of the
@@ -66,8 +66,8 @@ const BACKOFF_SLICE_MS: u64 = 100;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Upper bound on back-to-back reads per loop pass: a bulk sync
-/// drains fast (64 × 8 KiB per pass). Against a slow-drip cache the
-/// worst case is 64 × the read timeout before the control channel is
+/// drains fast (64 x 8 KiB per pass). Against a slow-drip cache the
+/// worst case is 64 x the read timeout before the control channel is
 /// re-checked, so the burst loop also breaks early when a control
 /// command is pending.
 const READ_BURST: usize = 64;
@@ -81,8 +81,8 @@ pub(crate) enum RpkiCommand {
     /// Drop the transport and re-sync. With a new address the session
     /// memory is reset too (the old cache's serial is meaningless);
     /// with the same address the remembered `(session, serial)`
-    /// survives and the next sync is incremental (RFC 8210 §8.1).
-    /// The intervals are the freshly validated §6 timers from the
+    /// survives and the next sync is incremental (RFC 8210 section 8.1).
+    /// The intervals are the freshly validated section 6 timers from the
     /// reloaded config (they pre-date the first End of Data of the
     /// new session, so a v1+ cache still overrides them).
     Reconnect {
@@ -107,18 +107,18 @@ pub(crate) enum RpkiCommand {
 /// Outcome of draining the control channel.
 #[derive(Debug)]
 enum Control {
-    /// Nothing pending — keep doing what the loop was doing.
+    /// Nothing pending - keep doing what the loop was doing.
     Continue,
-    /// A Reconnect was processed — skip any backoff in progress and
+    /// A Reconnect was processed - skip any backoff in progress and
     /// return to the loop head (it reconnects immediately).
     Interrupt,
-    /// A Shutdown was processed — the outer loop breaks, the thread
+    /// A Shutdown was processed - the outer loop breaks, the thread
     /// exits, the RTR-sourced ROAs are withdrawn from the store.
     Stop,
 }
 
 /// A point-in-time snapshot of the RTR thread, rendered for the
-/// runtime API `status` command. Plain data — the API thread never
+/// runtime API `status` command. Plain data - the API thread never
 /// touches the RTR thread itself.
 #[derive(Debug, Clone)]
 pub(crate) struct RpkiStatus {
@@ -215,7 +215,7 @@ impl RpkiHandle {
     }
 
     /// Ask the thread to stop and withdraw every RTR-sourced ROA
-    /// (the reload path) — the configured `[bgp.rpki] cache` was
+    /// (the reload path) - the configured `[bgp.rpki] cache` was
     /// removed from the live config. Returns the log line describing
     /// what was requested.
     ///
@@ -307,7 +307,7 @@ struct RpkiLoop {
     buf: Vec<u8>,
     start: Instant,
     last_sync: Option<Instant>,
-    /// Latched when a [`RpkiCommand::Shutdown`] arrives — the outer
+    /// Latched when a [`RpkiCommand::Shutdown`] arrives - the outer
     /// loop breaks, `refresh_status` renders the phase as `"stopped"`
     /// so the runtime API `status` line reflects the live state, and
     /// every later control command fails on a closed channel (the
@@ -370,7 +370,7 @@ impl RpkiLoop {
             // Establish the transport when down.
             if self.stream.is_none() && !self.connect() {
                 // connect() already slept the retry backoff (or an
-                // Interrupt came in — either way, re-evaluate).
+                // Interrupt came in - either way, re-evaluate).
                 continue;
             }
             if !self.read_available() {
@@ -413,7 +413,7 @@ impl RpkiLoop {
         }
     }
 
-    /// Apply one Reconnect command (the §8.2 cache-change / §8.1
+    /// Apply one Reconnect command (the section 8.2 cache-change / section 8.1
     /// refresh semantics shared by the loop head and the burst path).
     fn handle_reconnect(
         &mut self,
@@ -432,9 +432,9 @@ impl RpkiLoop {
             );
             self.cache = cache;
             // The old cache's session/serial are meaningless against a
-            // new one (§8.2): reset to a cold-start client carrying
+            // new one (section 8.2): reset to a cold-start client carrying
             // the reloaded intervals, and withdraw the old cache's
-            // records immediately — they are no longer authoritative.
+            // records immediately - they are no longer authoritative.
             self.client = RtrClient::new();
             self.client
                 .set_intervals(refresh_interval, retry_interval, expire_interval);
@@ -453,10 +453,10 @@ impl RpkiLoop {
                 .set_intervals(refresh_interval, retry_interval, expire_interval);
         }
         // The last sync refers to data that either left with the old
-        // cache or is about to be re-verified — stop ageing it.
+        // cache or is about to be re-verified - stop ageing it.
         self.last_sync = None;
         // Dropping the stream makes the next iteration reconnect;
-        // `on_connect()` then sends the §8.1 query (a Serial Query
+        // `on_connect()` then sends the section 8.1 query (a Serial Query
         // with the remembered session when the cache did not change,
         // a Reset Query when it did).
         self.stream = None;
@@ -467,7 +467,7 @@ impl RpkiLoop {
     /// Apply a [`RpkiCommand::Shutdown`]: the `[bgp.rpki] cache` block
     /// was removed from the live configuration. The transport comes
     /// down, the RTR-sourced ROAs are withdrawn from the shared
-    /// [`RoaStore`] (the static layer is untouched — a `[[roa]]`
+    /// [`RoaStore`] (the static layer is untouched - a `[[roa]]`
     /// table the operator still keeps in the config stays valid),
     /// the client resets to a cold-start state so any stray timer
     /// expiry can not re-introduce stale data, and the loop's
@@ -476,7 +476,7 @@ impl RpkiLoop {
     fn handle_shutdown(&mut self) {
         log_info!(
             Component::Rpki,
-            " cache removed via reload — shutting down RTR client thread (RTR ROAs withdrawn)"
+            " cache removed via reload - shutting down RTR client thread (RTR ROAs withdrawn)"
         );
         self.stream = None;
         self.buf.clear();
@@ -520,7 +520,7 @@ impl RpkiLoop {
     }
 
     /// Resolve and try every address (hostnames resolve here, at
-    /// connect time — the cache may come up after the daemon does).
+    /// connect time - the cache may come up after the daemon does).
     fn try_connect(&self) -> Result<TcpStream, String> {
         let addrs: Vec<_> = self
             .cache
@@ -649,13 +649,12 @@ impl RpkiLoop {
         if !step.roa_deltas.is_empty() {
             self.store.apply_rtr_deltas(&step.roa_deltas);
         }
-        // RFC 8210 §5.10 / §5.11: the cache's BGPsec Router Key and
-        // ASPA attestations surface as typed deltas alongside the
-        // ROA deltas. The daemon does not run BGPsec or ASPA
-        // validation (a separate slice); the counts are logged so
-        // the operator sees the attestation the cache vouches for
-        // even before the FFI carries the typed deltas through to
-        // C/Go/Python embedders (FFI follow-up, see
+        // RFC 8210 section 5.10 / section 5.11: the cache's BGPsec Router Key
+        // and ASPA attestations surface as typed deltas alongside the ROA
+        // deltas. The daemon does not run BGPsec or ASPA validation (a separate
+        // slice); the counts are logged so the operator sees the attestation
+        // the cache vouches for even before the FFI carries the typed deltas
+        // through to C/Go/Python embedders (FFI follow-up, see
         // `crates/lr-ffi/src/rtr_client.rs` module docs).
         if !step.router_key_deltas.is_empty() {
             let (announce, withdraw) = (
@@ -677,7 +676,7 @@ impl RpkiLoop {
             );
             log_info!(
                 Component::Rpki,
-                " aspa deltas: +{announce} -{withdraw} (RFC 8210 §5.11 attestation; not validated)"
+                " aspa deltas: +{announce} -{withdraw} (RFC 8210 section 5.11 attestation; not validated)"
             );
         }
         if step.synced {
@@ -691,7 +690,7 @@ impl RpkiLoop {
             );
             // A sync is the one event operational visibility waits for
             // (the API status line must reflect it immediately, not
-            // after the next read timeout) — and it happens once per
+            // after the next read timeout) - and it happens once per
             // sync, so this is not on the per-PDU hot path.
             self.refresh_status();
         }
@@ -699,13 +698,13 @@ impl RpkiLoop {
             return false;
         }
         if step.expired {
-            // RFC 8210 §6: data past the expire interval MUST NOT be
+            // RFC 8210 section 6: data past the expire interval MUST NOT be
             // used. Withdraw the cache-sourced records and reset the
-            // session — the next sync starts from scratch. The last
+            // session - the next sync starts from scratch. The last
             // sync age now refers to withdrawn data: stop ageing it.
             log_info!(
                 Component::Rpki,
-                " data expired ({}s without a sync) — withdrawing cache ROAs",
+                " data expired ({}s without a sync) - withdrawing cache ROAs",
                 self.client.intervals().2
             );
             self.last_sync = None;
@@ -768,7 +767,7 @@ impl RpkiLoop {
         self.client.set_intervals(refresh, retry, expire);
     }
 
-    /// The §6 retry backoff, sliced so shutdown and reload commands
+    /// The section 6 retry backoff, sliced so shutdown and reload commands
     /// interrupt promptly.
     fn sleep_backoff(&mut self) {
         let total = Duration::from_secs(u64::from(self.client.intervals().1));

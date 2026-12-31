@@ -13,7 +13,7 @@ import (
 )
 
 // ----------------------------------------------------------------------
-// Constants — mirror lr_srv6::srh pub consts and the LR_SRV6_* defines
+// Constants - mirror lr_srv6::srh pub consts and the LR_SRV6_* defines
 // in include/lr_ffi.h.
 // ----------------------------------------------------------------------
 
@@ -42,7 +42,7 @@ func TestSRv6Constants(t *testing.T) {
 }
 
 // ----------------------------------------------------------------------
-// Sid — RFC 8754 §3.
+// Sid - RFC 8754 section 3.
 // ----------------------------------------------------------------------
 
 func TestSRv6SidFromOctetsRoundTrip(t *testing.T) {
@@ -95,7 +95,7 @@ func TestSRv6SidFromStrCanonical(t *testing.T) {
 		t.Fatalf("ParseSRv6Sid: %v", err)
 	}
 	defer sid.Free()
-	// RFC 5952 §4.2.2: a run of >= 2 zero hextets MUST be compressed
+	// RFC 5952 section 4.2.2: a run of >= 2 zero hextets MUST be compressed
 	// to `::`. So `fcbb:bb00:0:0:0:0:0:1` is canonically
 	// `fcbb:bb00::1`.
 	if got := sid.String(); got != "fcbb:bb00::1" {
@@ -205,7 +205,7 @@ func TestSRv6SidIsInsideLocator(t *testing.T) {
 func TestSRv6SidIsInsideLocatorRejectsWrongLength(t *testing.T) {
 	sid, _ := ParseSRv6Sid("fcbb:bb00::1")
 	defer sid.Free()
-	// 3 bytes for block_bits=32 — must reject (need 4 bytes).
+	// 3 bytes for block_bits=32 - must reject (need 4 bytes).
 	loc := []byte{0xFC, 0xBB, 0xBB}
 	if sid.IsInsideLocator(loc, 32) {
 		t.Error("3-byte locator with block_bits=32 should be rejected")
@@ -240,7 +240,7 @@ func TestSRv6SidFromLocatorTailRejectsWrongWidths(t *testing.T) {
 }
 
 // ----------------------------------------------------------------------
-// Locator — RFC 8754 §3.1.
+// Locator - RFC 8754 section 3.1.
 // ----------------------------------------------------------------------
 
 func TestSRv6LocatorNewMasksHostBits(t *testing.T) {
@@ -401,7 +401,7 @@ func TestSRv6LocatorSidWithIndex(t *testing.T) {
 }
 
 func TestSRv6LocatorSidWithIndexReturnsNilWhenNoRoom(t *testing.T) {
-	// block_bits=120 leaves only 1 byte — no room for a 4-byte function.
+	// block_bits=120 leaves only 1 byte - no room for a 4-byte function.
 	loc, err := NewSRv6Locator(make([]byte, 16), 120)
 	if err != nil {
 		t.Fatalf("NewSRv6Locator: %v", err)
@@ -431,7 +431,7 @@ func TestSRv6LocatorBlockBytesCeil(t *testing.T) {
 }
 
 // ----------------------------------------------------------------------
-// Srh — RFC 8754 §2.
+// Srh - RFC 8754 section 2.
 // ----------------------------------------------------------------------
 
 func TestSRv6SrhNewTwoSegments(t *testing.T) {
@@ -564,10 +564,10 @@ func TestSRv6SrhCurrentDestination(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CurrentDestination: %v", err)
 	}
-	// RFC 8754 §4.1: at the source (SL = n-1) the current destination
-	// is the FIRST segment visited — the outer DA at the sender, the
+	// RFC 8754 section 4.1: at the source (SL = n-1) the current destination
+	// is the FIRST segment visited - the outer DA at the sender, the
 	// same address FirstSegment returns. The wire list is reversed
-	// (§2), so the old "SL indexes the builder's vector" reading sent
+	// (section 2), so the old "SL indexes the builder's vector" reading sent
 	// packets straight to the final segment.
 	oct, _ := s1.Octets()
 	for i, b := range oct {
@@ -722,7 +722,7 @@ func TestSRv6SrhLen(t *testing.T) {
 	defer s2.Free()
 	srh, _ := NewSRv6Srh([]any{s1, s2})
 	defer srh.Free()
-	// Srh.Len() mirrors Rust's Srh::len() — segment count, not wire length.
+	// Srh.Len() mirrors Rust's Srh::len() - segment count, not wire length.
 	if srh.Len() != 2 {
 		t.Errorf("Len = %d, want 2", srh.Len())
 	}
@@ -743,7 +743,7 @@ func TestSRv6SrhIsEmpty(t *testing.T) {
 }
 
 // ----------------------------------------------------------------------
-// Behavior — RFC 8986 §4.
+// Behavior - RFC 8986 section 4.
 // ----------------------------------------------------------------------
 
 func TestSRv6BehaviorFromWireEnd(t *testing.T) {

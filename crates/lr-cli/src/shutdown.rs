@@ -9,11 +9,11 @@
 //! # Lifecycle
 //!
 //! ```text
-//!  Running ──begin_drain()──▶ Draining ──worker completes──▶ Drained ──▶ process exit
-//!     ▲                            │                          │
-//!     └──────────abort()──────────┘                          │
-//!                                                              │
-//!                                       running.store(false) ─┘
+//!  Running --begin_drain()--> Draining --worker completes--> Drained --> process exit
+//!     ^                            |                          |
+//!     +----------abort()----------+                          |
+//!                                                              |
+//!                                       running.store(false) -+
 //! ```
 //!
 //! The worker thread:
@@ -21,17 +21,17 @@
 //! 1. Flips the shared gate on so the [`DrainModeImportHook`] drops
 //!    every inbound UPDATE at the front of the import chain (the
 //!    "stop accepting new routes" step from the issue).
-//! 2. Snapshots the queue of routes the daemon originated — statics,
-//!    BGP-originated routes and aggregates — under a single read
+//! 2. Snapshots the queue of routes the daemon originated - statics,
+//!    BGP-originated routes and aggregates - under a single read
 //!    lock, then releases the lock so the FSMs can keep running.
 //! 3. Walks the queue, calling [`RouterInstance::uninstall_static`],
 //!    [`RouterInstance::unoriginate`] and [`RouterInstance::remove_aggregate`]
 //!    at the configured rate. Each call triggers reselection and
-//!    pushes the corresponding withdraw into Adj-RIB-Out — peers see
+//!    pushes the corresponding withdraw into Adj-RIB-Out - peers see
 //!    the UPDATE-withdraw messages at the daemon's normal update
 //!    cadence, not a burst.
 //! 4. Tears down every session with [`RouterInstance::shutdown_session`]
-//!    (RFC 4486 §4.1 subcode 2 — Administrative Shutdown) so the
+//!    (RFC 4486 section 4.1 subcode 2 - Administrative Shutdown) so the
 //!    peer-side implicit-withdraw-on-session-close is signalled
 //!    cleanly.
 //! 5. Flips the gate off, sets the controller state to `Drained`,
@@ -73,15 +73,15 @@ const STATE_DRAINED: u8 = 2;
 /// routes through.
 enum WithdrawTarget {
     /// `Protocol::Static` route installed via
-    /// [`RouterInstance::install_static`] — drained via
+    /// [`RouterInstance::install_static`] - drained via
     /// [`RouterInstance::uninstall_static`].
     Static(RouteKey),
-    /// Route originated via `originate*` — drained via
+    /// Route originated via `originate*` - drained via
     /// [`RouterInstance::unoriginate`] (which also flushes the
     /// redistributed BGP copy whose source was this originated route,
     /// via [`RouterInstance::unredistribute_route`]).
     Originated(RouteKey),
-    /// BGP route aggregate (RFC 4271 §9.2.2.2) — drained via
+    /// BGP route aggregate (RFC 4271 section 9.2.2.2) - drained via
     /// [`RouterInstance::remove_aggregate`].
     Aggregate(Prefix),
 }
@@ -92,7 +92,7 @@ impl WithdrawTarget {
     /// router's uninstall/unoriginate methods return a bool that
     /// signals whether the route actually existed); the aggregate
     /// path is `()` because `remove_aggregate` modifies the
-    /// router in place and returns nothing — the drain worker
+    /// router in place and returns nothing - the drain worker
     /// does not need the success/failure signal either way, so a
     /// uniform `bool` return type keeps the call site a single
     /// `match` expression.
@@ -151,7 +151,7 @@ fn snapshot_queue(router: &DefaultRouter) -> Vec<WithdrawTarget> {
 /// [`DrainModeImportHook`] reads; the `state` is the lifecycle
 /// indicator the API surfaces via `shutdown status`.
 ///
-/// The controller is cheap to clone — every field is `Arc`-wrapped.
+/// The controller is cheap to clone - every field is `Arc`-wrapped.
 /// Construct one per daemon and clone the handle into the API
 /// context, the multi-protocol supervisor and the test harness.
 ///
@@ -195,7 +195,7 @@ impl ShutdownController {
     /// caller passes the configured `rate_per_sec` and `max_wait`;
     /// the controller clamps `rate_per_sec` to at least `1` (a zero
     /// rate would never complete the drain, so [`DaemonConfig::finalize`]
-    /// already rejects that — but the clamp keeps an embedder
+    /// already rejects that - but the clamp keeps an embedder
     /// wiring the controller by hand honest).
     ///
     /// [`DaemonConfig::finalize`]: crate::daemon_config::DaemonConfig::finalize
@@ -228,7 +228,7 @@ impl ShutdownController {
     }
 
     /// Number of routes still queued for withdrawal. Snapshotted
-    /// under a read lock — cheap, but do not call from the drain
+    /// under a read lock - cheap, but do not call from the drain
     /// worker thread (it holds the write lock when draining).
     pub fn routes_remaining(&self, router: &Arc<RwLock<DefaultRouter>>) -> usize {
         let r = router.read().unwrap();
@@ -329,8 +329,8 @@ impl ShutdownController {
         );
     }
 
-    /// Worker body — runs on the `lr-drain` thread. The state machine
-    /// is: Draining (queue walk) → Drained (sessions torn down,
+    /// Worker body - runs on the `lr-drain` thread. The state machine
+    /// is: Draining (queue walk) -> Drained (sessions torn down,
     /// gate cleared, `running` flipped).
     fn drain_worker(&self, router: Arc<RwLock<DefaultRouter>>, running: Arc<AtomicBool>) {
         let mut queue: Vec<WithdrawTarget> = {
@@ -343,7 +343,7 @@ impl ShutdownController {
         while !queue.is_empty() {
             // Abort wins: if another thread flipped the state back to
             // Running (via `abort`), the worker exits without further
-            // work — leaving the remaining routes installed.
+            // work - leaving the remaining routes installed.
             if self.state.load(Ordering::Relaxed) == STATE_RUNNING {
                 log_record(
                     Severity::Info,
@@ -370,7 +370,7 @@ impl ShutdownController {
             }
         }
 
-        // Tear down every live session (RFC 4486 §4.1 Administrative
+        // Tear down every live session (RFC 4486 section 4.1 Administrative
         // Shutdown). The peer-side implicit-withdraw on session close
         // handles the routes the daemon did not originate.
         let summaries = {
@@ -394,7 +394,7 @@ impl ShutdownController {
         // (test, embedder, signal handler) reasonably expects the
         // process to be on its way out. Setting `Drained` first and
         // `running` later opens a race where a poller observes the
-        // Drained state but `running` is still true — which under
+        // Drained state but `running` is still true - which under
         // ptrace-based coverage tools (tarpaulin) can stall the worker
         // thread long enough for the race to manifest in the unit test.
         self.gate.store(false, Ordering::Relaxed);
@@ -426,7 +426,7 @@ mod tests {
     use super::*;
 
     /// Two WithdrawTargets with the same key compare unequal when
-    /// the variant differs — this is what lets the drain worker
+    /// the variant differs - this is what lets the drain worker
     /// call the right `RouterInstance` API for each kind without a
     /// second lookup. A direct `PartialEq` is not derived (the
     /// variants intentionally don't compare), so this test just
@@ -434,7 +434,7 @@ mod tests {
     #[test]
     fn withdraw_target_variant_drains_through_expected_api() {
         // Construct one of each variant and verify the discriminant
-        // is what we expect — the worker's `match` is exhaustive,
+        // is what we expect - the worker's `match` is exhaustive,
         // so adding a new variant later is a compile error unless the
         // worker's match is updated too.
         let key = RouteKey::new(
@@ -484,7 +484,7 @@ mod tests {
     /// worker finish before the assertions ran: the worker clears the
     /// gate *before* it publishes `Drained`, so the half-finished
     /// window read as `state == Draining` with `gate == false` and
-    /// the gate assertion failed on a fast host — the state, not the
+    /// the gate assertion failed on a fast host - the state, not the
     /// gate, is the pair that tells a live drain from a finishing
     /// one, and a drain that is provably mid-walk pins both.
     #[test]
@@ -507,7 +507,7 @@ mod tests {
         // Second call is a no-op.
         assert!(!Arc::clone(&ctrl).begin_drain(Arc::clone(&router), Arc::clone(&running)));
         // The worker is one second into a one-route queue walk, so
-        // the state is Draining and the gate is set — deterministically,
+        // the state is Draining and the gate is set - deterministically,
         // not by racing an empty worker that already cleared the gate.
         assert_eq!(ctrl.state(), DrainState::Draining);
         assert!(
@@ -517,7 +517,7 @@ mod tests {
 
         // Wait for the worker to finish so we do not leave a thread
         // behind: one route at one per second, then teardown, then
-        // Drained — comfortably inside the deadline.
+        // Drained - comfortably inside the deadline.
         let deadline = Instant::now() + Duration::from_secs(10);
         while ctrl.state() != DrainState::Drained && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(10));
@@ -534,7 +534,7 @@ mod tests {
     /// controller. The flip and the gate were already committed
     /// before the spawn, so a spawn failure (RLIMIT_NPROC, memory
     /// pressure) left the daemon dropping every inbound UPDATE with
-    /// the state `Draining` forever — and `begin_drain` reported
+    /// the state `Draining` forever - and `begin_drain` reported
     /// success. The revert returns `false`, restores `Running`,
     /// clears the gate, and admits a retry.
     #[test]
@@ -583,7 +583,7 @@ mod tests {
     /// worker (which is timing-sensitive), this test directly
     /// exercises the abort() state transition on a controller
     /// whose state has been flipped to Draining manually. The
-    /// end-to-end "begin_drain → abort → worker exits" race is
+    /// end-to-end "begin_drain -> abort -> worker exits" race is
     /// covered by the interop lab instead (a worker that has
     /// started but not yet iterated cannot observe an abort; the
     /// abort is best-effort, exactly like POSIX signals).

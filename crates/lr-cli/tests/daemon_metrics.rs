@@ -10,7 +10,7 @@
 //! (no Unix domain socket), since Prometheus scrapes over TCP.
 //!
 //! The metrics module binds a plain TCP listener, so the
-//! suite is gated on the daemon binary being available — Unix and
+//! suite is gated on the daemon binary being available - Unix and
 //! Windows. The kernel-gated tests in `crates/lr-osroute/tests/`
 //! stay Linux-only at the file level; this suite has no such
 //! platform dependency.
@@ -28,7 +28,7 @@ use std::os::windows::process::CommandExt;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_lr-daemon");
 
-/// `DETACHED_PROCESS` — Windows-only. See the comment on the same
+/// `DETACHED_PROCESS` - Windows-only. See the comment on the same
 /// constant in `lrctl_windows.rs` for the full rationale: the daemon
 /// is created without a console so no console events (`CTRL_C`,
 /// `CTRL_BREAK`, `CTRL_CLOSE`, `CTRL_LOGOFF`, `CTRL_SHUTDOWN`) reach
@@ -97,7 +97,7 @@ impl Drop for Daemon {
         let _ = self.child.kill();
         // Bounded wait: a daemon wedged in a syscall (D-state,
         // e.g. a TCP close that never returns) cannot be reaped
-        // immediately even after SIGKILL — the kernel queues the
+        // immediately even after SIGKILL - the kernel queues the
         // signal but does not deliver it until the syscall exits.
         // A blocking `wait()` here would then stall the test binary
         // indefinitely, which is the historic macOS CI hang pattern.
@@ -130,7 +130,7 @@ impl Drop for Daemon {
 /// TIME_WAIT does not block the rebind.
 ///
 /// Using port 0 avoids collisions with other CI jobs that might pick
-/// the same fixed port range — the kernel's ephemeral port allocator
+/// the same fixed port range - the kernel's ephemeral port allocator
 /// is the single source of truth.
 fn free_port() -> u16 {
     // Bind to :0, let the kernel pick, read the port, drop the listener.
@@ -164,11 +164,11 @@ enum EndpointWait {
 /// for the daemon's "metrics endpoint on" marker. A daemon exit whose
 /// log carries `Address already in use` is classified as
 /// [`EndpointWait::PortStolen`] so the caller can re-probe and
-/// respawn: the probe → drop → rebind hand-off in [`free_port`] is
+/// respawn: the probe -> drop -> rebind hand-off in [`free_port`] is
 /// racy under nextest's one-test-per-process parallelism, where every
 /// daemon-spawning suite in the workspace is probing the same
 /// ephemeral range (seen on the shared RISC-V CI runner, where daemon
-/// startup takes seconds — a wide window for a thief). The daemon is
+/// startup takes seconds - a wide window for a thief). The daemon is
 /// right to exit (the operator asked for that exact port); the test
 /// is what must retry. Any other exit or the deadline passing panics
 /// with the log, exactly like `wait_log`.
@@ -183,7 +183,7 @@ fn wait_endpoint_up(d: &mut Daemon) -> EndpointWait {
             return EndpointWait::PortStolen;
         }
         if let Ok(Some(_)) = d.child.try_wait() {
-            // The process is dead, so its output is complete — re-read
+            // The process is dead, so its output is complete - re-read
             // once before deciding: the bind-error line may have landed
             // after the poll above read the file.
             let text = std::fs::read_to_string(&d.log).unwrap_or_default();
@@ -204,7 +204,7 @@ fn wait_endpoint_up(d: &mut Daemon) -> EndpointWait {
 /// freshly probed loopback ports (`--listen` and `--metrics-addr`),
 /// and block until the metrics endpoint reports up. Returns the
 /// daemon and its metrics address. Both ports are re-probed and the
-/// spawn retried (bounded) when a probed port is stolen — see
+/// spawn retried (bounded) when a probed port is stolen - see
 /// [`EndpointWait::PortStolen`].
 fn spawn_metrics_daemon(extra: &[&str], tag: &str) -> (Daemon, String) {
     let mut last_log = String::new();
@@ -242,7 +242,7 @@ fn spawn_metrics_daemon(extra: &[&str], tag: &str) -> (Daemon, String) {
 /// response bytes (status line + headers + body). A 5 s deadline
 /// mirrors `daemon_runtime.rs::api_ask`. Retries on
 /// `ConnectionReset` / `ConnectionAborted` (up to 3 attempts with a
-/// 250 ms gap) — the metrics server's hand-rolled HTTP/1.0 listener
+/// 250 ms gap) - the metrics server's hand-rolled HTTP/1.0 listener
 /// runs on a per-connection thread, and on a loaded macOS CI runner
 /// the kernel occasionally resets the connection while the client is
 /// mid-read. The retry absorbs the transient reset without losing
@@ -357,7 +357,7 @@ fn metrics_endpoint_serves_prometheus_exposition() {
     // router_id, config_path and config_dialect. The version string
     // tracks the workspace version in Cargo.toml. The peer_as and
     // config_path labels were added in 1.3.0; the config_dialect
-    // label landed in the issue #101 deprecation-cleanup pass — pin
+    // label landed in the issue #101 deprecation-cleanup pass - pin
     // them so a future rename breaks loudly. A daemon started without
     // a config file stamps an empty dialect.
     assert!(
@@ -385,8 +385,8 @@ fn metrics_endpoint_serves_prometheus_exposition() {
 
     // The Loc-RIB carries the originated network. The total may be
     // higher because the daemon also installs connected routes from
-    // the kernel interface enumeration (`install_connected` — BIRD
-    // `protocol direct` / FRR `redistribute connected` parity) —
+    // the kernel interface enumeration (`install_connected` - BIRD
+    // `protocol direct` / FRR `redistribute connected` parity) -
     // every non-loopback UP interface the host has contributes one
     // entry per address. The BGP-protocol counter still pins to
     // exactly 1 (the `--network 203.0.113.0/24` originated route); a
@@ -448,7 +448,7 @@ fn metrics_unknown_path_returns_404() {
     );
 }
 
-/// A `POST` (or any non-GET method) returns `404` — the endpoint
+/// A `POST` (or any non-GET method) returns `404` - the endpoint
 /// serves only `GET`.
 #[test]
 fn metrics_rejects_non_get_methods() {
@@ -470,7 +470,7 @@ fn metrics_rejects_non_get_methods() {
     );
 }
 
-/// The metrics endpoint is **opt-in** — without `--metrics-addr` the
+/// The metrics endpoint is **opt-in** - without `--metrics-addr` the
 /// daemon does not start one. Verify by checking the daemon's log
 /// for the absence of the "metrics endpoint on" marker.
 #[test]
@@ -501,7 +501,7 @@ fn metrics_disabled_by_default() {
     );
 }
 
-/// The metrics exposition is **stable across scrapes** — the same
+/// The metrics exposition is **stable across scrapes** - the same
 /// daemon scraped twice within a short window produces the same
 /// metric ordering (BTreeMap-sorted) so a Prometheus federation
 /// query does not see label churn.
@@ -510,7 +510,7 @@ fn metrics_exposition_is_stable_across_scrapes() {
     let (_d, metrics_addr) = spawn_metrics_daemon(&["--network", "203.0.113.0/24"], "stable");
 
     let resp1 = http_get(&metrics_addr, "/metrics");
-    // Brief pause — the uptime value may tick by one second between
+    // Brief pause - the uptime value may tick by one second between
     // scrapes; we strip the uptime line before comparing.
     thread::sleep(Duration::from_millis(300));
     let resp2 = http_get(&metrics_addr, "/metrics");
@@ -521,7 +521,7 @@ fn metrics_exposition_is_stable_across_scrapes() {
                 // Strip the daemon uptime (ticks by the second)
                 // and the process-memory gauges (RSS in particular
                 // fluctuates as the allocator mmap-sbrk-munmaps
-                // between scrapes — the values are not stable, and
+                // between scrapes - the values are not stable, and
                 // the stability test is about the exposition shape,
                 // not the instantaneous memory footprint). The
                 // `Content-Length:` HTTP header is stripped too
@@ -553,7 +553,7 @@ fn metrics_bind_failure_is_fatal() {
     let squatter = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = squatter.local_addr().unwrap();
     let port = addr.port();
-    // Drop the listener's address into the daemon's path — the daemon
+    // Drop the listener's address into the daemon's path - the daemon
     // will try to bind and fail with EADDRINUSE.
     let metrics_addr = format!("127.0.0.1:{port}");
     let mut d = Daemon::spawn(
@@ -571,7 +571,7 @@ fn metrics_bind_failure_is_fatal() {
         ],
         "bindfail",
     );
-    // Wait for the daemon to exit (failure is synchronous — the
+    // Wait for the daemon to exit (failure is synchronous - the
     // spawn_metrics call returns Err before the daemon enters its
     // main loop).
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -588,7 +588,7 @@ fn metrics_bind_failure_is_fatal() {
             Err(_) => break,
         }
     }
-    // Drop the squatter so the daemon could have bound — but the
+    // Drop the squatter so the daemon could have bound - but the
     // daemon should have already exited.
     drop(squatter);
     assert!(
@@ -625,7 +625,7 @@ fn metrics_updates_and_filter_histograms() {
     // A: AS64512, listens for B, originates 203.0.113.0/24, runs an
     // import + export DSL filter on the B peer, exports metrics.
     // The filter bindings double as the peer's RFC 8212 explicit
-    // policy (both directions bound — no default-deny warning).
+    // policy (both directions bound - no default-deny warning).
     // The metrics address rides inside the config file, so the
     // flag-based `spawn_metrics_daemon` helper cannot be reused; the
     // same stolen-probed-port retry applies (see
@@ -670,14 +670,14 @@ fn metrics_updates_and_filter_histograms() {
             a = Some(d);
             break;
         }
-        // A probed port was stolen — re-probe, rewrite the config
+        // A probed port was stolen - re-probe, rewrite the config
         // with the fresh metrics address and respawn.
     }
     let a = a.unwrap_or_else(|| panic!("a probed port was stolen by a concurrent test 3 times"));
     a.wait_log("listening on", "BGP listener up");
 
     // B: AS64513, dials A, originates 198.51.100.0/24. Plain peer
-    // (the accept-all deviation) — A's filters are the subject.
+    // (the accept-all deviation) - A's filters are the subject.
     let b = Daemon::spawn(
         &[
             "--local-as",
@@ -708,7 +708,7 @@ fn metrics_updates_and_filter_histograms() {
 
     // Per-session UPDATE counters: the series exists with A's peer
     // label and both directions have moved (each side's initial dump
-    // EoR + the real advertisement ⇒ ≥ 2 in each direction).
+    // EoR + the real advertisement => >= 2 in each direction).
     assert!(
         body.contains("# TYPE lr_bgp_updates_total counter"),
         "UPDATE counter TYPE line missing; body:\n{body}"
@@ -756,7 +756,7 @@ fn metrics_updates_and_filter_histograms() {
     assert!(in_n >= 1, "import filter evaluated at least once: {in_n}");
     assert!(out_n >= 1, "export filter evaluated at least once: {out_n}");
     // Bucket lines are present and cumulative (the +Inf bucket equals
-    // the count — checked via the largest le bucket line).
+    // the count - checked via the largest le bucket line).
     let import_inf = body
         .lines()
         .find(|l| {
@@ -769,7 +769,7 @@ fn metrics_updates_and_filter_histograms() {
     assert_eq!(inf_n, in_n, "top bucket must equal the series count");
 
     // Counters move between scrapes: trigger another UPDATE (B flaps
-    // nothing — just re-scrape after the periodic MRAI-less steady
+    // nothing - just re-scrape after the periodic MRAI-less steady
     // state; instead verify monotonicity by scraping again: the same
     // or higher values, never lower).
     let resp2 = http_get(&metrics_addr, "/metrics");

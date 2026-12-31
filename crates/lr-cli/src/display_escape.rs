@@ -2,14 +2,14 @@
 //!
 //! The runtime API's replies are line-oriented text: one record per
 //! line, fields separated by spaces. Values the daemon did not spell
-//! itself — a configured peer name, a peer-advertised hostname or
-//! software version, a filesystem path — can carry characters that
+//! itself - a configured peer name, a peer-advertised hostname or
+//! software version, a filesystem path - can carry characters that
 //! break that shape. A newline forges a whole reply line (one
 //! starting with `error:` flips `lrctl`'s exit code), a tab splits a
 //! field, an ESC opens a terminal escape sequence, and a non-ASCII
 //! glyph renders differently on every terminal.
 //!
-//! [`escape_display`] renders every such character as a `\u{…}`
+//! [`escape_display`] renders every such character as a `\u{...}`
 //! escape before the daemon writes a value into a reply, so the wire
 //! stays printable ASCII whatever the source carried. The backslash
 //! is escaped as `\\` so the spellings are unambiguous: a value that
@@ -20,7 +20,7 @@
 //! values it parses out of a reply before re-encoding them as JSON,
 //! so a JSON consumer receives the raw string and the JSON encoder
 //! applies its own escaping. Both functions return a borrowed
-//! [`Cow`] when the input needs no work — the hot paths (route
+//! [`Cow`] when the input needs no work - the hot paths (route
 //! dumps) never allocate.
 //!
 //! The pretty view keeps the escape spellings visible and highlights
@@ -32,15 +32,15 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 
 /// True when `c` passes through [`escape_display`] unchanged: the
-/// printable ASCII range. Everything else — the C0 controls, DEL,
-/// the C1 controls, and every non-ASCII character — is escaped.
+/// printable ASCII range. Everything else - the C0 controls, DEL,
+/// the C1 controls, and every non-ASCII character - is escaped.
 fn printable_ascii(c: char) -> bool {
     c.is_ascii_graphic() || c == ' '
 }
 
 /// Escape `s` for a reply line: printable ASCII passes through, the
-/// backslash doubles, and every other character renders as `\u{…}`
-/// (lowercase hex, no padding — the spelling Rust's own
+/// backslash doubles, and every other character renders as `\u{...}`
+/// (lowercase hex, no padding - the spelling Rust's own
 /// `char::escape_debug` uses).
 pub fn escape_display(s: &str) -> Cow<'_, str> {
     if !s.chars().any(|c| c == '\\' || !printable_ascii(c)) {
@@ -60,10 +60,10 @@ pub fn escape_display(s: &str) -> Cow<'_, str> {
 }
 
 /// Decode the escape spellings [`escape_display`] produces (`\\` and
-/// `\u{…}`) back to the raw string. Anything that is not a well-formed
+/// `\u{...}`) back to the raw string. Anything that is not a well-formed
 /// spelling passes through unchanged, so a value from a daemon that
 /// did not escape a site (or a future spelling this build does not
-/// know) is never corrupted — only the exact spellings this module
+/// know) is never corrupted - only the exact spellings this module
 /// emits are decoded.
 pub fn unescape_display(s: &str) -> Cow<'_, str> {
     if !s.contains('\\') {
@@ -100,7 +100,7 @@ pub fn unescape_display(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// Parse the `{…}` body of a `\u` escape: `{`, one to six hex digits,
+/// Parse the `{...}` body of a `\u` escape: `{`, one to six hex digits,
 /// `}`. Returns the decoded character and the number of bytes
 /// consumed (the brace group, without the leading `u`).
 fn parse_u_escape(s: &str) -> Option<(char, usize)> {
@@ -115,12 +115,12 @@ fn parse_u_escape(s: &str) -> Option<(char, usize)> {
     Some((c, 1 + end + 1))
 }
 
-/// The byte range of the next `\u{…}` spelling in `s` at or after
+/// The byte range of the next `\u{...}` spelling in `s` at or after
 /// `from`. The `\\` backslash spelling is not reported: a backslash is
 /// a printable character and needs no emphasis. The scan walks the
 /// spellings left to right (it does not jump at every `\u`
-/// substring), so the escaped-literal form `\\u{41}` — a literal
-/// backslash before the text `u{41}` — is not misread as the
+/// substring), so the escaped-literal form `\\u{41}` - a literal
+/// backslash before the text `u{41}` - is not misread as the
 /// character U+0041. Used by the pretty view to highlight the
 /// spellings; the scan is cheap because it only runs on values that
 /// contain a backslash at all.
@@ -160,7 +160,7 @@ mod tests {
     }
 
     /// Every non-printable and non-ASCII character becomes a
-    /// `\u{…}` spelling; the common controls use their hex form.
+    /// `\u{...}` spelling; the common controls use their hex form.
     #[test]
     fn controls_and_non_ascii_become_spellings() {
         assert_eq!(escape_display("a\nb"), "a\\u{a}b");
@@ -171,9 +171,9 @@ mod tests {
         // C1 control (U+0085, NEL).
         assert_eq!(escape_display("a\u{85}b"), "a\\u{85}b");
         // Non-ASCII: a Latin-1 letter, a CJK char, an emoji.
-        assert_eq!(escape_display("é"), "\\u{e9}");
-        assert_eq!(escape_display("边缘"), "\\u{8fb9}\\u{7f18}");
-        assert_eq!(escape_display("🦀"), "\\u{1f980}");
+        assert_eq!(escape_display("\u{e9}"), "\\u{e9}");
+        assert_eq!(escape_display("\u{8fb9}\u{7f18}"), "\\u{8fb9}\\u{7f18}");
+        assert_eq!(escape_display("\u{1f980}"), "\\u{1f980}");
         // Unicode format characters (zero-width space, a bidi mark).
         assert_eq!(escape_display("a\u{200b}b"), "a\\u{200b}b");
         assert_eq!(escape_display("a\u{202e}b"), "a\\u{202e}b");
@@ -197,7 +197,7 @@ mod tests {
             "plain",
             "a\nb\tc\rd",
             "\x00\x01\x1b\x7f",
-            "héllo 边缘 🦀",
+            "h\u{e9}llo \u{8fb9}\u{7f18} \u{1f980}",
             "back\\slash",
             "literal \\u{41} spelling",
             "mixed \u{202e}rtl\n\\",
@@ -212,7 +212,7 @@ mod tests {
         }
     }
 
-    /// A `\u{…}` with an out-of-range value, an empty body, or a
+    /// A `\u{...}` with an out-of-range value, an empty body, or a
     /// missing brace is not a spelling: it passes through unchanged
     /// instead of corrupting the value.
     #[test]
@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(unescape_display("a\\u{d800}b"), "a\\u{d800}b");
         assert_eq!(unescape_display("a\\u{4zb"), "a\\u{4zb");
         assert_eq!(unescape_display("a\\u"), "a\\u");
-        // Uppercase hex decodes — `from_str_radix` and
+        // Uppercase hex decodes - `from_str_radix` and
         // `is_ascii_hexdigit` accept both cases.
         assert_eq!(unescape_display("a\\u{1B}b"), "a\u{1b}b");
     }
@@ -237,8 +237,8 @@ mod tests {
         let second = next_escape_span(s, first.end).expect("second spelling");
         assert_eq!(&s[second.clone()], "\\u{e9}");
         assert!(next_escape_span(s, second.end).is_none());
-        // The `\\u{41}` form — an escaped literal backslash before
-        // `u{41}` — reports nothing: the backslash spelling is not a
+        // The `\\u{41}` form - an escaped literal backslash before
+        // `u{41}` - reports nothing: the backslash spelling is not a
         // highlight, and what follows it is literal text.
         let lit = "a\\\\u{41}b";
         assert!(next_escape_span(lit, 0).is_none());
@@ -254,6 +254,9 @@ mod tests {
         ));
         // A backslash-free value with non-ASCII is still borrowed:
         // nothing to decode.
-        assert!(matches!(unescape_display("边缘"), Cow::Borrowed(_)));
+        assert!(matches!(
+            unescape_display("\u{8fb9}\u{7f18}"),
+            Cow::Borrowed(_)
+        ));
     }
 }

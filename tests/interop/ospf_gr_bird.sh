@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # OSPF Graceful Restart interop against BIRD 2 as the helper
-# (RFC 3623): lr-daemon restarts gracefully; BIRD — whose OSPF runs
-# helper mode by default (BIRD "AWARE") — must retain the adjacency
+# (RFC 3623): lr-daemon restarts gracefully; BIRD - whose OSPF runs
+# helper mode by default (BIRD "AWARE") - must retain the adjacency
 # and the route through the restart, and release them on lr's
 # Grace-LSA flush.
 #
@@ -9,17 +9,17 @@
 #
 #   netns r1: lr-daemon 1.1.1.1, --ospf-graceful-restart (grace 20 s)
 #             veth0: 10.99.1.1/24 + 10.99.2.1/24 (stub net A)
-#        ↑↓ OSPFv2 ptp
+#        <-> OSPFv2 ptp
 #   netns r2: BIRD 2.2.2.2 (helper default on)
 #             veth1: 10.99.1.2/24 + 10.99.3.1/24 (stub net B)
 #
 # Success criteria:
 #   1. Full adjacency + stub nets propagated both ways.
-#   2. SIGTERM r1 → BIRD's log shows the neighbour "started graceful
+#   2. SIGTERM r1 -> BIRD's log shows the neighbour "started graceful
 #      restart" (its helper mode engaged on lr's Grace-LSA).
-#   3. r1 silent past BIRD's dead interval → BIRD still routes
+#   3. r1 silent past BIRD's dead interval -> BIRD still routes
 #      10.99.2.0/24 (LSA retention).
-#   4. r1 restarts → adjacency Full again, BIRD logs "finished
+#   4. r1 restarts -> adjacency Full again, BIRD logs "finished
 #      graceful restart" (lr's flush worked), routes intact.
 #
 # SKIPs when bird/birdc, iproute2, user namespaces or python3 are
@@ -48,7 +48,7 @@ command -v python3 >/dev/null 2>&1 || {
     exit 0
 }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 BIRD=${BIRD:-bird}
@@ -82,7 +82,7 @@ R2=$!
 cleanup() {
     kill "${LR_PID:-}" "${LR_PID2:-}" 2>/dev/null || true
     # Never `kill 0` when the pid file is missing: pid 0 signals the
-    # whole process group — the script kills itself mid-trap.
+    # whole process group - the script kills itself mid-trap.
     bird_pid=$(cat "$OUT/bird.pid" 2>/dev/null || true)
     [ -n "$bird_pid" ] && kill "$bird_pid" 2>/dev/null || true
     kill "$R1" "$R2" 2>/dev/null || true
@@ -193,7 +193,7 @@ LR_PID2=$!
 disown "$LR_PID2"
 wait_log "$OUT/r1b.log" "ospf neighbor 2.2.2.2 Full (area" 30
 wait_log "$OUT/r1b.log" "recovery ended" 30
-if ! grep -qF "recovery ended — all adjacencies re-established" "$OUT/r1b.log"; then
+if ! grep -qF "recovery ended - all adjacencies re-established" "$OUT/r1b.log"; then
     echo "FAIL: lr recovery exited without success:"
     grep -F "recovery ended" "$OUT/r1b.log" || true
     exit 1

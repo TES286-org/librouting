@@ -1,7 +1,7 @@
 //! Signal handling for `lr-daemon`.
 //!
 //! Follows the project convention of declaring the libc symbols directly
-//! (`extern "C"`) instead of pulling in a libc/nix/signal-hook dependency —
+//! (`extern "C"`) instead of pulling in a libc/nix/signal-hook dependency -
 //! `lr-osroute` does the same for sockets and netlink.
 //!
 //! Unix design:
@@ -11,7 +11,7 @@
 //! - the handler body is async-signal-safe: a single relaxed atomic store,
 //!   nothing else
 //! - the daemon's I/O loops poll [`take_pending`] at their existing
-//!   100–200 ms cadence (accept-poll and read-timeout), so no EINTR
+//!   100-200 ms cadence (accept-poll and read-timeout), so no EINTR
 //!   plumbing is required
 //!
 //! Installing a SIGHUP handler is itself hardening: without one a stray
@@ -23,7 +23,7 @@
 //! On Windows the API is backed by a `SetConsoleCtrlHandler` console
 //! control handler: CTRL_C / CTRL_BREAK map to SIGINT, and the
 //! console-close / logoff / shutdown events map to SIGTERM with a
-//! bounded in-handler wait — Windows tears the process down the moment
+//! bounded in-handler wait - Windows tears the process down the moment
 //! that handler returns, so the daemon must finish withdrawing its
 //! kernel routes before [`mark_shutdown_complete`] releases it.
 
@@ -38,7 +38,7 @@ mod imp {
     /// Delivered-but-unconsumed signals, as a bit per signal number
     /// (`1 << sig`). Written only from the handler with `fetch_or`, so
     /// two signals arriving inside one poll window coexist instead of
-    /// the second overwriting the first — a single-slot store let a
+    /// the second overwriting the first - a single-slot store let a
     /// stray SIGHUP erase a pending SIGTERM, and the daemon reloaded
     /// where the operator asked it to stop.
     static PENDING: AtomicU32 = AtomicU32::new(0);
@@ -53,7 +53,7 @@ mod imp {
     }
 
     /// The highest-priority signal whose bit is set: shutdown beats
-    /// reload, and SIGTERM beats SIGINT only for the log line — both
+    /// reload, and SIGTERM beats SIGINT only for the log line - both
     /// clear the running flag.
     fn highest_pending(bits: u32) -> Option<i32> {
         if bits & (1 << SIGTERM) != 0 {
@@ -98,7 +98,7 @@ mod imp {
         highest_pending(PENDING.swap(0, Ordering::Relaxed))
     }
 
-    /// Whether a signal is pending, without consuming it — for a
+    /// Whether a signal is pending, without consuming it - for a
     /// watcher thread that must wake an event loop without stealing
     /// the dispatcher's consume (see `take_pending`: one consumer).
     pub fn peek_pending() -> bool {
@@ -108,7 +108,7 @@ mod imp {
     /// Set when the multi-protocol supervisor owns signal dispatch
     /// (rc.3): `take_pending` is a single-consumer swap, so engine
     /// threads (connector loops, session pumps, main loops) must not
-    /// consume signals — one stealing thread would hide SIGTERM from
+    /// consume signals - one stealing thread would hide SIGTERM from
     /// the supervisor. `dispatch_signals` checks this flag and becomes
     /// a no-op for everyone but the supervisor's own dispatch.
     pub fn set_supervised(on: bool) {
@@ -120,7 +120,7 @@ mod imp {
         SUPERVISED.load(Ordering::Relaxed)
     }
 
-    /// Unix shutdown completion is ordinary process exit — the flag
+    /// Unix shutdown completion is ordinary process exit - the flag
     /// exists for the Windows console handler only.
     pub fn mark_shutdown_complete() {}
 
@@ -131,7 +131,7 @@ mod imp {
         // The static PENDING is shared, and the harness may run the
         // tests as threads of one process (libtest today, tarpaulin's
         // coverage run always): one test's take_pending would consume
-        // another test's freshly delivered bits mid-assert — the
+        // another test's freshly delivered bits mid-assert - the
         // coverage run hit exactly that and reported "SIGTERM must
         // outrank SIGHUP: left None". Serialise the three.
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -167,7 +167,7 @@ mod imp {
             assert_eq!(take_pending(), Some(SIGTERM), "SIGTERM must outrank SIGHUP");
             assert!(take_pending().is_none(), "the coalesced reload is dropped");
 
-            // Repeated reloads coalesce to one — same as the old store.
+            // Repeated reloads coalesce to one - same as the old store.
             on_signal(SIGHUP);
             on_signal(SIGHUP);
             assert_eq!(take_pending(), Some(SIGHUP));
@@ -193,7 +193,7 @@ mod imp {
     pub const SIGTERM: i32 = 15;
 
     /// Console control events mapped to signals, as a bit per signal
-    /// number (`1 << sig`) — the same coalescing set the Unix side
+    /// number (`1 << sig`) - the same coalescing set the Unix side
     /// uses, so a CTRL_CLOSE (SIGTERM) is never erased by a later
     /// event.
     static PENDING: AtomicU32 = AtomicU32::new(0);
@@ -291,7 +291,7 @@ mod imp {
     }
 
     /// Release the CTRL_CLOSE / CTRL_LOGOFF / CTRL_SHUTDOWN handler's
-    /// bounded wait — called once, from `main`, after every engine has
+    /// bounded wait - called once, from `main`, after every engine has
     /// flushed its Cease NOTIFICATIONs and the kernel FIB mirror has
     /// withdrawn the routes this daemon installed.
     pub fn mark_shutdown_complete() {

@@ -1,4 +1,5 @@
-//! OSPF Router-LSA / Network-LSA origination (RFC 2328 §12.4.1, §12.4.2).
+//! OSPF Router-LSA / Network-LSA origination (RFC 2328 section 12.4.1, section
+//! 12.4.2).
 //!
 //! Mirrors the public Rust API of `lr_ospf::origination`:
 //! - `RouterLsaLink` (the four variants Stub / PointToPoint / Transit / Raw)
@@ -24,7 +25,7 @@ use crate::guarded;
 const LR_ERR_NULL: i32 = LrError::Null as i32;
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
-/// Link kind constants — mirror `RouterLsaLink::*` (the four
+/// Link kind constants - mirror `RouterLsaLink::*` (the four
 /// variants). Used by [`lr_ospf_router_lsa_link_new`] to select the
 /// variant.
 pub const LR_OSPF_ROUTER_LSA_LINK_STUB: i32 = 0;
@@ -32,7 +33,7 @@ pub const LR_OSPF_ROUTER_LSA_LINK_POINT_TO_POINT: i32 = 1;
 pub const LR_OSPF_ROUTER_LSA_LINK_TRANSIT: i32 = 2;
 pub const LR_OSPF_ROUTER_LSA_LINK_RAW: i32 = 3;
 
-// Router-LSA body flag bits (RFC 2328 §A.4.2) — `V` (virtual link
+// Router-LSA body flag bits (RFC 2328 section A.4.2) - `V` (virtual link
 // endpoint), `E` (ASBR), `B` (ABR). Single crate-level definition in
 // [`crate::ospf_constants`]; a second definition here (even identical)
 // made cbindgen's header emission order-dependent.
@@ -51,7 +52,7 @@ fn box_link(l: RouterLsaLink) -> lr_ospf_router_lsa_link_t {
     Box::into_raw(Box::new(l)) as lr_ospf_router_lsa_link_t
 }
 
-/// Construct one Router-LSA link entry (RFC 2328 §A.4.2). The
+/// Construct one Router-LSA link entry (RFC 2328 section A.4.2). The
 /// `link_kind` selects the variant; the field slots are then
 /// interpreted per the variant:
 ///
@@ -137,7 +138,7 @@ pub unsafe extern "C" fn lr_ospf_router_lsa_link_free(l: lr_ospf_router_lsa_link
 }
 
 /// Originate the router's own Router-LSA for an area (RFC 2328
-/// §12.4.1). The `flags_byte` carries the V/E/B bits (use the
+/// section 12.4.1). The `flags_byte` carries the V/E/B bits (use the
 /// `LR_OSPF_ROUTER_LSA_FLAG_*` constants, OR'd together). `links` is
 /// a flat array of `RouterLsaLink` handles; `count` is the link
 /// count.
@@ -209,7 +210,7 @@ pub unsafe extern "C" fn lr_ospf_originate_router_lsa(
 }
 
 /// Originate a Network-LSA for a transit broadcast/NBMA segment where
-/// this router is the DR (RFC 2328 §12.4.2). `dr_router_id` is the
+/// this router is the DR (RFC 2328 section 12.4.2). `dr_router_id` is the
 /// DR's OSPF router ID (the LSA's Advertising Router); `dr_addr` is
 /// the DR's IP interface address on the segment (the Link State ID);
 /// `mask` is the network's address mask; `attached_routers` is the

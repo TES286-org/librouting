@@ -2,7 +2,7 @@
 # BFD interop with BIRD 2: single-hop (RFC 5881) and multihop
 # (RFC 5883) sessions fast-failing a BGP session.
 #
-# Phase 1 — single-hop over a veth pair, one network namespace per
+# Phase 1 - single-hop over a veth pair, one network namespace per
 # router:
 #
 #   netns r1: lr-daemon (AS65001, 1.1.1.1, originates 203.0.113.0/24,
@@ -10,18 +10,18 @@
 #   netns r2: BIRD 2   (AS65002, 2.2.2.2, protocol bfd + 'bfd on')
 #
 #   1. Both BFD sessions reach Up; BGP establishes.
-#   2. BIRD is frozen with SIGSTOP — the TCP connection stays open
+#   2. BIRD is frozen with SIGSTOP - the TCP connection stays open
 #      (no FIN, no keepalives), so only BFD can detect the failure.
 #   3. lr-daemon must tear the BGP session down within seconds
 #      (BFD detection ~300ms) instead of the 60 s hold time.
 #
-# Phase 2 — multihop mode over off-link addresses:
+# Phase 2 - multihop mode over off-link addresses:
 #
 #   netns r1: lr-daemon --bfd-multihop, 10.99.11.1/32 (+ onlink route)
 #   netns r2: BIRD multihop BFD + eBGP, 10.99.13.2/32
 #
 #   BFD Control rides UDP 4784 (the RFC 5883 port) with sessions
-#   addressed by the off-link pair — a single-hop implementation
+#   addressed by the off-link pair - a single-hop implementation
 #   listening only on 3784 would never see them. Environments that
 #   allow sysctl run a real forwarding middle hop; here the pair is
 #   delivered over the existing veth (accepting TTL<255 packets on
@@ -58,7 +58,7 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
     fi
 fi
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no netns lab"
+    echo "SKIP: unprivileged user namespaces unavailable - no netns lab"
     exit 0
 }
 
@@ -194,7 +194,7 @@ elapsed=$(echo "$t1 $t0" | awk '{printf "%.1f", $1 - $2}')
 kill -CONT "$BIRD_PID" 2>/dev/null || true
 echo "   BFD fast-fail tore the BGP session down after ${elapsed}s (hold time was 60s)"
 if [ "$(awk -v e="$elapsed" 'BEGIN {print (e > 5) ? 1 : 0}')" = "1" ]; then
-    echo "FAIL: fast-fail took ${elapsed}s — BFD detection should be ~0.3s"
+    echo "FAIL: fast-fail took ${elapsed}s - BFD detection should be ~0.3s"
     exit 1
 fi
 
@@ -286,7 +286,7 @@ echo "  - single-hop: BFD Up, BGP Established, SIGSTOP fast-fail in ${elapsed}s 
 echo "  - multihop: RFC 5883 session (UDP 4784, off-link pair) + multihop eBGP"
 
 # Explicit teardown (the trap also cleans up, but BIRD removes its pid
-# file on graceful exit — do it deterministically).
+# file on graceful exit - do it deterministically).
 kill "$LR_PID" 2>/dev/null || true
 birdc_r2 down 2>/dev/null || true
 sleep 0.3

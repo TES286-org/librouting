@@ -127,7 +127,7 @@ func TestBfdDecodeRejectsTooShort(t *testing.T) {
 	}
 }
 
-// ---- BFD AuthType readers (RFC 5880 §8 IANA codes) ----
+// ---- BFD AuthType readers (RFC 5880 section 8 IANA codes) ----
 
 func TestBfdAuthTypeReaders(t *testing.T) {
 	if got := BFDAuthTypeExpectedDigestLen(BFDAuthTypeKeyedMd5); got != 16 {
@@ -323,7 +323,7 @@ func TestBfdPacketSetAuthSimplePasswordRoundTrip(t *testing.T) {
 	if err := p.SetAuth(s); err != nil {
 		t.Fatalf("SetAuth: %v", err)
 	}
-	// SetAuth consumed `s` — its Free() must be a no-op now.
+	// SetAuth consumed `s` - its Free() must be a no-op now.
 	s.Free()
 	if !p.AuthPresent() {
 		t.Fatal("packet should carry auth after SetAuth")
@@ -412,7 +412,7 @@ func TestBfdKeyedAuthAuthSectionForTx(t *testing.T) {
 
 func TestBfdKeyedAuthEndToEndSignAndVerifyMd5(t *testing.T) {
 	// End-to-end: build a packet + auth section, encode, sign, decode,
-	// verify — mirrors the Rust-side `sign_and_verify_round_trip_md5`.
+	// verify - mirrors the Rust-side `sign_and_verify_round_trip_md5`.
 	secret := []byte("0123456789abcdef")
 	auth, err := NewBfdKeyedAuth(BFDAuthAlgoKeyedMd5, 7, secret)
 	if err != nil {
@@ -436,13 +436,13 @@ func TestBfdKeyedAuthEndToEndSignAndVerifyMd5(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Encode: %v", err)
 	}
-	// Sign the encoded packet in place — the last 16 bytes
+	// Sign the encoded packet in place - the last 16 bytes
 	// (MD5 digest) are replaced with the computed hash.
 	if err := auth.SignPacket(wire); err != nil {
 		t.Fatalf("SignPacket: %v", err)
 	}
 
-	// Decode the signed packet — the auth section's `data` field
+	// Decode the signed packet - the auth section's `data` field
 	// now carries the received digest.
 	dec, err := DecodeBfdPacket(wire)
 	if err != nil {
@@ -458,8 +458,8 @@ func TestBfdKeyedAuthEndToEndSignAndVerifyMd5(t *testing.T) {
 		t.Fatal("Auth should return non-nil on signed packet")
 	}
 
-	// Verify the inbound packet — should authenticate (first
-	// packet, AuthSeqKnown=0 → accept any sequence).
+	// Verify the inbound packet - should authenticate (first
+	// packet, AuthSeqKnown=0 -> accept any sequence).
 	ok, err := auth.VerifyInbound(wire, secOut, 3)
 	if err != nil {
 		t.Fatalf("VerifyInbound: %v", err)
@@ -474,7 +474,7 @@ func TestBfdKeyedAuthEndToEndSignAndVerifyMd5(t *testing.T) {
 
 // SetKeyedAuth consumes the auth handle: the wrapper must be Closed
 // after a successful call (the C side took the box), and a later
-// Free() — the runtime finalizer's exact path — must be a no-op
+// Free() - the runtime finalizer's exact path - must be a no-op
 // rather than a second `lr_bfd_keyed_auth_free` on the same pointer.
 func TestBfdSessionSetKeyedAuthConsumesTheHandle(t *testing.T) {
 	cfg, err := NewBfdConfig(3, 1000000, 1000000, 0, 0)

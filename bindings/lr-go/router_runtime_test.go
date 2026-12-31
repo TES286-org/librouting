@@ -1,10 +1,10 @@
-// Package librouting — Router runtime hook tests.
+// Package librouting - Router runtime hook tests.
 //
 // Mirrors the Rust unit tests in `crates/lr-ffi/src/router_runtime_tests.rs`:
 // every new method is exercised against a fresh router (no protocol
-// handshake) so the Go tests focus on the FFI shape — null checks,
+// handshake) so the Go tests focus on the FFI shape - null checks,
 // invalid handles, the success/cooldown/no-sample return trichotomy
-// — rather than on reproducing a full BGP/Babel run.
+// - rather than on reproducing a full BGP/Babel run.
 
 package librouting
 
@@ -40,7 +40,7 @@ func TestSessionPeerStateBGP(t *testing.T) {
 }
 
 // TestSessionPeerStateBabelIsNotBGP asserts that Babel sessions have
-// no BGP FSM state — the handle-keyed reader returns ok=true (router
+// no BGP FSM state - the handle-keyed reader returns ok=true (router
 // valid) with an empty string (session is not BGP).
 func TestSessionPeerStateBabelIsNotBGP(t *testing.T) {
 	r, err := NewRouter()
@@ -433,7 +433,7 @@ func TestBabelEgressNexthopsNonBabelReturnsNotOk(t *testing.T) {
 
 // TestBabelEgressNexthopsBabelV6ReturnsLocal asserts that a Babel v6
 // session reports the local v6 address as the egress next hop (the
-// peer-address fallback per RFC 8966 §3.5.3).
+// peer-address fallback per RFC 8966 section 3.5.3).
 func TestBabelEgressNexthopsBabelV6ReturnsLocal(t *testing.T) {
 	r, err := NewRouter()
 	if err != nil {

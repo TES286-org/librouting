@@ -1,4 +1,4 @@
-//! Non-Linux placeholder — the raw-socket transport exists only on
+//! Non-Linux placeholder - the raw-socket transport exists only on
 //! Linux in librouting. The configuration model stays portable;
 //! embedders on other systems provide their own transport and feed
 //! bytes through the router's session API (see docs/OS-INTEGRATION.md).

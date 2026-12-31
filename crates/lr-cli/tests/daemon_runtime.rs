@@ -99,7 +99,7 @@ impl Drop for Daemon {
         let _ = self.child.kill();
         // Bounded wait: a daemon wedged in a syscall (D-state,
         // e.g. a TCP close that never returns) cannot be reaped
-        // immediately even after SIGKILL — the kernel queues the
+        // immediately even after SIGKILL - the kernel queues the
         // signal but does not deliver it until the syscall exits.
         // A blocking `wait()` here would then stall the test binary
         // indefinitely, which is the historic macOS CI hang pattern.
@@ -127,7 +127,7 @@ impl Drop for Daemon {
         // runs, but if the panic originated from an assertion that
         // did not dump the capture log, the file is still on disk
         // under $TMPDIR for a developer or CI artifact scrubber to
-        // pick up). On a clean exit the file is removed as before —
+        // pick up). On a clean exit the file is removed as before -
         // keeping temp-dir hygiene tight for the green-run case.
         if !std::thread::panicking() {
             let _ = std::fs::remove_file(&self.log);
@@ -182,7 +182,7 @@ fn api_ask(socket: &std::path::Path, cmd: &str) -> String {
 
 /// Collect reply bytes from an open API connection until either a
 /// reply lands (first WouldBlock after data) or the window elapses
-/// with nothing — the negative case the oversized-line test needs
+/// with nothing - the negative case the oversized-line test needs
 /// ("no reply must arrive"). The connection is set non-blocking once
 /// by the caller's first use; this helper keeps it that way.
 fn drain_reply(conn: &mut UnixStream, window: Duration) -> String {
@@ -227,14 +227,14 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 /// running in parallel under `cargo nextest` cannot collide on the
 /// same `bind(127.0.0.1:PORT)`. The historical hardcoded ports
 /// (17981..=17987) were stable across runs but shared between named
-/// tests — on the slower RISC-V and s390x CI runners the parallel
+/// tests - on the slower RISC-V and s390x CI runners the parallel
 /// windows overlapped and one test's `bind` failed with
 /// `Address already in use (os error 98)` while the other test's
 /// daemon was still coming up.
 ///
 /// `cargo nextest` runs each test in its **own process** (process
 /// isolation is nextest's default). A per-process static counter
-/// alone is therefore not enough — every test process would start
+/// alone is therefore not enough - every test process would start
 /// at the same base port and two parallel tests would collide. The
 /// derivation folds the PID into the port so two processes get
 /// different base offsets, then increments a per-process counter
@@ -286,11 +286,11 @@ fn api_socket_serves_status_sessions_routes_and_shutdown() {
     assert!(status.contains("router-id 10.0.0.1"));
     // The Loc-RIB carries the BGP-originated `--network 203.0.113.0/24`
     // route plus any connected routes the daemon enumerated from the
-    // kernel interface table at startup (`install_connected` — BIRD
+    // kernel interface table at startup (`install_connected` - BIRD
     // `protocol direct` / FRR `redistribute connected` parity). A CI
     // runner with a non-loopback UP interface contributes one extra
     // `proto=direct` route, so the exact `rib-entries` total is
-    // host-dependent — assert the BGP-originated route is present via
+    // host-dependent - assert the BGP-originated route is present via
     // `routes count`'s per-protocol breakdown instead of the exact
     // total.
     let routes_count = api_ask(&socket, "show routes count");
@@ -371,7 +371,7 @@ fn api_routes_prefix_form_answers_the_point_read() {
     assert_eq!(
         point.lines().count(),
         1,
-        "one line per stored path — exactly the named prefix's: {point}"
+        "one line per stored path - exactly the named prefix's: {point}"
     );
 
     // A prefix the table does not hold answers empty (not an error).
@@ -453,7 +453,7 @@ fn toml_config_refuses_to_start_and_names_the_migration() {
 }
 
 /// The native `.lr` dialect stamps the runtime API with the dialect
-/// label but no deprecation notice — the DSL is the migration target.
+/// label but no deprecation notice - the DSL is the migration target.
 #[test]
 fn status_dsl_dialect_has_no_deprecation() {
     let socket =
@@ -547,7 +547,7 @@ fn sighup_reloads_networks_from_config_file() {
     wait_log_all(&d.log, &["originating 203.0.113.0/24", "listening on"]);
 
     // Rewrite the config: drop the old network, add a new one, and send
-    // SIGHUP — both changes must be applied without a restart.
+    // SIGHUP - both changes must be applied without a restart.
     std::fs::write(
         &conf,
         "networks [\"198.51.100.0/24\"];\n\
@@ -594,7 +594,7 @@ fn sighup_reloads_networks_from_config_file() {
 ///
 /// Defects.txt `daemon_logger.rs:L272 | FUTURE-WORK | "The file is
 /// opened append-only and never re-opened, so a log rotation tool must
-/// signal the daemon to reopen"` — this test pins the SIGHUP-driven
+/// signal the daemon to reopen"` - this test pins the SIGHUP-driven
 /// reopen contract: a successful reload reports
 /// `reload: log destination re-opened (SIGHUP)` and the new fd writes
 /// to the original path the rotation tool just left in place.
@@ -609,7 +609,7 @@ fn sighup_reopens_log_file_for_rotation() {
     // its own; combined with $TMPDIR + `daemon.api` it crossed 104
     // on the macOS CI runner and the daemon died at startup with
     // `ERROR [api] runtime API: bind ...: path must be shorter than
-    // SUN_LEN` — which surfaced as the test's `got: ` (empty)
+    // SUN_LEN` - which surfaced as the test's `got: ` (empty)
     // symptom because the daemon exited before SIGHUP could be
     // delivered. The short prefix `lr-hup-` + PID + nanos keeps the
     // full socket path under ~80 chars on macOS.
@@ -683,9 +683,9 @@ fn sighup_reopens_log_file_for_rotation() {
     // the rotated file (the kernel keeps the inode alive until the
     // last writer closes). Rename is the rotation tool's atomic move.
     std::fs::rename(&log_path, &rotated_path)
-        .expect("logrotate rename — move the live log file aside");
+        .expect("logrotate rename - move the live log file aside");
 
-    // Send SIGHUP — the daemon must re-open the original path so the
+    // Send SIGHUP - the daemon must re-open the original path so the
     // next record lands in the new file (not the rotated one).
     d.signal(SIGHUP);
 
@@ -693,7 +693,7 @@ fn sighup_reopens_log_file_for_rotation() {
     // (re-opened). The "reload: log destination re-opened (SIGHUP)"
     // line is written AFTER init_logger re-opened the file, so it
     // lands in the new file by construction. A reload that *failed*
-    // to reopen would still write the failure line — but to the old
+    // to reopen would still write the failure line - but to the old
     // fd (which now points at the rotated path), so the new path
     // would stay empty.
     //
@@ -704,7 +704,7 @@ fn sighup_reopens_log_file_for_rotation() {
     // land another ~100 ms behind that. 15 s was plenty on Linux but
     // occasionally tripped the macOS runner's slower signal delivery;
     // 30 s gives 10x slack over the worst observed macOS latency
-    // without losing the "this should be sub-second" intent — the
+    // without losing the "this should be sub-second" intent - the
     // poll cadence is still 100 ms, so a successful reopen surfaces
     // in the first or second iteration.
     let deadline = Instant::now() + Duration::from_secs(30);
@@ -719,13 +719,13 @@ fn sighup_reopens_log_file_for_rotation() {
     if !new_text.contains("reload: log destination re-opened (SIGHUP)") {
         // Diagnostic dump: surface every clue the test has so a
         // failure on a remote CI runner (macOS, RISC-V, s390x) is
-        // triageable from the log alone — without having to reproduce
+        // triageable from the log alone - without having to reproduce
         // locally. The capture log carries the daemon's stderr
         // (the `reload:` lines are also `log_record`-mirrored to
         // stderr); the rotated file carries the pre-reopen fd's
         // tail (so a `reload: log destination reopen failed (...)`
-        // error message — which would land in the rotated file,
-        // not the new one — is visible).
+        // error message - which would land in the rotated file,
+        // not the new one - is visible).
         let capture_tail = std::fs::read_to_string(&d.log).unwrap_or_default();
         let rotated_tail = std::fs::read_to_string(&rotated_path).unwrap_or_default();
         panic!(
@@ -864,7 +864,7 @@ fn api_reload_command_matches_sighup() {
 /// `read_line` assembles the whole line before the cap could run, so a
 /// complete oversized line once fell through to the command dispatcher
 /// (as an "unknown command") and its 4 KiB cap only ever fired for a
-/// client that sent partial data and closed the connection — a fast
+/// client that sent partial data and closed the connection - a fast
 /// client could grow the buffer without bound and any trailing lines
 /// in the same write were executed after the error replies.
 #[test]
@@ -895,7 +895,7 @@ fn api_socket_oversized_line_is_rejected_not_executed() {
     conn.set_nonblocking(false).unwrap();
     // One write: a >4 KiB complete line, then a well-formed command.
     // The oversized line must be rejected with the too-long error, and
-    // the write's tail — a separate, well-formed line — still executes
+    // the write's tail - a separate, well-formed line - still executes
     // as its own command. Both replies may land in one read burst, so
     // collect the window and assert on its contents, not its split.
     let mut blob = vec![b'A'; 5000];
@@ -995,7 +995,7 @@ fn api_socket_failure_is_fatal() {
 }
 
 /// The standalone Babel daemon's reload closure must re-read the
-/// configuration file from disk — historically the closure was wired
+/// configuration file from disk - historically the closure was wired
 /// with `None` for the path and reported "no config file in use;
 /// nothing to reload" for every reload attempt. This test pins down
 /// the fix: writing a new network and sending SIGHUP applies it.
@@ -1172,10 +1172,10 @@ fn babel_filters_attach_at_startup_and_unknown_name_fails() {
 /// connected routes (the system interface table, `install_connected`
 /// with `Protocol::Connected`) and re-announce them via Babel
 /// announcements (`build_babel_announcement` snapshots the Loc-RIB,
-/// RFC 8966 §3.7). `show routes count` of a default-mode daemon
+/// RFC 8966 section 3.7). `show routes count` of a default-mode daemon
 /// therefore lists no `proto=direct` (BIRD `protocol direct` parity)
 /// entries; the config-originated network (`[networks]`) is still
-/// present in `routes` — the positive control that the daemon is
+/// present in `routes` - the positive control that the daemon is
 /// functional and only distributes what the config asked for.
 #[test]
 fn babel_daemon_does_not_import_kernel_routes_by_default() {
@@ -1207,7 +1207,7 @@ fn babel_daemon_does_not_import_kernel_routes_by_default() {
         "bnokernel",
     );
     wait_log_all(&d.log, &["babel listening on", "runtime API on"]);
-    // No connected routes in the Loc-RIB — on a host with UP
+    // No connected routes in the Loc-RIB - on a host with UP
     // interfaces (the loopback is excluded, like BIRD's `protocol
     // direct`) the pre-fix daemon would have listed at least one.
     let routes_count = api_ask(&socket, "show routes count");
@@ -1229,7 +1229,7 @@ fn babel_daemon_does_not_import_kernel_routes_by_default() {
 /// The `[babel] import_kernel_routes = true` opt-in restores the
 /// connected-route import (BIRD `protocol direct` parity) for the
 /// Babel engine: the daemon starts, serves its config-originated
-/// routes, and — on a host with non-loopback UP interfaces — its
+/// routes, and - on a host with non-loopback UP interfaces - its
 /// Loc-RIB additionally carries the kernel's connected routes. The
 /// gate-on behavior itself is unit-tested (`babel_import_gate_tests`
 /// in the daemon crate); this leg asserts the daemon remains
@@ -1284,7 +1284,7 @@ fn babel_daemon_imports_kernel_routes_with_the_opt_in() {
 /// A daemon with `[[static.route]]` tables installs them at startup
 /// (BIRD `protocol static`, FRR `ip route`). The Loc-RIB surfaces
 /// them via the runtime API `routes` command, marked `Static`. A
-/// SIGHUP rewrites the table — added routes install, removed routes
+/// SIGHUP rewrites the table - added routes install, removed routes
 /// withdraw, identical routes are left alone.
 #[test]
 fn static_routes_install_and_reload() {
@@ -1350,7 +1350,7 @@ fn static_routes_install_and_reload() {
 
     // Rewrite the config: drop 10.0.0.0/8, change 203.0.113.0/24's
     // next-hop, add a new 198.51.100.0/24 blackhole. Keep the same
-    // listen_addr — the daemon's TCP listener is already bound from
+    // listen_addr - the daemon's TCP listener is already bound from
     // startup and a SIGHUP does not rebind, so the port stays the
     // same across the reload.
     std::fs::write(

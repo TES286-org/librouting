@@ -480,7 +480,7 @@ pub unsafe extern "C" fn lr_babel_codec_encode_authenticated(
 }
 
 /// Decode and authenticate one Babel frame from `data` (RFC 8967
-/// §4.3 / RFC 9467 §3). On success, writes a freshly-allocated
+/// section 4.3 / RFC 9467 section 3). On success, writes a freshly-allocated
 /// `lr_babel_frame_t` to `*out`.
 ///
 /// `keys` points to `keys_count` key handles when `keys_count` is

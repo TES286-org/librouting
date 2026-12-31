@@ -3,8 +3,8 @@
 //! This module encodes *who* the peer is in the topology, which then drives
 //! protocol behavior:
 //!
-//! - **iBGP vs eBGP** (RFC 4271 §10): drives AS_PATH prepending, NEXT_HOP
-//!   rewriting, LOCAL_PREF propagation, route reflection rules.
+//! - **iBGP vs eBGP** (RFC 4271 section 10): drives AS_PATH prepending,
+//!   NEXT_HOP rewriting, LOCAL_PREF propagation, route reflection rules.
 //! - **Route Reflection** (RFC 4456): cluster-id, ORIGINATOR_ID/CLUSTER_LIST
 //!   insertion, reflection between iBGP peers.
 //! - **Confederations** (RFC 6793, originally RFC 3065): confederation-internal
@@ -12,7 +12,7 @@
 //! - **Route Server / IX** (RFC 7947): "transparent" mode in which the RS
 //!   modifies AS_PATH and NEXT_HOP to keep the route acceptable for clients
 //!   that don't peer with each other.
-//! - **BGP Role** (RFC 9234): OTC (Only To Customer) attribute — enforces
+//! - **BGP Role** (RFC 9234): OTC (Only To Customer) attribute - enforces
 //!   valley-free route propagation in the AS graph.
 //!
 //! [`PeerRole`] is a property of [`crate::peer::PeerConfig`] and consumed by
@@ -36,27 +36,27 @@ use lr_core::addr::Asn;
 /// eligible for reflection/advertisement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PeerRole {
-    /// eBGP session — peer is in a different AS. AS_PATH is prepended on
+    /// eBGP session - peer is in a different AS. AS_PATH is prepended on
     /// advertisement; NEXT_HOP is rewritten to the local interface address
     /// unless explicitly preserved (e.g. for unnumbered eBGP, RFC 5549).
     #[default]
     Ebgp,
-    /// iBGP session — peer is in the same AS. AS_PATH is *not* modified when
+    /// iBGP session - peer is in the same AS. AS_PATH is *not* modified when
     /// advertising; NEXT_HOP is preserved. LOCAL_PREF is propagated. Routes
     /// learned from iBGP are not re-advertised to other iBGP peers unless the
-    /// local speaker is a route reflector (RFC 4456 §9).
+    /// local speaker is a route reflector (RFC 4456 section 9).
     Ibgp,
     /// Confederation-external eBGP (RFC 5065): the peer sits in another
     /// Member-AS of the same confederation.
     ///
-    /// RFC 5065 §4.1(b): the local AS is prepended as an
-    /// `AS_CONFED_SEQUENCE` segment on egress. RFC 5065 §4.1(c)(1): when
+    /// RFC 5065 section 4.1(b): the local AS is prepended as an
+    /// `AS_CONFED_SEQUENCE` segment on egress. RFC 5065 section 4.1(c)(1): when
     /// the route is advertised to a peer outside the confederation the
     /// `AS_CONFED_*` segments are stripped and the confederation identifier
-    /// (RFC 5065 §4) is prepended as a plain `AS_SEQUENCE`. RFC 5065 §5:
-    /// an `AS_PATH` carrying `AS_CONFED_*` from a peer that is not a
-    /// member of the local confederation is rejected as malformed on
-    /// ingress. NEXT_HOP rewriting behaves like eBGP.
+    /// (RFC 5065 section 4) is prepended as a plain `AS_SEQUENCE`. RFC 5065
+    /// section 5: an `AS_PATH` carrying `AS_CONFED_*` from a peer that is not a
+    /// member of the local confederation is rejected as malformed on ingress.
+    /// NEXT_HOP rewriting behaves like eBGP.
     ConfederationExternal,
     /// Confederation-internal iBGP (RFC 6793). Behaves like iBGP but confed
     /// peers may exchange routes learned from other confed members.
@@ -72,8 +72,8 @@ impl PeerRole {
 
     /// True if this peer is outside the local AS (eBGP or
     /// confederation-external). This is the RFC 8212 notion of an
-    /// "EBGP session" — §1 explicitly includes confederation
-    /// boundaries — and governs the default deny-in/deny-out policy
+    /// "EBGP session" - section 1 explicitly includes confederation
+    /// boundaries - and governs the default deny-in/deny-out policy
     /// behaviour for sessions without explicit policy.
     pub fn is_external(self) -> bool {
         matches!(self, PeerRole::Ebgp | PeerRole::ConfederationExternal)
@@ -123,7 +123,7 @@ pub struct PeerTopology {
     pub rr_client: bool,
     /// True if this peer is a route-server client (RFC 7947).
     pub rs_client: bool,
-    /// OTC role for this peer (RFC 9234 §3).
+    /// OTC role for this peer (RFC 9234 section 3).
     pub otc: OtcRole,
 }
 
@@ -132,7 +132,7 @@ impl PeerTopology {
     /// `to` on a speaker whose own route-reflector status is
     /// `local_is_reflector`. This implements the high-level
     /// reachability rules (iBGP full-mesh or RR, route-server
-    /// transit, OTC valley-free, confederation) — the same gate the
+    /// transit, OTC valley-free, confederation) - the same gate the
     /// daemon's egress applies.
     pub fn can_advertise(
         &self,
@@ -140,10 +140,10 @@ impl PeerTopology {
         route_otc: Option<Otc>,
         local_is_reflector: bool,
     ) -> bool {
-        // iBGP rule (RFC 4456 §6): a route learned from an iBGP peer
-        // reaches another iBGP peer only on a reflector — because the
-        // target is a client (§6 rule 1) or because the route came
-        // from a client (§6 rule 2). A non-reflector never reflects,
+        // iBGP rule (RFC 4456 section 6): a route learned from an iBGP peer
+        // reaches another iBGP peer only on a reflector - because the
+        // target is a client (section 6 rule 1) or because the route came
+        // from a client (section 6 rule 2). A non-reflector never reflects,
         // however the peers are labelled; the egress gate in
         // `advertise` applies the same condition with
         // `route_reflector.enabled`, and a target merely labelled
@@ -155,8 +155,8 @@ impl PeerTopology {
             return false;
         }
 
-        // RFC 9234 §5 egress rule 2: a route that already carries OTC MUST
-        // NOT be propagated to Providers, Peers, or RSes — it may go only
+        // RFC 9234 section 5 egress rule 2: a route that already carries OTC
+        // MUST NOT be propagated to Providers, Peers, or RSes - it may go only
         // to Customers and RS-clients.
         if let Some(otc) = route_otc {
             if !crate::role::otc::otc_can_advertise(otc, self.otc) {
@@ -186,7 +186,7 @@ mod tests {
 
     #[test]
     fn external_is_the_rfc8212_notion_of_ebgp() {
-        // RFC 8212 §1: EBGP sessions include confederation boundaries,
+        // RFC 8212 section 1: EBGP sessions include confederation boundaries,
         // so confederation-external counts as external; iBGP and
         // confederation-internal do not.
         assert!(PeerRole::Ebgp.is_external());
@@ -239,7 +239,7 @@ mod tests {
             otc: OtcRole::Unset,
         };
         // Neither a non-reflector nor a reflector without a client
-        // in the picture re-advertises iBGP-learned routes (§6: rule
+        // in the picture re-advertises iBGP-learned routes (section 6: rule
         // 1 needs a client target, rule 2 a client origin).
         assert!(!to.can_advertise(&from, None, false));
         assert!(!to.can_advertise(&from, None, true));
@@ -247,7 +247,7 @@ mod tests {
 
     #[test]
     fn ibgp_reflector_sends_to_its_client() {
-        // §6 rule 1: a reflector reflects a non-client's route to
+        // section 6 rule 1: a reflector reflects a non-client's route to
         // its clients.
         let from = PeerTopology {
             role: PeerRole::Ibgp,
@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn ibgp_reflector_sends_a_clients_route_to_a_non_client() {
-        // §6 rule 2: a client's route reaches every iBGP peer,
+        // section 6 rule 2: a client's route reaches every iBGP peer,
         // clients and non-clients alike.
         let from = PeerTopology {
             role: PeerRole::Ibgp,

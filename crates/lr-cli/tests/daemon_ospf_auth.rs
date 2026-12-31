@@ -1,5 +1,5 @@
 //! End-to-end coverage for the OSPFv2 authentication CLI surface
-//! (RFC 2328 §D — NullAuth, SimplePassword, CryptoAuth).
+//! (RFC 2328 section D - NullAuth, SimplePassword, CryptoAuth).
 //!
 //! defects.txt `crates/lr-cli/src/daemon_ospf.rs:L42-L47` recorded
 //! that "OSPFv2 only; authentication is not wired into the daemon
@@ -36,7 +36,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_lr-daemon");
 
 /// `lr-daemon --help` advertises every `--ospf-auth-*` flag the
 /// parser accepts. The previous shape of the help text omitted
-/// the entire auth cluster — the daemon silently accepted the
+/// the entire auth cluster - the daemon silently accepted the
 /// flags but an operator scanning `--help` had no way to discover
 /// them without reading the docs. Each flag is matched on its own
 /// line so a regression that drops one (but keeps the others) is
@@ -90,7 +90,7 @@ fn help_advertises_ospf_auth_flags() {
 /// `type = "simple"` + `password = "..."` and produces **zero
 /// warnings**. The previous shape of the parser emitted a spurious
 /// `unknown section [ospf.auth] (ignored)` warning for the
-/// single-section header, even though the keys parsed correctly —
+/// single-section header, even though the keys parsed correctly -
 /// misleading the operator into thinking the auth block had been
 /// silently dropped. With `ospf.auth` admitted to the
 /// single-section allowlist, a clean config check is the
@@ -147,7 +147,7 @@ fn config_check_ospf_auth_simple_no_warning() {
 
 /// `lr-daemon config check` accepts a TOML config with
 /// `[ospf.auth] type = "crypto"` + `key` + `key_id` + `algorithm`
-/// and produces zero warnings — the CryptoAuth form is as
+/// and produces zero warnings - the CryptoAuth form is as
 /// well-formed as the SimplePassword form for the parser.
 #[test]
 fn config_check_ospf_auth_crypto_no_warning() {
@@ -205,7 +205,7 @@ fn config_check_ospf_auth_crypto_no_warning() {
 /// removal in 2.0), so a config that came in through `lr translate`
 /// or was hand-edited as `.lr` must round-trip the auth block too.
 /// The previous shape of the parser did not recognise
-/// `ospf_auth { ... }` at all — the block was rejected as an
+/// `ospf_auth { ... }` at all - the block was rejected as an
 /// unknown top-level block.
 #[test]
 fn config_check_dsl_ospf_auth_simple_block_parses() {
@@ -249,7 +249,7 @@ fn config_check_dsl_ospf_auth_simple_block_parses() {
 
 /// `lr-daemon config check --dialect lr` accepts the CryptoAuth
 /// shape through the DSL frontend too. The crypto keys are
-/// `type`, `key`, `key_id` and `algorithm` — the same key set as
+/// `type`, `key`, `key_id` and `algorithm` - the same key set as
 /// the TOML form.
 #[test]
 fn config_check_dsl_ospf_auth_crypto_block_parses() {
@@ -298,7 +298,7 @@ fn config_check_dsl_ospf_auth_crypto_block_parses() {
 }
 
 /// `lr-daemon config check` rejects `[ospf.auth] type = "simple"`
-/// without a `password` at finalize time — fail-closed at
+/// without a `password` at finalize time - fail-closed at
 /// config-editing time, matching the daemon's startup behaviour.
 /// The error message names the strategy and the missing key so the
 /// operator can fix the typo without re-reading the docs.
@@ -342,7 +342,7 @@ fn config_check_rejects_simple_without_password() {
 }
 
 /// `lr-daemon config check` rejects `[ospf.auth] type = "crypto"`
-/// without a `key` at finalize time — same fail-closed rule as
+/// without a `key` at finalize time - same fail-closed rule as
 /// the simple/password pair.
 #[test]
 fn config_check_rejects_crypto_without_key() {
@@ -381,8 +381,8 @@ fn config_check_rejects_crypto_without_key() {
 }
 
 /// `lr-daemon config check` rejects `[ospf.auth] type = "crypto"`
-/// without a `key_id` — the CryptoAuth Key ID is mandatory per
-/// RFC 2328 §D.3.1, so the daemon refuses to start without one.
+/// without a `key_id` - the CryptoAuth Key ID is mandatory per
+/// RFC 2328 section D.3.1, so the daemon refuses to start without one.
 #[test]
 fn config_check_rejects_crypto_without_key_id() {
     let path = std::env::temp_dir().join(format!(
@@ -556,7 +556,7 @@ fn config_to_dsl_round_trips_ospf_auth_simple() {
 }
 
 /// `lr-daemon config to-dsl` round-trips the CryptoAuth form too
-/// — the emitted DSL carries the `type`, `key`, `key_id` and
+/// -- the emitted DSL carries the `type`, `key`, `key_id` and
 /// `algorithm` keys, so a TOML config moves to the DSL without
 /// losing the auth strategy.
 #[test]
@@ -618,14 +618,14 @@ fn config_to_dsl_round_trips_ospf_auth_crypto() {
 
 /// The round-trip is idempotent: a TOML config converted to DSL
 /// and re-loaded as DSL produces the same `OspfAuthSpec`. This
-/// pins the IR-equality property the DSL migration relies on —
+/// pins the IR-equality property the DSL migration relies on -
 /// the two frontends share `apply_config_key`'s `ospf.auth` arm,
 /// so a config that came in through either path lands on the
 /// same typed IR. A regression that drops a key from the DSL
 /// emitter (or the TOML parser) breaks the round-trip here.
 #[test]
 fn config_to_dsl_round_trip_idempotent() {
-    // Step 1: TOML → DSL. The fixture includes `protocol = "ospf"`
+    // Step 1: TOML -> DSL. The fixture includes `protocol = "ospf"`
     // so the `to-dsl` emitter includes `protocol ospf;` in the
     // output (otherwise the round-tripped DSL would warn "OSPF
     // tables present but the protocol set is '' (ignored)").
@@ -653,7 +653,7 @@ fn config_to_dsl_round_trip_idempotent() {
         .output()
         .expect("spawn lr-daemon config to-dsl");
     let _ = std::fs::remove_file(&toml_path);
-    assert!(to_dsl.status.success(), "TOML → DSL failed");
+    assert!(to_dsl.status.success(), "TOML -> DSL failed");
     let dsl = String::from_utf8_lossy(&to_dsl.stdout).to_string();
     assert!(
         dsl.contains("protocol ospf;"),

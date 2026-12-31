@@ -1,6 +1,6 @@
 // Re-export the daemon crate root so the nested test modules can write
 // `use super::*;` (referring to `daemon_tests`) and still see every item
-// the daemon binary brings into scope — types like `DefaultRouter`,
+// the daemon binary brings into scope - types like `DefaultRouter`,
 // `SessionConfig`, the log macros, the helper fns, etc. The items that
 // live in their own modules since the daemon split (the Babel engine,
 // the BGP session builders, the kernel mirror) join the same namespace
@@ -130,7 +130,7 @@ mod lsp_tests {
         r.attributes.insert(lr_core::attr::Attribute {
             tag: lr_core::attr::AttrTag(LR_MPLS_LABEL_STACK_TAG),
             flags: 0x20,
-            value: vec![0xff; 3], // not a multiple of 4 → decode failure
+            value: vec![0xff; 3], // not a multiple of 4 -> decode failure
         });
         assert_eq!(lsp_decision(&r), LspDecision::Plain);
     }
@@ -164,7 +164,7 @@ mod babel_router_id_tests {
 
     /// The configured IPv4 router-id becomes the 8-octet Babel
     /// router-id BIRD puts on the wire: zero-padded to 8 bytes,
-    /// network-byte order. `172.23.10.102` ⇒
+    /// network-byte order. `172.23.10.102` =>
     /// `00:00:00:00:ac:17:0a:66`.
     #[test]
     fn configured_router_id_zero_pads_to_eight_bytes_bird_style() {
@@ -177,7 +177,7 @@ mod babel_router_id_tests {
     }
 
     /// The configured router-id wins regardless of the transport
-    /// family — a v6 link-local transport (the Babel default on
+    /// family - a v6 link-local transport (the Babel default on
     /// Ethernet) still advertises the operator's chosen router-id,
     /// not a random EUI-64. This is the bug that produced the
     /// `7f:a2:de:dc:29:86:fb:75` random id on the BIRD peer's
@@ -188,7 +188,7 @@ mod babel_router_id_tests {
         let with_cfg = babel_router_id_for(ll, boot(), Some(std::net::Ipv4Addr::new(10, 0, 0, 1)));
         assert_eq!(with_cfg, [0, 0, 0, 0, 10, 0, 0, 1]);
         // Without a configured router-id, the v6 transport falls back
-        // to the per-boot nonce — that path is unchanged so a
+        // to the per-boot nonce - that path is unchanged so a
         // router-id-less embedder keeps the historical behaviour.
         let without_cfg = babel_router_id_for(ll, boot(), None);
         assert_eq!(without_cfg, boot());
@@ -196,7 +196,7 @@ mod babel_router_id_tests {
 
     /// A v4 transport without a configured router-id keeps the
     /// historical mix (IPv4 in the *low* four octets, per-boot nonce
-    /// in the *high* four). This is the only path RFC 8966 §3.3
+    /// in the *high* four). This is the only path RFC 8966 section 3.3
     /// actually requires uniqueness for, so a regression here
     /// would re-introduce router-id collisions on dual-stack
     /// embedders without a router-id.
@@ -244,7 +244,7 @@ mod babel_router_id_tests {
 
     /// `babel_iface_manual` plumbs the configured router-id into the
     /// `BabelIface.router_id` field on the manual single-socket path
-    /// — the same value `build_babel_announcement` later pushes as
+    /// -- the same value `build_babel_announcement` later pushes as
     /// the Router-Id TLV on the wire. The loopback address lets the
     /// test run on any Linux/macOS CI container without a dedicated
     /// adapter; the assertion is on the router-id wiring, not on the
@@ -254,11 +254,11 @@ mod babel_router_id_tests {
     fn babel_iface_manual_uses_configured_router_id() {
         let mut cfg = DaemonConfig::with_defaults();
         cfg.router_id = "172.23.10.102".to_string();
-        cfg.babel_port = 0; // ephemeral — port collisions across tests
+        cfg.babel_port = 0; // ephemeral - port collisions across tests
         let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
         assert_eq!(iface.router_id, [0, 0, 0, 0, 172, 23, 10, 102]);
         // Without a configured router-id, the manual path keeps the
-        // historical per-boot nonce — no regression for embedders
+        // historical per-boot nonce - no regression for embedders
         // that ship without `--router-id`.
         cfg.router_id = String::new();
         let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
@@ -275,7 +275,7 @@ mod babel_router_id_tests {
     #[test]
     fn babel_iface_manual_joins_the_configured_group() {
         let mut cfg = DaemonConfig::with_defaults();
-        cfg.babel_port = 0; // ephemeral — port collisions across tests
+        cfg.babel_port = 0; // ephemeral - port collisions across tests
         let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
         assert_eq!(
             iface.transports[0].group,
@@ -307,7 +307,7 @@ mod babel_router_id_tests {
 
     /// The manual-path interface built from a loopback address (which
     /// resolves to `lo`/`lo0` on every Unix) carries the `manual`
-    /// marker and now resolves `check_link: true` from the device —
+    /// marker and now resolves `check_link: true` from the device -
     /// issue #39's BIRD `check link` parity. The startup logger relies
     /// on `manual` (not `name.is_empty()`) to keep the single-socket
     /// log line, so the two assertions together pin both halves of the
@@ -315,7 +315,7 @@ mod babel_router_id_tests {
     #[test]
     fn babel_iface_manual_sets_manual_marker_and_check_link() {
         let mut cfg = DaemonConfig::with_defaults();
-        cfg.babel_port = 0; // ephemeral — port collisions across tests
+        cfg.babel_port = 0; // ephemeral - port collisions across tests
         let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
         assert!(iface.manual, "manual-path interface must carry manual=true");
         assert!(
@@ -341,7 +341,7 @@ mod manual_iface_link_state_tests {
     use std::net::IpAddr;
 
     /// A loopback address resolves to the system loopback interface
-    /// on every platform the project targets — the resolved outcome.
+    /// on every platform the project targets - the resolved outcome.
     /// The name is platform-dependent (`lo` on Linux, `lo0` on
     /// macOS/BSDs) so the assertion is on the shape, not the string.
     #[test]
@@ -363,7 +363,7 @@ mod manual_iface_link_state_tests {
     }
 
     /// An address in TEST-NET-2 (RFC 5737) is guaranteed not to be on
-    /// any system interface — the unresolved outcome, which must keep
+    /// any system interface - the unresolved outcome, which must keep
     /// the historical fallback shape so the manual-path daemon still
     /// runs without a device to poll.
     #[test]
@@ -381,7 +381,7 @@ mod manual_iface_link_state_tests {
         assert_eq!(if_index, 0, "an unassigned address must not seed if_index");
     }
 
-    /// A v6 loopback (`::1`) resolves the same way on every platform —
+    /// A v6 loopback (`::1`) resolves the same way on every platform -
     /// the resolved outcome for the v6 transport path. Guards against
     /// a v4-only implementation of the matcher.
     #[test]
@@ -396,7 +396,7 @@ mod manual_iface_link_state_tests {
         assert!(if_index > 0, "::1 must resolve to a non-zero kernel index");
     }
 
-    /// The helper is pure with respect to its inputs — calling it twice
+    /// The helper is pure with respect to its inputs - calling it twice
     /// with the same address yields the same triple. This is a
     /// belt-and-braces guard against an accidental mutation of the
     /// system interface list (the helper takes it by value).
@@ -415,7 +415,7 @@ mod peer_local_address_tests {
     use crate::daemon_config::{DaemonConfig, PeerSpec};
 
     /// When the operator did not set `local_address`, the daemon's
-    /// `router-id` is the next-best source IP for outbound BGP — it
+    /// `router-id` is the next-best source IP for outbound BGP - it
     /// is a real IPv4 on the host (BGP requires it as the
     /// BGP-IDENTIFIER) and sourcing from it makes the peer's
     /// source-IP match succeed. This is the regression that produced
@@ -433,7 +433,7 @@ mod peer_local_address_tests {
     }
 
     /// An explicit `local_address` always wins over the router-id
-    /// default — operators with a loopback-anycast source need to
+    /// default - operators with a loopback-anycast source need to
     /// override the inferred value.
     #[test]
     fn explicit_local_address_wins_over_router_id_default() {
@@ -480,7 +480,7 @@ mod peer_local_address_tests {
 
     /// When neither `local_address` nor a usable router-id is
     /// configured, the function falls through to the historical
-    /// listen_addr path — no regression for embedders that ship a
+    /// listen_addr path - no regression for embedders that ship a
     /// bare `--listen` config without `--router-id`.
     #[test]
     fn falls_back_to_listen_addr_when_no_router_id() {
@@ -825,7 +825,7 @@ mod kernel_mirror_tests {
         assert!(mirror.pending.is_empty());
     }
 
-    /// A withdrawal cancels a deferred install — the prefix must not
+    /// A withdrawal cancels a deferred install - the prefix must not
     /// reappear in the FIB when the underlay later converges.
     #[test]
     fn withdrawal_cancels_a_deferred_install() {
@@ -878,7 +878,7 @@ mod kernel_mirror_tests {
     }
 
     /// A blackhole static route (next_hop = None, protocol = Static)
-    /// reaches the kernel via `add_blackhole_route` — not via
+    /// reaches the kernel via `add_blackhole_route` - not via
     /// `add_route(None, ...)`. Pre-fix this test would fail because the
     /// daemon's KernelMirror::apply had no blackhole path and skipped
     /// every None-next-hop route (silently dropping the static discard).
@@ -907,7 +907,7 @@ mod kernel_mirror_tests {
     }
 
     /// A connected route (next_hop = None, protocol = Connected) must
-    /// NOT reach the kernel — the kernel already has it from the
+    /// NOT reach the kernel - the kernel already has it from the
     /// interface assignment. Pre-fix this test would fail because the
     /// daemon installed every None-next-hop route as blackhole,
     /// breaking OSPF HELLO reception on the interface's own prefix.
@@ -940,7 +940,7 @@ mod kernel_mirror_tests {
     /// A connected route that *does* carry a next hop (the shape
     /// `install_connected` produces) must be skipped as well: a
     /// gateway route whose next hop equals its destination prefix is
-    /// rejected by the kernel with EINVAL. This is the live failure —
+    /// rejected by the kernel with EINVAL. This is the live failure -
     /// every IPv6 link prefix produced `route install failed for
     /// fd00:286:11e:19::/64 via fd00:286:11e:19:: oif 0: error -22`.
     #[test]
@@ -972,7 +972,7 @@ mod kernel_mirror_tests {
     }
 
     /// `[kernel] export_filter` keeps a route in the Loc-RIB (for BGP
-    /// export) while refusing its FIB install — BIRD's `protocol
+    /// export) while refusing its FIB install - BIRD's `protocol
     /// kernel { export filter { if proto = "static" then reject; } }`.
     /// The live use is a static blackhole anchor that covers a peer's
     /// transport address: installing it makes `connect()` fail with
@@ -1053,7 +1053,7 @@ mod kernel_mirror_tests {
     }
 
     /// A registered v4 next hop pins the egress interface of the
-    /// install — the rc.4 Windows production defect: a Babel route
+    /// install - the rc.4 Windows production defect: a Babel route
     /// learned over a tunnel whose v4-in-v6 next hop (the AE 1
     /// NextHop TLV value) was resolved by the kernel's longest-prefix
     /// against an APIPA 169.254.0.0/16 connected route on an
@@ -1094,7 +1094,7 @@ mod kernel_mirror_tests {
         nexthop_oifs().lock().unwrap().remove(&next_hop);
     }
 
-    /// An unregistered v4 next hop keeps `oif 0` — the kernel's own
+    /// An unregistered v4 next hop keeps `oif 0` - the kernel's own
     /// recursive resolution is correct for ordinary BGP gateways.
     #[test]
     fn unregistered_v4_nexthop_leaves_egress_to_the_kernel() {
@@ -1186,7 +1186,7 @@ mod kernel_mirror_tests {
     }
 
     /// With no configured `local_address` a FIB row installs with no
-    /// preferred source — the kernel picks one, as BIRD does when the
+    /// preferred source - the kernel picks one, as BIRD does when the
     /// export filter leaves `krt_prefsrc` unset.
     #[test]
     fn mirror_installs_without_prefsrc_when_unconfigured() {
@@ -1253,7 +1253,7 @@ mod kernel_mirror_tests {
     /// An LSP head (a prefix this mirror installed through
     /// `add_encap_route`) withdraws through the encap arm: the plain
     /// row was never installed for it, so the withdrawal must not
-    /// spend the plain delete either — it records nothing in the
+    /// spend the plain delete either - it records nothing in the
     /// mock table and clears the head marker. A prefix the mirror
     /// installed plainly still withdraws through the plain delete.
     /// The kernel call itself needs a live MPLS socket, so the test
@@ -1324,7 +1324,7 @@ mod kernel_mirror_tests {
             tag: None,
         };
         // No MPLS socket is attached, so the Push classification falls
-        // through to the plain install — the same replace semantics the
+        // through to the plain install - the same replace semantics the
         // kernel applies when both shapes exist.
         mirror.apply(&[RouterEvent::RouteInstalled(r)]);
 
@@ -1351,7 +1351,7 @@ mod source_diagnostic_tests {
     use super::*;
 
     /// `diagnose_source_address` must not panic when the peer has no
-    /// `local_address` configured — the diagnostic is a no-op in that
+    /// `local_address` configured - the diagnostic is a no-op in that
     /// case. This pins the "hint, not a gate" contract: the daemon
     /// runs unconditionally, the diagnostic only adds information.
     #[test]
@@ -1361,7 +1361,7 @@ mod source_diagnostic_tests {
             router_id: "10.0.0.1".into(),
             ..DaemonConfig::default()
         };
-        // No local_address configured anywhere — the diagnostic must
+        // No local_address configured anywhere - the diagnostic must
         // return without panicking.
         let spec = PeerSpec {
             remote: Some("127.0.0.1:179".into()),
@@ -1396,7 +1396,7 @@ mod babel_retraction_tests {
     use lr_babel::tlv::{Tlv, TlvType};
 
     /// A peer frame announcing `prefix` (24) on behalf of `router_id`:
-    /// Hello + IHU (the peer's rxcost toward us — no IHU, no accepted
+    /// Hello + IHU (the peer's rxcost toward us - no IHU, no accepted
     /// Update) + Router-Id + Next Hop + Update, the daemon wire shape.
     fn peer_frame(router_id: [u8; 8], prefix: [u8; 3], seqno: u16, metric: u16) -> Vec<u8> {
         let mut frame = lr_babel::BabelFrame::empty();
@@ -1438,7 +1438,7 @@ mod babel_retraction_tests {
     }
 
     /// A v4-transport interface on loopback: a real unicast socket (the
-    /// struct embeds one), no multicast, no auth, `next_hop_v4` set —
+    /// struct embeds one), no multicast, no auth, `next_hop_v4` set -
     /// the shape `babel_iface_manual` builds for a v4 local address.
     /// Bound to 127.0.0.1 (not 127.0.0.2): macOS only configures
     /// 127.0.0.1 on loopback, while Linux covers the whole 127/8.
@@ -1483,7 +1483,7 @@ mod babel_retraction_tests {
     }
 
     /// A v6-transport interface with no v4 address: IPv4 destinations
-    /// ride the v6 next hop as AE 4 (RFC 9229 §2.4) when
+    /// ride the v6 next hop as AE 4 (RFC 9229 section 2.4) when
     /// `extended_next_hop` is on. Bound to `::1` so the test works
     /// without a configured v6 device.
     fn v6_loopback_iface(session: SessionHandle, port: u16) -> BabelIface {
@@ -1531,7 +1531,7 @@ mod babel_retraction_tests {
     ///
     /// `build_babel_announcement` returns `Vec<Vec<u8>>` since the
     /// multi-packet split landed: one logical announcement may span
-    /// several UDP datagrams (RFC 8966 §4 caps each at 1496 body
+    /// several UDP datagrams (RFC 8966 section 4 caps each at 1496 body
     /// octets). This helper walks every packet so a retraction that
     /// landed in a trailing frame is still counted.
     fn update_metrics(packets: &[Vec<u8>]) -> Vec<(u16, Vec<u8>)> {
@@ -1556,10 +1556,10 @@ mod babel_retraction_tests {
     const ORIGIN: [u8; 8] = [8, 8, 8, 8, 0, 0, 0, 1];
     const PFX: [u8; 3] = [10, 99, 1];
 
-    /// RFC 8966 §3.5.5 wire regression (the babel_multihop.sh e2e
+    /// RFC 8966 section 3.5.5 wire regression (the babel_multihop.sh e2e
     /// failure): when the session a claim was learned on goes down, the
     /// NEXT announcement on the other interfaces must carry the
-    /// infinity-metric retraction immediately — not defer it. The
+    /// infinity-metric retraction immediately - not defer it. The
     /// carriage gate used to share `want_v4`/`want_v6` with fresh
     /// announcements; those collapse to false the moment the family's
     /// last route vanishes, so the retraction was silently dropped and
@@ -1602,7 +1602,7 @@ mod babel_retraction_tests {
         );
         let ups = update_metrics(&steady);
         // The re-advertised metric folds in the reception-side link cost
-        // (advertised 96 + the IHU's txcost 96) — babeld parity.
+        // (advertised 96 + the IHU's txcost 96) - babeld parity.
         assert!(
             ups.contains(&(192, PFX.to_vec())),
             "the claim is announced: {ups:?}"
@@ -1632,7 +1632,7 @@ mod babel_retraction_tests {
             ups.contains(&(0xFFFF, PFX.to_vec())),
             "the lost claim is retracted on the wire: {ups:?}"
         );
-        // And the retraction is sent once — the bookkeeping must not
+        // And the retraction is sent once - the bookkeeping must not
         // re-retract the claim on the following announcement.
         let followup = build_babel_announcement(
             &r,
@@ -1799,7 +1799,7 @@ mod babel_retraction_tests {
 /// is the metric penalty; before this split, the daemon conflated the
 /// two and an operator who set `rtt_cost > 0` got timestamps whether
 /// they wanted them or not, while an operator who set neither got
-/// `rtt 0.000 ms` against a BIRD peer that DID send timestamps — the
+/// `rtt 0.000 ms` against a BIRD peer that DID send timestamps - the
 /// production complaint that "rtt is 0 even though the peer is
 /// sending timestamped Hellos".
 #[cfg(test)]
@@ -1842,7 +1842,7 @@ mod babel_rtt_send_tests {
     /// Every transport socket a `[[babel.interface]]` unit builds is
     /// non-blocking from birth: the mio loop's drain terminates on
     /// WouldBlock, so a blocking socket parks the whole Babel loop inside
-    /// `recv_from` on its first readable event — starving every other
+    /// `recv_from` on its first readable event - starving every other
     /// interface and every timer until another datagram lands on that one
     /// socket. The startup path used to flip the sockets after resolving,
     /// which left the reload-added units (the same builder, registered
@@ -1863,7 +1863,7 @@ mod babel_rtt_send_tests {
                 Ok(Err(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
                 Ok(other) => panic!("the {what} socket must be empty: {other:?}"),
                 Err(_) => panic!(
-                    "the {what} socket's empty receive parks — it is blocking, \
+                    "the {what} socket's empty receive parks - it is blocking, \
                  and the Babel loop would stall inside recv_from"
                 ),
             }
@@ -1891,7 +1891,7 @@ mod babel_rtt_send_tests {
         }
     }
 
-    /// Default: `rtt_cost` unset (0) and `rtt_send` unset →
+    /// Default: `rtt_cost` unset (0) and `rtt_send` unset ->
     /// `rtt_send` resolves to false. No timestamps on the wire.
     #[test]
     fn rtt_send_defaults_off_when_rtt_cost_unset() {
@@ -1919,7 +1919,7 @@ mod babel_rtt_send_tests {
     }
 
     /// `rtt_send = true` alone enables timestamps without applying a
-    /// metric penalty — the operator wants to *measure* RTT (e.g. for
+    /// metric penalty - the operator wants to *measure* RTT (e.g. for
     /// monitoring) without making it influence route selection. This
     /// matches BIRD's `rtt send yes` with `rtt cost 0`.
     #[test]
@@ -2020,7 +2020,7 @@ mod babel_rtt_send_tests {
         );
     }
 
-    /// Suppress an unused-import warning for `IpAddr` — it is used by
+    /// Suppress an unused-import warning for `IpAddr` - it is used by
     /// `babel_iface_from_spec` callers elsewhere but not directly in
     /// this module's tests yet.
     #[allow(dead_code)]
@@ -2029,13 +2029,13 @@ mod babel_rtt_send_tests {
     }
 }
 
-/// RFC 4456 §3 + §10: end-to-end test that the daemon's
+/// RFC 4456 section 3 + section 10: end-to-end test that the daemon's
 /// `build_session_config` wires the route-reflector config keys
 /// (`bgp { route_reflector_cluster_id }` and
 /// `peer { route_reflector_client }`) into the underlying
 /// `lr_router::SessionConfig`'s route-reflector fields. The
-/// translation tests verify the BIRD/FRR → DSL leg; this test
-/// verifies the DSL → SessionConfig leg, closing the loop.
+/// translation tests verify the BIRD/FRR -> DSL leg; this test
+/// verifies the DSL -> SessionConfig leg, closing the loop.
 mod route_reflector_wiring_tests {
     use super::*;
     use crate::daemon_config::{DaemonConfig, PeerSpec};
@@ -2076,8 +2076,8 @@ mod route_reflector_wiring_tests {
         );
     }
 
-    /// RFC 4271 §9.2.1.1: the session's MRAI resolves per-peer
-    /// override over `[bgp]` global over the default 0 (off) — the
+    /// RFC 4271 section 9.2.1.1: the session's MRAI resolves per-peer
+    /// override over `[bgp]` global over the default 0 (off) - the
     /// same chain the reload pass applies in place.
     #[test]
     fn build_session_config_resolves_mrai_peer_over_global_over_default() {
@@ -2088,7 +2088,7 @@ mod route_reflector_wiring_tests {
             mrai_ms: mrai,
             ..PeerSpec::default()
         };
-        // The unset default is 0 — the posture FRR ships and BIRD's
+        // The unset default is 0 - the posture FRR ships and BIRD's
         // only option (it has no MRAI); the RFC's 30 s / 5 s are
         // suggestions neither reference implements as a default.
         let mut g = DaemonConfig::with_defaults();
@@ -2117,16 +2117,16 @@ mod route_reflector_wiring_tests {
     }
 
     /// A peer flagged as an RR client without a global cluster id
-    /// still enables reflection on the local speaker — the cluster
+    /// still enables reflection on the local speaker - the cluster
     /// id then falls back to the local BGP identifier (RFC 4456
-    /// §10), which the SessionConfig represents as the default
+    /// section 10), which the SessionConfig represents as the default
     /// `ClusterId(0)` value (`effective_cluster_id(bgp_id)` resolves
     /// it at reflect time).
     #[test]
     fn build_session_config_rr_client_without_cluster_id_uses_bgp_id_default() {
         let mut g = DaemonConfig::with_defaults();
         g.local_as = 64512;
-        // No `route_reflector_cluster_id` — the global is `None`.
+        // No `route_reflector_cluster_id` - the global is `None`.
         let p = PeerSpec {
             remote: Some("192.0.2.2".to_string()),
             peer_as: 64512,
@@ -2142,13 +2142,13 @@ mod route_reflector_wiring_tests {
         assert_eq!(
             sc.route_reflector.cluster_id,
             lr_bgp::role::ClusterId::default(),
-            "cluster_id stays at the default (0) — the router uses bgp_id at reflect time"
+            "cluster_id stays at the default (0) - the router uses bgp_id at reflect time"
         );
         assert!(sc.route_reflector_client);
     }
 
     /// A peer without `route_reflector_client` and no global cluster
-    /// id is a plain iBGP session — neither route-reflector flag is
+    /// id is a plain iBGP session - neither route-reflector flag is
     /// set. This is the regression guard for any future refactor
     /// that accidentally enables reflection unconditionally.
     #[test]
@@ -2164,11 +2164,11 @@ mod route_reflector_wiring_tests {
         let sc = build_session_config(&g, &p, rid);
         assert!(
             !sc.route_reflector.enabled,
-            "no RR keys set — route_reflector.enabled stays off"
+            "no RR keys set - route_reflector.enabled stays off"
         );
         assert!(
             !sc.route_reflector_client,
-            "no per-peer RR client flag — sc.route_reflector_client stays off"
+            "no per-peer RR client flag - sc.route_reflector_client stays off"
         );
     }
 
@@ -2198,12 +2198,12 @@ mod route_reflector_wiring_tests {
         );
         assert!(
             !sc.route_reflector_client,
-            "no per-peer RR client flag — sc.route_reflector_client stays off"
+            "no per-peer RR client flag - sc.route_reflector_client stays off"
         );
     }
 
     /// A malformed global `route_reflector_cluster_id` is logged and
-    /// ignored — the session continues with reflection disabled
+    /// ignored - the session continues with reflection disabled
     /// (no panic, no startup failure). The user-facing parse
     /// failure surfaces at TOML load time via the `parse_toml_subset`
     /// error path; this test pins the defensive `build_session_config`
@@ -2225,7 +2225,7 @@ mod route_reflector_wiring_tests {
         let sc = build_session_config(&g, &p, rid);
         assert!(
             !sc.route_reflector.enabled,
-            "malformed cluster_id must not enable reflection — it would not have a valid cluster id"
+            "malformed cluster_id must not enable reflection - it would not have a valid cluster id"
         );
     }
 }
@@ -2235,7 +2235,7 @@ mod route_reflector_wiring_tests {
 /// `DampingImportHook` at startup when `[damping] enabled = true`;
 /// the hook carries a shared `enabled` flag the reload path flips
 /// in-place. These tests exercise the toggle's four transitions
-/// (off→off, off→on, on→off, on→on) through the real
+/// (off->off, off->on, on->off, on->on) through the real
 /// `reload_config` entry point so the daemon's SIGHUP path stays
 /// wired to the hook's enabled flag.
 #[cfg(test)]
@@ -2320,7 +2320,7 @@ mod damping_reload_toggle_tests {
         (router, current_networks, damping_state)
     }
 
-    /// off → on: a fresh daemon with no damping installed at startup
+    /// off -> on: a fresh daemon with no damping installed at startup
     /// (the operator started with `[damping] enabled = false`) toggles
     /// damping on via SIGHUP. The reload installs a new hook on the
     /// router and populates the `DampingController`.
@@ -2360,7 +2360,7 @@ mod damping_reload_toggle_tests {
         let _ = std::fs::remove_file(&cfg_path);
     }
 
-    /// on → off: the daemon started with damping enabled (the
+    /// on -> off: the daemon started with damping enabled (the
     /// operator opted in via `[damping] enabled = true`); a SIGHUP
     /// with damping disabled flips the hook to pass-through and
     /// signals the decay thread to exit.
@@ -2426,7 +2426,7 @@ mod damping_reload_toggle_tests {
         let _ = std::fs::remove_file(&cfg_path);
     }
 
-    /// An invalid `[damping]` block on an off→on reload must not
+    /// An invalid `[damping]` block on an off->on reload must not
     /// half-apply the reload: damping stays off with a report line,
     /// and the sections after the damping block (the peer-health
     /// rollout re-sync) still run. The old code returned from the
@@ -2439,7 +2439,7 @@ mod damping_reload_toggle_tests {
             .unwrap_or_else(|e| e.into_inner());
         let cfg_path = temp_config_path("invalid");
         // reuse_threshold > suppress_threshold violates the
-        // RFC 2439 §4.2 constraint `DampingTable::new` enforces; the
+        // RFC 2439 section 4.2 constraint `DampingTable::new` enforces; the
         // parse layer accepts both values individually, so the
         // failure surfaces only in the reload's damping arm.
         std::fs::write(
@@ -2450,7 +2450,7 @@ mod damping_reload_toggle_tests {
         )
         .expect("write temp config");
         let (router, current_networks, damping_state) = setup(false);
-        // A live peer-health table in the default `off` mode — the
+        // A live peer-health table in the default `off` mode - the
         // daemon installed it at startup; the fresh config flips it
         // to `observe`.
         let table = Arc::new(Mutex::new(lr_peer_health::PeerHealthTable::new(
@@ -2493,11 +2493,11 @@ mod damping_reload_toggle_tests {
         let _ = std::fs::remove_file(&cfg_path);
     }
 
-    /// on → off with held routes: the disable re-imports the
+    /// on -> off with held routes: the disable re-imports the
     /// announcements the hook dropped while their prefixes were
-    /// suppressed — with the hook passing through they are admitted,
+    /// suppressed - with the hook passing through they are admitted,
     /// and no peer re-announce is coming to recover them otherwise
-    /// (RFC 2439 §4.8.7).
+    /// (RFC 2439 section 4.8.7).
     #[test]
     fn reload_disable_reimports_held_routes() {
         let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
@@ -2563,7 +2563,7 @@ mod damping_reload_toggle_tests {
         let _ = std::fs::remove_file(&cfg_path);
     }
 
-    /// on → on: a SIGHUP that keeps damping enabled respawns the
+    /// on -> on: a SIGHUP that keeps damping enabled respawns the
     /// decay ticker so a tuned `decay_interval_s` takes effect
     /// immediately. Other `DampingConfig` fields stay baked into the
     /// `DampingTable` (a restart is needed to change them).
@@ -2576,7 +2576,7 @@ mod damping_reload_toggle_tests {
         write_config(&cfg_path, true);
         let (router, current_networks, damping_state) = setup(true);
 
-        // Snapshot the original decay_stop flag — the reload signals
+        // Snapshot the original decay_stop flag - the reload signals
         // it to true so the old ticker exits at its next iteration.
         let original_decay_stop = {
             let state = damping_state.lock().unwrap();
@@ -2626,9 +2626,9 @@ mod damping_reload_toggle_tests {
         let _ = std::fs::remove_file(&cfg_path);
     }
 
-    /// on → on with a re-tuned `[damping]` block: the live table
+    /// on -> on with a re-tuned `[damping]` block: the live table
     /// re-points to the fresh parameters through
-    /// `DampingTable::update_config` — the figure-of-merit history
+    /// `DampingTable::update_config` - the figure-of-merit history
     /// survives (a re-tune, not a reset) and every future
     /// computation reads the fresh thresholds. The reload reports
     /// the re-tune.
@@ -2697,7 +2697,7 @@ mod damping_reload_toggle_tests {
         let _ = std::fs::remove_file(&cfg_path);
     }
 
-    /// off → off: a SIGHUP that keeps damping disabled is a no-op.
+    /// off -> off: a SIGHUP that keeps damping disabled is a no-op.
     /// The damping_state stays `None` and the reload does not
     /// mention damping.
     #[test]
@@ -2735,9 +2735,9 @@ mod damping_reload_toggle_tests {
     }
 
     /// End-to-end: starting from a disabled damping, two SIGHUPs
-    /// (off → on → off) leave the daemon in a clean disabled state —
+    /// (off -> on -> off) leave the daemon in a clean disabled state -
     /// the controller is gone and the disabled hook is no longer
-    /// on the chain (no leak from the off→on install). The router's
+    /// on the chain (no leak from the off->on install). The router's
     /// import chain returns the empty list after the second reload.
     #[test]
     fn reload_off_on_off_cycle_clears_controller() {
@@ -2750,7 +2750,7 @@ mod damping_reload_toggle_tests {
         write_config(&cfg_off, false);
         let (router, current_networks, damping_state) = setup(false);
 
-        // off → on: install hook + populate controller.
+        // off -> on: install hook + populate controller.
         reload_config(
             Some(cfg_on.to_str().unwrap()),
             None,
@@ -2767,7 +2767,7 @@ mod damping_reload_toggle_tests {
         );
         assert!(damping_state.lock().unwrap().is_some());
 
-        // on → off: flip enabled, stop decay, drop controller.
+        // on -> off: flip enabled, stop decay, drop controller.
         reload_config(
             Some(cfg_off.to_str().unwrap()),
             None,
@@ -2794,8 +2794,8 @@ mod damping_reload_toggle_tests {
     /// FoM is at/above the suppress threshold. This test exercises
     /// the toggle's user-visible effect: a flap-suppressed prefix is
     /// dropped while damping is on, kept while damping is off, and
-    /// dropped again after an on→on reload (the FoM table persists
-    /// across on→on reloads, so the suppression survives the
+    /// dropped again after an on->on reload (the FoM table persists
+    /// across on->on reloads, so the suppression survives the
     /// decay-thread respawn).
     #[test]
     fn reload_toggle_visibility_through_hook_chain() {
@@ -2811,10 +2811,10 @@ mod damping_reload_toggle_tests {
         let key = lr_core::rib::RouteKey::new(prefix, lr_core::nlri::NlriFamily::IPV4_UNICAST);
 
         // Suppress the prefix through three flaps run through the
-        // router's hook chain — a flap is the reachable →
-        // unreachable transition (RFC 2439 §5), so each withdraw is
+        // router's hook chain - a flap is the reachable ->
+        // unreachable transition (RFC 2439 section 5), so each withdraw is
         // paired with the re-announce import pass that runs the
-        // §4.8.3 bookkeeping. After three flaps the FoM is 3000 ≥
+        // section 4.8.3 bookkeeping. After three flaps the FoM is 3000 >=
         // the 2000 suppress threshold, so the prefix is suppressed.
         {
             let mut r = router.write().unwrap();
@@ -2848,7 +2848,7 @@ mod damping_reload_toggle_tests {
         }
 
         // A route for the suppressed prefix is dropped by the
-        // damping hook (FoM ≥ suppress_threshold → Drop verdict).
+        // damping hook (FoM >= suppress_threshold -> Drop verdict).
         let mut route = lr_core::rib::Route {
             key: lr_core::rib::RouteKey::new(prefix, lr_core::nlri::NlriFamily::IPV4_UNICAST),
             origin: lr_core::rib::RouteOrigin { proto: 0, peer: 1 },
@@ -2899,8 +2899,8 @@ mod damping_reload_toggle_tests {
             );
         }
 
-        // SIGHUP back to `enabled = true` (on→on would not apply
-        // because the controller is gone; this is the off→on arm
+        // SIGHUP back to `enabled = true` (on->on would not apply
+        // because the controller is gone; this is the off->on arm
         // that installs a fresh hook + creates a fresh FoM table).
         reload_config(
             Some(cfg_on.to_str().unwrap()),
@@ -2916,10 +2916,10 @@ mod damping_reload_toggle_tests {
             PeerHealthReload::Table(None),
             &[],
         );
-        // The fresh FoM table is empty — the prefix is no longer
-        // suppressed — so the route flows through. This is the
-        // documented behavior: off→on creates a fresh FoM (no
-        // history survives a disable→enable cycle that crosses a
+        // The fresh FoM table is empty - the prefix is no longer
+        // suppressed - so the route flows through. This is the
+        // documented behavior: off->on creates a fresh FoM (no
+        // history survives a disable->enable cycle that crosses a
         // daemon start; here it crosses a SIGHUP, but the FoM does
         // not carry over because the new hook gets a new table).
         {
@@ -2943,7 +2943,7 @@ mod event_bus_wiring_tests {
     use std::time::Duration;
 
     /// A `Runtime` with a fresh router, built the way the standalone
-    /// daemon builds it — every wiring test below drives the real
+    /// daemon builds it - every wiring test below drives the real
     /// `spawn_ticker` / `shutdown_event_bus` pair on it.
     fn wiring_runtime() -> Arc<Runtime> {
         Arc::new(Runtime {
@@ -2978,7 +2978,7 @@ mod event_bus_wiring_tests {
     }
 
     /// The wiring contract, end to end: the ticker publishes every
-    /// event it drains (`originate` → `RouteInstalled`), the
+    /// event it drains (`originate` -> `RouteInstalled`), the
     /// per-subscriber FIFO preserves order across the install and the
     /// shutdown withdrawal, and `shutdown_event_bus` returns only after
     /// the subscriber drained everything it was ever accepted (the
@@ -3039,7 +3039,7 @@ mod event_bus_wiring_tests {
     }
 
     /// The multi-threaded RIB read path: the shared Loc-RIB handle's
-    /// reads (and even installs — the shard locks are independent of
+    /// reads (and even installs - the shard locks are independent of
     /// the router's `RwLock`) proceed while the router's writer lock
     /// is held by someone else. This is the property that lets the
     /// API socket and the metrics endpoint dump routes without ever
@@ -3084,9 +3084,9 @@ mod event_bus_wiring_tests {
 /// The reload gate (issue #101): a reload plans against a snapshot of
 /// the live state before applying the plan to that state, so two
 /// overlapping reloads would apply one reload's plan to a registry the
-/// other had already reordered. Both reload entry paths — SIGHUP on
+/// other had already reordered. Both reload entry paths - SIGHUP on
 /// the main loop and the runtime API's `reload` command on a
-/// per-connection thread — go through `Runtime::run_reload`, and these
+/// per-connection thread - go through `Runtime::run_reload`, and these
 /// tests pin that contract.
 mod reload_gate_tests {
     use super::*;
@@ -3158,7 +3158,7 @@ mod reload_gate_tests {
         );
     }
 
-    /// A poisoned gate — a reload that panicked midway — still admits
+    /// A poisoned gate - a reload that panicked midway - still admits
     /// the next reload: reloading is an operator's recovery action, so
     /// one panicked reload must not retire the daemon's ability to
     /// reconfigure itself. The first runtime's closure panics under
@@ -3200,7 +3200,7 @@ mod babel_reload_tests {
     use std::sync::Mutex;
 
     /// A startup-shaped per-interface config: one spec matching the
-    /// loopback interface (by its real name — see [`real_lo_entry`]).
+    /// loopback interface (by its real name - see [`real_lo_entry`]).
     fn babel_cfg() -> DaemonConfig {
         let mut cfg = DaemonConfig::with_defaults();
         cfg.babel_port = 0; // ephemeral
@@ -3219,11 +3219,11 @@ mod babel_reload_tests {
         cfg
     }
 
-    /// A coord whose target table carries one resolved loopback unit —
+    /// A coord whose target table carries one resolved loopback unit -
     /// the shape `BabelReloadCoord::new` produces for a live daemon
     /// running that interface. Built directly (the live unit set needs
     /// bound sockets, which the pure planner tests do not exercise)
-    /// from the REAL enumerated loopback entry — the planner enumerates
+    /// from the REAL enumerated loopback entry - the planner enumerates
     /// the system itself, so both diff sides must see the same
     /// addresses under the same name.
     fn coord_with_lo(cfg: &DaemonConfig) -> BabelReloadCoord {
@@ -3246,7 +3246,7 @@ mod babel_reload_tests {
 
     /// The real enumerated loopback entry (Linux names it `lo`, macOS
     /// and the BSDs `lo0`, Windows "Loopback Pseudo-Interface 1"; the
-    /// final fallback addresses it — the loopback owns 127.0.0.1). The
+    /// final fallback addresses it - the loopback owns 127.0.0.1). The
     /// planner's pure paths re-enumerate the same set.
     fn real_lo_entry() -> lr_osroute::ospf_transport::InterfaceEntry {
         use std::net::Ipv4Addr;
@@ -3284,7 +3284,7 @@ mod babel_reload_tests {
             lines.iter().any(|l| {
                 l.contains(&format!("{lo} re-tuned (hello -> 4000ms"))
                     // The update interval derives from the hello
-                    // interval (3×) — it rides the same retune.
+                    // interval (3x) - it rides the same retune.
                     && l.contains("update -> 12000ms")
             }),
             "the retune line names the interface and the fields: {lines:?}"
@@ -3303,7 +3303,7 @@ mod babel_reload_tests {
     /// it, and the apply pass re-runs `set_babel_link_cost_params` so
     /// the live neighbours' rxcost follows immediately (previously the
     /// reload log announced `rxcost -> N` while only the advertised
-    /// IHU changed — the local cost computation kept the old value).
+    /// IHU changed - the local cost computation kept the old value).
     #[test]
     fn babel_reload_plan_retunes_the_nominal_rxcost() {
         let lo = lo_name();
@@ -3352,7 +3352,7 @@ mod babel_reload_tests {
     }
 
     /// An interface-scoped key set change swaps the RFC 8967 auth
-    /// state in place — the retune carries the freshly built
+    /// state in place - the retune carries the freshly built
     /// interface and the report says fresh keys.
     #[test]
     fn babel_reload_plan_swaps_auth_in_place() {
@@ -3383,9 +3383,9 @@ mod babel_reload_tests {
 
     /// A SIGHUP on the manual single-socket path that edits an auth
     /// global (`accept_unauthenticated`, `split_unicast_multicast`,
-    /// `pc_window`) keeps the startup-built auth posture — the
+    /// `pc_window`) keeps the startup-built auth posture - the
     /// interface path re-tunes those per unit, the manual path builds
-    /// them once — so the receipt names the group, and an unchanged
+    /// them once - so the receipt names the group, and an unchanged
     /// triple stays quiet.
     #[test]
     fn babel_reload_manual_reports_auth_global_changes() {
@@ -3415,7 +3415,7 @@ mod babel_reload_tests {
     }
 
     /// A configured router-id change re-seeds every session's source
-    /// identity (RFC 8966 §3.3): reported as requiring a restart, no
+    /// identity (RFC 8966 section 3.3): reported as requiring a restart, no
     /// unit ops queued by itself.
     #[test]
     fn babel_reload_plan_reports_router_id_restart() {
@@ -3437,7 +3437,7 @@ mod babel_reload_tests {
         );
     }
 
-    /// Switching the interface mode (manual single-socket ↔
+    /// Switching the interface mode (manual single-socket <->
     /// `[[babel.interface]]` blocks) reshapes the whole daemon:
     /// reported as requiring a restart, no unit ops.
     #[test]
@@ -3545,7 +3545,7 @@ mod babel_reload_tests {
     }
 
     /// A manual-path surface change (the `[babel]` port) is reported
-    /// as requiring a restart — the transport binds it.
+    /// as requiring a restart - the transport binds it.
     #[test]
     fn babel_reload_plan_manual_surface_changes() {
         let cfg = babel_cfg();
@@ -3589,7 +3589,7 @@ mod babel_reload_tests {
 
     /// The socket-table rewrite contract: removing the unit at
     /// position `p` kills its slots and shifts the later units'
-    /// indices down — the demux stays correct without re-registering
+    /// indices down - the demux stays correct without re-registering
     /// any socket. Exercised through the op sequence the drain runs,
     /// on a synthetic table.
     #[test]
@@ -3647,18 +3647,18 @@ mod babel_reload_tests {
     }
 }
 
-/// The decay ticker's RFC 2439 §4.8.7 reuse step: a reactivated
+/// The decay ticker's RFC 2439 section 4.8.7 reuse step: a reactivated
 /// prefix's held announcement must actually come back through the
 /// import chain. `spawn_damping_decay_thread` used to hold the
-/// damping table's `MutexGuard` across `reimport_damped` — the
+/// damping table's `MutexGuard` across `reimport_damped` - the
 /// re-import re-enters `DampingImportHook::on_import`, which takes
 /// the same non-reentrant lock, so the ticker self-deadlocked while
 /// it also held the router write lock (freezing the whole daemon
-/// with it — caught live by tests/interop/damping_frr.sh as "the
+/// with it - caught live by tests/interop/damping_frr.sh as "the
 /// decay ticker never reactivated the prefix"). These tests pin the
 /// wiring without FRR: suppress a prefix, hold the announcement,
 /// spawn the daemon's real decay ticker, and require the route back
-/// in the Loc-RIB within a bounded window — a deadlock fails the
+/// in the Loc-RIB within a bounded window - a deadlock fails the
 /// test instead of hanging it.
 #[cfg(test)]
 mod damping_reuse_reimport_tests {
@@ -3674,7 +3674,7 @@ mod damping_reuse_reimport_tests {
     use std::time::{Duration, Instant};
 
     /// Suppress after two flaps, decay far below the reuse threshold
-    /// on the first 1-second tick — the whole reuse cycle lands
+    /// on the first 1-second tick - the whole reuse cycle lands
     /// inside a bounded window without any sleeping beyond the
     /// ticker's own interval.
     fn fast_config() -> DampingConfig {
@@ -3714,7 +3714,7 @@ mod damping_reuse_reimport_tests {
         let decay_stop = Arc::new(AtomicBool::new(false));
         let router = Arc::new(RwLock::new(DefaultRouter::new()));
         // The Loc-RIB handle takes per-family shard locks only, so
-        // the polling below never blocks on the router's writer —
+        // the polling below never blocks on the router's writer -
         // exactly why the daemon hands this same handle to its API
         // readers. Grab it before the ticker exists so a deadlocked
         // writer cannot stall the test's own read path either.
@@ -3726,8 +3726,8 @@ mod damping_reuse_reimport_tests {
         let route = held_route(1);
         let key = route.key.clone();
         let origin = RouteOrigin { proto: 0, peer: 1 };
-        // Two flaps — each withdraw paired with the re-announce
-        // import pass — cross the suppress threshold
+        // Two flaps - each withdraw paired with the re-announce
+        // import pass - cross the suppress threshold
         // (2 x 1000 >= 2000) with no decay interval elapsing in
         // between.
         hook.on_withdraw_with_origin(origin, &key, 0);
@@ -3781,7 +3781,7 @@ mod damping_reuse_reimport_tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         panic!(
-            "the decay ticker never re-imported the held route within 15 s — \
+            "the decay ticker never re-imported the held route within 15 s - \
              the damping table lock is probably held across reimport_damped \
              again (self-deadlock; see tests/interop/damping_frr.sh)"
         );
@@ -4026,7 +4026,7 @@ mod zone_link_local_source_tests {
     }
 
     /// The one shape the helper exists for: a zone-less link-local
-    /// source plus a scoped link-local peer adopts the peer's zone —
+    /// source plus a scoped link-local peer adopts the peer's zone -
     /// `bind(2)` refuses the zone-less form with EINVAL, so without
     /// the derivation a configured link-local source never dials.
     #[test]
@@ -4035,7 +4035,7 @@ mod zone_link_local_source_tests {
         assert_eq!(out, sa6("fe80::78", 42));
     }
 
-    /// A source that already carries a zone keeps it — the operator's
+    /// A source that already carries a zone keeps it - the operator's
     /// spelling is never overwritten.
     #[test]
     fn scoped_source_keeps_its_own_zone() {
@@ -4044,7 +4044,7 @@ mod zone_link_local_source_tests {
     }
 
     /// A zone-less peer (a platform that does not report one) leaves
-    /// the source untouched — a zone is never guessed from a zone-less
+    /// the source untouched - a zone is never guessed from a zone-less
     /// destination.
     #[test]
     fn zone_less_peer_leaves_the_source_alone() {
@@ -4133,7 +4133,7 @@ mod next_hop_policy_wiring_tests {
     fn build_session_config_resolves_the_next_hop_policy() {
         let mut g = DaemonConfig::with_defaults();
         g.local_as = 64512;
-        // Router-wide default off → Role.
+        // Router-wide default off -> Role.
         let sc = build_session_config(
             &g,
             &peer_with(PeerSpec::default()),
@@ -4141,7 +4141,7 @@ mod next_hop_policy_wiring_tests {
         );
         assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::Role);
 
-        // Per-peer `next_hop_self` → SelfAddress.
+        // Per-peer `next_hop_self` -> SelfAddress.
         let p = peer_with(PeerSpec {
             next_hop_self: Some(true),
             ..PeerSpec::default()
@@ -4149,7 +4149,7 @@ mod next_hop_policy_wiring_tests {
         let sc = build_session_config(&g, &p, RouterId::from_v4([10, 0, 0, 1]));
         assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::SelfAddress);
 
-        // Per-peer force (with self) → Force.
+        // Per-peer force (with self) -> Force.
         let p = peer_with(PeerSpec {
             next_hop_self: Some(true),
             next_hop_self_force: Some(true),
@@ -4158,7 +4158,7 @@ mod next_hop_policy_wiring_tests {
         let sc = build_session_config(&g, &p, RouterId::from_v4([10, 0, 0, 1]));
         assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::Force);
 
-        // Per-peer preserve → Preserve, even with a router-wide
+        // Per-peer preserve -> Preserve, even with a router-wide
         // self default (the peer overrides the global).
         let mut g2 = DaemonConfig::with_defaults();
         g2.local_as = 64512;
@@ -4170,7 +4170,7 @@ mod next_hop_policy_wiring_tests {
         let sc = build_session_config(&g2, &p, RouterId::from_v4([10, 0, 0, 1]));
         assert_eq!(sc.next_hop_policy, lr_bgp::NextHopPolicy::Preserve);
 
-        // Router-wide self alone → SelfAddress for a peer that
+        // Router-wide self alone -> SelfAddress for a peer that
         // sets nothing.
         let mut g3 = DaemonConfig::with_defaults();
         g3.local_as = 64512;
@@ -4271,14 +4271,14 @@ mod next_hop_policy_wiring_tests {
     }
 }
 
-/// The RFC 8966 §A.2 update-interval derivation: three times the
+/// The RFC 8966 section A.2 update-interval derivation: three times the
 /// hello interval, in the u64 the engine keeps.
 mod babel_interval_tests {
     use super::*;
 
-    /// RFC 8966 §A.2 derives the update interval from the hello
+    /// RFC 8966 section A.2 derives the update interval from the hello
     /// interval when the operator does not spell one: three times the
-    /// hello. The product belongs to the u64 the engine keeps — the
+    /// hello. The product belongs to the u64 the engine keeps - the
     /// u32 predecessor panicked in a debug build for a hello above
     /// 1_431_655_766 ms and wrapped to ~0 ms in a release build,
     /// collapsing the announce loop into a continuous stream.
@@ -4287,7 +4287,7 @@ mod babel_interval_tests {
         assert_eq!(babel_update_interval_ms(1_000, None), 3_000);
         assert_eq!(babel_update_interval_ms(1_000, Some(5_000)), 5_000);
         // The derivation is pure: the config layer already rejects a
-        // zero hello (RFC 8966 §A.2), so the helper stays arithmetic
+        // zero hello (RFC 8966 section A.2), so the helper stays arithmetic
         // only.
         assert_eq!(babel_update_interval_ms(0, None), 0);
         // The maximal hello multiplies through instead of wrapping.
@@ -4299,7 +4299,7 @@ mod babel_interval_tests {
 }
 
 /// The daemon-level reload re-syncs the embedded BGP engine owns on
-/// a multi-protocol daemon — the damping controller, the ROA surface
+/// a multi-protocol daemon - the damping controller, the ROA surface
 /// and the peer-health table (`resync_damping_reload`,
 /// `resync_roa_reload`, `resync_peer_health_reload`). The engine's
 /// reload closure calls these with the handles the standalone daemon
@@ -4348,8 +4348,8 @@ mod engine_daemon_level_resync_tests {
     /// The ROA re-sync replaces the inline layer without clobbering
     /// a loader thread's contribution: the registry's union (inline +
     /// every source) is what lands in the store, so an edited
-    /// `roa { … }` block on a multi-protocol daemon reaches the
-    /// import filters with the loader entries intact — the supervisor
+    /// `roa { ... }` block on a multi-protocol daemon reaches the
+    /// import filters with the loader entries intact - the supervisor
     /// previously skipped the re-sync entirely (its `reload_config`
     /// call passes `None` for the handles), so the edit was silent.
     #[test]
@@ -4404,7 +4404,7 @@ mod engine_daemon_level_resync_tests {
     }
 
     /// A reload that adds an `[bgp.rpki] cache` to a daemon started
-    /// without one cannot start the RTR thread mid-run — the receipt
+    /// without one cannot start the RTR thread mid-run - the receipt
     /// says so instead of letting the reload look applied while
     /// validation keeps running on the static `[[roa]]` table alone.
     /// The roa-source branch reports the same shape for a loader
@@ -4427,7 +4427,7 @@ mod engine_daemon_level_resync_tests {
             "the added cache answers with a restart receipt: {lines:?}"
         );
 
-        // A config that adds no cache stays quiet — the receipt is
+        // A config that adds no cache stays quiet - the receipt is
         // the diff of the RPKI surface, not an unconditional banner.
         fresh.rpki.cache = None;
         let lines = resync_roa_reload(&fresh, &store, None, &[], None);
@@ -4485,7 +4485,7 @@ mod engine_daemon_level_resync_tests {
 
     /// A live table plus a fresh config that re-tunes a window or
     /// budget knob: the receipt names the restart the table's
-    /// contract promises (issue #99 §Rollout: online parameters stay
+    /// contract promises (issue #99 section Rollout: online parameters stay
     /// stable during comparison windows), and the live tuning is
     /// verifiably untouched. An unchanged tuning with a rolled-out
     /// table stays quiet.
@@ -4504,7 +4504,7 @@ mod engine_daemon_level_resync_tests {
             }),
             "the re-tune names its restart: {lines:?}"
         );
-        // The live table keeps its tuning — only the receipt moved.
+        // The live table keeps its tuning - only the receipt moved.
         assert_eq!(
             table.lock().unwrap().config().max_backoff,
             lr_peer_health::PeerHealthConfig::default().max_backoff
@@ -4523,7 +4523,7 @@ mod engine_daemon_level_resync_tests {
     /// `reload_config`; what this test adds is the embedded shape:
     /// a controller the engine owns (installed at startup), a fresh
     /// config that re-tunes it, and the `resync_damping_reload` call
-    /// the embedded engine closure makes — the on→on arm must
+    /// the embedded engine closure makes - the on->on arm must
     /// re-tune the live table and preserve the FoM history, which is
     /// exactly what a multi-protocol daemon's SIGHUP needs.
     #[test]
@@ -4732,7 +4732,7 @@ mod mrt_feed_reload_receipt_tests {
     fn omitted_keys_keep_the_running_feed_quiet() {
         // The daemon started with a feed; the reloaded file drops
         // the keys. The seed carries the running pair into the fresh
-        // parse, so the omission reads as "unchanged" — by design: a
+        // parse, so the omission reads as "unchanged" - by design: a
         // flag-started daemon must not report a feed change on every
         // SIGHUP of a file that never mentioned the feed. The
         // changed-feed test covers the spelled difference; here the
@@ -4987,8 +4987,8 @@ mod off_thread_reload_tests {
 
         run_reload_off_thread(&rt);
         wait_for(&started, 1);
-        // The panicked helper must leave the flag down — the guard's
-        // Drop ran during the unwind — so a second SIGHUP runs the
+        // The panicked helper must leave the flag down - the guard's
+        // Drop ran during the unwind - so a second SIGHUP runs the
         // closure again instead of reporting a coalesced reload.
         for _ in 0..200 {
             if !rt.reload_in_flight.load(Ordering::SeqCst) {

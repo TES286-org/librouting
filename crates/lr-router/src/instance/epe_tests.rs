@@ -111,7 +111,7 @@ fn remote_node_descriptor_carries_peer_as_zero_bgp_ls_id_and_peer_bgp_id() {
         panic!("expected Link NLRI");
     };
     let remote = &link.remote_node;
-    // BGP-LS ID is opaque to us — emit 0 (matches BIRD's bgp_ls).
+    // BGP-LS ID is opaque to us - emit 0 (matches BIRD's bgp_ls).
     assert_eq!(
         &remote.sub_tlvs,
         &[
@@ -418,10 +418,10 @@ fn index_form_peer_node_sid_round_trips() {
     assert_eq!(&decoded, attr);
 }
 
-/// RFC 9552 §3.2: the EPE Link NLRI's `identifier` field carries the
+/// RFC 9552 section 3.2: the EPE Link NLRI's `identifier` field carries the
 /// BGP-LS Instance-ID from the projection context. The default
 /// constructor (`EpePeerSession::new`) leaves the field at 0 (the
-/// RFC 9552 §3.2 single-instance recommendation); the
+/// RFC 9552 section 3.2 single-instance recommendation); the
 /// `with_instance_id` builder threads a non-zero value through so a
 /// multi-domain speaker can segregate EPE NLRIs from different IGP
 /// routing domains on the consumer side.
@@ -445,14 +445,14 @@ fn instance_id_propagates_to_epe_link_nlri() {
         link.identifier, 0x1122334455667788,
         "EPE Link NLRI identifier must carry the configured Instance-ID"
     );
-    // The NLRI still round-trips through the codec — the codec must
-    // accept the non-zero identifier verbatim (RFC 9552 §3.2 says
+    // The NLRI still round-trips through the codec - the codec must
+    // accept the non-zero identifier verbatim (RFC 9552 section 3.2 says
     // the field is opaque to the receiver).
     assert_nlri_round_trips(nlri);
 }
 
 /// The default `instance_id = 0` (no `with_instance_id` builder call)
-/// matches the previous hardcoded-0 behaviour — a regression gate
+/// matches the previous hardcoded-0 behaviour - a regression gate
 /// so a future refactor that drops the `s.instance_id` plumbing
 /// for the default path does not silently change the wire form.
 #[test]

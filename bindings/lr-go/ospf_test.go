@@ -1,4 +1,4 @@
-// Tests for the OSPF structured-type binding — mirrors lr-ospf's
+// Tests for the OSPF structured-type binding - mirrors lr-ospf's
 // LinkStateRetransmissionList, Lsdb, Lsa box, and external
 // destination tests in crates/lr-ffi/src/ospf_*.rs.
 
@@ -95,7 +95,7 @@ func TestOspfRetransmitListApplyAcks(t *testing.T) {
 	_ = l.RecordFlood(lsa1, 0)
 	_ = l.RecordFlood(lsa2, 0)
 
-	// Ack the first LSA only — §13.7 key-match drain.
+	// Ack the first LSA only - section 13.7 key-match drain.
 	acks := []OspfLsaHeader{
 		{LsType: 1, LinkStateID: 0xa, AdvertisingRouter: 0xa, Length: 20},
 	}
@@ -120,7 +120,7 @@ func TestOspfRetransmitListApplyAcksStray(t *testing.T) {
 	lsa, _ := NewOspfLsa(OspfLsaHeader{LsType: 1, LinkStateID: 0xa, AdvertisingRouter: 0xa, Length: 20}, nil)
 	_ = l.RecordFlood(lsa, 0)
 
-	// Stray ack — references an LSA we never flooded. §13.7 step 5:
+	// Stray ack - references an LSA we never flooded. section 13.7 step 5:
 	// silently accepted (0 removed, list unchanged).
 	stray := []OspfLsaHeader{
 		{LsType: 1, LinkStateID: 0xdead, AdvertisingRouter: 0xbeef, Length: 20},
@@ -140,7 +140,7 @@ func TestOspfRetransmitListPollTiming(t *testing.T) {
 	lsa, _ := NewOspfLsa(OspfLsaHeader{LsType: 1, LinkStateID: 0xa, AdvertisingRouter: 0xa, Length: 20}, nil)
 	_ = l.RecordFlood(lsa, 1_000)
 
-	// Poll at 1.5s — interval 5s not elapsed, no retransmit.
+	// Poll at 1.5s - interval 5s not elapsed, no retransmit.
 	out, err := l.Poll(1_500, 5_000)
 	if err != nil {
 		t.Fatalf("Poll: %v", err)
@@ -150,7 +150,7 @@ func TestOspfRetransmitListPollTiming(t *testing.T) {
 	}
 	out.Free()
 
-	// Poll at 6s — interval elapsed, expect 1 LSA.
+	// Poll at 6s - interval elapsed, expect 1 LSA.
 	out, err = l.Poll(6_000, 5_000)
 	if err != nil {
 		t.Fatalf("Poll: %v", err)
@@ -160,7 +160,7 @@ func TestOspfRetransmitListPollTiming(t *testing.T) {
 	}
 	out.Free()
 
-	// Poll again at 10.999s — should NOT re-emit (last_sent_ms was bumped to 6s).
+	// Poll again at 10.999s - should NOT re-emit (last_sent_ms was bumped to 6s).
 	out, _ = l.Poll(10_999, 5_000)
 	if out.Len() != 0 {
 		t.Fatalf("Poll at 10.999s returned %d LSAs, want 0 (last_sent_ms was bumped to 6s)", out.Len())
@@ -208,7 +208,7 @@ func TestOspfLsdbInstallGetRemove(t *testing.T) {
 		t.Fatalf("after Install Len = %d, want 1", d.Len())
 	}
 
-	// Get returns a clone — caller frees it.
+	// Get returns a clone - caller frees it.
 	got, err := d.Get(OspfLsaKey{LsType: 1, LinkStateID: 0xa, AdvertisingRouter: 0xa})
 	if err != nil {
 		t.Fatalf("Get: %v", err)
@@ -343,7 +343,7 @@ func TestOspfExternalDestV4(t *testing.T) {
 }
 
 // TestOspfV3ExternalDest exercises the v3 external-LSA destination
-// builder + readers (RFC 5340 §4.4.3.6 / §A.4.7).
+// builder + readers (RFC 5340 section 4.4.3.6 / section A.4.7).
 func TestOspfV3ExternalDest(t *testing.T) {
 	pfx := [16]byte{0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
 		0, 0, 0, 0, 0, 0, 0, 0x01}
@@ -449,7 +449,7 @@ func TestOspfVirtualLinkLifecycle(t *testing.T) {
 	if ok, err := r.OspfRemoveVirtualLink(1, 0xC0A80002); err != nil || !ok {
 		t.Fatalf("vlink remove: ok=%v err=%v", ok, err)
 	}
-	// remove again — no-op.
+	// remove again - no-op.
 	if ok, err := r.OspfRemoveVirtualLink(1, 0xC0A80002); err != nil || ok {
 		t.Fatalf("vlink remove again: ok=%v err=%v", ok, err)
 	}
@@ -457,7 +457,7 @@ func TestOspfVirtualLinkLifecycle(t *testing.T) {
 
 func TestOspfVirtualLinkAcrossStubAreaRefused(t *testing.T) {
 	// areaKind=1 is a stub area; virtual links cannot cross stub
-	// areas (RFC 2328 §15).
+	// areas (RFC 2328 section 15).
 	r := routerWithOspfArea(t, 2, 1, 100)
 	if ok, err := r.OspfAddVirtualLink(2, 0xC0A80002); err != nil || ok {
 		t.Fatalf("vlink across stub: ok=%v err=%v", ok, err)
@@ -509,7 +509,7 @@ func TestOspfRedistributeV3AndAsbr(t *testing.T) {
 		t.Fatalf("IsAsbr after v3 redistribute: ok=%v err=%v", ok, err)
 	}
 	// With only a v2 area attached, no v3 LSA was ever originated, so
-	// unredistribute_v3 returns false (nothing was flushed) — the
+	// unredistribute_v3 returns false (nothing was flushed) - the
 	// ASBR flag flipping back to false confirms the intent was in
 	// fact dropped.
 	if _, err := r.OspfUnredistributeV3(pfx[:], 48); err != nil {
@@ -534,7 +534,7 @@ func TestOspfRedistributeV3RejectsLinkLocalFA(t *testing.T) {
 	if err := dest.SetForwardingAddr(llFA); err != nil {
 		t.Fatalf("SetForwardingAddr: %v", err)
 	}
-	// The router rejects link-local FA per RFC 5340 §A.4.7.
+	// The router rejects link-local FA per RFC 5340 section A.4.7.
 	if ok, err := r.OspfRedistributeV3(dest); err != nil || ok {
 		t.Fatalf("RedistributeV3 with link-local FA: ok=%v err=%v", ok, err)
 	}
@@ -546,7 +546,7 @@ func TestOspfRedistributeV2RejectsV6Prefix(t *testing.T) {
 		0, 0, 0, 0, 0, 0, 0, 0x01}
 	// OspfExternalDestV6 succeeds at construction (the C ABI
 	// accepts the v6 prefix pointer), but the v2 redistribute plane
-	// only carries IPv4 prefixes — passing a v6 dest returns false.
+	// only carries IPv4 prefixes - passing a v6 dest returns false.
 	dest, err := NewOspfExternalDestV6(pfx, 48, 100, OspfExternalType1)
 	if err != nil {
 		t.Fatalf("NewOspfExternalDestV6: %v", err)
@@ -738,7 +738,7 @@ func TestOspfSetAreaTypeKindRoundTrip(t *testing.T) {
 	}
 	// The legacy i32-kind setter drops the default_metric to 0.
 	if dm, ok := areaType.DefaultMetric(); !ok || dm != 0 {
-		t.Fatalf("default_metric = (%d, %v), want (0, true) — legacy kind setter drops metric", dm, ok)
+		t.Fatalf("default_metric = (%d, %v), want (0, true) - legacy kind setter drops metric", dm, ok)
 	}
 	// No-op conversion (same kind) returns false.
 	if ok, err := r.OspfSetAreaTypeKind(7, AreaNssa); err != nil || ok {
@@ -752,7 +752,7 @@ func TestOspfSetAreaTypeKindRoundTrip(t *testing.T) {
 }
 
 // TestOspfRouterLsaFlagsReaderRoundTrip covers the C ABI reader for
-// `DefaultRouter::ospf_router_lsa_flags` (RFC 2328 §A.4.2 V/E/B bits):
+// `DefaultRouter::ospf_router_lsa_flags` (RFC 2328 section A.4.2 V/E/B bits):
 // empty area reads back V=0/E=0/B=0; unknown area reads back (_, false, nil);
 // redistribute flips the E-bit on.
 func TestOspfRouterLsaFlagsReaderRoundTrip(t *testing.T) {
@@ -795,7 +795,7 @@ func TestOspfRouterLsaFlagsReaderRoundTrip(t *testing.T) {
 }
 
 // TestSetOspfDrStateRoundTrip exercises the DR/BDR election reporting
-// (RFC 2328 §9.4 step 7): the no-op push (dr=bdr=0, matching the
+// (RFC 2328 section 9.4 step 7): the no-op push (dr=bdr=0, matching the
 // runtime's initialised state) returns changed=false; a real first
 // push returns changed=true; the same pair again returns changed=false;
 // an unknown session returns an error.
@@ -829,7 +829,7 @@ func TestSetOspfDrStateRoundTrip(t *testing.T) {
 }
 
 // TestRouterReadersRoundTrip covers the simple router-wide readers
-// (`EnforceFirstAs`, `AddPathMaxPaths`, `RoaValidateEnabled`) — the
+// (`EnforceFirstAs`, `AddPathMaxPaths`, `RoaValidateEnabled`) - the
 // reader side of the existing setters. Each reader defaults to the
 // documented value (false / 1 / false) and tracks the setter's
 // changes.
@@ -892,9 +892,9 @@ func TestRouterReadersRoundTrip(t *testing.T) {
 	}
 }
 
-// RFC 9513 §5 — the v3 SRv6 locator route-type and internal-cost
+// RFC 9513 section 5 - the v3 SRv6 locator route-type and internal-cost
 // accessors mirror the existing C ABI null-safety contract: 0 for
-// route_type (a value never used by RFC 9513 §7.1 route types 1-6)
+// route_type (a value never used by RFC 9513 section 7.1 route types 1-6)
 // and 2**64-1 for internal_cost (the LR_ERR_INVALID_HANDLE shape
 // used elsewhere in the C ABI). The Go wrapper surfaces the same
 // sentinels; the diagnostic ends up in LastError()'s thread-local
@@ -911,7 +911,7 @@ func TestOspfSpfV3LocatorRouteTypeAndInternalCostHandleOob(t *testing.T) {
 		t.Fatalf("OspfSpfV3Run: %v", err)
 	}
 	defer r.Free()
-	// Empty LSDB ⇒ zero locators. Both accessors return their error
+	// Empty LSDB => zero locators. Both accessors return their error
 	// sentinel on the out-of-range index; 0 for route_type, 2**64-1
 	// for internal_cost.
 	count, err := r.OspfSpfV3LocatorCount()
@@ -934,7 +934,7 @@ func TestOspfSpfV3LocatorRouteTypeAndInternalCostHandleOob(t *testing.T) {
 func TestOspfSpfV3LocatorRouteTypeAndInternalCostHandleNull(t *testing.T) {
 	// The C ABI null-safety contract for the new accessors: 0 /
 	// 2**64-1 on a NULL handle. We exercise it through the
-	// generated low-level wrappers — `r.ptr` is the raw C handle.
+	// generated low-level wrappers - `r.ptr` is the raw C handle.
 	// A nil pointer dereference would surface as a panic; the C
 	// ABI's null-guard turns the call into a sentinel return.
 	r := &OspfSpfV3Result{ptr: nil}
@@ -948,7 +948,7 @@ func TestOspfSpfV3LocatorRouteTypeAndInternalCostHandleNull(t *testing.T) {
 	}
 }
 
-// RFC 9513 §7.1 Route Type constants — must mirror the C ABI defines
+// RFC 9513 section 7.1 Route Type constants - must mirror the C ABI defines
 // `LR_OSPF_LOCATOR_ROUTE_TYPE_*` and the Rust constants in
 // `lr_ospf::lsa::srv6::locator_route_type`. Pinning them in Go catches
 // an accidental renumbering of either surface.
@@ -974,10 +974,10 @@ func TestOspfLocatorRouteTypeConstantsMatchCABI(t *testing.T) {
 	}
 }
 
-// The neighbor FSM step surface — the OneWay demotion (RFC 2328
-// §10.2 `1-WayReceived`) is new on the C ABI, so the generated
+// The neighbor FSM step surface - the OneWay demotion (RFC 2328
+// section 10.2 `1-WayReceived`) is new on the C ABI, so the generated
 // method gets a runtime check: the whole chain must round-trip
-// (Down → Init → 2-Way → ExStart → OneWay demotes to Init → Kill
+// (Down -> Init -> 2-Way -> ExStart -> OneWay demotes to Init -> Kill
 // returns to Down), with the states carrying the
 // LR_OSPF_NEIGHBOR_STATE_* wire values (1=Down, 3=Init, 4=2-Way,
 // 5=ExStart) and the name accessor agreeing at every step.
@@ -1018,14 +1018,14 @@ func TestOspfNeighborStepOneWayDemotes(t *testing.T) {
 	if st, _ := n.State(); st != stateExStart {
 		t.Fatalf("State = %d, want %d (ExStart)", st, stateExStart)
 	}
-	// OneWay demotes ExStart → Init (RFC 2328 §10.2).
+	// OneWay demotes ExStart -> Init (RFC 2328 section 10.2).
 	if _, err := n.StepOneWay(); err != nil {
 		t.Fatalf("StepOneWay: %v", err)
 	}
 	if st, _ := n.State(); st != stateInit {
 		t.Fatalf("after StepOneWay State = %d, want %d (Init)", st, stateInit)
 	}
-	// OneWay in Init is a no-op (§10.2: no state change).
+	// OneWay in Init is a no-op (section 10.2: no state change).
 	if _, err := n.StepOneWay(); err != nil {
 		t.Fatalf("StepOneWay: %v", err)
 	}
@@ -1041,8 +1041,8 @@ func TestOspfNeighborStepOneWayDemotes(t *testing.T) {
 }
 
 // Install pins the LSA's schedule to the caller's clock: the install
-// instant feeds the RFC 2328 §14.1 refresh and the age-out schedule,
-// so an LSA installed at T is refresh-due at T + LSRefreshTime — not
+// instant feeds the RFC 2328 section 14.1 refresh and the age-out schedule,
+// so an LSA installed at T is refresh-due at T + LSRefreshTime - not
 // at the epoch the old hardcoded 0 pinned every Go-embedded LSA to.
 func TestOspfLsdbInstallCarriesTheClock(t *testing.T) {
 	d := NewOspfLsdb()
@@ -1060,7 +1060,7 @@ func TestOspfLsdbInstallCarriesTheClock(t *testing.T) {
 		t.Fatalf("Install: %v", err)
 	}
 
-	// RFC 2328 §14.1: LSRefreshTime is 1800 s. One second before the
+	// RFC 2328 section 14.1: LSRefreshTime is 1800 s. One second before the
 	// window closes the LSA is not due; one second past it, it is.
 	// With the old hardcoded 0 the first call would already report
 	// the LSA due (installedAt + 1_799_000 - 0 > 1_800_000).
@@ -1084,7 +1084,7 @@ func TestOspfLsdbInstallCarriesTheClock(t *testing.T) {
 }
 
 // A documented Install error (a closed LSDB handle) does not consume
-// the LSA — the caller keeps owning it. The old shape detached the
+// the LSA - the caller keeps owning it. The old shape detached the
 // finalizer before the call, so every error return leaked the handle.
 func TestOspfLsdbInstallErrorKeepsTheLsaOwned(t *testing.T) {
 	d := NewOspfLsdb()
@@ -1103,7 +1103,7 @@ func TestOspfLsdbInstallErrorKeepsTheLsaOwned(t *testing.T) {
 	if lsa.ptr == nil {
 		t.Fatalf("the LSA handle was consumed by the failed Install")
 	}
-	// The handle is still owned — freeing it here is the regression
+	// The handle is still owned - freeing it here is the regression
 	// assertion (no double free, no leak).
 	lsa.Free()
 }

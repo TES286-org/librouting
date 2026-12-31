@@ -1,4 +1,4 @@
-//! Router lifecycle — `lr_router_new`, `lr_router_destroy`, `lr_router_tick`,
+//! Router lifecycle - `lr_router_new`, `lr_router_destroy`, `lr_router_tick`,
 //! `lr_router_add_session`, `lr_router_feed_input`, `lr_router_drain_output`,
 //! `lr_router_poll_events`.
 
@@ -89,11 +89,11 @@ pub extern "C" fn lr_router_add_bgp_session(
 /// - `graceful_restart` / `gr_restart_time`: RFC 4724 advertisement and
 ///   stale-route retention (seconds; restart time is clamped to 12 bits).
 /// - `long_lived_gr` / `llgr_stale_time`: RFC 9494 Long-Lived Graceful
-///   Restart — LLGR requires GR per RFC 9494 §4.1, so when
+///   Restart - LLGR requires GR per RFC 9494 section 4.1, so when
 ///   `long_lived_gr` is set with `graceful_restart` clear the LLGR
 ///   capability is not advertised.
 /// - `llgr_max_stale_time`: optional local cap (seconds) on the stale time
-///   received from the peer; 0 disables the cap (RFC 9494 §4.2).
+///   received from the peer; 0 disables the cap (RFC 9494 section 4.2).
 #[no_mangle]
 pub unsafe extern "C" fn lr_router_add_bgp_session_ext(
     r: lr_router_t,
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn lr_router_add_bgp_session_ext(
             };
             // `SessionConfig` is `#[non_exhaustive]` and has no
             // `Default` impl (the BGP/OSPF defaults are not the
-            // same — there is no single zero value across
+            // same - there is no single zero value across
             // `kind`/`local_as`/`peer_as`). The base form pulls in
             // the documented defaults for any future fields the FFI
             // surface has not learned yet; the explicit overrides
@@ -152,8 +152,8 @@ pub unsafe extern "C" fn lr_router_add_bgp_session_ext(
             // W2.1: FRR `bgp default ipv4-unicast` defaults to on, and
             // the library default for a session with no explicit
             // families is `[IPV4_UNICAST]` (SessionConfig::bgp). The
-            // FFI's ext entry point has no parameter for the default —
-            // it is always on here — so advertise the IPv4-unicast
+            // FFI's ext entry point has no parameter for the default -
+            // it is always on here - so advertise the IPv4-unicast
             // MP-BGP capability in OPEN: BIRD 2 refuses sessions whose
             // required capability is missing. This mirrors the daemon's
             // family-list builder (crates/lr-cli/src/daemon.rs), which
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn lr_router_add_bgp_session_ext(
             cfg.maximum_prefix_action = lr_bgp::MaxPrefixAction::Warn;
             cfg.maximum_prefix_threshold = 75;
             cfg.maximum_prefix_restart_time = 0;
-            // RFC 4271 §6.8: FFI sessions are single-transport; the
+            // RFC 4271 section 6.8: FFI sessions are single-transport; the
             // collision group is reserved for embedders that run
             // both transports of a bidirectional peer (the daemon).
             cfg.collision_group = None;
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn lr_router_add_bgp_session_ext(
             cfg.route_reflector = lr_bgp::role::RouteReflectorConfig::default();
             // The FFI surface does not (yet) accept a peer
             // transport source address; the comparator's step 8
-            // (lr's tiebreak past the RFC 4271 §9.1.2.2 (a)-(g)
+            // (lr's tiebreak past the RFC 4271 section 9.1.2.2 (a)-(g)
             // list) ties through to the remaining tiebreakers when
             // this is `None`. Embedders using the
             // programmatic API call `SessionConfig::with_peer_address`
@@ -352,7 +352,7 @@ pub extern "C" fn lr_router_shutdown_session(r: lr_router_t, session: u64) -> i3
 }
 
 /// Close a live session with a Cease / Administrative Reset NOTIFICATION
-/// (RFC 4486 §4.1 subcode 4) — the configuration-reload semantics for a
+/// (RFC 4486 section 4.1 subcode 4) - the configuration-reload semantics for a
 /// peer whose session-affecting fields changed: the peer flushes the
 /// routes it learned (no RFC 4724/9494 retention; the close is
 /// deliberate). Mirrors `lr_router_shutdown_session` with the subcode a
@@ -373,7 +373,7 @@ pub extern "C" fn lr_router_reset_session(r: lr_router_t, session: u64) -> i32 {
 }
 
 /// Close a live session with a Cease / Peer De-configured NOTIFICATION
-/// (RFC 4486 §4.1 subcode 3) — the runtime semantics for a peer removed
+/// (RFC 4486 section 4.1 subcode 3) - the runtime semantics for a peer removed
 /// from the configuration. Mirrors `lr_router_shutdown_session` with the
 /// subcode a removal carries.
 #[no_mangle]
@@ -610,7 +610,7 @@ pub extern "C" fn lr_router_set_mrai(r: lr_router_t, session: u64, interval_ms: 
 /// Enable or disable RFC 7911 Add-Path on one BGP session.
 ///
 /// Must be called after `lr_router_add_bgp_session*` and before
-/// `lr_router_start_session` — the capability is negotiated in OPEN.
+/// `lr_router_start_session` - the capability is negotiated in OPEN.
 /// `enabled` is 0 (off) or non-zero (on).
 #[no_mangle]
 pub extern "C" fn lr_router_set_add_path(r: lr_router_t, session: u64, enabled: u8) -> i32 {
@@ -658,8 +658,8 @@ pub extern "C" fn lr_router_set_add_path_max_paths(r: lr_router_t, max_paths: u3
 /// When enabled, an external BGP session (eBGP or a confederation
 /// boundary) with no explicit import policy declared via
 /// `lr_router_set_session_policy` discards received routes, and one
-/// with no export policy advertises nothing (RFC 8212 §3). `enabled`
-/// is 0 (off — the RFC 4271 default-accept) or non-zero (on).
+/// with no export policy advertises nothing (RFC 8212 section 3). `enabled`
+/// is 0 (off - the RFC 4271 default-accept) or non-zero (on).
 #[no_mangle]
 pub extern "C" fn lr_router_set_ebgp_requires_policy(r: lr_router_t, enabled: u8) -> i32 {
     guarded(
@@ -680,7 +680,7 @@ pub extern "C" fn lr_router_set_ebgp_requires_policy(r: lr_router_t, enabled: u8
 /// When on, an UPDATE received from an external BGP peer (eBGP or a
 /// confederation boundary) whose AS_PATH leftmost sequence segment's
 /// first AS is not the peer's negotiated AS is rejected before the
-/// Adj-RIB-In. When off (the default — `no bgp enforce-first-as`),
+/// Adj-RIB-In. When off (the default - `no bgp enforce-first-as`),
 /// the route is admitted subject to the ordinary policy and safety
 /// checks. `enabled` is 0 (off) or non-zero (on).
 #[no_mangle]
@@ -701,7 +701,7 @@ pub extern "C" fn lr_router_set_enforce_first_as(r: lr_router_t, enabled: u8) ->
 /// Reader for [`lr_router_set_enforce_first_as`]. Mirrors
 /// `DefaultRouter::enforce_first_as`. Returns `1` when the
 /// enforce-first-as check is on, `0` when off (or on a NULL / panicked
-/// handle — both fall back to the `0` default the router constructs
+/// handle - both fall back to the `0` default the router constructs
 /// with, so a panic cannot be observed through this reader).
 #[no_mangle]
 pub extern "C" fn lr_router_enforce_first_as(r: lr_router_t) -> u8 {
@@ -738,7 +738,7 @@ pub extern "C" fn lr_router_add_path_max_paths(r: lr_router_t) -> u32 {
 
 /// Reader for [`lr_router_set_roa_validate`]. Mirrors
 /// `DefaultRouter::roa_validate_enabled`. Returns `1` when the RFC 6811
-/// §2 prefix-origin validation hook is installed at import time, `0`
+/// section 2 prefix-origin validation hook is installed at import time, `0`
 /// when off. Returns `0` on a NULL / panicked handle so a panic cannot
 /// be observed through this reader.
 #[no_mangle]
@@ -756,9 +756,9 @@ pub extern "C" fn lr_router_roa_validate_enabled(r: lr_router_t) -> u8 {
 }
 
 /// Declare which directions of a BGP session carry an explicit policy
-/// (RFC 8212 §3).
+/// (RFC 8212 section 3).
 ///
-/// `import`/`export` are 0 (no policy — the direction is subject to
+/// `import`/`export` are 0 (no policy - the direction is subject to
 /// the RFC 8212 default deny when enabled) or non-zero (explicit
 /// policy attached; the policy itself runs through the hook chain).
 /// Call after `lr_router_add_bgp_session*`; unknown handles fail with
@@ -792,14 +792,14 @@ pub extern "C" fn lr_router_set_session_policy(
 ///
 /// `tuples` points to `count` 5-byte records, each laid out as
 /// `<NLRI AFI:2 (big-endian), NLRI SAFI:1, Nexthop AFI:2 (big-endian)>`.
-/// The canonical tuple is `00 01 01 00 02` — IPv4 unicast NLRI resolved
+/// The canonical tuple is `00 01 01 00 02` - IPv4 unicast NLRI resolved
 /// over an IPv6 next-hop. Pass `count = 0` to clear the configuration.
-/// (This is the FFI input layout, not the wire form: RFC 5549 §4
+/// (This is the FFI input layout, not the wire form: RFC 5549 section 4
 /// encodes the capability on the wire as 6-byte tuples with a 2-octet
-/// SAFI — librouting performs that conversion internally.)
+/// SAFI - librouting performs that conversion internally.)
 ///
 /// Must be called after `lr_router_add_bgp_session*` and before
-/// `lr_router_start_session` — the capability is negotiated in OPEN.
+/// `lr_router_start_session` - the capability is negotiated in OPEN.
 ///
 /// `count` must not exceed [`MAX_EXT_NEXT_HOP_TUPLES`]; larger values are
 /// rejected with -3 (the cap keeps `count * 5` free of overflow before the
@@ -855,7 +855,7 @@ pub unsafe extern "C" fn lr_router_set_extended_next_hop(
 /// Override the MP-BGP address families advertised in OPEN.
 ///
 /// `families` points to `count` 4-byte records, each laid out as
-/// `<AFI:2 (big-endian), reserved:1, SAFI:1>` — the same encoding used
+/// `<AFI:2 (big-endian), reserved:1, SAFI:1>` - the same encoding used
 /// by the RFC 4760 multiprotocol capability. The two well-known values
 /// are `00 01 00 01` (IPv4 unicast) and `00 02 00 01` (IPv6 unicast).
 ///
@@ -982,7 +982,7 @@ pub unsafe extern "C" fn lr_router_set_local_address(
 /// When `enabled` is non-zero (the default), IPv4 unicast is implicitly
 /// active even when `lr_router_set_mp_families` did not list it. When
 /// zero, IPv4 unicast must be added explicitly via
-/// `lr_router_set_mp_families` to be active — the FRR
+/// `lr_router_set_mp_families` to be active - the FRR
 /// `no bgp default ipv4-unicast` posture. Must be called after
 /// `lr_router_add_bgp_session*` and before `lr_router_start_session`;
 /// unknown handles or already-established sessions fail with -2.
@@ -1014,7 +1014,7 @@ pub extern "C" fn lr_router_set_default_ipv4_unicast(
 /// for a BGP session.
 ///
 /// `tolerance = 0` (the default) rejects any occurrence of the local
-/// AS in a received AS_PATH (RFC 4271 §9.1.2). `N > 0` admits a
+/// AS in a received AS_PATH (RFC 4271 section 9.1.2). `N > 0` admits a
 /// route whose AS_PATH contains the local AS up to N times (FRR
 /// `allowas-in N`, default N=1). The special value `u32::MAX` admits
 /// any number (FRR `allowas-any`). iBGP sessions are exempt
@@ -1049,8 +1049,8 @@ pub extern "C" fn lr_router_set_local_as_tolerance(
 /// a BGP session.
 ///
 /// When `enabled` is non-zero, the router retains the pre-policy
-/// Adj-RIB-In for this session — the raw received routes before the
-/// import hook chain runs — so [`lr_router_soft_reconfig_inbound`] can
+/// Adj-RIB-In for this session - the raw received routes before the
+/// import hook chain runs - so [`lr_router_soft_reconfig_inbound`] can
 /// re-evaluate the policy without re-fetching from the peer. Off by
 /// default (FRR's default; the cost is duplicate RIB memory per peer).
 /// Must be called after `lr_router_add_bgp_session*` and before
@@ -1084,16 +1084,16 @@ pub extern "C" fn lr_router_set_soft_reconfig_inbound(
 /// `next hop keep`: the per-session NEXT_HOP egress policy.
 ///
 /// `mode` is one of `LR_NEXT_HOP_POLICY_*`:
-/// - `0` (`Role`) — the RFC 4271 §5.1.3/§10 default: the local
+/// - `0` (`Role`) - the RFC 4271 section 5.1.3/section 10 default: the local
 ///   address toward an external peer when one is configured, the
 ///   received NEXT_HOP preserved toward an internal one.
-/// - `1` (`SelfAddress`) — FRR `neighbor X next-hop-self` / BIRD
+/// - `1` (`SelfAddress`) - FRR `neighbor X next-hop-self` / BIRD
 ///   `next hop self`: the local address for every route except an
 ///   iBGP-learned route advertised to an internal peer (FRR's
 ///   `ibgp_to_ibgp` exception).
-/// - `2` (`Force`) — FRR `neighbor X next-hop-self force`: the
+/// - `2` (`Force`) - FRR `neighbor X next-hop-self force`: the
 ///   local address even for iBGP-learned routes (route reflection).
-/// - `3` (`Preserve`) — FRR `neighbor X attribute-unchanged
+/// - `3` (`Preserve`) - FRR `neighbor X attribute-unchanged
 ///   next-hop` / BIRD `next hop keep`: the received NEXT_HOP
 ///   survives even toward an external peer.
 ///
@@ -1142,7 +1142,7 @@ pub extern "C" fn lr_router_set_next_hop_policy(r: lr_router_t, session: u64, mo
 /// Returns the number of routes re-evaluated (as a non-negative
 /// integer), or a negative value on error (-1 for an invalid router
 /// handle, -2 on unknown session handles). No-ops (returns 0) when
-/// the session did not have `soft_reconfig_inbound` enabled — the
+/// the session did not have `soft_reconfig_inbound` enabled - the
 /// pre-policy RIB was not retained.
 #[no_mangle]
 pub extern "C" fn lr_router_soft_reconfig_inbound(r: lr_router_t, session: u64) -> i64 {
@@ -1424,7 +1424,7 @@ pub unsafe extern "C" fn lr_router_originate_v6(
 /// every session) and any redistribution-sourced copy is flushed.
 /// Returns 0 when the route was withdrawn, **1 when the prefix was not
 /// locally originated** (idempotent no-op, matching FRR/BIRD `no
-/// network` on an absent statement — nothing changes), negative on
+/// network` on an absent statement - nothing changes), negative on
 /// error.
 ///
 /// # Safety
@@ -1707,7 +1707,7 @@ pub unsafe extern "C" fn lr_router_uninstall_static_v6(
 ///
 /// `metric` is the per-route metric within the connected protocol;
 /// lower wins. `if_id` is a small opaque stable id the daemon
-/// allocates per interface — it is carried in the route's
+/// allocates per interface - it is carried in the route's
 /// `origin.peer` field so a status renderer can attribute the route
 /// back to the interface it came from. Pass 0 when the caller does
 /// not allocate per-interface ids (the daemon's
@@ -1900,7 +1900,7 @@ pub unsafe extern "C" fn lr_router_uninstall_connected_v6(
 
 /// Build a `LabelStack` from a flat C array of 20-bit label values.
 /// Returns `None` (after recording the last error) when any value exceeds
-/// `Label::MAX_VALUE` or when `n_labels` exceeds [`MAX_LABEL_STACK_DEPTH`] —
+/// `Label::MAX_VALUE` or when `n_labels` exceeds [`MAX_LABEL_STACK_DEPTH`] -
 /// the length is validated *before* `from_raw_parts` so a garbage
 /// `n_labels` can never construct an invalid slice.
 unsafe fn build_label_stack(labels: *const u32, n_labels: usize) -> Option<lr_mpls::LabelStack> {
@@ -2051,8 +2051,8 @@ pub unsafe extern "C" fn lr_router_sessions_dump(r: lr_router_t, out: *mut lr_by
     )
 }
 
-/// Add one ROA entry to the router's ROA table (RFC 6482 §3 /
-/// RFC 6811 §2). The router uses the table when a route is
+/// Add one ROA entry to the router's ROA table (RFC 6482 section 3 /
+/// RFC 6811 section 2). The router uses the table when a route is
 /// imported and `lr_router_set_roa_validate(r, 1)` is set; the
 /// filter DSL's `roa.state` accessor reads the same table.
 ///
@@ -2067,7 +2067,7 @@ pub unsafe extern "C" fn lr_router_sessions_dump(r: lr_router_t, out: *mut lr_by
 ///   `prefix_len`, <= family width). Pass `0` to default to the
 ///   exact prefix length.
 /// - `asn`: the authorized origin AS (u32). AS 0 marks a
-///   blackhole-range ROA (RFC 6483 §4); it never matches a real
+///   blackhole-range ROA (RFC 6483 section 4); it never matches a real
 ///   origin AS but produces `Invalid` for any route under the
 ///   prefix.
 ///
@@ -2093,7 +2093,7 @@ pub unsafe extern "C" fn lr_router_add_roa_entry(
                 None => return -1,
             };
             // Build the Prefix from the caller-supplied bytes. At
-            // most one of v4 / v6 is non-NULL — a non-NULL v4 wins
+            // most one of v4 / v6 is non-NULL - a non-NULL v4 wins
             // (matches the parameter order in the docstring).
             let addr = if !prefix_v4.is_null() {
                 let b = unsafe { std::slice::from_raw_parts(prefix_v4, 4) };
@@ -2131,7 +2131,7 @@ pub unsafe extern "C" fn lr_router_add_roa_entry(
             // Actually install the entry on the router's static ROA
             // layer. The previous implementation validated the entry
             // here (fail-closed on malformed input) and then discarded
-            // the data with `let _ = (_router, entry); 0` — a
+            // the data with `let _ = (_router, entry); 0` - a
             // silent-success fake-impl that misled embedders into
             // thinking the entry had landed. With
             // `DefaultRouter::add_roa_entry` wired through to
@@ -2146,7 +2146,7 @@ pub unsafe extern "C" fn lr_router_add_roa_entry(
     )
 }
 
-/// Toggle RFC 6811 §2 prefix-origin validation on (1) or off (0).
+/// Toggle RFC 6811 section 2 prefix-origin validation on (1) or off (0).
 /// When on, every received BGP UPDATE is validated against the
 /// router's ROA table at import time; routes whose origin AS is
 /// not authorized are rejected.
@@ -2163,9 +2163,9 @@ pub unsafe extern "C" fn lr_router_set_roa_validate(r: lr_router_t, enable: u8) 
                 Some(g) => g,
                 None => return -1,
             };
-            // Actually install / remove the RFC 6811 §2 import hook
+            // Actually install / remove the RFC 6811 section 2 import hook
             // on the router's hook chain. The previous
-            // implementation did `let _ = enable; 0` — a silent
+            // implementation did `let _ = enable; 0` - a silent
             // no-op that pretended to record the flag for the next
             // reload but never actually toggled validation. With
             // `DefaultRouter::set_roa_validate` wired through to

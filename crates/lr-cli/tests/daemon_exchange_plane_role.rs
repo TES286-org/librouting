@@ -1,4 +1,4 @@
-//! End-to-end coverage for the RFC 9234 §3.1 exchange-plane policy-role
+//! End-to-end coverage for the RFC 9234 section 3.1 exchange-plane policy-role
 //! knob on the daemon's CLI surface.
 //!
 //! defects.txt `crates/lr-cli/src/daemon.rs:L2245-L2248` recorded that
@@ -10,11 +10,11 @@
 //! tests pin the CLI surface from outside the in-process parser.
 //!
 //! These tests do not start a daemon. They exercise:
-//!   * `lr-daemon --help` — the new `--exchange-plane-policy-role R`
+//!   * `lr-daemon --help` - the new `--exchange-plane-policy-role R`
 //!     flag is advertised with its accepted vocabulary (provider |
 //!     customer | rs | rs-client | peer | unset) so an operator scanning
 //!     the help discovers the knob without reading the docs.
-//!   * `lr-daemon config check` — a config that names
+//!   * `lr-daemon config check` - a config that names
 //!     `exchange_plane_policy_role` parses cleanly through the same
 //!     load + finalize path startup uses, and a typo'd value fails
 //!     closed with the diagnostic shape an operator sees.
@@ -87,7 +87,7 @@ fn help_advertises_exchange_plane_policy_role_flag() {
 /// `lr-daemon config check` accepts a config carrying `[bgp]
 /// exchange_plane_policy_role = "provider"` (the router-wide default)
 /// plus a per-peer override, and exits 0. This proves the parser +
-/// finalize path does not break on the new keys — the per-peer override
+/// finalize path does not break on the new keys - the per-peer override
 /// value lands in `PeerSpec::exchange_plane_policy_role` (the daemon
 /// unit test `toml_peer_exchange_plane_policy_role_override_parses`
 /// pins that), and the e2e test pins that a config that exercises the
@@ -135,7 +135,7 @@ fn config_check_accepts_exchange_plane_policy_role_global_and_per_peer() {
 }
 
 /// `lr-daemon config check` accepts the canonical "unset" value
-/// explicitly — i.e. the operator's way of saying "no role claim"
+/// explicitly - i.e. the operator's way of saying "no role claim"
 /// parses cleanly and survives finalize. This pins that "unset" is a
 /// first-class vocabulary entry, not just the implicit default.
 #[test]
@@ -178,7 +178,7 @@ fn config_check_accepts_explicit_unset_role() {
 /// exchange_plane_policy_role` value at parse time with the diagnostic
 /// shape the operator sees. The fail-closed posture matters: a
 /// silently accepted typo would let the operator's *intended* role
-/// diverge from the *advertised* one without any signal — and the role
+/// diverge from the *advertised* one without any signal - and the role
 /// rides in a record the peer's import policy consults.
 #[test]
 fn config_check_rejects_typo_role() {
@@ -274,7 +274,7 @@ fn config_check_rejects_typo_peer_role() {
 
 /// `lr-daemon --exchange-plane-policy-role provider --local-as 64512
 /// --peer-as 64513 --router-id 10.0.0.1 --exchange-plane-key 1:secret
-/// --exchange-plane` — the CLI flag accepts a recognised role and the
+/// --exchange-plane` - the CLI flag accepts a recognised role and the
 /// daemon's startup path (which calls `finalize`) tolerates it.
 ///
 /// The test does not let the daemon establish (no `--peer` /

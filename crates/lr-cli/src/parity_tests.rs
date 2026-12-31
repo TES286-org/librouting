@@ -12,7 +12,7 @@ fn split_messages(buf: &[u8]) -> Vec<Vec<u8>> {
         let len = u16::from_be_bytes([buf[i + 16], buf[i + 17]]) as usize;
         let end = i + len;
         if end > buf.len() || buf[i..i + 16].iter().any(|b| *b != 0xff) {
-            break; // torn tail or garbage — the proxy would buffer
+            break; // torn tail or garbage - the proxy would buffer
         }
         out.push(buf[i..end].to_vec());
         i = end;
@@ -30,7 +30,7 @@ fn tmp(name: &str) -> String {
 
 /// Drive two in-process routers through a real OPEN/KEEPALIVE/
 /// UPDATE exchange, recording speaker A's *sent* bytes as a
-/// capture — the exact artifact the wire proxy would have produced
+/// capture - the exact artifact the wire proxy would have produced
 /// for the reference-to-lr direction. The receiver side is driven
 /// strictly from the capture file afterwards, exactly like the
 /// offline replay.
@@ -64,13 +64,13 @@ fn exchange_and_capture(path: &str) {
     // B receives A's OPEN (the captured bytes) and answers with its
     // OPEN + KEEPALIVE; A receives those and reaches Established.
     for msg in split_messages(&b.drain_output(hb)) {
-        // B's own OPEN — feed it to A (it was on the wire too, but
+        // B's own OPEN - feed it to A (it was on the wire too, but
         // the capture records the reference-to-lr direction only;
         // the replayed router synthesizes its own OPEN).
         a.feed_input(ha, &msg).unwrap();
     }
     for msg in split_messages(&a.drain_output(ha)) {
-        // A's KEEPALIVE (queued on OPEN receipt) — part of the
+        // A's KEEPALIVE (queued on OPEN receipt) - part of the
         // reference-to-lr stream.
         if msg[18] != 3 {
             append_capture(path, "down", &msg).unwrap();
@@ -123,7 +123,7 @@ fn parity_replay_end_to_end() {
     let _ = std::fs::remove_file(&capture);
     exchange_and_capture(&capture);
 
-    // Feed a receiver strictly from the captured stream — the
+    // Feed a receiver strictly from the captured stream - the
     // original receiver's Loc-RIB is the in-process ground truth.
     let mut b = DefaultRouter::new();
     b.set_ebgp_requires_policy(false);
@@ -233,7 +233,7 @@ fn diff_reports_missing_and_mismatched_prefixes() {
 /// contributes no fingerprint. The old `rib_map` reserved the prefix
 /// with an empty set before the fingerprint filter, so the artifact
 /// showed up as an `only in` difference against a dump that never
-/// carried the prefix — a Loc-RIB dump including the target's own
+/// carried the prefix - a Loc-RIB dump including the target's own
 /// connected routes (exactly what `lrctl routes dump` produces in the
 /// real-data bench) diverged from BIRD's dump on every connected
 /// prefix. The artifact prefix must stay out of the comparison
@@ -246,7 +246,7 @@ fn diff_skips_entries_with_empty_attribute_sets() {
         peer_index: 0,
         originated_time: 0,
         path_id: 0,
-        // NEXT_HOP only — the fingerprint minimum.
+        // NEXT_HOP only - the fingerprint minimum.
         attributes: vec![0x40u8, 3, 4, 192, 0, 2, 9],
     };
     let artifact_entry = RibEntry {
@@ -317,7 +317,7 @@ fn capture_json_roundtrip() {
 /// The reverse bench leg's prefix-set comparison: the source's
 /// locally-originated routes carry no AS path while the target's
 /// received view stamps one, so the fingerprint comparison reports
-/// every route mismatched — the prefix-set comparison stays clean on
+/// every route mismatched - the prefix-set comparison stays clean on
 /// the same pair, and a genuinely missing prefix still reports.
 #[test]
 fn prefix_set_diff_ignores_fingerprints_and_catches_missing_prefixes() {
@@ -333,7 +333,7 @@ fn prefix_set_diff_ignores_fingerprints_and_catches_missing_prefixes() {
         path_id: 0,
         attributes: vec![],
     };
-    // The target side: the same prefixes as received over eBGP — an
+    // The target side: the same prefixes as received over eBGP - an
     // AS_PATH and a NEXT_HOP the source never carried.
     let received = RibEntry {
         peer_index: 0,

@@ -55,7 +55,7 @@ fn spawn_one_shot_http(body: String, content_type: &str) -> OneShotHttp {
         // read before the client has sent any bytes returns
         // `WouldBlock`, but on macOS it can also surface as `EINVAL`
         // (`os error 22`) when the TCP stack is in a half-handshake
-        // state — and `ureq` interprets that as a header-read failure.
+        // state - and `ureq` interprets that as a header-read failure.
         // Set the stream back to blocking with a short read/write
         // timeout so the one-shot server reliably drains the request
         // before it writes the response.
@@ -127,7 +127,7 @@ fn spawn_reloadable_http(initial_body: String) -> ReloadableHttp {
                     // has sent bytes can surface as `EINVAL`
                     // (`os error 22`) on macOS. Flip back to blocking
                     // with a short timeout so each request is drained
-                    // before the response is written — the reloadable
+                    // before the response is written - the reloadable
                     // server serves multiple requests over the daemon's
                     // lifetime, so a single failed header read would
                     // otherwise break the whole SIGHUP reload path.
@@ -232,7 +232,7 @@ impl Drop for Daemon {
 /// One round trip on the runtime API socket.
 ///
 /// The connect tolerates the startup window: the socket file may not
-/// exist yet on the first ask — the log line the caller waited on
+/// exist yet on the first ask - the log line the caller waited on
 /// (e.g. the ROA loader's "loaded N entries") can precede the main
 /// thread's bind on a slow runner (coverage under ptrace is the
 /// reproducible case). A bounded retry absorbs the window without
@@ -294,7 +294,7 @@ fn wait_for_roa_source_status(socket: &std::path::Path, needles: &[&str]) -> Str
 }
 
 // ---------------------------------------------------------------------
-// File source — startup load + status line
+// File source - startup load + status line
 // ---------------------------------------------------------------------
 
 #[test]
@@ -356,7 +356,7 @@ fn roa_source_file_loads_at_startup() {
 }
 
 // ---------------------------------------------------------------------
-// URL source — startup fetch + status line
+// URL source - startup fetch + status line
 // ---------------------------------------------------------------------
 
 #[test]
@@ -434,7 +434,7 @@ fn roa_source_url_fetches_at_startup() {
 }
 
 // ---------------------------------------------------------------------
-// File source — mtime-driven reload
+// File source - mtime-driven reload
 // ---------------------------------------------------------------------
 
 #[test]
@@ -498,7 +498,7 @@ fn roa_source_file_reloads_on_mtime_change() {
 }
 
 // ---------------------------------------------------------------------
-// URL source — fetch failure preserves previous snapshot
+// URL source - fetch failure preserves previous snapshot
 // ---------------------------------------------------------------------
 
 #[test]
@@ -569,7 +569,7 @@ fn roa_source_url_fetch_failure_keeps_previous_snapshot() {
 }
 
 // ---------------------------------------------------------------------
-// Multiple sources — both load and contribute to the merged store
+// Multiple sources - both load and contribute to the merged store
 // ---------------------------------------------------------------------
 
 #[test]
@@ -717,7 +717,7 @@ fn roa_source_sighup_repoints_to_new_file() {
     )
     .unwrap();
     d.signal(SIGHUP);
-    // The repoint changes the source key (file_a → file_b), so the
+    // The repoint changes the source key (file_a -> file_b), so the
     // daemon tears the old loader down and reports the new source
     // as requiring a restart (same posture as a re-added
     // `[bgp.rpki] cache` block).
@@ -734,7 +734,7 @@ fn roa_source_sighup_repoints_to_new_file() {
 }
 
 // ---------------------------------------------------------------------
-// URL source — content change on reload picks up new body
+// URL source - content change on reload picks up new body
 // ---------------------------------------------------------------------
 
 #[test]

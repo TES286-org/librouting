@@ -7,7 +7,7 @@
 // explicit assertion, and every Insert* returns an error on FFI
 // errors.
 //
-// The tests do NOT spin up a BGP peer — they exercise the attribute
+// The tests do NOT spin up a BGP peer - they exercise the attribute
 // container directly via the C ABI, mirroring the Rust crate's own
 // unit tests. The C ABI surface lives in crates/lr-ffi/src/bgp_path.rs;
 // this file is the Go-side mirror.
@@ -191,7 +191,7 @@ func TestBgpPathAttrs_InsertRawRoundTrip(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 4271 §5.1 — well-known mandatory + discretionary.
+// RFC 4271 section 5.1 - well-known mandatory + discretionary.
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_LocalPrefRoundTrip(t *testing.T) {
@@ -250,7 +250,7 @@ func TestBgpPathAttrs_NextHopAbsent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 4271 §5.1.2 + RFC 6793 — AS_PATH.
+// RFC 4271 section 5.1.2 + RFC 6793 - AS_PATH.
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_AsPathAbsentOnFreshAttrs(t *testing.T) {
@@ -280,7 +280,7 @@ func TestBgpAsPath_FreeOnNil(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 4456 — Route Reflection.
+// RFC 4456 - Route Reflection.
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_OriginatorIDAbsent(t *testing.T) {
@@ -303,7 +303,7 @@ func TestBgpPathAttrs_ClusterListAbsent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 1997 / 4360 / 8097 — Communities.
+// RFC 1997 / 4360 / 8097 - Communities.
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_CommunitiesEmpty(t *testing.T) {
@@ -417,7 +417,7 @@ func TestBgpLargeCommunity_FreeIdempotent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 7311 / 8124 — AIGP.
+// RFC 7311 / 8124 - AIGP.
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_AigpAbsent(t *testing.T) {
@@ -432,7 +432,7 @@ func TestBgpPathAttrs_AigpAbsent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 9655 — OTC.
+// RFC 9655 - OTC.
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_OtcAbsent(t *testing.T) {
@@ -447,7 +447,7 @@ func TestBgpPathAttrs_OtcAbsent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 6514 — PMSI Tunnel.
+// RFC 6514 - PMSI Tunnel.
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_PmsiTunnelAbsent(t *testing.T) {
@@ -459,7 +459,7 @@ func TestBgpPathAttrs_PmsiTunnelAbsent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 8277 — MPLS Label Stack.
+// RFC 8277 - MPLS Label Stack.
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_LabelStackAbsentOnFreshAttrs(t *testing.T) {
@@ -512,7 +512,7 @@ func TestBgpPathAttrs_MpUnreachAbsent(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// OSPF redistrib (RFC 4577 §3).
+// OSPF redistrib (RFC 4577 section 3).
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_OspfMetric2RoundTrip(t *testing.T) {
@@ -601,7 +601,7 @@ func TestBgpPathAttrs_BabelRouterIDRoundTrip(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// IGP metric (RFC 4271 §9.1.2.2 step (e)).
+// IGP metric (RFC 4271 section 9.1.2.2 step (e)).
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_IgpMetricRoundTrip(t *testing.T) {
@@ -625,7 +625,7 @@ func TestBgpPathAttrs_IgpMetricRoundTrip(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Peer source address (RFC 4271 §6.3).
+// Peer source address (RFC 4271 section 6.3).
 // ---------------------------------------------------------------------------
 
 func TestBgpPathAttrs_PeerSourceAddressV4RoundTrip(t *testing.T) {

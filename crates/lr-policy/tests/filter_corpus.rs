@@ -3,7 +3,7 @@
 //! The committed fuzz seed corpus under `fuzz/seeds/filter_parser/`
 //! doubles as a deterministic regression suite for the filter DSL
 //! parser. Every seed must run through
-//! [`lr_policy::filter::compile`] without panicking — `Ok` or `Err`
+//! [`lr_policy::filter::compile`] without panicking - `Ok` or `Err`
 //! are both acceptable, an abort is not.
 //!
 //! The `nested_set_fuzz_crash_2026_09_14.bin` seed is the crashing
@@ -17,7 +17,7 @@
 use std::path::PathBuf;
 
 fn seed_dir() -> Option<PathBuf> {
-    // `crates/lr-policy/tests/` -> repo root -> `fuzz/seeds/…`.
+    // `crates/lr-policy/tests/` -> repo root -> `fuzz/seeds/...`.
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dir = manifest
         .join("..")
@@ -31,7 +31,7 @@ fn seed_dir() -> Option<PathBuf> {
 #[test]
 fn every_fuzz_seed_compiles_without_panicking() {
     let Some(dir) = seed_dir() else {
-        // The fuzz workspace is optional in a trimmed checkout —
+        // The fuzz workspace is optional in a trimmed checkout -
         // nothing to do when the corpus is absent.
         eprintln!("fuzz/seeds/filter_parser not found; skipping corpus test");
         return;

@@ -2,7 +2,7 @@
 # Babel route re-installation churn regression (deterministic).
 #
 # The rc.4 defect: `apply_runtime_delta` emitted a fresh
-# `RouterEvent::RouteInstalled` unconditionally — even when the route
+# `RouterEvent::RouteInstalled` unconditionally - even when the route
 # was byte-identical to the one already in the Loc-RIB. OSPF/Babel
 # runtimes that recompute the same best path on every tick (or every
 # Babel UPDATE re-advertisement) flooded the kernel mirror with
@@ -19,7 +19,7 @@
 #   Two lr-daemon speakers share the loopback. Speaker A advertises
 #   10.99.3.0/24; speaker B listens, learns it via Babel, installs
 #   it into the kernel FIB. We then count the `mirror: route
-#   installed` log lines for the prefix — with the fix the count is
+#   installed` log lines for the prefix - with the fix the count is
 #   exactly 1 (the initial install); pre-fix the count grew on every
 #   Babel UPDATE re-advertisement (multiple per second).
 #
@@ -29,7 +29,7 @@
 #   2. The route stays installed for the duration of the test (no
 #      churn-driven withdrawal).
 #
-# Loopback + user namespace — no reference daemon.
+# Loopback + user namespace - no reference daemon.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -63,7 +63,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 # Two IPv4 addresses on the loopback so each speaker has its own
 # bind source (the babel_auth.sh / babel_router_id_e2e.sh topology
-# — multicast on lo works on every Linux we ship CI for).
+# - multicast on lo works on every Linux we ship CI for).
 A_ADDR=127.10.0.1
 B_ADDR=127.10.0.2
 GROUP=224.0.0.111
@@ -106,7 +106,7 @@ DAEMONS="$DAEMONS $B"
 # Wait for the route to propagate (Babel convergence is fast on a
 # directly-connected loopback multicast group). The `daemon: route
 # installed` line fires for every `RouterEvent::RouteInstalled`,
-# regardless of whether `--install-kernel-routes` is set — the
+# regardless of whether `--install-kernel-routes` is set - the
 # churn we are measuring is at the event layer, not the kernel
 # layer.
 for _ in $(seq 1 100); do
@@ -133,19 +133,19 @@ COUNT=$(grep -c "route installed 10.99.3.0/24" "$OUT/b.log" || true)
 echo "install count: $COUNT"
 
 if [ "$COUNT" -lt 1 ]; then
-    echo "FAIL: the route was never installed — Babel did not converge?"
+    echo "FAIL: the route was never installed - Babel did not converge?"
     echo "--- A log ---"; cat "$OUT/a.log" || true
     echo "--- B log ---"; cat "$OUT/b.log" || true
     exit 1
 fi
 
 if [ "$COUNT" -gt 1 ]; then
-    echo "FAIL: route installed $COUNT times (expected 1 — the churn regression)"
+    echo "FAIL: route installed $COUNT times (expected 1 - the churn regression)"
     echo "Pre-fix daemons re-install on every Babel UPDATE re-advertisement."
     echo "--- B log (route installed lines) ---"
     grep "route installed" "$OUT/b.log" || true
     exit 1
 fi
 
-echo "PASS: route installed exactly once — no churn from Babel UPDATE re-advertisements"
+echo "PASS: route installed exactly once - no churn from Babel UPDATE re-advertisements"
 INNER

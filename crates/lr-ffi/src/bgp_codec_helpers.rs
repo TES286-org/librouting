@@ -1,14 +1,14 @@
-//! lr-bgp low-level codec helper FFI surface — fills the gaps left by
+//! lr-bgp low-level codec helper FFI surface - fills the gaps left by
 //! the existing `bgp_codec.rs` / `bgp_path.rs` modules. Mirrors the
 //! stateless `pub fn`s in:
 //!
-//! - `lr_bgp::path::as_path::reconcile_as4` (RFC 6793 §4.2 — AS_PATH /
+//! - `lr_bgp::path::as_path::reconcile_as4` (RFC 6793 section 4.2 - AS_PATH /
 //!   AS4_PATH reconciliation)
 //! - `lr_bgp::path::bgp_ls::{decode_tlv_stream, encode_tlv_stream}`
-//!   (RFC 7752 §3.2 — TLV stream codec for BGP-LS NLRI/attribute bodies)
+//!   (RFC 7752 section 3.2 - TLV stream codec for BGP-LS NLRI/attribute bodies)
 //! - `lr_bgp::path::labeled_nlri::{encode_list, decode_list,
 //!   encode_mp_reach, encode_mp_unreach, decode_mp_reach,
-//!   decode_mp_unreach}` (RFC 8277 — labelled-unicast MP_REACH /
+//!   decode_mp_unreach}` (RFC 8277 - labelled-unicast MP_REACH /
 //!   MP_UNREACH assembly)
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
@@ -16,7 +16,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -33,10 +33,10 @@ const LR_ERR_NULL: i32 = -1;
 const LR_ERR_INVALID_HANDLE: i32 = -2;
 const LR_ERR_OTHER: i32 = -6;
 
-// ---- AS_PATH / AS4_PATH reconciliation (RFC 6793 §4.2) ----
+// ---- AS_PATH / AS4_PATH reconciliation (RFC 6793 section 4.2) ----
 
 /// Reconcile a 2-byte AS_PATH (`wire`) with an optional 4-byte
-/// AS4_PATH (`as4`) per RFC 6793 §4.2. `wire_present` and
+/// AS4_PATH (`as4`) per RFC 6793 section 4.2. `wire_present` and
 /// `as4_present` flag whether each path was carried in the UPDATE;
 /// the wire bytes for each path are passed through `wire_data` /
 /// `as4_data` (the AS_PATH attribute value, decoded at the
@@ -105,9 +105,9 @@ pub unsafe extern "C" fn lr_bgp_reconcile_as4(
     )
 }
 
-// ---- BGP-LS TLV stream codec (RFC 7752 §3.2) ----
+// ---- BGP-LS TLV stream codec (RFC 7752 section 3.2) ----
 
-/// Decode a BGP-LS TLV stream (RFC 7752 §3.2 — the body of a BGP-LS
+/// Decode a BGP-LS TLV stream (RFC 7752 section 3.2 - the body of a BGP-LS
 /// NLRI or attribute). Writes one `lr_bgp_ls_tlv_entry_t` per decoded TLV
 /// to `*out_array`; the caller frees the array with
 /// [`lr_bgp_ls_tlv_array_free`]. Returns the count through
@@ -175,8 +175,8 @@ pub unsafe extern "C" fn lr_bgp_decode_tlv_stream(
     )
 }
 
-/// One BGP-LS TLV (RFC 7752 §3.2). The value bytes are owned by the
-/// array — the caller must not free `value_ptr` directly; free the
+/// One BGP-LS TLV (RFC 7752 section 3.2). The value bytes are owned by the
+/// array - the caller must not free `value_ptr` directly; free the
 /// whole array with [`lr_bgp_ls_tlv_array_free`].
 ///
 /// Named `lr_bgp_ls_tlv_entry_t`, NOT `lr_bgp_ls_tlv_t`: the latter is
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn lr_bgp_decode_tlv_stream(
 /// items sharing one C name made cbindgen emit the handle-based
 /// functions (`lr_bgp_ls_tlv_new` / `_type` / `_value_len` / `_value`
 /// / `_free` / `_vec_at`) with a 40-byte struct passed by value where
-/// the implementation takes/returns an 8-byte pointer — corrupted
+/// the implementation takes/returns an 8-byte pointer - corrupted
 /// register/stack arguments for every C, Go and Python caller. The
 /// flat-array entry keeps the `_entry_t` name; the handle keeps
 /// `lr_bgp_ls_tlv_entry_t`.
@@ -199,7 +199,7 @@ pub struct lr_bgp_ls_tlv_entry_t {
     pub _owned: *mut core::ffi::c_void,
 }
 
-/// Encode a slice of BGP-LS TLVs (RFC 7752 §3.2). `tlvs` is a flat
+/// Encode a slice of BGP-LS TLVs (RFC 7752 section 3.2). `tlvs` is a flat
 /// array of `lr_bgp_ls_tlv_entry_t` (the same shape
 /// [`lr_bgp_decode_tlv_stream`] produces); the encode walk reads
 /// `value_len` bytes from each `value_ptr`. Writes the wire bytes to
@@ -372,7 +372,7 @@ mod tests {
         };
         assert_eq!(rc, 0);
         let out_bytes = unsafe { bytes_to_vec(&mut out) };
-        assert_eq!(out_bytes, wire_bytes, "no AS4_PATH → wire is the answer");
+        assert_eq!(out_bytes, wire_bytes, "no AS4_PATH -> wire is the answer");
     }
 
     #[test]
@@ -436,7 +436,7 @@ mod tests {
     #[test]
     fn ffi_tlv_stream_round_trips() {
         // Build two TLVs by manually encoding them (the Rust API's
-        // encode_tlv_stream hits a BufferFull bug — see the comment
+        // encode_tlv_stream hits a BufferFull bug - see the comment
         // in lr_bgp_encode_tlv_stream).
         let tlv1_value = vec![0x00, 0x00, 0xfc, 0x00];
         let tlv2_value = vec![0x12, 0x34, 0x56, 0x78];

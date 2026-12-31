@@ -1,15 +1,15 @@
-//! SRv6 Locator — an IPv6 prefix owned by a node and advertised so
+//! SRv6 Locator - an IPv6 prefix owned by a node and advertised so
 //! that packets destined for any SID under the locator are routed to
-//! that node (RFC 8986 §3.1).
+//! that node (RFC 8986 section 3.1).
 //!
 //! A Locator is conceptually a structured prefix: the high-order bits
 //! are the **block** (BLOC, the operator-assigned aggregation), the
 //! next bits are the **node** identifier, and the remainder is the
-//! function/argument space. The split is convention-only — on the
+//! function/argument space. The split is convention-only - on the
 //! wire, a Locator is just an IPv6 prefix that the node owns.
 //!
 //! The crate models the Locator as a 16-byte address plus a prefix
-//! length (RFC 8986 §3.1: the Locator is the IPv6 prefix the IGP
+//! length (RFC 8986 section 3.1: the Locator is the IPv6 prefix the IGP
 //! advertises). The structured `block_len` / `node_len` split is
 //! stored alongside so behaviors and the daemon can render the
 //! human-readable `LOC:FUNCT:ARGS` form without recomputation.
@@ -19,14 +19,13 @@ use core::str::FromStr;
 
 use crate::sid::{parse_v6, Sid, SidParseError};
 
-/// Maximum locator block length in bits (RFC 8986 §3.1).
+/// Maximum locator block length in bits (RFC 8986 section 3.1).
 pub const MAX_BLOCK_BITS: u8 = 128;
 
-/// A locator block: an IPv6 prefix plus its bit length (RFC 8754
-/// — RFC 8986 §3.1). The address carries 16 bytes of network-byte-order data;
-/// host bits beyond `block_bits` are zero on construction and on
-/// `from_str` parsing (RFC 8986 §3.1 — a Locator is a *prefix*, not
-/// an address).
+/// A locator block: an IPv6 prefix plus its bit length (RFC 8754 -- RFC 8986
+/// section 3.1). The address carries 16 bytes of network-byte-order data; host
+/// bits beyond `block_bits` are zero on construction and on `from_str` parsing
+/// (RFC 8986 section 3.1 - a Locator is a *prefix*, not an address).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Locator {
     /// 16-byte network-order address. Host bits are always zero.
@@ -39,7 +38,7 @@ pub struct Locator {
 
 impl Locator {
     /// Construct a Locator from a 16-byte address and a bit length.
-    /// The address is masked so host bits are zero (RFC 8986 §3.1).
+    /// The address is masked so host bits are zero (RFC 8986 section 3.1).
     /// Returns `None` if `block_bits > 128`.
     pub fn new(addr: [u8; 16], block_bits: u8) -> Option<Self> {
         if block_bits > MAX_BLOCK_BITS {
@@ -67,7 +66,7 @@ impl Locator {
         &self.addr
     }
 
-    /// The locator prefix length in bits (RFC 8754 §3.1).
+    /// The locator prefix length in bits (RFC 8754 section 3.1).
     pub const fn block_bits(&self) -> u8 {
         self.block_bits
     }
@@ -80,10 +79,10 @@ impl Locator {
 
     /// Build a [`Sid`] under this locator by appending the 16-byte
     /// `tail` (function + arguments). The leading `block_bytes` of
-    /// `tail` are zeroed-out and replaced with the locator — i.e.
+    /// `tail` are zeroed-out and replaced with the locator - i.e.
     /// the caller passes a 16-byte buffer whose first `block_bytes`
     /// are don't-care, the rest are FUNCT:ARGS. This mirrors the way
-    /// RFC 8754 §3.1 describes a SID: "The Locator is the IPv6 prefix
+    /// RFC 8754 section 3.1 describes a SID: "The Locator is the IPv6 prefix
     /// advertised by the IGP".
     pub fn sid_with_tail(&self, tail: [u8; 16]) -> Sid {
         let mut octets = tail;
@@ -95,8 +94,8 @@ impl Locator {
         Sid::from_octets(octets)
     }
 
-    /// True when `sid` falls inside this locator — a bit-granular
-    /// comparison of the leading `block_bits` (RFC 8986 §3.1: "L, the
+    /// True when `sid` falls inside this locator - a bit-granular
+    /// comparison of the leading `block_bits` (RFC 8986 section 3.1: "L, the
     /// locator length, is flexible, and an operator is free to use
     /// the locator length of their choice"). The byte-granular
     /// `Sid::is_inside_locator` helper returned `false` for every SID
@@ -106,7 +105,7 @@ impl Locator {
         let rem = self.block_bits % 8;
         // The last byte is only partially network bits when
         // `block_bits` is not a multiple of 8, so only the full bytes
-        // before it compare as whole bytes — the locator's own copy of
+        // before it compare as whole bytes - the locator's own copy of
         // that byte has its host bits zeroed, so comparing it whole
         // would reject every externally sourced SID (BGP-LS, OSPF,
         // a kernel dump) that carries function bits there.
@@ -124,8 +123,8 @@ impl Locator {
 
     /// Allocate a SID at a given function index inside this locator.
     /// The index is placed in the first 4 bytes after the locator,
-    /// big-endian — this matches the "function = index" convention
-    /// RFC 8986 §4.1 uses for End (the function is a 16-bit opcode,
+    /// big-endian - this matches the "function = index" convention
+    /// RFC 8986 section 4.1 uses for End (the function is a 16-bit opcode,
     /// but the field is wider when arguments are absent).
     pub fn sid_with_index(&self, function_index: u32) -> Option<Sid> {
         let mut tail = [0u8; 16];
@@ -153,8 +152,8 @@ impl fmt::Display for Locator {
 
 impl FromStr for Locator {
     type Err = LocatorParseError;
-    /// Parse `"fcbb:bb00:0:0:0:0:0:0/48"` (RFC 8754 §3.1 + RFC 5952
-    /// §4 + a `/prefix` suffix). Returns `Err` if the prefix length
+    /// Parse `"fcbb:bb00:0:0:0:0:0:0/48"` (RFC 8754 section 3.1 + RFC 5952
+    /// section 4 + a `/prefix` suffix). Returns `Err` if the prefix length
     /// is missing or out of range.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (addr_str, bits_str) = s
@@ -177,7 +176,7 @@ impl FromStr for Locator {
 pub enum LocatorParseError {
     /// The `/prefixlen` suffix was missing.
     MissingPrefixLen,
-    /// The IPv6 address portion was malformed (RFC 5952 §4).
+    /// The IPv6 address portion was malformed (RFC 5952 section 4).
     BadAddr(SidParseError),
     /// The prefix length was missing or out of range.
     BadPrefixLen,
@@ -197,7 +196,7 @@ impl fmt::Display for LocatorParseError {
 #[cfg(feature = "std")]
 impl std::error::Error for LocatorParseError {}
 
-/// Zero out the host bits of `addr` past `bits` (RFC 8754 §3.1 — a
+/// Zero out the host bits of `addr` past `bits` (RFC 8754 section 3.1 - a
 /// Locator is a *prefix*, not an address). In-place for `no_std`.
 fn mask_in_place(addr: &mut [u8; 16], bits: u8) {
     let full_bytes = (bits as usize) / 8;
@@ -242,7 +241,7 @@ mod tests {
         // The 5th byte should be 0xf0 (the 4 high bits preserved, the
         // low 4 bits cleared).
         assert_eq!(loc.addr()[4], 0xf0);
-        // Now feed an address with low bits set in the partial byte —
+        // Now feed an address with low bits set in the partial byte -
         // they must be cleared.
         let mut dirty = addr;
         dirty[4] = 0xff;
@@ -348,8 +347,8 @@ mod audit_tests {
 
     #[test]
     fn contains_sid_bit_granular_for_non_octet_locators() {
-        // RFC 8986 §3.1: the locator length is flexible. A /33
-        // locator must recognize the SIDs it builds — the
+        // RFC 8986 section 3.1: the locator length is flexible. A /33
+        // locator must recognize the SIDs it builds - the
         // byte-granular helper returned false for every SID whenever
         // block_bits was not a multiple of 8.
         let loc = Locator::from_str("2001:db8:8000::/33").unwrap();
@@ -377,14 +376,14 @@ mod audit_tests {
     #[test]
     fn contains_sid_admits_an_external_sid_with_function_bits_in_the_partial_byte() {
         // The locator's own address carries its host bits zeroed
-        // (masked on construction), but an externally sourced SID —
-        // BGP-LS, an OSPF SRv6 Locator TLV, a kernel dump — may carry
+        // (masked on construction), but an externally sourced SID -
+        // BGP-LS, an OSPF SRv6 Locator TLV, a kernel dump - may carry
         // function/argument bits inside the locator's partial byte.
         // A /33 locator pins only the top bit of byte 4; every SID
         // whose byte 4 has that bit set is inside, not only the ones
         // that happen to copy the locator's zeroed host bits.
         let loc = Locator::from_str("2001:db8:8000::/33").unwrap();
-        // 2001:db8:9fff::1 — byte 4 is 0x9f (top bit set), host bits
+        // 2001:db8:9fff::1 - byte 4 is 0x9f (top bit set), host bits
         // 0x1f set. Inside the /33, but not buildable by
         // `sid_with_tail` (which zeroes the partial byte's host bits).
         let external = Sid::from_str("2001:db8:9fff::1").unwrap();
@@ -392,7 +391,7 @@ mod audit_tests {
             loc.contains_sid(external),
             "an external SID with function bits in the partial byte is inside"
         );
-        // 2001:db8:7fff::1 — byte 4 is 0x7f (top bit clear): the
+        // 2001:db8:7fff::1 - byte 4 is 0x7f (top bit clear): the
         // first 33 bits differ from the locator, so it is outside.
         let below = Sid::from_str("2001:db8:7fff::1").unwrap();
         assert!(!loc.contains_sid(below));

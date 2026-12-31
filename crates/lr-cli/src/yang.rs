@@ -1,22 +1,22 @@
-//! `lr yang render <config>` — emit XML instance data for the Babel
+//! `lr yang render <config>` - emit XML instance data for the Babel
 //! subset of a librouting daemon configuration, conforming to the
 //! standards-track YANG data models shipped in `yang/`:
 //!
-//! - `ietf-babel` (RFC 9647) — the Babel protocol configuration: the
+//! - `ietf-babel` (RFC 9647) - the Babel protocol configuration: the
 //!   `babel` container with `enable`, `constants` (UDP port + multicast
 //!   group) and one `mac-key-set` with a `keys` entry per `[[babel.key]]`
 //!   table (RFC 8967 MAC keys; algorithms `babel:hmac-sha256` and
 //!   `babel:blake2s`).
-//! - `ietf-key-chain` (RFC 8177) — the same symmetric keys expressed in
+//! - `ietf-key-chain` (RFC 8177) - the same symmetric keys expressed in
 //!   the generic key-chain model: one `key-chain` named `lr-babel` with a
 //!   `key` per `[[babel.key]]` table (`keychain:hmac-sha-256` identity,
 //!   always-valid lifetime). BLAKE2s has no standardized `crypto-algorithm`
 //!   identity in RFC 8177, so keys configured as `blake2s` are a hard
-//!   error in this view (fail closed) — render `--model babel` instead.
+//!   error in this view (fail closed) - render `--model babel` instead.
 //!
 //! The output is valid NETCONF `<config>` payload (when `--model all`
 //! wraps both top-level elements) or RESTCONF-ready instance data for a
-//! single model. The mapping is config → instance data only: `lr` does
+//! single model. The mapping is config -> instance data only: `lr` does
 //! not implement a YANG validator, and the operational-state parts of
 //! the models (`config false` nodes) are not rendered.
 
@@ -106,7 +106,7 @@ fn base64(data: &[u8]) -> String {
 
 /// The mapped MAC algorithm identity for a `[[babel.key]]` entry in each
 /// model. `None` for the key-chain view means "no standardized identity
-/// exists" (BLAKE2s) — the caller fails closed.
+/// exists" (BLAKE2s) - the caller fails closed.
 fn algorithm_identity(algorithm: Option<&str>, keychain_view: bool) -> Option<String> {
     let name = algorithm.unwrap_or("hmac-sha256");
     match (name, keychain_view) {
@@ -155,7 +155,7 @@ pub(crate) fn render_babel(cfg: &DaemonConfig) -> Result<String, String> {
             b.push_str("      <use-send>true</use-send>\n");
             // The daemon always verifies inbound MACs when a key is
             // loaded; accept_unauthenticated only relaxes the *absence*
-            // case (RFC 8967 §5 incremental deployment).
+            // case (RFC 8967 section 5 incremental deployment).
             b.push_str("      <use-verify>true</use-verify>\n");
             b.push_str(&format!(
                 "      <value>{}</value>\n",
@@ -173,7 +173,7 @@ pub(crate) fn render_babel(cfg: &DaemonConfig) -> Result<String, String> {
 
     // RFC 9647 does not define a top-level node: the `babel` container
     // augments /rt:routing/rt:control-plane-protocols/rt:
-    // control-plane-protocol (RFC 8349 §7.1), so the instance document
+    // control-plane-protocol (RFC 8349 section 7.1), so the instance document
     // carries the NMDA envelope with the babel identity as the
     // protocol `type`.
     let mut x = String::new();
@@ -281,7 +281,7 @@ pub(crate) fn render(cfg: &DaemonConfig, model: YangModel) -> Result<String, Str
     }
 }
 
-/// `lr-daemon yang render <config> [--model babel|keychain|all]` —
+/// `lr-daemon yang render <config> [--model babel|keychain|all]` -
 /// the config goes through the shared loader, so the native `.lr`
 /// dialect, the TOML subset and the BIRD / FRR adoption inputs all
 /// reach the same typed IR.

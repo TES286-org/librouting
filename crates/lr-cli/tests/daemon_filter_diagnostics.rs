@@ -1,5 +1,5 @@
 //! End-to-end tests for positioned filter diagnostics (issue #18
-//! Phase 0 — spans + structured diagnostics).
+//! Phase 0 - spans + structured diagnostics).
 //!
 //! The daemon compiles every `[[filter]]` body at startup
 //! (`daemon_policy::build_filters`). When a body fails to parse, the
@@ -50,7 +50,7 @@ fn run_daemon_with_config(tag: &str, config: &str) -> (Option<i32>, String) {
         .arg(&path)
         // A filter-only `.lr` file carries no `bgp {`-style block
         // header, so content detection cannot tell it from a BIRD
-        // filter file (the documented contract — see
+        // filter file (the documented contract - see
         // `compat::detect_dialect`); name the dialect explicitly.
         .arg("--config-dialect")
         .arg("lr")
@@ -94,7 +94,7 @@ fn run_daemon_with_config(tag: &str, config: &str) -> (Option<i32>, String) {
 
 #[test]
 fn invalid_filter_body_fails_startup_with_positioned_snippet() {
-    // `bgp.typo` is an unknown bgp field — a parse-time error whose
+    // `bgp.typo` is an unknown bgp field - a parse-time error whose
     // span points at the `typo` identifier on the body's second line.
     // The multi-line body (a TOML `\n` escape) proves the reported
     // line/col are body-relative, not config-file-relative.
@@ -121,7 +121,7 @@ fn invalid_filter_body_fails_startup_with_positioned_snippet() {
 #[test]
 fn valid_filter_body_still_starts_clean() {
     // Sanity: the same shape with a valid body must not report a
-    // filter error (the daemon proceeds past filter compilation — it
+    // filter error (the daemon proceeds past filter compilation - it
     // will fail later on missing peer/protocol config, or idle; we
     // only assert the filter error is absent).
     let config = "filter \"ok-in\" {accept;}\n";

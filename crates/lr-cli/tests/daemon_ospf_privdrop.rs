@@ -7,7 +7,7 @@
 //! reject, but it also never called `do_privdrop`, so `--user` was
 //! silently accepted and ignored. Both shapes are now closed: every
 //! configured interface's raw socket is bound first (root scope), then
-//! `do_privdrop` runs in the standalone arm of the engine entry point —
+//! `do_privdrop` runs in the standalone arm of the engine entry point -
 //! mirroring the BGP and LDP daemon shapes.
 //!
 //! These tests spawn the real `lr-daemon` binary, pass `--user` with a
@@ -74,7 +74,7 @@ fn ospf_v2_user_no_longer_rejected_outright() {
 /// `--user` / `--group` is now honoured on `--protocol ospf --ospf-version v3`.
 ///
 /// The v3 daemon had no early reject but also never called `do_privdrop`,
-/// so `--user` was silently ignored — the daemon kept running as the
+/// so `--user` was silently ignored - the daemon kept running as the
 /// invoking user. After the fix the v3 daemon invokes `do_privdrop` in
 /// the standalone arm. The non-existent user name forces the drop to
 /// fail; the daemon must exit non-zero (not silently continue as the
@@ -104,7 +104,7 @@ fn ospf_v3_user_no_longer_silently_ignored() {
     // The v3 daemon had no early-reject string, so we don't grep for
     // one. The contract is that --user is now honoured: the daemon
     // either fails at the raw socket bind (non-root env) or fails the
-    // privdrop (root env). Either way the daemon exits non-zero —
+    // privdrop (root env). Either way the daemon exits non-zero -
     // silently continuing as the invoking user is the pre-fix shape.
     assert!(
         !out.status.success(),

@@ -4,8 +4,8 @@ use crate::daemon_config::parse_toml_subset;
 
 /// The round-trip property: parse TOML, render `.lr`, parse the
 /// `.lr`, compare IRs byte-for-byte (`PartialEq`). Both parses seed
-/// with `with_defaults()` — the same defaults the daemon and
-/// `config to-dsl` seed with — and `to_dsl` diffs against the same
+/// with `with_defaults()` - the same defaults the daemon and
+/// `config to-dsl` seed with - and `to_dsl` diffs against the same
 /// baseline, so an explicit off/zero posture survives the trip
 /// instead of collapsing into the shipped default.
 fn round_trip(toml: &str) -> (DaemonConfig, DaemonConfig) {
@@ -102,8 +102,8 @@ fn refuses_filters_with_descriptions() {
 // ---- issue #92 (defects.txt L75): [[bgp.network_route_map]] DSL round-trip ----
 
 /// A TOML config with `[[bgp.network_route_map]]` round-trips through
-/// the `.lr` DSL — the DSL emitter produces a
-/// `bgp.network_route_map { prefix = …; route_map = … }` block and
+/// the `.lr` DSL - the DSL emitter produces a
+/// `bgp.network_route_map { prefix = ...; route_map = ... }` block and
 /// the DSL parser reads it back into the same IR.
 #[test]
 fn round_trips_bgp_network_route_map_table() {
@@ -137,7 +137,7 @@ route_map = "mark"
 }
 
 /// Multiple `[[bgp.network_route_map]]` entries round-trip
-/// independently — each maps to one `bgp.network_route_map` block in
+/// independently - each maps to one `bgp.network_route_map` block in
 /// the DSL and one row in the IR. Pins the array-table shape
 /// (the DSL emitter writes one block per entry; the parser pushes
 /// one NetworkRouteMapSpec per block).
@@ -175,7 +175,7 @@ route_map = "mark2"
 // ---- [shutdown] and [bgp.peer_health] have a DSL spelling ----
 
 /// A drain configuration survives `to-dsl` instead of being dropped:
-/// the emitted `shutdown { … }` block re-parses to the same IR.
+/// the emitted `shutdown { ... }` block re-parses to the same IR.
 #[test]
 fn round_trips_shutdown_drain() {
     let toml = r#"
@@ -191,7 +191,7 @@ drain_max_wait_secs = 120
     assert_eq!(first.shutdown_drain_max_wait_secs, 120);
 }
 
-/// `[bgp.peer_health]` lowers to a nested `bgp { peer-health { … } }`
+/// `[bgp.peer_health]` lowers to a nested `bgp { peer-health { ... } }`
 /// block and round-trips, including the tuning keys.
 #[test]
 fn round_trips_peer_health_table() {
@@ -218,7 +218,7 @@ soft_degraded = 5
 // ---- issue #101: `[[filter_function]]` DSL round-trip ----
 
 /// A TOML config with `[[filter_function]]` round-trips through the
-/// `.lr` DSL — the emitter renders a `filter-function "name" { … }`
+/// `.lr` DSL - the emitter renders a `filter-function "name" { ... }`
 /// block and the DSL parser reads it back into the same IR. The
 /// shared-function preamble path was previously broken in the DSL
 /// (the `enter_array` dispatch had no `filter_function` arm), so the
@@ -285,7 +285,7 @@ body = "if net ~ [2001:1::/32, 2606:4700:4700::1111/64] then accept; reject;"
     );
 }
 
-/// A route-map `set_tag` round-trips through the `.lr` DSL — the
+/// A route-map `set_tag` round-trips through the `.lr` DSL - the
 /// emitter writes `set_tag = N` inside the `route-map` block and the
 /// DSL parser reads it back into the same IR (the config spelling
 /// behind FRR `set tag N`).
@@ -308,10 +308,10 @@ permit = true
 }
 
 /// An explicit off/zero posture survives the migration. The emitter
-/// diffs against `DaemonConfig::with_defaults()` — the same defaults
-/// the daemon seeds its own parse with — so a key the TOML file sets
+/// diffs against `DaemonConfig::with_defaults()` - the same defaults
+/// the daemon seeds its own parse with - so a key the TOML file sets
 /// to the value the *derived* zero default happens to hold (hold
-/// time 0, graceful shutdown off, an SPF hold of 0, …) is emitted as
+/// time 0, graceful shutdown off, an SPF hold of 0, ...) is emitted as
 /// the key that says so. Diffing against the derived zeros instead
 /// made the migration silently revert every one of these postures to
 /// the shipped default: the round-trip IR test stayed green because

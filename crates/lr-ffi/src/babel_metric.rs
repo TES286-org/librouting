@@ -1,4 +1,5 @@
-//! Babel metric helpers FFI (RFC 8966 §3.1, §3.4.2, §A.2.4).
+//! Babel metric helpers FFI (RFC 8966 section 3.1, section 3.4.2, section
+//! A.2.4).
 //!
 //! Stateless. Mirrors the public Rust API of `lr_babel::metric`
 //! (link cost, RTT penalty, route metric sum, the feasibility
@@ -17,13 +18,13 @@ use lr_babel::metric::{feasible, link_cost, route_metric, rtt_penalty};
 
 use crate::guarded;
 
-/// Compute the link cost from a peer's RX cost (RFC 8966 §3.4.2).
+/// Compute the link cost from a peer's RX cost (RFC 8966 section 3.4.2).
 #[no_mangle]
 pub extern "C" fn lr_babel_link_cost(rxcost: u16) -> u32 {
     guarded(|| link_cost(rxcost), 0)
 }
 
-/// The RTT-based extra link cost (RFC 8966 §A.2.4, BABEL-RTT): a
+/// The RTT-based extra link cost (RFC 8966 section A.2.4, BABEL-RTT): a
 /// linear ramp from 0 at `rtt_min_us` to `max_penalty` at
 /// `rtt_max_us`, clamped at `max_penalty` above it.
 /// `max_penalty == 0` disables the feature.
@@ -40,7 +41,7 @@ pub extern "C" fn lr_babel_rtt_penalty(
     )
 }
 
-/// Compute the total route metric: sum of link costs (RFC 8966 §3.1).
+/// Compute the total route metric: sum of link costs (RFC 8966 section 3.1).
 ///
 /// Renamed from `lr_babel_route_metric` so the unqualified name is
 /// free for the per-route field reader on `lr_babel_route_t` (the
@@ -68,7 +69,7 @@ pub unsafe extern "C" fn lr_babel_route_metric_sum(link_metrics: *const u32, cou
     )
 }
 
-/// Feasibility condition (RFC 8966 §3.2.2): a route is feasible iff
+/// Feasibility condition (RFC 8966 section 3.2.2): a route is feasible iff
 /// its (seqno, metric) pair is strictly better than the current
 /// best-known feasible metric for the same source. Returns 1 when
 /// feasible, 0 when not.
@@ -117,13 +118,13 @@ mod tests {
 
     #[test]
     fn ffi_babel_feasible() {
-        // Newer seqno → feasible.
+        // Newer seqno -> feasible.
         assert_eq!(lr_babel_feasible(10, 1000, 9, 100), 1);
-        // Same seqno, lower metric → feasible.
+        // Same seqno, lower metric -> feasible.
         assert_eq!(lr_babel_feasible(10, 50, 10, 100), 1);
-        // Same seqno, equal metric → not feasible.
+        // Same seqno, equal metric -> not feasible.
         assert_eq!(lr_babel_feasible(10, 100, 10, 100), 0);
-        // Older seqno → not feasible.
+        // Older seqno -> not feasible.
         assert_eq!(lr_babel_feasible(9, 50, 10, 100), 0);
     }
 }

@@ -1,4 +1,4 @@
-//! OSPFv3 transport kernel interop — bind the `OspfV6Transport` raw
+//! OSPFv3 transport kernel interop - bind the `OspfV6Transport` raw
 //! socket, multicast a real v3 Hello to ff02::5, and receive it back
 //! (multicast loop enabled), proving the full socket path a daemon
 //! relies on: `SO_BINDTODEVICE` scoping, group membership, hop limit 1
@@ -9,7 +9,7 @@
 //! - Skips without `CAP_NET_RAW` (the raw socket syscall returns
 //!   EPERM). CI runners don't grant this by default; run locally with
 //!   `sudo` or inside a rootless netns (`unshare -Urn`).
-//! - Runs on `lo`, which always exists — even in containers and
+//! - Runs on `lo`, which always exists - even in containers and
 //!   network namespaces.
 //!
 //! Run locally with: `sudo cargo test --test ospf6_kernel -- --ignored
@@ -26,7 +26,7 @@ use lr_ospf::packet::{
 use lr_ospf::{codec::OspfCodec, origination::finalize_v3_packet};
 use lr_osroute::ospf_transport::{OspfV6Transport, ALL_SPF_ROUTERS_V6};
 
-/// Build a minimal OSPFv3 Hello (RFC 5340 §A.3.2) with the checksum
+/// Build a minimal OSPFv3 Hello (RFC 5340 section A.3.2) with the checksum
 /// patched for the given pseudo-header endpoints.
 fn hello(router_id: u32, interface_id: u32, src: [u8; 16], dst: [u8; 16]) -> Vec<u8> {
     let pkt = OspfPacket {
@@ -67,7 +67,7 @@ fn ospf6_transport_multicast_roundtrip_on_lo() {
     sock.set_nonblocking(true).expect("nonblocking");
 
     let src = {
-        // Our link-local on lo — any link-local works as the
+        // Our link-local on lo - any link-local works as the
         // pseudo-header source for the checksum.
         let mut a = [0u8; 16];
         a[0] = 0xfe;
@@ -88,7 +88,7 @@ fn ospf6_transport_multicast_roundtrip_on_lo() {
     // Receive it back: Linux AF_INET6 raw sockets deliver the OSPF
     // packet starting at the 16-byte OSPF header (no IPv6 header).
     // The transport also reports the datagram's destination from the
-    // IPV6_PKTINFO ancillary data (armed at bind) — for this loopback
+    // IPV6_PKTINFO ancillary data (armed at bind) - for this loopback
     // multicast send it must be AllSPFRouters, the group the checksum
     // pseudo-header folds.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);

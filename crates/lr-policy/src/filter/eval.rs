@@ -3,7 +3,7 @@
 //! The evaluator is a `match` over [`crate::filter::ast::Stmt`] and
 //! [`crate::filter::ast::Expr`] with a scoped variable stack. A
 //! [`FilterContext`] provides the route-attribute accessors and the
-//! ROA table — the evaluator does not depend on `lr-bgp` directly so
+//! ROA table - the evaluator does not depend on `lr-bgp` directly so
 //! it can run on routes from any protocol.
 
 use core::fmt;
@@ -28,15 +28,15 @@ pub enum EvalResult {
     Reject(Option<String>),
     /// Filter fell through with no terminal statement. The daemon
     /// hooks map this onto the implicit verdict BIRD's filter
-    /// interpreter takes — reject (BIRD: a body that ends without
-    /// `accept`/`reject` returns the error path, which rejects) —
+    /// interpreter takes - reject (BIRD: a body that ends without
+    /// `accept`/`reject` returns the error path, which rejects) -
     /// so a fall-through drops the route in every direction. The
     /// variant stays distinct at this layer for embedders and the
     /// FFI, which may grade it differently.
     Fallthrough,
 }
 
-/// Evaluation error — always fatal for this route. Both engine
+/// Evaluation error - always fatal for this route. Both engine
 /// entries map it to [`EvalResult::Reject`] with the error text as
 /// the reason (BIRD: "If there is a runtime error in filter, the
 /// route is rejected"), so a broken filter fails closed instead of
@@ -61,7 +61,7 @@ pub struct EvalError {
 ///
 /// `#[non_exhaustive]` allows new variants (e.g. `InternalInvariant`)
 /// to land on `main` between releases without forcing every
-/// `match EvalErrorKind { … }` site to grow a new arm at every minor.
+/// `match EvalErrorKind { ... }` site to grow a new arm at every minor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EvalErrorKind {
@@ -69,7 +69,7 @@ pub enum EvalErrorKind {
     UndefinedVar(String),
     /// Assigning to a variable that was not introduced by `let`.
     AssignToUndefined(String),
-    /// Type mismatch — e.g. `int + string`. The two type names are
+    /// Type mismatch - e.g. `int + string`. The two type names are
     /// included for diagnostics.
     TypeMismatch {
         op: String,
@@ -96,11 +96,11 @@ pub enum EvalErrorKind {
     /// negative AS, etc.).
     AsnOutOfRange(i64),
     /// A u32-valued route-field assignment outside `0..=u32::MAX`
-    /// (LOCAL_PREF, MED) — reports the field, not an ASN.
+    /// (LOCAL_PREF, MED) - reports the field, not an ASN.
     FieldOutOfRange { field: &'static str, value: i64 },
     /// A community value (asn, val) where asn > u16::MAX or val > u16::MAX.
     CommunityOutOfRange { asn: i64, val: i64 },
-    /// A user-function call chain exceeded [`MAX_CALL_DEPTH`] —
+    /// A user-function call chain exceeded [`MAX_CALL_DEPTH`] -
     /// runaway recursion is rejected instead of exhausting the stack.
     CallDepthExceeded(u32),
     /// A peephole-pass invariant was violated at runtime. The peephole
@@ -169,7 +169,7 @@ impl fmt::Display for EvalErrorKind {
     }
 }
 
-/// A literal ROA state — the enum used inside `Value::RoaState`.
+/// A literal ROA state - the enum used inside `Value::RoaState`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoaStateLit {
     Valid,
@@ -209,7 +209,7 @@ pub trait FilterContext {
     fn bgp_ext_communities(&self, route: &Route) -> Vec<ExtendedCommunity>;
     /// BGP ORIGIN (`bgp.origin`): `0 = IGP`, `1 = EGP`, `2 = INCOMPLETE`.
     fn bgp_origin(&self, route: &Route) -> Option<u8>;
-    /// BGP ATOMIC_AGGREGATE (`bgp.atomic_aggregate`, RFC 4271 §5.1.6):
+    /// BGP ATOMIC_AGGREGATE (`bgp.atomic_aggregate`, RFC 4271 section 5.1.6):
     /// `true` when the marker is present, `false` when absent. The
     /// default delegates to [`lr_policy::bgp::atomic_aggregate`] so
     /// every context that backs its reads with `Route.attributes`
@@ -218,25 +218,25 @@ pub trait FilterContext {
     fn bgp_atomic_aggregate(&self, route: &Route) -> bool {
         crate::bgp::atomic_aggregate(route)
     }
-    /// BGP ORIGINATOR_ID (`bgp.originator_id`, RFC 4456 §8) as an
+    /// BGP ORIGINATOR_ID (`bgp.originator_id`, RFC 4456 section 8) as an
     /// `IpAddr::V4`; `None` when absent. The default delegates to
     /// [`lr_policy::bgp::originator_id`].
     fn bgp_originator_id(&self, route: &Route) -> Option<IpAddr> {
         crate::bgp::originator_id(route)
     }
-    /// BGP CLUSTER_LIST (`bgp.cluster_list`, RFC 4456 §8) as a
+    /// BGP CLUSTER_LIST (`bgp.cluster_list`, RFC 4456 section 8) as a
     /// `Vec<IpAddr>` in reflection order; empty when absent. The
     /// default delegates to [`lr_policy::bgp::cluster_list`].
     fn bgp_cluster_list(&self, route: &Route) -> Vec<IpAddr> {
         crate::bgp::cluster_list(route)
     }
     /// True when a CLUSTER_LIST attribute is physically present on
-    /// the route (RFC 4456 §8). Used by `defined(bgp.cluster_list)`
+    /// the route (RFC 4456 section 8). Used by `defined(bgp.cluster_list)`
     /// to distinguish "no attribute" from "present but empty".
     fn bgp_has_cluster_list(&self, route: &Route) -> bool {
         crate::bgp::has_cluster_list(route)
     }
-    /// BGP OTC (`bgp.otc`, RFC 9234 §3.1) — the 4-byte AS number
+    /// BGP OTC (`bgp.otc`, RFC 9234 section 3.1) - the 4-byte AS number
     /// that last tagged the route for customer-only propagation.
     /// `None` when the attribute is absent or malformed; `Some(0)`
     /// when present but zero. The default delegates to
@@ -245,12 +245,12 @@ pub trait FilterContext {
         crate::bgp::otc(route)
     }
     /// True when an OTC attribute is physically present on the route
-    /// (RFC 9234 §3.1). Used by `defined(bgp.otc)` to distinguish
+    /// (RFC 9234 section 3.1). Used by `defined(bgp.otc)` to distinguish
     /// "absent" from "set to zero".
     fn bgp_has_otc(&self, route: &Route) -> bool {
         crate::bgp::has_otc(route)
     }
-    /// BGP AIGP (`bgp.aigp`, RFC 7311) — the Accumulated IGP Metric
+    /// BGP AIGP (`bgp.aigp`, RFC 7311) - the Accumulated IGP Metric
     /// (the 8-byte value of the first type-1 TLV in the attribute's
     /// TLV stream). `None` when the attribute is absent or
     /// malformed; `Some(0)` when present but zero or when the
@@ -266,7 +266,7 @@ pub trait FilterContext {
         crate::bgp::has_aigp(route)
     }
     /// BGP AGGREGATOR AS number (`bgp.aggregator.asn`, RFC 4271
-    /// §5.1.7) — the AS of the BGP speaker that performed route
+    /// section 5.1.7) - the AS of the BGP speaker that performed route
     /// aggregation. `None` when the attribute is absent or malformed;
     /// `Some(0)` when present but zero. The default delegates to
     /// [`lr_policy::bgp::aggregator_asn`].
@@ -274,7 +274,7 @@ pub trait FilterContext {
         crate::bgp::aggregator_asn(route)
     }
     /// BGP AGGREGATOR speaker IP (`bgp.aggregator.speaker`,
-    /// RFC 4271 §5.1.7) — the IPv4 address of the BGP speaker that
+    /// RFC 4271 section 5.1.7) - the IPv4 address of the BGP speaker that
     /// performed route aggregation. `None` when the attribute is
     /// absent or malformed. The default delegates to
     /// [`lr_policy::bgp::aggregator_speaker`].
@@ -282,14 +282,14 @@ pub trait FilterContext {
         crate::bgp::aggregator_speaker(route)
     }
     /// True when an AGGREGATOR attribute is physically present on the
-    /// route (RFC 4271 §5.1.7). Used by `defined(bgp.aggregator.asn)`
+    /// route (RFC 4271 section 5.1.7). Used by `defined(bgp.aggregator.asn)`
     /// to distinguish "absent" from "set to zero". Both `asn` and
     /// `speaker` share the same presence, so this probe serves
     /// either field.
     fn bgp_has_aggregator(&self, route: &Route) -> bool {
         crate::bgp::has_aggregator(route)
     }
-    /// BGP PMSI Tunnel attribute (`bgp.pmsi_tunnel`, RFC 6514 §5) —
+    /// BGP PMSI Tunnel attribute (`bgp.pmsi_tunnel`, RFC 6514 section 5) -
     /// the typed view the policy layer surfaces (Flags, Tunnel
     /// Type, the 20-bit MPLS label, the variable-length Tunnel
     /// Identifier). `None` when the attribute is absent or
@@ -298,7 +298,7 @@ pub trait FilterContext {
     ///
     /// The filter DSL surfaces this attribute as a `Bool`
     /// (`bgp.pmsi_tunnel`) read through [`Self::bgp_has_pmsi_tunnel`],
-    /// not through this accessor — the latter collapses "absent"
+    /// not through this accessor - the latter collapses "absent"
     /// and "malformed" together, but the former keeps "present but
     /// malformed" defined so a partial-bit UPDATE from a non-MVPN
     /// peer does not get a false `defined()` read.
@@ -306,13 +306,13 @@ pub trait FilterContext {
         crate::bgp::pmsi_tunnel(route)
     }
     /// True when a PMSI Tunnel attribute is physically present on
-    /// the route (RFC 6514 §5). Used by `defined(bgp.pmsi_tunnel)`
+    /// the route (RFC 6514 section 5). Used by `defined(bgp.pmsi_tunnel)`
     /// to distinguish "absent" from "present but malformed".
     fn bgp_has_pmsi_tunnel(&self, route: &Route) -> bool {
         crate::bgp::has_pmsi_tunnel(route)
     }
-    /// The route's primary OSPF metric (`ospf.metric1`, RFC 2328 §16 /
-    /// RFC 5340 §4.1) — the SPF cost for intra-area and inter-area
+    /// The route's primary OSPF metric (`ospf.metric1`, RFC 2328 section 16 /
+    /// RFC 5340 section 4.1) - the SPF cost for intra-area and inter-area
     /// routes, the cost-plus-external-metric for type-1 external
     /// routes, and the cost alone for type-2 external routes.
     /// `None` when the route is not OSPF (so the canonical BIRD idiom
@@ -322,28 +322,27 @@ pub trait FilterContext {
     fn ospf_metric1(&self, route: &Route) -> Option<u32> {
         crate::ospf::metric1(route)
     }
-    /// True when the route is an OSPFv2 / OSPFv3 route and therefore
-    /// carries a primary OSPF metric (RFC 2328 §16 / RFC 5340 §4.1).
-    /// Used by `defined(ospf.metric1)` to distinguish "non-OSPF
-    /// route" from "OSPF route with metric 0" (the latter is
-    /// defined). The default delegates to [`crate::ospf::has_metric1`].
+    /// True when the route is an OSPFv2 / OSPFv3 route and therefore carries a
+    /// primary OSPF metric (RFC 2328 section 16 / RFC 5340 section 4.1). Used
+    /// by `defined(ospf.metric1)` to distinguish "non-OSPF route" from "OSPF
+    /// route with metric 0" (the latter is defined). The default delegates to
+    /// [`crate::ospf::has_metric1`].
     fn ospf_has_metric1(&self, route: &Route) -> bool {
         crate::ospf::has_metric1(route)
     }
-    /// The route's type-2 external OSPF metric (`ospf.metric2`, RFC
-    /// 2328 §16.4 / RFC 5340 §4.8.5) — the E-bit-set LSA metric the
-    /// §16.4 (6) type-2 preference ranks against. `None` when the
-    /// route is not a type-2 external — non-OSPF routes, OSPF
-    /// intra-area / inter-area routes, and OSPF type-1 external
-    /// routes (the OSPF route computation only attaches the
-    /// `LrOspfMetric2` attribute for type-2 externals). `Some(0)`
-    /// for a type-2 external with metric 0. The default delegates
-    /// to [`crate::ospf::metric2`].
+    /// The route's type-2 external OSPF metric (`ospf.metric2`, RFC 2328
+    /// section 16.4 / RFC 5340 section 4.8.5) - the E-bit-set LSA metric the
+    /// section 16.4 (6) type-2 preference ranks against. `None` when the route
+    /// is not a type-2 external - non-OSPF routes, OSPF intra-area / inter-area
+    /// routes, and OSPF type-1 external routes (the OSPF route computation only
+    /// attaches the `LrOspfMetric2` attribute for type-2 externals). `Some(0)`
+    /// for a type-2 external with metric 0. The default delegates to
+    /// [`crate::ospf::metric2`].
     fn ospf_metric2(&self, route: &Route) -> Option<u32> {
         crate::ospf::metric2(route)
     }
     /// True when the route is an OSPFv2 / OSPFv3 type-2 external
-    /// route (RFC 2328 §16.4 / RFC 5340 §4.8.5) and therefore
+    /// route (RFC 2328 section 16.4 / RFC 5340 section 4.8.5) and therefore
     /// carries a secondary OSPF metric. Used by
     /// `defined(ospf.metric2)` to distinguish "not a type-2
     /// external" from "type-2 external with metric 0" (the latter
@@ -352,17 +351,15 @@ pub trait FilterContext {
     fn ospf_has_metric2(&self, route: &Route) -> bool {
         crate::ospf::has_metric2(route)
     }
-    /// The route's external route tag (`ospf.tag`, RFC 2328 §A.4.5
-    /// bullet h / RFC 3101 §2.3 / RFC 5340 §A.4.7 T bit / RFC 8362
-    /// §3.6 External-Prefix sub-TLV 3) — the 32-bit tag carried in
-    /// type-5 / type-7 AS-external-LSA bodies. `None` when the
-    /// route carries no tag — a non-OSPF route, an OSPF intra-area
-    /// / inter-area route, or a v3 external without the T bit set.
-    /// `Some(0)` for a v2 external with a zero tag (the v2 LSA
-    /// body always carries a 4-byte tag field, zero being
-    /// well-formed per RFC 2328 §A.4.5) or a v3 external with the
-    /// T bit set and a zero tag. The default delegates to
-    /// [`crate::ospf::tag`].
+    /// The route's external route tag (`ospf.tag`, RFC 2328 section A.4.5
+    /// bullet h / RFC 3101 section 2.3 / RFC 5340 section A.4.7 T bit / RFC
+    /// 8362 section 3.6 External-Prefix sub-TLV 3) - the 32-bit tag carried in
+    /// type-5 / type-7 AS-external-LSA bodies. `None` when the route carries no
+    /// tag - a non-OSPF route, an OSPF intra-area / inter-area route, or a v3
+    /// external without the T bit set. `Some(0)` for a v2 external with a zero
+    /// tag (the v2 LSA body always carries a 4-byte tag field, zero being
+    /// well-formed per RFC 2328 section A.4.5) or a v3 external with the T bit
+    /// set and a zero tag. The default delegates to [`crate::ospf::tag`].
     fn ospf_tag(&self, route: &Route) -> Option<u32> {
         crate::ospf::tag(route)
     }
@@ -376,42 +373,42 @@ pub trait FilterContext {
         crate::ospf::has_tag(route)
     }
     /// The route's OSPF advertising-router ID (`ospf.router_id`,
-    /// RFC 2328 §A.4 `Advertising Router` field / RFC 5340 §A.4
-    /// the same field on every v3 LSA) — the 32-bit OSPF
+    /// RFC 2328 section A.4 `Advertising Router` field / RFC 5340 section A.4
+    /// the same field on every v3 LSA) - the 32-bit OSPF
     /// Router-ID of the router that originated the LSA the route
     /// was computed from (the Router-LSA's advertising router
     /// for intra-area stub routes; the Network-LSA's advertising
-    /// router — the DR — for intra-area transit routes; the
-    /// summary-LSA's advertising router — the ABR — for
+    /// router - the DR - for intra-area transit routes; the
+    /// summary-LSA's advertising router - the ABR - for
     /// inter-area routes; the AS-external-LSA's advertising
-    /// router — the ASBR — for external routes). `None` when the
+    /// router - the ASBR - for external routes). `None` when the
     /// route is not OSPF, or the OSPF route computation could not
     /// identify the originating LSA's advertising router (a
     /// defensive fallback; the LSA header always carries the
-    /// field per RFC 2328 §A.4, so the OSPF route computation
+    /// field per RFC 2328 section A.4, so the OSPF route computation
     /// populates it for every received OSPF route). `Some(0)`
     /// is a meaningful value (a router may legally carry
-    /// Router-ID 0.0.0.0, though RFC 2328 §3.1.b recommends a
+    /// Router-ID 0.0.0.0, though RFC 2328 section 3.1.b recommends a
     /// non-zero value). The default delegates to
     /// [`crate::ospf::router_id`].
     fn ospf_router_id(&self, route: &Route) -> Option<u32> {
         crate::ospf::router_id(route)
     }
     /// True when the route is an OSPFv2 / OSPFv3 route with a
-    /// known originating LSA's advertising router (RFC 2328 §A.4 /
-    /// RFC 5340 §A.4). Used by `defined(ospf.router_id)` to
+    /// known originating LSA's advertising router (RFC 2328 section A.4 /
+    /// RFC 5340 section A.4). Used by `defined(ospf.router_id)` to
     /// distinguish "no attribute" (a non-OSPF route, or an OSPF
     /// route whose computation could not identify the
     /// originating LSA's advertising router) from "attribute
     /// present but zero" (an OSPF route whose originator carries
-    /// Router-ID 0.0.0.0 — RFC 2328 §3.1.b recommends non-zero
+    /// Router-ID 0.0.0.0 - RFC 2328 section 3.1.b recommends non-zero
     /// but does not forbid it). The default delegates to
     /// [`crate::ospf::has_router_id`].
     fn ospf_has_router_id(&self, route: &Route) -> bool {
         crate::ospf::has_router_id(route)
     }
     /// The route's primary Babel metric (`babel.metric`, RFC 8966
-    /// §3.2 + §3.4.3 — the value the Update TLV advertised,
+    /// section 3.2 + section 3.4.3 - the value the Update TLV advertised,
     /// folded into `route.preference.metric` by the Babel route
     /// computation after applying the receiver-side link cost).
     /// `None` when the route is not Babel (so the canonical BIRD
@@ -421,7 +418,7 @@ pub trait FilterContext {
     fn babel_metric(&self, route: &Route) -> Option<u32> {
         crate::babel::metric(route)
     }
-    /// True when the route is a Babel route (RFC 8966 §3.2) and
+    /// True when the route is a Babel route (RFC 8966 section 3.2) and
     /// therefore carries a primary Babel metric. Used by
     /// `defined(babel.metric)` to distinguish "non-Babel route"
     /// from "Babel route with metric 0" (the latter is defined).
@@ -429,21 +426,21 @@ pub trait FilterContext {
     fn babel_has_metric(&self, route: &Route) -> bool {
         crate::babel::has_metric(route)
     }
-    /// The route's Babel seqno (`babel.seqno`, RFC 8966 §3.2 +
-    /// §4.6.9 — the 16-bit unsigned sequence number carried in
+    /// The route's Babel seqno (`babel.seqno`, RFC 8966 section 3.2 +
+    /// section 4.6.9 - the 16-bit unsigned sequence number carried in
     /// every Update TLV, the source's sequence number the
-    /// feasibility machinery ranks against per RFC 8966 §3.4.2).
+    /// feasibility machinery ranks against per RFC 8966 section 3.4.2).
     /// `None` when the route is not Babel (the Babel route
     /// computation only attaches the `LrBabelSeqno` attribute for
     /// Babel routes). `Some(0)` for a Babel route with seqno 0
-    /// (RFC 8966 §3.1 treats 0 as a valid sequence number — the
+    /// (RFC 8966 section 3.1 treats 0 as a valid sequence number - the
     /// wrapping arithmetic ranks against it the same as any
     /// other value). The default delegates to
     /// [`crate::babel::seqno`].
     fn babel_seqno(&self, route: &Route) -> Option<u16> {
         crate::babel::seqno(route)
     }
-    /// True when the route is a Babel route (RFC 8966 §3.2) and
+    /// True when the route is a Babel route (RFC 8966 section 3.2) and
     /// therefore carries a Babel seqno attribute. Used by
     /// `defined(babel.seqno)` to distinguish "non-Babel route"
     /// from "Babel route with seqno 0" (the latter is defined).
@@ -452,23 +449,23 @@ pub trait FilterContext {
         crate::babel::has_seqno(route)
     }
     /// The route's Babel Router-ID (`babel.router_id`, RFC 8966
-    /// §3.2 + §4.6.8 — the 64-bit EUI-64-style Router-ID carried
+    /// section 3.2 + section 4.6.8 - the 64-bit EUI-64-style Router-ID carried
     /// in every Update TLV's Router-Id TLV, identifying the
     /// router that originated the route's source). `None` when
     /// the route is not Babel (the Babel route computation is the
     /// only producer of the `LrBabelRouterId` attribute). `Some(0)`
-    /// is a meaningful value — a Babel source may legally carry
+    /// is a meaningful value - a Babel source may legally carry
     /// Router-ID 0. The default delegates to
     /// [`crate::babel::router_id`].
     fn babel_router_id(&self, route: &Route) -> Option<u64> {
         crate::babel::router_id(route)
     }
-    /// True when the route is a Babel route (RFC 8966 §3.2) with a
+    /// True when the route is a Babel route (RFC 8966 section 3.2) with a
     /// known source Router-ID and therefore carries a Babel
     /// router-id attribute. Used by `defined(babel.router_id)` to
     /// distinguish "no attribute" (a non-Babel route) from
     /// "attribute present but zero" (a Babel route whose source
-    /// claims Router-ID 0 — RFC 8966 §3.1 does not forbid it; the
+    /// claims Router-ID 0 - RFC 8966 section 3.1 does not forbid it; the
     /// EUI-64 form discourages it but the protocol accepts any
     /// 64-bit value). The default delegates to
     /// [`crate::babel::has_router_id`].
@@ -485,62 +482,62 @@ pub trait FilterContext {
     }
     /// true when the route carries partial-transit LRXP
     /// forwarding material (the attribute crossed a non-lr hop,
-    /// design §7).
+    /// design section 7).
     #[cfg(feature = "exchange-plane")]
     fn lrxp_partial_transit(&self, route: &Route) -> bool {
         crate::lrxp::partial_transit(route)
     }
     /// the sender's best-path rank for this path among
-    /// its alternates (design §5.1: 1 = the path the sender itself
+    /// its alternates (design section 5.1: 1 = the path the sender itself
     /// uses). `0` when the route carries no verified hint record.
     #[cfg(feature = "exchange-plane")]
     fn lrxp_hint_rank(&self, route: &Route) -> u8 {
         crate::lrxp::hint_rank(route)
     }
     /// the sender's route-flap figure of merit (design
-    /// §5.1: 0 when damping is off). `0` when absent.
+    /// section 5.1: 0 when damping is off). `0` when absent.
     #[cfg(feature = "exchange-plane")]
     fn lrxp_hint_damp_fom(&self, route: &Route) -> u16 {
         crate::lrxp::hint_damp_fom(route)
     }
     /// the sender's IGP cost to this path's next hop
-    /// (design §5.1). `0` when absent.
+    /// (design section 5.1). `0` when absent.
     #[cfg(feature = "exchange-plane")]
     fn lrxp_hint_igp_cost(&self, route: &Route) -> u32 {
         crate::lrxp::hint_igp_cost(route)
     }
     /// the sender's RFC 9234 role claim for this session
-    /// (design §5.2: advisory). `255` (unspecified) when absent.
+    /// (design section 5.2: advisory). `255` (unspecified) when absent.
     #[cfg(feature = "exchange-plane")]
     fn lrxp_policy_role(&self, route: &Route) -> u8 {
         crate::lrxp::policy_role(route)
     }
     /// the sender's SipHash-2-4 import-filter digest as a
-    /// lowercase hex string (design §5.2). Empty string when absent.
+    /// lowercase hex string (design section 5.2). Empty string when absent.
     #[cfg(feature = "exchange-plane")]
     fn lrxp_policy_import_digest_hex(&self, route: &Route) -> String {
         crate::lrxp::policy_import_digest_hex(route)
     }
     /// the sender's SipHash-2-4 export-filter digest as a
-    /// lowercase hex string (design §5.2). Empty string when absent.
+    /// lowercase hex string (design section 5.2). Empty string when absent.
     #[cfg(feature = "exchange-plane")]
     fn lrxp_policy_export_digest_hex(&self, route: &Route) -> String {
         crate::lrxp::policy_export_digest_hex(route)
     }
     /// the origin AS the attestation authorises (design
-    /// §5.3). `0` when absent.
+    /// section 5.3). `0` when absent.
     #[cfg(feature = "exchange-plane")]
     fn lrxp_origin_as(&self, route: &Route) -> u32 {
         crate::lrxp::origin_as(route)
     }
     /// the maximum prefix length the origin authorises
-    /// (design §5.3). `0` when absent.
+    /// (design section 5.3). `0` when absent.
     #[cfg(feature = "exchange-plane")]
     fn lrxp_origin_max_valid_len(&self, route: &Route) -> u8 {
         crate::lrxp::origin_max_valid_len(route)
     }
     /// the absolute timestamp after which the record
-    /// expires (design §5.3). `0` when absent.
+    /// expires (design section 5.3). `0` when absent.
     #[cfg(feature = "exchange-plane")]
     fn lrxp_origin_expiry(&self, route: &Route) -> u32 {
         crate::lrxp::origin_expiry(route)
@@ -550,15 +547,15 @@ pub trait FilterContext {
     fn roa_state(&self, route: &Route) -> RoaStateLit;
 
     // --- Mutators ---
-    /// Set the BGP LOCAL_PREF (RFC 4271 §5.1.5).
+    /// Set the BGP LOCAL_PREF (RFC 4271 section 5.1.5).
     fn set_bgp_local_pref(&self, route: &mut Route, value: u32);
-    /// Set the BGP MULTI_EXIT_DISC (RFC 4271 §4.2.4).
+    /// Set the BGP MULTI_EXIT_DISC (RFC 4271 section 4.2.4).
     fn set_bgp_med(&self, route: &mut Route, value: u32);
     /// Set the BGP NEXT_HOP.
     fn set_bgp_next_hop(&self, route: &mut Route, value: IpAddr);
-    /// Prepend one AS to the AS_PATH (RFC 4271 §4.3).
+    /// Prepend one AS to the AS_PATH (RFC 4271 section 4.3).
     fn bgp_as_path_prepend(&self, route: &mut Route, asn: Asn);
-    /// Add one community (RFC 1997 §4). Duplicates are not added.
+    /// Add one community (RFC 1997 section 4). Duplicates are not added.
     fn bgp_communities_add(&self, route: &mut Route, asn: Asn, value: u16);
     /// Replace the whole COMMUNITIES attribute. An empty set drops the
     /// attribute entirely (BIRD semantics for `delete` leaving
@@ -575,7 +572,7 @@ pub trait FilterContext {
     fn set_bgp_ext_communities(&self, route: &mut Route, set: Vec<ExtendedCommunity>);
 }
 
-/// Internal control-flow signal — `Continue` keeps evaluating the
+/// Internal control-flow signal - `Continue` keeps evaluating the
 /// current statement list; `Accept` / `Reject(reason)` short-circuits
 /// to the filter's outermost verdict.
 enum ControlFlow {
@@ -587,7 +584,7 @@ enum ControlFlow {
     Return(Option<Value>),
 }
 
-/// Variable stack entry — `let` introduces one; `Block` pushes a
+/// Variable stack entry - `let` introduces one; `Block` pushes a
 /// new scope frame.
 struct Scope {
     vars: std::collections::BTreeMap<String, Value>,
@@ -602,16 +599,16 @@ impl Scope {
 }
 
 /// Maximum user-function call depth. A call chain deeper than this
-/// aborts evaluation with [`EvalErrorKind::CallDepthExceeded`] —
+/// aborts evaluation with [`EvalErrorKind::CallDepthExceeded`] -
 /// runaway recursion must not exhaust the thread stack.
 pub const MAX_CALL_DEPTH: u32 = 64;
 
-/// The evaluator state — a scope stack, the route under evaluation
+/// The evaluator state - a scope stack, the route under evaluation
 /// and the user functions (D3.1) declared on the same filter.
 struct Evaluator<'a, C: FilterContext + ?Sized> {
     ctx: &'a C,
     scopes: Vec<Scope>,
-    /// User functions by name — shared with the tree-walking
+    /// User functions by name - shared with the tree-walking
     /// fallbacks the VM runs (`EvalTree`, dynamic `Match` items,
     /// `Defined` over a dynamic expression), so both engines resolve
     /// the same declarations. Borrowed, not owned: the table is built
@@ -624,7 +621,7 @@ struct Evaluator<'a, C: FilterContext + ?Sized> {
     /// body (BIRD: terminates the whole filter). Consumed by the
     /// top-level loop after the current statement.
     pending_verdict: Option<ControlFlow>,
-    /// Offset → (line, col) table for the filter source — eval errors
+    /// Offset -> (line, col) table for the filter source - eval errors
     /// are built with real positions instead of `line 0 col 0`.
     line_index: &'a LineIndex,
 }
@@ -646,11 +643,11 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
 ///
 /// A verdict latched by `accept` / `reject` inside a user-function
 /// body (BIRD: terminates the whole filter) is consumed after the
-/// statement that caused it — including when that statement is the
+/// statement that caused it - including when that statement is the
 /// last one, which previously dropped the verdict and fell through
 /// (fail-open). A latch that fires while the statement's own
 /// expressions are being evaluated overrides the statement's own
-/// flow, so `reject with admit();` accepts — the same verdict the VM
+/// flow, so `reject with admit();` accepts - the same verdict the VM
 /// returns, whose instruction loop never reaches the reject.
 pub fn evaluate(filter: &Filter, route: &mut Route, ctx: &dyn FilterContext) -> EvalResult {
     let functions: std::collections::BTreeMap<String, FunctionDecl> = filter
@@ -676,7 +673,7 @@ pub fn evaluate(filter: &Filter, route: &mut Route, ctx: &dyn FilterContext) -> 
                 // checks the latch before every instruction, so the
                 // reject / return after the `CallFn` never executes
                 // there; the interpreter must agree or the two engines
-                // disagree — `bytecode.rs` forbids that.
+                // disagree - `bytecode.rs` forbids that.
                 if let Some(v) = ev.pending_verdict.take() {
                     return match v {
                         ControlFlow::Accept => EvalResult::Accept,
@@ -690,7 +687,7 @@ pub fn evaluate(filter: &Filter, route: &mut Route, ctx: &dyn FilterContext) -> 
                     ControlFlow::Reject(reason) => return EvalResult::Reject(reason),
                     ControlFlow::Return(_) => {
                         tracing::debug!(
-                            "filter '{}': return outside a user function — no verdict",
+                            "filter '{}': return outside a user function - no verdict",
                             filter.name
                         );
                         return EvalResult::Fallthrough;
@@ -743,7 +740,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
 
     fn eval_stmt(&mut self, stmt: &Stmt, route: &mut Route) -> Result<ControlFlow, EvalError> {
         // A verdict latched earlier (a user-function body hit
-        // `accept` / `reject`) terminates the whole filter — every
+        // `accept` / `reject`) terminates the whole filter - every
         // later statement is a no-op. Mirrors the VM, whose
         // `run_code` returns as soon as a `CallFn` latches, so the
         // instructions after it never execute (in particular, no
@@ -836,7 +833,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             Stmt::AssignRouteField { field, value, span } => {
                 let v = self.eval_expr(value, route)?;
                 // The RHS may have called a user function that
-                // latched a verdict — the write must not land after
+                // latched a verdict - the write must not land after
                 // a `reject` (VM parity: the `AssignField`
                 // instruction after a latching `CallFn` never runs).
                 if self.pending_verdict.is_some() {
@@ -876,7 +873,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
 
     fn eval_expr(&mut self, expr: &Expr, route: &mut Route) -> Result<Value, EvalError> {
         // Sub-expressions after a latched verdict evaluate to a
-        // placeholder without side effects — the VM returns from
+        // placeholder without side effects - the VM returns from
         // `run_code` the moment a `CallFn` latches, so the rest of
         // the enclosing expression's instructions never run; the
         // value produced here is unobservable because the verdict
@@ -991,7 +988,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                     if let Expr::PrefixSet { prefix, ge, le, .. } = it {
                         // A prefix pattern matches a prefix scrutinee
                         // (sub-prefix, `{ge,le}` range) and an address
-                        // scrutinee (containment — the range qualifies
+                        // scrutinee (containment - the range qualifies
                         // prefix lengths and an address carries none,
                         // the containment BIRD's `ipa_in_netX` gives
                         // `ip ~ prefix` in `val_in_range`).
@@ -1016,7 +1013,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             Expr::PrefixSet { prefix, ge, le, .. } => {
                 match lhs {
                     Value::Prefix(p) => Ok(prefix_set_matches(prefix, *ge, *le, p)),
-                    // The address form of the containment above —
+                    // The address form of the containment above -
                     // `bgp.next_hop ~ 10.0.0.0/8`.
                     Value::Ip(a) => Ok(prefix.contains(a)),
                     _ => Ok(false),
@@ -1029,14 +1026,14 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
         }
     }
 
-    /// Attribute presence for one route-field kind — the single
+    /// Attribute presence for one route-field kind - the single
     /// source both the tree-walking `defined()` and the bytecode VM
     /// consult.
     fn field_present(&self, kind: RouteFieldKind, route: &Route) -> bool {
         match kind {
             // Always carried by the route model itself.
             RouteFieldKind::Net | RouteFieldKind::Proto | RouteFieldKind::Source => true,
-            // Computed on demand — always resolvable.
+            // Computed on demand - always resolvable.
             RouteFieldKind::RoaState => true,
             RouteFieldKind::BgpLocalPref => self.ctx.bgp_local_pref(route).is_some(),
             RouteFieldKind::BgpMed => self.ctx.bgp_med(route).is_some(),
@@ -1051,30 +1048,30 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 !self.ctx.bgp_large_communities(route).is_empty()
             }
             RouteFieldKind::BgpExtCommunities => !self.ctx.bgp_ext_communities(route).is_empty(),
-            // RFC 4271 §5.1.6: ATOMIC_AGGREGATE is a presence marker.
+            // RFC 4271 section 5.1.6: ATOMIC_AGGREGATE is a presence marker.
             RouteFieldKind::BgpAtomicAggregate => self.ctx.bgp_atomic_aggregate(route),
-            // RFC 4456 §8: ORIGINATOR_ID is present iff the accessor
+            // RFC 4456 section 8: ORIGINATOR_ID is present iff the accessor
             // returns Some(_). CLUSTER_LIST distinguishes "no
             // attribute" from "present but empty" via the
-            // bgp_has_cluster_list helper — an empty-but-present list
+            // bgp_has_cluster_list helper - an empty-but-present list
             // still counts as defined (matches BIRD's `defined()`
             // on a `clist`).
             RouteFieldKind::BgpOriginatorId => self.ctx.bgp_originator_id(route).is_some(),
             RouteFieldKind::BgpClusterList => self.ctx.bgp_has_cluster_list(route),
-            // RFC 9234 §3.1: OTC presence is `has_otc` (the
-            // attribute is on the route), not `otc().is_some()` —
+            // RFC 9234 section 3.1: OTC presence is `has_otc` (the
+            // attribute is on the route), not `otc().is_some()` -
             // the latter collapses "absent" and "malformed" together
             // but the former keeps "present but zero" defined.
             RouteFieldKind::BgpOtc => self.ctx.bgp_has_otc(route),
             // RFC 7311: AIGP presence is `has_aigp` (the attribute
-            // is on the route), not `aigp().is_some()` — the latter
+            // is on the route), not `aigp().is_some()` - the latter
             // collapses "absent" and "malformed" together but the
             // former keeps "present but zero" (and the empty-value
             // field case) defined.
             RouteFieldKind::BgpAigp => self.ctx.bgp_has_aigp(route),
-            // RFC 4271 §5.1.7: AGGREGATOR presence is
+            // RFC 4271 section 5.1.7: AGGREGATOR presence is
             // `has_aggregator` (the attribute is on the route), not
-            // `aggregator_asn().is_some()` — the latter collapses
+            // `aggregator_asn().is_some()` - the latter collapses
             // "absent" and "malformed" together but the former keeps
             // "present but zero" defined. Both `asn` and `speaker`
             // share the same physical presence, so one probe serves
@@ -1082,52 +1079,51 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             RouteFieldKind::BgpAggregatorAsn | RouteFieldKind::BgpAggregatorSpeaker => {
                 self.ctx.bgp_has_aggregator(route)
             }
-            // RFC 6514 §5: PMSI Tunnel presence is
+            // RFC 6514 section 5: PMSI Tunnel presence is
             // `has_pmsi_tunnel` (the attribute is on the route),
-            // not `pmsi_tunnel().is_some()` — the latter collapses
+            // not `pmsi_tunnel().is_some()` - the latter collapses
             // "absent" and "malformed" together but the former
             // keeps "present but malformed" defined (matches
             // BIRD's `defined(bgp_pmsi_tunnel)` on a partial-bit
             // UPDATE from a non-MVPN peer).
             RouteFieldKind::BgpPmsiTunnel => self.ctx.bgp_has_pmsi_tunnel(route),
-            // RFC 2328 §16 / RFC 5340 §4.1: `ospf.metric1` presence
-            // is `has_metric1` (the route is an OSPFv2 / OSPFv3
-            // route), not `metric1().is_some()` — the two agree on
-            // the OSPF case (both true), but `has_metric1` keeps an
-            // OSPF route with cost 0 defined so the canonical idiom
-            // `if defined(ospf.metric1) then accept;` does not drop
-            // a cost-0 OSPF route.
+            // RFC 2328 section 16 / RFC 5340 section 4.1: `ospf.metric1`
+            // presence is `has_metric1` (the route is an OSPFv2 / OSPFv3
+            // route), not `metric1().is_some()` - the two agree on the OSPF
+            // case (both true), but `has_metric1` keeps an OSPF route with cost
+            // 0 defined so the canonical idiom
+            // `if defined(ospf.metric1) then accept;` does not drop a cost-0
+            // OSPF route.
             RouteFieldKind::OspfMetric1 => self.ctx.ospf_has_metric1(route),
-            // RFC 2328 §16.4 / RFC 5340 §4.8.5: `ospf.metric2` presence
-            // is `has_metric2` (the route is an OSPFv2 / OSPFv3
-            // type-2 external route), not `metric2().is_some()` — the
-            // two agree on the type-2-external case (both true), but
-            // `has_metric2` keeps a type-2 external with metric 0
-            // defined so the canonical idiom `if defined(ospf.metric2)
-            // then accept;` does not drop a metric-0 type-2 external.
+            // RFC 2328 section 16.4 / RFC 5340 section 4.8.5: `ospf.metric2`
+            // presence is `has_metric2` (the route is an OSPFv2 / OSPFv3 type-2
+            // external route), not `metric2().is_some()` - the two agree on the
+            // type-2-external case (both true), but `has_metric2` keeps a
+            // type-2 external with metric 0 defined so the canonical idiom
+            // `if defined(ospf.metric2) then accept;` does not drop a metric-0
+            // type-2 external.
             RouteFieldKind::OspfMetric2 => self.ctx.ospf_has_metric2(route),
-            // RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3 / RFC 5340 §A.4.7
-            // T bit / RFC 8362 §3.6 External-Prefix sub-TLV 3:
-            // `ospf.tag` presence is `has_tag` (the route is an OSPFv2
-            // / OSPFv3 external route with a non-`None` `Route::tag`),
-            // not `tag().is_some()` — the two agree, but `has_tag`
-            // spells the contract: a v2 external always surfaces
-            // `Some(t)` (the v2 LSA body always carries a 4-byte tag
-            // field, zero being well-formed per RFC 2328 §A.4.5), so
-            // `defined(ospf.tag)` is true even when the tag is zero;
-            // a v3 external surfaces `Some(t)` only when the T bit /
-            // sub-TLV is present, so `defined(ospf.tag)` distinguishes
-            // "no tag" (T bit clear) from "tag of zero" (T bit set,
-            // value 0). For non-OSPF routes, `has_tag` is false.
+            // RFC 2328 section A.4.5 bullet h / RFC 3101 section 2.3 / RFC 5340
+            // section A.4.7 T bit / RFC 8362 section 3.6 External-Prefix
+            // sub-TLV 3: `ospf.tag` presence is `has_tag` (the route is an
+            // OSPFv2 / OSPFv3 external route with a non-`None` `Route::tag`),
+            // not `tag().is_some()` - the two agree, but `has_tag` spells the
+            // contract: a v2 external always surfaces `Some(t)` (the v2 LSA
+            // body always carries a 4-byte tag field, zero being well-formed
+            // per RFC 2328 section A.4.5), so `defined(ospf.tag)` is true even
+            // when the tag is zero; a v3 external surfaces `Some(t)` only when
+            // the T bit / sub-TLV is present, so `defined(ospf.tag)`
+            // distinguishes "no tag" (T bit clear) from "tag of zero" (T bit
+            // set, value 0). For non-OSPF routes, `has_tag` is false.
             RouteFieldKind::OspfTag => self.ctx.ospf_has_tag(route),
-            // RFC 2328 §A.4 `Advertising Router` field / RFC 5340
-            // §A.4 the same field on every v3 LSA: `ospf.router_id`
+            // RFC 2328 section A.4 `Advertising Router` field / RFC 5340
+            // section A.4 the same field on every v3 LSA: `ospf.router_id`
             // presence is `has_router_id` (the route is an OSPFv2 /
             // OSPFv3 route with a known originating LSA's
-            // advertising router), not `router_id().is_some()` —
+            // advertising router), not `router_id().is_some()` -
             // the two agree on the present-with-non-zero case
             // (both true), but the distinction matters when a
-            // router carries Router-ID 0.0.0.0 (RFC 2328 §3.1.b
+            // router carries Router-ID 0.0.0.0 (RFC 2328 section 3.1.b
             // recommends non-zero but does not forbid it):
             // `has_router_id` keeps "OSPF route with Router-ID 0"
             // defined so the canonical idiom `if
@@ -1135,36 +1131,36 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // then accept;` does not drop such a route. For
             // non-OSPF routes, `has_router_id` is false.
             RouteFieldKind::OspfRouterId => self.ctx.ospf_has_router_id(route),
-            // RFC 8966 §3.2 + §3.4.3: `babel.metric` presence is
+            // RFC 8966 section 3.2 + section 3.4.3: `babel.metric` presence is
             // `has_metric` (the route is a Babel route), not
-            // `metric().is_some()` — the two agree on the Babel
+            // `metric().is_some()` - the two agree on the Babel
             // case (both true), but `has_metric` keeps a Babel
             // route with cost 0 defined so the canonical idiom
             // `if defined(babel.metric) then accept;` does not drop
             // a cost-0 Babel route. The same shape `ospf.metric1`
             // exposes for the OSPF primary-metric presence probe.
             RouteFieldKind::BabelMetric => self.ctx.babel_has_metric(route),
-            // RFC 8966 §3.2 + §4.6.9: `babel.seqno` presence is
+            // RFC 8966 section 3.2 + section 4.6.9: `babel.seqno` presence is
             // `has_seqno` (the route is a Babel route with the
             // `LrBabelSeqno` attribute), not `seqno().is_some()`
-            // — the two agree on the Babel case (both true), but
+            // - the two agree on the Babel case (both true), but
             // `has_seqno` keeps a Babel route with seqno 0 defined
             // so the canonical idiom `if defined(babel.seqno)
             // then accept;` does not drop a seqno-0 Babel route
-            // (RFC 8966 §3.1 treats 0 as a valid sequence number
-            // — the wrapping arithmetic ranks against it the
+            // (RFC 8966 section 3.1 treats 0 as a valid sequence number
+            // - the wrapping arithmetic ranks against it the
             // same as any other value). For non-Babel routes,
             // `has_seqno` is false. The same shape
             // `ospf.metric2` exposes for the OSPF type-2-external
             // metric presence probe.
             RouteFieldKind::BabelSeqno => self.ctx.babel_has_seqno(route),
-            // RFC 8966 §3.2 + §4.6.8: `babel.router_id` presence
+            // RFC 8966 section 3.2 + section 4.6.8: `babel.router_id` presence
             // is `has_router_id` (the route is a Babel route with
             // the `LrBabelRouterId` attribute), not
-            // `router_id().is_some()` — the two agree on the
+            // `router_id().is_some()` - the two agree on the
             // present-with-non-zero case (both true), but the
             // distinction matters when a Babel source carries
-            // Router-ID 0 (RFC 8966 §3.1 does not forbid it):
+            // Router-ID 0 (RFC 8966 section 3.1 does not forbid it):
             // `has_router_id` keeps "Babel route with Router-ID
             // 0" defined so the canonical idiom `if
             // defined(babel.router_id) && babel.router_id == 0
@@ -1178,7 +1174,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // iff the route carries an LRXP store of any kind. The
             // per-record fields (`hint.rank`, `policy.role`, etc.)
             // are defined iff the route carries a verified store AND
-            // the corresponding record class is present in it — a
+            // the corresponding record class is present in it - a
             // partial-transit store or a verified store without the
             // record class reads as absent.
             #[cfg(feature = "exchange-plane")]
@@ -1211,7 +1207,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     ///
     /// Never fails and never mutates the caller's route: an absent
     /// attribute or an undefined variable is simply "not defined".
-    /// Distinguishes "absent" from "set to the default value" — the
+    /// Distinguishes "absent" from "set to the default value" - the
     /// read path collapses both to `0` / `false` / empty, which is
     /// exactly what BIRD's `defined()` exists to avoid.
     fn is_defined(&mut self, expr: &Expr, route: &Route) -> bool {
@@ -1258,11 +1254,11 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             RouteFieldKind::BgpOrigin => Ok(Value::Int(i64::from(
                 self.ctx.bgp_origin(route).unwrap_or(0),
             ))),
-            // RFC 4271 §5.1.6: ATOMIC_AGGREGATE is a boolean marker.
+            // RFC 4271 section 5.1.6: ATOMIC_AGGREGATE is a boolean marker.
             RouteFieldKind::BgpAtomicAggregate => {
                 Ok(Value::Bool(self.ctx.bgp_atomic_aggregate(route)))
             }
-            // RFC 4456 §8: ORIGINATOR_ID is an IPv4 BGP Identifier;
+            // RFC 4456 section 8: ORIGINATOR_ID is an IPv4 BGP Identifier;
             // mirror `bgp.next_hop`'s `Bool(false)` sentinel for the
             // absent case so a direct `==` comparison does not crash
             // (callers should gate with `defined(bgp.originator_id)`).
@@ -1271,7 +1267,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 .bgp_originator_id(route)
                 .map(Value::Ip)
                 .unwrap_or(Value::Bool(false))),
-            // RFC 4456 §8: CLUSTER_LIST is a Vec<IpAddr> surfaced as
+            // RFC 4456 section 8: CLUSTER_LIST is a Vec<IpAddr> surfaced as
             // a generic `Set` so BIRD's `~` membership test works
             // directly (`local_cluster ~ bgp.cluster_list`).
             RouteFieldKind::BgpClusterList => Ok(Value::Set(
@@ -1281,7 +1277,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                     .map(Value::Ip)
                     .collect(),
             )),
-            // RFC 9234 §3.1: OTC is a 4-byte AS number surfaced as
+            // RFC 9234 section 3.1: OTC is a 4-byte AS number surfaced as
             // an `Int` (`0` when absent or set to zero). Callers
             // that need to distinguish "absent" from "set to zero"
             // gate with `defined(bgp.otc)`.
@@ -1289,21 +1285,21 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // RFC 7311: AIGP is an 8-byte accumulated metric
             // surfaced as an `Int` (`0` when absent or set to zero).
             // The wire value is `u64`; the DSL's `Value::Int` is
-            // `i64`, so a value exceeding `i64::MAX` saturates —
+            // `i64`, so a value exceeding `i64::MAX` saturates -
             // practical IGP metrics are far below `i64::MAX`.
             // Callers that need to distinguish "absent" from "set
             // to zero" gate with `defined(bgp.aigp)`.
             RouteFieldKind::BgpAigp => Ok(Value::Int(
                 self.ctx.bgp_aigp(route).unwrap_or(0).min(i64::MAX as u64) as i64,
             )),
-            // RFC 4271 §5.1.7: AGGREGATOR AS is a 4-byte AS number
+            // RFC 4271 section 5.1.7: AGGREGATOR AS is a 4-byte AS number
             // surfaced as an `Int` (`0` when absent or set to zero).
             // Callers that need to distinguish "absent" from "set to
             // zero" gate with `defined(bgp.aggregator.asn)`.
             RouteFieldKind::BgpAggregatorAsn => Ok(Value::Int(
                 self.ctx.bgp_aggregator_asn(route).unwrap_or(0) as i64,
             )),
-            // RFC 4271 §5.1.7: AGGREGATOR speaker is an IPv4 address
+            // RFC 4271 section 5.1.7: AGGREGATOR speaker is an IPv4 address
             // surfaced as an `Ip`; mirror `bgp.next_hop`'s /
             // `bgp.originator_id`'s `Bool(false)` sentinel for the
             // absent case so a direct `==` comparison does not crash
@@ -1313,11 +1309,11 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 .bgp_aggregator_speaker(route)
                 .map(Value::Ip)
                 .unwrap_or(Value::Bool(false))),
-            // RFC 6514 §5: PMSI Tunnel is a presence-probe `Bool`
+            // RFC 6514 section 5: PMSI Tunnel is a presence-probe `Bool`
             // mirroring BIRD's `EAF_TYPE_OPAQUE` + `T_ENUM_EMPTY`
             // exposure (`defined(bgp_pmsi_tunnel)` is the only
             // meaningful test). `true` when the attribute is on the
-            // route (present, well-formed or malformed — the
+            // route (present, well-formed or malformed - the
             // physical presence probe); `false` when absent. Callers
             // that need the malformed distinction gate with
             // `defined(bgp.pmsi_tunnel)`, which consults
@@ -1325,13 +1321,13 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // not `pmsi_tunnel()` (which collapses "absent" and
             // "malformed" together).
             RouteFieldKind::BgpPmsiTunnel => Ok(Value::Bool(self.ctx.bgp_has_pmsi_tunnel(route))),
-            // RFC 2328 §16 / RFC 5340 §4.1: `ospf.metric1` is the
+            // RFC 2328 section 16 / RFC 5340 section 4.1: `ospf.metric1` is the
             // primary OSPF metric, surfaced as an `Int` (`0` when
             // the route is not OSPF, mirroring BIRD's eattr default
             // for an unattached `ospf_metric1` reference). Callers
             // that need to distinguish "non-OSPF route" from "OSPF
             // route with metric 0" gate with `defined(ospf.metric1)`
-            // — the predicate consults `has_metric1` (the protocol
+            // - the predicate consults `has_metric1` (the protocol
             // is OSPF), not `metric1().is_some()` (which collapses
             // the two cases via the `0` read). Cheaper than any
             // `bgp_*` accessor: one `match` on `route.protocol` plus
@@ -1339,91 +1335,85 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             RouteFieldKind::OspfMetric1 => {
                 Ok(Value::Int(self.ctx.ospf_metric1(route).unwrap_or(0) as i64))
             }
-            // RFC 2328 §16.4 / RFC 5340 §4.8.5: `ospf.metric2` is the
-            // type-2 external OSPF metric, surfaced as an `Int` (`0`
-            // when the route is not a type-2 external, mirroring
-            // BIRD's eattr default for an unattached `ospf_metric2`
-            // reference — non-OSPF routes, OSPF intra-area /
-            // inter-area routes, and OSPF type-1 external routes all
-            // read as `0`). Callers that need to distinguish "not a
-            // type-2 external" from "type-2 external with metric 0"
-            // gate with `defined(ospf.metric2)` — the predicate
-            // consults `has_metric2` (the `LrOspfMetric2` attribute
-            // is present), not `metric2().is_some()` (which
-            // collapses "absent" and "malformed" together via the
-            // `None` read). One BTreeMap lookup plus one 4-byte
-            // read on the route's `attributes` bag — cheaper than
-            // any `bgp_*` accessor that decodes a multi-byte TLV
-            // stream, more expensive than `ospf.metric1` (which
-            // reads a struct field, no lookup).
+            // RFC 2328 section 16.4 / RFC 5340 section 4.8.5: `ospf.metric2` is
+            // the type-2 external OSPF metric, surfaced as an `Int` (`0` when
+            // the route is not a type-2 external, mirroring BIRD's eattr
+            // default for an unattached `ospf_metric2` reference - non-OSPF
+            // routes, OSPF intra-area / inter-area routes, and OSPF type-1
+            // external routes all read as `0`). Callers that need to
+            // distinguish "not a type-2 external" from "type-2 external with
+            // metric 0" gate with `defined(ospf.metric2)` - the predicate
+            // consults `has_metric2` (the `LrOspfMetric2` attribute is
+            // present), not `metric2().is_some()` (which collapses "absent" and
+            // "malformed" together via the `None` read). One BTreeMap lookup
+            // plus one 4-byte read on the route's `attributes` bag - cheaper
+            // than any `bgp_*` accessor that decodes a multi-byte TLV stream,
+            // more expensive than `ospf.metric1` (which reads a struct field,
+            // no lookup).
             RouteFieldKind::OspfMetric2 => {
                 Ok(Value::Int(self.ctx.ospf_metric2(route).unwrap_or(0) as i64))
             }
-            // RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3 / RFC 5340
-            // §A.4.7 T bit / RFC 8362 §3.6 External-Prefix sub-TLV 3:
-            // `ospf.tag` is the route's external route tag, surfaced
-            // as an `Int` (`0` when the route carries no tag,
-            // mirroring BIRD's eattr default for an unattached
-            // `ospf_tag` reference — non-OSPF routes, OSPF
-            // intra-area / inter-area routes, and v3 externals
-            // without the T bit all read as `0`). Callers that need
-            // to distinguish "no tag" from "tag of zero" gate with
-            // `defined(ospf.tag)` — the predicate consults
-            // `has_tag` (the route is an OSPF external with a
-            // non-`None` `Route::tag`), not `tag().is_some()` (the
-            // two agree, but `has_tag` spells the contract). One
-            // `match` on `route.protocol` plus one `Option<u32>`
-            // field read off `route.tag` — cheaper than
-            // `ospf.metric2` (which pays a BTreeMap lookup plus a
-            // 4-byte read) and the same shape as `ospf.metric1`
-            // (which reads a struct field, no lookup). The v2 form
-            // always surfaces `Some(t)` (the v2 LSA body always
-            // carries a 4-byte tag, zero being well-formed), so a
-            // v2 external reads as `0` for `ospf.tag == 0` and
-            // `defined(ospf.tag)` is true; the v3 form surfaces
-            // `Some(t)` only when the T bit / sub-TLV is present.
+            // RFC 2328 section A.4.5 bullet h / RFC 3101 section 2.3 / RFC 5340
+            // section A.4.7 T bit / RFC 8362 section 3.6 External-Prefix
+            // sub-TLV 3: `ospf.tag` is the route's external route tag, surfaced
+            // as an `Int` (`0` when the route carries no tag, mirroring BIRD's
+            // eattr default for an unattached `ospf_tag` reference - non-OSPF
+            // routes, OSPF intra-area / inter-area routes, and v3 externals
+            // without the T bit all read as `0`). Callers that need to
+            // distinguish "no tag" from "tag of zero" gate with
+            // `defined(ospf.tag)` - the predicate consults `has_tag` (the route
+            // is an OSPF external with a non-`None` `Route::tag`), not
+            // `tag().is_some()` (the two agree, but `has_tag` spells the
+            // contract). One `match` on `route.protocol` plus one `Option<u32>`
+            // field read off `route.tag` - cheaper than `ospf.metric2` (which
+            // pays a BTreeMap lookup plus a 4-byte read) and the same shape as
+            // `ospf.metric1` (which reads a struct field, no lookup). The v2
+            // form always surfaces `Some(t)` (the v2 LSA body always carries a
+            // 4-byte tag, zero being well-formed), so a v2 external reads as
+            // `0` for `ospf.tag == 0` and `defined(ospf.tag)` is true; the v3
+            // form surfaces `Some(t)` only when the T bit / sub-TLV is present.
             RouteFieldKind::OspfTag => Ok(Value::Int(self.ctx.ospf_tag(route).unwrap_or(0) as i64)),
-            // RFC 2328 §A.4 `Advertising Router` field / RFC 5340
-            // §A.4 the same field on every v3 LSA: `ospf.router_id`
+            // RFC 2328 section A.4 `Advertising Router` field / RFC 5340
+            // section A.4 the same field on every v3 LSA: `ospf.router_id`
             // is the route's OSPF advertising-router ID, surfaced
             // as an `Int` (`0` when the route carries no OSPF
-            // router-id attribute — a non-OSPF route, or an OSPF
+            // router-id attribute - a non-OSPF route, or an OSPF
             // route whose computation could not identify the
-            // originating LSA's advertising router — mirroring
+            // originating LSA's advertising router - mirroring
             // BIRD's eattr default for an unattached
             // `ospf_router_id` reference). Callers that need to
             // distinguish "no attribute" from "attribute present
-            // but zero" gate with `defined(ospf.router_id)` — the
+            // but zero" gate with `defined(ospf.router_id)` - the
             // predicate consults `has_router_id` (the route is an
             // OSPF route with the LrOspfRouterId attribute
             // physically present), not `router_id().is_some()`
             // (which collapses "absent" and "malformed" together
             // via the `None` read). One BTreeMap lookup plus one
-            // 4-byte read on `route.attributes` — the same shape
+            // 4-byte read on `route.attributes` - the same shape
             // as `ospf.metric2` (which reads a different private
             // tag), cheaper than any `bgp_*` accessor that
             // decodes a multi-byte TLV stream, more expensive
             // than `ospf.metric1` / `ospf.tag` (which read struct
-            // fields, no lookup). RFC 2328 §3.1.b recommends a
+            // fields, no lookup). RFC 2328 section 3.1.b recommends a
             // non-zero Router-ID but does not forbid 0.0.0.0, so
             // an OSPF route with Router-ID 0.0.0.0 reads as `0`
             // and `defined(ospf.router_id)` is true.
             RouteFieldKind::OspfRouterId => Ok(Value::Int(
                 self.ctx.ospf_router_id(route).unwrap_or(0) as i64,
             )),
-            // RFC 8966 §3.2 + §3.4.3 — `babel.metric` reads
+            // RFC 8966 section 3.2 + section 3.4.3 - `babel.metric` reads
             // `route.preference.metric` for Babel routes and 0
-            // for non-Babel routes — a single `match` on
+            // for non-Babel routes - a single `match` on
             // `route.protocol` plus one field read, no BTreeMap
             // lookup, no allocation. The same shape
             // `ospf.metric1` exposes for OSPF.
             RouteFieldKind::BabelMetric => {
                 Ok(Value::Int(self.ctx.babel_metric(route).unwrap_or(0) as i64))
             }
-            // RFC 8966 §3.2 + §4.6.9 — `babel.seqno` reads the
+            // RFC 8966 section 3.2 + section 4.6.9 - `babel.seqno` reads the
             // private `LrBabelSeqno` path-attribute tag the Babel
             // route computation attaches to every Babel route it
-            // publishes — one BTreeMap lookup plus one 4-byte
+            // publishes - one BTreeMap lookup plus one 4-byte
             // read on `route.attributes`, no allocation. The same
             // shape `ospf.metric2` exposes for the OSPF type-2
             // external metric (which reads a different private
@@ -1433,17 +1423,15 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             RouteFieldKind::BabelSeqno => Ok(Value::Int(i64::from(
                 self.ctx.babel_seqno(route).unwrap_or(0),
             ))),
-            // RFC 8966 §3.2 + §4.6.8 — `babel.router_id` reads the
-            // private `LrBabelRouterId` path-attribute tag the
-            // Babel route computation attaches to every Babel
-            // route it publishes — one BTreeMap lookup plus one
-            // 8-byte read on `route.attributes`, no allocation.
-            // The 64-bit value is exposed as `Int` (i64); a value
-            // with the high bit set reads as a negative i64 but
-            // round-trips losslessly for the comparison operator.
-            // Returns the unwrap_or(0) default for a non-Babel
-            // route, mirroring BIRD's eattr default for an
-            // unattached `babel_router_id` reference.
+            // RFC 8966 section 3.2 + section 4.6.8 - `babel.router_id` reads
+            // the private `LrBabelRouterId` path-attribute tag the Babel route
+            // computation attaches to every Babel route it publishes - one
+            // BTreeMap lookup plus one 8-byte read on `route.attributes`, no
+            // allocation. The 64-bit value is exposed as `Int` (i64); a value
+            // with the high bit set reads as a negative i64 but round-trips
+            // losslessly for the comparison operator. Returns the unwrap_or(0)
+            // default for a non-Babel route, mirroring BIRD's eattr default for
+            // an unattached `babel_router_id` reference.
             RouteFieldKind::BabelRouterId => Ok(Value::Int(
                 self.ctx.babel_router_id(route).unwrap_or(0) as i64,
             )),
@@ -1451,7 +1439,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // predicates read as `Bool`; the per-record fields read
             // as `Int` (ints default to 0) or `Str` (digests default
             // to empty string). The fallback (no LRXP attribute) is
-            // built into the accessors — a non-LRXP peer's route
+            // built into the accessors - a non-LRXP peer's route
             // reads as `false` / `0` / `""` so a filter that adjusts
             // `local-pref` based on `bgp.lrxp.hint.rank` no-ops.
             #[cfg(feature = "exchange-plane")]
@@ -1515,13 +1503,13 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     /// 32-byte `Value` allocation + `Vec::push` the unfused
     /// `LoadField; Push; Bin; JumpIf*` sequence pays. Only the
     /// six integer kinds (`Source`, `BgpLocalPref`, `BgpMed`,
-    /// `BgpOrigin`, `BgpOtc`, `OspfMetric1`) reach this path — the
+    /// `BgpOrigin`, `BgpOtc`, `OspfMetric1`) reach this path - the
     /// peephole pass's `is_int_field` gate guarantees it. The LRXP
     /// int-typed fields (`bgp.lrxp.hint.rank`, etc.) are deliberately
     /// NOT in `is_int_field`: their read decodes a TLV stream (not a
     /// single `get_u32_be`), so fusing would not save the allocation the
     /// fast path exists to avoid. `bgp.aigp` (RFC 7311) is also
-    /// deliberately NOT fused for the same reason — its read parses
+    /// deliberately NOT fused for the same reason - its read parses
     /// the AIGP attribute's TLV stream. The `unwrap_or(0)` semantics
     /// for absent attributes mirror `read_route_field` exactly so the
     /// fused and unfused paths agree for every route.
@@ -1538,7 +1526,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             RouteFieldKind::BgpOrigin => i64::from(self.ctx.bgp_origin(route).unwrap_or(0)),
             RouteFieldKind::BgpOtc => self.ctx.bgp_otc(route).unwrap_or(0) as i64,
             // `ospf.metric1` reads `route.preference.metric` for OSPF
-            // routes and 0 for non-OSPF routes — a single `match` on
+            // routes and 0 for non-OSPF routes - a single `match` on
             // `route.protocol` plus one field read, no BTreeMap lookup,
             // no allocation. The fast path pays the same `match` the
             // unfused `read_route_field` path pays, but skips the
@@ -1547,7 +1535,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             RouteFieldKind::OspfMetric1 => self.ctx.ospf_metric1(route).unwrap_or(0) as i64,
             // `ospf.metric2` reads the private `LrOspfMetric2`
             // path-attribute tag the OSPF route computation attaches to
-            // type-2 external routes — one BTreeMap lookup plus one
+            // type-2 external routes - one BTreeMap lookup plus one
             // 4-byte read on `route.attributes`, no allocation. The
             // fast path pays the same lookup the unfused
             // `read_route_field` path pays, but skips the
@@ -1558,7 +1546,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // through to the unreachable arm).
             RouteFieldKind::OspfMetric2 => self.ctx.ospf_metric2(route).unwrap_or(0) as i64,
             // `ospf.tag` reads `route.tag` for OSPF routes and 0
-            // for non-OSPF routes — a single `match` on
+            // for non-OSPF routes - a single `match` on
             // `route.protocol` plus one `Option<u32>` field read,
             // no BTreeMap lookup, no allocation. The fast path
             // pays the same `match` the unfused `read_route_field`
@@ -1572,7 +1560,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // `ospf.router_id` reads the private `LrOspfRouterId`
             // path-attribute tag the OSPF route computation
             // attaches to every OSPFv2 / OSPFv3 route with a known
-            // originating LSA — one BTreeMap lookup plus one
+            // originating LSA - one BTreeMap lookup plus one
             // 4-byte read on `route.attributes`, no allocation.
             // The fast path pays the same lookup the unfused
             // `read_route_field` path pays, but skips the
@@ -1580,13 +1568,13 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // comparison-branch hot path. The same shape as
             // `ospf.metric2` (which reads a different private tag),
             // cheaper than any `bgp_*` accessor that decodes a
-            // multi-byte TLV stream. RFC 2328 §3.1.b recommends a
+            // multi-byte TLV stream. RFC 2328 section 3.1.b recommends a
             // non-zero Router-ID but does not forbid 0.0.0.0, so
             // an OSPF route with Router-ID 0.0.0.0 reads as `0`
             // and `defined(ospf.router_id)` is true.
             RouteFieldKind::OspfRouterId => self.ctx.ospf_router_id(route).unwrap_or(0) as i64,
             // `babel.metric` reads `route.preference.metric` for Babel
-            // routes and 0 for non-Babel routes — a single `match` on
+            // routes and 0 for non-Babel routes - a single `match` on
             // `route.protocol` plus one field read, no BTreeMap lookup,
             // no allocation. The fast path pays the same `match` the
             // unfused `read_route_field` path pays, but skips the
@@ -1596,7 +1584,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             RouteFieldKind::BabelMetric => self.ctx.babel_metric(route).unwrap_or(0) as i64,
             // `babel.seqno` reads the private `LrBabelSeqno`
             // path-attribute tag the Babel route computation attaches
-            // to every Babel route it publishes — one BTreeMap lookup
+            // to every Babel route it publishes - one BTreeMap lookup
             // plus one 4-byte read on `route.attributes`, no
             // allocation. The fast path pays the same lookup the
             // unfused `read_route_field` path pays, but skips the
@@ -1607,7 +1595,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             RouteFieldKind::BabelSeqno => i64::from(self.ctx.babel_seqno(route).unwrap_or(0)),
             // `babel.router_id` reads the private `LrBabelRouterId`
             // path-attribute tag the Babel route computation
-            // attaches to every Babel route it publishes — one
+            // attaches to every Babel route it publishes - one
             // BTreeMap lookup plus one 8-byte read on
             // `route.attributes`, no allocation. The 64-bit value
             // is exposed as `Int` (i64); a value with the high bit
@@ -1686,7 +1674,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 };
                 self.ctx.set_bgp_next_hop(route, ip);
             }
-            // `bgp.communities = <set>` — the canonical BIRD idiom
+            // `bgp.communities = <set>` - the canonical BIRD idiom
             // (`bgp.community = delete(bgp.community, [65000:1]);`).
             RouteFieldKind::BgpCommunities => {
                 let cs = self.communities_from_value(&value, "=", span)?;
@@ -1702,7 +1690,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 let cs = self.ext_communities_from_value(&value, "=", span)?;
                 self.ctx.set_bgp_ext_communities(route, cs);
             }
-            // `bgp.as_path = <sequence>` — BIRD assigns `bgp_path`
+            // `bgp.as_path = <sequence>` - BIRD assigns `bgp_path`
             // values the same way.
             RouteFieldKind::BgpAsPath => {
                 let seq = match value {
@@ -1727,12 +1715,12 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     }
 
     /// Normalize a community-set RHS: a bare `Communities` value, a
-    /// set literal (`CommPattern` items — wildcards are rejected,
+    /// set literal (`CommPattern` items - wildcards are rejected,
     /// nothing concrete to write) or a single pattern element.
     ///
     /// A `CommPattern` ASN above 16 bits is rejected here: RFC 1997
     /// communities carry a 2-byte AS number, and the write path below
-    /// would otherwise drop the value silently — for
+    /// would otherwise drop the value silently - for
     /// `bgp.communities = [ 70000:1 ]` the surviving list is empty,
     /// so the assignment wipes every community the route carried
     /// instead of setting the one the filter asked for. Failing the
@@ -1876,7 +1864,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     ) -> Result<(), EvalError> {
         match field.kind {
             RouteFieldKind::BgpCommunities => {
-                // `bgp.communities += <set>` — the same 2-byte ASN
+                // `bgp.communities += <set>` - the same 2-byte ASN
                 // bound the `=` path enforces: an out-of-range value
                 // fails the evaluation instead of being dropped
                 // silently at the write.
@@ -2014,7 +2002,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                     )),
                 }
             }
-            // D3.4 — BIRD set operations (filter/config.Y `f_pair`
+            // D3.4 - BIRD set operations (filter/config.Y `f_pair`
             // delete/filter + set introspection).
             "delete" | "filter" => {
                 if args.len() != 2 {
@@ -2110,12 +2098,12 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
 
     /// D3.1: bind arguments to formal parameters in a fresh scope
     /// frame and execute the body until `return` (or the end of the
-    /// body — both yield `false` when no value is produced).
+    /// body - both yield `false` when no value is produced).
     ///
     /// The body runs against the caller's route (BIRD parity:
     /// functions are the primary way to structure route mutation).
     /// `accept` / `reject` inside a function body terminate the whole
-    /// filter (BIRD `filter/config.Y` `f_cmd` semantics) — they latch
+    /// filter (BIRD `filter/config.Y` `f_cmd` semantics) - they latch
     /// a pending verdict on the evaluator, which the top-level loop
     /// consumes after the current statement.
     fn call_user_function(
@@ -2189,17 +2177,17 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     ) -> Result<Value, EvalError> {
         // Methods mutate the route; an argument's user-function call
         // may have latched a verdict, and the mutation must not land
-        // after it (VM parity — see `eval_stmt`).
+        // after it (VM parity - see `eval_stmt`).
         if self.pending_verdict.is_some() {
             return Ok(Value::Bool(false));
         }
         match (field.kind, method) {
-            // Read-only accessors — the BIRD `bgp.path.first` spelling.
-            // They mirror the §3.2 built-ins (first/last/len/empty/count)
-            // but read the receiver field directly, so the method form
-            // works without binding the attribute to a variable first.
-            // Pure: no route mutation, so the §3.3 mutation rule does not
-            // apply to these arms.
+            // Read-only accessors - the BIRD `bgp.path.first` spelling. They
+            // mirror the section 3.2 built-ins (first/last/len/empty/count) but
+            // read the receiver field directly, so the method form works
+            // without binding the attribute to a variable first. Pure: no route
+            // mutation, so the section 3.3 mutation rule does not apply to
+            // these arms.
             (RouteFieldKind::BgpAsPath, "first") => {
                 if !args.is_empty() {
                     return Err(bad_arg_count(
@@ -2656,7 +2644,7 @@ fn as_int(v: &Value) -> Option<i64> {
         Value::Int(n) => Some(*n),
         Value::Bool(true) => Some(1),
         Value::Bool(false) => Some(0),
-        // AS numbers participate in ordering and arithmetic —
+        // AS numbers participate in ordering and arithmetic -
         // `first(bgp.as_path) < 64501` must not be a type error.
         // u32 widens to i64 without loss.
         Value::Asn(a) => Some(a.0 as i64),
@@ -2731,7 +2719,7 @@ fn value_eq(a: &Value, b: &Value) -> bool {
         (Value::Ip(x), Value::Ip(y)) => x == y,
         (Value::Prefix(x), Value::Prefix(y)) => x == y,
         (Value::Asn(x), Value::Asn(y)) => x == y,
-        // Asn vs Int — `first(bgp.as_path) == 64500`: AS numbers are
+        // Asn vs Int - `first(bgp.as_path) == 64500`: AS numbers are
         // not first-class literals (they parse as ints), so every
         // scalar comparison against an AS-valued expression crosses
         // this arm. u32 always fits i64, so the widening is exact.
@@ -2744,7 +2732,7 @@ fn value_eq(a: &Value, b: &Value) -> bool {
         (Value::AsPath(x), Value::AsPath(y)) => x == y,
         (Value::Communities(x), Value::Communities(y)) => x == y,
         (Value::RoaState(x), Value::RoaState(y)) => x == y,
-        // RoaState vs Str — `roa.state == "invalid"` form. The
+        // RoaState vs Str - `roa.state == "invalid"` form. The
         // string must match the RoaState's as_str() representation.
         (Value::RoaState(s), Value::Str(t)) => s.as_str() == t.as_str(),
         (Value::Str(t), Value::RoaState(s)) => s.as_str() == t.as_str(),
@@ -2757,16 +2745,16 @@ fn value_eq(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Membership test — `~` operator. Supports:
+/// Membership test - `~` operator. Supports:
 /// - prefix `~` prefix-set (covers route's `net`)
-/// - ip `~` prefix-set (containment — BIRD's `ipa_in_netX` reading)
+/// - ip `~` prefix-set (containment - BIRD's `ipa_in_netX` reading)
 /// - as-path `~` asn literal (any AS in path)
 /// - community-set `~` community literal (any community in route)
 /// - string `~` string (equality)
 fn value_match(l: &Value, r: &Value) -> bool {
     match (l, r) {
         (Value::Prefix(p), Value::Prefix(set)) => set.contains_prefix(p),
-        // An address against a prefix pattern: contained or not —
+        // An address against a prefix pattern: contained or not -
         // the `bgp.next_hop ~ 10.0.0.0/8` containment. Reached when
         // the RHS evaluates to a `Value::Prefix` (a set literal's
         // element, or a dynamic expression).
@@ -2776,7 +2764,7 @@ fn value_match(l: &Value, r: &Value) -> bool {
         (Value::AsPath(path), Value::Communities(cs)) => {
             cs.iter().any(|(a, _)| path.iter().any(|x| x == a))
         }
-        // Scalar membership — `bgp.local_pref ~ [100, 200]` and
+        // Scalar membership - `bgp.local_pref ~ [100, 200]` and
         // `first(bgp.as_path) ~ [64500]`. AS numbers parse as ints,
         // so both spellings of an AS-valued item must match an Asn
         // scrutinee.
@@ -2802,13 +2790,13 @@ fn value_match(l: &Value, r: &Value) -> bool {
         (Value::RoaState(s), Value::Str(t)) => s.as_str() == t.as_str(),
         (Value::Str(a), Value::Str(b)) => a == b,
         (Value::Ip(a), Value::Ip(b)) => a == b,
-        // Set membership — walk the items.
+        // Set membership - walk the items.
         (l, Value::Set(items)) => items.iter().any(|i| value_match(l, i)),
         _ => false,
     }
 }
 
-/// Flatten a set-pattern value into its items — a bare item is a
+/// Flatten a set-pattern value into its items - a bare item is a
 /// single-item pattern (`delete(c, 65000:1)` works like BIRD).
 fn pattern_items(pat: &Value) -> Vec<&Value> {
     match pat {
@@ -2967,8 +2955,8 @@ fn prefix_set_matches(
 }
 
 /// Execute a compiled filter. Semantically
-/// identical to [`evaluate`] — the two engines share the scope
-/// stack, user-function bookkeeping and matching helpers — but runs
+/// identical to [`evaluate`] - the two engines share the scope
+/// stack, user-function bookkeeping and matching helpers - but runs
 /// a flat instruction loop with pre-lifted constants instead of
 /// re-walking the AST per route.
 pub fn execute(cf: &CompiledFilter, route: &mut Route, ctx: &dyn FilterContext) -> EvalResult {
@@ -2978,7 +2966,7 @@ pub fn execute(cf: &CompiledFilter, route: &mut Route, ctx: &dyn FilterContext) 
         // The tree-walking fallbacks (`EvalTree`, dynamic `Match`
         // items, `Defined` over a dynamic expression) dispatch
         // through `eval_call`, which resolves user functions from
-        // this table — an empty one made the VM error with
+        // this table - an empty one made the VM error with
         // UnknownFunction on programs the interpreter accepts,
         // flipping the verdict on the same source.
         functions: &cf.function_table,
@@ -2996,7 +2984,7 @@ pub fn execute(cf: &CompiledFilter, route: &mut Route, ctx: &dyn FilterContext) 
             // Fail closed, matching the interpreter's `evaluate`:
             // a runtime error (undefined variable, type error,
             // overflow, depth bound) rejects the route instead of
-            // falling through to Keep — a filter with a typo on a
+            // falling through to Keep - a filter with a typo on a
             // taken branch must not become a permit-all.
             EvalResult::Reject(Some(e.to_string()))
         }
@@ -3036,7 +3024,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // A tree-walking fallback (`EvalTree`, dynamic `Match`
             // items, `Defined` over a dynamic expression) can call a
             // user function whose body latched a verdict. The flat
-            // instructions after it must not run — the same rule the
+            // instructions after it must not run - the same rule the
             // `Call` / `CallFn` arms enforce inline. The `is_some`
             // probe keeps the common case (no latch) a load + branch;
             // `take` would store `None` back on every instruction.
@@ -3054,12 +3042,12 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // debug_assert above), and `ip` is bounds-checked by the
             // loop, so a direct index is safe and infallible arms
             // (Push, Jump, Accept, ...) pay zero span cost. The lazy
-            // read preserves the issue #18 Phase 0 contract — every
+            // read preserves the issue #18 Phase 0 contract - every
             // error still carries the span of the instruction that
             // produced it. Passing `spans` as a parameter (instead
             // of reading `cf.spans`) also fixes the latent bug where
             // a user-function body would index the *outer filter's*
-            // span table — `call_compiled_function` now passes
+            // span table - `call_compiled_function` now passes
             // `&f.spans`, so errors inside a function body point at
             // the function's own source.
             match &code[ip] {
@@ -3122,7 +3110,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                         .ok_or_else(|| vm_stack_error(spans[ip], self.line_index))?;
                     match v {
                         // Same checked semantics as the interpreter's
-                        // UnaryOp::Neg — the two engines must agree.
+                        // UnaryOp::Neg - the two engines must agree.
                         Value::Int(n) => {
                             let span = spans[ip];
                             match n.checked_neg() {
@@ -3175,13 +3163,13 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 }
                 // P6: fused `LoadField(int); Push(Int); Bin(Cmp);
                 // JumpIf*(t)`. Reads the integer field directly,
-                // compares against the constant, branches — zero
+                // compares against the constant, branches - zero
                 // stack traffic. The peephole pass only emits this
                 // for the four int-typed fields
                 // (`BgpLocalPref`/`BgpMed`/`BgpOrigin`/`Source`)
                 // and the six comparison ops. Returning an `Err`
                 // on the fall-through arm hardens the data path
-                // against future peephole drift — a change that
+                // against future peephole drift - a change that
                 // drops the `is_int_cmp_op` gate surfaces as a
                 // filter-eval error rather than a `panic!`.
                 Instr::BranchFieldIntCmp {
@@ -3251,7 +3239,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                         });
                     }
                 }
-                // P2: user-function call by index — direct Vec access,
+                // P2: user-function call by index - direct Vec access,
                 // no BTreeMap lookup per call.
                 Instr::CallFn { idx, argc } => {
                     let args: Vec<Value> = stack.split_off(
@@ -3348,10 +3336,10 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     /// body code, map accept/reject to the latched pending verdict
     /// (interpreter parity) and return the call value.
     ///
-    /// P2: the `name` parameter was removed — `CallFn { idx, argc }`
+    /// P2: the `name` parameter was removed - `CallFn { idx, argc }`
     /// carries the function index, not the name. The `BadArgCount`
     /// error uses an empty name string (the error message is less
-    /// informative but the error is rare — the compiler validates
+    /// informative but the error is rare - the compiler validates
     /// arg counts at the call site via the parser).
     fn call_compiled_function(
         &mut self,
@@ -3453,7 +3441,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                         return Ok(true);
                     }
                     // An address scrutinee takes the same trie through
-                    // the containment walk — the range never gates an
+                    // the containment walk - the range never gates an
                     // address.
                     Value::Ip(a) if trie.matches_ip(a) => {
                         return Ok(true);
@@ -3461,7 +3449,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                     _ => {}
                 }
                 // Non-prefix items (values, dynamic exprs) stay in
-                // a linear scan — the trie cannot index them.
+                // a linear scan - the trie cannot index them.
                 for item in others {
                     match item {
                         MatchItem::Value(v) => {
@@ -3474,7 +3462,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                             // (The trie built from `PrefixSetTrie::build`
                             // indexed every prefix item in the original
                             // set, so this arm is unreachable in
-                            // practice — `others` filters them out at
+                            // practice - `others` filters them out at
                             // compile time. Kept for exhaustiveness.)
                         }
                         MatchItem::Expr(e) => {
@@ -3495,7 +3483,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
 /// required. Not attributable to user source (well-formed bytecode
 /// from the total compiler never underflows), but the Phase 0
 /// contract still requires every error to carry the span
-/// of the instruction that produced it — pass the current
+/// of the instruction that produced it - pass the current
 /// instruction's span and the filter's [`LineIndex`] so the diagnostic
 /// points at the offending op.
 fn vm_stack_error(span: Span, line_index: &LineIndex) -> EvalError {

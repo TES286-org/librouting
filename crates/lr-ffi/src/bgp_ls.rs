@@ -1,5 +1,5 @@
-//! BGP-LS TLV envelope codec (RFC 7752 §3.1) and BGP-LS Attribute
-//! TLV stream codec (RFC 7752 §3.3).
+//! BGP-LS TLV envelope codec (RFC 7752 section 3.1) and BGP-LS Attribute
+//! TLV stream codec (RFC 7752 section 3.3).
 //!
 //! Mirrors the public Rust API of `lr_bgp::path::bgp_ls::{Tlv,
 //! decode_tlv_stream, encode_tlv_stream}` and `lr_bgp::path::bgp_ls_attr`
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn lr_bgp_ls_tlv_free(t: lr_bgp_ls_tlv_t) {
     )
 }
 
-/// Decode a TLV stream (RFC 7752 §3.1 — concatenation of 4-byte-header
+/// Decode a TLV stream (RFC 7752 section 3.1 - concatenation of 4-byte-header
 /// TLVs). Returns a freshly-allocated `lr_bgp_ls_tlv_vec_t`.
 ///
 /// # Safety
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn lr_bgp_ls_decode_tlv_stream(
     )
 }
 
-/// Encode a TLV stream back to wire bytes (RFC 7752 §3.1). The
+/// Encode a TLV stream back to wire bytes (RFC 7752 section 3.1). The
 /// caller frees `*out` with [`crate::bytes::lr_bytes_free`].
 ///
 /// # Safety
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn lr_bgp_ls_encode_tlv_stream(
             // entry, big-endian. We avoid the lr-bgp
             // `encode_tlv_stream` helper because it constructs a
             // `WriteBuf::new(&mut Vec::with_capacity(n))` which
-            // requires an initialised backing buffer — instead we
+            // requires an initialised backing buffer - instead we
             // build the wire bytes directly, which is what the
             // underlying `Tlv::encode` would do anyway.
             let total: usize = tlvs.iter().map(Tlv::wire_len).sum();
@@ -289,72 +289,74 @@ pub unsafe extern "C" fn lr_bgp_ls_tlv_vec_free(vec: lr_bgp_ls_tlv_vec_t) {
 // them when reading a decoded TLV stream. Each `#define` below
 // mirrors the corresponding Rust constant.
 
-/// Node Flag Bits (RFC 7752 §3.3.1.1). 1-byte value.
+/// Node Flag Bits (RFC 7752 section 3.3.1.1). 1-byte value.
 pub const LR_BGP_LS_TLV_NODE_FLAG_BITS: u16 = 1024;
-/// Opaque Node Attribute (RFC 7752 §3.3.1.5). Variable-length.
+/// Opaque Node Attribute (RFC 7752 section 3.3.1.5). Variable-length.
 pub const LR_BGP_LS_TLV_OPAQUE_NODE_ATTRIBUTE: u16 = 1025;
-/// Node Name (RFC 7752 §3.3.1.3). Variable-length UTF-8.
+/// Node Name (RFC 7752 section 3.3.1.3). Variable-length UTF-8.
 pub const LR_BGP_LS_TLV_NODE_NAME: u16 = 1026;
-/// IS-IS Area Identifier (RFC 7752 §3.3.1.2). Variable-length.
+/// IS-IS Area Identifier (RFC 7752 section 3.3.1.2). Variable-length.
 pub const LR_BGP_LS_TLV_ISIS_AREA_IDENTIFIER: u16 = 1027;
-/// IPv4 Router-ID of Local Node (RFC 5305 §4.3). 4-byte value.
+/// IPv4 Router-ID of Local Node (RFC 5305 section 4.3). 4-byte value.
 pub const LR_BGP_LS_TLV_IPV4_ROUTER_ID_LOCAL: u16 = 1028;
-/// IPv6 Router-ID of Local Node (RFC 6119 §4.1). 16-byte value.
+/// IPv6 Router-ID of Local Node (RFC 6119 section 4.1). 16-byte value.
 pub const LR_BGP_LS_TLV_IPV6_ROUTER_ID_LOCAL: u16 = 1029;
-/// SRv6 Capabilities (RFC 9514 §3.1). 4-byte value.
+/// SRv6 Capabilities (RFC 9514 section 3.1). 4-byte value.
 pub const LR_BGP_LS_TLV_SRV6_CAPABILITIES: u16 = 1038;
 
-/// Admin Group / Color (RFC 7752 §3.3.2.1). 4-byte value.
+/// Admin Group / Color (RFC 7752 section 3.3.2.1). 4-byte value.
 pub const LR_BGP_LS_TLV_ADMIN_GROUP: u16 = 1088;
-/// Maximum Link Bandwidth (RFC 7752 §3.3.2.2). 4-byte IEEE float.
+/// Maximum Link Bandwidth (RFC 7752 section 3.3.2.2). 4-byte IEEE float.
 pub const LR_BGP_LS_TLV_MAX_LINK_BANDWIDTH: u16 = 1089;
-/// Max Reservable Link Bandwidth (RFC 7752 §3.3.2.2). 4-byte IEEE float.
+/// Max Reservable Link Bandwidth (RFC 7752 section 3.3.2.2). 4-byte IEEE float.
 pub const LR_BGP_LS_TLV_MAX_RESERVABLE_LINK_BANDWIDTH: u16 = 1090;
-/// Unreserved Link Bandwidth (RFC 7752 §3.3.2.2). 8 × 4-byte IEEE floats.
+/// Unreserved Link Bandwidth (RFC 7752 section 3.3.2.2). 8 x 4-byte IEEE
+/// floats.
 pub const LR_BGP_LS_TLV_UNRESERVED_LINK_BANDWIDTH: u16 = 1091;
-/// TED Metric (RFC 7752 §3.3.2.3 / RFC 3630 §2.5.5). 4-byte value.
+/// TED Metric (RFC 7752 section 3.3.2.3 / RFC 3630 section 2.5.5). 4-byte
+/// value.
 pub const LR_BGP_LS_TLV_TE_DEFAULT_METRIC: u16 = 1092;
-/// Link Protection Type (RFC 7752 §3.3.2). 2-byte value.
+/// Link Protection Type (RFC 7752 section 3.3.2). 2-byte value.
 pub const LR_BGP_LS_TLV_LINK_PROTECTION_TYPE: u16 = 1093;
-/// MPLS Protocol Mask (RFC 7752 §3.3.2). 1-byte value: the L-bit marks
+/// MPLS Protocol Mask (RFC 7752 section 3.3.2). 1-byte value: the L-bit marks
 /// Label Distribution Protocol support, the R-bit RSVP-TE.
 pub const LR_BGP_LS_TLV_MPLS_PROTOCOL_MASK: u16 = 1094;
-/// IGP Metric (RFC 7752 §3.3.2). 1-3 bytes (1 for the OSPF default
+/// IGP Metric (RFC 7752 section 3.3.2). 1-3 bytes (1 for the OSPF default
 /// metric).
 pub const LR_BGP_LS_TLV_IGP_METRIC: u16 = 1095;
-/// Shared Risk Link Group (RFC 7752 §3.3.2). Variable-length.
+/// Shared Risk Link Group (RFC 7752 section 3.3.2). Variable-length.
 pub const LR_BGP_LS_TLV_SHARED_RISK_LINK_GROUP: u16 = 1096;
-/// IPv4 Router-ID of Remote Node (RFC 5305 §4.3). 4-byte value.
+/// IPv4 Router-ID of Remote Node (RFC 5305 section 4.3). 4-byte value.
 pub const LR_BGP_LS_TLV_IPV4_ROUTER_ID_REMOTE: u16 = 1030;
-/// IPv6 Router-ID of Remote Node (RFC 6119 §4.1). 16-byte value.
+/// IPv6 Router-ID of Remote Node (RFC 6119 section 4.1). 16-byte value.
 pub const LR_BGP_LS_TLV_IPV6_ROUTER_ID_REMOTE: u16 = 1031;
 
-/// Prefix Metric (RFC 7752 §3.3.3). 4-byte value.
+/// Prefix Metric (RFC 7752 section 3.3.3). 4-byte value.
 pub const LR_BGP_LS_TLV_PREFIX_METRIC: u16 = 1155;
-/// IGP Flags (RFC 7752 §3.3.3). 1-byte value.
+/// IGP Flags (RFC 7752 section 3.3.3). 1-byte value.
 pub const LR_BGP_LS_TLV_IGP_FLAGS: u16 = 1152;
-/// OSPF Forwarding Address (RFC 5250 §3, carried in the IANA
+/// OSPF Forwarding Address (RFC 5250 section 3, carried in the IANA
 /// BGP-LS prefix group). 4-byte or 16-byte value.
 pub const LR_BGP_LS_TLV_FORWARDING_ADDRESS_PREFIX: u16 = 1156;
-/// Opaque Prefix Attribute (RFC 7752 §3.3.3). Variable-length.
+/// Opaque Prefix Attribute (RFC 7752 section 3.3.3). Variable-length.
 pub const LR_BGP_LS_TLV_OPAQUE_PREFIX_ATTRIBUTE: u16 = 1157;
-/// Prefix Attribute Flags (RFC 9085 §2.3.2). 1-byte value.
+/// Prefix Attribute Flags (RFC 9085 section 2.3.2). 1-byte value.
 pub const LR_BGP_LS_TLV_PREFIX_ATTRIBUTE_FLAGS: u16 = 1170;
-/// Source Router Identifier (RFC 9085 §2.3.3). 4-byte or 8-byte value.
+/// Source Router Identifier (RFC 9085 section 2.3.3). 4-byte or 8-byte value.
 pub const LR_BGP_LS_TLV_SOURCE_ROUTER_ID: u16 = 1171;
 
-/// SRv6 Endpoint Behavior (RFC 9514 §7.1). 4-byte value.
+/// SRv6 Endpoint Behavior (RFC 9514 section 7.1). 4-byte value.
 pub const LR_BGP_LS_TLV_SRV6_ENDPOINT_BEHAVIOR: u16 = 1250;
-/// SRv6 BGP Peering SID (RFC 9514 §7.2). Variable-length.
+/// SRv6 BGP Peering SID (RFC 9514 section 7.2). Variable-length.
 pub const LR_BGP_LS_TLV_SRV6_BGP_PEERING_SID: u16 = 1251;
-/// SRv6 SID Structure (RFC 9514 §7.3). 4-byte value.
+/// SRv6 SID Structure (RFC 9514 section 7.3). 4-byte value.
 pub const LR_BGP_LS_TLV_SRV6_SID_STRUCTURE: u16 = 1252;
 
-/// BGP-LS path attribute type code (RFC 7752 §13 — value 29 in the
+/// BGP-LS path attribute type code (RFC 7752 section 13 - value 29 in the
 /// BGP Path Attributes sub-registry).
 pub const LR_BGP_ATTR_TYPE_BGP_LS: u8 = 29;
 
-/// AFI / SAFI for BGP-LS (RFC 7752 §13).
+/// AFI / SAFI for BGP-LS (RFC 7752 section 13).
 pub const LR_BGP_LS_AFI: u16 = 16388;
 pub const LR_BGP_LS_SAFI: u8 = 71;
 pub const LR_BGP_LS_SAFI_VPN: u8 = 72;

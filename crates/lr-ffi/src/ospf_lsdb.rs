@@ -1,10 +1,10 @@
-//! OSPF LSDB + LSA FFI (RFC 2328 §12, RFC 5340 §A.4).
+//! OSPF LSDB + LSA FFI (RFC 2328 section 12, RFC 5340 section A.4).
 //!
 //! Mirrors the public Rust API of `lr_ospf::lsdb::{Lsdb, LsaEntry,
 //! InstallOutcome}` and `lr_ospf::lsa::{Lsa, LsaHeader, LsaKey}` so
 //! an embedder can build, populate and inspect a link-state database
 //! without going through the daemon's `DefaultRouter`. The lsdb
-//! crate was previously invisible across the C ABI — embedders that
+//! crate was previously invisible across the C ABI - embedders that
 //! wanted to bring their own OSPF plumbing had to re-implement the
 //! LSDB in C.
 //!
@@ -14,7 +14,7 @@
 //! projection (header fields + body bytes) for the
 //! `lr_router_ospf_area_lsa` reader. This module uses the distinct
 //! `lr_ospf_lsdb_*` and `lr_ospf_lsa_box_*` / `lr_ospf_lsa_hdr_*`
-//! prefixes so the two surfaces do not collide — the C-side LSA
+//! prefixes so the two surfaces do not collide - the C-side LSA
 //! projection in this module is `lr_ospf_lsa_hdr_t`, the opaque
 //! boxed-LSA handle is `lr_ospf_lsa_box_t`, and the opaque
 //! boxed-LSA-header handle is `lr_ospf_lsa_hdr_box_t`.
@@ -60,7 +60,7 @@ pub type lr_ospf_lsa_hdr_box_t = *mut OpaqueOspfLsaHdrBox;
 
 // ---- LSA header C-side projection ----
 
-/// Fixed-layout projection of one LSA header (RFC 2328 §A.4.1).
+/// Fixed-layout projection of one LSA header (RFC 2328 section A.4.1).
 /// Mirrors the header fields of `lr_ospf::lsa::LsaHeader` without
 /// the body bytes (use `lr_ospf_lsa_body` to read the body).
 #[repr(C)]
@@ -72,13 +72,13 @@ pub struct lr_ospf_lsa_hdr_t {
     pub options: u8,
     /// LSA type: OSPFv2 8-bit type (1..=11) or OSPFv3 16-bit type.
     pub ls_type: u16,
-    /// Link State ID (RFC 2328 §A.4.1).
+    /// Link State ID (RFC 2328 section A.4.1).
     pub link_state_id: u32,
-    /// Advertising router (RFC 2328 §A.4.1).
+    /// Advertising router (RFC 2328 section A.4.1).
     pub advertising_router: u32,
-    /// LSA sequence number (RFC 2328 §A.4.1 — uses 0x80000001 floor).
+    /// LSA sequence number (RFC 2328 section A.4.1 - uses 0x80000001 floor).
     pub ls_sequence_number: u32,
-    /// Fletcher-16 checksum over the LSA body (RFC 2328 §A.4.1).
+    /// Fletcher-16 checksum over the LSA body (RFC 2328 section A.4.1).
     pub ls_checksum: u16,
     /// Total LSA length, header included, in bytes.
     pub length: u16,
@@ -169,7 +169,7 @@ fn install_outcome_rc(o: InstallOutcome) -> i32 {
 
 // ---- Lsdb surface ----
 
-/// Construct an empty LSDB (RFC 2328 §12).
+/// Construct an empty LSDB (RFC 2328 section 12).
 #[no_mangle]
 pub extern "C" fn lr_ospf_lsdb_new() -> lr_ospf_lsdb_t {
     guarded(|| box_lsdb(Lsdb::new()), std::ptr::null_mut())
@@ -189,8 +189,8 @@ pub unsafe extern "C" fn lr_ospf_lsdb_free(r: lr_ospf_lsdb_t) {
     )
 }
 
-/// Install one LSA into the LSDB (RFC 2328 §13). The `lsa` handle is
-/// *consumed* — the caller must not use it after this call.
+/// Install one LSA into the LSDB (RFC 2328 section 13). The `lsa` handle is
+/// *consumed* - the caller must not use it after this call.
 ///
 /// Returns:
 /// - 0 = NoChange (byte-identical reinstall, no generation bump).
@@ -321,7 +321,7 @@ pub unsafe extern "C" fn lr_ospf_lsdb_is_empty(r: lr_ospf_lsdb_t) -> u8 {
     )
 }
 
-/// Read every LSA header as a flat array (RFC 2328 §A.4.1). On success
+/// Read every LSA header as a flat array (RFC 2328 section A.4.1). On success
 /// writes a freshly-allocated `lr_ospf_lsa_hdr_t*` to `*out` and the
 /// count to `*out_count`. The caller owns the array and must free it
 /// via `lr_ospf_lsa_hdr_array_free`.
@@ -460,7 +460,7 @@ pub unsafe extern "C" fn lr_ospf_lsa_body(lsa: lr_ospf_lsa_box_t, out: *mut lr_b
     )
 }
 
-/// Encode the LSA as the 20-byte header + body (RFC 2328 §A.4 wire
+/// Encode the LSA as the 20-byte header + body (RFC 2328 section A.4 wire
 /// form). Returns 0 on success and writes a freshly-allocated
 /// `lr_bytes_t` to `*out`.
 ///
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn lr_ospf_lsa_free(lsa: lr_ospf_lsa_box_t) {
     )
 }
 
-/// Compute and store the LSA's Fletcher-16 checksum (RFC 2328 §C.4)
+/// Compute and store the LSA's Fletcher-16 checksum (RFC 2328 section C.4)
 /// and the length field, in place. Subsequent `lr_ospf_lsa_to_wire`
 /// calls produce a wire form that round-trips through
 /// `lr_ospf_lsa_checksum_ok`. Returns 0 on success, `LR_ERR_NULL`
@@ -520,7 +520,7 @@ pub unsafe extern "C" fn lr_ospf_lsa_finalize(lsa: lr_ospf_lsa_box_t) -> i32 {
     )
 }
 
-/// Verify the LSA's Fletcher-16 checksum (RFC 2328 §C.4). Returns 1
+/// Verify the LSA's Fletcher-16 checksum (RFC 2328 section C.4). Returns 1
 /// when the checksum is valid, 0 otherwise (including on a NULL
 /// handle).
 ///
@@ -538,9 +538,9 @@ pub unsafe extern "C" fn lr_ospf_lsa_handle_checksum_ok(lsa: lr_ospf_lsa_box_t) 
     )
 }
 
-/// Build a MaxAge-flush copy of the LSA (RFC 2328 §14.1: ls_age =
-/// MaxAge, sequence number unchanged — receivers rank the flush as
-/// more recent through §13.1's "same sequence, MaxAge wins" rule).
+/// Build a MaxAge-flush copy of the LSA (RFC 2328 section 14.1: ls_age =
+/// MaxAge, sequence number unchanged - receivers rank the flush as
+/// more recent through section 13.1's "same sequence, MaxAge wins" rule).
 /// Writes a new LSA handle to `*out` (caller frees with
 /// `lr_ospf_lsa_free`). Returns 1 when a flush was produced, 0 when
 /// the LSA cannot be flushed (it is already MaxAge) or the input
@@ -574,7 +574,7 @@ pub unsafe extern "C" fn lr_ospf_lsa_maxage_flush(
     )
 }
 
-/// Compute the LSA's key (RFC 2328 §12.1 — `(ls_type, link_state_id,
+/// Compute the LSA's key (RFC 2328 section 12.1 - `(ls_type, link_state_id,
 /// advertising_router)`). Writes the three fields to the out-pointers.
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL handle.
 ///
@@ -614,7 +614,7 @@ pub unsafe extern "C" fn lr_ospf_lsa_key(
 
 // ---- LSA header surface ----
 
-/// Construct an LSA header from the 8 fields (RFC 2328 §A.4.1).
+/// Construct an LSA header from the 8 fields (RFC 2328 section A.4.1).
 #[no_mangle]
 pub extern "C" fn lr_ospf_lsa_header_new(
     ls_age: u16,
@@ -660,19 +660,19 @@ pub unsafe extern "C" fn lr_ospf_lsa_header_free(h: lr_ospf_lsa_hdr_box_t) {
 
 // ---- LSA-array surface (refresh_due / age_out) ----
 //
-// `Lsdb::refresh_due` and `Lsdb::age_out` return `Vec<Lsa>` — the
+// `Lsdb::refresh_due` and `Lsdb::age_out` return `Vec<Lsa>` - the
 // embedder owns the LSAs and must re-flood them. The FFI returns a
 // heap-allocated array of `lr_ospf_lsa_box_t` handles (one per LSA),
 // plus a matching free function.
 
 /// Returns the LSAs whose `ls_sequence_number` is due for refresh
-/// (RFC 2328 §14.1 — `LSRefreshTime`, 30 minutes by default). The
+/// (RFC 2328 section 14.1 - `LSRefreshTime`, 30 minutes by default). The
 /// embedder re-originates each LSA (bumping the sequence, zeroing
 /// the age) and re-installs it via [`lr_ospf_lsdb_install`].
 ///
 /// `advertising_router` is the router-id whose self-originated LSAs
-/// to refresh (RFC 2328 §14.1 only refreshes LSAs originated by
-/// this router; the match is exact — an id no LSA carries selects
+/// to refresh (RFC 2328 section 14.1 only refreshes LSAs originated by
+/// this router; the match is exact - an id no LSA carries selects
 /// nothing).
 ///
 /// Writes a freshly-allocated `lr_ospf_lsa_box_t*` array to `*out`
@@ -718,10 +718,10 @@ pub unsafe extern "C" fn lr_ospf_lsdb_refresh_due(
     )
 }
 
-/// Ages out LSAs that have reached `MaxAge` (RFC 2328 §14 — MaxAge
+/// Ages out LSAs that have reached `MaxAge` (RFC 2328 section 14 - MaxAge
 /// is 3600 seconds). Returns the LSAs that were purged from the
 /// LSDB, each already rewritten to the MaxAge instance (age 3600,
-/// sequence number and checksum untouched, §14.1); the embedder
+/// sequence number and checksum untouched, section 14.1); the embedder
 /// re-floods them as-is to flush them from neighbors' LSDBs.
 ///
 /// Writes a freshly-allocated `lr_ospf_lsa_box_t*` array to `*out`
@@ -854,12 +854,12 @@ mod tests {
 
         unsafe { lr_ospf_lsa_free(out) };
 
-        // Reinstall the same LSA (same sequence) — should be Ignored.
+        // Reinstall the same LSA (same sequence) - should be Ignored.
         let lsa2 = box_lsa_for_test(sample_lsa(0x80000001));
         let rc = unsafe { lr_ospf_lsdb_install(lsdb, lsa2, 0) };
         assert_eq!(rc, 0, "duplicate-instance reinstall is Ignored");
 
-        // Install a newer instance — should be Replaced.
+        // Install a newer instance - should be Replaced.
         let lsa3 = box_lsa_for_test(sample_lsa(0x80000002));
         let rc = unsafe { lr_ospf_lsdb_install(lsdb, lsa3, 0) };
         assert_eq!(rc, 2, "newer instance is Replaced");
@@ -937,7 +937,7 @@ mod tests {
         let body = [0u8; 4]; // 4 bytes body.
         let lsa = unsafe { lr_ospf_lsa_new(hdr, body.as_ptr(), body.len()) };
         assert!(!lsa.is_null());
-        // Before finalize, checksum is zero → checksum_ok returns false.
+        // Before finalize, checksum is zero -> checksum_ok returns false.
         assert_eq!(unsafe { lr_ospf_lsa_handle_checksum_ok(lsa) }, 0);
         // Finalize computes the checksum and length in place.
         assert_eq!(unsafe { lr_ospf_lsa_finalize(lsa) }, 0);
@@ -976,7 +976,7 @@ mod tests {
             unsafe { lr_ospf_lsdb_refresh_due(lsdb, 0x01020304, 0, &raw mut ptr, &raw mut count) };
         assert_eq!(rc, 0);
         assert_eq!(count, 0, "fresh LSDB has no LSAs due for refresh");
-        // Free the (empty) array — safe even when count == 0.
+        // Free the (empty) array - safe even when count == 0.
         unsafe { lr_ospf_lsa_array_free(ptr, count) };
         unsafe { lr_ospf_lsdb_free(lsdb) };
     }
@@ -986,12 +986,12 @@ mod tests {
         let lsdb = lr_ospf_lsdb_new();
         // Install one LSA with ls_age=0 at now_ms=0. The refresh_due
         // gate is `now_ms - installed_ms + ls_age*1000 >= 1800*1000`.
-        // With now_ms=0, installed_ms=0, ls_age=0 → 0 < 1800000 → not due.
+        // With now_ms=0, installed_ms=0, ls_age=0 -> 0 < 1800000 -> not due.
         let lsa = box_lsa_for_test(sample_lsa(0x80000001));
         let rc = unsafe { lr_ospf_lsdb_install(lsdb, lsa, 0) };
         assert_eq!(rc, 1);
 
-        // refresh_due at now_ms=0 → not due.
+        // refresh_due at now_ms=0 -> not due.
         let mut ptr: *mut lr_ospf_lsa_box_t = std::ptr::null_mut();
         let mut count: usize = 0;
         let rc =
@@ -1000,7 +1000,7 @@ mod tests {
         assert_eq!(count, 0, "LSA installed at t=0 is not due at t=0");
         unsafe { lr_ospf_lsa_array_free(ptr, count) };
 
-        // refresh_due at now_ms=1_800_000 (30 min) → due.
+        // refresh_due at now_ms=1_800_000 (30 min) -> due.
         let rc = unsafe {
             lr_ospf_lsdb_refresh_due(lsdb, 0x01020304, 1_800_000, &raw mut ptr, &raw mut count)
         };
@@ -1019,7 +1019,7 @@ mod tests {
         let lsa = box_lsa_for_test(sample_lsa(0x80000001));
         unsafe { lr_ospf_lsdb_install(lsdb, lsa, 0) };
 
-        // refresh_due for a different advertising_router → no LSAs.
+        // refresh_due for a different advertising_router -> no LSAs.
         let mut ptr: *mut lr_ospf_lsa_box_t = std::ptr::null_mut();
         let mut count: usize = 0;
         let rc = unsafe {
@@ -1032,7 +1032,7 @@ mod tests {
             )
         };
         assert_eq!(rc, 0);
-        assert_eq!(count, 0, "different advertising_router → no LSAs");
+        assert_eq!(count, 0, "different advertising_router -> no LSAs");
         unsafe { lr_ospf_lsa_array_free(ptr, count) };
         unsafe { lr_ospf_lsdb_free(lsdb) };
     }
@@ -1057,7 +1057,7 @@ mod tests {
         unsafe { lr_ospf_lsdb_install(lsdb, lsa, 0) };
         assert_eq!(unsafe { lr_ospf_lsdb_len(lsdb) }, 1);
 
-        // age_out at now_ms=0 → nothing aged out (ls_age=1, installed at 0,
+        // age_out at now_ms=0 -> nothing aged out (ls_age=1, installed at 0,
         // effective age = 1s << MaxAge 3600s).
         let mut ptr: *mut lr_ospf_lsa_box_t = std::ptr::null_mut();
         let mut count: usize = 0;
@@ -1067,7 +1067,7 @@ mod tests {
         assert_eq!(unsafe { lr_ospf_lsdb_len(lsdb) }, 1, "LSA still in LSDB");
         unsafe { lr_ospf_lsa_array_free(ptr, count) };
 
-        // age_out at now_ms = 3_600_000 (1 hour) → LSA reaches MaxAge.
+        // age_out at now_ms = 3_600_000 (1 hour) -> LSA reaches MaxAge.
         let rc = unsafe { lr_ospf_lsdb_age_out(lsdb, 3_600_000, &raw mut ptr, &raw mut count) };
         assert_eq!(rc, 0);
         assert_eq!(count, 1, "LSA reached MaxAge");

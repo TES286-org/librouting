@@ -4,27 +4,27 @@
 # Two speakers, one network namespace each (same veth-pair shape the
 # babel_multihop lab uses):
 #
-#   netns A (veth0a 192.0.2.1/24) ── veth0b (192.0.2.2/24) M (this namespace)
+#   netns A (veth0a 192.0.2.1/24) -- veth0b (192.0.2.2/24) M (this namespace)
 #
 # Both A and M are single-interface MANUAL-path daemons (the legacy
 # `--local-address` shape, no `[[babel.interface]]` block). Before
 # issue #39, the manual path hardcoded `check_link: false`, so a
 # carrier loss on A's own interface was learned only through the RFC
-# 8966 §3.2.5 route hold timer (30 s). After #39, the manual path
+# 8966 section 3.2.5 route hold timer (30 s). After #39, the manual path
 # resolves the device from the local address and enables the 1 s
-# check-link poll — matching BIRD (`check link` defaults on) and the
+# check-link poll - matching BIRD (`check link` defaults on) and the
 # spec path (`babel_iface_from_spec`).
 #
 # Success criteria:
 #   1. A learns M's prefix 10.99.1.0/24 and installs it in its FIB.
 #   2. `ip link set veth0a down` (A's OWN interface): A's check-link
 #      poll detects the carrier loss within ~1 s, logs
-#      "link down — withdrawing its routes (check link)", flushes the
+#      "link down - withdrawing its routes (check link)", flushes the
 #      session, and the kernel route for 10.99.1.0/24 vanishes within
-#      3 s — NOT the 30 s hold-timer floor the pre-#39 manual path
+#      3 s - NOT the 30 s hold-timer floor the pre-#39 manual path
 #      would have needed.
 #   3. `ip link set veth0a up`: A's check-link poll detects the
-#      carrier return, logs "link up — resuming announcements", and
+#      carrier return, logs "link up - resuming announcements", and
 #      re-learns 10.99.1.0/24 within 10 s.
 #
 # The 3 s / 10 s windows are the regression: the pre-#39 manual path
@@ -146,10 +146,10 @@ echo "PASS: A learned 10.99.1.0/24 and installed it in its FIB"
 
 echo "== phase 2: veth0a (A's own interface) goes down =="
 # A's check-link poll runs every 1 s; the carrier loss must be
-# detected and the route withdrawn within 3 s — NOT the 30 s hold
+# detected and the route withdrawn within 3 s - NOT the 30 s hold
 # timer the pre-#39 manual path would have needed.
 nsenter -t "$NS_A" -n ip link set veth0a down
-if ! wait_log 3 a.log "link down — withdrawing its routes (check link)"; then
+if ! wait_log 3 a.log "link down - withdrawing its routes (check link)"; then
     echo "FAIL: A's check-link poll did not fire within 3 s of carrier loss"
     echo "      (pre-#39 the manual path had no check-link at all)"
     echo "--- a.log ---"; cat "$OUT/a.log"
@@ -165,7 +165,7 @@ echo "PASS: check-link withdrew the learned route within the 3 s window"
 
 echo "== phase 3: veth0a comes back up =="
 nsenter -t "$NS_A" -n ip link set veth0a up
-if ! wait_log 3 a.log "link up — resuming announcements"; then
+if ! wait_log 3 a.log "link up - resuming announcements"; then
     echo "FAIL: A's check-link poll did not detect the carrier return within 3 s"
     echo "--- a.log ---"; cat "$OUT/a.log"
     exit 1

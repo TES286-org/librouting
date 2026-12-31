@@ -7,23 +7,23 @@
 //!   computation ([`BabelMacAlgorithm`], [`BabelMacKey`]), packet
 //!   decoration ([`authenticate_packet`]) and verification
 //!   ([`verify_packet`]). These are simple to embed but implement no
-//!   challenge mechanism — they suit transports that manage their own
+//!   challenge mechanism - they suit transports that manage their own
 //!   neighbour state.
 //!
-//! * The stateful interface ([`BabelAuthInterface`]): the full RFC 8967
-//!   §4.3 reception algorithm (preparse, Challenge Request/Reply §4.3.1,
-//!   §4.4 state expiry, §5 incremental deployment) and the RFC 9467
-//!   §3.1 unicast/multicast PC split plus §3.2 window verification.
-//!   Transports drive it with the datagram, its pseudo-header and the
-//!   current time; the interface returns the accepted plain body plus the
+//! * The stateful interface ([`BabelAuthInterface`]): the full RFC 8967 section
+//!   4.3 reception algorithm (preparse, Challenge Request/Reply section 4.3.1,
+//!   section 4.4 state expiry, section 5 incremental deployment) and the RFC
+//!   9467 section 3.1 unicast/multicast PC split plus section 3.2 window
+//!   verification. Transports drive it with the datagram, its pseudo-header and
+//!   the current time; the interface returns the accepted plain body plus the
 //!   challenge control traffic it must emit.
 //!
-//! MAC coverage: HMAC-SHA-256 (RFC 8967 §4.1, mandatory to implement,
-//! 32-octet digest) and keyed BLAKE2s with a 128-bit digest (RFC 8967
-//! §4.1 SHOULD, 16-octet digest, RFC 7693 §3). Every MAC covers the
+//! MAC coverage: HMAC-SHA-256 (RFC 8967 section 4.1, mandatory to implement,
+//! 32-octet digest) and keyed BLAKE2s with a 128-bit digest (RFC 8967 section
+//! 4.1 SHOULD, 16-octet digest, RFC 7693 section 3). Every MAC covers the
 //! pseudo-header plus the packet from octet 0 up to (Body Length + 4)
-//! exclusive; the trailer is excluded, which is what makes the trailer's
-//! MAC TLVs self-verifying.
+//! exclusive; the trailer is excluded, which is what makes the trailer's MAC
+//! TLVs self-verifying.
 
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{BuildHasher, Hasher};
@@ -45,9 +45,9 @@ const PC_TLV: u8 = 17;
 const CHALLENGE_REQUEST_TLV: u8 = 18;
 const CHALLENGE_REPLY_TLV: u8 = 19;
 
-/// RFC 8967 §6.2: the Index is an opaque string of 0 to 32 octets.
+/// RFC 8967 section 6.2: the Index is an opaque string of 0 to 32 octets.
 const MAX_INDEX_LEN: usize = 32;
-/// RFC 8967 §6.3: the nonce is an opaque string of 0 to 192 octets.
+/// RFC 8967 section 6.3: the nonce is an opaque string of 0 to 192 octets.
 const MAX_NONCE_LEN: usize = 192;
 /// Sanity bounds for MAC TLV bodies we are willing to parse. The mandatory
 /// digest is 32 octets, BLAKE2s-128 is 16; other algorithms MAY exist but
@@ -98,18 +98,18 @@ impl BabelPseudoHeader {
     }
 }
 
-/// A MAC algorithm for RFC 8967 authentication (§4.1).
+/// A MAC algorithm for RFC 8967 authentication (section 4.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BabelMacAlgorithm {
-    /// HMAC-SHA-256 — mandatory to implement, 32-octet digest.
+    /// HMAC-SHA-256 - mandatory to implement, 32-octet digest.
     HmacSha256,
-    /// Keyed BLAKE2s with a 128-bit (16-octet) digest — SHOULD implement
-    /// (RFC 8967 §4.1; the keyed construction is RFC 7693 §3).
+    /// Keyed BLAKE2s with a 128-bit (16-octet) digest - SHOULD implement
+    /// (RFC 8967 section 4.1; the keyed construction is RFC 7693 section 3).
     Blake2s128,
 }
 
 impl BabelMacAlgorithm {
-    /// Digest length in octets — also the MAC TLV body length on the wire.
+    /// Digest length in octets - also the MAC TLV body length on the wire.
     pub const fn digest_len(self) -> usize {
         match self {
             Self::HmacSha256 => 32,
@@ -134,8 +134,8 @@ impl BabelMacAlgorithm {
     }
 }
 
-/// One symmetric interface key. RFC 8967 permits multiple active keys to
-/// make key rotation non-disruptive (§5): every outgoing packet carries one
+/// One symmetric interface key. RFC 8967 permits multiple active keys to make
+/// key rotation non-disruptive (section 5): every outgoing packet carries one
 /// MAC per key, and a received packet passes if any configured key matches.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BabelMacKey {
@@ -157,7 +157,7 @@ impl BabelMacKey {
         Self::new(secret)
     }
 
-    /// Keyed BLAKE2s key with a 16-octet digest. RFC 7693 §3 caps the
+    /// Keyed BLAKE2s key with a 16-octet digest. RFC 7693 section 3 caps the
     /// BLAKE2s key length at 32 octets; longer secrets are rejected when
     /// the MAC is computed.
     pub fn blake2s128(secret: impl Into<Vec<u8>>) -> Self {
@@ -180,16 +180,16 @@ impl From<&[u8]> for BabelMacKey {
     }
 }
 
-/// Entropy source for challenge nonces (§4.3.1.1) and fresh packet-counter
-/// indices on overflow (§4.2). RFC 8967 §1.2 requires values that never
-/// repeat over the lifetime of a key.
+/// Entropy source for challenge nonces (section 4.3.1.1) and fresh
+/// packet-counter indices on overflow (section 4.2). RFC 8967 section 1.2
+/// requires values that never repeat over the lifetime of a key.
 pub trait NonceSource: Send {
     fn fill(&mut self, buf: &mut [u8]);
 }
 
 /// std entropy source: two independently OS-seeded SipHash states mixed
 /// with a per-call counter. Unpredictable (OS-seeded keys) and unique
-/// within the process lifetime (the counter never repeats). RFC 8967 §7
+/// within the process lifetime (the counter never repeats). RFC 8967 section 7
 /// deems 64-bit values sufficient; this emits 128 bits per 16-octet fill.
 #[derive(Debug)]
 pub struct SystemNonceSource {
@@ -251,13 +251,13 @@ impl NonceSource for CounterNonceSource {
     }
 }
 
-/// Build an RFC 8967 §6.3 Challenge Request TLV carrying `nonce`
+/// Build an RFC 8967 section 6.3 Challenge Request TLV carrying `nonce`
 /// (0..=192 octets).
 pub fn challenge_request_tlv(nonce: &[u8]) -> crate::tlv::Tlv {
     crate::tlv::Tlv::new(crate::tlv::TlvType::ChallengeRequest, nonce.to_vec())
 }
 
-/// Build an RFC 8967 §6.4 Challenge Reply TLV echoing `nonce`.
+/// Build an RFC 8967 section 6.4 Challenge Reply TLV echoing `nonce`.
 pub fn challenge_reply_tlv(nonce: &[u8]) -> crate::tlv::Tlv {
     crate::tlv::Tlv::new(crate::tlv::TlvType::ChallengeReply, nonce.to_vec())
 }
@@ -300,7 +300,7 @@ pub enum BabelAuthError {
     InvalidKey,
 }
 
-/// Outgoing RFC 8967 packet-counter state for one interface (§3.1).
+/// Outgoing RFC 8967 packet-counter state for one interface (section 3.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BabelPacketCounter {
     index: Vec<u8>,
@@ -329,7 +329,7 @@ impl BabelPacketCounter {
         Ok((counter, &self.index))
     }
 
-    /// Current (PC, Index) pair — the next packet carries `PC + 1`.
+    /// Current (PC, Index) pair - the next packet carries `PC + 1`.
     pub fn peek(&self) -> (u32, &[u8]) {
         (self.next, &self.index)
     }
@@ -337,7 +337,7 @@ impl BabelPacketCounter {
 
 /// Reception replay state keyed by the sender's RFC 8967 Index. This is the
 /// flat, challenge-free tracking of the legacy primitives; the stateful
-/// [`BabelAuthInterface`] implements the full RFC 8967 §4.3 flow.
+/// [`BabelAuthInterface`] implements the full RFC 8967 section 4.3 flow.
 #[derive(Debug, Default)]
 pub struct BabelReplayProtection {
     highest_counter: BTreeMap<Vec<u8>, u32>,
@@ -382,7 +382,7 @@ fn compute_mac(
             Ok(mac.finalize().into_bytes().to_vec())
         }
         BabelMacAlgorithm::Blake2s128 => {
-            // Keyed BLAKE2s with a 128-bit digest (RFC 7693 §3). The key
+            // Keyed BLAKE2s with a 128-bit digest (RFC 7693 section 3). The key
             // length is capped at 32 octets by the BLAKE2s specification.
             let mut mac = Blake2sMac128::new_from_slice(&key.secret)
                 .map_err(|_| BabelAuthError::InvalidKey)?;
@@ -393,19 +393,20 @@ fn compute_mac(
     }
 }
 
-/// Parse the packet trailer (RFC 8966 §4.2) and return the MAC TLV bodies.
+/// Parse the packet trailer (RFC 8966 section 4.2) and return the MAC TLV
+/// bodies.
 ///
-/// RFC 8966 §4.2: the receiver MUST ignore trailer TLVs whose definition
-/// does not allow them there — Pad1/PadN are skipped, unknown types are
+/// RFC 8966 section 4.2: the receiver MUST ignore trailer TLVs whose definition
+/// does not allow them there - Pad1/PadN are skipped, unknown types are
 /// skipped (forward compatibility), and only MAC TLVs are collected. The
-/// MAC body length is algorithm-dependent (§6.1), so any sane length is
+/// MAC body length is algorithm-dependent (section 6.1), so any sane length is
 /// accepted; verification compares against digests the local keys produce.
 fn parse_mac_trailer(trailer: &[u8]) -> Result<Vec<&[u8]>, BabelAuthError> {
     let mut macs = Vec::new();
     let mut offset = 0;
     while offset < trailer.len() {
         if trailer[offset] == 0 {
-            // Pad1: a single octet, no length field (RFC 8966 §4.3).
+            // Pad1: a single octet, no length field (RFC 8966 section 4.3).
             offset += 1;
             continue;
         }
@@ -428,7 +429,7 @@ fn parse_mac_trailer(trailer: &[u8]) -> Result<Vec<&[u8]>, BabelAuthError> {
 
 /// Authenticate a Babel datagram after it has been encoded without a trailer.
 /// The returned datagram contains one PC TLV in the body and one HMAC-SHA256
-/// MAC TLV in the trailer, as mandated by RFC 8967 §4.2.
+/// MAC TLV in the trailer, as mandated by RFC 8967 section 4.2.
 ///
 /// This is the stateless convenience variant over a single key; it raises
 /// [`BabelAuthError::CounterExhausted`] at PC overflow instead of rotating
@@ -462,15 +463,16 @@ pub fn authenticate_packet(
 }
 
 /// Verify an RFC 8967 datagram against one or more active keys and then apply
-/// replay protection. The returned body excludes the PC, Challenge and MAC
-/// TLVs (RFC 8967 §4.3, §6.1) and refuses an Index longer than 32 octets
-/// (§6.2) — the same bounds [`BabelAuthInterface::verify`] enforces.
+/// replay protection. The returned body excludes the PC, Challenge and MAC TLVs
+/// (RFC 8967 section 4.3, section 6.1) and refuses an Index longer than 32
+/// octets (section 6.2) - the same bounds [`BabelAuthInterface::verify`]
+/// enforces.
 ///
 /// This is the stateless convenience variant: replay is tracked as a flat
 /// (Index, PC) map with no challenge mechanism, so a peer that restarts with
 /// a fresh index stays rejected until the caller resets its
 /// [`BabelReplayProtection`]. Use [`BabelAuthInterface`] for the complete
-/// RFC 8967 §4.3 flow.
+/// RFC 8967 section 4.3 flow.
 pub fn verify_packet(
     packet: &[u8],
     pseudo_header: BabelPseudoHeader,
@@ -506,8 +508,8 @@ pub fn verify_packet(
     Ok(plain)
 }
 
-/// Find the first PC TLV in the body (§4.3: further ones are ignored) and
-/// rebuild the body without the PC and Challenge TLVs (§4.3: after
+/// Find the first PC TLV in the body (section 4.3: further ones are ignored)
+/// and rebuild the body without the PC and Challenge TLVs (section 4.3: after
 /// acceptance they are silently ignored by normal processing).
 fn parse_packet_counter(body: &[u8]) -> Result<(u32, &[u8], Vec<u8>), BabelAuthError> {
     let mut offset = 0;
@@ -529,7 +531,7 @@ fn parse_packet_counter(body: &[u8]) -> Result<(u32, &[u8], Vec<u8>), BabelAuthE
             return Err(BabelAuthError::InvalidLength);
         }
         if kind == PC_TLV {
-            // RFC 8967 §4.3: only the first PC TLV is processed; any
+            // RFC 8967 section 4.3: only the first PC TLV is processed; any
             // further ones MUST be silently ignored.
             if found.is_none() && len >= 4 {
                 found = Some((
@@ -543,11 +545,11 @@ fn parse_packet_counter(body: &[u8]) -> Result<(u32, &[u8], Vec<u8>), BabelAuthE
                 ));
             }
         } else if kind == CHALLENGE_REQUEST_TLV || kind == CHALLENGE_REPLY_TLV {
-            // RFC 8967 §4.3: Challenge Request/Reply TLVs are silently
+            // RFC 8967 section 4.3: Challenge Request/Reply TLVs are silently
             // ignored by normal processing.
         } else if kind == MAC_TLV {
-            // RFC 8967 §6.1: "a MAC TLV in the packet body MUST be
-            // ignored" — the stateful path strips it from the plain
+            // RFC 8967 section 6.1: "a MAC TLV in the packet body MUST be
+            // ignored" - the stateful path strips it from the plain
             // output, and this path answers the same body.
         } else {
             plain.extend_from_slice(&body[offset..end]);
@@ -555,7 +557,7 @@ fn parse_packet_counter(body: &[u8]) -> Result<(u32, &[u8], Vec<u8>), BabelAuthE
         offset = end;
     }
     let (counter, index) = found.ok_or(BabelAuthError::MissingPacketCounter)?;
-    // RFC 8967 §6.2: the Index is an opaque string of 0 to 32 octets;
+    // RFC 8967 section 6.2: the Index is an opaque string of 0 to 32 octets;
     // a longer one is refused, the same bound the stateful path and
     // the sender-side constructors enforce. Unbounded, it would also
     // key the replay map with attacker-chosen bytes of any length.
@@ -565,13 +567,13 @@ fn parse_packet_counter(body: &[u8]) -> Result<(u32, &[u8], Vec<u8>), BabelAuthE
     Ok((counter, index, plain))
 }
 
-/// Receiver-side packet-counter state for one traffic class (RFC 9467 §3.1:
-/// one for multicast, one for unicast).
+/// Receiver-side packet-counter state for one traffic class (RFC 9467 section
+/// 3.1: one for multicast, one for unicast).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ReceiverPc {
-    /// RFC 8967 §4.3 base case: accept only strictly increasing PCs.
+    /// RFC 8967 section 4.3 base case: accept only strictly increasing PCs.
     Strict(u32),
-    /// RFC 9467 §3.2: accept bounded reordering below the highest PC.
+    /// RFC 9467 section 3.2: accept bounded reordering below the highest PC.
     /// `seen[i]` tracks whether PC `highest - (S - 1) + i` was received.
     Window { highest: u32, seen: Vec<bool> },
 }
@@ -588,7 +590,8 @@ impl ReceiverPc {
         }
     }
 
-    /// Whether `pc` would be accepted — no mutation (RFC 9467 §3.2 steps 1-3).
+    /// Whether `pc` would be accepted - no mutation (RFC 9467 section 3.2 steps
+    /// 1-3).
     fn accepts(&self, pc: u32) -> bool {
         match self {
             Self::Strict(v) => pc > *v,
@@ -615,8 +618,8 @@ impl ReceiverPc {
                 if iu < seen.len() {
                     seen[iu] = true;
                 } else {
-                    // RFC 9467 §3.2 step 3: shift left by (i - S + 1) — the
-                    // difference PC - PCh — then set the right edge.
+                    // RFC 9467 section 3.2 step 3: shift left by (i - S + 1) -
+                    // the difference PC - PCh - then set the right edge.
                     let shift = iu + 1 - seen.len();
                     if shift >= seen.len() {
                         seen.iter_mut().for_each(|v| *v = false);
@@ -631,8 +634,8 @@ impl ReceiverPc {
         }
     }
 
-    /// RFC 9467 §3.2 (challenge-reply rule): set the highest PC and reset
-    /// the window except the right edge (the successful packet consumed
+    /// RFC 9467 section 3.2 (challenge-reply rule): set the highest PC and
+    /// reset the window except the right edge (the successful packet consumed
     /// that PC value).
     fn reset_to(&mut self, pc: u32) {
         match self {
@@ -652,8 +655,9 @@ struct PendingChallenge {
     expires_at_ms: u64,
 }
 
-/// Per-neighbour authentication state (RFC 8967 §3.2, RFC 9467 §3.1/§3.2):
-/// the (Index, PC) pair, the in-flight challenge and the rate-limit stamps.
+/// Per-neighbour authentication state (RFC 8967 section 3.2, RFC 9467 section
+/// 3.1/section 3.2): the (Index, PC) pair, the in-flight challenge and the
+/// rate-limit stamps.
 #[derive(Debug, Clone)]
 struct NeighbourAuth {
     index: Option<Vec<u8>>,
@@ -687,33 +691,36 @@ impl NeighbourAuth {
 #[derive(Debug, Clone)]
 pub struct BabelAuthConfig {
     pub keys: Vec<BabelMacKey>,
-    /// RFC 8967 §5 incremental deployment: send authenticated packets but
-    /// accept unauthenticated inbound packets (§3.1 "SHOULD allow").
+    /// RFC 8967 section 5 incremental deployment: send authenticated packets
+    /// but accept unauthenticated inbound packets (section 3.1 "SHOULD allow").
     pub accept_unauthenticated: bool,
-    /// RFC 9467 §3.1 unicast/multicast PC split — RECOMMENDED by the RFC.
+    /// RFC 9467 section 3.1 unicast/multicast PC split - RECOMMENDED by the
+    /// RFC.
     pub split_unicast_multicast: bool,
-    /// RFC 9467 §3.2 window size (OPTIONAL). `None` disables window
+    /// RFC 9467 section 3.2 window size (OPTIONAL). `None` disables window
     /// verification; the RFC recommends S = 128 when enabling it.
     pub pc_window: Option<usize>,
-    /// §4.3.1.1 minimum spacing between Challenge Requests per peer (ms).
+    /// section 4.3.1.1 minimum spacing between Challenge Requests per peer
+    /// (ms).
     pub challenge_interval_ms: u64,
-    /// §4.3.1.2 minimum spacing between Challenge Replies per peer (ms).
+    /// section 4.3.1.2 minimum spacing between Challenge Replies per peer (ms).
     pub reply_interval_ms: u64,
-    /// §4.3.1.1 challenge expiry (ms).
+    /// section 4.3.1.1 challenge expiry (ms).
     pub challenge_expiry_ms: u64,
-    /// §4.4 neighbour (Index, PC) state expiry (ms).
+    /// section 4.4 neighbour (Index, PC) state expiry (ms).
     pub neighbour_expiry_ms: u64,
-    /// Challenge nonce length in octets (§6.3 allows 0..=192).
+    /// Challenge nonce length in octets (section 6.3 allows 0..=192).
     pub nonce_len: usize,
-    /// Fresh-index length used when the PC overflows (§6.2 allows 0..=32).
+    /// Fresh-index length used when the PC overflows (section 6.2 allows
+    /// 0..=32).
     pub index_len: usize,
 }
 
 impl BabelAuthConfig {
-    /// RFC defaults: one HMAC-SHA-256 key, RFC 9467 §3.1 split enabled,
-    /// window disabled, 300 ms challenge/reply pacing (§4.3.1.1/§4.3.1.2
-    /// SHOULD), 30 s challenge expiry, 5 min neighbour expiry (§4.4
-    /// SHOULD), 16-octet nonces, 8-octet indices.
+    /// RFC defaults: one HMAC-SHA-256 key, RFC 9467 section 3.1 split enabled,
+    /// window disabled, 300 ms challenge/reply pacing (section 4.3.1.1/section
+    /// 4.3.1.2 SHOULD), 30 s challenge expiry, 5 min neighbour expiry (section
+    /// 4.4 SHOULD), 16-octet nonces, 8-octet indices.
     pub fn new(key: BabelMacKey) -> Self {
         Self {
             keys: vec![key],
@@ -732,7 +739,7 @@ impl BabelAuthConfig {
 
 /// Control traffic a transport must emit after a [`BabelAuthInterface`]
 /// verify or as part of normal operation. All of it is sent unicast to the
-/// peer address the packet came from (§4.3.1.1/§4.3.1.2).
+/// peer address the packet came from (section 4.3.1.1/section 4.3.1.2).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BabelAuthAction {
     /// Send a Challenge Request TLV carrying this nonce.
@@ -746,12 +753,12 @@ pub enum BabelAuthAction {
 pub struct BabelVerifyOutcome {
     /// `Some(stripped body)` when the packet is accepted for normal
     /// processing: the header and body without the PC, Challenge and MAC
-    /// TLVs (§4.3: they are silently ignored after acceptance).
+    /// TLVs (section 4.3: they are silently ignored after acceptance).
     pub accepted: Option<Vec<u8>>,
     /// Why the packet was dropped (None when accepted).
     pub reason: Option<BabelAuthError>,
-    /// Control traffic to emit, in order (§4.3.1.2: a Challenge Reply must
-    /// precede any other queued traffic).
+    /// Control traffic to emit, in order (section 4.3.1.2: a Challenge Reply
+    /// must precede any other queued traffic).
     pub actions: Vec<BabelAuthAction>,
 }
 
@@ -759,10 +766,10 @@ pub struct BabelVerifyOutcome {
 /// outgoing (Index, PC) pair and the per-neighbour reception state, driven
 /// with explicit time so the behaviour stays deterministic and testable.
 ///
-/// Neighbour state is keyed by source address (RFC 8967 §3.2). Entries are
-/// created only after the MAC test passes (§4.3) and expire after
-/// `BabelAuthConfig::neighbour_expiry_ms` without activity (§4.4) — lazily
-/// on receive and eagerly via [`BabelAuthInterface::gc`].
+/// Neighbour state is keyed by source address (RFC 8967 section 3.2). Entries
+/// are created only after the MAC test passes (section 4.3) and expire after
+/// `BabelAuthConfig::neighbour_expiry_ms` without activity (section 4.4) -
+/// lazily on receive and eagerly via [`BabelAuthInterface::gc`].
 pub struct BabelAuthInterface {
     config: BabelAuthConfig,
     send_index: Vec<u8>,
@@ -791,8 +798,8 @@ impl std::fmt::Debug for BabelAuthInterface {
 }
 
 impl BabelAuthInterface {
-    /// Build an interface from `config`. `initial_index`/`initial_pc` seed
-    /// the outgoing (Index, PC) pair (§3.1: the index must be fresh — never
+    /// Build an interface from `config`. `initial_index`/`initial_pc` seed the
+    /// outgoing (Index, PC) pair (section 3.1: the index must be fresh - never
     /// used before with the configured keys).
     pub fn new(
         config: BabelAuthConfig,
@@ -839,12 +846,12 @@ impl BabelAuthInterface {
         self.neighbours.len()
     }
 
-    /// Decorate one outgoing datagram (RFC 8967 §4.2): append a PC TLV with
-    /// the incremented PC to the body — on PC overflow a fresh index is
-    /// generated first — then append one MAC TLV per configured key to the
-    /// trailer. The aggregation-overhead rule (§4.2) is the caller's
-    /// concern: each decorated packet grows by 6 + index.len() + one MAC
-    /// per key octets.
+    /// Decorate one outgoing datagram (RFC 8967 section 4.2): append a PC TLV
+    /// with the incremented PC to the body - on PC overflow a fresh index is
+    /// generated first - then append one MAC TLV per configured key to the
+    /// trailer. The aggregation-overhead rule (section 4.2) is the caller's
+    /// concern: each decorated packet grows by 6 + index.len() + one MAC per
+    /// key octets.
     pub fn authenticate_packet(
         &mut self,
         packet: &[u8],
@@ -855,7 +862,8 @@ impl BabelAuthInterface {
         }
         let body_len = validate_packet(packet)?;
         if self.send_pc == u32::MAX {
-            // §4.2: "if the PC overflows, a fresh index MUST be generated".
+            // section 4.2: "if the PC overflows, a fresh index MUST be
+            // generated".
             let mut idx = vec![0u8; self.config.index_len];
             self.nonce.fill(&mut idx);
             self.send_index = idx;
@@ -886,8 +894,8 @@ impl BabelAuthInterface {
         let new_body_len = (body_len + 6 + index_len) as u16;
         out[2..4].copy_from_slice(&new_body_len.to_be_bytes());
 
-        // §4.1: every MAC covers the pseudo-header plus the packet from
-        // octet 0 up to (Body Length + 4) exclusive — the PC TLV included,
+        // section 4.1: every MAC covers the pseudo-header plus the packet from
+        // octet 0 up to (Body Length + 4) exclusive - the PC TLV included,
         // every MAC TLV excluded. Compute them all over this same region
         // BEFORE appending any MAC TLV to the trailer.
         let macs: Vec<Vec<u8>> = self
@@ -904,9 +912,9 @@ impl BabelAuthInterface {
         Ok(out)
     }
 
-    /// Run one inbound datagram through the RFC 8967 §4.3 reception
-    /// algorithm with the RFC 9467 §3.1/§3.2 PC-verification updates.
-    /// `now_ms` is the embedder's monotonic clock in milliseconds.
+    /// Run one inbound datagram through the RFC 8967 section 4.3 reception
+    /// algorithm with the RFC 9467 section 3.1/section 3.2 PC-verification
+    /// updates. `now_ms` is the embedder's monotonic clock in milliseconds.
     pub fn verify(
         &mut self,
         packet: &[u8],
@@ -941,7 +949,7 @@ impl BabelAuthInterface {
         let is_multicast_dest = pseudo_header.destination.is_multicast();
         let source = pseudo_header.source;
 
-        // §5 incremental deployment: a packet without any MAC TLV is
+        // section 5 incremental deployment: a packet without any MAC TLV is
         // accepted unverified on interfaces configured for it.
         if trailer_macs.is_empty() {
             if self.config.accept_unauthenticated {
@@ -952,7 +960,7 @@ impl BabelAuthInterface {
             return out;
         }
 
-        // §4.3: the MAC MUST be computed once per configured key (never
+        // section 4.3: the MAC MUST be computed once per configured key (never
         // once per MAC TLV); the packet passes on the first match.
         let mut mac_ok = false;
         for key in &self.config.keys {
@@ -969,13 +977,14 @@ impl BabelAuthInterface {
             }
         }
         if !mac_ok {
-            // §4.3: no neighbour state is created before the MAC test passes.
+            // section 4.3: no neighbour state is created before the MAC test
+            // passes.
             out.reason = Some(BabelAuthError::AuthenticationFailed);
             return out;
         }
 
-        // Preparse (§4.3): walk the body once, stripping the auth TLVs from
-        // the plain output, scheduling Challenge Replies and matching
+        // Preparse (section 4.3): walk the body once, stripping the auth TLVs
+        // from the plain output, scheduling Challenge Replies and matching
         // Challenge Replies against in-flight challenges.
         let mut pc_found: Option<(u32, Vec<u8>)> = None;
         let mut challenge_succeeded = false;
@@ -1003,11 +1012,11 @@ impl BabelAuthInterface {
             let value = &packet[offset + 2..end];
             match kind {
                 PC_TLV => {
-                    // §4.3: only the first PC TLV is processed; the rest are
-                    // silently ignored. A TLV shorter than the 4-octet PC
+                    // section 4.3: only the first PC TLV is processed; the rest
+                    // are silently ignored. A TLV shorter than the 4-octet PC
                     // field cannot carry a counter and is treated as noise;
                     // oversized Index octets are rejected after the walk
-                    // (§6.2: a node MAY ignore index lengths above 32).
+                    // (section 6.2: a node MAY ignore index lengths above 32).
                     if pc_found.is_none() && len >= 4 {
                         pc_found = Some((
                             u32::from_be_bytes([value[0], value[1], value[2], value[3]]),
@@ -1016,7 +1025,7 @@ impl BabelAuthInterface {
                     }
                 }
                 CHALLENGE_REQUEST_TLV => {
-                    // §4.3.1.2: a Challenge Request sent to a multicast
+                    // section 4.3.1.2: a Challenge Request sent to a multicast
                     // address MUST be silently ignored; oversized nonces MAY
                     // be ignored.
                     if !is_multicast_dest && len <= MAX_NONCE_LEN {
@@ -1029,27 +1038,28 @@ impl BabelAuthInterface {
                     }
                 }
                 MAC_TLV => {
-                    // §6.1: a MAC TLV in the packet body MUST be ignored.
+                    // section 6.1: a MAC TLV in the packet body MUST be
+                    // ignored.
                 }
                 _ => plain.extend_from_slice(&packet[offset..end]),
             }
             offset = end;
         }
 
-        // §4.3: a packet without a PC TLV MUST be dropped.
+        // section 4.3: a packet without a PC TLV MUST be dropped.
         let Some((pc, index)) = pc_found else {
             out.reason = Some(BabelAuthError::MissingPacketCounter);
             return out;
         };
-        // §6.2: a node MAY ignore a PC TLV with an oversized index.
+        // section 6.2: a node MAY ignore a PC TLV with an oversized index.
         if index.len() > MAX_INDEX_LEN {
             out.reason = Some(BabelAuthError::InvalidIndex);
             return out;
         }
 
-        // §4.3 + RFC 9467 §3.1: a successful Challenge Reply accepts the
-        // packet and stores the (Index, PC) pair — the PC in BOTH the
-        // multicast and the unicast fields.
+        // section 4.3 + RFC 9467 section 3.1: a successful Challenge Reply
+        // accepts the packet and stores the (Index, PC) pair - the PC in BOTH
+        // the multicast and the unicast fields.
         if challenge_succeeded {
             if let Some(entry) = self.neighbours.get_mut(&source) {
                 entry.index = Some(index);
@@ -1065,8 +1075,8 @@ impl BabelAuthInterface {
             // challenge implies an entry); fall through to the standard flow.
         }
 
-        // §4.4: expired neighbour state is discarded lazily on receive (and
-        // eagerly via gc()).
+        // section 4.4: expired neighbour state is discarded lazily on receive
+        // (and eagerly via gc()).
         let expired = self.neighbours.get(&source).is_some_and(|e| {
             now_ms
                 >= e.last_activity_ms
@@ -1082,16 +1092,16 @@ impl BabelAuthInterface {
             .and_then(|e| e.index.as_deref())
             .is_some_and(|idx| idx == index.as_slice());
         if !index_matches {
-            // §4.3.1.1: unknown or changed Index — challenge the sender
+            // section 4.3.1.1: unknown or changed Index - challenge the sender
             // (rate-limited) and drop the packet.
             self.send_challenge(source, now_ms, &mut out.actions);
             out.reason = Some(BabelAuthError::IndexMismatch);
             return out;
         }
 
-        // RFC 9467 §3.1/§3.3: pick the receiver-side state by destination.
-        // With the split disabled both fields mirror each other, which
-        // reproduces the single (Index, PC) pair of RFC 8967 §4.3.
+        // RFC 9467 section 3.1/section 3.3: pick the receiver-side state by
+        // destination. With the split disabled both fields mirror each other,
+        // which reproduces the single (Index, PC) pair of RFC 8967 section 4.3.
         let use_multicast = is_multicast_dest || !self.config.split_unicast_multicast;
         let entry = self.neighbours.get_mut(&source).expect("entry exists");
         let accepted = if use_multicast {
@@ -1100,8 +1110,8 @@ impl BabelAuthInterface {
             entry.pcu.accepts(pc)
         };
         if !accepted {
-            // §4.3: no challenge for a replayed/older PC — the mismatch may
-            // be harmless reordering on the link.
+            // section 4.3: no challenge for a replayed/older PC - the mismatch
+            // may be harmless reordering on the link.
             out.reason = Some(BabelAuthError::Replay);
             return out;
         }
@@ -1115,7 +1125,7 @@ impl BabelAuthInterface {
         }
         entry.last_activity_ms = now_ms;
         // The plain body lost the PC (and any stray challenge) TLVs, so the
-        // header's Body Length — which covered the authenticated body — must
+        // header's Body Length - which covered the authenticated body - must
         // be repointed at the stripped body the codec is about to parse.
         let body_len = (plain.len() - BODY_OFFSET) as u16;
         plain[2..4].copy_from_slice(&body_len.to_be_bytes());
@@ -1123,7 +1133,7 @@ impl BabelAuthInterface {
         out
     }
 
-    /// §4.4: drop neighbour state idle beyond `neighbour_expiry_ms`.
+    /// section 4.4: drop neighbour state idle beyond `neighbour_expiry_ms`.
     /// Call periodically; reception also expires lazily, so correctness
     /// never depends on this being invoked.
     pub fn gc(&mut self, now_ms: u64) -> usize {
@@ -1136,8 +1146,8 @@ impl BabelAuthInterface {
         before - self.neighbours.len()
     }
 
-    /// §4.3.1.1: store a fresh nonce, start the 30 s expiry timer and
-    /// schedule a Challenge Request — rate-limited to one per peer per
+    /// section 4.3.1.1: store a fresh nonce, start the 30 s expiry timer and
+    /// schedule a Challenge Request - rate-limited to one per peer per
     /// `challenge_interval_ms`.
     fn send_challenge(&mut self, peer: IpAddr, now_ms: u64, actions: &mut Vec<BabelAuthAction>) {
         let entry = self
@@ -1160,9 +1170,9 @@ impl BabelAuthInterface {
         }
     }
 
-    /// §4.3.1.2: reply to a Challenge Request with a copy of the nonce —
+    /// section 4.3.1.2: reply to a Challenge Request with a copy of the nonce -
     /// rate-limited to one per peer per `reply_interval_ms`. (The caller
-    /// never sees requests received on multicast destinations: §4.3.1.2
+    /// never sees requests received on multicast destinations: section 4.3.1.2
     /// requires silently ignoring those.)
     fn schedule_challenge_reply(
         &mut self,
@@ -1185,7 +1195,7 @@ impl BabelAuthInterface {
         }
     }
 
-    /// §4.3.1.3: match an inbound Challenge Reply against the in-flight
+    /// section 4.3.1.3: match an inbound Challenge Reply against the in-flight
     /// challenge. Success discards the nonce (SHOULD); an expired
     /// challenge is cleared and fails.
     fn challenge_reply_matches(&mut self, peer: IpAddr, nonce: &[u8], now_ms: u64) -> bool {

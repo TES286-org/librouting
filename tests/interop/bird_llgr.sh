@@ -2,15 +2,15 @@
 # BIRD LLGR interop test: RFC 9494 Long-Lived Graceful Restart against
 # BIRD 2, covering the full lifecycle in BOTH directions:
 #
-#   Phase 1 — negotiation + route exchange
-#   Phase 2 — BIRD as helper: lr-daemon dies; BIRD retains the route,
+#   Phase 1 - negotiation + route exchange
+#   Phase 2 - BIRD as helper: lr-daemon dies; BIRD retains the route,
 #             marks it LLGR_STALE after the RFC 4724 restart window and
 #             purges it when the long-lived stale time expires.
-#   Phase 3 — lr-daemon as helper: BIRD dies; lr-daemon retains the route
+#   Phase 3 - lr-daemon as helper: BIRD dies; lr-daemon retains the route
 #             (log lines from the retention state machine), marks it
 #             stale and purges at expiry.
 #
-# Timers are deliberately short: restart time 3 s, LLST 10 s → the whole
+# Timers are deliberately short: restart time 3 s, LLST 10 s -> the whole
 # suite settles in well under a minute.
 #
 # Env overrides:
@@ -124,7 +124,7 @@ done
 "$BIRDC" -s "$OUT/bird.ctl" show protocols all lr 2>/dev/null | head -45 || true
 
 echo "== phase 2: BIRD as RFC 9494 helper (lr-daemon dies) =="
-# Crash semantics: LLGR retention arms on silent transport deaths —
+# Crash semantics: LLGR retention arms on silent transport deaths -
 # a SIGTERM would now deliver our RFC 4486 Cease/Admin-Shutdown and the
 # helper correctly purges instead of retaining.
 kill -9 $LR_PID 2>/dev/null || true
@@ -204,6 +204,6 @@ kill $LR_PID 2>/dev/null || true
 wait 2>/dev/null || true
 
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: BIRD LLGR interop — RFC 9494 full lifecycle negotiated with BIRD 2"
+    echo "PASS: BIRD LLGR interop - RFC 9494 full lifecycle negotiated with BIRD 2"
 fi
 exit $fail

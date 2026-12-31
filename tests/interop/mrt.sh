@@ -2,11 +2,11 @@
 # MRT (RFC 6396) interop: exchange dumps with BIRD and round-trip the
 # daemon's own Loc-RIB export.
 #
-# Phase 1 — BIRD export → lr parse:
+# Phase 1 - BIRD export -> lr parse:
 #   BIRD 2 runs `protocol mrt` over two static routes; `lr mrt rib`
 #   must decode the peer index table and both prefixes.
 #
-# Phase 2 — lr-daemon export → lr parse:
+# Phase 2 - lr-daemon export -> lr parse:
 #   two lr-daemons exchange a BGP route over TCP; daemon B's runtime
 #   API `mrt <path>` dumps its Loc-RIB; `lr mrt rib` must show the
 #   learned prefix with the AS path and next hop intact.
@@ -14,7 +14,7 @@
 # Phase 1 needs bird/birdc on PATH (CI installs it; SKIP otherwise).
 # Phase 2 runs everywhere.
 #
-# NOTE: log matching uses POSIX `grep -qF`, not ripgrep — CI images do
+# NOTE: log matching uses POSIX `grep -qF`, not ripgrep - CI images do
 # not guarantee `rg` on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -78,7 +78,7 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
         BIRD=$HOME/opt/bird/root/usr/sbin/bird
         BIRDC=$HOME/opt/bird/root/usr/sbin/birdc
     else
-        echo "SKIP: bird/birdc not found — phase 1 only"
+        echo "SKIP: bird/birdc not found - phase 1 only"
     fi
 fi
 if command -v "$BIRD" >/dev/null 2>&1; then

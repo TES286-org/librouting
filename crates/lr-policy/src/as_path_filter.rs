@@ -1,4 +1,4 @@
-//! AS-path filter — matches a pattern against the route's AS_PATH.
+//! AS-path filter - matches a pattern against the route's AS_PATH.
 //!
 //! Pattern syntax follows the FRR/Cisco AS-path access-list dialect:
 //!
@@ -13,15 +13,15 @@
 //! Examples: `^65001$` (exactly this path), `_65001$` (learned from
 //! 65001), `^65001_` (adjacent on ingress), `_65001_` (transits
 //! 65001 anywhere), `65001 65002` (adjacent members, the literal
-//! space form — `_` between them is the general spelling). Note the
+//! space form - `_` between them is the general spelling). Note the
 //! classic footgun that a bare `5001` also matches inside `65001`;
 //! anchor with `_` (as in `_5001_`) to match whole AS numbers only.
 //!
 //! Patterns are evaluated per filter in list order; the first match
 //! decides with its `permit`, and no match is an implicit deny.
 //!
-//! The path is flattened to every segment member in wire order —
-//! AS_SEQUENCE and AS_SET alike (`AsPath::as_all_ases`) — joined by
+//! The path is flattened to every segment member in wire order -
+//! AS_SEQUENCE and AS_SET alike (`AsPath::as_all_ases`) - joined by
 //! single spaces. FRR's `bgp as-path access-list` runs the pattern
 //! over the rendered path with `_` expanded to `(^|[,{}() ]|$)`
 //! (`bgpd/bgp_regex.c`), so a set member is matchable exactly like a
@@ -61,8 +61,8 @@ enum Tok {
 const PATTERN_ALLOWED: &str = "^_$ 0123456789";
 
 /// Validate an AS-path access-list pattern against the supported
-/// dialect. Every other character — the FRR regex operators `.` `*`
-/// `+` `?` `[` `]` `(` `)` `|` `{` `}` `,` — makes the pattern
+/// dialect. Every other character - the FRR regex operators `.` `*`
+/// `+` `?` `[` `]` `(` `)` `|` `{` `}` `,` - makes the pattern
 /// unmatchable by this engine, so the configuration surface must
 /// reject it instead of installing a filter that silently never
 /// matches.
@@ -100,8 +100,8 @@ fn compile(pattern: &str) -> Vec<Tok> {
                 // them needs dedicated variants.
                 toks.push(if ch == '^' { Tok::Start } else { Tok::End });
             }
-            // Everything else — the decimal AS numbers and the
-            // literal space — joins the literal run. A space stays
+            // Everything else - the decimal AS numbers and the
+            // literal space - joins the literal run. A space stays
             // literal, exactly like FRR's regex: `65001 65002`
             // matches adjacent members, while `_65001 _65002_`
             // (a space and a separator class) would need two
@@ -309,7 +309,7 @@ mod tests {
         use lr_core::nlri::NlriFamily;
         use lr_core::rib::{Preference, Protocol, Route, RouteKey, RouteOrigin};
 
-        // The aggregate form of RFC 4271 §9.2.4.2: a sequence followed
+        // The aggregate form of RFC 4271 section 9.2.4.2: a sequence followed
         // by an AS_SET. FRR's `_` expands to `(^|[,{}() ]|$)` over the
         // rendered path, so `_65002_` matches a set member; the lr
         // bank must see the same flattened view.
@@ -370,8 +370,8 @@ mod tests {
     fn space_is_a_literal_separator_like_frr() {
         // A space in the pattern is a literal separator in FRR's
         // regex, so `65001 65002` matches adjacent members and the
-        // `_… _…_` spelling (a space AND a separator class) does
-        // not — the flat path carries one space between members.
+        // `_... _..._` spelling (a space AND a separator class) does
+        // not - the flat path carries one space between members.
         let p = path(&[65001, 65002, 65003]);
         assert!(pattern_matches("65001 65002", &p), "adjacent members");
         assert!(pattern_matches("^65001 65002 65003$", &p));

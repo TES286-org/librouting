@@ -5,7 +5,7 @@
 //! challenge handshake and the interface retune plan a reload applies
 //! without restarting the engine. `host = None` is the classic
 //! standalone daemon; `Some(host)` plugs it into the multi-protocol
-//! supervisor — see `crate::daemon_bgp::run_bgp_daemon` for the split.
+//! supervisor - see `crate::daemon_bgp::run_bgp_daemon` for the split.
 
 use std::collections::HashMap;
 use std::process::ExitCode;
@@ -28,47 +28,47 @@ use super::{
 use crate::daemon_config::DaemonConfig;
 use crate::{daemon_policy, signal, Component};
 
-/// Babel daemon mode: run the Babel protocol over UDP (RFC 8966 §4).
+/// Babel daemon mode: run the Babel protocol over UDP (RFC 8966 section 4).
 ///
 /// Two shapes share one loop:
 ///
-/// * **Manual** — no `[[babel.interface]]` blocks: one session bound to
+/// * **Manual** - no `[[babel.interface]]` blocks: one session bound to
 ///   `--local-address` (IPv6 link-local with `%scope`, or IPv4). The
 ///   historical single-socket path, bit-for-bit.
-/// * **Per-interface** — every `[[babel.interface]]` glob pattern is
+/// * **Per-interface** - every `[[babel.interface]]` glob pattern is
 ///   resolved against the system's interfaces (first matching pattern
 ///   wins, BIRD semantics) and *each* match gets its own socket pair,
-///   Babel session, router-id, RFC 8966 §A.2 parameters and key set.
+///   Babel session, router-id, RFC 8966 section A.2 parameters and key set.
 ///   Routes learned on one interface are re-advertised on the others
-///   with the origin's (router-id, seqno) preserved (RFC 8966 §3.7.5),
+///   with the origin's (router-id, seqno) preserved (RFC 8966 section 3.7.5),
 ///   split-horizoned per session.
 ///
 /// Per-interface parameters (`hello_interval_ms`, `update_interval_ms`,
-/// `rxcost`, the §A.2.4 RTT set, `next_hop_ipv4`/`next_hop_ipv6`,
+/// `rxcost`, the section A.2.4 RTT set, `next_hop_ipv4`/`next_hop_ipv6`,
 /// `extended_next_hop`, `port`, `group`, `check_link`) all apply; the
-/// BABEL-RTT delay measurement (RFC 8966 §A.2.4) runs when
-/// `rtt_cost > 0` — timestamped Hellos, IHU echoes, and the §A.2.4
+/// BABEL-RTT delay measurement (RFC 8966 section A.2.4) runs when
+/// `rtt_cost > 0` - timestamped Hellos, IHU echoes, and the section A.2.4
 /// penalty added to every advertised metric. `check link` polls the
 /// interface state once a second and withdraws a dead segment's routes
 /// (`babel_flush_session`), re-learning them when the link returns.
 ///
 /// Without keys this is the unsigned transport. With `[[babel.key]]` /
 /// `--babel-key`, every datagram carries one MAC TLV per configured key
-/// and inbound datagrams go through the full RFC 8967 §4.3 state
+/// and inbound datagrams go through the full RFC 8967 section 4.3 state
 /// machine (MAC test, PC verification, Challenge Request/Reply
-/// resynchronization, RFC 9467 §3.1 unicast/multicast PC split). Keys
+/// resynchronization, RFC 9467 section 3.1 unicast/multicast PC split). Keys
 /// with an `interface` pattern apply only to matching sessions.
 ///
 /// Authenticated transport uses two sockets per interface so the
-/// destination class of each datagram is exact (RFC 9467 §3.1 picks
+/// destination class of each datagram is exact (RFC 9467 section 3.1 picks
 /// PCm vs PCu by destination): a unicast socket bound to the local
 /// address and a multicast socket bound to the group address.
 /// Challenge traffic is unicast to the peer, per
-/// RFC 8967 §4.3.1.1/§4.3.1.2.
+/// RFC 8967 section 4.3.1.1/section 4.3.1.2.
 ///
 /// Run the Babel engine. `host = None` is the classic standalone
 /// daemon; `Some(host)` plugs it into the multi-protocol supervisor
-/// (rc.3) — see [`run_bgp_daemon`] for the split.
+/// (rc.3) - see [`run_bgp_daemon`] for the split.
 pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> ExitCode {
     // ---- resolve the interface set ----
     let ifaces: Vec<BabelIface> = match resolve_babel_interfaces(cfg) {
@@ -115,7 +115,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
     // Standalone: apply the cross-protocol config ([[static]],
     // [[aggregate]], [[redistribute]]) exactly like the BGP engine and
     // the multi-protocol supervisor do. Without this a
-    // `--protocol babel` daemon silently ignored its [[static]] table —
+    // `--protocol babel` daemon silently ignored its [[static]] table -
     // the Loc-RIB stayed empty, nothing was ever announced, and the
     // blackhole/kernel checks only passed because the *test* pre-added
     // the routes by hand.
@@ -126,7 +126,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             &mut r,
             // The standalone Babel engine does not import the
             // kernel's connected routes unless the operator opted in
-            // with `[babel] import_kernel_routes` — see
+            // with `[babel] import_kernel_routes` - see
             // [`import_connected_routes_enabled`].
             import_connected_routes_enabled(cfg, true),
         ) {
@@ -151,7 +151,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             }
         };
         iface.session = h;
-        // RFC 8966 §3.3 + babeld parity: pin the announced router-id so
+        // RFC 8966 section 3.3 + babeld parity: pin the announced router-id so
         // updates echoing our own claims back (a no-split-horizon peer
         // re-advertising them) are ignored instead of being learned as
         // Babel routes that displace the statics we originate them from.
@@ -159,14 +159,14 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             .write()
             .unwrap()
             .set_babel_own_router_id(h, iface.router_id);
-        // Reception-side link-cost parameters (§A.2.4 + §A.2.1): the
-        // RTT bounds and maximum penalty applied on top of the txcost
-        // learned from the peer's IHU when an Update's advertised metric
-        // is folded into the local route metric, plus the interface's
-        // `rxcost` — the nominal receive cost C the session's own
-        // neighbours report while their Hello history passes k-out-of-j.
-        // Without this the runtime keeps the babeld defaults (rtt_cost 0
-        // — feature off; nominal cost 96) regardless of the interface's
+        // Reception-side link-cost parameters (section A.2.4 + section A.2.1):
+        // the RTT bounds and maximum penalty applied on top of the txcost
+        // learned from the peer's IHU when an Update's advertised metric is
+        // folded into the local route metric, plus the interface's `rxcost` -
+        // the nominal receive cost C the session's own neighbours report while
+        // their Hello history passes k-out-of-j. Without this the runtime keeps
+        // the babeld defaults (rtt_cost 0
+        // - feature off; nominal cost 96) regardless of the interface's
         // `rtt_cost` / `rxcost` configuration.
         router.write().unwrap().set_babel_link_cost_params(
             h,
@@ -177,7 +177,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         );
         // Every address this interface bound for Babel (the v6
         // transport's address and the dual-stack v4 one). An IHU that
-        // names a different destination (RFC 8966 §4.6.6 — a multicast
+        // names a different destination (RFC 8966 section 4.6.6 - a multicast
         // sender aggregates IHUs for several neighbours into one
         // packet) is then ignored instead of re-pointing our txcost.
         let locals: Vec<lr_core::addr::IpAddr> =
@@ -192,7 +192,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         if !manual {
             log_info!(
                 Component::Babel,
-                "interface {} session {} — {} hello {}ms update {}ms rxcost {} router-id {}{}{}{}",
+                "interface {} session {} - {} hello {}ms update {}ms rxcost {} router-id {}{}{}{}",
                 iface.name,
                 h.0,
                 match iface.transports[0].local {
@@ -240,7 +240,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         }
     }
     // Locally originated networks enter the Loc-RIB and are announced as
-    // Babel Updates (RFC 8966 §3.7) on the periodic announcement tick.
+    // Babel Updates (RFC 8966 section 3.7) on the periodic announcement tick.
     {
         let mut r = router.write().unwrap();
         for net in &cfg.networks {
@@ -255,12 +255,12 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                 Err(_) => log_error!(Component::Bgp, "invalid network '{}'", net),
             }
         }
-        // MRT feed (issue #101 bench feed path) — the BGP daemon's
+        // MRT feed (issue #101 bench feed path) - the BGP daemon's
         // startup path carries the canonical install site; the Babel
         // daemon shares the same `--mrt-feed` flag through
         // `crate::mrt_feed` but installs here when running in
         // standalone Babel mode. A feed that fails to load is fatal
-        // at startup — the operator asked for the dump by name, so a
+        // at startup - the operator asked for the dump by name, so a
         // daemon that keeps running without it silently voids the
         // benchmark the same way the BGP daemon's failed feed does.
         if let Some(mrt_path) = cfg.mrt_feed.as_deref() {
@@ -294,33 +294,33 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             }
             // The feed (its ranked sets) dropped with the closure
             // above: whatever the load churned stays resident in the
-            // allocator's arena unless it is returned — a fed dump
+            // allocator's arena unless it is returned - a fed dump
             // would otherwise pin its load-time peak as the daemon's
             // permanent floor.
             crate::mrt_feed::release_load_transient();
         }
     }
 
-    // ---- Babel import/export filters (RFC 8966 §3.7 / BIRD `protocol
+    // ---- Babel import/export filters (RFC 8966 section 3.7 / BIRD `protocol
     // babel { import filter ...; export filter ...; }`). The import
     // filter attaches to the router's import hook chain and only
     // evaluates against Babel-learned routes (the hook gates on
     // `Protocol::Babel`); the export filter is consulted directly in
     // `build_babel_announcement` against every Loc-RIB route the
-    // daemon is about to advertise. Both fail closed — a typo'd
+    // daemon is about to advertise. Both fail closed - a typo'd
     // filter name stops the daemon at startup, not silently at first
     // UPDATE.
     //
     // The Babel daemon has no RPKI cache of its own, but the filter
     // DSL exposes `roa.state`; the daemon-side `RoaStore` is the
     // router-wide one a BGP+Babel multi-protocol daemon would share.
-    // In standalone Babel mode the store is empty — `roa.state`
+    // In standalone Babel mode the store is empty - `roa.state`
     // returns `NotFound` for every prefix, which is the RFC 6811
-    // §2-correct answer when no ROAs are configured.
+    // section 2-correct answer when no ROAs are configured.
     // Embedded mode shares the supervisor's router-wide store (the BGP
     // engine's loaders populate it); standalone Babel has no RPKI
     // source, so its store stays empty and `roa.state` answers
-    // `NotFound` per RFC 6811 §2.
+    // `NotFound` per RFC 6811 section 2.
     let roa_store = match &host {
         Some(h) => h
             .runtime
@@ -374,7 +374,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         );
     }
 
-    // Signal handling (idempotent — the multi-protocol supervisor
+    // Signal handling (idempotent - the multi-protocol supervisor
     // already installed the handlers; re-registering the same static
     // handler is harmless).
     if let Err(sig) = signal::init() {
@@ -388,7 +388,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
 
     // The reload coordination (issue #101): built from the startup
     // config's interface table and the LIVE unit set (a unit skipped
-    // at startup — a bind failure — stays out, so a later SIGHUP
+    // at startup - a bind failure - stays out, so a later SIGHUP
     // retries it); shared between the reload closure (standalone:
     // `runtime.reload`; embedded: the supervisor's engine-reload
     // registry) and the engine loop's drain.
@@ -407,7 +407,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
     let runtime = match &host {
         Some(h) => {
             // Embedded: register the engine reload onto the
-            // supervisor's registry — the supervisor loads and
+            // supervisor's registry - the supervisor loads and
             // finalizes the fresh configuration itself and hands every
             // engine its slice.
             h.runtime
@@ -439,7 +439,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                 // SIGHUP that edits one of those keys answers with a
                 // restart-required line instead of applying nothing
                 // in silence. The BMP sender is a BGP engine
-                // construct — never on a babel daemon.
+                // construct - never on a babel daemon.
                 let static_surface = cfg.config_path.as_deref().and_then(|path| {
                     crate::daemon_static_surface::DaemonStaticSurface::of_file(
                         path,
@@ -453,7 +453,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                 // Babel does not install a damping hook (the `[damping]`
                 // block is a BGP-only construct). Pass `None` so
                 // `reload_config`'s damping toggle is skipped entirely
-                // — the Babel daemon never has a `DampingController`
+                // - the Babel daemon never has a `DampingController`
                 // to flip. The engine-reload slice carries the babel
                 // interface-set closure (issue #101): it runs before
                 // the daemon-level sections and an `Err` from it
@@ -504,7 +504,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                     // changes restart the unit), the RFC 8967 auth
                     // surface swaps in place; the manual single-socket
                     // path, its transport surface and the configured
-                    // router-id require a restart (reported honestly —
+                    // router-id require a restart (reported honestly -
                     // see `plan_babel_reload`).
                     lines.push(
                         "reload: note: interface-set changes applied per unit; \
@@ -536,7 +536,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             // and multicast sockets were bound (and the groups joined)
             // in `resolve_babel_interfaces` above. Standalone: drop
             // root, then create the management socket as the reduced
-            // user — the same shape as the BGP, OSPF and LDP
+            // user - the same shape as the BGP, OSPF and LDP
             // standalone arms. Embedded: the supervisor does the drop
             // before releasing this engine's startup gate. The drop is
             // a no-op when `--user` is unset.
@@ -587,7 +587,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
     // expiry sweep, the link poll, the auth garbage collection), so an
     // idle daemon sleeps in one `poll` until a datagram or a timer is
     // due instead of waking a hundred times a second on the old 10 ms
-    // busy-idle cadence — and a datagram burst never spins the pass
+    // busy-idle cadence - and a datagram burst never spins the pass
     // loop hot.
     // Our own addresses: a datagram from any of them is ours (multicast
     // loop is on, and same-host veth pairs deliver our own multicasts to
@@ -603,13 +603,13 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
     let start = WallClock::now();
     // The BABEL-RTT clock: one 32-bit microsecond counter shared by the
     // outgoing Hello timestamps and the receive bookkeeping (RFC 8966
-    // §A.2.4 differences must stay single-clock; it wraps every ~71.6
+    // section A.2.4 differences must stay single-clock; it wraps every ~71.6
     // minutes, which the wrapping arithmetic absorbs).
     let babel_clock = move || (start.elapsed().as_micros() & 0xffff_ffff) as u32;
 
     // Readiness registration: one *clone* of every datagram socket.
     // `try_clone` shares the kernel socket, so an event on the clone is
-    // an event on the original this loop drains — and the send paths
+    // an event on the original this loop drains - and the send paths
     // keep their `std::net::UdpSocket`s untouched. Token = index into
     // `sock_table`; the reserved top token is the waker's.
     const WAKER_TOKEN: usize = usize::MAX;
@@ -634,7 +634,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             return ExitCode::from(1);
         }
     };
-    // (iface index, transport index, multicast?) — the token demux.
+    // (iface index, transport index, multicast?) - the token demux.
     // The reload (issue #101) rewrites this table in place: a removed
     // unit's slots die ([`BABEL_SOCK_TABLE_DEAD`], their registered
     // clones dropped) and added units append at the tail, so every
@@ -664,7 +664,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
     }
     // Signal and shutdown latency: the old loop dispatched signals on
     // every pass at its 10 ms cadence. This watcher thread keeps the
-    // same latency class (100 ms — the cadence every other daemon
+    // same latency class (100 ms - the cadence every other daemon
     // surface offers) by *peeking*, never taking (`dispatch_signals`
     // owns the consume), and waking the poll, which dispatches and
     // acts at its head.
@@ -725,7 +725,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             };
             if ii == BABEL_SOCK_TABLE_DEAD {
                 // A removed unit's dead slot: its registered clone is
-                // dropped, the fd closed — an in-flight event at most.
+                // dropped, the fd closed - an in-flight event at most.
                 continue;
             }
             if !event.is_readable() {
@@ -738,7 +738,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             } else {
                 &transport.uc
             };
-            // A down interface was flushed and must stay quiescent —
+            // A down interface was flushed and must stay quiescent -
             // but its queue still drains, discarded: an undrained
             // readable socket would re-fire every poll (the loop would
             // spin), and draining into a scratch buffer re-learns
@@ -755,7 +755,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                         if n == 0 {
                             continue;
                         }
-                        // RFC 8966 §4.1: the source port MUST be
+                        // RFC 8966 section 4.1: the source port MUST be
                         // the Babel port; our own datagrams are
                         // skipped.
                         if peer.port() != iface.port || locals.contains(&peer.ip()) {
@@ -765,7 +765,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                         // against this transport's interface
                         // index: Babel next hops are the
                         // announcer's own addresses (RFC 8966
-                        // §3.5.3) or the addresses it advertises
+                        // section 3.5.3) or the addresses it advertises
                         // in NextHop TLVs, and the kernel mirror
                         // needs the egress interface for either
                         // (Linux netlink refuses a link-local
@@ -803,10 +803,10 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                             destination_port: iface.port,
                         };
                         let mut r = router.write().unwrap();
-                        // RFC 8966 §3.5.3: the peer's source
+                        // RFC 8966 section 3.5.3: the peer's source
                         // address is the next hop of last resort
                         // for Updates without a preceding
-                        // NextHop TLV — BIRD's v6 announcements
+                        // NextHop TLV - BIRD's v6 announcements
                         // rely on exactly this rule.
                         r.babel_note_peer(iface.session, lr_ip(peer.ip()));
                         match &mut iface.auth {
@@ -852,11 +852,11 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                         }
                         // Egress pinning for the NextHop TLV
                         // values the peer's Updates carry (RFC
-                        // 8966 §4.6.4): whatever v4/v6 address
+                        // 8966 section 4.6.4): whatever v4/v6 address
                         // the peer advertises as next hop lives
                         // on *this* link (babeld installs
                         // through `neigh->ifp`, BIRD resolves
-                        // through the neighbour's iface — the
+                        // through the neighbour's iface - the
                         // kernel's own next-hop resolution must
                         // not second-guess that). Refreshed on
                         // every datagram; the poll is a BTreeMap
@@ -909,11 +909,11 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                 }
             }
         }
-        // Fresh clock for the periodic work below — the receive sweep
+        // Fresh clock for the periodic work below - the receive sweep
         // above may have taken time.
         let now_ms = start.elapsed().as_millis() as u64;
         let now_us = babel_clock();
-        // ---- check link (RFC 8966 §A.2 / BIRD `check link yes`) ----
+        // ---- check link (RFC 8966 section A.2 / BIRD `check link yes`) ----
         // Poll the interface state once a second; a segment that went
         // down loses its routes (withdrawn from Loc-RIB and from the
         // other interfaces' re-advertisements) and stops announcing
@@ -933,13 +933,13 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                         if up {
                             log_info!(
                                 Component::Babel,
-                                "interface {} link up — resuming announcements",
+                                "interface {} link up - resuming announcements",
                                 iface.name
                             );
                         } else {
                             log_warn!(
                                 Component::Babel,
-                                "interface {} link down — withdrawing its routes (check link)",
+                                "interface {} link down - withdrawing its routes (check link)",
                                 iface.name
                             );
                             let mut r = router.write().unwrap();
@@ -950,7 +950,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             }
         }
 
-        // ---- Babel route expiry (RFC 8966 §3.2.5) ----
+        // ---- Babel route expiry (RFC 8966 section 3.2.5) ----
         // Once a second: routes whose re-announcement hold time lapsed
         // and a dead neighbour's lessons leave the Loc-RIB (and with it
         // the other interfaces' re-advertisements).
@@ -959,14 +959,13 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             router.write().unwrap().babel_gc(now_ms);
         }
 
-        // ---- periodic announcements (one per interface × family) ----
-        // RFC 8966 §3.4 Hellos keep the adjacency alive; §3.7 Updates
-        // advertise the Loc-RIB (originated networks and non-Babel
-        // routes) plus the re-advertised routes learned on the *other*
-        // interfaces — split horizon keeps this session's own lessons
-        // from echoing back. A dual-stack interface announces on both
-        // transports (§4.1: the IPv6 one and, for IPv4-only peers, the
-        // IPv4 one).
+        // ---- periodic announcements (one per interface x family) ---- RFC
+        // 8966 section 3.4 Hellos keep the adjacency alive; section 3.7 Updates
+        // advertise the Loc-RIB (originated networks and non-Babel routes) plus
+        // the re-advertised routes learned on the *other* interfaces - split
+        // horizon keeps this session's own lessons from echoing back. A
+        // dual-stack interface announces on both transports (section 4.1: the
+        // IPv6 one and, for IPv4-only peers, the IPv4 one).
         for iface in &mut ifaces {
             if !iface.link_up {
                 continue;
@@ -978,8 +977,8 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             // the original epoch. BIRD:
             //   next_hello += period * (1 + (now - next_hello) / period)
             // This prevents drift that causes BIRD's receiver-side
-            // Hello expiry (1.5× interval) to fire at the wrong time,
-            // prematurely clearing bits from the 16-slot history —
+            // Hello expiry (1.5x interval) to fire at the wrong time,
+            // prematurely clearing bits from the 16-slot history -
             // the production symptom where BIRD with `limit 2` saw at
             // most 2 of lr's Hellos in its window and declared lr
             // unreachable whenever one Hello was slightly delayed.
@@ -990,8 +989,8 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             // Advance by the number of missed periods (at least 1).
             let periods_missed = 1 + (now_ms - next_hello) / iface.hello_interval_ms;
             iface.last_announce_ms += periods_missed * iface.hello_interval_ms;
-            // §3.4.1: the Hello seqno advances by one with every Hello
-            // — receivers count losses from its gaps. Bump now so the
+            // section 3.4.1: the Hello seqno advances by one with every Hello
+            // - receivers count losses from its gaps. Bump now so the
             // Hello TLV carries the new value; if every send below
             // fails (a down interface whose check-link poll has not
             // caught up yet), `last_announce_ms` stays unset and the
@@ -1003,8 +1002,8 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             } else {
                 None
             };
-            // RFC 8966 §3.7.1: the *Update* seqno tracks route changes,
-            // not the refresh cadence — bump it only when the advertised
+            // RFC 8966 section 3.7.1: the *Update* seqno tracks route changes,
+            // not the refresh cadence - bump it only when the advertised
             // set (or any route's metric) moved since the last
             // announcement. A metric change without a seqno bump leaves
             // peers holding an infeasible higher-metric update they
@@ -1019,7 +1018,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             }
             // Track whether at least one transport accepted the
             // announcement. `last_announce_ms` is committed only on
-            // success — a fully failed send (ENETUNREACH on every
+            // success - a fully failed send (ENETUNREACH on every
             // transport) leaves the deadline untouched so the next
             // loop iteration retries within the 1 s poll cap instead
             // of waiting out a full Hello interval with no Hello on
@@ -1029,7 +1028,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             for ti in 0..iface.transports.len() {
                 let transport_local = iface.transports[ti].local;
                 // `build_babel_announcement` now returns one or more
-                // packet-sized encoded payloads (RFC 8966 §4 caps a
+                // packet-sized encoded payloads (RFC 8966 section 4 caps a
                 // datagram body at 1496 octets; the Loc-RIB plus
                 // re-advertised routes routinely exceed that on a
                 // multi-NIC router). Each payload is sent in its own
@@ -1099,7 +1098,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             }
         }
 
-        // ---- periodic neighbour-state expiry (RFC 8967 §4.4) ----
+        // ---- periodic neighbour-state expiry (RFC 8967 section 4.4) ----
         for iface in &mut ifaces {
             if iface.auth.is_some() && now_ms >= iface.last_gc_ms + 5_000 {
                 iface.last_gc_ms = now_ms;
@@ -1109,13 +1108,13 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
             }
         }
 
-        // ---- answer Route/Seqno Requests (RFC 8966 §3.2.6) ----
+        // ---- answer Route/Seqno Requests (RFC 8966 section 3.2.6) ----
         // BIRD sends a wildcard Route Request at adjacency start; a
         // peer that remembers a higher seqno than our boot seed sends a
         // Seqno Request naming our router-id. Both are answered by an
         // immediate announcement instead of waiting out the periodic
         // tick. The seqno request advances the announcement seqno by
-        // exactly one per request: RFC 8966 §3.8.1.2 — "A node MUST NOT
+        // exactly one per request: RFC 8966 section 3.8.1.2 - "A node MUST NOT
         // increase its sequence number by more than 1 in reaction to a
         // single seqno request" (babeld's `update_myseqno`, BIRD's
         // `update_seqno_inc`). A peer far ahead keeps re-requesting;
@@ -1139,7 +1138,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                 iface.last_announce_ms = 0;
                 log_info!(
                     Component::Babel,
-                    "seqno request on {} — seqno {} → {}",
+                    "seqno request on {} - seqno {} -> {}",
                     iface.name,
                     cur,
                     iface.seqno
@@ -1148,23 +1147,22 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                 iface.last_announce_ms = 0;
                 log_info!(
                     Component::Babel,
-                    "route request on {} — announcing now",
+                    "route request on {} - announcing now",
                     iface.name
                 );
             }
         }
 
-        // ---- answer Acknowledgment Requests, forward Seqno Requests
-        // (RFC 8966 §3.3 / §3.8.1.2) ----
-        // Each AckReq is answered with an unicast Acknowledgment TLV
-        // echoing its opaque value (§4.6.3: "The receiver MUST send an
-        // Acknowledgment TLV before this time has elapsed" — BIRD's
-        // babel_send_ack); one datagram per peer. A Seqno Request the
-        // router decided to forward goes out unicast to the target
-        // neighbour with its hop count already decremented (§4.6.11:
-        // "MUST NOT be forwarded to a multicast address"), and a Seqno
-        // Request the router generated on an infeasible update goes out
-        // unicast to the neighbour that delivered it (§3.8.2.2 — babeld's
+        // ---- answer Acknowledgment Requests, forward Seqno Requests (RFC 8966
+        // section 3.3 / section 3.8.1.2) ---- Each AckReq is answered with an
+        // unicast Acknowledgment TLV echoing its opaque value (section 4.6.3:
+        // "The receiver MUST send an Acknowledgment TLV before this time has
+        // elapsed" - BIRD's babel_send_ack); one datagram per peer. A Seqno
+        // Request the router decided to forward goes out unicast to the target
+        // neighbour with its hop count already decremented (section 4.6.11:
+        // "MUST NOT be forwarded to a multicast address"), and a Seqno Request
+        // the router generated on an infeasible update goes out unicast to the
+        // neighbour that delivered it (section 3.8.2.2 - babeld's
         // send_unfeasible_request, one datagram per request).
         for iface in &mut ifaces {
             if !iface.link_up {
@@ -1279,7 +1277,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         let _ = ticker.join();
         // The bus handshake: the ticker's final drain (the babel route
         // withdrawals) was published; wait for the kernel-mirror thread
-        // to apply them before the process exits. Standalone only — an
+        // to apply them before the process exits. Standalone only - an
         // embedded engine leaves the shared bus to the supervisor.
         runtime.shutdown_event_bus();
     }
@@ -1288,9 +1286,9 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
 }
 
 /// The Babel event loop's poll timeout: the earliest periodic deadline
-/// minus `now` — the next announcement (per interface, at its Hello
+/// minus `now` - the next announcement (per interface, at its Hello
 /// interval), the route-expiry sweep and the link poll (both 1 s), the
-/// auth garbage collection (5 s) — capped so a lost wake cannot pin
+/// auth garbage collection (5 s) - capped so a lost wake cannot pin
 /// the loop. An idle daemon with the default 1 s Hello interval sleeps
 /// one `poll` per second instead of waking a hundred times a second.
 fn babel_poll_timeout(
@@ -1319,11 +1317,11 @@ fn babel_poll_timeout(
 }
 
 /// One resolved Babel interface runtime: transports,
-/// session, authentication state and the per-interface RFC 8966 §A.2
+/// session, authentication state and the per-interface RFC 8966 section A.2
 /// parameters.
 ///
 /// A dual-stack interface carries one transport per family (RFC 8966
-/// §4.1: the IPv6 link-local transport on ff02::1:6, and the IPv4
+/// section 4.1: the IPv6 link-local transport on ff02::1:6, and the IPv4
 /// transport on 224.0.0.111 for IPv4-only peers); both feed the same
 /// Babel session, share one router-id and one authentication state.
 pub(crate) struct BabelIface {
@@ -1341,21 +1339,21 @@ pub(crate) struct BabelIface {
     pub(crate) transports: Vec<BabelTransport>,
     /// Per-interface port override (`[[babel.interface]] port`).
     pub(crate) port: u16,
-    /// RFC 8966 §3.1: Hellos keep the adjacency alive. Default 1000 ms
+    /// RFC 8966 section 3.1: Hellos keep the adjacency alive. Default 1000 ms
     /// (the daemon's historical cadence; BIRD uses 4000 ms wired).
     pub(crate) hello_interval_ms: u64,
-    /// RFC 8966 §3.1: the Update TLV's advertised interval. Defaults to
+    /// RFC 8966 section 3.1: the Update TLV's advertised interval. Defaults to
     /// three times the Hello interval.
     pub(crate) update_interval_ms: u64,
-    /// RFC 8966 §A.2: the receive cost advertised in IHUs and used as
+    /// RFC 8966 section A.2: the receive cost advertised in IHUs and used as
     /// the base of every advertised metric. Default 96 (babeld wired).
     pub(crate) rxcost: u16,
-    /// RFC 8966 §A.2.4: the maximum RTT penalty (0 disables the
+    /// RFC 8966 section A.2.4: the maximum RTT penalty (0 disables the
     /// metric penalty; tunnels default to 96, babeld parity). Does
     /// NOT control whether the interface sends BABEL-RTT timestamp
-    /// sub-TLVs — see [`rtt_send`](Self::rtt_send).
+    /// sub-TLVs - see [`rtt_send`](Self::rtt_send).
     pub(crate) rtt_cost: u16,
-    /// RFC 8966 §A.2.4 / BIRD `rtt send yes` / FRR `babel
+    /// RFC 8966 section A.2.4 / BIRD `rtt send yes` / FRR `babel
     /// enable-timestamps`: send BABEL-RTT timestamp sub-TLVs in
     /// Hellos and echo them in IHUs so the peer can measure
     /// round-trip time. Defaults to off, matching both reference
@@ -1366,17 +1364,17 @@ pub(crate) struct BabelIface {
     /// BIRD `check link yes` (default on): poll the interface state and
     /// withdraw a dead segment's routes.
     pub(crate) check_link: bool,
-    /// Advertised next hops (§3.5.3): explicit `next_hop_ipv4` /
+    /// Advertised next hops (section 3.5.3): explicit `next_hop_ipv4` /
     /// `next_hop_ipv6` overrides, falling back to the interface's own
     /// addresses.
     pub(crate) next_hop_v4: Option<std::net::IpAddr>,
     pub(crate) next_hop_v6: Option<std::net::IpAddr>,
-    /// RFC 8966 §3.5.3 extended next hop: IPv4 prefixes over an IPv6
+    /// RFC 8966 section 3.5.3 extended next hop: IPv4 prefixes over an IPv6
     /// next hop.
     pub(crate) extended_next_hop: bool,
     /// The Babel session riding this interface.
     pub(crate) session: SessionHandle,
-    /// The interface's kernel index (`if_nametoindex` semantics — the
+    /// The interface's kernel index (`if_nametoindex` semantics - the
     /// Windows IfIndex). 0 when unresolvable; the egress-pinning
     /// registry then simply stays unseeded for this interface and the
     /// kernel resolves next hops itself.
@@ -1385,27 +1383,27 @@ pub(crate) struct BabelIface {
     pub(crate) auth: Option<lr_babel::BabelAuthInterface>,
     /// Pre-rendered startup log line for the key set.
     pub(crate) auth_debug_line: String,
-    /// The interface's source identity (RFC 8966 §3.3: unique within
+    /// The interface's source identity (RFC 8966 section 3.3: unique within
     /// the routing domain; derived from the address + per-boot random).
     pub(crate) router_id: [u8; 8],
-    /// Hello sequence number — advances by one with every Hello
-    /// (RFC 8966 §3.4.1; babeld's `ifp->hello_seqno`). Seeded per boot.
+    /// Hello sequence number - advances by one with every Hello
+    /// (RFC 8966 section 3.4.1; babeld's `ifp->hello_seqno`). Seeded per boot.
     pub(crate) hello_seqno: u16,
     /// Announcement sequence number under `router_id`.
     pub(crate) seqno: u16,
     /// Signature of the last announcement's content: the seqno only
     /// advances when what this interface advertises changes (RFC 8966
-    /// §3.7.1 — the seqno tracks route changes, not the refresh
+    /// section 3.7.1 - the seqno tracks route changes, not the refresh
     /// cadence; a per-refresh bump would churn every peer's table).
     pub(crate) last_sig: String,
     /// The foreign claims this interface last re-advertised, with the
-    /// origin's seqno (RFC 8966 §3.7.5): a claim that is no longer
+    /// origin's seqno (RFC 8966 section 3.7.5): a claim that is no longer
     /// reachable gets an explicit infinity-metric retraction on the
     /// next announcement instead of leaving peers to time it out.
     pub(crate) advertised: std::collections::BTreeMap<lr_babel::RouteKey, u16>,
     pub(crate) last_announce_ms: u64,
     pub(crate) last_gc_ms: u64,
-    /// `check link` state — initialized from the enumerated state.
+    /// `check link` state - initialized from the enumerated state.
     pub(crate) link_up: bool,
 }
 
@@ -1413,7 +1411,7 @@ pub(crate) struct BabelIface {
 pub(crate) struct BabelTransport {
     /// Bind address (the IPv6 link-local, or the interface's IPv4).
     pub(crate) local: std::net::IpAddr,
-    /// Interface index — the IPv6 scope for binds, joins and sends.
+    /// Interface index - the IPv6 scope for binds, joins and sends.
     pub(crate) scope_id: u32,
     /// The Babel UDP port of the owning interface.
     pub(crate) port: u16,
@@ -1422,7 +1420,7 @@ pub(crate) struct BabelTransport {
     /// Unicast socket bound to the local address.
     pub(crate) uc: std::net::UdpSocket,
     /// Multicast socket bound to the group address (None when the bind
-    /// failed — unicast traffic still works).
+    /// failed - unicast traffic still works).
     pub(crate) mc: Option<std::net::UdpSocket>,
 }
 
@@ -1480,7 +1478,7 @@ fn babel_mcast_dest(t: &BabelTransport) -> std::net::SocketAddr {
 /// single-socket path on `--local-address`, parameters defaulted.
 pub(crate) fn resolve_babel_interfaces(cfg: &DaemonConfig) -> Result<Vec<BabelIface>, String> {
     // Per-boot random octets: every daemon instance is a fresh Babel
-    // source identity (RFC 8966 §3.3).
+    // source identity (RFC 8966 section 3.3).
     let mut boot_nonce = lr_babel::SystemNonceSource::new();
     use lr_babel::NonceSource;
     let mut boot_bytes = [0u8; 8];
@@ -1539,7 +1537,7 @@ pub(crate) fn resolve_babel_interfaces(cfg: &DaemonConfig) -> Result<Vec<BabelIf
             );
         }
     }
-    // Then resolve one BabelIface per system interface — the first
+    // Then resolve one BabelIface per system interface - the first
     // matching spec in file order wins (BIRD semantics). An interface
     // whose sockets cannot bind is skipped with a warning (a partially
     // running daemon beats a dead one); zero usable interfaces is the
@@ -1569,29 +1567,29 @@ pub(crate) fn resolve_babel_interfaces(cfg: &DaemonConfig) -> Result<Vec<BabelIf
 ///
 /// The manual path has no `[[babel.interface]]` block to name a
 /// device, but the device *is* resolvable out of the local address
-/// — the constructor already resolves it to pin the transport
+/// -- the constructor already resolves it to pin the transport
 /// socket (`babel_transport_new`). When it resolves, the per-second
 /// check-link poll in `run_babel_daemon` matches by `iface.name`
 /// and fires; the egress-pinning registry is seeded with the real
 /// `if_index` so multi-adapter hosts do not let the kernel pick
 /// egress. When it does not resolve (a loopback test, an address
 /// that left the system), the historical fallback applies: empty
-/// name, no poll, `if_index` 0 — the daemon keeps running but
-/// learns about carrier loss only through the RFC 8966 §3.2.5
+/// name, no poll, `if_index` 0 - the daemon keeps running but
+/// learns about carrier loss only through the RFC 8966 section 3.2.5
 /// route hold timer (30 s).
 ///
 /// Returns `(name, check_link, if_index)`:
 /// - `(name, true, if_index)` when the device resolved and its
 ///   kernel index is available.
 /// - `(name, true, 0)` when the device resolved but `ifindex_of`
-///   returned `None` — the poll still fires (the name matches), only
+///   returned `None` - the poll still fires (the name matches), only
 ///   the egress-pinning registry stays unseeded.
 /// - `("", false, 0)` when the device did not resolve (the safe
 ///   fallback that preserves the pre-#39 behaviour).
 ///
 /// BIRD defaults `check link` to on (BIRD docs, Babel protocol
 /// section); babeld watches interface state. `babel_iface_from_spec`
-/// (the spec path) defaults `check_link: true` too — this helper
+/// (the spec path) defaults `check_link: true` too - this helper
 /// brings the manual path in line with both.
 pub(crate) fn manual_iface_link_state(local: std::net::IpAddr) -> (String, bool, u32) {
     let Some(sys) = lr_osroute::ospf_transport::list_interfaces().ok() else {
@@ -1641,7 +1639,7 @@ pub(crate) fn babel_iface_manual(
         }
     }
     // The manual path's advertised next hop is the local address of
-    // its own family — the historical behaviour.
+    // its own family - the historical behaviour.
     let (nh_v4, nh_v6) = match local {
         std::net::IpAddr::V4(_) => (Some(local), None),
         std::net::IpAddr::V6(_) => (None, Some(local)),
@@ -1674,11 +1672,11 @@ pub(crate) fn babel_iface_manual(
         transports: vec![transport],
         port: cfg.babel_port,
         hello_interval_ms: 1_000,  // the historical cadence
-        update_interval_ms: 3_000, // 3 × hello
+        update_interval_ms: 3_000, // 3 x hello
         rxcost: 96,                // babeld wired default
         rtt_cost: 0,               // off on manual interfaces
         rtt_send: false,           // off on manual interfaces (BIRD `rtt send no`)
-        rtt_min_us: 10_000,        // §A.2.4 defaults
+        rtt_min_us: 10_000,        // section A.2.4 defaults
         rtt_max_us: 120_000,
         check_link,
         next_hop_v4: nh_v4,
@@ -1690,11 +1688,11 @@ pub(crate) fn babel_iface_manual(
         auth_debug_line,
         router_id: babel_router_id_for(local, boot, babel_router_id_from_config(cfg)),
         hello_seqno: u16::from_be_bytes([boot[0], boot[1]]),
-        // RFC 8966 §3.1 + babeld parity: seed the announcement seqno
+        // RFC 8966 section 3.1 + babeld parity: seed the announcement seqno
         // randomly. A fresh 0/1 with a *stable* configured router-id
         // makes every previously-announced route stale at the peers
         // after a restart (their remembered seqno is higher), and the
-        // recovery path is the Seqno-Request handshake (§3.2.6.2).
+        // recovery path is the Seqno-Request handshake (section 3.2.6.2).
         seqno: u16::from_be_bytes([boot[2], boot[3]]),
         last_sig: String::new(),
         advertised: std::collections::BTreeMap::new(),
@@ -1704,10 +1702,10 @@ pub(crate) fn babel_iface_manual(
     })
 }
 
-/// RFC 8966 §A.2: an interface without a spelled update interval runs
+/// RFC 8966 section A.2: an interface without a spelled update interval runs
 /// its periodic Update at three times the hello interval. Both come
 /// in as u32 milliseconds, but the product belongs to the u64 the
-/// engine keeps — the previous `3 * hello` computed in u32 panicked
+/// engine keeps - the previous `3 * hello` computed in u32 panicked
 /// in debug builds for a hello above ~24 days' worth of milliseconds
 /// (1_431_655_766) and wrapped to ~0 in release, collapsing the
 /// announce loop into a continuous stream.
@@ -1726,7 +1724,7 @@ pub(crate) fn babel_iface_from_spec(
     entry: &lr_osroute::ospf_transport::InterfaceEntry,
     boot: [u8; 8],
 ) -> Result<BabelIface, String> {
-    // §A.2 parameters with the babeld/BIRD defaults.
+    // section A.2 parameters with the babeld/BIRD defaults.
     let hello = u64::from(spec.hello_interval_ms.unwrap_or(1_000));
     let update = babel_update_interval_ms(
         spec.hello_interval_ms.unwrap_or(1_000),
@@ -1738,7 +1736,7 @@ pub(crate) fn babel_iface_from_spec(
     // BIRD `rtt send yes` / FRR `babel enable-timestamps`: the
     // operator opts into BABEL-RTT timestamp sub-TLVs explicitly,
     // matching both reference implementations' default-off stance.
-    // `rtt_cost > 0` implies `rtt_send` — a config that only sets
+    // `rtt_cost > 0` implies `rtt_send` - a config that only sets
     // the penalty must not also need to set the send flag to get
     // measurements.
     let rtt_send = spec.rtt_send.unwrap_or(rtt_cost > 0);
@@ -1746,13 +1744,13 @@ pub(crate) fn babel_iface_from_spec(
     let rtt_max = spec.rtt_max_us.unwrap_or(120_000);
     let check_link = spec.check_link.unwrap_or(true);
     // extended_next_hop will be reconciled with the transport list
-    // below — the spec default is false (matches BIRD), but a v6-only
+    // below - the spec default is false (matches BIRD), but a v6-only
     // tunnel cannot carry IPv4 routes without it, so auto-enable and
     // log a warning when that condition is detected.
     let extended_next_hop_requested = spec.extended_next_hop.unwrap_or(false);
     let port = spec.port.unwrap_or(cfg.babel_port);
     // The daemon-global `[babel] group` / `--babel-group` is the
-    // default each interface overrides — the same hierarchy `port`
+    // default each interface overrides - the same hierarchy `port`
     // uses (`spec.port.unwrap_or(cfg.babel_port)` above).
     let group: Option<std::net::IpAddr> = match spec.group.as_deref().or(cfg.babel_group.as_deref())
     {
@@ -1763,13 +1761,13 @@ pub(crate) fn babel_iface_from_spec(
         None => None,
     };
 
-    // The per-family bind candidates (RFC 8966 §4.1): the IPv6
+    // The per-family bind candidates (RFC 8966 section 4.1): the IPv6
     // link-local first, then the other IPv6 addresses, then the IPv4
-    // addresses. A candidate is skipped when its sockets cannot bind —
+    // addresses. A candidate is skipped when its sockets cannot bind -
     // most commonly the link-local still being DAD-tentative.
     let is_ll = |a: &std::net::Ipv6Addr| (a.segments()[0] & 0xffc0) == 0xfe80;
     // The IPv6 scope id: on Windows the adapter's Ipv6IfIndex (which can
-    // diverge from IfIndex — a membership joined on the wrong one is a
+    // diverge from IfIndex - a membership joined on the wrong one is a
     // socket that never receives); elsewhere the plain kernel index.
     let scope_id = lr_osroute::ospf_transport::ipv6_ifindex_of(&entry.name).unwrap_or(0);
     let mut transports: Vec<BabelTransport> = Vec::new();
@@ -1791,7 +1789,7 @@ pub(crate) fn babel_iface_from_spec(
             break;
         }
     }
-    // Dual-stack: an IPv4 transport rides alongside (RFC 8966 §4.1 —
+    // Dual-stack: an IPv4 transport rides alongside (RFC 8966 section 4.1 -
     // IPv4-only peers listen on 224.0.0.111, never on ff02::1:6).
     for a in &entry.v4 {
         match babel_transport_new(
@@ -1821,7 +1819,7 @@ pub(crate) fn babel_iface_from_spec(
     let has_v6_transport = transports.iter().any(|t| t.local.is_ipv6());
     // Reconcile extended_next_hop with the actual transport list. A
     // v6-only tunnel cannot carry IPv4 routes unless RFC 5549
-    // extended-next-hop is enabled — the IPv4 prefix would have no
+    // extended-next-hop is enabled - the IPv4 prefix would have no
     // usable next hop. When the operator has not opted in but the
     // topology requires it (v6 transport, no v4 transport, tunnel
     // kind), auto-enable and log a one-shot warning so the operator
@@ -1839,7 +1837,7 @@ pub(crate) fn babel_iface_from_spec(
     } else if has_v6_transport && !has_v4_transport && is_tunnel {
         log_warn!(
             Component::Babel,
-            "interface {} no IPv4 transport — auto-enabling extended_next_hop \
+            "interface {} no IPv4 transport - auto-enabling extended_next_hop \
              (RFC 5549) so IPv4 routes can ride the v6 next hop. Set 'extended_next_hop true' \
              explicitly to silence this, or 'extended_next_hop false' to disable the \
              auto-inference.",
@@ -1853,7 +1851,7 @@ pub(crate) fn babel_iface_from_spec(
         // time.
         log_warn!(
             Component::Babel,
-            "interface {} no IPv4 transport and extended_next_hop is off — \
+            "interface {} no IPv4 transport and extended_next_hop is off - \
              IPv4 routes will not be announced on this interface. Set 'extended_next_hop true' \
              to enable RFC 5549 v4-over-v6 next hops.",
             entry.name
@@ -1864,7 +1862,7 @@ pub(crate) fn babel_iface_from_spec(
     };
     let _ = has_v4_transport;
 
-    // Advertised next hops (§3.5.3): the explicit overrides, else the
+    // Advertised next hops (section 3.5.3): the explicit overrides, else the
     // bound addresses of the matching family.
     let next_hop_v4 = match spec.next_hop_ipv4.as_deref() {
         Some(s) => Some(
@@ -1907,7 +1905,7 @@ pub(crate) fn babel_iface_from_spec(
 
     let local = transports[0].local;
     // The interface's kernel index for egress pinning (routes learned on
-    // this interface must egress it — see NEXTHOP_OIFS). Windows carries
+    // this interface must egress it - see NEXTHOP_OIFS). Windows carries
     // a separate Ipv6IfIndex that can diverge; for route-row egress the
     // plain IfIndex is the row's InterfaceIndex domain.
     let if_index = lr_osroute::ospf_transport::ifindex_of(&entry.name).unwrap_or(0);
@@ -1933,8 +1931,8 @@ pub(crate) fn babel_iface_from_spec(
         auth_debug_line,
         router_id: babel_router_id_for(local, boot, babel_router_id_from_config(cfg)),
         hello_seqno: u16::from_be_bytes([boot[0], boot[1]]),
-        // Random per-boot seed — see `babel_iface_manual` for the RFC
-        // 8966 §3.1 rationale (restart staleness with a stable
+        // Random per-boot seed - see `babel_iface_manual` for the RFC
+        // 8966 section 3.1 rationale (restart staleness with a stable
         // router-id).
         seqno: u16::from_be_bytes([boot[2], boot[3]]),
         last_sig: String::new(),
@@ -1946,51 +1944,51 @@ pub(crate) fn babel_iface_from_spec(
 }
 
 // ---------------------------------------------------------------------
-// Configuration reload — the interface set as units (issue #101).
+// Configuration reload - the interface set as units (issue #101).
 //
 // The unit model mirrors the OSPF daemons' interface reload:
 //
 // - **One resolved interface is one unit.** An interface added,
 //   removed or re-tuned costs exactly that interface: a removal
-//   flushes its session (`babel_flush_session` — the learned routes
+//   flushes its session (`babel_flush_session` - the learned routes
 //   leave the Loc-RIB and the other interfaces' re-advertisements)
 //   and closes it; an add resolves against the kernel and starts
-//   announcing from a fresh source identity (RFC 8966 §3.3 — a new
+//   announcing from a fresh source identity (RFC 8966 section 3.3 - a new
 //   unit is a new speaker, the same semantics a restart carries); a
-//   re-tune updates the §A.2 wire parameters in place with the
+//   re-tune updates the section A.2 wire parameters in place with the
 //   session, its neighbour state and its route cache kept. Every
 //   other interface keeps running.
 // - **Identity fields (port, multicast group) change = unit restart**
-//   — a Remove + Add pair: they reshape the transports, and nothing
+//   - a Remove + Add pair: they reshape the transports, and nothing
 //   about the adjacency is worth preserving across a transport move.
 // - **The interface-scoped auth surface (`[[babel.key]]` sets plus
-//   the `[babel]` auth globals) swaps in place** — the fresh
+//   the `[babel]` auth globals) swaps in place** - the fresh
 //   `BabelAuthInterface` carries a fresh outbound Index (RFC 8967
-//   §3.1), exactly what a restart would produce; peers must be
+//   section 3.1), exactly what a restart would produce; peers must be
 //   reconfigured in lockstep either way.
 // - **Not reloadable (reported as requiring a restart, honestly)**:
-//   the interface *mode* (manual single-socket ↔ `[[babel.interface]]`
+//   the interface *mode* (manual single-socket <-> `[[babel.interface]]`
 //   blocks) and the configured router-id (it seeds every session's
 //   source identity).
 //
 // Threading matches the OSPF shape: the reload closure (signal / API
 // thread) validates the fresh configuration, enumerates the system
 // interfaces, builds every new unit (the kernel work: address
-// enumeration + UDP binds — a bind failure skips the unit and is
+// enumeration + UDP binds - a bind failure skips the unit and is
 // retried on the next SIGHUP, the startup skip-with-warning
 // semantics) and queues the plan; the engine loop drains it at the
 // top of its next pass. The loop owns the poll registry: removals
-// rewrite the socket table in place (tokens stay stable — the dead
+// rewrite the socket table in place (tokens stay stable - the dead
 // slots keep their mio registrations harmless, their clones dropped)
 // and adds append their transports at the table's tail.
 // ---------------------------------------------------------------------
 
-/// The effective (resolved) parameters of one Babel interface unit —
+/// The effective (resolved) parameters of one Babel interface unit -
 /// the diff surface of the interface-set reload. The pure half of
 /// [`babel_iface_from_spec`]: the first matching `[[babel.interface]]`
 /// spec for one enumerated system interface (BIRD semantics) with the
-/// §A.2 defaults filled. No kernel work beyond the enumeration the
-/// caller already did — the same resolution the live interface was
+/// section A.2 defaults filled. No kernel work beyond the enumeration the
+/// caller already did - the same resolution the live interface was
 /// built from, so an unchanged configuration diffs to an empty plan.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BabelIfEffective {
@@ -2010,10 +2008,10 @@ pub(crate) struct BabelIfEffective {
     pub(crate) next_hop_v6: Option<std::net::IpAddr>,
     /// The interface-scoped auth surface: the key specs whose
     /// `interface` pattern matches (unscoped included) plus the
-    /// `[babel]` auth globals — all of it feeds
+    /// `[babel]` auth globals - all of it feeds
     /// `BabelAuthConfig` at build time, so any part changing is an
     /// auth retune. `None` = the unit runs unauthenticated (no key
-    /// matches — the startup warn's shape).
+    /// matches - the startup warn's shape).
     pub(crate) auth: Option<BabelAuthEffective>,
 }
 
@@ -2115,11 +2113,11 @@ impl BabelIfEffective {
     }
 }
 
-/// In-place parameter deltas for one kept interface (identity — name,
-/// port, group — unchanged): `None` fields keep the live value.
+/// In-place parameter deltas for one kept interface (identity - name,
+/// port, group - unchanged): `None` fields keep the live value.
 ///
 /// Not `Clone`/`PartialEq`: the auth delta carries the prebuilt
-/// [`lr_babel::BabelAuthInterface`] (a nonce-seeded state machine —
+/// [`lr_babel::BabelAuthInterface`] (a nonce-seeded state machine -
 /// neither clonable nor comparable). Equality matters only for
 /// [`BabelIfRetune::is_empty`], which is field-wise.
 #[derive(Debug, Default)]
@@ -2135,7 +2133,7 @@ pub(crate) struct BabelIfRetune {
     pub(crate) extended_next_hop: Option<bool>,
     pub(crate) next_hop_v4: Option<Option<std::net::IpAddr>>,
     pub(crate) next_hop_v6: Option<Option<std::net::IpAddr>>,
-    /// The freshly built auth interface (`None` inside = drop auth —
+    /// The freshly built auth interface (`None` inside = drop auth -
     /// the fresh key set no longer matches). Built by the planner, so
     /// the apply pass stays infallible.
     pub(crate) auth: Option<(Option<lr_babel::BabelAuthInterface>, String)>,
@@ -2223,7 +2221,7 @@ pub(crate) enum BabelIfOp {
     /// re-advertisements) and closed, its sockets dropped from the
     /// poll table.
     Remove(String),
-    /// Update a kept interface's §A.2 parameters in place. The retune
+    /// Update a kept interface's section A.2 parameters in place. The retune
     /// record is boxed: it is by far the largest variant (a dozen
     /// Option fields plus the freshly built auth interface), and the
     /// ops vector allocates anyway.
@@ -2249,7 +2247,7 @@ pub(crate) struct BabelReloadPlan {
 /// contract the LDP daemon's `current_binds` and the OSPF daemons'
 /// target tables carry).
 pub(crate) struct BabelReloadCoord {
-    /// Interface table the last queued reload targeted (name → effective).
+    /// Interface table the last queued reload targeted (name -> effective).
     pub(crate) target: Mutex<std::collections::BTreeMap<String, BabelIfEffective>>,
     /// Whether the last targeted configuration was the manual
     /// single-socket path (`[[babel.interface]]` blocks absent).
@@ -2257,7 +2255,7 @@ pub(crate) struct BabelReloadCoord {
     /// The startup manual-path surface, for the restart-required diff
     /// lines (see [`BabelManualIdentity`]).
     pub(crate) manual_identity: BabelManualIdentity,
-    /// The startup configured router-id (the BIRD-derived IPv4) — its
+    /// The startup configured router-id (the BIRD-derived IPv4) - its
     /// change re-seeds every session's source identity: restart.
     pub(crate) configured_router_id: Option<std::net::Ipv4Addr>,
     /// Queued plans, drained by the engine loop in order.
@@ -2266,8 +2264,8 @@ pub(crate) struct BabelReloadCoord {
 
 impl BabelReloadCoord {
     /// Snapshot the startup configuration's reload surface, keyed off
-    /// the LIVE interface set (a unit skipped at startup — a bind
-    /// failure — is not in the table, so the next reload retries it).
+    /// the LIVE interface set (a unit skipped at startup - a bind
+    /// failure - is not in the table, so the next reload retries it).
     /// The values resolve from the startup config so the planner's
     /// diff derives both sides through the same path.
     fn new(cfg: &DaemonConfig, ifaces: &[BabelIface]) -> Self {
@@ -2301,7 +2299,7 @@ impl BabelReloadCoord {
 /// port, group, key set, and the three auth globals the manual
 /// transport builds its auth state from
 /// (`accept_unauthenticated`, `split_unicast_multicast`, `pc_window`
-/// — the interface path re-tunes them per unit, the manual path
+/// -- the interface path re-tunes them per unit, the manual path
 /// builds them once). A SIGHUP that edits a field reports the
 /// restart-required receipt.
 #[derive(Debug, Clone, PartialEq)]
@@ -2332,7 +2330,7 @@ impl BabelManualIdentity {
 
 /// Build one reload-time interface unit (the planner's fallible half):
 /// a fresh per-boot nonce seeds the new unit's source identity and
-/// sequence numbers (RFC 8966 §3.3 — a new unit is a new speaker),
+/// sequence numbers (RFC 8966 section 3.3 - a new unit is a new speaker),
 /// then the same construction the startup path uses.
 fn build_babel_iface_unit(
     cfg: &DaemonConfig,
@@ -2360,7 +2358,7 @@ fn build_babel_iface_unit(
 /// units' UDP binds); an `Err` aborts the whole reload with nothing
 /// queued (the running configuration keeps running). A unit whose
 /// build fails is skipped with a report line and stays out of the
-/// target table — the next SIGHUP retries it (the startup
+/// target table - the next SIGHUP retries it (the startup
 /// skip-with-warning semantics). Returns the operator-facing lines.
 pub(crate) fn plan_babel_reload(
     fresh: &DaemonConfig,
@@ -2374,7 +2372,7 @@ pub(crate) fn plan_babel_reload(
     if babel_router_id_from_config(fresh) != coord.configured_router_id {
         lines.push(
             "babel: router-id change requires a restart (every session's \
-             RFC 8966 §3.3 source identity re-seeds)"
+             RFC 8966 section 3.3 source identity re-seeds)"
                 .into(),
         );
     }
@@ -2423,7 +2421,7 @@ pub(crate) fn plan_babel_reload(
             // The auth globals beside the keys: the interface path
             // re-tunes them per unit (BabelAuthEffective), but the
             // manual transport builds its auth state from them once,
-            // at startup — a SIGHUP that edits one keeps the old
+            // at startup - a SIGHUP that edits one keeps the old
             // posture, so the receipt names the group.
             if old.auth
                 != (
@@ -2476,7 +2474,7 @@ pub(crate) fn plan_babel_reload(
     }
 
     // Adds, identity restarts and retunes. `accepted` names the units
-    // the plan will actually carry — a skipped build stays out of the
+    // the plan will actually carry - a skipped build stays out of the
     // target so the next reload retries it.
     let mut accepted: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
     for eff in &fresh_eff {
@@ -2496,7 +2494,7 @@ pub(crate) fn plan_babel_reload(
                 }
                 Err(e) => {
                     lines.push(format!(
-                        "babel: interface {} skipped ({e}) — retried on the next reload",
+                        "babel: interface {} skipped ({e}) - retried on the next reload",
                         eff.name
                     ));
                 }
@@ -2520,13 +2518,13 @@ pub(crate) fn plan_babel_reload(
                     accepted.insert(eff.name.clone());
                     lines.push(format!(
                         "babel: interface {} restarted (transport identity change \
-                         — port/group)",
+                         - port/group)",
                         eff.name
                     ));
                 }
                 Err(e) => {
                     lines.push(format!(
-                        "babel: interface {} skipped ({e}) — retried on the next reload",
+                        "babel: interface {} skipped ({e}) - retried on the next reload",
                         eff.name
                     ));
                 }
@@ -2555,7 +2553,7 @@ pub(crate) fn plan_babel_reload(
             // The fresh auth surface: rebuild the interface's auth
             // state the same way the startup path did. A fresh
             // `BabelAuthInterface` carries a fresh outbound Index
-            // (RFC 8967 §3.1) — the same surface a restart produces.
+            // (RFC 8967 section 3.1) - the same surface a restart produces.
             let keys: Vec<&crate::daemon_config::BabelKeySpec> = fresh
                 .babel_keys
                 .iter()
@@ -2580,13 +2578,13 @@ pub(crate) fn plan_babel_reload(
 
     // Queue the plan and advance the target tables: accepted units to
     // their fresh effective values, so the next reload diffs against
-    // what this one will produce (chaining — see the struct doc). A
+    // what this one will produce (chaining - see the struct doc). A
     // unit whose build was skipped stays on the old (absent) slot and
     // is retried.
     if !ops.is_empty() {
         coord.queue.lock().unwrap().push(BabelReloadPlan { ops });
         lines.push(format!(
-            "babel: interface-set reload queued ({} unit(s) — applied on the next loop pass)",
+            "babel: interface-set reload queued ({} unit(s) - applied on the next loop pass)",
             // Count from the last plan's ops.
             match coord.queue.lock().unwrap().last() {
                 Some(p) => p.ops.len(),
@@ -2614,7 +2612,7 @@ pub(crate) fn plan_babel_reload(
 ///
 /// Runs on the engine loop's thread (the loop owns `ifaces`, the poll
 /// registry clones and the socket table). The withdrawal deltas a
-/// teardown flushes are NOT drained here — the ticker thread owns
+/// teardown flushes are NOT drained here - the ticker thread owns
 /// `poll_events` in this daemon (the OSPFv3 inbound path's rationale:
 /// a racing drain would steal `RouteInstalled` events before the
 /// kernel mirror sees them); the ticker's next pass publishes them
@@ -2638,7 +2636,7 @@ fn drain_babel_reload(
                     let iface = ifaces.remove(pos);
                     log_info!(
                         Component::Babel,
-                        "babel interface {} removed — flushing its session",
+                        "babel interface {} removed - flushing its session",
                         name
                     );
                     {
@@ -2651,7 +2649,7 @@ fn drain_babel_reload(
                     // Rewrite the socket table in place: the removed
                     // unit's slots die (their registered clones drop,
                     // closing the fds), later units' indices shift
-                    // down. Tokens index the table, not the units —
+                    // down. Tokens index the table, not the units -
                     // the mio registrations stay valid.
                     for (idx, entry) in sock_table.iter_mut().enumerate() {
                         if entry.0 == pos {
@@ -2664,7 +2662,7 @@ fn drain_babel_reload(
                 }
                 BabelIfOp::Add(mut iface) => {
                     // Session + source identity + link-cost params +
-                    // local addresses — the same sequence the startup
+                    // local addresses - the same sequence the startup
                     // path runs.
                     let sc = SessionConfig::babel(lr_ip(iface.transports[0].local));
                     let h = {
@@ -2698,7 +2696,7 @@ fn drain_babel_reload(
                     // The startup sequence's last step: every address
                     // this interface bound for Babel (the v6 transport's
                     // address and the dual-stack v4 one). An IHU naming a
-                    // different destination (RFC 8966 §4.6.6 — a
+                    // different destination (RFC 8966 section 4.6.6 - a
                     // multicast sender aggregates IHUs for several
                     // neighbours into one packet) is then ignored instead
                     // of re-pointing our txcost. A reload-added session
@@ -2715,7 +2713,7 @@ fn drain_babel_reload(
                     }
                     log_info!(
                         Component::Babel,
-                        "babel interface {} session {} — {} hello {}ms update {}ms rxcost {} \
+                        "babel interface {} session {} - {} hello {}ms update {}ms rxcost {} \
                          router-id {} (reload)",
                         iface.name,
                         h.0,
@@ -2841,7 +2839,7 @@ pub(crate) const BABEL_SOCK_TABLE_DEAD: usize = usize::MAX;
 /// the group address, joining the group on this interface.
 ///
 /// `group` overrides the family default (`ff02::1:6` / `224.0.0.111`,
-/// RFC 8966 §4.1); a family mismatch with `local` is an error.
+/// RFC 8966 section 4.1); a family mismatch with `local` is an error.
 pub(crate) fn babel_transport_new(
     local: std::net::IpAddr,
     scope_id: u32,
@@ -2880,7 +2878,7 @@ pub(crate) fn babel_transport_new(
         // socket bound to a unicast address never receives multicast, so
         // the join is inert there (delivery still comes through the
         // wildcard mc socket below). On Windows delivery *requires* the
-        // membership on the receiving socket — relying on the separate
+        // membership on the receiving socket - relying on the separate
         // wildcard mc socket left the daemon deaf on wintun-style
         // adapters: hellos went out (peers saw the adjacency) while
         // nothing that came back was ever read.
@@ -2913,7 +2911,7 @@ pub(crate) fn babel_transport_new(
     // Multicast socket: bound to the wildcard address (a socket bound to
     // a unicast address does not receive multicast on Linux, and one
     // bound to the *group* address cannot share the port across
-    // interfaces). The wildcard bind's isolation is NOT the bind — it is
+    // interfaces). The wildcard bind's isolation is NOT the bind - it is
     // the per-interface membership join, and two Linux safeguards keep
     // it exact: a wildcard socket with IP_MULTICAST_ALL (default 1)
     // receives every datagram for any group joined by ANY socket of the
@@ -2921,7 +2919,7 @@ pub(crate) fn babel_transport_new(
     // socket to its own segment as belt-and-braces. Together: a
     // datagram arriving on a segment this transport did not join is
     // not delivered to it, and the daemon knows which socket saw the
-    // datagram, so the RFC 9467 §3.1 destination class stays exact.
+    // datagram, so the RFC 9467 section 3.1 destination class stays exact.
     // The interface is mandatory for the membership join: v6 uses the
     // %scope ifindex, v4 the local address as the membership interface.
     let mc_bind = match local {
@@ -3045,7 +3043,7 @@ fn build_babel_auth_interface_for(
         None
     };
     let mut nonce = lr_babel::SystemNonceSource::new();
-    // The outbound Index must be fresh (RFC 8967 §3.1): draw it from the
+    // The outbound Index must be fresh (RFC 8967 section 3.1): draw it from the
     // OS-entropy nonce source.
     use lr_babel::NonceSource;
     let mut index = [0u8; 8];
@@ -3064,7 +3062,7 @@ fn build_babel_auth_interface_for(
 
 /// Bind one Babel UDP socket. `reuse` sets SO_REUSEADDR, which several
 /// Babel speakers on one host need to share the multicast group address
-/// and port (RFC 8966 §4: every speaker binds the same port).
+/// and port (RFC 8966 section 4: every speaker binds the same port).
 fn bind_babel_socket(
     addr: std::net::SocketAddr,
     reuse: bool,
@@ -3082,7 +3080,7 @@ fn bind_babel_socket(
     // mio event loop (or a drain loop whose terminator is WouldBlock),
     // whether the socket arrives there at startup or through a
     // reload-added interface unit. A blocking socket parks the whole
-    // Babel loop inside `recv_from` on its first readable event —
+    // Babel loop inside `recv_from` on its first readable event -
     // starving every other interface and every timer until another
     // datagram lands on that one socket.
     sock.set_nonblocking(true)?;
@@ -3094,7 +3092,7 @@ fn bind_babel_socket(
 ///
 /// The precedence matches BIRD's Babel implementation (and the
 /// daemon's documented `router-id` semantics): when the operator
-/// configures `--router-id A.B.C.D` (the universal case — BIRD's
+/// configures `--router-id A.B.C.D` (the universal case - BIRD's
 /// `router id` directive, FRR's `bgp router-id`, etc.), the 8-octet
 /// Babel router-id is the IPv4 in network-byte order zero-padded to
 /// 8 bytes (`00:00:00:00:ac:17:0a:66` for `172.23.10.102`). Peers
@@ -3105,7 +3103,7 @@ fn bind_babel_socket(
 ///
 /// When the operator did not configure a router-id the function
 /// derives a per-boot value from the bound local address plus a
-/// random nonce (the historical behaviour, RFC 8966 §3.3 only
+/// random nonce (the historical behaviour, RFC 8966 section 3.3 only
 /// requires uniqueness inside the routing domain). IPv4 transports
 /// mix the IPv4 with the last four random octets; IPv6 transports
 /// fall back to a fully random 8-byte value (an EUI-64 with the
@@ -3149,11 +3147,11 @@ pub(crate) fn babel_router_id_from_config(cfg: &DaemonConfig) -> Option<std::net
 }
 
 /// Format an 8-octet Babel router-id for the daemon's startup banner
-/// — `xx:xx:xx:xx:xx:xx:xx:xx`, matching BIRD's `show babel routes`
+/// -- `xx:xx:xx:xx:xx:xx:xx:xx`, matching BIRD's `show babel routes`
 /// second column so the operator can correlate the daemon's advertised
 /// source against the peer's view without doing the hex dance in their
 /// head. The BIRD-derived form for a configured IPv4 (e.g.
-/// `172.23.10.102` ⇒ `00:00:00:00:ac:17:0a:66`) is the common case.
+/// `172.23.10.102` => `00:00:00:00:ac:17:0a:66`) is the common case.
 fn format_router_id(id: [u8; 8]) -> String {
     id.iter()
         .map(|b| format!("{b:02x}"))
@@ -3164,15 +3162,15 @@ fn format_router_id(id: [u8; 8]) -> String {
 /// The content signature of one interface's next announcement: the
 /// originated Loc-RIB contributions plus the re-advertised source
 /// claims, each with the metric this interface would advertise. Equal
-/// signatures ⇒ equal announcements ⇒ the seqno must not advance
-/// (RFC 8966 §3.7.1).
+/// signatures => equal announcements => the seqno must not advance
+/// (RFC 8966 section 3.7.1).
 fn babel_announcement_signature(router: &DefaultRouter, iface: &BabelIface) -> String {
     let mut parts: Vec<String> = Vec::new();
     for r in router.rib_snapshot() {
         if r.protocol != lr_core::rib::Protocol::Babel {
             // Originated routes announce metric 0 (babeld's redistribute
             // default / BIRD's `ea_babel_metric` default), so the route's
-            // own metric no longer influences the announcement — only
+            // own metric no longer influences the announcement - only
             // the prefix set belongs in the signature.
             parts.push(format!("o{}", r.key.prefix));
         }
@@ -3188,13 +3186,13 @@ fn babel_announcement_signature(router: &DefaultRouter, iface: &BabelIface) -> S
 }
 
 /// The Babel body budget that keeps every datagram under the IPv6
-/// minimum MTU (RFC 8200 §5: 1280 octets). A Babel datagram is 4
+/// minimum MTU (RFC 8200 section 5: 1280 octets). A Babel datagram is 4
 /// (Babel header) + body; the UDP and IPv6 headers add 48, so a
-/// 1228-octet body yields a 1280-octet packet. RFC 8966 §4 permits up
+/// 1228-octet body yields a 1280-octet packet. RFC 8966 section 4 permits up
 /// to 1496, but tunnel interfaces commonly run a 1420-octet MTU, and
 /// fragmenting the first frame loses the Hello/IHU and the
 /// router-originated Updates on peers that do not reassemble tunnel
-/// fragments — the production churn where BIRD sent Route Requests
+/// fragments - the production churn where BIRD sent Route Requests
 /// for lr's own prefixes and its Hello history expired. Staying under
 /// the IPv6 minimum MTU avoids fragmentation on every conforming
 /// link.
@@ -3203,19 +3201,19 @@ const BABEL_SAFE_BODY_LENGTH: usize = 1228;
 /// Build one periodic announcement datagram for one interface:
 /// Hello + IHU + Router-Id + Next-Hop + Updates.
 ///
-/// * Hello (§3.4) carries the interface's interval and, when the
-///   interface measures delay, its BABEL-RTT timestamp (§A.2.4).
-/// * IHU (§3.5) tells the peers the receive cost we assign to them,
+/// * Hello (section 3.4) carries the interface's interval and, when the
+///   interface measures delay, its BABEL-RTT timestamp (section A.2.4).
+/// * IHU (section 3.5) tells the peers the receive cost we assign to them,
 ///   echoing the BABEL-RTT pair from their last timestamped Hello.
 /// * Updates advertise the Loc-RIB routes this speaker originates with
-///   metric 0 — babeld's redistribute default and BIRD's
+///   metric 0 - babeld's redistribute default and BIRD's
 ///   `ea_babel_metric` default; the operator's static `metric` stays a
 ///   kernel/RIB property exactly as in BIRD, where it never flows into
-///   the Babel metric either — and re-advertise the routes learned on
+///   the Babel metric either - and re-advertise the routes learned on
 ///   the speaker's *other* Babel interfaces with the origin's
-///   (router-id, seqno) preserved (§3.7.5) and the route's full local
+///   (router-id, seqno) preserved (section 3.7.5) and the route's full local
 ///   metric (which already includes the upstream link cost) unchanged,
-///   grouped per source claim so each Router-Id TLV (§4.6.7) applies to
+///   grouped per source claim so each Router-Id TLV (section 4.6.7) applies to
 ///   exactly its Updates. Per-session split horizon comes from
 ///   `babel_reachable(exclude)`.
 ///
@@ -3224,7 +3222,7 @@ const BABEL_SAFE_BODY_LENGTH: usize = 1228;
 /// `route_metric + neighbour_cost`, BIRD `babel_compute_metric`) from
 /// the txcost our IHU announces plus its measured RTT. Adding our
 /// rxcost to the advertised metric made every hop double-count the
-/// link — the production symptom where BIRD showed metric 394 for
+/// link - the production symptom where BIRD showed metric 394 for
 /// lr-originated routes (192 in the announcement + 192 re-added on
 /// reception) while every BIRD peer's route showed just its link cost.
 ///
@@ -3243,9 +3241,9 @@ pub(crate) fn build_babel_announcement(
 
     let mut frame = lr_babel::BabelFrame::empty();
 
-    // §3.4 Hello with the advertised interval in centiseconds; the
+    // section 3.4 Hello with the advertised interval in centiseconds; the
     // BABEL-RTT timestamp rides as a sub-TLV when the interface
-    // measures delay (RFC 8966 §A.2.4 / BIRD `rtt send yes`).
+    // measures delay (RFC 8966 section A.2.4 / BIRD `rtt send yes`).
     let hello_cs = u16::try_from(iface.hello_interval_ms / 10).unwrap_or(u16::MAX);
     let mut hello = Hello::new(iface.hello_seqno, hello_cs);
     if iface.rtt_send {
@@ -3253,11 +3251,11 @@ pub(crate) fn build_babel_announcement(
     }
     frame.body.push(Tlv::new(TlvType::Hello, hello.encode()));
 
-    // §3.5 IHU: our receive cost toward the peers on this interface.
+    // section 3.5 IHU: our receive cost toward the peers on this interface.
     // The *advertised* interval is three times the Hello interval
     // (babeld's `ihu_interval`); we send an IHU with every announcement,
     // which is more often than promised and keeps the RTT echo inside
-    // its freshness window (§A.2.4) — sending earlier than the
+    // its freshness window (section A.2.4) - sending earlier than the
     // advertised interval is always legal.
     let ihu_cs = u16::try_from((iface.hello_interval_ms * 3) / 10).unwrap_or(u16::MAX);
     let mut ihu = Ihu::new(iface.rxcost, ihu_cs);
@@ -3273,8 +3271,8 @@ pub(crate) fn build_babel_announcement(
     // What to advertise: our Loc-RIB contributions (anything not
     // learned over Babel) plus the other interfaces' lessons. The
     // operator's export filter (BIRD `protocol babel { export filter
-    // ...; }`) scopes the Loc-RIB half — a route the filter rejects
-    // is held back from this announcement and the §3.7 seqno does not
+    // ...; }`) scopes the Loc-RIB half - a route the filter rejects
+    // is held back from this announcement and the section 3.7 seqno does not
     // bump for it. The babel_reachable set already passed the import
     // filter when it was learned on another interface, so re-running
     // the export filter on those would double-apply (the operator's
@@ -3289,13 +3287,13 @@ pub(crate) fn build_babel_announcement(
         .collect();
     let reachable = router.babel_reachable(iface.session);
 
-    // Next hops per family (§4.6.8 precedes the Updates using it),
+    // Next hops per family (section 4.6.8 precedes the Updates using it),
     // gated by what *this transport* can carry. The v6 transport carries
-    // BOTH families — that is how BIRD and babeld listen (they never
+    // BOTH families - that is how BIRD and babeld listen (they never
     // join 224.0.0.111): IPv4 Updates ride it with an AE 1 NextHop TLV
     // when this interface has an IPv4 address (babeld's dual-stack
     // shape), or as AE 4 IPv4-via-IPv6 Updates over the v6 next hop
-    // when `extended_next_hop` is on (RFC 9229 §2.4). The v4 transport
+    // when `extended_next_hop` is on (RFC 9229 section 2.4). The v4 transport
     // carries IPv4 destinations only (an IPv6 next hop is useless over
     // an IPv4-only link) and exists for IPv4-only peers.
     let on_v4_transport = transport_local.is_ipv4();
@@ -3316,15 +3314,15 @@ pub(crate) fn build_babel_announcement(
     // when we advertise a v4 next hop alongside, 4 (IPv4-via-IPv6,
     // RFC 9229) when only a v6 next hop carries it. Emitting an AE 1
     // Update with only an AE 2 NextHop before it makes BIRD abort the
-    // whole datagram ("Update must have next hop") — one malformed TLV
+    // whole datagram ("Update must have next hop") - one malformed TLV
     // poisons every Update behind it in the same packet.
     let v4_ae = if iface.next_hop_v4.is_some() { 1 } else { 4 };
-    // What THIS transport can carry for *retractions* — a transport
+    // What THIS transport can carry for *retractions* - a transport
     // capability (does it have a usable next hop for the family?), not
     // gated by `want_v4`/`want_v6`. Those flags track what we have to
     // ANNOUNCE right now; the moment the last route of a family
     // vanishes (link-down flush, origin retraction) they collapse to
-    // false — exactly when the §3.5.5 retraction must go out. Gating
+    // false - exactly when the section 3.5.5 retraction must go out. Gating
     // the retraction on them deferred it to a transport that never
     // carried it, leaving peers to hold the stale route until its hold
     // time lapsed (the outage window the retraction exists to cut).
@@ -3333,8 +3331,8 @@ pub(crate) fn build_babel_announcement(
     } else {
         (v4_on_v6, iface.next_hop_v6.is_some())
     };
-    // Detect the retracted claims up front so the Next Hop TLVs below
-    // also cover the retraction families (§4.6.7/§4.6.8: a Next Hop or
+    // Detect the retracted claims up front so the Next Hop TLVs below also
+    // cover the retraction families (section 4.6.7/section 4.6.8: a Next Hop or
     // Router-Id TLV precedes the Updates using it).
     let current: std::collections::BTreeMap<lr_babel::RouteKey, u16> =
         reachable.iter().map(|r| (r.key.clone(), r.seqno)).collect();
@@ -3343,7 +3341,7 @@ pub(crate) fn build_babel_announcement(
     let mut retracted: Vec<(lr_babel::RouteKey, u16)> = Vec::new();
     for (k, seqno) in previous {
         if current.contains_key(&k) {
-            continue; // still reachable — refreshed below
+            continue; // still reachable - refreshed below
         }
         let v4 = k.destination.addr.is_ipv4();
         let carried = if v4 { v4_retract_ok } else { v6_retract_ok };
@@ -3357,7 +3355,7 @@ pub(crate) fn build_babel_announcement(
     let any_v4_retract = retracted.iter().any(|(k, _)| k.destination.addr.is_ipv4());
     let any_v6_retract = retracted.iter().any(|(k, _)| !k.destination.addr.is_ipv4());
     // A v6 NextHop is required by v6 Updates and by AE 4 Updates
-    // (IPv4-via-IPv6, RFC 9229 §2.4) — including when the only
+    // (IPv4-via-IPv6, RFC 9229 section 2.4) - including when the only
     // destinations are v4 and `v6_ok` is false. This is the production
     // shape on a v6-only tunnel with `extended_next_hop`: `v4_ok` is
     // true, `v4_ae` is 4, and without this clause the frame carried an
@@ -3395,7 +3393,7 @@ pub(crate) fn build_babel_announcement(
         }
     }
 
-    // Our own claim group (§4.6.7 Router-Id precedes the Updates using
+    // Our own claim group (section 4.6.7 Router-Id precedes the Updates using
     // it): originated prefixes under this interface's router-id and
     // announcement seqno.
     frame.body.push(Tlv::new(
@@ -3412,7 +3410,7 @@ pub(crate) fn build_babel_announcement(
             continue; // no usable next hop for this family
         }
         // The advertised metric of an originated (redistributed) route
-        // is 0 — babeld's redistribute-filter default (`add_metric` 0)
+        // is 0 - babeld's redistribute-filter default (`add_metric` 0)
         // and BIRD's `ea_babel_metric` default; the static protocol's
         // `metric` stays a kernel/RIB property, exactly the split BIRD
         // makes between the generic `metric` attribute and
@@ -3440,11 +3438,11 @@ pub(crate) fn build_babel_announcement(
         ));
     }
 
-    // Foreign claim groups — RFC 8966 §3.7.5: a re-advertised Update
+    // Foreign claim groups - RFC 8966 section 3.7.5: a re-advertised Update
     // carries the *source's* router-id and seqno (never ours) and the
-    // route's full local metric — which already includes the cost of
+    // route's full local metric - which already includes the cost of
     // the link it was learned over (folded in at reception, babeld
-    // `route_metric(route)`, BIRD `e->metric`) — unchanged, so the
+    // `route_metric(route)`, BIRD `e->metric`) - unchanged, so the
     // receivers' feasibility conditions keep working, loops stay
     // impossible and the metric keeps accumulating the true path cost.
     // The receiver adds the cost of ITS link toward us; adding our own
@@ -3493,15 +3491,15 @@ pub(crate) fn build_babel_announcement(
         }
     }
 
-    // Retractions (RFC 8966 §3.5.5): a claim this interface previously
-    // re-advertised that is no longer reachable — the origin retracted
-    // it, or the session it was learned on went down — is announced as
+    // Retractions (RFC 8966 section 3.5.5): a claim this interface previously
+    // re-advertised that is no longer reachable - the origin retracted
+    // it, or the session it was learned on went down - is announced as
     // withdrawn with an infinity-metric Update under the origin's
     // Router-Id, so the peers drop it immediately instead of timing it
-    // out (babeld's `route_changed` → `send_update`). The retracted set
+    // out (babeld's `route_changed` -> `send_update`). The retracted set
     // was detected before the header TLVs above (so the Next Hop TLVs
     // cover the retraction families); carrying is a transport-capability
-    // decision, deliberately NOT gated by `want_v4`/`want_v6` — those
+    // decision, deliberately NOT gated by `want_v4`/`want_v6` - those
     // collapse to false the moment the family's last route vanishes,
     // which is precisely when the retraction must go out.
     let mut rgroups: std::collections::BTreeMap<[u8; 8], Vec<(lr_babel::RouteKey, u16)>> =
@@ -3532,7 +3530,7 @@ pub(crate) fn build_babel_announcement(
                     omitted: 0,
                     interval_cs: update_cs,
                     seqno,
-                    metric: 0xFFFF, // infinity — the retraction (§3.5.5)
+                    metric: 0xFFFF, // infinity - the retraction (section 3.5.5)
                     prefix: prefix_octets(&k.destination),
                     src_prefix_len,
                     src_prefix,
@@ -3541,7 +3539,7 @@ pub(crate) fn build_babel_announcement(
             ));
         }
     }
-    // RFC 8966 §4: a Babel datagram body MUST NOT exceed 1500 octets.
+    // RFC 8966 section 4: a Babel datagram body MUST NOT exceed 1500 octets.
     // The Loc-RIB plus re-advertised routes can easily exceed a single
     // packet on a multi-NIC router whose peers flood hundreds of
     // Updates per cycle. `pack_frames` splits the announcement into
@@ -3550,12 +3548,12 @@ pub(crate) fn build_babel_announcement(
     // Update with the right source and next hop. The Hello and IHU
     // stay in the first frame.
     //
-    // RFC 8966 §4 allows a 1496-octet body, but the datagram must also
+    // RFC 8966 section 4 allows a 1496-octet body, but the datagram must also
     // fit the path MTU. `BABEL_SAFE_BODY_LENGTH` keeps the total IPv6
     // packet at the 1280-octet minimum, so no first frame is
     // fragmented behind the Hello/IHU on a 1420-MTU tunnel. Encode each
     // packed frame into its own exactly-sized buffer so a single
-    // oversized TLV (which should not exist — Babel TLV values are
+    // oversized TLV (which should not exist - Babel TLV values are
     // capped at 255 octets) surfaces as an error instead of a silent
     // empty-payload send.
     let codec = lr_babel::BabelCodec::new();
@@ -3568,7 +3566,7 @@ pub(crate) fn build_babel_announcement(
 }
 
 /// The in-band octets of a prefix: `ceil(plen/8)` bytes, big-endian
-/// (RFC 8966 §4.5.2 — the omitted-octet compression is not used).
+/// (RFC 8966 section 4.5.2 - the omitted-octet compression is not used).
 fn prefix_octets(prefix: &Prefix) -> Vec<u8> {
     let used = (prefix.prefix_len as usize).div_ceil(8);
     match prefix.addr {
@@ -3578,9 +3576,10 @@ fn prefix_octets(prefix: &Prefix) -> Vec<u8> {
 }
 
 /// Build one authenticated unicast control datagram (Challenge Request or
-/// Challenge Reply) to `peer` — RFC 8967 §4.3.1.1/§4.3.1.2 require these to
-/// be sent promptly to the peer's unicast address, MAC-protected like any
-/// other packet. The pseudo-header source is the local (bound) address.
+/// Challenge Reply) to `peer` - RFC 8967 section 4.3.1.1/section 4.3.1.2
+/// require these to be sent promptly to the peer's unicast address,
+/// MAC-protected like any other packet. The pseudo-header source is the local
+/// (bound) address.
 fn build_challenge_packet(
     iface: &mut lr_babel::BabelAuthInterface,
     action: &lr_babel::BabelAuthAction,
@@ -3608,8 +3607,8 @@ fn build_challenge_packet(
 }
 
 /// Send one Babel frame unicast to `peer` on the interface's
-/// matching-family transport (RFC 8966 §4.6.4: acknowledgments go to a
-/// unicast destination; §3.8.1.2: a forwarded Seqno Request is unicast
+/// matching-family transport (RFC 8966 section 4.6.4: acknowledgments go to a
+/// unicast destination; section 3.8.1.2: a forwarded Seqno Request is unicast
 /// to the selected neighbour). MAC-signed with the interface's keys
 /// when authentication is on, like every other datagram the daemon
 /// sends. Returns `false` when no transport carries the peer's family

@@ -6,9 +6,9 @@ Reads ``scripts/abi.json`` and appends to ``include/librouting.hpp`` a
 ``lr_*`` entry point. Each opaque handle gets an ``using XHandle =
 std::unique_ptr<OpaqueX, XDeleter>`` RAII typedef.
 
-The generated layer is mechanical and intentionally minimal — it
+The generated layer is mechanical and intentionally minimal - it
 mirrors the C ABI 1:1 with C++ types (``std::uint32_t`` etc.). The
-hand-written wrappers above (``Router``, ``Bytes``, ``make_router`` …)
+hand-written wrappers above (``Router``, ``Bytes``, ``make_router`` ...)
 sit on top.
 """
 
@@ -206,7 +206,7 @@ CONSUMED_FIRST_HANDLE = frozenset({
 # Functions whose NON-first handle parameter the C call consumes on
 # success. The generated wrapper passes the raw pointer (matching the
 # C ABI), so the consumption contract must be visible at the call
-# site — the same prose the C header carries next to the declaration.
+# site - the same prose the C header carries next to the declaration.
 CONSUMED_LATER_PARAMS: dict[str, set[str]] = {
     "lr_bfd_session_set_keyed_auth": {"auth"},
 }
@@ -271,7 +271,7 @@ def render_method(f: dict, handle: str, abi: dict) -> str:
     if consumed_later:
         names = ", ".join(f"`{p}`" for p in sorted(consumed_later))
         consumed_note = (f"// {name}: the {names} handle is consumed by the C ABI\n"
-                         f"// on success — do not free it after this call.\n")
+                         f"// on success - do not free it after this call.\n")
     return f"{consumed_note}{sig} {{\n{body}\n}}\n"
 
 
@@ -314,7 +314,7 @@ def render_deleter_and_handle(handle: str, info: dict, abi: dict) -> str:
         lines.append("};")
     else:
         lines.append(f"struct {deleter_name} {{")
-        lines.append(f"    void operator()({handle} /*h*/) const noexcept {{ /* no free — owned by parent */ }}")
+        lines.append(f"    void operator()({handle} /*h*/) const noexcept {{ /* no free - owned by parent */ }}")
         lines.append("};")
     lines.append(f"using {handle_class} = std::unique_ptr<{opaque_name}, {deleter_name}>;")
     return "\n".join(lines)

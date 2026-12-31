@@ -1,4 +1,4 @@
-//! Loc-RIB + Adj-RIB-In/Out + cross-protocol mux FFI (RFC 4271 §9).
+//! Loc-RIB + Adj-RIB-In/Out + cross-protocol mux FFI (RFC 4271 section 9).
 //!
 //! Mirrors the public Rust API of `lr_rib::{LocRib, AdjRibIn, AdjRibOut,
 //! RibMux, RouteSelector, RibDiff}` so an embedder can build, populate
@@ -10,30 +10,30 @@
 //!
 //! # Surface
 //!
-//! - `lr_loc_rib_new` / `lr_loc_rib_free` — Loc-RIB lifecycle.
-//! - `lr_loc_rib_install` — install one path (RFC 7911 path-id aware).
-//! - `lr_loc_rib_uninstall` — withdraw a key.
+//! - `lr_loc_rib_new` / `lr_loc_rib_free` - Loc-RIB lifecycle.
+//! - `lr_loc_rib_install` - install one path (RFC 7911 path-id aware).
+//! - `lr_loc_rib_uninstall` - withdraw a key.
 //! - `lr_loc_rib_len` / `lr_loc_rib_is_empty` / `lr_loc_rib_paths_len`
-//!   / `lr_loc_rib_generation` — readers.
-//! - `lr_loc_rib_best_present` / `lr_loc_rib_best` — best-path reader
+//!   / `lr_loc_rib_generation` - readers.
+//! - `lr_loc_rib_best_present` / `lr_loc_rib_best` - best-path reader
 //!   (returns 1/0 for presence; the route handle is a *copy* the
 //!   caller frees via `lr_route_free`).
 //!
-//! - `lr_adj_rib_in_new` / `lr_adj_rib_in_free` — Adj-RIB-In lifecycle.
-//! - `lr_adj_rib_in_feed` — install one pre-policy route.
-//! - `lr_adj_rib_in_withdraw` — withdraw by origin + key + path-id.
+//! - `lr_adj_rib_in_new` / `lr_adj_rib_in_free` - Adj-RIB-In lifecycle.
+//! - `lr_adj_rib_in_feed` - install one pre-policy route.
+//! - `lr_adj_rib_in_withdraw` - withdraw by origin + key + path-id.
 //! - `lr_adj_rib_in_len` / `lr_adj_rib_in_is_empty`.
 //!
-//! - `lr_adj_rib_out_new` / `lr_adj_rib_out_free` — Adj-RIB-Out lifecycle.
-//! - `lr_adj_rib_out_advertise` — advertise a route to a destination.
-//! - `lr_adj_rib_out_suppress` — withdraw a route from a destination.
+//! - `lr_adj_rib_out_new` / `lr_adj_rib_out_free` - Adj-RIB-Out lifecycle.
+//! - `lr_adj_rib_out_advertise` - advertise a route to a destination.
+//! - `lr_adj_rib_out_suppress` - withdraw a route from a destination.
 //! - `lr_adj_rib_out_len` / `lr_adj_rib_out_is_empty`.
 //!
-//! - `lr_rib_mux_new` / `lr_rib_mux_free` — cross-protocol mux lifecycle.
+//! - `lr_rib_mux_new` / `lr_rib_mux_free` - cross-protocol mux lifecycle.
 //! - `lr_rib_mux_install` / `lr_rib_mux_uninstall` / `lr_rib_mux_get` /
 //!   `lr_rib_mux_len` / `lr_rib_mux_is_empty`.
 //!
-//! - `lr_route_selector_select` / `lr_route_selector_select_bgp` —
+//! - `lr_route_selector_select` / `lr_route_selector_select_bgp` -
 //!   apply the BIRD/FRR best-path selector to a flat array of route
 //!   handles; returns the index of the winner, or -1 if no route.
 //!
@@ -258,7 +258,7 @@ fn clone_route_handle(r: &Route) -> lr_route_t {
 
 // ---- Loc-RIB surface ----
 
-/// Construct an empty Loc-RIB (RFC 4271 §9).
+/// Construct an empty Loc-RIB (RFC 4271 section 9).
 #[no_mangle]
 pub extern "C" fn lr_loc_rib_new() -> lr_loc_rib_t {
     guarded(|| box_loc_rib(LocRib::new()), std::ptr::null_mut())
@@ -279,13 +279,13 @@ pub unsafe extern "C" fn lr_loc_rib_free(r: lr_loc_rib_t) {
     )
 }
 
-/// Install one path into the Loc-RIB (RFC 4271 §9.1, RFC 7911
-/// path-id aware). The `route` handle is *consumed* — the caller
+/// Install one path into the Loc-RIB (RFC 4271 section 9.1, RFC 7911
+/// path-id aware). The `route` handle is *consumed* - the caller
 /// must not use it after this call.
 ///
 /// Returns 1 when the install actually changed the Loc-RIB (a new
 /// path was added or an existing one replaced with changed
-/// content); 0 for an unchanged no-op (no generation bump) — the
+/// content); 0 for an unchanged no-op (no generation bump) - the
 /// identity is `Route::same_path`, so re-installing the same path
 /// with only its arrival age (`age_ms`) moved still answers 0, the
 /// shape a live re-announcement of an unchanged path produces.
@@ -314,7 +314,7 @@ pub unsafe extern "C" fn lr_loc_rib_install(r: lr_loc_rib_t, route: lr_route_t) 
     )
 }
 
-/// Uninstall a key (RFC 4271 §9.1 withdraw). Returns 1 when a route
+/// Uninstall a key (RFC 4271 section 9.1 withdraw). Returns 1 when a route
 /// was withdrawn, 0 when the key was not present.
 ///
 /// # Safety
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn lr_loc_rib_paths_len(r: lr_loc_rib_t) -> usize {
     )
 }
 
-/// Monotonic generation counter — callers can ask "what changed since
+/// Monotonic generation counter - callers can ask "what changed since
 /// generation X?". Returns 0 on a NULL handle.
 ///
 /// # Safety
@@ -508,7 +508,7 @@ pub unsafe extern "C" fn lr_loc_rib_best(
 
 // ---- Adj-RIB-In surface ----
 
-/// Construct an empty Adj-RIB-In (RFC 4271 §9).
+/// Construct an empty Adj-RIB-In (RFC 4271 section 9).
 #[no_mangle]
 pub extern "C" fn lr_adj_rib_in_new() -> lr_adj_rib_in_t {
     guarded(|| box_adj_rib_in(AdjRibIn::new()), std::ptr::null_mut())
@@ -530,7 +530,7 @@ pub unsafe extern "C" fn lr_adj_rib_in_free(r: lr_adj_rib_in_t) {
 }
 
 /// Install one pre-policy route from `origin`. The `route` handle is
-/// *consumed* — the caller must not use it after this call.
+/// *consumed* - the caller must not use it after this call.
 ///
 /// `origin_peer` is the peer's session handle (the `RouteOrigin::peer`
 /// field); `origin_proto` is the `RouteOrigin::proto` field (one of
@@ -654,7 +654,7 @@ pub unsafe extern "C" fn lr_adj_rib_in_is_empty(r: lr_adj_rib_in_t) -> u8 {
 
 // ---- Adj-RIB-Out surface ----
 
-/// Construct an empty Adj-RIB-Out (RFC 4271 §9).
+/// Construct an empty Adj-RIB-Out (RFC 4271 section 9).
 #[no_mangle]
 pub extern "C" fn lr_adj_rib_out_new() -> lr_adj_rib_out_t {
     guarded(|| box_adj_rib_out(AdjRibOut::new()), std::ptr::null_mut())
@@ -792,7 +792,7 @@ pub unsafe extern "C" fn lr_adj_rib_out_is_empty(r: lr_adj_rib_out_t) -> u8 {
 
 // ---- RibMux surface (cross-protocol merge by admin distance) ----
 
-/// Construct an empty RibMux — cross-protocol mux (RFC 4271 §9 + the
+/// Construct an empty RibMux - cross-protocol mux (RFC 4271 section 9 + the
 /// admin-distance model the daemon uses to merge BGP / OSPF / Babel
 /// routes into one FIB).
 #[no_mangle]
@@ -960,7 +960,7 @@ pub unsafe extern "C" fn lr_rib_mux_is_empty(r: lr_rib_mux_t) -> u8 {
 /// Apply the BIRD/FRR best-path selector to a flat array of route
 /// handles. Returns the index of the winning route (>= 0), or -1 when
 /// `count == 0` or every handle is NULL. The handles are *not*
-/// consumed — the caller keeps ownership.
+/// consumed - the caller keeps ownership.
 ///
 /// # Safety
 /// `routes` must point to `count` readable `lr_route_t` values.
@@ -974,7 +974,7 @@ pub unsafe extern "C" fn lr_route_selector_select(routes: *const lr_route_t, cou
             let slice = unsafe { std::slice::from_raw_parts(routes, count) };
             // Build a Vec<Route> by cloning the routes the handles
             // point at. RouteSelector::select takes &[Route], not
-            // &[&Route] — cloning is the simplest correct shape.
+            // &[&Route] - cloning is the simplest correct shape.
             let mut cloned: Vec<Route> = Vec::with_capacity(count);
             let mut index_map: Vec<usize> = Vec::with_capacity(count);
             for (i, &h) in slice.iter().enumerate() {
@@ -1006,7 +1006,7 @@ pub unsafe extern "C" fn lr_route_selector_select(routes: *const lr_route_t, cou
     )
 }
 
-/// Apply the BGP-specific best-path selector (RFC 4271 §9.1). Same
+/// Apply the BGP-specific best-path selector (RFC 4271 section 9.1). Same
 /// contract as [`lr_route_selector_select`].
 ///
 /// # Safety
@@ -1058,15 +1058,15 @@ pub unsafe extern "C" fn lr_route_selector_select_bgp(
 // delta the daemon uses to drive the BMP mirror / API socket
 // thread / redistribution pipe).
 
-/// Install a ranked set of paths for a key (RFC 7911 — Add-Path
+/// Install a ranked set of paths for a key (RFC 7911 - Add-Path
 /// keeps more than one path per prefix; the first element is the
 /// best path the non-Add-Path consumers see). The `routes` array
-/// carries `count` route handles; ownership is **transferred** —
+/// carries `count` route handles; ownership is **transferred** -
 /// each handle is consumed and freed by this call, exactly like
 /// [`lr_loc_rib_install`] consumes its single handle.
 ///
 /// A NULL entry anywhere in the array aborts with `LR_ERR_NULL`
-/// **before anything is consumed** — on error every handle stays
+/// **before anything is consumed** - on error every handle stays
 /// owned by the caller, on success none does. The same holds for a
 /// repeated handle: a duplicate never reaches the second
 /// `Box::from_raw` (which would free the same route twice in one
@@ -1151,7 +1151,7 @@ pub unsafe extern "C" fn lr_loc_rib_install_set(
     )
 }
 
-/// Number of paths stored for a key (RFC 7911 — Add-Path keeps more
+/// Number of paths stored for a key (RFC 7911 - Add-Path keeps more
 /// than one). Returns 0 on a NULL handle or an unknown key.
 ///
 /// # Safety
@@ -1175,7 +1175,7 @@ pub unsafe extern "C" fn lr_loc_rib_paths(r: lr_loc_rib_t, key: *const lr_route_
     )
 }
 
-/// One route-key projection — (prefix, family) + optional source
+/// One route-key projection - (prefix, family) + optional source
 /// prefix. Used by `lr_loc_rib_iter_best` / `lr_loc_rib_install_set`
 /// so the C side can pass / receive keys without going through a
 /// separate handle type.
@@ -1191,7 +1191,7 @@ pub use crate::core::lr_route_origin_t;
 
 /// Walk every best route in the Loc-RIB. The caller provides a
 /// callback that receives one route handle per iteration (the
-/// handle is borrowed — the caller must NOT free it). Returns the
+/// handle is borrowed - the caller must NOT free it). Returns the
 /// number of routes visited, or `LR_ERR_NULL` (-1) on a NULL LocRib
 /// / NULL callback.
 ///
@@ -1202,7 +1202,7 @@ pub use crate::core::lr_route_origin_t;
 /// `r` must be a valid LocRib handle. `cb` must be a non-NULL
 /// function pointer that does not free `route` and does not call
 /// back into the FFI on the same LocRib handle (re-entrancy is
-/// undefined — the LocRib borrow is held for the duration of the
+/// undefined - the LocRib borrow is held for the duration of the
 /// walk).
 #[no_mangle]
 pub unsafe extern "C" fn lr_loc_rib_iter_best(
@@ -1232,7 +1232,7 @@ pub unsafe extern "C" fn lr_loc_rib_iter_best(
 }
 
 /// Compute the diff between the Loc-RIB's current state and its
-/// state at generation `since_gen` (RFC 8277 §3 / BMP §3 — the
+/// state at generation `since_gen` (RFC 8277 section 3 / BMP section 3 - the
 /// generation-based delta the daemon uses to drive the BMP mirror,
 /// the API socket thread and the redistribution pipe). Writes the
 /// added / modified / removed counts to `*out_added` /
@@ -1243,7 +1243,7 @@ pub unsafe extern "C" fn lr_loc_rib_iter_best(
 /// entries deep). When `since_gen` is older than the ring retains,
 /// the generations in between are gone and their counts cannot be
 /// reconstructed: the function returns 1 with all three out-fields
-/// set to 0 — the caller resynchronizes with a full walk
+/// set to 0 - the caller resynchronizes with a full walk
 /// (`lr_loc_rib_iter_best`) and takes a fresh generation, instead of
 /// reading the stale one as "no changes".
 ///
@@ -1269,7 +1269,7 @@ pub unsafe extern "C" fn lr_loc_rib_diff_since(
             let Some(diff) = rib.diff_since(since_gen) else {
                 // The window is lost: zero the fields so a caller that
                 // reads only the counts sees "nothing", while the
-                // return code carries the actual verdict —
+                // return code carries the actual verdict -
                 // resynchronize, the history is gone.
                 unsafe {
                     *out_added = 0;
@@ -1291,7 +1291,7 @@ pub unsafe extern "C" fn lr_loc_rib_diff_since(
 
 /// Walk every path (every multipath entry, not just the best) in the
 /// Loc-RIB. The caller provides a callback that receives one route
-/// handle per iteration (the handle is borrowed — the caller must NOT
+/// handle per iteration (the handle is borrowed - the caller must NOT
 /// free it). Returns the number of routes visited, or `LR_ERR_NULL`
 /// (-1) on a NULL LocRib / NULL callback.
 ///
@@ -1340,7 +1340,7 @@ pub unsafe extern "C" fn lr_loc_rib_iter_paths(
 /// The `prefix_out` the callback receives points at a library-owned
 /// 16-byte buffer: the first 4 bytes carry an IPv4 prefix, all 16 an
 /// IPv6 one. The buffer lives on the library's stack and is valid only
-/// for the duration of the callback — writing past 16 bytes is
+/// for the duration of the callback - writing past 16 bytes is
 /// undefined behaviour.
 ///
 /// # Safety
@@ -1398,7 +1398,7 @@ pub unsafe extern "C" fn lr_loc_rib_iter_sets(
 
 /// Walk every route in the Adj-RIB-In, regardless of origin. The
 /// caller provides a callback that receives one route handle per
-/// iteration (borrowed — do not free). Returns the number of routes
+/// iteration (borrowed - do not free). Returns the number of routes
 /// visited, or `LR_ERR_NULL` (-1) on a NULL AdjRibIn / NULL callback.
 ///
 /// # Safety
@@ -1534,13 +1534,13 @@ pub unsafe extern "C" fn lr_adj_rib_out_iter_for(
 // The remaining lr-rib pub API: `RibMux::iter` (walk every merged
 // route) and `RouteSelector::compare` (the per-route comparator,
 // surfaced so an embedder can re-order routes without going through
-// `select`). Both are deterministic readers — no allocation, no
+// `select`). Both are deterministic readers - no allocation, no
 // mutation, no handle ownership transfer.
 
-/// Walk every merged route in the cross-protocol mux (RFC 4271 §9 +
+/// Walk every merged route in the cross-protocol mux (RFC 4271 section 9 +
 /// the daemon's admin-distance merge). The caller provides a callback
 /// that receives one route handle per iteration (the handle is
-/// *borrowed* — the caller must NOT free it). Returns the number of
+/// *borrowed* - the caller must NOT free it). Returns the number of
 /// routes visited, or `LR_ERR_NULL` (-1) on a NULL mux / NULL callback.
 ///
 /// Mirrors `lr_rib::merging::RibMux::iter`.
@@ -1548,7 +1548,7 @@ pub unsafe extern "C" fn lr_adj_rib_out_iter_for(
 /// # Safety
 /// `r` must be a valid RibMux handle. `cb` must be a non-NULL function
 /// pointer that does not free `route` and does not call back into the
-/// FFI on the same RibMux handle (re-entrancy is undefined — the
+/// FFI on the same RibMux handle (re-entrancy is undefined - the
 /// borrow is held for the duration of the walk).
 #[no_mangle]
 pub unsafe extern "C" fn lr_rib_mux_iter(
@@ -1580,7 +1580,7 @@ pub unsafe extern "C" fn lr_rib_mux_iter(
 }
 
 /// Compare two routes for best-path selection using the daemon's
-/// default comparator (`RouteSelector::compare` — admin distance,
+/// default comparator (`RouteSelector::compare` - admin distance,
 /// then metric, then age, then protocol priority).
 ///
 /// Return value:
@@ -1631,7 +1631,7 @@ fn origin_to_rust(o: lr_route_origin_t) -> RouteOrigin {
 }
 
 /// Look up a route by `(origin, key, path_id)`. Returns 1 when found
-/// (and writes a copy of the route's bytes to `*out_route` —
+/// (and writes a copy of the route's bytes to `*out_route` -
 /// embedder frees with `lr_route_free`), 0 when absent, `LR_ERR_NULL`
 /// on a NULL handle / pointer.
 ///
@@ -1835,14 +1835,14 @@ pub unsafe extern "C" fn lr_adj_rib_out_clear_for(
     )
 }
 
-/// Walk every advertised path of `(dest, key)` — the full
+/// Walk every advertised path of `(dest, key)` - the full
 /// `(tx_path_id, route)` pair, not just the TX path identifiers
 /// [`lr_adj_rib_out_tx_path_ids`] surfaces. The callback fires once per
 /// stored path, ascending by `tx_path_id`. Returns the number of
 /// paths visited, or `LR_ERR_NULL` (-1) on a NULL handle / pointer /
 /// callback.
 ///
-/// The route handle passed to the callback is *borrowed* — the
+/// The route handle passed to the callback is *borrowed* - the
 /// Adj-RIB-Out owns the underlying `Route` for the duration of the
 /// walk. The callback MUST NOT call `lr_route_free` on it, and MUST NOT
 /// mutate the Adj-RIB-Out (the borrow is held for the duration of the
@@ -1891,7 +1891,7 @@ pub unsafe extern "C" fn lr_adj_rib_out_paths_for(
     )
 }
 
-/// Walk every key advertised to `dest` belonging to `family` — the
+/// Walk every key advertised to `dest` belonging to `family` - the
 /// full `(RouteKey, Vec<tx_path_id>)` pair, ascending by `RouteKey`.
 /// Returns the number of keys visited, or `LR_ERR_NULL` (-1) on a
 /// NULL handle / callback.
@@ -1899,7 +1899,7 @@ pub unsafe extern "C" fn lr_adj_rib_out_paths_for(
 /// An `afi` above 255 is refused with the same `-1` and a
 /// last-error string naming the limit: `lr_route_key_t.afi_safi`
 /// packs `afi << 8 | safi` into 16 bits, so a wider AFI (BGP-LS's
-/// 16388) would surface a truncated — silently wrong — family in
+/// 16388) would surface a truncated - silently wrong - family in
 /// every key the callback received. The family-taking Loc-RIB and
 /// Adj-RIB-In entry points receive `afi` / `safi` as separate
 /// arguments and accept the full range.
@@ -1974,7 +1974,7 @@ mod tests {
     use super::*;
     use lr_core::rib::Protocol;
 
-    /// Build a Route for tests — minimal v4 with the given prefix,
+    /// Build a Route for tests - minimal v4 with the given prefix,
     /// local-pref, and AS path.
     fn build_route(prefix: [u8; 4], plen: u8, local_pref: u32) -> lr_route_t {
         let route = Route {
@@ -2002,7 +2002,7 @@ mod tests {
     }
 
     /// Build an OSPF Route with a specific metric in
-    /// `preference.metric` — the field [`RouteSelector::compare`]
+    /// `preference.metric` - the field [`RouteSelector::compare`]
     /// actually looks at, unlike `local_pref`, which is a BGP
     /// attribute the generic comparator does not consult. OSPF (not
     /// BGP) so the mixed selector reaches the generic comparator: a
@@ -2029,7 +2029,7 @@ mod tests {
     /// Build a Route carrying both a LOCAL_PREF attribute and a
     /// `preference.metric`, so a test can make the two selectors
     /// disagree: the generic comparator reads the metric, the BGP
-    /// decision process reads LOCAL_PREF first (RFC 4271 §9.1.1).
+    /// decision process reads LOCAL_PREF first (RFC 4271 section 9.1.1).
     fn build_route_with_local_pref_and_metric(
         prefix: [u8; 4],
         plen: u8,
@@ -2077,14 +2077,14 @@ mod tests {
         let rc = unsafe { lr_loc_rib_install(rib, r) };
         assert_eq!(rc, 1, "first install changes the Loc-RIB");
 
-        // Re-install identical route — no change.
+        // Re-install identical route - no change.
         let r2 = build_route([10, 0, 0, 0], 24, 100);
         let rc = unsafe { lr_loc_rib_install(rib, r2) };
         assert_eq!(rc, 0, "byte-identical reinstall is a no-op");
 
-        // An unchanged re-arrival — the same path re-imported with
+        // An unchanged re-arrival - the same path re-imported with
         // only its arrival age refreshed, the shape a live
-        // re-announcement produces — is still a no-op: the identity
+        // re-announcement produces - is still a no-op: the identity
         // is `Route::same_path`, which excludes `age_ms`.
         let aged = {
             let mut route = Route {
@@ -2177,13 +2177,13 @@ mod tests {
         assert_eq!(unsafe { lr_adj_rib_out_len(rib) }, 1);
         assert_eq!(unsafe { lr_adj_rib_out_is_empty(rib) }, 0);
 
-        // The route handle is NOT consumed — free it.
+        // The route handle is NOT consumed - free it.
         unsafe { crate::policy_objects::lr_route_free(r) };
 
         let p = v4_prefix([10, 0, 0, 0], 24);
         let rc = unsafe { lr_adj_rib_out_suppress(rib, 1, 0, &p, 1, 1, std::ptr::null(), 0) };
         // suppress now returns 1 when a route was suppressed (the
-        // previous always-0 implementation was a bug — the Rust
+        // previous always-0 implementation was a bug - the Rust
         // `suppress` returns `Option<Route>` and the C ABI was
         // discarding the result).
         assert_eq!(rc, 1);
@@ -2233,7 +2233,7 @@ mod tests {
             unsafe { crate::policy_objects::lr_route_free(r) };
         }
 
-        // RFC 4271 §9.1.1 sets the degree of preference from
+        // RFC 4271 section 9.1.1 sets the degree of preference from
         // LOCAL_PREF before any metric: the route with LOCAL_PREF 200
         // wins even though its metric is worse.
         let preferred = build_route_with_local_pref_and_metric([10, 0, 0, 0], 24, 200, 100);
@@ -2278,7 +2278,7 @@ mod tests {
         let routes = [r1, r2];
         let rc = unsafe { lr_loc_rib_install_set(rib, &key, routes.as_ptr(), routes.len()) };
         assert_eq!(rc, 0);
-        // The handles were consumed by the call — the documented
+        // The handles were consumed by the call - the documented
         // ownership-transfer contract; freeing them here would be a
         // double-free. The LocRib holds 2 paths for this key.
         assert_eq!(unsafe { lr_loc_rib_paths(rib, &key) }, 2);
@@ -2294,14 +2294,14 @@ mod tests {
         let key = build_key_v4([203, 0, 113, 0], 24);
         // A NULL entry mid-array must abort without consuming any
         // handle: r1 stays owned by the caller (freeing it below is
-        // the regression — the old clone-and-keep shape leaked it
+        // the regression - the old clone-and-keep shape leaked it
         // while the documented contract said consumed).
         let r1 = build_route_with_metric([203, 0, 113, 0], 24, 100);
         let routes = [r1, std::ptr::null_mut()];
         let rc = unsafe { lr_loc_rib_install_set(rib, &key, routes.as_ptr(), routes.len()) };
         assert_eq!(rc, LR_ERR_NULL);
         assert_eq!(unsafe { lr_loc_rib_paths(rib, &key) }, 0);
-        // Nothing was consumed — the caller still owns r1 and frees
+        // Nothing was consumed - the caller still owns r1 and frees
         // it without a double-free.
         unsafe { crate::policy_objects::lr_route_free(r1) };
         unsafe { lr_loc_rib_free(rib) };
@@ -2313,16 +2313,16 @@ mod tests {
         let key = build_key_v4([203, 0, 113, 0], 24);
         let r1 = build_route_with_metric([203, 0, 113, 0], 24, 100);
         let routes = [r1];
-        // NULL LocRib → LR_ERR_NULL.
+        // NULL LocRib -> LR_ERR_NULL.
         let rc = unsafe { lr_loc_rib_install_set(std::ptr::null_mut(), &key, routes.as_ptr(), 1) };
         assert_eq!(rc, LR_ERR_NULL);
-        // NULL key → LR_ERR_NULL.
+        // NULL key -> LR_ERR_NULL.
         let rc = unsafe { lr_loc_rib_install_set(rib, std::ptr::null(), routes.as_ptr(), 1) };
         assert_eq!(rc, LR_ERR_NULL);
-        // NULL routes → LR_ERR_NULL.
+        // NULL routes -> LR_ERR_NULL.
         let rc = unsafe { lr_loc_rib_install_set(rib, &key, std::ptr::null(), 1) };
         assert_eq!(rc, LR_ERR_NULL);
-        // Zero count → LR_ERR_NULL.
+        // Zero count -> LR_ERR_NULL.
         let rc = unsafe { lr_loc_rib_install_set(rib, &key, routes.as_ptr(), 0) };
         assert_eq!(rc, LR_ERR_NULL);
         // Every error path above consumed nothing: r1 is still a
@@ -2334,7 +2334,7 @@ mod tests {
     }
 
     /// A repeated handle must never reach the second `Box::from_raw`
-    /// — that would free the same route twice in one call. The guard
+    /// -- that would free the same route twice in one call. The guard
     /// rejects the whole array with `LR_ERR_OTHER` before anything is
     /// consumed, so the caller keeps owning every handle.
     #[test]
@@ -2390,7 +2390,7 @@ mod tests {
 
     /// Every route handle must be filed under the supplied key. A
     /// mismatched route is rejected with `LR_ERR_OTHER` before any
-    /// handle is consumed — `LocRib::install_set` only debug-asserts
+    /// handle is consumed - `LocRib::install_set` only debug-asserts
     /// key equality, so a release build would otherwise install the
     /// route under the wrong key.
     #[test]
@@ -2415,11 +2415,11 @@ mod tests {
     fn ffi_loc_rib_paths_handles_null_safely() {
         let rib = lr_loc_rib_new();
         let key = build_key_v4([203, 0, 113, 0], 24);
-        // NULL LocRib → 0.
+        // NULL LocRib -> 0.
         assert_eq!(unsafe { lr_loc_rib_paths(std::ptr::null_mut(), &key) }, 0);
-        // NULL key → 0.
+        // NULL key -> 0.
         assert_eq!(unsafe { lr_loc_rib_paths(rib, std::ptr::null()) }, 0);
-        // Empty LocRib → 0.
+        // Empty LocRib -> 0.
         assert_eq!(unsafe { lr_loc_rib_paths(rib, &key) }, 0);
         unsafe { lr_loc_rib_free(rib) };
     }
@@ -2430,20 +2430,20 @@ mod tests {
         // Install one route so the iterator has something to walk.
         // NOTE: `lr_loc_rib_install` takes ownership of the route
         // handle (calls `take_route`), so we must NOT free r1
-        // afterwards — the LocRib owns it now.
+        // afterwards - the LocRib owns it now.
         let r1 = build_route_with_metric([203, 0, 113, 0], 24, 100);
         let rc = unsafe { lr_loc_rib_install(rib, r1) };
         // install returns 1 when the install actually changed the
         // Loc-RIB (a fresh route always does).
         assert_eq!(rc, 1);
-        // NULL LocRib → -1.
+        // NULL LocRib -> -1.
         let count =
             unsafe { lr_loc_rib_iter_best(std::ptr::null_mut(), None, std::ptr::null_mut()) };
         assert_eq!(count, -1);
-        // NULL callback → -1.
+        // NULL callback -> -1.
         let count = unsafe { lr_loc_rib_iter_best(rib, None, std::ptr::null_mut()) };
         assert_eq!(count, -1);
-        // Real callback — count the routes visited.
+        // Real callback - count the routes visited.
         extern "C" fn counter(_route: lr_route_t, user: *mut core::ffi::c_void) {
             unsafe {
                 let n: *mut i64 = user as *mut i64;
@@ -2483,7 +2483,7 @@ mod tests {
         assert_eq!(added, 0);
         assert_eq!(modified, 0);
         assert_eq!(removed, 0);
-        // NULL handle → -1.
+        // NULL handle -> -1.
         let rc = unsafe {
             lr_loc_rib_diff_since(
                 std::ptr::null_mut(),
@@ -2494,7 +2494,7 @@ mod tests {
             )
         };
         assert_eq!(rc, -1);
-        // NULL out-pointer → -1.
+        // NULL out-pointer -> -1.
         let rc = unsafe {
             lr_loc_rib_diff_since(
                 rib,
@@ -2519,7 +2519,7 @@ mod tests {
         let gen = unsafe { lr_loc_rib_generation(rib) };
         assert_eq!(gen, 20);
         // A generation the ring no longer covers answers rc=1 with
-        // zeroed counts — the caller resynchronizes with a full walk,
+        // zeroed counts - the caller resynchronizes with a full walk,
         // it does not read "no changes".
         let mut added = 0usize;
         let mut modified = 0usize;
@@ -2553,7 +2553,7 @@ mod tests {
         // Install one route.
         let r1 = build_route([10, 0, 0, 0], 24, 100);
         unsafe { lr_loc_rib_install(rib, r1) };
-        // Install_set with two paths for the same prefix → multipath.
+        // Install_set with two paths for the same prefix -> multipath.
         let r2 = build_route_with_metric([10, 0, 1, 0], 24, 50);
         let r3 = build_route_with_metric([10, 0, 1, 0], 24, 60);
         let key = build_key_v4([10, 0, 1, 0], 24);
@@ -2578,12 +2578,12 @@ mod tests {
     #[test]
     fn loc_rib_iter_paths_rejects_null_handle_and_null_cb() {
         extern "C" fn noop(_route: lr_route_t, _user: *mut core::ffi::c_void) {}
-        // NULL handle → -1.
+        // NULL handle -> -1.
         let rc = unsafe {
             lr_loc_rib_iter_paths(std::ptr::null_mut(), Some(noop), std::ptr::null_mut())
         };
         assert_eq!(rc, -1);
-        // NULL cb → -1.
+        // NULL cb -> -1.
         let rib = lr_loc_rib_new();
         let rc = unsafe { lr_loc_rib_iter_paths(rib, None, std::ptr::null_mut()) };
         assert_eq!(rc, -1);
@@ -2597,7 +2597,7 @@ mod tests {
         unsafe { lr_loc_rib_install(rib, r1) };
         let r2 = build_route([10, 0, 1, 0], 24, 100);
         unsafe { lr_loc_rib_install(rib, r2) };
-        // iter_sets walks every (key, paths) pair → 2 sets.
+        // iter_sets walks every (key, paths) pair -> 2 sets.
         extern "C" fn counter(
             _prefix: *mut u8,
             _prefix_len: u8,
@@ -2629,15 +2629,15 @@ mod tests {
             }
         }
         let rib = lr_adj_rib_in_new();
-        // NULL handle → -1.
+        // NULL handle -> -1.
         let rc = unsafe {
             lr_adj_rib_in_iter_all(std::ptr::null_mut(), Some(noop), std::ptr::null_mut())
         };
         assert_eq!(rc, -1);
-        // NULL cb → -1.
+        // NULL cb -> -1.
         let rc = unsafe { lr_adj_rib_in_iter_all(rib, None, std::ptr::null_mut()) };
         assert_eq!(rc, -1);
-        // Empty rib → 0 routes.
+        // Empty rib -> 0 routes.
         let mut count: i64 = 0;
         unsafe {
             count = lr_adj_rib_in_iter_all(
@@ -2656,16 +2656,16 @@ mod tests {
     #[test]
     fn adj_rib_out_iter_for_rejects_null_handle_and_bad_proto() {
         extern "C" fn noop(_route: lr_route_t, _user: *mut core::ffi::c_void) {}
-        // NULL handle → -1.
+        // NULL handle -> -1.
         let rc = unsafe {
             lr_adj_rib_out_iter_for(std::ptr::null_mut(), 0, 0, Some(noop), std::ptr::null_mut())
         };
         assert_eq!(rc, -1);
         let rib = lr_adj_rib_out_new();
-        // NULL cb → -1.
+        // NULL cb -> -1.
         let rc = unsafe { lr_adj_rib_out_iter_for(rib, 0, 0, None, std::ptr::null_mut()) };
         assert_eq!(rc, -1);
-        // Bad protocol id → -2.
+        // Bad protocol id -> -2.
         let rc = unsafe { lr_adj_rib_out_iter_for(rib, 0, 99, Some(noop), std::ptr::null_mut()) };
         assert_eq!(rc, -2);
         unsafe { lr_adj_rib_out_free(rib) };
@@ -2681,17 +2681,17 @@ mod tests {
                 *c += 1;
             }
         }
-        // NULL handle → -1.
+        // NULL handle -> -1.
         let rc =
             unsafe { lr_rib_mux_iter(std::ptr::null_mut(), Some(counter), std::ptr::null_mut()) };
         assert_eq!(rc, -1);
 
         let mux = lr_rib_mux_new();
-        // NULL cb → -1.
+        // NULL cb -> -1.
         let rc = unsafe { lr_rib_mux_iter(mux, None, std::ptr::null_mut()) };
         assert_eq!(rc, -1);
 
-        // Empty mux → 0.
+        // Empty mux -> 0.
         let mut count: i64 = 0;
         let rc = unsafe {
             lr_rib_mux_iter(mux, Some(counter), &raw mut count as *mut core::ffi::c_void)
@@ -2723,21 +2723,26 @@ mod tests {
         // Higher-pref route wins: admin distance 20 (BGP eBGP) beats 110 (OSPF).
         let a = build_route_with_metric([10, 0, 0, 0], 24, 100); // admin 100, metric 100
         let b = build_route_with_metric([10, 0, 0, 0], 24, 50); // admin 100, metric 50
-                                                                // Same admin distance, b has lower metric → b preferred → return 1.
+                                                                // Same admin
+                                                                // distance, b
+                                                                // has lower
+                                                                // metric -> b
+                                                                // preferred ->
+                                                                // return 1.
         let rc = unsafe { lr_route_selector_compare(a, b) };
         assert_eq!(rc, 1, "lower metric should be preferred");
 
-        // Swap argument order — should mirror result.
+        // Swap argument order - should mirror result.
         let rc = unsafe { lr_route_selector_compare(b, a) };
         assert_eq!(rc, -1, "lower metric as `a` should be preferred (Less)");
 
-        // Identical routes → 0.
+        // Identical routes -> 0.
         let a2 = build_route_with_metric([10, 0, 0, 0], 24, 100);
         let b2 = build_route_with_metric([10, 0, 0, 0], 24, 100);
         let rc = unsafe { lr_route_selector_compare(a2, b2) };
         assert_eq!(rc, 0, "identical routes tie");
 
-        // NULL handle → LR_ERR_INVALID_HANDLE (-2).
+        // NULL handle -> LR_ERR_INVALID_HANDLE (-2).
         let rc = unsafe { lr_route_selector_compare(std::ptr::null_mut(), b) };
         assert_eq!(rc, LR_ERR_INVALID_HANDLE);
         let rc = unsafe { lr_route_selector_compare(a, std::ptr::null_mut()) };
@@ -2751,7 +2756,7 @@ mod tests {
         }
     }
 
-    /// Minimal v4 route for AdjRibOut tests — the Adj-RIB-Out clones
+    /// Minimal v4 route for AdjRibOut tests - the Adj-RIB-Out clones
     /// every advertised route, so we can drop the handle immediately.
     fn build_route_v4(prefix: [u8; 4], plen: u8) -> lr_route_t {
         let route = lr_core::rib::Route {
@@ -2873,7 +2878,7 @@ mod tests {
         assert_eq!(seen[0].1, vec![203, 0, 113, 0]);
         assert_eq!(seen[0].2, 24);
 
-        // NULL handle / NULL key / NULL cb → -1.
+        // NULL handle / NULL key / NULL cb -> -1.
         let rc = unsafe {
             lr_adj_rib_out_paths_for(
                 std::ptr::null_mut(),
@@ -2965,7 +2970,7 @@ mod tests {
         assert_eq!(rc, 0);
         unsafe { crate::policy_objects::lr_route_free(r_v6) };
 
-        // Filter: v4 unicast (AFI=1, SAFI=1) → only the v4 key.
+        // Filter: v4 unicast (AFI=1, SAFI=1) -> only the v4 key.
         let mut seen: Vec<(Vec<u8>, u8, bool, Vec<u32>)> = Vec::new();
         let rc = unsafe {
             lr_adj_rib_out_advertised_keys(
@@ -2987,7 +2992,7 @@ mod tests {
         assert_eq!(seen[0].1, 24);
         assert_eq!(seen[0].3, vec![1], "one tx path id");
 
-        // Filter: v6 unicast (AFI=2, SAFI=1) → only the v6 key.
+        // Filter: v6 unicast (AFI=2, SAFI=1) -> only the v6 key.
         let mut seen: Vec<(Vec<u8>, u8, bool, Vec<u32>)> = Vec::new();
         let rc = unsafe {
             lr_adj_rib_out_advertised_keys(
@@ -3006,7 +3011,7 @@ mod tests {
         assert_eq!(seen.len(), 1);
         assert!(seen[0].2, "v6 key has is_ipv6=true");
 
-        // Filter: v4 labelled-unicast (AFI=1, SAFI=4) → no keys.
+        // Filter: v4 labelled-unicast (AFI=1, SAFI=4) -> no keys.
         let mut seen: Vec<(Vec<u8>, u8, bool, Vec<u32>)> = Vec::new();
         let rc = unsafe {
             lr_adj_rib_out_advertised_keys(
@@ -3021,7 +3026,7 @@ mod tests {
         assert_eq!(rc, 0);
         assert!(seen.is_empty());
 
-        // Wrong destination peer → no keys.
+        // Wrong destination peer -> no keys.
         let other_dest = lr_route_origin_t {
             protocol: 0,
             peer: 99,
@@ -3039,7 +3044,7 @@ mod tests {
         };
         assert_eq!(rc, 0);
 
-        // NULL handle / NULL cb → -1.
+        // NULL handle / NULL cb -> -1.
         let rc = unsafe {
             lr_adj_rib_out_advertised_keys(
                 std::ptr::null_mut(),
@@ -3063,7 +3068,7 @@ mod tests {
             lr_adj_rib_out_advertised_keys(
                 rib,
                 dest,
-                16388, // AFI_BGP_LS (RFC 7752 §3.1)
+                16388, // AFI_BGP_LS (RFC 7752 section 3.1)
                 71,    // SAFI_BGP_LS
                 Some(collector),
                 &raw mut seen as *mut core::ffi::c_void,

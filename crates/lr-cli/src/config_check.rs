@@ -1,19 +1,19 @@
-//! `lr-daemon config check <file>` — validate a configuration file and
+//! `lr-daemon config check <file>` - validate a configuration file and
 //! report what it resolves to, without starting the daemon.
-//! `lr-daemon config to-dsl <file>` — the TOML→DSL converter — lives
+//! `lr-daemon config to-dsl <file>` - the TOML->DSL converter - lives
 //! here too: both subcommands share the same load entry, usage
 //! conventions and exit codes.
 //!
 //! The checker loads through [`crate::daemon_config::load_config_file`]
-//! — the same entry point startup and reload use — then runs
+//! -- the same entry point startup and reload use - then runs
 //! [`DaemonConfig::finalize`] and compiles the policy plane through
 //! [`crate::daemon_policy::build_policy_set`] and
 //! [`crate::daemon_policy::build_filters`], so "check passes" is
 //! exactly "a daemon would accept this file": template inheritance,
-//! cross-section name references (route-map → prefix-list, peer →
+//! cross-section name references (route-map -> prefix-list, peer ->
 //! filter), RPKI intervals, the route-map list bodies and every other
 //! `finalize` invariant are exercised here at config-editing time
-//! instead of at boot — and so is the compilation of each `[[filter]]`
+//! instead of at boot - and so is the compilation of each `[[filter]]`
 //! and `[[filter_function]]` body, which the daemon performs at boot
 //! and at reload. A filter that does not compile fails the check with
 //! the same positioned diagnostic the daemon would print.
@@ -32,7 +32,7 @@ use crate::daemon_config::{load_config_file, DaemonConfig};
 
 pub(super) fn config_check(args: &[String]) -> ExitCode {
     // Dispatch shape: `lr-daemon config <check|to-dsl> [options]
-    // <file>` — `args[0]` is the subcommand word itself.
+    // <file>` - `args[0]` is the subcommand word itself.
     match args.first().map(String::as_str) {
         Some("check") => config_check_cmd(&args[1..]),
         Some("to-dsl") => config_to_dsl(&args[1..]),
@@ -138,7 +138,7 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
     // (`parse_args`), not the derived `Default::default()`: the two
     // differ (hold_time 90 vs 0, bfd_multiplier 3 vs 0, babel_port
     // 6696 vs 0, ...), and a check seeded with the derived zeros
-    // validates a config the daemon never sees — the exact "OK" the
+    // validates a config the daemon never sees - the exact "OK" the
     // doc comment above promises can never produce.
     let mut cfg = DaemonConfig::with_defaults();
     if let Err(e) = load_config_file(path, forced, &mut cfg, crate::compat::TomlLoad::Reject) {
@@ -156,13 +156,13 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
     // reload validation pass re-runs: a peer without a reachable
     // address, without a peer AS, or an inbound peer without a
     // listener boots nothing. The check names the same defects with
-    // the same messages — a file that passes here is one the daemon
+    // the same messages - a file that passes here is one the daemon
     // accepts.
     if let Err(e) = cfg.validate_peer_startup_gates() {
         eprintln!("config check: {path}: {e}");
         return ExitCode::from(1);
     }
-    // The safety block's own finalisation — the validation
+    // The safety block's own finalisation - the validation
     // `daemon_peer_reload::safety_net_of` runs at startup and on every
     // reload (a bad ASN or prefix spelling in an exception list fails
     // both). The check names the same defect instead of passing a
@@ -177,8 +177,8 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
     // patterns, per-entry validation) and the filter half (every
     // `[[filter]]` body, with the shared `[[filter_function]]`
     // preamble in front of it). A body that does not compile fails
-    // the check here — with the same sentence the daemon's wiring
-    // reports — instead of passing the check and stopping the boot.
+    // the check here - with the same sentence the daemon's wiring
+    // reports - instead of passing the check and stopping the boot.
     if let Err(e) = crate::daemon_policy::build_policy_set(&cfg) {
         eprintln!("config check: {path}: {e}");
         return ExitCode::from(1);
@@ -240,7 +240,7 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// `lr-daemon config to-dsl [--dialect lr|toml|bird|frr] <file>` —
+/// `lr-daemon config to-dsl [--dialect lr|toml|bird|frr] <file>` -
 /// print the config as an equivalent `.lr` program. Loads through the
 /// same entry as startup and `check`, so
 /// anything the daemon accepts converts; conversion is deterministic
@@ -315,10 +315,10 @@ fn config_to_dsl(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
 
-    // Seed with the same defaults the daemon itself starts from —
+    // Seed with the same defaults the daemon itself starts from -
     // the `config check` path above states why: the derived
     // `Default::default()` zeros differ from the shipped defaults
-    // (hold_time 90 vs 0, graceful_shutdown on vs off, …), and a
+    // (hold_time 90 vs 0, graceful_shutdown on vs off, ...), and a
     // converter seeded with the zeros cannot tell "unset" apart from
     // an explicit off/zero posture. `to_dsl` diffs against the same
     // baseline, so a key the file sets explicitly survives the

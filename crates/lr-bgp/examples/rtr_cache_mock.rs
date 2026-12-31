@@ -1,20 +1,20 @@
-//! Mock RPKI-RTR cache server — speaks the [`lr_bgp::rtr`] codec over
+//! Mock RPKI-RTR cache server - speaks the [`lr_bgp::rtr`] codec over
 //! TCP so the interop lab (`tests/interop/rtr_bird.sh`) can run BIRD
 //! 2's RPKI client against librouting's encoder/decoder.
 //!
-//! Usage: `rtr_cache_mock <port>` — serves one fixed dataset:
+//! Usage: `rtr_cache_mock <port>` - serves one fixed dataset:
 //!
-//! * ROA 192.0.2.0/24 (max 24) — AS 64512
-//! * ROA 2001:db8::/48 (max 64) — AS 64512
+//! * ROA 192.0.2.0/24 (max 24) - AS 64512
+//! * ROA 2001:db8::/48 (max 64) - AS 64512
 //!
-//! Protocol behavior (RFC 8210 §6 from the cache side):
+//! Protocol behavior (RFC 8210 section 6 from the cache side):
 //!
 //! * On connect it waits for the client's Reset Query or Serial
 //!   Query (BIRD sends a Reset Query with its maximum version and
-//!   downgrades when it sees our version-1 PDUs, §7).
-//! * Reset Query → Cache Response + both Prefix PDUs (announce) +
+//!   downgrades when it sees our version-1 PDUs, section 7).
+//! * Reset Query -> Cache Response + both Prefix PDUs (announce) +
 //!   End of Data at serial 1.
-//! * Serial Query → empty diff + End of Data at the same serial.
+//! * Serial Query -> empty diff + End of Data at the same serial.
 //! * Responds to Error Reports by closing.
 //!
 //! Runs until terminated; one client at a time, sequentially.
@@ -57,7 +57,7 @@ fn send(stream: &mut TcpStream, pdu: &RtrPdu) -> std::io::Result<()> {
 ///
 /// The router side of the mock: the length field comes straight off
 /// the network, so the body allocation is bounded the same way
-/// `rtr::decode` bounds it — a PDU shorter than the fixed header or
+/// `rtr::decode` bounds it - a PDU shorter than the fixed header or
 /// longer than [`rtr::RTR_PDU_MAX_LEN`] is refused before any
 /// allocation, instead of underflowing `len - 8` or pre-allocating
 /// gigabytes from a hostile header.
@@ -148,11 +148,11 @@ fn serve_client(stream: &mut TcpStream) {
                 }
             }
             RtrPdu::ErrorReport { error_code, .. } => {
-                eprintln!("mock-cache: Error Report from client: {error_code:?} — closing");
+                eprintln!("mock-cache: Error Report from client: {error_code:?} - closing");
                 return;
             }
             other => {
-                eprintln!("mock-cache: unexpected PDU {other:?} — closing");
+                eprintln!("mock-cache: unexpected PDU {other:?} - closing");
                 return;
             }
         }

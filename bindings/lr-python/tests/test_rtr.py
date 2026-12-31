@@ -1,4 +1,4 @@
-"""Tests for the Python RTR client binding (RFC 8210 §6-§8)."""
+"""Tests for the Python RTR client binding (RFC 8210 sections 6-8)."""
 
 from __future__ import annotations
 
@@ -29,10 +29,10 @@ def test_rtr_client_fresh_client_readers():
         c.set_intervals(100, 60, 600)
         assert c.intervals() == (100, 60, 600)
 
-        # on_connect emits an 8-byte Reset Query (RFC 8210 §5.3).
+        # on_connect emits an 8-byte Reset Query (RFC 8210 section 5.3).
         bytes_out = c.on_connect()
         assert len(bytes_out) == 8
-        # Type byte is at offset 1 — value 2 (Reset Query).
+        # Type byte is at offset 1 - value 2 (Reset Query).
         assert bytes_out[1] == 2
 
         # poll on a fresh client returns an empty step.
@@ -53,7 +53,7 @@ def test_rtr_client_fresh_client_readers():
 
 
 def test_rtr_client_step_close_is_idempotent():
-    """`RtrClientStep.close` is idempotent — the underlying C arrays
+    """`RtrClientStep.close` is idempotent - the underlying C arrays
     are freed exactly once even when the caller calls close twice."""
     with RtrClient() as c:
         step = c.poll(0)
@@ -67,7 +67,7 @@ def test_rtr_client_step_close_is_idempotent():
 
 
 def test_rtr_client_step_with_statement():
-    """`RtrClientStep` supports the `with` block — close runs on
+    """`RtrClientStep` supports the `with` block - close runs on
     exit and frees the underlying C arrays."""
     with RtrClient() as c:
         step = c.poll(0)
@@ -89,7 +89,7 @@ def test_rtr_client_step_after_cache_response():
     encoder surface that produces a v1 EoD PDU is not yet exposed
     through the C ABI."""
     with RtrClient() as c:
-        # RFC 8210 §5.4 Cache Response: version 1, type 3,
+        # RFC 8210 section 5.4 Cache Response: version 1, type 3,
         # length 8, session ID 0x00ff.
         cache_resp = bytes(
             [
@@ -109,7 +109,7 @@ def test_rtr_client_step_after_cache_response():
             assert step.synced is False
             assert step.roa_delta_count == 0
 
-        # poll after the cache response — still no deltas (we have
+        # poll after the cache response - still no deltas (we have
         # not hit End of Data yet).
         with c.poll(1_500) as step:
             assert step.synced is False
@@ -117,7 +117,7 @@ def test_rtr_client_step_after_cache_response():
 
 
 def test_rtr_client_roa_delta_dataclass_shape():
-    """`RtrRoaDelta` and `RtrRoaEntry` are immutable dataclasses —
+    """`RtrRoaDelta` and `RtrRoaEntry` are immutable dataclasses -
     their fields match the C ABI's `lr_roa_delta_t` / `lr_roa_entry_t`."""
     entry = RtrRoaEntry(
         addr=bytes([192, 0, 2, 0]),
@@ -134,7 +134,7 @@ def test_rtr_client_roa_delta_dataclass_shape():
 
 
 def test_rtr_client_handles_garbage_in_on_pdu_raw():
-    """`on_pdu_raw` raises `LrError` on a malformed PDU — the codec
+    """`on_pdu_raw` raises `LrError` on a malformed PDU - the codec
     rejects truncated input."""
     import pytest
     from librouting.router import LrError
@@ -169,7 +169,7 @@ def test_rtr_client_step_router_key_and_aspa_counts_on_fresh_poll():
 def test_rtr_client_router_key_and_aspa_dataclass_shape():
     """The new `RtrRouterKeyDelta` / `RtrRouterKeyEntry` /
     `RtrAspaDelta` / `RtrAspaEntry` dataclasses are immutable and
-    carry the fields the C ABI surfaces — pin the shape so a
+    carry the fields the C ABI surfaces - pin the shape so a
     refactor that drops a field breaks the test."""
     ski = bytes(
         [

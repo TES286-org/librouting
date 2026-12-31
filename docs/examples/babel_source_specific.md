@@ -78,7 +78,7 @@ fn main() {
 ## On the wire and in the daemon
 
 The source prefix travels as the Source Prefix sub-TLV
-(`lr_babel::TlvType::SourcePrefixSubTlv`, type 128, RFC 9079 §4) inside
+(`lr_babel::TlvType::SourcePrefixSubTlv`, type 128, RFC 9079 section 4) inside
 an Update TLV. `lr-babel`'s codec parses and emits it; the daemon
 re-advertises the sub-TLV on every session and keeps both classes of
 route in the Loc-RIB, so they show up in the runtime API:
@@ -89,8 +89,8 @@ lrctl --socket /run/lr-daemon.api routes show 10.0.0.0/8
 
 ## Kernel caveat
 
-The Linux FIB needs a source-qualified route — `ip route add <dst> from
-<source> ...` — and `lr_osroute` installs plain `RTM_NEWROUTE` entries
+The Linux FIB needs a source-qualified route - `ip route add <dst> from
+<source> ...` - and `lr_osroute` installs plain `RTM_NEWROUTE` entries
 only. Source-specific routes therefore take part in the Loc-RIB and in
 best-path selection, but the kernel mirror does not program them. An
 embedder that needs them programs those entries through its own FIB
@@ -99,7 +99,7 @@ implement.
 
 ## Reference
 
-- RFC 9079 — Source-Specific Routing in Babel
-- RFC 8966 §3.2.5 — route expiry
-- [`babel_multi_nic.md`](babel_multi_nic.md) — the per-interface
+- RFC 9079 - Source-Specific Routing in Babel
+- RFC 8966 section 3.2.5 - route expiry
+- [`babel_multi_nic.md`](babel_multi_nic.md) - the per-interface
   parameters these routes are learned over

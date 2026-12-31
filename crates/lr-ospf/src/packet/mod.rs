@@ -21,13 +21,13 @@ impl OspfVersion {
 
 /// The default OSPFv3 Options set a regular router advertises in
 /// Hellos, DBDs and router/network/link LSAs: V6 | E | R
-/// (RFC 5340 §A.2).
+/// (RFC 5340 section A.2).
 pub const OSPF_V3_OPTIONS_DEFAULT: u32 =
     crate::lsa::OSPF_V3_OPT_V6 | crate::lsa::OSPF_V3_OPT_E | crate::lsa::OSPF_V3_OPT_R;
 
-/// OSPF packet header. v2 and v3 share the leading fields but differ in
-/// length: v2 (RFC 2328 §A.3.1) is 24 bytes (AuType + 64-bit authentication
-/// trailing), v3 (RFC 5340 §A.3.1) is 16 bytes — the header ends with
+/// OSPF packet header. v2 and v3 share the leading fields but differ in length:
+/// v2 (RFC 2328 section A.3.1) is 24 bytes (AuType + 64-bit authentication
+/// trailing), v3 (RFC 5340 section A.3.1) is 16 bytes - the header ends with
 /// Checksum | Instance ID | 0.
 ///
 /// For v3 the header is followed *directly* by the body: [`OspfHeader::LEN`]
@@ -40,10 +40,10 @@ pub struct OspfHeader {
     pub length: u16,
     pub router_id: u32,
     pub area_id: u32,
-    /// v2: packet checksum (RFC 2328 §A.1); v3: IPv6 upper-layer checksum
-    /// over the pseudo-header (RFC 5340 §A.3.1).
+    /// v2: packet checksum (RFC 2328 section A.1); v3: IPv6 upper-layer
+    /// checksum over the pseudo-header (RFC 5340 section A.3.1).
     pub checksum: u16,
-    /// v2: AuType; v3: Instance ID (low byte — the wire's byte 15 is the
+    /// v2: AuType; v3: Instance ID (low byte - the wire's byte 15 is the
     /// reserved zero).
     pub au_type_or_instance: u16,
     /// v2: Authentication data; v3: absent from the wire (kept zero).
@@ -51,9 +51,9 @@ pub struct OspfHeader {
 }
 
 impl OspfHeader {
-    /// The v2 header length (RFC 2328 §A.3.1).
+    /// The v2 header length (RFC 2328 section A.3.1).
     pub const LEN: usize = 24;
-    /// The v3 header length (RFC 5340 §A.3.1).
+    /// The v3 header length (RFC 5340 section A.3.1).
     pub const LEN_V3: usize = 16;
 
     /// The on-wire header length for `version`.
@@ -65,7 +65,7 @@ impl OspfHeader {
     }
 }
 
-/// OSPF packet type (RFC 2328 §A.3).
+/// OSPF packet type (RFC 2328 section A.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum OspfPacketType {
@@ -120,24 +120,24 @@ pub enum OspfBody {
     Raw(Vec<u8>),
 }
 
-/// Hello packet body (RFC 2328 §A.3.2 / RFC 5340 §A.3.2.1).
+/// Hello packet body (RFC 2328 section A.3.2 / RFC 5340 section A.3.2.1).
 ///
 /// The first 4 bytes of the Hello body are version-overloaded:
-///   - **OSPFv2** (RFC 2328 §A.3.2) carries the network mask of the
+///   - **OSPFv2** (RFC 2328 section A.3.2) carries the network mask of the
 ///     interface originating the Hello.
-///   - **OSPFv3** (RFC 5340 §A.3.2.1) carries the 4-byte Interface ID
-///     of the originating interface — v3 has no network mask, so the
+///   - **OSPFv3** (RFC 5340 section A.3.2.1) carries the 4-byte Interface ID
+///     of the originating interface - v3 has no network mask, so the
 ///     slot is reused. The Interface ID matches the Link State ID of
-///     the interface's Link-LSA (RFC 5340 §A.4.9), letting a receiver
+///     the interface's Link-LSA (RFC 5340 section A.4.9), letting a receiver
 ///     correlate the Hello with the matching Link-LSA.
 ///
 /// The field is named `network_mask` for the v2 wire slot, and stays
 /// `pub` because the public struct shape is part of the 1.0+ ABI
-/// freeze — renaming the field would force a major bump. The dual
+/// freeze - renaming the field would force a major bump. The dual
 /// semantics live at the call site: a v2 caller reading `body.network_mask`
 /// sees the network mask, a v3 caller reading the same field sees
-/// the Interface ID. The misleading shape — `body.network_mask` reads
-/// as "the network mask is 7" on a v3 Hello — is what the
+/// the Interface ID. The misleading shape - `body.network_mask` reads
+/// as "the network mask is 7" on a v3 Hello - is what the
 /// [`HelloBody::interface_id`] / [`HelloBody::network_mask`] accessors
 /// address: a v3 caller writes `body.interface_id()` and a v2 caller
 /// writes `body.network_mask()`, so the intent is self-documenting at
@@ -162,8 +162,8 @@ pub struct HelloBody {
 }
 
 impl HelloBody {
-    /// OSPFv2 network mask (RFC 2328 §A.3.2). Reading this for an
-    /// OSPFv3 Hello is a misuse — v3 has no network mask; the same
+    /// OSPFv2 network mask (RFC 2328 section A.3.2). Reading this for an
+    /// OSPFv3 Hello is a misuse - v3 has no network mask; the same
     /// wire slot carries the 4-byte Interface ID
     /// ([`HelloBody::interface_id`] is the v3 accessor).
     ///
@@ -176,14 +176,14 @@ impl HelloBody {
         self.network_mask
     }
 
-    /// OSPFv3 Interface ID (RFC 5340 §A.3.2.1) — the 4-byte wire slot
+    /// OSPFv3 Interface ID (RFC 5340 section A.3.2.1) - the 4-byte wire slot
     /// that v2 uses for the network mask. v3 has no network mask; the
     /// slot identifies the interface the Hello was sent on, so the
     /// receiver can correlate it with the matching Link-LSA (per
-    /// §A.4.9, the Link-LSA's Link State ID equals this Interface ID).
+    /// section A.4.9, the Link-LSA's Link State ID equals this Interface ID).
     ///
     /// Reading `body.network_mask` for v3 looks like "the network
-    /// mask is 7" — misleading on its face. This accessor makes the
+    /// mask is 7" - misleading on its face. This accessor makes the
     /// v3 intent self-documenting at the call site. The two
     /// accessors read the same byte; the dual semantics live in the
     /// codec, which selects the interpretation based on
@@ -206,7 +206,7 @@ impl HelloBody {
 
     /// Builder-style setter for the v3 Interface ID. The field stays
     /// public for struct-literal construction; this method documents
-    /// the v3 intent at the call site — `.with_interface_id(7)` reads
+    /// the v3 intent at the call site - `.with_interface_id(7)` reads
     /// as "Interface ID 7", while `network_mask: 7` reads as "the
     /// network mask is 7", which is misleading on a v3 Hello.
     #[must_use]
@@ -216,7 +216,7 @@ impl HelloBody {
     }
 }
 
-/// Database Description (RFC 2328 §A.3.3 / RFC 5340 §A.3.3).
+/// Database Description (RFC 2328 section A.3.3 / RFC 5340 section A.3.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DbDescBody {
     pub mtu: u16,
@@ -227,8 +227,8 @@ pub struct DbDescBody {
     pub lsa_headers: Vec<crate::lsa::LsaHeader>,
 }
 
-/// LS-Request entry (RFC 2328 §A.3.4: (LS type, LS ID, Adv Router);
-/// RFC 5340 §A.3.4: (LS type, unused, LS ID, Adv Router)). The type is
+/// LS-Request entry (RFC 2328 section A.3.4: (LS type, LS ID, Adv Router);
+/// RFC 5340 section A.3.4: (LS type, unused, LS ID, Adv Router)). The type is
 /// widened to `u16` so v3's 16-bit LS types (e.g. 0x2003) are preserved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LsRequestEntry {
@@ -242,14 +242,14 @@ pub struct LsRequestBody {
     pub entries: Vec<LsRequestEntry>,
 }
 
-/// LS-Update (RFC 2328 §A.3.5): # of advertisements + list of LSAs.
+/// LS-Update (RFC 2328 section A.3.5): # of advertisements + list of LSAs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LsUpdateBody {
     pub lsa_count: u32,
     pub lsas: Vec<crate::lsa::Lsa>,
 }
 
-/// LS-Ack (RFC 2328 §A.3.6): list of LSA headers.
+/// LS-Ack (RFC 2328 section A.3.6): list of LSA headers.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct LsAckBody {
     pub lsa_headers: Vec<crate::lsa::LsaHeader>,
@@ -263,7 +263,7 @@ mod tests {
     /// semantics live at the call site, not in the field. A v2
     /// caller uses [`HelloBody::network_mask`] / `with_network_mask`;
     /// a v3 caller uses [`HelloBody::interface_id`] /
-    /// `with_interface_id`. Both shapes see the same byte — the
+    /// `with_interface_id`. Both shapes see the same byte - the
     /// accessors are intentional mirrors so the v3 path does not
     /// have to reach into the v2-named `network_mask` field.
     #[test]
@@ -299,7 +299,7 @@ mod tests {
         .with_interface_id(7);
         assert_eq!(v3.interface_id(), 7);
         // The `network_mask` field carries the v3 Interface ID
-        // value because the wire slot is shared — the dual semantics
+        // value because the wire slot is shared - the dual semantics
         // live at the accessor, not the field.
         assert_eq!(v3.network_mask, 7);
         assert_eq!(v3.network_mask(), 7);
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(v2.network_mask, 0xffff_ff00);
     }
 
-    /// `with_interface_id` is a `#[must_use]` builder — the
+    /// `with_interface_id` is a `#[must_use]` builder - the
     /// returned `HelloBody` carries the slot value, not the
     /// receiver. A caller that ignores the return value would
     /// silently drop the assignment; the lint surfaces the bug
@@ -339,7 +339,7 @@ mod tests {
         // Construct with `network_mask: 0` (the v2-shaped struct
         // literal), then call `with_interface_id(7)` to set the
         // v3 slot. The struct-literal value is overwritten by the
-        // builder — the builder is the documented v3 path, so a
+        // builder - the builder is the documented v3 path, so a
         // reader sees `with_interface_id(7)` and not the
         // misleading `network_mask: 0` it overrode.
         let v3 = HelloBody {

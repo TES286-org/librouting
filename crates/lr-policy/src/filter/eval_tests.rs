@@ -5,7 +5,7 @@ use lr_core::attr::{AttrTag, Attribute, Attributes};
 use lr_core::nlri::NlriFamily;
 use lr_core::rib::{Preference, Protocol, Route, RouteKey, RouteOrigin};
 
-/// A minimal context for tests — pulls LOCAL_PREF / MED / etc.
+/// A minimal context for tests - pulls LOCAL_PREF / MED / etc.
 /// from the route's attribute bag using the same tag encoding as
 /// `lr_policy::bgp` (so a filter compiled in tests sees the
 /// same values the daemon would surface).
@@ -75,7 +75,7 @@ impl FilterContext for StubCtx {
             return Vec::new();
         };
         let mut out = Vec::new();
-        // RFC 1997 §4: communities are 4 bytes — the high two
+        // RFC 1997 section 4: communities are 4 bytes - the high two
         // bytes are the ASN, the low two are the value.
         // `as_chunks::<4>()` is the clippy-preferred form and
         // is stable since Rust 1.52 (well within the project's
@@ -266,8 +266,8 @@ fn reject_with_reason() {
 fn reject_reason_preserves_utf8_and_escapes() {
     let mut route = route_with("203.0.113.0/24", 100, 0);
     assert_eq!(
-        run(r#"reject with "café\t🚦";"#, &mut route),
-        EvalResult::Reject(Some("café\t🚦".into()))
+        run("reject with \"caf\u{e9}\\t\u{1f6a6}\";", &mut route),
+        EvalResult::Reject(Some("caf\u{e9}\t\u{1f6a6}".into()))
     );
 }
 
@@ -345,7 +345,7 @@ fn prefix_set_with_range_rejects_too_specific() {
 #[test]
 fn prefix_set_matches_ipv6_with_letter_first_hextet() {
     // Regression: the lexer used to split `fd00:1234:56ab::/48`
-    // into `Ident("fd00") Colon Prefix(1234:56ab::/48)` — a prefix
+    // into `Ident("fd00") Colon Prefix(1234:56ab::/48)` - a prefix
     // set carrying it could not parse back.
     let mut inside = route_with("fd00:1234:56ab::1/64", 100, 0);
     let mut outside = route_with("fd00:1234:56ac::1/64", 100, 0);
@@ -354,7 +354,7 @@ fn prefix_set_matches_ipv6_with_letter_first_hextet() {
     assert_eq!(run(src, &mut outside), EvalResult::Reject(None));
 }
 
-/// A route whose next hop sits inside the pattern prefixes — the
+/// A route whose next hop sits inside the pattern prefixes - the
 /// shape the `~` address row must accept.
 fn route_with_next_hop(next_hop: &str) -> Route {
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -365,7 +365,7 @@ fn route_with_next_hop(next_hop: &str) -> Route {
 #[test]
 fn address_scrutinee_matches_containing_prefix_patterns() {
     // Regression: an IP scrutinee against a prefix pattern always
-    // evaluated to false — `eval_match`'s pattern arms accepted only
+    // evaluated to false - `eval_match`'s pattern arms accepted only
     // a `Value::Prefix` scrutinee and `value_match` carried no
     // `(Ip, Prefix)` arm, so a policy filtering on `bgp.next_hop`
     // silently rejected everything it named. BIRD's `~` gives the
@@ -374,7 +374,7 @@ fn address_scrutinee_matches_containing_prefix_patterns() {
     let mut inside = route_with_next_hop("10.1.2.3");
     let src = "if bgp.next_hop ~ [ 10.0.0.0/8 ] then accept; reject;";
     assert_eq!(run(src, &mut inside), EvalResult::Accept);
-    // The bare form — BIRD's `bgp_next_hop ~ 10.0.0.0/8` port.
+    // The bare form - BIRD's `bgp_next_hop ~ 10.0.0.0/8` port.
     let mut inside = route_with_next_hop("10.1.2.3");
     let src = "if bgp.next_hop ~ 10.0.0.0/8 then accept; reject;";
     assert_eq!(run(src, &mut inside), EvalResult::Accept);
@@ -382,7 +382,7 @@ fn address_scrutinee_matches_containing_prefix_patterns() {
     let mut outside = route_with_next_hop("192.0.2.1");
     let src = "if bgp.next_hop ~ [ 10.0.0.0/8, 198.51.100.0/24 ] then accept; reject;";
     assert_eq!(run(src, &mut outside), EvalResult::Reject(None));
-    // A second pattern in the set covers it — each element decides.
+    // A second pattern in the set covers it - each element decides.
     let mut inside = route_with_next_hop("198.51.100.7");
     let src = "if bgp.next_hop ~ [ 10.0.0.0/8, 198.51.100.0/24 ] then accept; reject;";
     assert_eq!(run(src, &mut inside), EvalResult::Accept);
@@ -438,7 +438,7 @@ fn address_scrutinee_prefix_containment_ipv6() {
 
 #[test]
 fn address_scrutinee_ignores_the_ge_le_range() {
-    // The `{ge,le}` range bounds the matched *prefix's* length — a
+    // The `{ge,le}` range bounds the matched *prefix's* length - a
     // qualifier of the `prefix` row. An address carries no length,
     // so the containment holds on the pattern's own prefix no
     // matter the range, the same reading BIRD's bare `ip ~ net`
@@ -452,7 +452,7 @@ fn address_scrutinee_ignores_the_ge_le_range() {
 
 /// Robustness: the parser, both engines (the tree-walking
 /// interpreter and the bytecode VM) must handle a broad battery of
-/// valid and malformed filter sources without panicking — malformed
+/// valid and malformed filter sources without panicking - malformed
 /// ones are compile errors, not panics.
 #[test]
 fn parser_eval_vm_handle_diverse_inputs_without_panicking() {
@@ -480,7 +480,7 @@ fn parser_eval_vm_handle_diverse_inputs_without_panicking() {
         "case proto { \"ospfv2\" => accept; default => reject; }",
         "if true then accept;",
         "if false then reject; else accept;",
-        // Malformed / adversarial shapes — errors, not panics.
+        // Malformed / adversarial shapes - errors, not panics.
         "",
         "((((((((",
         "::::",
@@ -629,8 +629,8 @@ fn nested_blocks_have_separate_scope() {
 /// interpreter always scoped arm bodies (a scope per arm, pushed
 /// before the body); the bytecode compiler inlined them without the
 /// `PushScope`/`PopScope` pair, so the same source left `x == 1` on
-/// the interpreter and `x == 2` on the VM — the daemon's production
-/// path — breaking the two-engines-agree contract.
+/// the interpreter and `x == 2` on the VM - the daemon's production
+/// path - breaking the two-engines-agree contract.
 #[test]
 fn case_arm_body_is_its_own_scope() {
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -669,7 +669,7 @@ fn nested_case_scrutinees_do_not_alias() {
     assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
 }
 
-/// A runtime error must reject the route on BOTH engines — the
+/// A runtime error must reject the route on BOTH engines - the
 /// verdict an explicit `reject` produces, with the error text as
 /// the reason. Before the fix both entries mapped the error to
 /// Fallthrough, and the daemon maps Fallthrough to Keep: a filter
@@ -691,7 +691,7 @@ fn runtime_error_rejects_on_both_engines() {
 
 #[test]
 fn roa_state_string_equality() {
-    // Verify `roa.state == "invalid"` form works — the StubCtx
+    // Verify `roa.state == "invalid"` form works - the StubCtx
     // returns NotFound for every route, so the equality test
     // checks that branch.
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -742,7 +742,7 @@ fn route_with_proto(prefix: &str, protocol: Protocol) -> Route {
 fn proto_field_returns_bird_style_lowercase_name() {
     // Regression for the Filter DSL `proto` string form: the
     // previous implementation returned Rust Debug strings
-    // (`"Bgp"`, `"Ospfv2"`, …). BIRD and the lr docs use the
+    // (`"Bgp"`, `"Ospfv2"`, ...). BIRD and the lr docs use the
     // lowercase form, so `proto == "bgp"` must hold for a BGP
     // route. Mirrors the docstring on `RouteFieldKind::Proto`.
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -785,7 +785,7 @@ fn proto_field_matches_each_protocol_bird_name() {
 
 #[test]
 fn proto_field_case_statement_routes_bird_names() {
-    // Replaces the legacy `case proto { "ospfv2" => accept; … }`
+    // Replaces the legacy `case proto { "ospfv2" => accept; ... }`
     // form: BIRD-style names are lowercase without the `v2`
     // suffix for OSPFv2.
     let mut r = route_with_proto("203.0.113.0/24", Protocol::Ospfv2);
@@ -793,7 +793,7 @@ fn proto_field_case_statement_routes_bird_names() {
     assert_eq!(run(src, &mut r), EvalResult::Accept);
 }
 
-// ===== D3.5 — defined() / exists() =====
+// ===== D3.5 - defined() / exists() =====
 
 #[test]
 fn defined_distinguishes_absent_from_zero_med() {
@@ -813,7 +813,7 @@ fn defined_distinguishes_absent_from_zero_med() {
 
 #[test]
 fn defined_zero_med_is_still_defined() {
-    // MED present with value 0 must not read as absent — the
+    // MED present with value 0 must not read as absent - the
     // whole point of the check.
     let mut r = route_with("203.0.113.0/24", 100, 0);
     assert_eq!(
@@ -889,7 +889,7 @@ fn defined_requires_exactly_one_argument() {
     assert!(f.is_err(), "zero-arg defined() must fail to compile");
 }
 
-// ===== D3.4 — delete / filter / empty / count =====
+// ===== D3.4 - delete / filter / empty / count =====
 
 fn communities_to(set: &[(u32, u16)]) -> Vec<(Asn, u16)> {
     set.iter().map(|(a, v)| (Asn(*a), *v)).collect()
@@ -984,12 +984,12 @@ fn bird_assignment_idiom_delete_into_attribute() {
 /// AS half exceeds 65535 is dead in every direction: no well-known
 /// community can hold it (the wire form is two octets), a match with
 /// the pattern can never fire and an assignment of it can never
-/// land. The parser rejects the spelling — the same fail-closed
-/// posture the route-map path takes — so the mistake surfaces at
+/// land. The parser rejects the spelling - the same fail-closed
+/// posture the route-map path takes - so the mistake surfaces at
 /// `config check` instead of as a filter that silently passes or
 /// wipes communities. (The previous shape failed the evaluation per
 /// route; the parse error reaches the operator before any route does,
-/// and a match-side pattern — which the eval guard never covered —
+/// and a match-side pattern - which the eval guard never covered -
 /// is held to the same rule.)
 #[test]
 fn community_literal_with_4byte_asn_fails_at_parse() {
@@ -1130,7 +1130,7 @@ fn append_rejects_wildcard_pattern() {
     assert_eq!(
         run("bgp.communities += [64512:*]; accept;", &mut r),
         // A wildcard inside `+=` is a runtime error, and a runtime
-        // error rejects the route — the same verdict shape an
+        // error rejects the route - the same verdict shape an
         // explicit `reject` produces (fail-closed, BIRD parity).
         EvalResult::Reject(Some(
             "filter eval error at line 1 col 1: += expects compatible types, got community-set and community-pattern wildcard".into()
@@ -1150,7 +1150,7 @@ fn append_accepts_exact_pattern_literal() {
     assert_eq!(StubCtx.bgp_communities(&r), communities_to(&[(64512, 100)]));
 }
 
-// ===== D3.2 — large communities (RFC 8092) =====
+// ===== D3.2 - large communities (RFC 8092) =====
 
 /// Stamp a LARGE_COMMUNITIES attribute onto a route (test helper).
 fn with_large(mut r: Route, set: &[(u32, u32, u32)]) -> Route {
@@ -1217,7 +1217,7 @@ fn large_communities_dedup_and_delete_filter() {
 
 #[test]
 fn large_communities_membership_and_4octet_asn() {
-    // 4-octet ASNs fit without AS_TRANS (RFC 8092 §1 motivation).
+    // 4-octet ASNs fit without AS_TRANS (RFC 8092 section 1 motivation).
     let mut r = route_with("203.0.113.0/24", 100, 0);
     assert_eq!(
             run(
@@ -1245,7 +1245,7 @@ fn large_communities_assignment_idiom() {
     assert_eq!(StubCtx.bgp_large_communities(&r), vec![(65000, 1, 2)]);
 }
 
-// ===== D3.3 — extended communities (RFC 4360) =====
+// ===== D3.3 - extended communities (RFC 4360) =====
 
 #[test]
 fn ext_communities_tuple_literal_appends() {
@@ -1258,7 +1258,7 @@ fn ext_communities_tuple_literal_appends() {
         EvalResult::Accept,
     );
     // Route Target: transitive (0x02) 4-octet-AS specific, subtype
-    // 0x02 (RFC 5668 §2) — a four-byte AS picks the four-octet form.
+    // 0x02 (RFC 5668 section 2) - a four-byte AS picks the four-octet form.
     assert_eq!(
         StubCtx.bgp_ext_communities(&r),
         vec![ExtendedCommunity::four_octet_as(
@@ -1291,7 +1291,7 @@ fn ext_communities_ro_soo_names_map_to_subtype_3() {
     );
     let cs = StubCtx.bgp_ext_communities(&r);
     // A two-octet AS literal takes the two-octet-AS form (RFC 4360
-    // §3.1), as BIRD's `f_new_ec_item` picks `ec_as2` for key <
+    // section 3.1), as BIRD's `f_new_ec_item` picks `ec_as2` for key <
     // 0x10000.
     assert_eq!(cs[0], ExtendedCommunity::two_octet_as(0x00, 0x03, 65000, 1));
     assert_eq!(cs[1], ExtendedCommunity::two_octet_as(0x00, 0x03, 65001, 2));
@@ -1332,10 +1332,10 @@ fn ext_communities_delete_filter_membership() {
 fn ext_communities_reject_v6_admin_and_bad_local() {
     let f = compile("test", "bgp.ext_communities += [(rt, 2001:db8::1, 1)];");
     assert!(f.is_err(), "IPv6 administrator form must be rejected");
-    // The two-octet-AS form's local administrator is four bytes
-    // (RFC 4360 §3.1), so 70000 is fine there; the four-octet-AS and
-    // IPv4 forms cap it at 65535 (RFC 5668 §2 / RFC 4360 §3.2), as
-    // BIRD's `f_new_ec_item` enforces with `check_u16`.
+    // The two-octet-AS form's local administrator is four bytes (RFC 4360
+    // section 3.1), so 70000 is fine there; the four-octet-AS and IPv4 forms
+    // cap it at 65535 (RFC 5668 section 2 / RFC 4360 section 3.2), as BIRD's
+    // `f_new_ec_item` enforces with `check_u16`.
     let f = compile("test", "bgp.ext_communities += [(rt, 65000, 70000)];");
     assert!(f.is_ok(), "two-octet-AS local part reaches u32::MAX");
     let f = compile("test", "bgp.ext_communities += [(rt, 4200000000, 70000)];");
@@ -1370,7 +1370,7 @@ fn defined_works_for_community_attributes() {
         );
 }
 
-// ===== D3.1 — user-defined functions =====
+// ===== D3.1 - user-defined functions =====
 
 #[test]
 fn user_function_returns_value() {
@@ -1512,7 +1512,7 @@ fn builtin_function_list_matches_evaluator() {
     }
 }
 
-// ===== D3.7 — bytecode VM equivalence =====
+// ===== D3.7 - bytecode VM equivalence =====
 
 /// Run the same filter through the bytecode VM.
 fn run_vm(filter_src: &str, route: &mut Route) -> EvalResult {
@@ -1524,7 +1524,7 @@ fn run_vm(filter_src: &str, route: &mut Route) -> EvalResult {
 /// Negating i64::MIN overflows. The module contract says the
 /// evaluator never panics; both engines must surface the same
 /// Overflow error (mapped to Reject with the error text as the
-/// reason) instead — the previous `-n` panicked in debug builds and
+/// reason) instead - the previous `-n` panicked in debug builds and
 /// wrapped in release.
 #[test]
 fn neg_of_i64_min_overflows_not_panics() {
@@ -1552,7 +1552,7 @@ fn neg_of_i64_min_overflows_not_panics() {
 /// A `reject` latched by the LAST top-level statement must be the
 /// filter's verdict. The interpreter used to consume `pending_verdict`
 /// only at the START of the next loop iteration, so a latch on the
-/// final statement was dropped and the filter fell through — the
+/// final statement was dropped and the filter fell through - the
 /// daemon maps Fallthrough to Keep, the exact fail-open a `reject`
 /// must never produce.
 #[test]
@@ -1619,17 +1619,17 @@ fn assignment_rhs_latch_does_not_mutate() {
 /// overrides the statement's own flow. `reject with admit();` latches
 /// `Accept` while the interpreter evaluates the reject reason; the
 /// interpreter used to return the `Reject` the statement spells, while
-/// the VM never executes the reject after the latching `CallFn` — the
+/// the VM never executes the reject after the latching `CallFn` - the
 /// two engines disagreed, which `bytecode.rs` forbids. The dedicated
 /// cases pin each engine's verdict (not merely their agreement).
 #[test]
 fn latch_during_statement_expressions_overrides_flow() {
-    // `reject with admit();` — the latched accept wins.
+    // `reject with admit();` - the latched accept wins.
     let src = "function admit() { accept; } reject with admit();";
     let mut r = route_with("203.0.113.0/24", 100, 0);
     assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
     assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
-    // `reject with deny();` — the latched reject (with its reason)
+    // `reject with deny();` - the latched reject (with its reason)
     // wins over the statement's own `reject` reason placeholder.
     let src = "function deny() { reject with \"policy\"; } reject with deny();";
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -1641,13 +1641,13 @@ fn latch_during_statement_expressions_overrides_flow() {
         run_vm(src, &mut r),
         EvalResult::Reject(Some("policy".into()))
     );
-    // Top-level `return admit();` — the VM returns the latched accept;
+    // Top-level `return admit();` - the VM returns the latched accept;
     // the interpreter used to treat it as a verdict-less return.
     let src = "function admit() { accept; } return admit();";
     let mut r = route_with("203.0.113.0/24", 100, 0);
     assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
     assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
-    // Top-level `return deny();` — the latched reject wins.
+    // Top-level `return deny();` - the latched reject wins.
     let src = "function deny() { reject; } return deny();";
     let mut r = route_with("203.0.113.0/24", 100, 0);
     assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None));
@@ -1661,13 +1661,13 @@ fn latch_during_statement_expressions_overrides_flow() {
 }
 
 /// `x = a && b;` compiles the short-circuit so the `Jump(Le)`
-/// lands directly on the `AssignVar` — the assignment itself is a
+/// lands directly on the `AssignVar` - the assignment itself is a
 /// control-flow join. The fall-through `Push(Bool(false))` only
 /// describes the short-circuit path; on the jump path `x` holds
 /// the truthy value of `b`. The constant map must not adopt the
 /// fall-through literal (`StoreVar` already carries this guard).
 /// Route: local_pref 100 makes the left operand true, med 0 makes
-/// the right one true — `x` is true, so the interpreter accepts.
+/// the right one true - `x` is true, so the interpreter accepts.
 /// The optimised VM used to fold `x` to the fall-through `false`
 /// and reject.
 #[test]
@@ -1684,7 +1684,7 @@ fn assign_var_join_point_not_constant_folded() {
     let mut r = route_with("203.0.113.0/24", 42, 100);
     assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None));
     assert_eq!(run_vm(src, &mut r), EvalResult::Reject(None));
-    // …and with the left operand true the jump path must keep the
+    // ...and with the left operand true the jump path must keep the
     // assignment dynamic on both engines.
     let mut r = route_with("203.0.113.0/24", 100, 100);
     assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
@@ -1705,7 +1705,7 @@ fn vm_matches_interpreter_on_policy_table() {
             "case proto { \"bgp\" => accept; default => reject; }",
             "case bgp.local_pref { 100 => accept; 200 => reject; default => accept; }",
             // Multi-pattern arms: any pattern may match (OR). The VM
-            // used to compile these as AND — a two-pattern arm of
+            // used to compile these as AND - a two-pattern arm of
             // literals never fired.
             "case bgp.local_pref { 42, 100 => accept; default => reject; }",
             "case bgp.local_pref { 7, 42, 200 => accept; default => reject; }",
@@ -1739,7 +1739,7 @@ fn vm_matches_interpreter_on_policy_table() {
             "function deny() { reject with \"policy\"; } deny();",
             "function admit() { accept; } admit();",
             // A latch that fires while a statement's own expressions
-            // are evaluated overrides the statement's flow — the VM
+            // are evaluated overrides the statement's flow - the VM
             // never reaches the reject / return after the CallFn, and
             // the interpreter used to return the opposite verdict.
             "function admit() { accept; } reject with admit();",
@@ -1748,7 +1748,7 @@ fn vm_matches_interpreter_on_policy_table() {
             "function deny() { reject; } return deny();",
             "function admit() { accept; } if admit() then reject; accept;",
             // A nested function's verdict stops the outer function's
-            // remaining statements — no route mutation after a latch.
+            // remaining statements - no route mutation after a latch.
             "function inner() { reject; } function outer() { inner(); bgp.local_pref = 999; } outer(); accept;",
             "function inner() { accept; } function outer() { inner(); bgp.local_pref = 999; } outer(); reject;",
             // The mutation sink itself calls the latching function:
@@ -1805,8 +1805,8 @@ fn vm_matches_interpreter_on_policy_table() {
     }
 }
 
-/// #19 P0 — extend the equivalence table with the bench-sized
-/// shapes (`filter_eval`/`import_pipeline`). The 27×4 table above
+/// #19 P0 - extend the equivalence table with the bench-sized
+/// shapes (`filter_eval`/`import_pipeline`). The 27x4 table above
 /// uses tiny sets; the benches use a 100-entry prefix set, a
 /// 10-entry community set, and a two-function user-function chain.
 /// Those shapes must keep VM == interpreter verdict + route state
@@ -1861,9 +1861,10 @@ fn vm_matches_interpreter_on_bench_shapes() {
         let r2 = with_communities(route_with("203.0.113.0/24", 150, 30), &[(64512, 10)]);
         // large_community_set miss: carries 64512:9999.
         let r3 = with_communities(route_with("203.0.113.0/24", 150, 30), &[(64512, 9999)]);
-        // user_functions hit: local_pref=200 → classify→300, tag→300, match.
+        // user_functions hit: local_pref=200 -> classify->300, tag->300, match.
         let r4 = route_with("203.0.113.0/24", 200, 30);
-        // user_functions miss: local_pref=100 → classify→100, tag→100, no match.
+        // user_functions miss: local_pref=100 -> classify->100, tag->100, no
+        // match.
         let r5 = route_with("203.0.113.0/24", 100, 30);
         vec![r0, r1, r2, r3, r4, r5]
     };
@@ -1884,7 +1885,7 @@ fn vm_matches_interpreter_on_bench_shapes() {
     }
 }
 
-/// #19 P4 — the prefix-trie path (`MatchRhs::PrefixSet`) must
+/// #19 P4 - the prefix-trie path (`MatchRhs::PrefixSet`) must
 /// produce the same verdicts as the linear-scan path
 /// (`MatchRhs::Set`) across a matrix of set shapes (plain
 /// /32s, `ge`/`le` ranges, IPv6, mixed prefix + value sets)
@@ -1897,13 +1898,13 @@ fn prefix_trie_matches_linear_scan_across_set_shapes() {
     // Each entry is (filter_source, query_prefixes_that_accept,
     // query_prefixes_that_reject).
     let cases: &[(&str, &[&str], &[&str])] = &[
-        // 1. Plain /32 set — exact match only.
+        // 1. Plain /32 set - exact match only.
         (
             "if net ~ [ 10.0.0.1/32, 10.0.0.2/32, 10.0.0.100/32 ] then accept; reject;",
             &["10.0.0.1/32", "10.0.0.2/32", "10.0.0.100/32"],
             &["10.0.0.3/32", "10.0.0.0/32", "10.0.0.1/31"],
         ),
-        // 2. `ge`/`le` range: 10.0.0.0/8{16,24} — accepts /16
+        // 2. `ge`/`le` range: 10.0.0.0/8{16,24} - accepts /16
         // through /24 inside 10/8.
         (
             "if net ~ [ 10.0.0.0/8{16,24} ] then accept; reject;",
@@ -1943,7 +1944,7 @@ fn prefix_trie_matches_linear_scan_across_set_shapes() {
             ],
             &["172.16.0.0/12", "203.0.113.0/24"],
         ),
-        // 5. Multiple overlapping ranges — the trie must check
+        // 5. Multiple overlapping ranges - the trie must check
         // every covering node, not just the first.
         (
             "if net ~ [ 10.0.0.0/8, 10.0.0.0/24{25,32} ] then accept; reject;",
@@ -1984,10 +1985,10 @@ fn prefix_trie_matches_linear_scan_across_set_shapes() {
     }
 }
 
-/// #19 P2 — user-function calls are resolved to `CallFn { idx, argc }`
+/// #19 P2 - user-function calls are resolved to `CallFn { idx, argc }`
 /// at compile time. The compiled `CompiledFilter` carries a
 /// `Vec<CompiledFunction>` (indexed by `CallFn`) and a
-/// `function_index` map (name → index). This test pins both:
+/// `function_index` map (name -> index). This test pins both:
 /// the instruction variant is `CallFn` (not `Call`), and the
 /// function table is a `Vec` (not a `BTreeMap`).
 #[test]
@@ -2003,7 +2004,7 @@ fn p2_user_function_calls_resolve_to_callfn() {
 
     // The function table is a Vec with 2 entries, indexed by
     // the CallFn instruction. `function_index` maps names to
-    // indices: "double" → 0, "tag" → 1 (declaration order).
+    // indices: "double" -> 0, "tag" -> 1 (declaration order).
     assert_eq!(cf.functions.len(), 2);
     assert_eq!(cf.function_index.get("double"), Some(&0));
     assert_eq!(cf.function_index.get("tag"), Some(&1));
@@ -2047,7 +2048,7 @@ fn p2_user_function_calls_resolve_to_callfn() {
     );
 }
 
-/// #19 P2 — the `CallFn` instruction and the old `Call` fallback
+/// #19 P2 - the `CallFn` instruction and the old `Call` fallback
 /// produce identical verdicts and route state. The equivalence
 /// table already covers user functions via `Call`, but this test
 /// pins the `CallFn` path explicitly against the interpreter.
@@ -2084,7 +2085,7 @@ fn p2_callfn_matches_interpreter_on_user_functions() {
 /// `execute` used to build the evaluator with an EMPTY function
 /// table, so `defined(f())`, a dynamic `~` set item and any
 /// `EvalTree` subtree that called a user function errored with
-/// UnknownFunction — the VM fell through on programs the interpreter
+/// UnknownFunction - the VM fell through on programs the interpreter
 /// accepts, flipping the verdict on the same source (the opposite
 /// verdict for `if defined(f()) then accept; reject;`).
 #[test]
@@ -2184,9 +2185,9 @@ fn asn_values_compare_against_int_literals() {
     }
 }
 
-/// The read-only accessor methods on route fields — the BIRD
+/// The read-only accessor methods on route fields - the BIRD
 /// `bgp.path.first` spelling. The grammar doc's flagship example
-/// (§7.6) uses `bgp.as_path.first`, which used to be a runtime
+/// (section 7.6) uses `bgp.as_path.first`, which used to be a runtime
 /// UnknownMethod error. Both engines must agree on every accessor.
 #[test]
 fn readonly_accessor_methods_read_the_field() {
@@ -2202,7 +2203,7 @@ fn readonly_accessor_methods_read_the_field() {
     }
 
     let cases: &[(&str, EvalResult)] = &[
-        // The doc §7.6 flagship shape.
+        // The doc section 7.6 flagship shape.
         (
             "if bgp.as_path.first == 64500 then accept; reject;",
             EvalResult::Accept,
@@ -2262,7 +2263,7 @@ fn readonly_accessor_methods_read_the_field() {
     }
 }
 
-/// The doc §7.6 example, verbatim shape: a user function taking the
+/// The doc section 7.6 example, verbatim shape: a user function taking the
 /// first AS as its parameter.
 #[test]
 fn doc_76_flagship_example_runs() {
@@ -2337,7 +2338,7 @@ fn run_vm_err(filter_src: &str) -> EvalError {
 }
 
 /// Regression for the VM-stack-underflow span bug (issue #18 Phase 0
-/// contract — every error carries the span of the instruction that
+/// contract - every error carries the span of the instruction that
 /// produced it). Before the fix, `vm_stack_error` returned
 /// `Span::default()` with `line 0 col 0`; the synthetic underflow
 /// below would have produced a zero-position diagnostic instead of
@@ -2349,7 +2350,7 @@ fn vm_stack_underflow_carries_real_instruction_span() {
 
     // Hand-assembled bytecode: a single `Instr::Not` pops a value but
     // nothing pushes one, so the VM underflows. The compiler never
-    // emits this shape — the test bypasses it to exercise the cold
+    // emits this shape - the test bypasses it to exercise the cold
     // error path directly. The span of the offending instruction is
     // bytes 4..7 of "abc!xyz" (the "xyz" portion), so the diagnostic
     // should land at line 1 col 5.
@@ -2427,7 +2428,7 @@ fn eval_error_type_mismatch_points_at_expression() {
 
 #[test]
 fn vm_errors_match_interpreter_spans() {
-    // The erroring construct must run before any `accept;` — the
+    // The erroring construct must run before any `accept;` - the
     // VM (like the interpreter) terminates at the first verdict.
     let sources = [
         "zz = 1;",
@@ -2459,7 +2460,7 @@ fn vm_error_spans_survive_peephole_optimisation() {
     assert_eq!((e.line, e.col), (2, 1));
 }
 
-/// GitHub #19 P7 — the lazy-span refactor moves `run_code` to
+/// GitHub #19 P7 - the lazy-span refactor moves `run_code` to
 /// take the spans slice as a parameter alongside `code`. This
 /// fixes a latent bug where a user-function body would index
 /// the *outer filter's* span table (`cf.spans`) instead of its
@@ -2467,13 +2468,13 @@ fn vm_error_spans_survive_peephole_optimisation() {
 /// not to `f.code`, so an error at `f.code[ip]` read the wrong
 /// span (or `Span::default()` when `ip >= cf.spans.len()`).
 /// The fix threads `&f.spans` through `call_compiled_function`
-/// → `run_code`, so the VM reads the function's own span at
+/// -> `run_code`, so the VM reads the function's own span at
 /// every `ip`.
 ///
 /// The test constructs a filter where the function body is
 /// *longer* than the outer filter body, so the pre-fix path
 /// would have indexed past the end of `cf.spans` and returned
-/// `Span::default()` — the slice assertion would fail with
+/// `Span::default()` - the slice assertion would fail with
 /// `Some(None)` vs `Some("missing")`.
 #[test]
 fn vm_error_inside_user_function_carries_function_span() {
@@ -2481,7 +2482,7 @@ fn vm_error_inside_user_function_carries_function_span() {
     // function body is three (`missing; return true; <Return>`).
     // The `missing` reference sits at index 0 of `f.code` but
     // the outer filter's span table only has entries for the
-    // outer body's instructions — pre-fix, the VM read
+    // outer body's instructions - pre-fix, the VM read
     // `cf.spans[0]` (the span of the outer body's first
     // instruction, `CallFn`) instead of `f.spans[0]` (the span
     // of `missing`).
@@ -2499,18 +2500,19 @@ fn vm_error_inside_user_function_carries_function_span() {
     assert_eq!((b.line, b.col), (2, 3));
 }
 
-// ---- RFC 4271 §5.1.6 + RFC 4456 §8: new read-only BGP fields ----
+// ---- RFC 4271 section 5.1.6 + RFC 4456 section 8: new read-only BGP fields
+// ----
 
 const TAG_ATOMIC_AGGREGATE: u8 = 6;
 const TAG_ORIGINATOR_ID: u8 = 9;
 const TAG_CLUSTER_LIST: u8 = 10;
-/// RFC 9234 §3.1: OTC attribute type code.
+/// RFC 9234 section 3.1: OTC attribute type code.
 const TAG_OTC: u8 = 35;
-/// RFC 7311 §3: AIGP attribute type code.
+/// RFC 7311 section 3: AIGP attribute type code.
 const TAG_AIGP: u8 = 26;
-/// RFC 4271 §5.1.7: AGGREGATOR attribute type code.
+/// RFC 4271 section 5.1.7: AGGREGATOR attribute type code.
 const TAG_AGGREGATOR: u8 = 7;
-/// RFC 6514 §5: PMSI Tunnel attribute type code (22, optional
+/// RFC 6514 section 5: PMSI Tunnel attribute type code (22, optional
 /// transitive).
 const TAG_PMSI_TUNNEL: u8 = 22;
 
@@ -2693,7 +2695,7 @@ fn bgp_cluster_list_empty_membership_is_false() {
 #[test]
 fn bgp_atomic_aggregate_is_not_assignable() {
     // The parser rejects writes to read-only fields. ATOMIC_AGGREGATE
-    // is a presence marker — there's no value to set.
+    // is a presence marker - there's no value to set.
     let err = compile("test", "bgp.atomic_aggregate = true;").unwrap_err();
     let msg = format!("{err}");
     assert!(
@@ -2722,7 +2724,7 @@ fn bgp_cluster_list_is_not_assignable() {
     );
 }
 
-// ---- RFC 9234 §3.1: bgp.otc ----
+// ---- RFC 9234 section 3.1: bgp.otc ----
 
 fn route_with_otc(value: u32) -> Route {
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -2746,7 +2748,7 @@ fn bgp_otc_reads_as_int_when_present() {
 #[test]
 fn bgp_otc_reads_as_zero_when_absent() {
     let mut r = route_with("203.0.113.0/24", 100, 0);
-    // An absent OTC reads as 0 — the unwrap_or(0) semantics on the
+    // An absent OTC reads as 0 - the unwrap_or(0) semantics on the
     // int-typed field read. Matches BIRD's `bgp_otc` filter behaviour.
     assert_eq!(
         run("if bgp.otc == 0 then accept; reject;", &mut r),
@@ -2781,8 +2783,8 @@ fn bgp_otc_is_defined_iff_present() {
 
 #[test]
 fn bgp_otc_defined_distinguishes_absent_from_set_to_zero() {
-    // RFC 9234 §3.1: a present value of 0 ("set but zero") is
-    // distinct from "absent" — `defined(bgp.otc)` reports true for
+    // RFC 9234 section 3.1: a present value of 0 ("set but zero") is
+    // distinct from "absent" - `defined(bgp.otc)` reports true for
     // the former and false for the latter. This is the case the
     // `has_otc` accessor exists to make precise.
     let mut r_zero = route_with_otc(0);
@@ -2799,10 +2801,10 @@ fn bgp_otc_defined_distinguishes_absent_from_set_to_zero() {
 
 #[test]
 fn bgp_otc_leak_detection_idiom() {
-    // RFC 9234 §5 egress rule 2 in filter form: a route that
+    // RFC 9234 section 5 egress rule 2 in filter form: a route that
     // carries OTC (the value is set) is a "customer-only" route and
     // must not transit to a provider or peer. The filter DSL spells
-    // the test the same way BIRD does — `bgp.otc != 0` — and the
+    // the test the same way BIRD does - `bgp.otc != 0` - and the
     // canonical leak-detection idiom translates faithfully.
     let mut r_leak = route_with_otc(64512);
     assert_eq!(
@@ -2879,7 +2881,7 @@ fn bgp_aigp_reads_as_int_when_present() {
 #[test]
 fn bgp_aigp_reads_as_zero_when_absent() {
     let mut r = route_with("203.0.113.0/24", 100, 0);
-    // An absent AIGP reads as 0 — the unwrap_or(0) semantics on the
+    // An absent AIGP reads as 0 - the unwrap_or(0) semantics on the
     // int-typed field read.
     assert_eq!(
         run("if bgp.aigp == 0 then accept; reject;", &mut r),
@@ -2915,7 +2917,7 @@ fn bgp_aigp_is_defined_iff_present() {
 #[test]
 fn bgp_aigp_defined_distinguishes_absent_from_set_to_zero() {
     // RFC 7311: a present value of 0 ("set but zero") is distinct
-    // from "absent" — `defined(bgp.aigp)` reports true for the
+    // from "absent" - `defined(bgp.aigp)` reports true for the
     // former and false for the latter. This is the case the
     // `has_aigp` accessor exists to make precise.
     let mut r_zero = route_with_aigp(0);
@@ -2932,9 +2934,9 @@ fn bgp_aigp_defined_distinguishes_absent_from_set_to_zero() {
 
 #[test]
 fn bgp_aigp_metric_comparison_idiom() {
-    // RFC 7311 §4: the accumulated metric is a distance — a filter
+    // RFC 7311 section 4: the accumulated metric is a distance - a filter
     // can prefer a lower-metric route. The DSL spells the test the
-    // same way BIRD does — `bgp.aigp < N`.
+    // same way BIRD does - `bgp.aigp < N`.
     let mut r_low = route_with_aigp(50);
     assert_eq!(
         run("if bgp.aigp < 100 then accept; reject;", &mut r_low),
@@ -2975,7 +2977,7 @@ fn bgp_aigp_unfused_read_path_agrees_both_directions() {
     );
 }
 
-// ---- RFC 4271 §5.1.7: bgp.aggregator.{asn,speaker} ----
+// ---- RFC 4271 section 5.1.7: bgp.aggregator.{asn,speaker} ----
 
 /// Build a route carrying an AGGREGATOR attribute in the canonical
 /// 4-byte-AS wire form (the stored encoding after ingress reconciles
@@ -3008,7 +3010,7 @@ fn bgp_aggregator_asn_reads_as_int_when_present() {
 #[test]
 fn bgp_aggregator_asn_reads_as_zero_when_absent() {
     let mut r = route_with("203.0.113.0/24", 100, 0);
-    // An absent AGGREGATOR reads as 0 — the unwrap_or(0) semantics on
+    // An absent AGGREGATOR reads as 0 - the unwrap_or(0) semantics on
     // the int-typed field read. Matches BIRD's `bgp_aggregator`
     // filter behaviour on a non-aggregated route.
     assert_eq!(
@@ -3067,7 +3069,7 @@ fn bgp_aggregator_asn_is_defined_iff_present() {
 fn bgp_aggregator_speaker_shares_presence_with_asn() {
     // Both components are present together or absent together, so
     // `defined(bgp.aggregator.speaker)` agrees with
-    // `defined(bgp.aggregator.asn)` — the canonical probe.
+    // `defined(bgp.aggregator.asn)` - the canonical probe.
     let mut r_with = route_with_aggregator(64512, [10, 0, 0, 1]);
     assert_eq!(
         run(
@@ -3088,8 +3090,8 @@ fn bgp_aggregator_speaker_shares_presence_with_asn() {
 
 #[test]
 fn bgp_aggregator_defined_distinguishes_absent_from_set_to_zero() {
-    // RFC 4271 §5.1.7: a present value of AS 0 ("set but zero") is
-    // distinct from "absent" — `defined(bgp.aggregator.asn)` reports
+    // RFC 4271 section 5.1.7: a present value of AS 0 ("set but zero") is
+    // distinct from "absent" - `defined(bgp.aggregator.asn)` reports
     // true for the former and false for the latter. This is the case
     // the `has_aggregator` accessor exists to make precise.
     let mut r_zero = route_with_aggregator(0, [0, 0, 0, 0]);
@@ -3169,8 +3171,8 @@ fn bgp_aggregator_unknown_subfield_is_a_parse_error() {
 #[test]
 fn bgp_aggregator_unfused_read_path_agrees_both_directions() {
     // AGGREGATOR is deliberately NOT in the peephole's `is_int_field`
-    // set (its read decodes the Aggregator struct — a length check +
-    // two fixed-size copies — not a single `get_u32_be`, so fusing
+    // set (its read decodes the Aggregator struct - a length check +
+    // two fixed-size copies - not a single `get_u32_be`, so fusing
     // would not save the allocation the fast path exists to avoid;
     // mirrors the AIGP decision). Both the constant-RHS and
     // constant-LHS comparison forms run the unfused `read_route_field`
@@ -3192,9 +3194,9 @@ fn bgp_aggregator_unfused_read_path_agrees_both_directions() {
     );
 }
 
-// ---- RFC 6514 §5: bgp.pmsi_tunnel ----
+// ---- RFC 6514 section 5: bgp.pmsi_tunnel ----
 
-/// Build a route carrying a PMSI Tunnel attribute (RFC 6514 §5) in
+/// Build a route carrying a PMSI Tunnel attribute (RFC 6514 section 5) in
 /// the canonical wire form: Flags + Tunnel Type + MPLS Label (3
 /// bytes) + Tunnel Identifier (variable). The attribute is optional
 /// transitive (flags 0xC0). The helper encodes the 20-bit MPLS label
@@ -3223,7 +3225,7 @@ fn route_with_pmsi_tunnel(
 
 #[test]
 fn bgp_pmsi_tunnel_reads_as_bool_true_when_present() {
-    // RFC 6514 §5: Tunnel Type 6 (Ingress Replication), IPv4
+    // RFC 6514 section 5: Tunnel Type 6 (Ingress Replication), IPv4
     // endpoint, MPLS label 64512, L bit set.
     let mut r = route_with_pmsi_tunnel(0b0000_0001, 6, 64512, vec![10, 0, 0, 1]);
     assert_eq!(
@@ -3235,7 +3237,7 @@ fn bgp_pmsi_tunnel_reads_as_bool_true_when_present() {
 #[test]
 fn bgp_pmsi_tunnel_reads_as_false_when_absent() {
     let mut r = route_with("203.0.113.0/24", 100, 0);
-    // An absent PMSI Tunnel reads as `false` — the presence-probe
+    // An absent PMSI Tunnel reads as `false` - the presence-probe
     // shape mirrors BIRD's `defined(bgp_pmsi_tunnel)` exposure.
     assert_eq!(
         run("if bgp.pmsi_tunnel then accept; reject;", &mut r),
@@ -3272,9 +3274,9 @@ fn bgp_pmsi_tunnel_is_defined_iff_present() {
 
 #[test]
 fn bgp_pmsi_tunnel_defined_distinguishes_absent_from_present_but_malformed() {
-    // RFC 6514 §5: a present-but-malformed attribute (truncated
-    // header — the 5-byte minimum is missing) is distinct from
-    // "absent" — `defined(bgp.pmsi_tunnel)` reports true for the
+    // RFC 6514 section 5: a present-but-malformed attribute (truncated
+    // header - the 5-byte minimum is missing) is distinct from
+    // "absent" - `defined(bgp.pmsi_tunnel)` reports true for the
     // former and false for the latter. This is the case the
     // `has_pmsi_tunnel` accessor exists to make precise.
     let mut r_bad = route_with("203.0.113.0/24", 100, 0);
@@ -3290,7 +3292,7 @@ fn bgp_pmsi_tunnel_defined_distinguishes_absent_from_present_but_malformed() {
         ),
         EvalResult::Accept,
     );
-    // The Bool read also reports `true` — the physical presence
+    // The Bool read also reports `true` - the physical presence
     // probe, not the typed accessor's `Some/None` shape.
     assert_eq!(
         run("if bgp.pmsi_tunnel then accept; reject;", &mut r_bad),
@@ -3308,10 +3310,10 @@ fn bgp_pmsi_tunnel_defined_distinguishes_absent_from_present_but_malformed() {
 
 #[test]
 fn bgp_pmsi_tunnel_canonical_idiom_translates_from_bird() {
-    // RFC 6514 §5: the canonical BIRD filter idiom for a PMSI
+    // RFC 6514 section 5: the canonical BIRD filter idiom for a PMSI
     // Tunnel is `if defined(bgp_pmsi_tunnel) then reject;` ("a
     // route that carries a PMSI Tunnel binding is an MVPN A-D
-    // route — drop it on a non-MVPN edge"). The translator renames
+    // route - drop it on a non-MVPN edge"). The translator renames
     // `bgp_pmsi_tunnel` to `bgp.pmsi_tunnel` and the body
     // round-trips through the daemon loader.
     let mut r_with = route_with_pmsi_tunnel(0, 0, 0, Vec::new());
@@ -3342,11 +3344,11 @@ fn bgp_pmsi_tunnel_is_not_assignable() {
     );
 }
 
-// ---- RFC 2328 §16 / RFC 5340 §4.1: ospf.metric1 ----
+// ---- RFC 2328 section 16 / RFC 5340 section 4.1: ospf.metric1 ----
 
 /// Build an OSPFv2 route carrying the given primary metric in the
 /// `preference.metric` slot the OSPF SPF computation populates
-/// (RFC 2328 §16). The protocol kind is `Ospfv2`; the `metric1`
+/// (RFC 2328 section 16). The protocol kind is `Ospfv2`; the `metric1`
 /// accessor reads this slot for OSPF routes and `None` for
 /// everything else (mirrors BIRD's eattr semantics).
 fn ospf_route_with_metric(metric: u32) -> Route {
@@ -3407,7 +3409,7 @@ fn ospf_metric1_reads_as_zero_for_non_ospf_routes() {
     // decision process ranks against is in `attributes`, but
     // `preference.metric` is the cross-protocol metric). The
     // `ospf.metric1` accessor reads `None` for a non-OSPF route, so
-    // the DSL read falls back to `0` — the unwrap_or(0) semantics on
+    // the DSL read falls back to `0` - the unwrap_or(0) semantics on
     // the int-typed field read. Mirrors BIRD's eattr default for an
     // unattached `ospf_metric1` reference.
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -3456,9 +3458,9 @@ fn ospf_metric1_is_defined_iff_ospf_route() {
 
 #[test]
 fn ospf_metric1_defined_distinguishes_non_ospf_from_metric_zero() {
-    // RFC 2328 §16: an OSPF route with cost 0 (a loopback or other
+    // RFC 2328 section 16: an OSPF route with cost 0 (a loopback or other
     // directly-attached network OSPF originates with cost 0) is
-    // distinct from "non-OSPF route" — `defined(ospf.metric1)`
+    // distinct from "non-OSPF route" - `defined(ospf.metric1)`
     // reports true for the former and false for the latter. This
     // is the case the `has_metric1` accessor exists to make precise.
     let mut r_zero = ospf_route_with_metric(0);
@@ -3550,15 +3552,15 @@ fn ospf_metric1_peephole_fused_branch_agrees_with_unfused() {
 
 #[test]
 fn ospf_unknown_field_is_parse_error() {
-    // A typo in the OSPF field name surfaces a parse error at
-    // compile time, not a runtime "unknown field". The parse error
-    // uses the `UnknownOspfField` variant so the diagnostic names
-    // the OSPF surface (mirrors `UnknownBgpField`). `ospf.bogus`
-    // is not a known OSPF field — `ospf.metric1` (RFC 2328 §16 /
-    // RFC 5340 §4.1), `ospf.metric2` (RFC 2328 §16.4 / RFC 5340
-    // §4.8.5), `ospf.tag` (RFC 2328 §A.4.5 / RFC 5340 §A.4.7) and
-    // `ospf.router_id` (RFC 2328 §A.4 `Advertising Router`) are
-    // the four known fields; `ospf.bogus` is rejected as unknown.
+    // A typo in the OSPF field name surfaces a parse error at compile time, not
+    // a runtime "unknown field". The parse error uses the `UnknownOspfField`
+    // variant so the diagnostic names the OSPF surface (mirrors
+    // `UnknownBgpField`). `ospf.bogus` is not a known OSPF field -
+    // `ospf.metric1` (RFC 2328 section 16 / RFC 5340 section 4.1),
+    // `ospf.metric2` (RFC 2328 section 16.4 / RFC 5340 section 4.8.5),
+    // `ospf.tag` (RFC 2328 section A.4.5 / RFC 5340 section A.4.7) and
+    // `ospf.router_id` (RFC 2328 section A.4 `Advertising Router`) are the four
+    // known fields; `ospf.bogus` is rejected as unknown.
     let err = compile("test", "if defined(ospf.bogus) then accept; reject;").unwrap_err();
     let msg = format!("{err}");
     assert!(
@@ -3567,32 +3569,32 @@ fn ospf_unknown_field_is_parse_error() {
     );
 }
 
-// ---- ospf.metric2 (RFC 2328 §16.4 / RFC 5340 §4.8.5) ----
+// ---- ospf.metric2 (RFC 2328 section 16.4 / RFC 5340 section 4.8.5) ----
 //
 // The `ospf.metric2` field surfaces the type-2 external OSPF metric
-// — the E-bit-set LSA metric the §16.4 (6) type-2 preference ranks
+// - the E-bit-set LSA metric the section 16.4 (6) type-2 preference ranks
 // against. The lr `Route` data model carries the type-2 external
 // metric in `preference.metric` for type-2 externals (the same
 // field every protocol feeds into the cross-protocol admin-distance
 // sort), but the OSPF route computation drops the `metric_type`
-// marker after the §16.4 (6) selection, so the DSL has no way to
+// marker after the section 16.4 (6) selection, so the DSL has no way to
 // distinguish a type-2 external from any other OSPF route by reading
 // `preference.metric` alone. The `LrOspfMetric2` private path-
-// attribute tag (RFC 2328 §16.4, code point 253) carries the type-2
+// attribute tag (RFC 2328 section 16.4, code point 253) carries the type-2
 // external metric through the Loc-RIB and is the marker
-// `has_metric2` consults. The tests below pin the full path —
-// parse → eval → accessor → attribute lookup — against routes the
+// `has_metric2` consults. The tests below pin the full path -
+// parse -> eval -> accessor -> attribute lookup - against routes the
 // test stub builds with the same `Attributes::insert` shape the
 // `ospf_recompute` populate step uses.
 
 /// The path-attribute tag carrying the OSPF type-2 external metric.
 /// Mirrors `lr_bgp::path::AttrType::LrOspfMetric2` (value 253) and
-/// `lr_policy::ospf::LR_OSPF_METRIC2_TAG` — kept as a `u8` here so
+/// `lr_policy::ospf::LR_OSPF_METRIC2_TAG` - kept as a `u8` here so
 /// the test stub does not need to depend on `lr-bgp` (the same
 /// hard-coding shape the accessor in `lr-policy::ospf` uses).
 const LR_OSPF_METRIC2_TAG: u8 = 253;
 
-/// Build an OSPFv2 route carrying the `LrOspfMetric2` attribute —
+/// Build an OSPFv2 route carrying the `LrOspfMetric2` attribute -
 /// the shape `lr-router::instance::ospf_ops::ospf_recompute`
 /// attaches for a type-2 external route.
 fn ospf_route_with_metric2(metric1: u32, metric2: u32) -> Route {
@@ -3636,7 +3638,7 @@ fn ospf_metric2_reads_as_int_when_present_v3() {
 
 #[test]
 fn ospf_metric2_reads_as_zero_for_non_type2_external_ospf_routes() {
-    // An OSPF route with no `LrOspfMetric2` attribute — i.e. an
+    // An OSPF route with no `LrOspfMetric2` attribute - i.e. an
     // intra-area, inter-area or type-1 external route (the OSPF
     // route computation only attaches the tag for type-2 externals).
     // `ospf.metric2` reads as `0` (the unwrap_or(0) default for an
@@ -3645,7 +3647,7 @@ fn ospf_metric2_reads_as_zero_for_non_type2_external_ospf_routes() {
     // route's `ospf.metric1` is its `preference.metric` (42 here),
     // so the test also pins that `ospf.metric2` does not fall
     // through to `preference.metric` on a non-type-2-external
-    // route — it reads `0`, not `42`.
+    // route - it reads `0`, not `42`.
     let mut r = ospf_route_with_metric(42);
     assert_eq!(
         run("if ospf.metric2 == 0 then accept; reject;", &mut r),
@@ -3663,7 +3665,7 @@ fn ospf_metric2_reads_as_zero_for_non_ospf_routes_even_with_the_attribute() {
     // route even if the attribute is somehow present (the OSPF
     // route computation never attaches the tag to a non-OSPF route,
     // but a hand-crafted test route that violates the invariant
-    // still reads as `0` — defensive, mirrors `ospf.metric1`'s
+    // still reads as `0` - defensive, mirrors `ospf.metric1`'s
     // protocol-kind check).
     let mut r = route_with("203.0.113.0/24", 100, 0);
     r.attributes.insert(lr_core::attr::Attribute {
@@ -3726,10 +3728,10 @@ fn ospf_metric2_is_defined_iff_type2_external_ospf_route() {
 
 #[test]
 fn ospf_metric2_defined_distinguishes_non_type2_external_from_metric_zero() {
-    // RFC 2328 §16.4 (6): a type-2 external OSPF route with metric 0
+    // RFC 2328 section 16.4 (6): a type-2 external OSPF route with metric 0
     // (an E-bit-set type-5 LSA whose 24-bit external metric happens
-    // to be zero, unusual but well-formed per RFC 2328 §2.3) is
-    // distinct from "not a type-2 external" — `defined(ospf.metric2)`
+    // to be zero, unusual but well-formed per RFC 2328 section 2.3) is
+    // distinct from "not a type-2 external" - `defined(ospf.metric2)`
     // reports true for the former and false for the latter. This
     // is the case the `has_metric2` accessor exists to make
     // precise.
@@ -3835,12 +3837,12 @@ fn ospf_metric2_peephole_fused_branch_agrees_with_unfused() {
 #[test]
 fn ospf_metric1_and_metric2_independent_reads() {
     // A type-2 external OSPFv2 route: `metric1` (the route's
-    // `preference.metric` — the cost to the ASBR in lr's model for
-    // type-2 externals — actually, lr stores the external metric
+    // `preference.metric` - the cost to the ASBR in lr's model for
+    // type-2 externals - actually, lr stores the external metric
     // in `preference.metric` for type-2 externals; the cost to the
-    // ASBR is the §16.4 (6) tie-breaker the OSPF route computation
+    // ASBR is the section 16.4 (6) tie-breaker the OSPF route computation
     // drops after selection) and `metric2` (the `LrOspfMetric2`
-    // attribute value — the same external metric for type-2
+    // attribute value - the same external metric for type-2
     // externals) read independently: a filter can read either
     // without the other's value leaking through.
     let mut r = ospf_route_with_metric2(200, 200);
@@ -3853,10 +3855,10 @@ fn ospf_metric1_and_metric2_independent_reads() {
         EvalResult::Accept,
     );
     // `metric1` is `preference.metric` (200), `metric2` is the
-    // attribute value (200) — both 200, but the field reads are
+    // attribute value (200) - both 200, but the field reads are
     // independent.
     let mut r2 = ospf_route_with_metric(200);
-    // No `LrOspfMetric2` attribute → `metric2` reads 0.
+    // No `LrOspfMetric2` attribute -> `metric2` reads 0.
     assert_eq!(
         run(
             "if ospf.metric1 == 200 && ospf.metric2 == 0 then accept; reject;",
@@ -3866,27 +3868,27 @@ fn ospf_metric1_and_metric2_independent_reads() {
     );
 }
 
-// ---- ospf.tag (RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3 /
-//      RFC 5340 §A.4.7 T bit / RFC 8362 §3.6) ----
+// ---- ospf.tag (RFC 2328 section A.4.5 bullet h / RFC 3101 section 2.3 /
+//      RFC 5340 section A.4.7 T bit / RFC 8362 section 3.6) ----
 //
-// The `ospf.tag` field surfaces the route's external route tag —
+// The `ospf.tag` field surfaces the route's external route tag -
 // the 32-bit tag carried in type-5 / type-7 AS-external-LSA bodies.
 // The lr `Route` data model carries the tag in the existing
 // `Route::tag: Option<u32>` field (also written by the `SetTag`
 // policy action); the OSPF route computation populates it from
 // the LSA's tag for external routes (the v2 form always surfaces
-// `Some(t)` — the v2 LSA body always carries a 4-byte tag, zero
-// being well-formed per RFC 2328 §A.4.5; the v3 form surfaces
+// `Some(t)` - the v2 LSA body always carries a 4-byte tag, zero
+// being well-formed per RFC 2328 section A.4.5; the v3 form surfaces
 // `Some(t)` only when the T bit / External-Prefix sub-TLV 3 is
-// present). The tests below pin the full path — parse → eval →
-// accessor → `Route::tag` field read — against routes the test
+// present). The tests below pin the full path - parse -> eval ->
+// accessor -> `Route::tag` field read - against routes the test
 // stub builds with the same `Route { tag: Some(t), .. }` shape
 // the `ospf_recompute` populate step produces.
 
-/// Build an OSPFv2 route carrying a non-`None` `Route::tag` —
+/// Build an OSPFv2 route carrying a non-`None` `Route::tag` -
 /// mirrors the shape `lr-router::instance::ospf_ops::ospf_recompute`
 /// attaches for a v2 external route whose LSA body carries a tag
-/// (always present for v2 externals — the v2 LSA body always
+/// (always present for v2 externals - the v2 LSA body always
 /// carries a 4-byte tag field, zero being well-formed).
 fn ospf_route_with_tag(metric: u32, tag: u32) -> Route {
     let mut r = ospf_route_with_metric(metric);
@@ -3894,7 +3896,7 @@ fn ospf_route_with_tag(metric: u32, tag: u32) -> Route {
     r
 }
 
-/// Build an OSPFv3 route carrying a non-`None` `Route::tag` —
+/// Build an OSPFv3 route carrying a non-`None` `Route::tag` -
 /// mirrors the shape `ospf_recompute` attaches for a v3 external
 /// route whose LSA carried a T-bit-set / sub-TLV tag (the v3
 /// form requires the T bit to surface a tag, so this is the
@@ -3925,14 +3927,14 @@ fn ospf_tag_reads_as_int_when_present_v3() {
 
 #[test]
 fn ospf_tag_reads_as_zero_for_ospf_routes_without_a_tag() {
-    // An OSPF route with `Route::tag = None` — i.e. an intra-area,
+    // An OSPF route with `Route::tag = None` - i.e. an intra-area,
     // inter-area, or v3 external without the T bit set. `ospf.tag`
     // reads as `0` (the unwrap_or(0) default for an absent int-
     // typed attribute read), mirroring BIRD's eattr default for
     // an unattached `ospf_tag` reference. The route's
     // `ospf.metric1` is its `preference.metric` (42 here), so the
     // test also pins that `ospf.tag` does not fall through to
-    // `preference.metric` on a non-external OSPF route — it
+    // `preference.metric` on a non-external OSPF route - it
     // reads `0`, not `42`.
     let mut r = ospf_route_with_metric(42);
     assert_eq!(
@@ -3951,7 +3953,7 @@ fn ospf_tag_reads_as_zero_for_non_ospf_routes_even_with_a_tag() {
     // route even if `Route::tag` is `Some` (a `SetTag` action's
     // operator-side override on a non-OSPF route is the legitimate
     // case where `Route::tag` carries an operator-assigned tag for
-    // OSPF redistribution — `ospf.tag` on the BGP route reads as
+    // OSPF redistribution - `ospf.tag` on the BGP route reads as
     // `0`, since the protocol-kind fast path rejects non-OSPF
     // routes).
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -4008,13 +4010,13 @@ fn ospf_tag_is_defined_iff_external_ospf_route() {
 
 #[test]
 fn ospf_tag_defined_distinguishes_no_tag_from_tag_zero() {
-    // RFC 2328 §A.4.5 bullet h: a v2 external route with tag 0
+    // RFC 2328 section A.4.5 bullet h: a v2 external route with tag 0
     // (a v2 LSA whose 4-byte tag field happens to be zero, which
     // is well-formed) is distinct from "no tag" (an intra-area /
-    // inter-area OSPF route) — `defined(ospf.tag)` reports true
+    // inter-area OSPF route) - `defined(ospf.tag)` reports true
     // for the former and false for the latter. This is the case
     // the `has_tag` accessor exists to make precise. The v3 form
-    // does NOT have this distinction — a v3 external without the
+    // does NOT have this distinction - a v3 external without the
     // T bit set reads as `0` / not-defined, and a v3 external
     // with the T bit set and tag 0 reads as `0` / defined.
     let mut r_zero = ospf_route_with_tag(10, 0);
@@ -4027,7 +4029,7 @@ fn ospf_tag_defined_distinguishes_no_tag_from_tag_zero() {
         run("if defined(ospf.tag) then accept; reject;", &mut r_absent),
         EvalResult::Reject(None),
     );
-    // v3 with the T bit set and tag 0 — defined.
+    // v3 with the T bit set and tag 0 - defined.
     let mut r_v3_zero = ospfv3_route_with_tag(10, 0);
     assert_eq!(
         run("if defined(ospf.tag) then accept; reject;", &mut r_v3_zero),
@@ -4125,8 +4127,8 @@ fn ospf_tag_independent_of_metric1_and_metric2() {
     // attribute value) and `tag` (`Route::tag`) read
     // independently: a filter can read any one without the other
     // two leaking through. The three fields live on different
-    // slots — `Route::preference.metric`, the private
-    // `LrOspfMetric2` attribute, and `Route::tag` — and the
+    // slots - `Route::preference.metric`, the private
+    // `LrOspfMetric2` attribute, and `Route::tag` - and the
     // accessors do not cross-read.
     let mut r = ospf_route_with_metric2(200, 200);
     r.tag = Some(3735928559);
@@ -4138,7 +4140,7 @@ fn ospf_tag_independent_of_metric1_and_metric2() {
         ),
         EvalResult::Accept,
     );
-    // No `Route::tag` → `tag` reads 0 even though `metric1` /
+    // No `Route::tag` -> `tag` reads 0 even though `metric1` /
     // `metric2` are still 200.
     let mut r2 = ospf_route_with_metric2(200, 200);
     assert_eq!(
@@ -4150,11 +4152,11 @@ fn ospf_tag_independent_of_metric1_and_metric2() {
     );
 }
 
-// ---- ospf.router_id (RFC 2328 §A.4 / RFC 5340 §A.4 `Advertising
+// ---- ospf.router_id (RFC 2328 section A.4 / RFC 5340 section A.4 `Advertising
 //      Router` field) ----
 //
 // The `ospf.router_id` field surfaces the 32-bit OSPF Router-ID of the
-// router that originated the LSA the route was computed from — the
+// router that originated the LSA the route was computed from - the
 // Router-LSA's advertising router for intra-area stub routes, the
 // Network-LSA's advertising router (the DR) for intra-area transit
 // routes, the summary-LSA's advertising router (the ABR) for
@@ -4164,19 +4166,19 @@ fn ospf_tag_independent_of_metric1_and_metric2() {
 // private `LrOspfRouterId` path-attribute tag (code point 252) on
 // every OSPFv2 / OSPFv3 route with a known originating LSA; the
 // `lr_policy::ospf::router_id` / `has_router_id` accessors read it
-// back. The tests below pin the full path — parse → eval → accessor
-// → attribute lookup — against routes the test stub builds with the
+// back. The tests below pin the full path - parse -> eval -> accessor
+// -> attribute lookup - against routes the test stub builds with the
 // same `Attributes::insert` shape the `ospf_recompute` populate step
 // uses.
 
 /// The path-attribute tag carrying the OSPF advertising-router ID.
 /// Mirrors `lr_bgp::path::AttrType::LrOspfRouterId` (value 252) and
-/// `lr_policy::ospf::LR_OSPF_ROUTER_ID_TAG` — kept as a `u8` here so
+/// `lr_policy::ospf::LR_OSPF_ROUTER_ID_TAG` - kept as a `u8` here so
 /// the test stub does not need to depend on `lr-bgp` (the same
 /// hard-coding shape the accessor in `lr-policy::ospf` uses).
 const LR_OSPF_ROUTER_ID_TAG: u8 = 252;
 
-/// Build an OSPFv2 route carrying the `LrOspfRouterId` attribute —
+/// Build an OSPFv2 route carrying the `LrOspfRouterId` attribute -
 /// the shape `lr-router::instance::ospf_ops::ospf_recompute`
 /// attaches for any OSPFv2 route with a known originating LSA
 /// (intra-area stub / transit, inter-area, or external).
@@ -4203,7 +4205,7 @@ fn ospfv3_route_with_router_id(metric: u32, router_id: u32) -> Route {
 
 #[test]
 fn ospf_router_id_reads_as_int_when_present_v2() {
-    // 192.0.2.1 = 0xc000_0201 — a typical OSPF Router-ID.
+    // 192.0.2.1 = 0xc000_0201 - a typical OSPF Router-ID.
     let mut r = ospf_route_with_router_id(10, 0xc000_0201);
     assert_eq!(
         run(
@@ -4216,8 +4218,8 @@ fn ospf_router_id_reads_as_int_when_present_v2() {
 
 #[test]
 fn ospf_router_id_reads_as_int_when_present_v3() {
-    // 2001:db8::1's low 32 bits = 0x0000_0001 — the v3 form uses the
-    // same 32-bit OSPF Router-ID dotted-quad as v2 (RFC 5340 §2.4).
+    // 2001:db8::1's low 32 bits = 0x0000_0001 - the v3 form uses the
+    // same 32-bit OSPF Router-ID dotted-quad as v2 (RFC 5340 section 2.4).
     let mut r = ospfv3_route_with_router_id(10, 1);
     assert_eq!(
         run("if ospf.router_id == 1 then accept; reject;", &mut r),
@@ -4227,7 +4229,7 @@ fn ospf_router_id_reads_as_int_when_present_v3() {
 
 #[test]
 fn ospf_router_id_reads_as_zero_for_ospf_routes_without_the_attribute() {
-    // An OSPF route with no `LrOspfRouterId` attribute — i.e. a
+    // An OSPF route with no `LrOspfRouterId` attribute - i.e. a
     // synthetic test route, or a route whose OSPF computation could
     // not identify the originating LSA's advertising router (the
     // defensive fallback the OSPF route computation leaves as
@@ -4237,7 +4239,7 @@ fn ospf_router_id_reads_as_zero_for_ospf_routes_without_the_attribute() {
     // reference. The route's `ospf.metric1` is its
     // `preference.metric` (42 here), so the test also pins that
     // `ospf.router_id` does not fall through to `preference.metric`
-    // on an OSPF route without the attribute — it reads `0`, not
+    // on an OSPF route without the attribute - it reads `0`, not
     // `42`.
     let mut r = ospf_route_with_metric(42);
     assert_eq!(
@@ -4256,7 +4258,7 @@ fn ospf_router_id_reads_as_zero_for_non_ospf_routes_even_with_the_attribute() {
     // route even if the attribute is somehow present (the OSPF
     // route computation never attaches the tag to a non-OSPF route,
     // but a hand-crafted test route that violates the invariant
-    // still reads as `0` — defensive, mirrors `ospf.metric1`'s /
+    // still reads as `0` - defensive, mirrors `ospf.metric1`'s /
     // `ospf.metric2`'s protocol-kind check).
     let mut r = route_with("203.0.113.0/24", 100, 0);
     r.attributes.insert(Attribute {
@@ -4331,9 +4333,9 @@ fn ospf_router_id_is_defined_iff_ospf_route_with_attribute() {
 
 #[test]
 fn ospf_router_id_defined_distinguishes_absent_from_router_id_zero() {
-    // RFC 2328 §3.1.b recommends a non-zero OSPF Router-ID but does
+    // RFC 2328 section 3.1.b recommends a non-zero OSPF Router-ID but does
     // not forbid 0.0.0.0. A router that carries Router-ID 0.0.0.0
-    // surfaces `Some(0)` on its OSPF routes — `defined(ospf.router_id)`
+    // surfaces `Some(0)` on its OSPF routes - `defined(ospf.router_id)`
     // reports true for those routes and false for OSPF routes whose
     // computation could not identify the originating LSA's
     // advertising router (the defensive fallback). This is the case
@@ -4456,7 +4458,7 @@ fn ospf_router_id_independent_of_metric1_metric2_and_tag() {
     // cross-read.
     let mut r = ospf_route_with_metric2(200, 200);
     r.tag = Some(3735928559);
-    // Attach the router_id attribute — `ospf_recompute` would.
+    // Attach the router_id attribute - `ospf_recompute` would.
     r.attributes.insert(Attribute {
         tag: AttrTag::raw(LR_OSPF_ROUTER_ID_TAG),
         flags: 0x80,
@@ -4483,7 +4485,8 @@ fn ospf_router_id_independent_of_metric1_metric2_and_tag() {
     );
 }
 
-// ---- RFC 8966 §3.2 + §3.4.3 / §4.6.8 / §4.6.9: babel.{metric,seqno,router_id} ----
+// ---- RFC 8966 section 3.2 + section 3.4.3 / section 4.6.8 / section 4.6.9:
+// babel.{metric,seqno,router_id} ----
 //
 // The Babel per-route attribute surface mirrors BIRD's `babel_metric`,
 // `babel_router_id` and `babel_seqno` eattrs. The codec half lives in
@@ -4491,17 +4494,17 @@ fn ospf_router_id_independent_of_metric1_metric2_and_tag() {
 // tags the Babel runtime attaches; the codec strips them at BGP
 // encode). The typed accessors live in `crate::babel`; the filter DSL
 // fields live in `RouteFieldKind::{BabelMetric, BabelSeqno,
-// BabelRouterId}`. These tests exercise the full path — parse →
-// eval → accessor — against a real Babel route shape the Babel
+// BabelRouterId}`. These tests exercise the full path - parse ->
+// eval -> accessor - against a real Babel route shape the Babel
 // runtime would publish.
 
-/// `lr_policy::babel::LR_BABEL_SEQNO_TAG` — kept as a `u8` here so the
+/// `lr_policy::babel::LR_BABEL_SEQNO_TAG` - kept as a `u8` here so the
 /// test stub does not need to depend on `lr-bgp` (the same hard-coding
 /// shape the accessor in `lr-policy::babel` uses). Mirrors
 /// `lr_bgp::path::AttrType::LrBabelSeqno` (value 249).
 const LR_BABEL_SEQNO_TAG: u8 = 249;
 
-/// `lr_policy::babel::LR_BABEL_ROUTER_ID_TAG` — kept as a `u8` here so
+/// `lr_policy::babel::LR_BABEL_ROUTER_ID_TAG` - kept as a `u8` here so
 /// the test stub does not need to depend on `lr-bgp` (the same
 /// hard-coding shape the accessor in `lr-policy::babel` uses). Mirrors
 /// `lr_bgp::path::AttrType::LrBabelRouterId` (value 250).
@@ -4894,7 +4897,7 @@ fn babel_router_id_defined_distinguishes_absent_from_router_id_zero() {
 
 #[test]
 fn babel_router_id_high_bit_set_round_trips_through_i64() {
-    // i64::MAX = 0x7fff_ffff_ffff_ffff — the largest positive
+    // i64::MAX = 0x7fff_ffff_ffff_ffff - the largest positive
     // literal the lexer accepts. A 64-bit value with the high
     // bit set (>= 0x8000_0000_0000_0000) reads as a negative i64
     // through the DSL's `Int` literal surface, but the lexer's
@@ -5007,14 +5010,14 @@ fn babel_fields_independent_of_each_other() {
 // The LRXP surface is feature-gated behind `exchange-plane`. The
 // codec lives in `lr-bgp::extensions::exchange_plane`; the typed
 // accessors live in `crate::lrxp`; the filter DSL fields live in
-// `RouteFieldKind::Lrxp*`. These tests exercise the full path —
-// parse → eval → accessor → codec — against a real verified record
+// `RouteFieldKind::Lrxp*`. These tests exercise the full path -
+// parse -> eval -> accessor -> codec - against a real verified record
 // set built with the same `ExchangeKey` the production codec uses.
 //
 // The fallback requirement (issue #81: a filter that adjusts
 // `local-pref` based on `bgp.lrxp.hint.rank` no-ops on a non-LRXP
 // peer) is pinned by `lrxp_canonical_idiom_no_ops_on_non_lrxp_peer`
-// — the accessor returns 0, the filter's `rank > 1` test is false,
+// - the accessor returns 0, the filter's `rank > 1` test is false,
 // the local-pref write does not fire.
 
 #[cfg(feature = "exchange-plane")]
@@ -5026,7 +5029,7 @@ mod lrxp_tests {
         STORE_PARTIAL_RAW, STORE_VERIFIED,
     };
 
-    /// The `LrExchangePlaneRecords` attribute tag (value 254) — the
+    /// The `LrExchangePlaneRecords` attribute tag (value 254) - the
     /// private store the ingress hook parks on the route.
     const TAG_LRXP_STORE: u8 = 254;
 
@@ -5192,7 +5195,7 @@ mod lrxp_tests {
 
     #[test]
     fn lrxp_partial_transit_reads_as_true_on_partial_store() {
-        // Design §7: a Partial-bit record crossed a non-lr hop —
+        // Design section 7: a Partial-bit record crossed a non-lr hop -
         // forwarding material, not consumable. `verified` is false,
         // `partial_transit` is true.
         let raw = [0xde, 0xad, 0xbe, 0xef];
@@ -5271,7 +5274,7 @@ mod lrxp_tests {
 
     #[test]
     fn lrxp_unknown_class_is_a_parse_error() {
-        // `bgp.lrxp.unknown` is not a valid class — the parser
+        // `bgp.lrxp.unknown` is not a valid class - the parser
         // rejects it at parse time.
         let err = compile("test", "if bgp.lrxp.unknown.foo == 1 then accept; reject;").unwrap_err();
         let msg = format!("{err}");
@@ -5295,15 +5298,15 @@ mod lrxp_tests {
 
     /// canonical idiom: a filter that deprioritises a
     /// route whose sender reports it as rank > 1 (a poor repair
-    /// candidate per design §5.1). On a non-LRXP peer the accessor
+    /// candidate per design section 5.1). On a non-LRXP peer the accessor
     /// returns 0, the `rank > 1` test is false, the local-pref
-    /// write does not fire — the graceful degradation the issue
+    /// write does not fire - the graceful degradation the issue
     /// requires.
     #[test]
     fn lrxp_canonical_idiom_deprioritises_high_rank() {
         let payload = hint_payload(3, 0, 0);
         let mut r = route_with_lrxp_store(Some((STORE_VERIFIED, &payload)));
-        // rank 3 > 1 → local-pref set to 50, then accept.
+        // rank 3 > 1 -> local-pref set to 50, then accept.
         let f = compile(
             "test",
             "if bgp.lrxp.hint.rank > 1 then { bgp.local_pref = 50; accept; } accept;",
@@ -5330,7 +5333,7 @@ mod lrxp_tests {
     }
 
     /// adjust MED based on the sender's IGP cost (design
-    /// §5.1: the quantity inter-AS receivers otherwise cannot see).
+    /// section 5.1: the quantity inter-AS receivers otherwise cannot see).
     /// A higher IGP cost on the sender's side means the path is more
     /// expensive end-to-end; the receiver bumps its MED to reflect
     /// that.
@@ -5348,7 +5351,7 @@ mod lrxp_tests {
     }
 
     /// boost local-pref for routes with a verified origin
-    /// attestation (design §5.3: the defect-§4 mitigation for
+    /// attestation (design section 5.3: the defect-section 4 mitigation for
     /// deployments that have no RPKI). The `verified` predicate is
     /// the single bool an operator gates on.
     #[test]
@@ -5365,7 +5368,7 @@ mod lrxp_tests {
     }
 
     // Suppress the unused-import warning for STORE_PARTIAL_RAW and
-    // STORE_VERIFIED — they are re-exported from the test helpers
+    // STORE_VERIFIED - they are re-exported from the test helpers
     // above and the compiler sees the path through the const items,
     // but the import documents the codec surface.
     #[allow(dead_code)]

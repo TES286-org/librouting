@@ -1,4 +1,4 @@
-//! lr-babel route-table FFI — the `BabelRouteTable` mutator surface
+//! lr-babel route-table FFI - the `BabelRouteTable` mutator surface
 //! (insert / insert_timed / withdraw / expire / get / iter /
 //! best_routes), the `RouteKey` / `BabelRoute` opaque handles, the
 //! `Tlv` opaque handle, and the `BabelFrame::new` / `BabelFrame::empty`
@@ -94,15 +94,15 @@ unsafe fn borrow_frame_mut(f: lr_babel_frame_t) -> Option<&'static mut BabelFram
 // BabelFrame constructors
 // =========================================================================
 
-/// Construct an empty Babel frame (RFC 8966 §4.1). Useful as a builder
-/// starting point — call [`lr_babel_frame_push_tlv`] to add TLVs.
+/// Construct an empty Babel frame (RFC 8966 section 4.1). Useful as a builder
+/// starting point - call [`lr_babel_frame_push_tlv`] to add TLVs.
 #[no_mangle]
 pub extern "C" fn lr_babel_frame_new_empty() -> lr_babel_frame_t {
     guarded(|| box_frame(BabelFrame::empty()), std::ptr::null_mut())
 }
 
 /// Construct a Babel frame from a flat array of TLV handles. The
-/// frame takes ownership of the TLV handles — they are consumed and
+/// frame takes ownership of the TLV handles - they are consumed and
 /// must not be reused. The `tlvs` array itself is borrowed (the
 /// caller owns the buffer).
 ///
@@ -177,7 +177,7 @@ pub unsafe extern "C" fn lr_babel_frame_push_tlv(
 // Tlv opaque handle
 // =========================================================================
 
-/// Construct a TLV with a kind and a value (RFC 8966 §4.3). `kind`
+/// Construct a TLV with a kind and a value (RFC 8966 section 4.3). `kind`
 /// is a `LR_BABEL_TLV_*` constant. `value_len` above 255 is rejected
 /// with NULL whether or not `value` is NULL, because the one-octet
 /// Length field cannot encode it. Returns NULL on a panic.
@@ -191,8 +191,8 @@ pub unsafe extern "C" fn lr_babel_tlv_new(
         || unsafe {
             let kind_enum = TlvType::from_u8(kind);
             // The Babel TLV Length field is a single octet (RFC 8966
-            // §4.3), so a value longer than 255 bytes can never be
-            // encoded — and `to_vec()` on a hostile length aborts on
+            // section 4.3), so a value longer than 255 bytes can never be
+            // encoded - and `to_vec()` on a hostile length aborts on
             // the capacity overflow (uncatchable under
             // `panic = "abort"`). Refuse it with an error instead,
             // even when `value` is NULL.
@@ -213,14 +213,14 @@ pub unsafe extern "C" fn lr_babel_tlv_new(
     )
 }
 
-/// Construct a Pad1 TLV (RFC 8966 §4.6.1 — single-byte pad, no
+/// Construct a Pad1 TLV (RFC 8966 section 4.6.1 - single-byte pad, no
 /// value field).
 #[no_mangle]
 pub extern "C" fn lr_babel_tlv_pad1() -> lr_babel_tlv_t {
     guarded(|| box_tlv(Tlv::pad1()), std::ptr::null_mut())
 }
 
-/// Construct a PadN TLV (RFC 8966 §4.6.2 — N bytes of zero
+/// Construct a PadN TLV (RFC 8966 section 4.6.2 - N bytes of zero
 /// padding). Returns NULL when `n` exceeds the 255-octet TLV Length
 /// field (a PadN that long can never be encoded).
 #[no_mangle]
@@ -296,7 +296,7 @@ pub unsafe extern "C" fn lr_babel_tlv_free(t: lr_babel_tlv_t) {
 // BabelRoute + RouteKey opaque handles
 // =========================================================================
 
-/// Construct a RouteKey for a destination prefix (RFC 8966 §3.2).
+/// Construct a RouteKey for a destination prefix (RFC 8966 section 3.2).
 /// `router_id` is the 8-byte Babel router identifier of the source.
 ///
 /// Returns NULL on a panic. The optional `source_prefix` arguments
@@ -440,7 +440,7 @@ pub unsafe extern "C" fn lr_babel_route_free(r: lr_babel_route_t) {
 }
 
 // =========================================================================
-// BabelRouteTable mutators — RFC 8966 §3.2.5 / §3.5
+// BabelRouteTable mutators - RFC 8966 section 3.2.5 / section 3.5
 // =========================================================================
 
 /// Insert a route into the table. The route is cloned (the caller
@@ -474,9 +474,9 @@ pub unsafe extern "C" fn lr_babel_route_table_insert(
 }
 
 /// Insert a route together with its reception time and the interval
-/// its Update announced (RFC 8966 §3.2.5). An exact re-announcement
+/// its Update announced (RFC 8966 section 3.2.5). An exact re-announcement
 /// of the same claim (same source, same seqno, same metric) is a
-/// refresh — it must not re-enter the feasibility machinery but it
+/// refresh - it must not re-enter the feasibility machinery but it
 /// does push the expiry deadline out.
 ///
 /// # Safety
@@ -529,7 +529,7 @@ pub unsafe extern "C" fn lr_babel_route_table_withdraw(
 }
 
 /// Expire the routes whose re-announcement hold time lapsed
-/// (RFC 8966 §3.2.5). Returns the number of routes withdrawn. The
+/// (RFC 8966 section 3.2.5). Returns the number of routes withdrawn. The
 /// caller can then walk the table to discover which keys are gone.
 ///
 /// # Safety
@@ -575,7 +575,7 @@ pub unsafe extern "C" fn lr_babel_route_table_contains(
 
 /// Number of best (lowest-metric, feasible) routes per destination.
 /// Mirrors `BabelRouteTable::best_routes().len()`. Useful for
-/// diagnostics — the full routes themselves are not enumerated via
+/// diagnostics - the full routes themselves are not enumerated via
 /// this entry point.
 ///
 /// # Safety
@@ -596,12 +596,12 @@ pub unsafe extern "C" fn lr_babel_route_table_best_routes_count(
 }
 
 /// Look up the route stored under `key`. Returns a borrowed
-/// `lr_babel_route_t` (the table retains ownership — DO NOT pass the
+/// `lr_babel_route_t` (the table retains ownership - DO NOT pass the
 /// returned handle to `lr_babel_route_free`). Returns NULL when the
 /// key is not present, when either handle is NULL, or on a panic.
 ///
 /// The returned handle is invalidated by any subsequent mutation of
-/// the table (insert / withdraw / expire) — embedders that need a
+/// the table (insert / withdraw / expire) - embedders that need a
 /// stable handle across mutations must clone the route fields out via
 /// the reader entry points below.
 ///
@@ -640,10 +640,10 @@ pub unsafe extern "C" fn lr_babel_route_table_get(
 pub type lr_babel_route_iter_cb =
     Option<unsafe extern "C" fn(route: lr_babel_route_t, user: *mut std::ffi::c_void) -> i32>;
 
-/// Iterate over every route in the table (RFC 8966 §3.5). The
+/// Iterate over every route in the table (RFC 8966 section 3.5). The
 /// callback is invoked once per route, in `BTreeMap<RouteKey, _>`
 /// order (deterministic). The route handle passed to the callback
-/// is borrowed from the table — DO NOT free it.
+/// is borrowed from the table - DO NOT free it.
 ///
 /// Returns 0 if the callback returned 0 for every entry, the
 /// callback's non-zero return value if it stopped early, or
@@ -684,8 +684,8 @@ pub unsafe extern "C" fn lr_babel_route_table_iter(
 }
 
 /// Iterate over the best (lowest-metric, feasible) route per
-/// destination (RFC 8966 §3.5 — the routes eligible for FIB
-/// install). The callback gets a borrowed route handle — DO NOT
+/// destination (RFC 8966 section 3.5 - the routes eligible for FIB
+/// install). The callback gets a borrowed route handle - DO NOT
 /// free it. Iteration order is `BTreeMap<RouteKey, _>` order, the
 /// same order `BabelRouteTable::best_routes()` yields in Rust.
 ///
@@ -723,7 +723,7 @@ pub unsafe extern "C" fn lr_babel_route_table_best_routes_iter(
 }
 
 // =========================================================================
-// RouteKey + BabelRoute field accessors — let embedders read the
+// RouteKey + BabelRoute field accessors - let embedders read the
 // stored state without going through the daemon. The accessors
 // mirror the field readers `BabelRouteTable::iter` / `get` yield in
 // Rust; the C ABI surface was previously write-only.
@@ -748,7 +748,7 @@ pub unsafe extern "C" fn lr_babel_route_key_destination_is_ipv6(k: lr_babel_rout
 
 /// Copy the destination address into the 16-byte `out` buffer (the
 /// IPv4 address is written to the last 4 bytes, matching the
-/// `IpAddr::V4([u8;4])` → `[u8;16]` IPv4-mapped layout the rest of
+/// `IpAddr::V4([u8;4])` -> `[u8;16]` IPv4-mapped layout the rest of
 /// the C ABI uses). Returns 0 on success, `LR_ERR_NULL` (-1) on a
 /// NULL `k` or `out`.
 ///
@@ -792,7 +792,7 @@ pub unsafe extern "C" fn lr_babel_route_key_destination_prefix_len(k: lr_babel_r
     )
 }
 
-/// 1 when the RouteKey is source-specific (RFC 8966 §3.1 — a
+/// 1 when the RouteKey is source-specific (RFC 8966 section 3.1 - a
 /// source-specific route narrows the match to a source prefix). 0
 /// otherwise or on a NULL handle.
 #[no_mangle]
@@ -899,7 +899,7 @@ pub unsafe extern "C" fn lr_babel_route_key_router_id(
 
 // ---- BabelRoute field accessors ----
 
-/// Read the route's seqno (RFC 8966 §3.2 — the 16-bit monotonically
+/// Read the route's seqno (RFC 8966 section 3.2 - the 16-bit monotonically
 /// increasing sequence number from the source). Returns 0 on a NULL
 /// handle.
 #[no_mangle]
@@ -910,7 +910,7 @@ pub unsafe extern "C" fn lr_babel_route_seqno(r: lr_babel_route_t) -> u16 {
     )
 }
 
-/// Read the route's metric (RFC 8966 §3.4.4 — link cost + neighbour
+/// Read the route's metric (RFC 8966 section 3.4.4 - link cost + neighbour
 /// cost). Returns 0 on a NULL handle.
 #[no_mangle]
 pub unsafe extern "C" fn lr_babel_route_metric(r: lr_babel_route_t) -> u32 {
@@ -964,7 +964,7 @@ pub unsafe extern "C" fn lr_babel_route_next_hop(r: lr_babel_route_t, out: *mut 
 }
 
 /// 1 when the route's feasibility predicate is satisfied (RFC 8966
-/// §3.4.4 — the route's seqno is strictly greater than the source's
+/// section 3.4.4 - the route's seqno is strictly greater than the source's
 /// feas-seqno, or the metric is lower). 0 otherwise or on a NULL
 /// handle.
 #[no_mangle]
@@ -988,7 +988,7 @@ pub unsafe extern "C" fn lr_babel_route_installed(r: lr_babel_route_t) -> u8 {
 }
 
 /// Borrow the route's key as a `lr_babel_route_key_t`. The returned
-/// handle is **borrowed** from the route — the caller MUST NOT free
+/// handle is **borrowed** from the route - the caller MUST NOT free
 /// it via `lr_babel_route_key_free`. The key handle is invalidated
 /// when the route is freed (or, when the route was itself borrowed
 /// from a table via `lr_babel_route_table_get` / `_iter` /
@@ -998,7 +998,7 @@ pub unsafe extern "C" fn lr_babel_route_installed(r: lr_babel_route_t) -> u8 {
 ///
 /// # Safety
 /// `r` must be a valid handle (owned or borrowed). The returned
-/// pointer shares the route's lifetime — do not use it after the
+/// pointer shares the route's lifetime - do not use it after the
 /// route is freed/mutated.
 #[no_mangle]
 pub unsafe extern "C" fn lr_babel_route_borrow_key(r: lr_babel_route_t) -> lr_babel_route_key_t {
@@ -1056,7 +1056,7 @@ mod tests {
     }
 
     /// `value_len` and `n` come straight from C, and the Babel TLV
-    /// Length field on the wire is one octet (RFC 8966 §4.3) — a
+    /// Length field on the wire is one octet (RFC 8966 section 4.3) - a
     /// longer value can never be encoded, and `to_vec()` /
     /// `vec![0u8; n]` on a hostile length aborts on the capacity
     /// overflow (uncatchable under `panic = "abort"`). Both entry
@@ -1182,7 +1182,7 @@ mod tests {
         );
         assert_eq!(&out[12..16], &[10, 0, 0, 1]);
         // The table marks a freshly-inserted route feasible when no
-        // prior feasibility record exists (RFC 8966 §3.5.2 — a route
+        // prior feasibility record exists (RFC 8966 section 3.5.2 - a route
         // from a new source is feasible by default). The `feasible=0`
         // flag passed at construction is overwritten on insert.
         assert_eq!(unsafe { lr_babel_route_feasible(borrowed) }, 1);
@@ -1398,7 +1398,7 @@ mod tests {
         let tlv = lr_babel_tlv_pad1();
         let rc = unsafe { lr_babel_frame_push_tlv(std::ptr::null_mut(), tlv) };
         assert_eq!(rc, LR_ERR_NULL);
-        // The TLV handle is NOT consumed on the null-frame path —
+        // The TLV handle is NOT consumed on the null-frame path -
         // free it explicitly.
         unsafe { lr_babel_tlv_free(tlv) };
     }

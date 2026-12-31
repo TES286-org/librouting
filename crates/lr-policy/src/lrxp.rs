@@ -8,7 +8,7 @@
 //! to the filter; this module decodes it just-in-time for the filter
 //! read.
 //!
-//! All accessors are `#[cfg(feature = "exchange-plane")]` — the codec
+//! All accessors are `#[cfg(feature = "exchange-plane")]` - the codec
 //! lives in `lr-bgp::extensions::exchange_plane`, gated by the same
 //! feature. The module compiles to nothing on a feature-less build.
 //!
@@ -19,7 +19,7 @@
 //! returns its absent default (`0` for ints, `false` for bools, `None`
 //! for `Option`, an empty `String` for the policy digests). A filter
 //! that adjusts `local-pref` based on `bgp.lrxp.hint.rank` therefore
-//! no-ops on non-LRXP peers — the graceful degradation the issue
+//! no-ops on non-LRXP peers - the graceful degradation the issue
 //! requires. The `bgp.lrxp.verified` predicate is the single bool an
 //! operator gates on when a policy should apply only to LRXP-carrying
 //! routes; `bgp.lrxp.partial_transit` distinguishes the
@@ -30,13 +30,13 @@
 //! Policy-intent records are nominally per-session (one per address
 //! family per session), but the wire shape re-attaches them to every
 //! NLRI the session advertises, so the per-route read is the correct
-//! granularity for a filter that adjusts `local-pref` — the route the
+//! granularity for a filter that adjusts `local-pref` - the route the
 //! filter sees carries its session's current policy intent. Hints and
 //! provenance are per-route by construction (the sender builds one
 //! record set per advertised prefix). The per-session snapshot the
 //! daemon keeps (`DefaultRouter::exchange_plane_records`) is the
 //! embedder API; the per-route store these accessors read is the filter
-//! API — same record set, two views.
+//! API - same record set, two views.
 //!
 //! ## Performance
 //!
@@ -46,7 +46,7 @@
 //! one TLV decode per route. The peephole pass does not fuse
 //! `bgp.lrxp.*` reads into `BranchFieldIntCmp` (the read is not a
 //! single `get_u32_be`), so the unfused `LoadField; Push; Bin; JumpIf*`
-//! sequence runs — acceptable for an advisory attribute that rides a
+//! sequence runs - acceptable for an advisory attribute that rides a
 //! minority of routes.
 
 #![cfg(feature = "exchange-plane")]
@@ -57,7 +57,7 @@ use lr_core::attr::AttrTag;
 use lr_core::rib::Route;
 
 /// The LRXP store kind the route carries, or `None` when the route has
-/// no `LrExchangePlaneRecords` attribute (the fallback case — the peer
+/// no `LrExchangePlaneRecords` attribute (the fallback case - the peer
 /// did not advertise the capability, or the record set was dropped at
 /// ingress). Exposed so the filter DSL's `defined(bgp.lrxp.verified)`
 /// can distinguish "no attribute" from "present but unverified".
@@ -73,15 +73,15 @@ pub fn store_kind(route: &Route) -> Option<u8> {
 /// checked at ingress; the record set is consumable). `false` when the
 /// route carries no LRXP attribute (the fallback case), when it
 /// carries partial-transit forwarding material (a non-lr hop crossed
-/// the path — `bgp.lrxp.partial_transit` reports that case), or when
+/// the path - `bgp.lrxp.partial_transit` reports that case), or when
 /// the store is malformed.
 pub fn verified(route: &Route) -> bool {
     matches!(store_kind(route), Some(k) if k == xp::STORE_VERIFIED)
 }
 
 /// True when the route carries partial-transit LRXP forwarding material
-/// (the attribute arrived with the Partial bit set — a non-lr speaker
-/// between two lr speakers re-emitted it byte-identically, design §7).
+/// (the attribute arrived with the Partial bit set - a non-lr speaker
+/// between two lr speakers re-emitted it byte-identically, design section 7).
 /// The record set is not consumable here; the filter should treat the
 /// route as if it carried no LRXP for policy purposes but can log the
 /// partial-transit signal.
@@ -91,7 +91,7 @@ pub fn partial_transit(route: &Route) -> bool {
 
 /// The decoded record set the route carries, or `None` when the route
 /// has no verified store (absent, partial-transit, or malformed). The
-/// internal helper the typed accessors consult — kept `pub` so an
+/// internal helper the typed accessors consult - kept `pub` so an
 /// embedder writing a custom filter context can read the full record
 /// set the way the DSL does.
 pub fn record_set(route: &Route) -> Option<xp::ExchangeRecord> {
@@ -105,7 +105,7 @@ pub fn record_set(route: &Route) -> Option<xp::ExchangeRecord> {
     xp::ExchangeRecord::decode(payload).ok()
 }
 
-/// The first `HintRecord` in the route's record set (design §5.1: one
+/// The first `HintRecord` in the route's record set (design section 5.1: one
 /// hint per announced prefix; the prototype attaches exactly one).
 /// `None` when the route carries no verified store or no hint record.
 pub fn hint(route: &Route) -> Option<xp::HintRecord> {
@@ -117,31 +117,31 @@ pub fn hint(route: &Route) -> Option<xp::HintRecord> {
 }
 
 /// The sender's best-path rank for this path among its alternates
-/// (design §5.1: 1 = the path the sender itself uses). `0` when the
-/// route carries no verified hint record — the absent default a filter
+/// (design section 5.1: 1 = the path the sender itself uses). `0` when the
+/// route carries no verified hint record - the absent default a filter
 /// reads when the peer does not run the plane.
 pub fn hint_rank(route: &Route) -> u8 {
     hint(route).map(|h| h.rank).unwrap_or(0)
 }
 
 /// The sender's route-flap figure of merit for the prefix (design
-/// §5.1: 0 when damping is off). `0` when the route carries no verified
+/// section 5.1: 0 when damping is off). `0` when the route carries no verified
 /// hint record.
 pub fn hint_damp_fom(route: &Route) -> u16 {
     hint(route).map(|h| h.damp_fom).unwrap_or(0)
 }
 
-/// The sender's IGP cost from its decision point to this path's next
-/// hop (design §5.1: the quantity the RFC 4271 §9.1.2.2 tie-break rules
-/// assume "all the BGP speakers within an autonomous system can
-/// ascertain" and that inter-AS receivers otherwise cannot see). `0`
-/// when the route carries no verified hint record.
+/// The sender's IGP cost from its decision point to this path's next hop
+/// (design section 5.1: the quantity the RFC 4271 section 9.1.2.2 tie-break
+/// rules assume "all the BGP speakers within an autonomous system can
+/// ascertain" and that inter-AS receivers otherwise cannot see). `0` when the
+/// route carries no verified hint record.
 pub fn hint_igp_cost(route: &Route) -> u32 {
     hint(route).map(|h| h.igp_cost).unwrap_or(0)
 }
 
 /// The first `PolicyIntent` record in the route's record set (design
-/// §5.2: one per address family per session). `None` when the route
+/// section 5.2: one per address family per session). `None` when the route
 /// carries no verified store or no policy record.
 pub fn policy(route: &Route) -> Option<xp::PolicyIntent> {
     let set = record_set(route)?;
@@ -151,9 +151,9 @@ pub fn policy(route: &Route) -> Option<xp::PolicyIntent> {
     })
 }
 
-/// The sender's RFC 9234 role claim for this session (design §5.2:
+/// The sender's RFC 9234 role claim for this session (design section 5.2:
 /// 0 = provider, 1 = customer, 2 = RS, 3 = RS-client, 4 = peer, 255 =
-/// unspecified; advisory — the receiver cross-checks against its own
+/// unspecified; advisory - the receiver cross-checks against its own
 /// configured role). `255` (unspecified) when the route carries no
 /// verified policy record.
 pub fn policy_role(route: &Route) -> u8 {
@@ -161,8 +161,8 @@ pub fn policy_role(route: &Route) -> u8 {
 }
 
 /// The sender's SipHash-2-4 import-filter digest as a lowercase hex
-/// string (design §5.2: a fingerprint of the filter set, not the filter
-/// set itself — two sessions reporting the same digest announce the
+/// string (design section 5.2: a fingerprint of the filter set, not the filter
+/// set itself - two sessions reporting the same digest announce the
 /// same effective filter). Empty string when the route carries no
 /// verified policy record. The hex shape lets a filter compare digests
 /// across sessions with `==` without a byte-literal extension to the
@@ -174,7 +174,7 @@ pub fn policy_import_digest_hex(route: &Route) -> String {
 }
 
 /// The sender's SipHash-2-4 export-filter digest as a lowercase hex
-/// string — see [`policy_import_digest_hex`].
+/// string - see [`policy_import_digest_hex`].
 pub fn policy_export_digest_hex(route: &Route) -> String {
     policy(route)
         .map(|p| digest_to_hex(&p.export_digest))
@@ -195,7 +195,7 @@ fn digest_to_hex(digest: &[u8; 8]) -> String {
 }
 
 /// The first `OriginAttestation` record in the route's record set
-/// (design §5.3: added by the originating lr speaker). `None` when the
+/// (design section 5.3: added by the originating lr speaker). `None` when the
 /// route carries no verified store or no origin record.
 pub fn origin(route: &Route) -> Option<xp::OriginAttestation> {
     let set = record_set(route)?;
@@ -206,21 +206,20 @@ pub fn origin(route: &Route) -> Option<xp::OriginAttestation> {
 }
 
 /// The origin AS the attestation authorises for this announcement set
-/// (design §5.3). `0` when the route carries no verified origin record.
+/// (design section 5.3). `0` when the route carries no verified origin record.
 pub fn origin_as(route: &Route) -> u32 {
     origin(route).map(|o| o.origin_as).unwrap_or(0)
 }
 
-/// The maximum prefix length the origin authorises for this
-/// announcement set (design §5.3: the ROA maxLength idea, RFC 6811 §3,
-/// without the PKI). `0` when the route carries no verified origin
-/// record.
+/// The maximum prefix length the origin authorises for this announcement set
+/// (design section 5.3: the ROA maxLength idea, RFC 6811 section 3, without the
+/// PKI). `0` when the route carries no verified origin record.
 pub fn origin_max_valid_len(route: &Route) -> u8 {
     origin(route).map(|o| o.max_valid_len).unwrap_or(0)
 }
 
 /// The absolute timestamp after which downstream speakers stop
-/// trusting the record (design §5.3). `0` when the route carries no
+/// trusting the record (design section 5.3). `0` when the route carries no
 /// verified origin record.
 pub fn origin_expiry(route: &Route) -> u32 {
     origin(route).map(|o| o.expiry).unwrap_or(0)
@@ -386,7 +385,7 @@ mod tests {
 
     #[test]
     fn partial_transit_store_is_not_verified() {
-        // Design §7: a Partial-bit record crossed a non-lr hop — it
+        // Design section 7: a Partial-bit record crossed a non-lr hop - it
         // is forwarding material, not consumable here. The store kind
         // is STORE_PARTIAL_RAW; `verified` is false,
         // `partial_transit` is true, and the typed record accessors
@@ -403,7 +402,7 @@ mod tests {
     #[test]
     fn malformed_store_reads_as_absent() {
         // A store with a bad kind prefix or a truncated payload is
-        // treated as absent (design §8: fail-open for route data).
+        // treated as absent (design section 8: fail-open for route data).
         let r = route_with(Some((99u8, &[])));
         assert!(!verified(&r));
         assert!(!partial_transit(&r));
@@ -429,7 +428,7 @@ mod tests {
         assert!(hint_rank(&r) <= 1);
     }
 
-    // Suppress the unused-import warning for ExchangePlaneConfig — it
+    // Suppress the unused-import warning for ExchangePlaneConfig - it
     // is part of the public codec surface the embedder pairs with
     // these accessors, and keeping it in the test imports documents
     // the shape without pulling it into the helper bodies.

@@ -2,14 +2,14 @@
 
 The Python binding carries a hand-maintained copy of every C ABI
 struct inside the ``_ffi.py`` cdef, and cffi sizes every
-``ffi.new`` buffer from that copy — the Go and C++ bindings compile
+``ffi.new`` buffer from that copy - the Go and C++ bindings compile
 against the real header and cannot drift. These tests pin the three
 structs whose transcription once dropped a trailing inline array, the
 shape that made cffi allocate a buffer smaller than the C side writes:
 
-* ``lr_ospf_spf_route_t`` — ``next_hops[LR_OSPF_MAX_NEXTHOPS]``
-* ``lr_tcp_ao_key_t`` — ``key_buf[LR_TCP_AUTH_MAX_KEY_LEN]``
-* ``lr_ldp_engine_event_t`` — ``text[LR_LDP_ENGINE_EVENT_TEXT_MAX]``
+* ``lr_ospf_spf_route_t`` - ``next_hops[LR_OSPF_MAX_NEXTHOPS]``
+* ``lr_tcp_ao_key_t`` - ``key_buf[LR_TCP_AUTH_MAX_KEY_LEN]``
+* ``lr_ldp_engine_event_t`` - ``text[LR_LDP_ENGINE_EVENT_TEXT_MAX]``
 
 The layout assertions are relative (size minus offset), so they hold
 on every platform; the functional round-trips prove the C side reads
@@ -75,7 +75,7 @@ def test_tcp_ao_key_roundtrip_through_cffi_struct():
     assert recv_id[0] == 9
     assert key_len[0] == LR_TCP_AUTH_MAX_KEY_LEN
 
-    # The inline buffer rides the struct itself (fixed-size array —
+    # The inline buffer rides the struct itself (fixed-size array -
     # no NUL terminator involved).
     assert bytes(ffi.buffer(out.key_buf)) == secret
     # The capped copy reports the full length and writes the prefix.
@@ -88,7 +88,7 @@ def test_tcp_ao_key_roundtrip_through_cffi_struct():
 def _router_lsa_body(links):
     """Serialize a Router-LSA body: flags, link count, then one
     (link_id, link_data, type, tos_count, metric) record per link
-    (RFC 2328 §A.4.2)."""
+    (RFC 2328 section A.4.2)."""
     body = bytearray()
     body += struct.pack(">H", 0)  # flags (no B/E bits)
     body += struct.pack(">H", len(links))

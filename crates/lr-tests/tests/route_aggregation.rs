@@ -1,4 +1,4 @@
-//! End-to-end tests for BGP route aggregation (RFC 4271 §9.2.2.2).
+//! End-to-end tests for BGP route aggregation (RFC 4271 section 9.2.2.2).
 //!
 //! Route aggregation combines more-specific prefixes into a less-
 //! specific aggregate. When at least one specific route exists in the
@@ -172,18 +172,18 @@ fn aggregate_has_atomic_aggregate_and_aggregator() {
     let aggregator = attrs
         .get(lr_bgp::path::AttrType::Aggregator)
         .expect("AGGREGATOR must be present");
-    // RFC 4271 §4.3: AGGREGATOR is optional transitive (flags 0xC0).
+    // RFC 4271 section 4.3: AGGREGATOR is optional transitive (flags 0xC0).
     // BIRD rejects a non-optional AGGREGATOR with "Malformed attribute -
     // conflicting flags" (caught live by tests/interop/aggregate_bird.sh).
     assert!(
         aggregator.flags.optional(),
-        "AGGREGATOR must set the optional bit (RFC 4271 §4.3)"
+        "AGGREGATOR must set the optional bit (RFC 4271 section 4.3)"
     );
     assert!(
         aggregator.flags.transitive(),
-        "AGGREGATOR must set the transitive bit (RFC 4271 §4.3)"
+        "AGGREGATOR must set the transitive bit (RFC 4271 section 4.3)"
     );
-    // RFC 4271 §9.2.2.2: the AGGREGATOR value is the 4-octet AS number
+    // RFC 4271 section 9.2.2.2: the AGGREGATOR value is the 4-octet AS number
     // followed by the BGP Identifier of the aggregating speaker.
     let decoded = lr_bgp::path::Aggregator::decode(&aggregator.value)
         .expect("AGGREGATOR value decodes as AS + speaker");
@@ -278,7 +278,7 @@ fn remove_aggregate_withdraws() {
 
 /// Regression: the aggregate is
 /// originated from `apply_selection` (a specific just arrived) while
-/// the peer session is already Established — the newly originated
+/// the peer session is already Established - the newly originated
 /// route must still be flushed through the export pipeline and reach
 /// the peer, not merely appear in the local Loc-RIB. The daemon e2e
 /// surfaced this: the aggregating daemon's downstream peer never saw
@@ -328,11 +328,11 @@ fn aggregate_originated_after_session_up_reaches_the_peer() {
     );
 }
 
-// ===== RFC 4271 §9.2.2.2 c/d: summary-only and as-set qualifiers =====
+// ===== RFC 4271 section 9.2.2.2 c/d: summary-only and as-set qualifiers =====
 //
 // Topology for the qualifier tests (eBGP everywhere):
 //
-//   B (AS 64513) — ha — A (AS 64512) — hb — C (AS 64514)
+//   B (AS 64513) - ha - A (AS 64512) - hb - C (AS 64514)
 //                                  + [[aggregate]] 203.0.113.0/24
 //
 // B and C originate /32s inside A's /24 aggregate. A learns the
@@ -345,7 +345,7 @@ fn aggregate_originated_after_session_up_reaches_the_peer() {
 
 /// `summary-only`: the daemon suppresses every more-specific route
 /// that falls inside the aggregate from the Adj-RIB-Out toward every
-/// BGP peer — only the aggregate is advertised. The Loc-RIB is
+/// BGP peer - only the aggregate is advertised. The Loc-RIB is
 /// unchanged (the specifics stay reachable inside the daemon and
 /// feed the aggregate's presence/withdraw decision).
 #[test]
@@ -400,7 +400,7 @@ fn aggregate_summary_only_suppresses_specifics_from_export() {
     pump(&mut b, hb, &mut a, ha_b);
     pump(&mut a, ha_c, &mut c, hc);
 
-    // A's Loc-RIB must hold both the specific and the aggregate —
+    // A's Loc-RIB must hold both the specific and the aggregate -
     // summary-only is purely an egress filter, the Loc-RIB keeps the
     // specific (so the daemon can reach it for local forwarding and
     // so the aggregate's presence/withdraw decision is unaffected).
@@ -417,7 +417,7 @@ fn aggregate_summary_only_suppresses_specifics_from_export() {
     // C learns the aggregate, but NOT the more-specific /32: the
     // egress filter suppressed it from the Adj-RIB-Out toward C.
     // (Without summary-only, A would re-advertise B's /32 to C over
-    // eBGP — split-horizon is per session, not per protocol.)
+    // eBGP - split-horizon is per session, not per protocol.)
     let c_snap = c.rib_snapshot();
     assert!(
         c_snap.iter().any(|r| r.key.prefix == agg_prefix),
@@ -425,7 +425,7 @@ fn aggregate_summary_only_suppresses_specifics_from_export() {
     );
     assert!(
         !c_snap.iter().any(|r| r.key.prefix == spec_prefix),
-        "C must NOT learn the more-specific /32 — summary-only \
+        "C must NOT learn the more-specific /32 - summary-only \
          suppresses it from A's Adj-RIB-Out"
     );
 }
@@ -492,7 +492,7 @@ fn aggregate_summary_only_release_re_advertises_specifics() {
     // Re-register the aggregate WITHOUT summary-only (mirrors the
     // operator editing `summary_only = false` on SIGHUP). The
     // re-registration triggers `recompute_aggregates`, which in turn
-    // calls `export_selection` for the aggregate prefix key — but
+    // calls `export_selection` for the aggregate prefix key - but
     // the specific's prefix key needs a fresh `export_selection` run
     // too (so its `desired` no longer skips under summary-only). A
     // re-originated specific from B re-enters A's Loc-RIB and triggers
@@ -522,7 +522,7 @@ fn aggregate_summary_only_release_re_advertises_specifics() {
 
 /// `as-set`: the aggregate's AS_PATH carries an `AS_SET` segment
 /// enumerating every AS that contributed a more-specific route, and
-/// `ATOMIC_AGGREGATE` is omitted (RFC 4271 §5.1.4: the AS_SET itself
+/// `ATOMIC_AGGREGATE` is omitted (RFC 4271 section 5.1.4: the AS_SET itself
 /// signals the path may be incomplete).
 #[test]
 fn aggregate_as_set_builds_as_set_segment_in_as_path() {
@@ -570,7 +570,7 @@ fn aggregate_as_set_builds_as_set_segment_in_as_path() {
     );
 
     // B originates a /32 inside the /24 aggregate. B's AS (64513)
-    // becomes a contributing AS — the aggregate's AS_SET must list it.
+    // becomes a contributing AS - the aggregate's AS_SET must list it.
     let spec_b = Prefix::new_v4([203, 0, 113, 1], 32);
     b.originate(spec_b, Some(IpAddr::V4([192, 0, 2, 2])));
     pump(&mut a, ha_b, &mut b, hb);
@@ -582,7 +582,7 @@ fn aggregate_as_set_builds_as_set_segment_in_as_path() {
         .expect("aggregate route exists");
     let attrs: lr_bgp::path::PathAttributes = agg.attributes.clone().into();
 
-    // RFC 4271 §9.2.2.2 d: the AS_PATH carries an AS_SET segment with
+    // RFC 4271 section 9.2.2.2 d: the AS_PATH carries an AS_SET segment with
     // the contributing ASes. ATOMIC_AGGREGATE is omitted in this mode.
     let path = attrs
         .as_path()
@@ -600,15 +600,15 @@ fn aggregate_as_set_builds_as_set_segment_in_as_path() {
         set_seg.ases.contains(&Asn(64513)),
         "AS_SET must include the contributing peer's AS (64513)"
     );
-    // RFC 4271 §5.1.4: ATOMIC_AGGREGATE MUST NOT be set when the
+    // RFC 4271 section 5.1.4: ATOMIC_AGGREGATE MUST NOT be set when the
     // aggregate carries an AS_SET (the AS_SET is the "incomplete path"
     // signal).
     assert!(
         attrs.get(lr_bgp::path::AttrType::AtomicAggregate).is_none(),
         "ATOMIC_AGGREGATE must be absent under as-set"
     );
-    // RFC 4271 §9.2.2.2: AGGREGATOR is still present (the aggregator's
-    // AS + BGP Identifier — the local speaker that built the AS_SET).
+    // RFC 4271 section 9.2.2.2: AGGREGATOR is still present (the aggregator's
+    // AS + BGP Identifier - the local speaker that built the AS_SET).
     assert!(
         attrs.get(lr_bgp::path::AttrType::Aggregator).is_some(),
         "AGGREGATOR must be present (the aggregating speaker)"
@@ -637,7 +637,7 @@ fn aggregate_as_set_tracks_live_loc_rib() {
                 .with_local_address(IpAddr::V4([192, 0, 2, 1])),
         )
         .unwrap();
-    // C is a third router in AS 64514 — a second contributing AS.
+    // C is a third router in AS 64514 - a second contributing AS.
     let hb = b
         .add_session(
             SessionConfig::bgp(Asn(64513), Asn(64512), V4_B)
@@ -666,7 +666,7 @@ fn aggregate_as_set_tracks_live_loc_rib() {
         },
     );
 
-    // B contributes a /32 — AS 64513 enters the AS_SET.
+    // B contributes a /32 - AS 64513 enters the AS_SET.
     let spec_b = Prefix::new_v4([203, 0, 113, 1], 32);
     b.originate(spec_b, Some(IpAddr::V4([192, 0, 2, 2])));
     pump(&mut a, ha_b, &mut b, hb);
@@ -689,7 +689,7 @@ fn aggregate_as_set_tracks_live_loc_rib() {
         "AS 64514 has not contributed yet"
     );
 
-    // C contributes a /32 in the same aggregate — AS 64514 enters the
+    // C contributes a /32 in the same aggregate - AS 64514 enters the
     // AS_SET. The aggregate must be re-originated with the new AS_SET.
     let spec_c = Prefix::new_v4([203, 0, 113, 2], 32);
     c.originate(spec_c, Some(IpAddr::V4([192, 0, 2, 3])));
@@ -716,7 +716,7 @@ fn aggregate_as_set_tracks_live_loc_rib() {
         "AS 64514 enters the AS_SET after C contributes a specific"
     );
 
-    // C withdraws its /32 — AS 64514 leaves the AS_SET.
+    // C withdraws its /32 - AS 64514 leaves the AS_SET.
     c.unoriginate(&lr_core::rib::RouteKey::new(
         spec_c,
         lr_core::nlri::NlriFamily::IPV4_UNICAST,
@@ -747,7 +747,7 @@ fn aggregate_as_set_tracks_live_loc_rib() {
 /// specific; withdrawing it withdraws the inner aggregate first, and
 /// the outer survives on the inner aggregate's own route until the
 /// inner's withdrawal re-enters the decision process and withdraws
-/// the outer too — every enclosing aggregate is recomputed for the
+/// the outer too - every enclosing aggregate is recomputed for the
 /// key that changed, and an aggregate's own route is a specific of
 /// the aggregate enclosing it.
 #[test]
@@ -814,7 +814,7 @@ fn nested_aggregates_withdraw_from_the_innermost_out() {
 }
 
 /// RFC 7607 (egress side): an aggregate computed with no BGP session
-/// live must not carry an AGGREGATOR with AS 0 — a compliant peer
+/// live must not carry an AGGREGATOR with AS 0 - a compliant peer
 /// answers AS 0 in AGGREGATOR by discarding the route (RFC 7606
 /// procedures via RFC 7607). With no speaker identity ever known the
 /// optional attribute is omitted; with one learned from a session
@@ -840,7 +840,7 @@ fn aggregate_without_a_bgp_session_omits_the_aggregator() {
         "no speaker identity ever known: AGGREGATOR is omitted, not AS 0"
     );
     // ATOMIC_AGGREGATE still marks the information loss (RFC 4271
-    // §5.1.4).
+    // section 5.1.4).
     assert!(
         attrs.get(lr_bgp::path::AttrType::AtomicAggregate).is_some(),
         "ATOMIC_AGGREGATE is present on the identity-less aggregate"

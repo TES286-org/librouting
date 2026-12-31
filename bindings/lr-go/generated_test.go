@@ -3,13 +3,13 @@
 // The previous round of the FFI bindings parity work (issue #92) added a
 // mechanical auto-gen layer covering every `lr_*` C ABI entry point that
 // did not already have a hand-written Go wrapper. The auto-gen layer had
-// no test coverage of its own — this file closes that gap.
+// no test coverage of its own - this file closes that gap.
 //
 // Each test exercises a representative generated constructor + the
 // `Free()` RAII lifecycle + a generated method that wraps a handle-attached
 // reader. The test confirms:
 //   - the generated factory returns a non-nil pointer;
-//   - `Free()` clears the pointer (idempotent — safe to call twice);
+//   - `Free()` clears the pointer (idempotent - safe to call twice);
 //   - the generated readers round-trip the values set by the factory;
 //
 // The cases below use symbols that the Go generator actually emitted.
@@ -247,10 +247,10 @@ func TestGeneratedBgpOtcLifecycle(t *testing.T) {
 // lr_bgp_peer_topology_can_advertise instead of the receiver a second
 // time. The receiver-twice form computed can_advertise(to, to, otc):
 // the `from` peer was ignored, so an iBGP target appeared to refuse an
-// eBGP-learned route (RFC 4271 §10 valley rules never ran with the
+// eBGP-learned route (RFC 4271 section 10 valley rules never ran with the
 // real second peer). The iBGP full-mesh arm (no reflection without an
-// RR client on either side, RFC 4456 §3) needs two internal peers;
-// the eBGP arm needs from external — only a wrapper that forwards
+// RR client on either side, RFC 4456 section 3) needs two internal peers;
+// the eBGP arm needs from external - only a wrapper that forwards
 // `from` can tell the two apart.
 func TestGeneratedBgpPeerTopologyCanAdvertiseUsesBothPeers(t *testing.T) {
 	to, err := NewBgpPeerTopology(PeerRoleIbgp, 0, 0, OtcRoleUnset)
@@ -268,7 +268,7 @@ func TestGeneratedBgpPeerTopologyCanAdvertiseUsesBothPeers(t *testing.T) {
 		t.Fatalf("NewBgpPeerTopology(eBGP source): %v", err)
 	}
 	defer fromEbgp.Free()
-	// An OTC value of 0 is "not set" (RFC 9234 §3), so the OTC gate
+	// An OTC value of 0 is "not set" (RFC 9234 section 3), so the OTC gate
 	// stays open and the iBGP reflection rule is the discriminator.
 	otc, err := NewBgpOtc(0)
 	if err != nil {
@@ -288,9 +288,9 @@ func TestGeneratedBgpPeerTopologyCanAdvertiseUsesBothPeers(t *testing.T) {
 		t.Fatalf("CanAdvertise(iBGP source): %v", err)
 	}
 	if got != 0 {
-		t.Fatalf("without an RR client on either side, an iBGP-learned route is not re-advertised (RFC 4456 §3); got %d, want 0", got)
+		t.Fatalf("without an RR client on either side, an iBGP-learned route is not re-advertised (RFC 4456 section 3); got %d, want 0", got)
 	}
-	// RFC 4456 §6: only a reflector reflects — the client label on
+	// RFC 4456 section 6: only a reflector reflects - the client label on
 	// the target opens the gate when the local speaker reflects
 	// (localIsReflector 1) and must stay shut otherwise.
 	toClient, err := NewBgpPeerTopology(PeerRoleIbgp, 1, 0, OtcRoleUnset)
@@ -310,7 +310,7 @@ func TestGeneratedBgpPeerTopologyCanAdvertiseUsesBothPeers(t *testing.T) {
 		t.Fatalf("CanAdvertise(client target, non-reflector): %v", err)
 	}
 	if got != 0 {
-		t.Fatalf("a non-reflector never reflects, however the target is labelled (RFC 4456 §6); got %d, want 0", got)
+		t.Fatalf("a non-reflector never reflects, however the target is labelled (RFC 4456 section 6); got %d, want 0", got)
 	}
 }
 
@@ -318,7 +318,7 @@ func TestGeneratedBgpPeerTopologyCanAdvertiseUsesBothPeers(t *testing.T) {
 // the generated wrapper forwards its explicit `b` argument to
 // lr_best_path_compare_multipath. The receiver-twice form compared the
 // route with itself and always answered "equal". LOCAL_PREF (RFC 4271
-// §9.1.1, higher wins) is a multipath discriminator, so
+// section 9.1.1, higher wins) is a multipath discriminator, so
 // a 200-vs-100 pair must answer "a preferred", never "equal".
 func TestGeneratedRouteBestPathCompareMultipathUsesBothRoutes(t *testing.T) {
 	a, err := NewRouteV4([4]byte{192, 0, 2, 0}, 24, ProtocolBgp)

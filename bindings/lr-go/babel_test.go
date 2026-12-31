@@ -229,7 +229,7 @@ func TestBabelRouteTableInsertGetV4(t *testing.T) {
 	if !bytes.Equal(got.NextHop, []byte{10, 0, 0, 1}) {
 		t.Errorf("NextHop = %v, want 10.0.0.1", got.NextHop)
 	}
-	// The table marks a freshly-inserted route feasible (RFC 8966 §3.5.2).
+	// The table marks a freshly-inserted route feasible (RFC 8966 section 3.5.2).
 	if !got.Feasible {
 		t.Error("Feasible = false, want true (fresh route is feasible by default)")
 	}
@@ -774,7 +774,7 @@ func TestBabelCodecPackFramesSplit(t *testing.T) {
 	defer codec.Free()
 	frame := NewBabelFrame()
 	defer frame.Free()
-	// Push a Router-Id + 50 v6 Updates — at a 64-byte body budget
+	// Push a Router-Id + 50 v6 Updates - at a 64-byte body budget
 	// the splitter must produce several frames.
 	rid := []byte{0, 0, 1, 2, 3, 4, 5, 6, 7, 8}
 	ridTlv, err := NewBabelTlv(BabelTlvTypeRouterID, rid)

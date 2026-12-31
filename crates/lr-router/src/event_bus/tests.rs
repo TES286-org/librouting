@@ -1,5 +1,5 @@
-//! Tests for the [`EventBus`] — the bounded MPMC broadcast that
-//! ROADMAP §"Scaling" item #3 names as the preparation for retiring
+//! Tests for the [`EventBus`] - the bounded MPMC broadcast that
+//! ROADMAP section "Scaling" item #3 names as the preparation for retiring
 //! `Arc<RwLock<DefaultRouter>>`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -12,7 +12,7 @@ use crate::event::RouterEvent;
 use lr_core::addr::Prefix;
 
 /// A small helper: build a `RouterEvent::PrefixAdvertised` for the
-/// test (the cheapest variant to construct — no session handle, no
+/// test (the cheapest variant to construct - no session handle, no
 /// route clone).
 fn ev(prefix: [u8; 4], len: u8) -> RouterEvent {
     RouterEvent::PrefixAdvertised(Prefix::new_v4(prefix, len))
@@ -76,7 +76,7 @@ fn full_subscriber_drops_other_subscribers_still_get_it() {
     // One more publish: both channels are full, so both drop. The
     // event is lost on both.
     let accepted = bus.publish(ev([10, 0, 0, 3], 32));
-    assert_eq!(accepted, 0, "both channels full → 0 accepted");
+    assert_eq!(accepted, 0, "both channels full -> 0 accepted");
     assert_eq!(bus.dropped_total(), 1, "dropped counter ticked once");
 
     // Drain the fast subscriber; the next publish reaches it.
@@ -111,7 +111,7 @@ fn full_subscriber_drops_other_subscribers_still_get_it() {
 }
 
 /// A subscriber whose `Receiver` is dropped is pruned on the next
-/// publish — the sender list tracks live subscribers only.
+/// publish - the sender list tracks live subscribers only.
 #[test]
 fn dropped_subscribers_are_pruned_on_publish() {
     let bus = EventBus::with_capacity(8);
@@ -129,7 +129,7 @@ fn dropped_subscribers_are_pruned_on_publish() {
 
 /// A publish that sees a mix of live and dead subscribers reaches
 /// the live ones, skips the dead one (no drop counted on a consumer
-/// nobody reads), and prunes the dead one in the same publish —
+/// nobody reads), and prunes the dead one in the same publish -
 /// the lazy-prune path under the write lock runs while a live
 /// subscriber stays in the list.
 #[test]
@@ -152,7 +152,7 @@ fn mixed_live_and_dead_subscribers_publish_and_prune() {
 
     // Dead subscribers on both sides of a live one (head and tail)
     // are skipped and pruned; the live subscriber in the middle
-    // still receives the event — the event moves to it even though
+    // still receives the event - the event moves to it even though
     // it is not the last entry in the list.
     drop(rx_live);
     let rx_mid = bus.subscribe();
@@ -177,7 +177,7 @@ fn mixed_live_and_dead_subscribers_publish_and_prune() {
     ));
 }
 
-/// The bus is `Clone` and the clone shares the same internal state —
+/// The bus is `Clone` and the clone shares the same internal state -
 /// publishing through a clone reaches subscribers on the original.
 #[test]
 fn clone_shares_state() {
@@ -212,7 +212,7 @@ fn concurrent_publish_and_drain() {
         .map(|_| Arc::new(AtomicUsize::new(0)))
         .collect();
 
-    // Shutdown signal — the orchestrator sets it after all
+    // Shutdown signal - the orchestrator sets it after all
     // publishers finish, so subscriber threads know to drain their
     // remaining events and exit. Using a separate AtomicBool avoids
     // the Arc-strong-count race the original design had (each
@@ -239,7 +239,7 @@ fn concurrent_publish_and_drain() {
                     }
                     None => {
                         if shutdown.load(Ordering::Acquire) {
-                            // Publishers are done — drain any
+                            // Publishers are done - drain any
                             // stragglers then exit. The
                             // Release/Acquire pair above guarantees
                             // every completed push is visible to
@@ -272,7 +272,7 @@ fn concurrent_publish_and_drain() {
         t.join().unwrap();
     }
     // Signal subscribers to drain and exit. Release pairs with the
-    // subscribers' Acquire load — see the ordering contract above.
+    // subscribers' Acquire load - see the ordering contract above.
     shutdown.store(true, Ordering::Release);
 
     for t in sub_threads {
@@ -291,7 +291,7 @@ fn concurrent_publish_and_drain() {
     // impossible: any drop the walk ever took would be a false
     // full (the ring's fullness predicate firing on a stale
     // producer position), and the count assertion above would then
-    // fail with one event short — the exact CI flake signature this
+    // fail with one event short - the exact CI flake signature this
     // assertion exists to pin down diagnostically.
     assert_eq!(
         bus_arc.dropped_total(),
@@ -303,20 +303,20 @@ fn concurrent_publish_and_drain() {
 /// A full-queue refusal never fires while the queue has room: the
 /// regression guard for the ring's fullness predicate. The buggy
 /// form computed `pos - head` on the producer's snapshot of `tail`
-/// and a snapshot the consumer had already passed — the wrapping
+/// and a snapshot the consumer had already passed - the wrapping
 /// subtraction underflowed to a huge value, `try_push` refused the
 /// push, and `EventBus::publish` (which does not retry) dropped the
 /// event. The window needs nothing exotic: several publishers
 /// contending, a subscriber draining, and one producer preempted
 /// between its `tail` snapshot and the fullness check while the
-/// rest push and the consumer drains past that snapshot — an OS
+/// rest push and the consumer drains past that snapshot - an OS
 /// scheduler quantum landing anywhere in those two instructions.
 /// The flake it produced (`subscriber N got 399 events, expected
 /// 400`) surfaced on the riscv64 native runner and reproduced on
 /// x86_64 under repetition.
 ///
-/// The shape is `concurrent_publish_and_drain`'s — several
-/// publishers, several subscribers — with the volume raised so each
+/// The shape is `concurrent_publish_and_drain`'s - several
+/// publishers, several subscribers - with the volume raised so each
 /// round walks through many producer snapshots. With the capacity
 /// comfortably above the total, a legitimate full is impossible, so
 /// any nonzero `dropped_total` (or a short count) is a false full.
@@ -384,7 +384,7 @@ fn false_full_never_fires_when_the_consumer_passes_a_stalled_producer() {
     );
 }
 
-/// SPSC stress with in-order verification — a regression guard for
+/// SPSC stress with in-order verification - a regression guard for
 /// the ring's `head` / `tail` CAS ordering. The ring's `try_push`
 /// fullness pre-check reads `head` with `Acquire`; `try_pop`'s empty
 /// pre-check reads `tail` with `Acquire`. The CAS on both counters
@@ -393,7 +393,7 @@ fn false_full_never_fires_when_the_consumer_passes_a_stalled_producer() {
 /// used `Acquire`-only success (write half `Relaxed`); on weakly
 /// ordered memory (RISC-V RVWMO, ARM64) a producer could read a
 /// stale `head` and `try_push` would return `Err(v)` even though the
-/// consumer had freed the slot — `EventBus::publish` does not retry,
+/// consumer had freed the slot - `EventBus::publish` does not retry,
 /// so the event was dropped. x86_64's TSO hid the window; the
 /// riscv64 and s390x native CI runners do not.
 ///
@@ -401,8 +401,8 @@ fn false_full_never_fires_when_the_consumer_passes_a_stalled_producer() {
 /// concurrently on a bus whose capacity exceeds the total event
 /// count (the same shape `concurrent_publish_and_drain` above uses
 /// for the multi-publisher case). With capacity > total events, a
-/// legitimate full is impossible — the queue can hold every event
-/// the publisher emits — so any drop is a false full. The
+/// legitimate full is impossible - the queue can hold every event
+/// the publisher emits - so any drop is a false full. The
 /// subscriber verifies monotonic in-order delivery: every event's
 /// sequence equals the previous sequence plus one (mod 256), so a
 /// single dropped event surfaces as a gap assertion.
@@ -411,10 +411,10 @@ fn false_full_never_fires_when_the_consumer_passes_a_stalled_producer() {
 /// slow CI runners where the subscriber might briefly fall behind:
 /// the queue absorbs the burst without overflowing, and the
 /// subscriber catches up. The false-full bug does not depend on the
-/// queue being near-full — it depends on the producer's `pos`
+/// queue being near-full - it depends on the producer's `pos`
 /// snapshot of `tail` going stale while the consumer passes it
 /// (see `try_push`'s fullness note), which can happen at any queue
-/// depth — so the test still exercises the predicate the fix
+/// depth - so the test still exercises the predicate the fix
 /// establishes regardless.
 #[test]
 fn spsc_stress_no_drops_and_in_order_delivery() {
@@ -436,10 +436,10 @@ fn spsc_stress_no_drops_and_in_order_delivery() {
 
     // Subscriber: drain as fast as possible. The events are
     // PrefixAdvertised for 10.0.N.1 with N = i % 256, so the prefix's
-    // third octet is the sequence number — verify monotonic delivery
+    // third octet is the sequence number - verify monotonic delivery
     // (no reordering, no gaps). When the publisher signals shutdown
     // (after joining), do a final single-pass drain so any stragglers
-    // in the queue are observed before exit — the publisher has
+    // in the queue are observed before exit - the publisher has
     // joined, so no more events will land.
     let rx_thread = {
         let rx = rx.clone();
@@ -491,7 +491,7 @@ fn spsc_stress_no_drops_and_in_order_delivery() {
     };
 
     // Publisher: emit EVENTS events as fast as possible. The publish
-    // hot path does NOT retry on full — a false full drops the event
+    // hot path does NOT retry on full - a false full drops the event
     // and the assertion at the end fails. With capacity > total
     // events a legitimate full is impossible; any drop is a false
     // full.
@@ -535,10 +535,10 @@ fn counters_are_monotonic_and_exposed() {
     assert_eq!(bus.published_total(), 1);
     assert_eq!(bus.dropped_total(), 0);
 
-    // Publish without any subscriber — the event reaches the publish
+    // Publish without any subscriber - the event reaches the publish
     // path but is not accepted by any subscriber. `published_total`
     // ticks (the publisher accepted the event); `dropped_total` does
-    // not (there was no full subscriber to drop on — the list is
+    // not (there was no full subscriber to drop on - the list is
     // empty after pruning the disconnected sender from the previous
     // subscriber drop).
     drop(_rx);
@@ -575,7 +575,7 @@ fn recv_or_none_handles_timeout_and_disconnect() {
     let bus = EventBus::with_capacity(4);
     let rx = bus.subscribe();
 
-    // Timeout — no event within the deadline.
+    // Timeout - no event within the deadline.
     let start = std::time::Instant::now();
     let result = recv_or_none(&rx, Duration::from_millis(50));
     assert!(result.is_none(), "timeout returns None");
@@ -589,7 +589,7 @@ fn recv_or_none_handles_timeout_and_disconnect() {
     let result = recv_or_none(&rx, Duration::from_millis(50));
     assert!(result.is_some(), "event received");
 
-    // Disconnect — drop the bus (and its clone) so every sender is
+    // Disconnect - drop the bus (and its clone) so every sender is
     // gone.
     drop(bus);
     let result = recv_or_none(&rx, Duration::from_millis(50));
@@ -619,7 +619,7 @@ fn close_drains_then_disconnects_and_refuses_publishes() {
         (Some(RouterEvent::PrefixAdvertised(a)), Some(RouterEvent::PrefixAdvertised(b)))
             if a == Prefix::new_v4([10, 0, 0, 1], 32) && b == Prefix::new_v4([10, 0, 0, 2], 32)
     ));
-    // Queue empty + every sender dropped → Disconnected.
+    // Queue empty + every sender dropped -> Disconnected.
     assert!(matches!(
         rx.recv_timeout(Duration::from_millis(100)),
         Err(RecvTimeoutError::Disconnected)
@@ -658,7 +658,7 @@ fn close_is_idempotent_and_late_subscribers_see_disconnected() {
 }
 
 /// The counters survive `close`: `published_total` keeps the events
-/// accepted before the close, `dropped_total` keeps its count — a
+/// accepted before the close, `dropped_total` keeps its count - a
 /// metrics endpoint scraping after shutdown still reports the
 /// daemon's lifetime totals.
 #[test]
@@ -667,7 +667,7 @@ fn counters_survive_close() {
     let _rx = bus.subscribe();
     bus.publish(ev([10, 0, 0, 1], 32));
     bus.publish(ev([10, 0, 0, 2], 32));
-    // Capacity 2 full — the third publish drops on the subscriber.
+    // Capacity 2 full - the third publish drops on the subscriber.
     bus.publish(ev([10, 0, 0, 3], 32));
     bus.close();
     assert_eq!(bus.published_total(), 3);
@@ -676,14 +676,14 @@ fn counters_survive_close() {
 
 /// A `subscribe` that races with `close` must never return a
 /// subscriber whose `closed` flag stays false while the bus is
-/// closed — its `recv_timeout` would return `Timeout` forever
+/// closed - its `recv_timeout` would return `Timeout` forever
 /// instead of `Disconnected`, breaking the late-joiner contract the
 /// `close_is_idempotent_and_late_subscribers_see_disconnected` test
 /// pins for the close-then-subscribe case. The straightforward
 /// read-then-push pattern (read `closed` outside the write lock,
 /// then push) has a window where the read sees `false`, `close`
 /// runs in between, and the push lands in a list `close` had
-/// already cleared — the new subscriber's `closed` flag never
+/// already cleared - the new subscriber's `closed` flag never
 /// flips. The re-check under the write lock closes the window.
 ///
 /// The test runs many iterations with many concurrent subscriber
@@ -728,7 +728,7 @@ fn subscribe_concurrent_with_close_always_disconnects() {
     }
     assert_eq!(
         failures, 0,
-        "{failures} subscribers did not see Disconnected after close — \
+        "{failures} subscribers did not see Disconnected after close - \
          the subscribe/close race the re-check under the write lock closes"
     );
 }

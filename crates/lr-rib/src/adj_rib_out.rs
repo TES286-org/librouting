@@ -1,4 +1,4 @@
-//! Adj-RIB-Out — routes advertised to peers.
+//! Adj-RIB-Out - routes advertised to peers.
 
 use std::collections::BTreeMap;
 
@@ -6,9 +6,9 @@ use lr_core::rib::{Route, RouteKey, RouteOrigin};
 
 /// The advertised paths of one `(destination, route key)` slot.
 ///
-/// Single-path operation is the common case — pre-Add-Path peers hold
+/// Single-path operation is the common case - pre-Add-Path peers hold
 /// exactly one path per prefix, and an Add-Path peer's ranked set is
-/// one path for most prefixes most of the time — so the single path is
+/// one path for most prefixes most of the time - so the single path is
 /// stored inline. A one-entry `BTreeMap` instead costs a full leaf
 /// node allocation (eleven slots) per advertised prefix, which at
 /// full-table scale dominated the Adj-RIB-Out footprint. The second
@@ -17,7 +17,7 @@ use lr_core::rib::{Route, RouteKey, RouteOrigin};
 enum AdvertisedPaths {
     /// No advertised path. Occurs only inside [`AdjRibOut::suppress`],
     /// between removing the last path and the outer map dropping the
-    /// slot — no method leaves a `None` slot behind.
+    /// slot - no method leaves a `None` slot behind.
     None,
     /// Exactly one advertised path under its transmit path identifier.
     Single((u32, Route)),
@@ -43,7 +43,7 @@ impl AdvertisedPaths {
     }
 
     /// Remove one path. The slot reports emptiness so the caller drops
-    /// the outer entry — the `None` variant never escapes
+    /// the outer entry - the `None` variant never escapes
     /// [`AdjRibOut::suppress`].
     fn remove(&mut self, tx_path_id: u32) -> (Option<Route>, bool) {
         match self {
@@ -106,7 +106,7 @@ impl AdvertisedPaths {
     }
 }
 
-/// The iterator [`AdvertisedPaths::routes`] returns — `None`, one
+/// The iterator [`AdvertisedPaths::routes`] returns - `None`, one
 /// borrowed route, or a map's values iterator.
 enum PathsIter<'a> {
     None,
@@ -188,10 +188,10 @@ impl AdjRibOut {
     }
 
     /// Every key of `dest` belonging to `family`, with its advertised
-    /// path identifiers — the withdrawal bookkeeping for table refreshes.
+    /// path identifiers - the withdrawal bookkeeping for table refreshes.
     ///
     /// Range-bounded to the destination's slot in the `(dest, key)`
-    /// ordering — the previous `iter().filter()` shape scanned the whole
+    /// ordering - the previous `iter().filter()` shape scanned the whole
     /// Adj-RIB-Out to find one peer's slice of it. Family filtering happens
     /// after the range bounds.
     pub fn advertised_keys(
@@ -210,7 +210,7 @@ impl AdjRibOut {
     ///
     /// Bounding the range with the absolute RouteKey extremes (rather
     /// than an IPv4-unicast ceiling) keeps IPv6, labelled-unicast and
-    /// source-specific keys visible — the old v4-only upper bound hid
+    /// source-specific keys visible - the old v4-only upper bound hid
     /// them, silently skipping the outbound bookkeeping for IPv6 paths.
     pub fn iter_for<'a>(&'a self, dest: RouteOrigin) -> impl Iterator<Item = &'a Route> + 'a {
         self.inner
@@ -228,7 +228,7 @@ impl AdjRibOut {
         self.inner.clear();
     }
     /// Drop every route advertised to `dest`. Range-bounded to the
-    /// destination's slot in the `(dest, key)` ordering — the old
+    /// destination's slot in the `(dest, key)` ordering - the old
     /// `keys().filter()` shape scanned the whole Adj-RIB-Out to clear
     /// one peer's slice of it.
     pub fn clear_for(&mut self, dest: RouteOrigin) {
@@ -340,7 +340,7 @@ mod tests {
     }
 
     /// `advertised_keys` returns exactly the keys `dest` was advertised
-    /// under `family`, across every peer in the table — the range bound
+    /// under `family`, across every peer in the table - the range bound
     /// to the destination's slot in the `(dest, key)` ordering ensures
     /// other destinations are never visited.
     #[test]
@@ -377,7 +377,7 @@ mod tests {
 
     /// The slot transitions between the inline single-path form and the
     /// multi-path map: a second distinct transmit path identifier
-    /// promotes, and suppressing back to one path demotes — every query
+    /// promotes, and suppressing back to one path demotes - every query
     /// sees the same paths whichever form the slot is in.
     #[test]
     fn slot_promotes_and_demotes_between_single_and_multi() {
@@ -413,7 +413,7 @@ mod tests {
     }
 
     /// Advertising the same transmit path identifier twice replaces the
-    /// stored route — the Adj-RIB-Out keeps the attributes the last
+    /// stored route - the Adj-RIB-Out keeps the attributes the last
     /// advertisement carried, in either slot form.
     #[test]
     fn re_advertising_the_same_path_id_replaces() {
@@ -443,7 +443,7 @@ mod tests {
     }
 
     /// Suppressing an identifier the slot does not hold changes nothing
-    /// — in either form, and the empty slot left by a full suppress is
+    /// -- in either form, and the empty slot left by a full suppress is
     /// not observable through any query.
     #[test]
     fn suppressing_an_absent_path_id_is_inert() {

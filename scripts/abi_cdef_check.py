@@ -8,7 +8,7 @@ carries a hand-maintained copy of every struct declaration inside the
 ``_HEADER`` cdef string, and cffi sizes every ``ffi.new`` buffer from
 that copy. A struct whose transcription drops a trailing inline array
 (the ``next_hops[LR_OSPF_MAX_NEXTHOPS]`` class of drift) makes cffi
-allocate a buffer far smaller than the C side writes — silent heap
+allocate a buffer far smaller than the C side writes - silent heap
 corruption, not a wrong value.
 
 This script re-parses the header with :mod:`abi_parse` (so the check
@@ -23,7 +23,7 @@ name, resolved array dimension and function-pointer flag. It fails on:
   resolved through each side's own define table.
 
 Structs the header declares but the cdef does not carry are not an
-error — the cdef only needs the types its function declarations
+error - the cdef only needs the types its function declarations
 reference, and cffi itself rejects an undeclared type.
 
 Exit code 1 on any finding. Run from the repository root:
@@ -43,7 +43,7 @@ import abi_parse  # noqa: E402
 FFI_PY = ROOT / "bindings" / "lr-python" / "src" / "librouting" / "_ffi.py"
 
 # `typedef struct <name> { ... } lr_x_t;` and `struct lr_x_t { ... };`
-# — the two declaration forms the cdef uses for value structs. The
+# - the two declaration forms the cdef uses for value structs. The
 # typedef form names the handle after the closing brace (captured by
 # the second group); the plain form names it in the tag.
 CDEF_STRUCT = re.compile(
@@ -145,7 +145,7 @@ def diff_structs(
             reordered = sorted(h_names) == sorted(c_names)
             if missing:
                 findings.append(
-                    f"{handle}: the cdef is missing field(s) {missing} — "
+                    f"{handle}: the cdef is missing field(s) {missing} - "
                     "cffi allocates a struct smaller than the C side writes")
             if extra:
                 findings.append(
@@ -153,7 +153,7 @@ def diff_structs(
                     "header does not declare")
             if reordered and not missing and not extra:
                 findings.append(
-                    f"{handle}: field order differs — "
+                    f"{handle}: field order differs - "
                     f"header {h_names} vs cdef {c_names}")
             if missing or extra or reordered:
                 continue

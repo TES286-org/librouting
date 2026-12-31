@@ -1,4 +1,4 @@
-//! OSPF SR / SRv6 database FFI — `lr_ospf_sr_db_*` / `lr_ospf_srv6_db_*`.
+//! OSPF SR / SRv6 database FFI - `lr_ospf_sr_db_*` / `lr_ospf_srv6_db_*`.
 //!
 //! Mirrors the public Rust API of `lr_ospf::srdb::SrDatabase` (RFC 8665
 //! reception) and `lr_ospf::srv6db::Srv6Database` (RFC 9513 reception)
@@ -8,12 +8,12 @@
 //! # Surface
 //!
 //! SrDatabase:
-//! - `lr_ospf_sr_db_new` — `SrDatabase::from_lsdb(lsdb)` projection.
-//! - `lr_ospf_sr_db_free` — drop the boxed SrDatabase.
+//! - `lr_ospf_sr_db_new` - `SrDatabase::from_lsdb(lsdb)` projection.
+//! - `lr_ospf_sr_db_free` - drop the boxed SrDatabase.
 //!
 //! Srv6Database:
-//! - `lr_ospf_srv6_db_new` — `Srv6Database::from_lsdb(lsdb)` projection.
-//! - `lr_ospf_srv6_db_free` — drop the boxed Srv6Database.
+//! - `lr_ospf_srv6_db_new` - `Srv6Database::from_lsdb(lsdb)` projection.
+//! - `lr_ospf_srv6_db_free` - drop the boxed Srv6Database.
 //!
 //! The `label_for` (SrDatabase) and `node` / `end_sids` (Srv6Database)
 //! methods take SpfResult references or return trait iterators that
@@ -53,7 +53,7 @@ unsafe fn unbox_sr_db(db: lr_ospf_sr_db_t) -> Option<Box<SrDatabase>> {
 }
 
 /// Construct an `SrDatabase` by projecting from `lsdb`. The LSDB is
-/// borrowed for the duration of the call only — the projection is
+/// borrowed for the duration of the call only - the projection is
 /// deep (the database owns its own copy of the relevant LSAs).
 ///
 /// # Safety

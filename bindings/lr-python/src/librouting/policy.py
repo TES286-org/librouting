@@ -240,7 +240,7 @@ def value_truthy(value_kind: int) -> bool:
     truthy (``ip``, ``prefix``, ``asn``, ``community-pattern``,
     ``protocol``, ``roa-state``). Content-dependent kinds (``int``:
     0 is falsy; ``string`` and the sequence kinds: empty is falsy;
-    ``bool``) answer False — the value a filter actually holds is not
+    ``bool``) answer False - the value a filter actually holds is not
     visible at this boundary. ``value_kind`` is one of the
     ``VALUE_*`` constants."""
     return bool(get_lib().lr_policy_value_truthy(int(value_kind)))
@@ -255,7 +255,7 @@ def binary_op_precedence(op: int) -> int:
 
 def route_field_is_settable(kind: int) -> bool:
     """True when the route field is assignable in the filter DSL
-    (``bgp.local_pref = 100;``) — the exact predicate the parser
+    (``bgp.local_pref = 100;``) - the exact predicate the parser
     enforces. ``kind`` is one of the ``ROUTE_FIELD_*`` constants."""
     return bool(get_lib().lr_policy_route_field_is_settable(int(kind)))
 
@@ -299,7 +299,7 @@ class Route:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed ``lr_route_t`` WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         r = cls.__new__(cls)
@@ -328,7 +328,7 @@ class Route:
             raise LrError(f"lr_route_set_next_hop failed (rc={rc}): {last_error()}")
 
     def next_hop(self) -> bytes | None:
-        """Read the route's next hop (RFC 4271 §5.1.3). Returns the
+        """Read the route's next hop (RFC 4271 section 5.1.3). Returns the
         4- or 16-byte address, or ``None`` when the attribute is
         absent. The address length signals the family: 4 bytes for
         IPv4, 16 bytes for IPv6."""
@@ -376,7 +376,7 @@ class Route:
             raise LrError(f"lr_route_set_origin failed (rc={rc}): {last_error()}")
 
     def origin(self) -> int | None:
-        """Read the BGP ORIGIN (RFC 4271 §5.1.1): 0 IGP, 1 EGP, 2
+        """Read the BGP ORIGIN (RFC 4271 section 5.1.1): 0 IGP, 1 EGP, 2
         INCOMPLETE. Returns ``None`` when the attribute is absent."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_origin(self._ptr, out)
@@ -529,14 +529,15 @@ class Route:
             raise LrError(f"lr_route_tag failed (rc={rc}): {last_error()}")
         return int(out[0])
 
-    # ---- Per-route BGP / Babel / OSPF attribute readers (RFC 4271
-    # §5.1, RFC 4456 §8, RFC 6514 §5, RFC 7311, RFC 9231 §4, RFC 8966
-    # §3.2/§4.6.9, RFC 2328 §16 / RFC 5340 §4.1). Mirrors the
-    # `lr_route_*` C ABI surface in crates/lr-ffi/src/route_attrs.rs. ----
+    # ---- Per-route BGP / Babel / OSPF attribute readers (RFC 4271 section 5.1,
+    # RFC 4456 section 8, RFC 6514 section 5, RFC 7311, RFC 9231 section 4, RFC
+    # 8966 section 3.2/section 4.6.9, RFC 2328 section 16 / RFC 5340 section
+    # 4.1). Mirrors the `lr_route_*` C ABI surface in
+    # crates/lr-ffi/src/route_attrs.rs. ----
 
     def atomic_aggregate(self) -> bool:
         """True when the route carries an ATOMIC_AGGREGATE (RFC 4271
-        §5.1.6)."""
+        section 5.1.6)."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_atomic_aggregate(self._ptr, out)
         if rc != 0:
@@ -544,7 +545,7 @@ class Route:
         return bool(out[0])
 
     def originator_id(self) -> bytes | None:
-        """The ORIGINATOR_ID (RFC 4456 §8) — 4-byte IPv4. Returns
+        """The ORIGINATOR_ID (RFC 4456 section 8) - 4-byte IPv4. Returns
         ``None`` when the attribute is absent."""
         addr = ffi.new("uint8_t[4]")
         present = ffi.new("uint8_t*")
@@ -556,7 +557,7 @@ class Route:
         return bytes(addr[0:4])
 
     def has_cluster_list(self) -> bool:
-        """True when the route carries a CLUSTER_LIST (RFC 4456 §8)."""
+        """True when the route carries a CLUSTER_LIST (RFC 4456 section 8)."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_has_cluster_list(self._ptr, out)
         if rc != 0:
@@ -564,7 +565,7 @@ class Route:
         return bool(out[0])
 
     def cluster_list(self) -> list[bytes]:
-        """The CLUSTER_LIST (RFC 4456 §8) — flat 4-byte IPv4
+        """The CLUSTER_LIST (RFC 4456 section 8) - flat 4-byte IPv4
         Cluster-IDs."""
         n = ffi.new("uintptr_t*")
         rc = get_lib().lr_route_cluster_list_len(self._ptr, n)
@@ -580,7 +581,7 @@ class Route:
         return out
 
     def has_otc(self) -> bool:
-        """True when the route carries an OTC attribute (RFC 9231 §4)."""
+        """True when the route carries an OTC attribute (RFC 9231 section 4)."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_has_otc(self._ptr, out)
         if rc != 0:
@@ -588,7 +589,7 @@ class Route:
         return bool(out[0])
 
     def otc(self) -> int | None:
-        """The OTC value (RFC 9231 §4). Returns ``None`` when absent."""
+        """The OTC value (RFC 9231 section 4). Returns ``None`` when absent."""
         out = ffi.new("uint32_t*")
         present = ffi.new("uint8_t*")
         rc = get_lib().lr_route_otc(self._ptr, out, present)
@@ -618,8 +619,8 @@ class Route:
         return int(out[0])
 
     def has_aggregator(self) -> bool:
-        """True when the route carries an AGGREGATOR (RFC 4271 §5.1.7 /
-        RFC 6793 §4)."""
+        """True when the route carries an AGGREGATOR (RFC 4271 section 5.1.7 /
+        RFC 6793 section 4)."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_has_aggregator(self._ptr, out)
         if rc != 0:
@@ -627,7 +628,8 @@ class Route:
         return bool(out[0])
 
     def aggregator_asn(self) -> int | None:
-        """The AGGREGATOR AS number (RFC 4271 §5.1.7 / RFC 6793 §4).
+        """The AGGREGATOR AS number (RFC 4271 section 5.1.7 / RFC 6793 section
+        4).
         Returns ``None`` when absent."""
         out = ffi.new("uint32_t*")
         present = ffi.new("uint8_t*")
@@ -639,8 +641,8 @@ class Route:
         return int(out[0])
 
     def aggregator_speaker(self) -> bytes | None:
-        """The AGGREGATOR speaker IPv4 address (RFC 4271 §5.1.7 /
-        RFC 6793 §4). 4 bytes. Returns ``None`` when absent."""
+        """The AGGREGATOR speaker IPv4 address (RFC 4271 section 5.1.7 /
+        RFC 6793 section 4). 4 bytes. Returns ``None`` when absent."""
         addr = ffi.new("uint8_t[4]")
         present = ffi.new("uint8_t*")
         rc = get_lib().lr_route_aggregator_speaker(self._ptr, addr, present)
@@ -652,7 +654,7 @@ class Route:
 
     def has_pmsi_tunnel(self) -> bool:
         """True when the route carries a PMSI_TUNNEL attribute
-        (RFC 6514 §5)."""
+        (RFC 6514 section 5)."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_has_pmsi_tunnel(self._ptr, out)
         if rc != 0:
@@ -660,7 +662,7 @@ class Route:
         return bool(out[0])
 
     def pmsi_tunnel_flags(self) -> int | None:
-        """The PMSI_TUNNEL flags (RFC 6514 §5). Returns ``None`` when
+        """The PMSI_TUNNEL flags (RFC 6514 section 5). Returns ``None`` when
         absent."""
         flags = ffi.new("uint8_t*")
         present = ffi.new("uint8_t*")
@@ -672,7 +674,7 @@ class Route:
         return int(flags[0])
 
     def as_sequence(self) -> list[int]:
-        """The flat AS_SEQUENCE (RFC 4271 §5.1.2) — sets flattened in
+        """The flat AS_SEQUENCE (RFC 4271 section 5.1.2) - sets flattened in
         order."""
         n = ffi.new("uintptr_t*")
         rc = get_lib().lr_route_as_sequence_len(self._ptr, n)
@@ -689,14 +691,14 @@ class Route:
 
     def set_as_sequence(self, asns: list[int]) -> None:
         """Replace the route's AS_PATH with a flat AS_SEQUENCE (RFC 4271
-        §5.1.2). The previous AS_PATH is overwritten."""
+        section 5.1.2). The previous AS_PATH is overwritten."""
         arr = ffi.new("uint32_t[]", [int(a) for a in asns]) if asns else ffi.NULL
         rc = get_lib().lr_route_set_as_sequence(self._ptr, arr, len(asns))
         if rc != 0:
             raise LrError(f"lr_route_set_as_sequence failed (rc={rc}): {last_error()}")
 
     def prepend_as(self, asn: int) -> None:
-        """Prepend ``asn`` to the route's AS_PATH (RFC 4271 §5.1.2 — the
+        """Prepend ``asn`` to the route's AS_PATH (RFC 4271 section 5.1.2 - the
         standard eBGP AS_PATH prepend action)."""
         rc = get_lib().lr_route_prepend_as(self._ptr, int(asn))
         if rc != 0:
@@ -704,7 +706,7 @@ class Route:
 
     def remove_community(self, asn: int, value: int) -> None:
         """Remove ``community`` from the COMMUNITIES attribute (RFC 1997
-        §4). No-op when the route carries no COMMUNITIES or the
+        section 4). No-op when the route carries no COMMUNITIES or the
         community is not present."""
         rc = get_lib().lr_route_remove_community(self._ptr, int(asn), int(value))
         if rc != 0:
@@ -712,7 +714,7 @@ class Route:
 
     def has_babel_metric(self) -> bool:
         """True when the route carries a Babel metric attribute (RFC 8966
-        §3.2)."""
+        section 3.2)."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_has_babel_metric(self._ptr, out)
         if rc != 0:
@@ -720,7 +722,8 @@ class Route:
         return bool(out[0])
 
     def babel_metric(self) -> int | None:
-        """The Babel primary metric (RFC 8966 §3.2 + §3.4.3). Returns
+        """The Babel primary metric (RFC 8966 section 3.2 + section 3.4.3).
+        Returns
         ``None`` when absent."""
         out = ffi.new("uint32_t*")
         present = ffi.new("uint8_t*")
@@ -741,7 +744,8 @@ class Route:
         return bool(out[0])
 
     def babel_seqno(self) -> int | None:
-        """The Babel sequence number (RFC 8966 §3.2 + §4.6.9). Returns
+        """The Babel sequence number (RFC 8966 section 3.2 + section 4.6.9).
+        Returns
         ``None`` when absent."""
         out = ffi.new("uint16_t*")
         present = ffi.new("uint8_t*")
@@ -761,7 +765,7 @@ class Route:
         return bool(out[0])
 
     def babel_router_id(self) -> bytes | None:
-        """The Babel router-id (RFC 8966 §3.2 + §4.6.9), 8 bytes
+        """The Babel router-id (RFC 8966 section 3.2 + section 4.6.9), 8 bytes
         big-endian. Returns ``None`` when absent."""
         rid = ffi.new("uint8_t[8]")
         present = ffi.new("uint8_t*")
@@ -774,7 +778,7 @@ class Route:
 
     def has_ospf_metric1(self) -> bool:
         """True when the route carries an OSPF metric1 attribute (RFC 2328
-        §16)."""
+        section 16)."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_has_ospf_metric1(self._ptr, out)
         if rc != 0:
@@ -782,7 +786,7 @@ class Route:
         return bool(out[0])
 
     def ospf_metric1(self) -> int | None:
-        """The OSPF primary metric (RFC 2328 §16 / RFC 5340 §4.1).
+        """The OSPF primary metric (RFC 2328 section 16 / RFC 5340 section 4.1).
         Returns ``None`` when absent."""
         out = ffi.new("uint32_t*")
         present = ffi.new("uint8_t*")
@@ -802,8 +806,8 @@ class Route:
         return bool(out[0])
 
     def ospf_metric2(self) -> int | None:
-        """The OSPF type-2 external metric (RFC 2328 §16.4 / RFC 5340
-        §4.8.5). Returns ``None`` when absent."""
+        """The OSPF type-2 external metric (RFC 2328 section 16.4 / RFC 5340
+        section 4.8.5). Returns ``None`` when absent."""
         out = ffi.new("uint32_t*")
         present = ffi.new("uint8_t*")
         rc = get_lib().lr_route_ospf_metric2(self._ptr, out, present)
@@ -822,8 +826,9 @@ class Route:
         return bool(out[0])
 
     def ospf_tag(self) -> int | None:
-        """The OSPF external route tag (RFC 2328 §A.4.5 / RFC 3101 §2.3
-        / RFC 5340 §A.4.7 T bit / RFC 8362 External-Prefix sub-TLV 3).
+        """The OSPF external route tag (RFC 2328 section A.4.5 / RFC 3101
+        section 2.3
+        / RFC 5340 section A.4.7 T bit / RFC 8362 External-Prefix sub-TLV 3).
         Returns ``None`` when absent."""
         out = ffi.new("uint32_t*")
         present = ffi.new("uint8_t*")
@@ -843,7 +848,8 @@ class Route:
         return bool(out[0])
 
     def ospf_router_id(self) -> int | None:
-        """The OSPF advertising router (RFC 2328 §A.4 / RFC 5340 §A.4).
+        """The OSPF advertising router (RFC 2328 section A.4 / RFC 5340 section
+        A.4).
         Returns ``None`` when absent."""
         out = ffi.new("uint32_t*")
         present = ffi.new("uint8_t*")
@@ -854,17 +860,17 @@ class Route:
             return None
         return int(out[0])
 
-    # ----- LRXP exchange-plane record access (design §4–§5) -----
+    # ----- LRXP exchange-plane record access (design sections 4-5) -----
     #
     # The lr_route_lrxp_* C ABI surface is always compiled (the C ABI
     # header declares it unconditionally). When the underlying
     # `exchange-plane` feature is off, every reader returns the same
     # "absent / 0 / false" defaults it would return for a route that
-    # simply carries no LRXP attribute — see
+    # simply carries no LRXP attribute - see
     # crates/lr-ffi/src/route_attrs.rs.
 
     def lrxp_store_kind(self) -> int | None:
-        """The LRXP store-kind tag (design §4): 1 = verified record
+        """The LRXP store-kind tag (design section 4): 1 = verified record
         set, 2 = partial-raw. Returns ``None`` when the route carries
         no LRXP attribute at all."""
         out = ffi.new("uint8_t*")
@@ -878,7 +884,7 @@ class Route:
 
     def lrxp_verified(self) -> bool:
         """True when the route carries a verified LRXP record set
-        (design §4)."""
+        (design section 4)."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_lrxp_verified(self._ptr, out)
         if rc != 0:
@@ -887,7 +893,7 @@ class Route:
 
     def lrxp_partial_transit(self) -> bool:
         """True when the route carries partial-transit LRXP forwarding
-        material (design §4)."""
+        material (design section 4)."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_lrxp_partial_transit(self._ptr, out)
         if rc != 0:
@@ -896,7 +902,7 @@ class Route:
 
     def lrxp_hint_rank(self) -> int:
         """The sender's best-path rank for this path among its
-        alternates (design §5.1: 1 = the path the sender itself uses).
+        alternates (design section 5.1: 1 = the path the sender itself uses).
         ``0`` when the route carries no verified hint record."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_lrxp_hint_rank(self._ptr, out)
@@ -906,7 +912,7 @@ class Route:
 
     def lrxp_hint_damp_fom(self) -> int:
         """The sender's route-flap figure of merit for the prefix
-        (design §5.1: 0 when damping is off). ``0`` when the route
+        (design section 5.1: 0 when damping is off). ``0`` when the route
         carries no verified hint record."""
         out = ffi.new("uint16_t*")
         rc = get_lib().lr_route_lrxp_hint_damp_fom(self._ptr, out)
@@ -916,7 +922,7 @@ class Route:
 
     def lrxp_hint_igp_cost(self) -> int:
         """The sender's IGP cost from its decision point to this path's
-        next hop (design §5.1). ``0`` when the route carries no
+        next hop (design section 5.1). ``0`` when the route carries no
         verified hint record."""
         out = ffi.new("uint32_t*")
         rc = get_lib().lr_route_lrxp_hint_igp_cost(self._ptr, out)
@@ -926,7 +932,7 @@ class Route:
 
     def lrxp_policy_role(self) -> int:
         """The sender's RFC 9234 role claim for this session (design
-        §5.2): 0 = provider, 1 = customer, 2 = RS, 3 = RS-client, 4
+        section 5.2): 0 = provider, 1 = customer, 2 = RS, 3 = RS-client, 4
         = peer, 255 = unspecified. ``255`` when the route carries no
         verified policy record."""
         out = ffi.new("uint8_t*")
@@ -937,7 +943,7 @@ class Route:
 
     def lrxp_origin_as(self) -> int:
         """The origin AS the attestation authorises for this
-        announcement set (design §5.3). ``0`` when the route carries
+        announcement set (design section 5.3). ``0`` when the route carries
         no verified origin record."""
         out = ffi.new("uint32_t*")
         rc = get_lib().lr_route_lrxp_origin_as(self._ptr, out)
@@ -947,8 +953,8 @@ class Route:
 
     def lrxp_origin_max_valid_len(self) -> int:
         """The maximum prefix length the origin authorises for this
-        announcement set (design §5.3: the ROA maxLength idea, RFC
-        6811 §3, without the PKI). ``0`` when the route carries no
+        announcement set (design section 5.3: the ROA maxLength idea, RFC
+        6811 section 3, without the PKI). ``0`` when the route carries no
         verified origin record."""
         out = ffi.new("uint8_t*")
         rc = get_lib().lr_route_lrxp_origin_max_valid_len(self._ptr, out)
@@ -958,7 +964,7 @@ class Route:
 
     def lrxp_origin_expiry(self) -> int:
         """The absolute timestamp after which downstream speakers stop
-        trusting the record (design §5.3). ``0`` when the route
+        trusting the record (design section 5.3). ``0`` when the route
         carries no verified origin record."""
         out = ffi.new("uint32_t*")
         rc = get_lib().lr_route_lrxp_origin_expiry(self._ptr, out)
@@ -1104,7 +1110,7 @@ class CommunityEntry:
 class ExtCommunity:
     """One RFC 4360 extended community: the kind byte, the subtype
     byte and the six value octets in wire order. The kind byte picks
-    the value layout — build one with :func:`ext_community_two_octet_as`,
+    the value layout - build one with :func:`ext_community_two_octet_as`,
     :func:`ext_community_ipv4`, :func:`ext_community_four_octet_as` or
     :func:`ext_community_opaque` instead of assembling ``value`` by
     hand."""
@@ -1134,19 +1140,19 @@ class ExtCommunity:
         return f"ExtCommunity(kind={self.kind:#04x}, subtype={self.subtype:#04x}, value={self.value.hex()})"
 
     def transitive(self) -> bool:
-        """The kind byte's non-transitive bit (RFC 4360 §3.1-§3.3)."""
+        """The kind byte's non-transitive bit (RFC 4360 sections 3.1-3.3)."""
         return self.kind & 0x40 == 0
 
 
 def ext_community_two_octet_as(kind: int, subtype: int, asn: int, local: int) -> ExtCommunity:
-    """The two-octet-AS-specific form (RFC 4360 §3.1)."""
+    """The two-octet-AS-specific form (RFC 4360 section 3.1)."""
     return ExtCommunity(
         kind, subtype, int(asn).to_bytes(2, "big") + int(local).to_bytes(4, "big")
     )
 
 
 def ext_community_ipv4(kind: int, subtype: int, addr, local: int) -> ExtCommunity:
-    """The IPv4-address-specific form (RFC 4360 §3.2). ``addr`` is
+    """The IPv4-address-specific form (RFC 4360 section 3.2). ``addr`` is
     dotted-quad text or a 4-tuple of octets."""
     if isinstance(addr, str):
         parts = [int(x) for x in addr.split(".")]
@@ -1160,14 +1166,14 @@ def ext_community_ipv4(kind: int, subtype: int, addr, local: int) -> ExtCommunit
 
 
 def ext_community_four_octet_as(kind: int, subtype: int, asn: int, local: int) -> ExtCommunity:
-    """The four-octet-AS-specific form (RFC 5668 §2)."""
+    """The four-octet-AS-specific form (RFC 5668 section 2)."""
     return ExtCommunity(
         kind, subtype, int(asn).to_bytes(4, "big") + int(local).to_bytes(2, "big")
     )
 
 
 def ext_community_opaque(kind: int, subtype: int, value: bytes) -> ExtCommunity:
-    """The opaque form (RFC 4360 §3.3)."""
+    """The opaque form (RFC 4360 section 3.3)."""
     return ExtCommunity(kind, subtype, value)
 
 
@@ -1236,7 +1242,7 @@ class Resolver:
         return int(rc)
 
 
-# ===== D5.2 — Filter DSL: compile / evaluate / free =====
+# ===== D5.2 - Filter DSL: compile / evaluate / free =====
 
 FILTER_ACCEPT = 0
 FILTER_REJECT = 1
@@ -1248,7 +1254,7 @@ __all__ += ["CompiledFilter", "compile_filter", "FILTER_ACCEPT", "FILTER_REJECT"
 class FilterContext:
     """An owned ``lr_filter_context_t`` callback table.
 
-    Every field may be ``None`` (the default — built-in route-backed
+    Every field may be ``None`` (the default - built-in route-backed
     behaviour). Setting any field to a Python callable wires that
     callable into the C callback table so the filter VM calls back
     into Python instead of reading the route directly. The C++ RAII
@@ -1340,7 +1346,7 @@ class FilterContext:
 
     def set_bgp_origin(self, fn) -> None:
         """Install a ``bgp_origin`` reader. ``fn`` takes the route
-        handle and returns ``int | None`` (0/1/2 per RFC 4271 §5.1.1)."""
+        handle and returns ``int | None`` (0/1/2 per RFC 4271 section 5.1.1)."""
         def trampoline(_ud, _r, out):
             v = fn(_r)
             if v is None:
@@ -1354,7 +1360,7 @@ class FilterContext:
 
 
 class CompiledFilter:
-    """An owned compiled filter (the D3.7 stack VM — the same hot
+    """An owned compiled filter (the D3.7 stack VM - the same hot
     path the daemon executes per route)."""
 
     def __init__(self, name: str, body: str):
@@ -1390,14 +1396,14 @@ class CompiledFilter:
         built-in route-backed context is used (attribute reads/writes
         hit the route directly; ``roa.state`` is not-found). Pass a
         :class:`FilterContext` to override individual attribute
-        readers — most commonly ``roa_state`` for RFC 6811 testing.
+        readers - most commonly ``roa_state`` for RFC 6811 testing.
 
         Returns ``(verdict, reason)`` where ``verdict`` is
         ``FILTER_ACCEPT`` / ``FILTER_REJECT`` / ``FILTER_FALLTHROUGH``
         and ``reason`` is the optional ``reject with`` payload. A
         runtime error (undefined variable, type error, overflow)
         evaluates to ``FILTER_REJECT`` with the error text as the
-        reason — a broken filter fails closed, it never accepts."""
+        reason - a broken filter fails closed, it never accepts."""
         verdict = ffi.new("int32_t*")
         reason = ffi.new("lr_bytes_t*")
         ctx = context._as_cptr if context is not None else ffi.NULL

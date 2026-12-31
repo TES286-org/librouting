@@ -1,38 +1,38 @@
-//! BGP peer FSM FFI (RFC 4271 §8).
+//! BGP peer FSM FFI (RFC 4271 section 8).
 //!
 //! Mirrors the public Rust API of `lr_bgp::fsm::{BgpPeer, BgpState,
 //! BgpEvent, BgpAction}` and `lr_bgp::peer::PeerConfig` so an
 //! embedder can drive a single BGP peer FSM without going through
 //! the daemon's `DefaultRouter`. The BGP FSM was previously
-//! invisible across the C ABI at the FSM granularity — only the
+//! invisible across the C ABI at the FSM granularity - only the
 //! stateless codec (`lr_bgp_decode` / `lr_bgp_encode_*`) was
 //! exposed.
 //!
 //! # Surface
 //!
-//! - `lr_bgp_peer_new` — construct a `BgpPeer` from (local_as,
+//! - `lr_bgp_peer_new` - construct a `BgpPeer` from (local_as,
 //!   peer_as, local_bgp_id, hold_time, keepalive, asn4). Returns an
 //!   opaque boxed handle.
-//! - `lr_bgp_peer_free` — drop the handle (safe on NULL).
-//! - `lr_bgp_peer_state` — read the current FSM state as one of the
+//! - `lr_bgp_peer_free` - drop the handle (safe on NULL).
+//! - `lr_bgp_peer_state` - read the current FSM state as one of the
 //!   `LR_BGP_STATE_*` constants.
-//! - `lr_bgp_peer_is_established` — 1 when the peer is in Established.
-//! - `lr_bgp_peer_peer_bgp_id` — read the negotiated peer BGP id
+//! - `lr_bgp_peer_is_established` - 1 when the peer is in Established.
+//! - `lr_bgp_peer_peer_bgp_id` - read the negotiated peer BGP id
 //!   (returns 1/0 for presence; the id is written to `*out`).
-//! - `lr_bgp_peer_peer_as` — read the negotiated peer AS.
-//! - `lr_bgp_peer_negotiated_hold_time` — read the negotiated hold
+//! - `lr_bgp_peer_peer_as` - read the negotiated peer AS.
+//! - `lr_bgp_peer_negotiated_hold_time` - read the negotiated hold
 //!   time (seconds).
-//! - `lr_bgp_peer_feed_bytes` — feed inbound wire bytes into the
+//! - `lr_bgp_peer_feed_bytes` - feed inbound wire bytes into the
 //!   peer's stream-decoder; the resulting outbound bytes are
 //!   appended to the peer's drain buffer (use
 //!   `lr_bgp_peer_drain_outgoing` to read them).
-//! - `lr_bgp_peer_drain_outgoing` — drain the peer's outbound byte
+//! - `lr_bgp_peer_drain_outgoing` - drain the peer's outbound byte
 //!   buffer (returns `lr_bytes_t` the caller frees via
 //!   `lr_bytes_free`).
 //! - `lr_bgp_peer_step_manual_start` / `_manual_stop` /
 //!   `_transport_open` / `_transport_close` / `_timer_connect_retry`
 //!   / `_timer_hold_expired` / `_timer_keepalive` / `_timer_idle_hold`
-//!   — drive the FSM with one of the named events. Outbound bytes /
+//!   -- drive the FSM with one of the named events. Outbound bytes /
 //!   timer actions accumulate; use `lr_bgp_peer_drain_outgoing` to
 //!   read them.
 //!
@@ -105,10 +105,10 @@ unsafe fn unbox_peer(r: lr_bgp_peer_t) -> Option<Box<BgpPeer>> {
 // ---- BgpPeer surface ----
 
 /// Construct a `BgpPeer` from the BGP-4 mandatory parameters (RFC
-/// 4271 §4.2, §8). Returns NULL on a panic.
+/// 4271 section 4.2, section 8). Returns NULL on a panic.
 ///
 /// `local_bgp_id` is the 32-bit BGP identifier (network byte order
-/// is irrelevant — the value is stored as a `u32` and the codec
+/// is irrelevant - the value is stored as a `u32` and the codec
 /// writes it big-endian on the wire).
 ///
 /// `hold_time` is the seconds the peer proposes for the hold timer;
@@ -268,7 +268,7 @@ pub unsafe extern "C" fn lr_bgp_peer_negotiated_hold_time(r: lr_bgp_peer_t) -> u
 /// Feed inbound wire bytes into the peer's stream-decoder. The
 /// resulting outbound bytes (OPEN / KEEPALIVE / UPDATE /
 /// NOTIFICATION responses) are appended to the peer's drain buffer
-/// — use [`lr_bgp_peer_drain_outgoing`] to read them.
+/// -- use [`lr_bgp_peer_drain_outgoing`] to read them.
 ///
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL handle, -5
 /// (`LR_ERR_CODEC`) on a parse error (the last-error string is set).
@@ -335,12 +335,12 @@ pub unsafe extern "C" fn lr_bgp_peer_drain_outgoing(r: lr_bgp_peer_t, out: *mut 
 // ---- FSM event drivers ----
 //
 // Each `lr_bgp_peer_step_*` function drives the FSM with one of the
-// named events (RFC 4271 §8.1.2). The resulting BgpAction Vec is
-// dropped — the side effects the embedder cares about (outbound
+// named events (RFC 4271 section 8.1.2). The resulting BgpAction Vec is
+// dropped - the side effects the embedder cares about (outbound
 // bytes, timer arms) accumulate inside the peer and are read back
 // via `lr_bgp_peer_drain_outgoing` and the negotiated-state readers.
 
-/// Drive the FSM with `ManualStart` (RFC 4271 §8.1.2).
+/// Drive the FSM with `ManualStart` (RFC 4271 section 8.1.2).
 ///
 /// # Safety
 /// `r` must be a valid BgpPeer handle.
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn lr_bgp_peer_step_manual_start(r: lr_bgp_peer_t) -> i32 
     )
 }
 
-/// Drive the FSM with `ManualStop` (RFC 4271 §8.1.2).
+/// Drive the FSM with `ManualStop` (RFC 4271 section 8.1.2).
 ///
 /// # Safety
 /// See [`lr_bgp_peer_step_manual_start`].
@@ -376,7 +376,7 @@ pub unsafe extern "C" fn lr_bgp_peer_step_manual_stop(r: lr_bgp_peer_t) -> i32 {
     )
 }
 
-/// Drive the FSM with `TransportOpen` (RFC 4271 §8.1.2).
+/// Drive the FSM with `TransportOpen` (RFC 4271 section 8.1.2).
 ///
 /// # Safety
 /// See [`lr_bgp_peer_step_manual_start`].
@@ -394,7 +394,7 @@ pub unsafe extern "C" fn lr_bgp_peer_step_transport_open(r: lr_bgp_peer_t) -> i3
     )
 }
 
-/// Drive the FSM with `TransportFatal` (RFC 4271 §8.1.2).
+/// Drive the FSM with `TransportFatal` (RFC 4271 section 8.1.2).
 ///
 /// # Safety
 /// See [`lr_bgp_peer_step_manual_start`].
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn lr_bgp_peer_step_transport_fatal(r: lr_bgp_peer_t) -> i
     )
 }
 
-/// Drive the FSM with `TransportClose` (RFC 4271 §8.1.2).
+/// Drive the FSM with `TransportClose` (RFC 4271 section 8.1.2).
 ///
 /// # Safety
 /// See [`lr_bgp_peer_step_manual_start`].
@@ -430,7 +430,7 @@ pub unsafe extern "C" fn lr_bgp_peer_step_transport_close(r: lr_bgp_peer_t) -> i
     )
 }
 
-/// Drive the FSM with `TimerConnectRetry` (RFC 4271 §8.1.3).
+/// Drive the FSM with `TimerConnectRetry` (RFC 4271 section 8.1.3).
 ///
 /// # Safety
 /// See [`lr_bgp_peer_step_manual_start`].
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn lr_bgp_peer_step_timer_connect_retry(r: lr_bgp_peer_t) 
     )
 }
 
-/// Drive the FSM with `TimerHoldExpired` (RFC 4271 §8.1.3).
+/// Drive the FSM with `TimerHoldExpired` (RFC 4271 section 8.1.3).
 ///
 /// # Safety
 /// See [`lr_bgp_peer_step_manual_start`].
@@ -466,7 +466,7 @@ pub unsafe extern "C" fn lr_bgp_peer_step_timer_hold_expired(r: lr_bgp_peer_t) -
     )
 }
 
-/// Drive the FSM with `TimerKeepalive` (RFC 4271 §8.1.3).
+/// Drive the FSM with `TimerKeepalive` (RFC 4271 section 8.1.3).
 ///
 /// # Safety
 /// See [`lr_bgp_peer_step_manual_start`].
@@ -484,7 +484,7 @@ pub unsafe extern "C" fn lr_bgp_peer_step_timer_keepalive(r: lr_bgp_peer_t) -> i
     )
 }
 
-/// Drive the FSM with `TimerIdleHold` (RFC 4271 §8.1.3).
+/// Drive the FSM with `TimerIdleHold` (RFC 4271 section 8.1.3).
 ///
 /// # Safety
 /// See [`lr_bgp_peer_step_manual_start`].
@@ -502,23 +502,24 @@ pub unsafe extern "C" fn lr_bgp_peer_step_timer_idle_hold(r: lr_bgp_peer_t) -> i
     )
 }
 
-// ---- Advertise / withdraw / send_end_of_rib (RFC 4271 §9.2 / §9.3) ----
+// ---- Advertise / withdraw / send_end_of_rib (RFC 4271 section 9.2 / section
+// 9.3) ----
 //
 // The advertise surface mirrors `BgpPeer::advertise` /
 // `BgpPeer::withdraw` / `BgpPeer::withdraw_paths` /
 // `BgpPeer::send_end_of_rib` so an embedder can drive the egress
 // UPDATE path directly. The peer must be in Established (RFC 4271
-// §8 — only an Established peer exchanges UPDATEs); when it is not
+// section 8 - only an Established peer exchanges UPDATEs); when it is not
 // the call returns `0` (advertise) / no-op (withdraw / EoR) to
 // match the Rust API's silent skip.
 
-/// Advertise a route to this peer (RFC 4271 §9.2). Returns 1 when
+/// Advertise a route to this peer (RFC 4271 section 9.2). Returns 1 when
 /// the route was queued for transmission, 0 when the peer refused
 /// the route (not Established, iBGP split-horizon, OTC egress
 /// rule, LLGR_STALE to a non-LLGR peer, etc.). Returns
 /// `LR_ERR_NULL` (-1) on a NULL handle.
 ///
-/// The route handle is **borrowed** — the caller retains ownership
+/// The route handle is **borrowed** - the caller retains ownership
 /// and must still free it via `lr_route_free`.
 ///
 /// Equivalent to [`lr_bgp_peer_advertise_with_originator`] with
@@ -528,7 +529,7 @@ pub unsafe extern "C" fn lr_bgp_peer_step_timer_idle_hold(r: lr_bgp_peer_t) -> i
 /// Identifier (typically the router instance, which learns it from
 /// the OPEN handshake) should call
 /// [`lr_bgp_peer_advertise_with_originator`] instead so the
-/// ORIGINATOR_ID carries the actual originator per RFC 4456 §8.
+/// ORIGINATOR_ID carries the actual originator per RFC 4456 section 8.
 ///
 /// # Safety
 /// `r` must be a valid BgpPeer handle. `route` must be a valid
@@ -561,14 +562,14 @@ pub unsafe extern "C" fn lr_bgp_peer_advertise(
 }
 
 /// Advertise a route to this peer with an explicit ORIGINATOR_ID
-/// source (RFC 4456 §8). Like [`lr_bgp_peer_advertise`] but, when
+/// source (RFC 4456 section 8). Like [`lr_bgp_peer_advertise`] but, when
 /// reflecting a route to an RR-client and the route does not already
 /// carry an ORIGINATOR_ID, stamps the supplied BGP Identifier
 /// (`originator_bgp_id_addr`) into ORIGINATOR_ID instead of the
 /// local speaker's BGP Identifier.
 ///
-/// Per RFC 4456 §8 the ORIGINATOR_ID carries "the BGP Identifier of
-/// the originator of the route in the local AS" — i.e. the source
+/// Per RFC 4456 section 8 the ORIGINATOR_ID carries "the BGP Identifier of
+/// the originator of the route in the local AS" - i.e. the source
 /// router that originated the route into iBGP, NOT the route
 /// reflector's own identifier. The caller is responsible for
 /// supplying the source peer's BGP Identifier for an iBGP-learned
@@ -579,22 +580,22 @@ pub unsafe extern "C" fn lr_bgp_peer_advertise(
 /// correct fallback value).
 ///
 /// When `originator_bgp_id_present = 0` the ORIGINATOR_ID falls back
-/// to the local speaker's BGP Identifier — preserving the
+/// to the local speaker's BGP Identifier - preserving the
 /// [`lr_bgp_peer_advertise`] behaviour for callers that have not yet
 /// been wired with the source-peer lookup. When the route already
 /// carries an ORIGINATOR_ID the existing value is preserved (RFC
-/// 4456 §8: "A BGP speaker SHOULD NOT create an ORIGINATOR_ID
+/// 4456 section 8: "A BGP speaker SHOULD NOT create an ORIGINATOR_ID
 /// attribute if one already exists").
 ///
 /// This entry always reports `origin_is_rr_client = false` (the route
 /// was not learned from an RR client of this speaker); a caller that
 /// tracks the source peer's client flag should use
-/// [`lr_bgp_peer_advertise_reflected`] so the RFC 4456 §6 rule 2
+/// [`lr_bgp_peer_advertise_reflected`] so the RFC 4456 section 6 rule 2
 /// reflection (client origins reach the non-client iBGP peers too)
 /// applies.
 ///
 /// `originator_bgp_id_addr` points to 4 bytes (the BGP Identifier
-/// in network byte order — i.e. the dotted-quad bytes 10.0.0.1
+/// in network byte order - i.e. the dotted-quad bytes 10.0.0.1
 /// would be passed as `{ 10, 0, 0, 1 }`). NULL is rejected with
 /// `LR_ERR_NULL` when `originator_bgp_id_present != 0`.
 ///
@@ -603,7 +604,7 @@ pub unsafe extern "C" fn lr_bgp_peer_advertise(
 /// `LR_ERR_NULL` (-1) on a NULL peer handle, NULL route handle, or
 /// a NULL originator handle with `present != 0`.
 ///
-/// The route handle is **borrowed** — the caller retains ownership
+/// The route handle is **borrowed** - the caller retains ownership
 /// and must still free it via `lr_route_free`.
 ///
 /// # Safety
@@ -653,12 +654,12 @@ pub unsafe extern "C" fn lr_bgp_peer_advertise_with_originator(
 }
 
 /// Advertise a route with the full RFC 4456 reflection metadata: the
-/// ORIGINATOR_ID source (§8, like
+/// ORIGINATOR_ID source (section 8, like
 /// [`lr_bgp_peer_advertise_with_originator`]) plus the RR-client
 /// origin flag. `origin_is_rr_client != 0` says the route was learned
 /// from a peer this speaker configured as a route-reflector client,
-/// so RFC 4456 §6 rule 2 applies: the speaker reflects the route to
-/// its non-client iBGP peers as well as its clients (with the §8
+/// so RFC 4456 section 6 rule 2 applies: the speaker reflects the route to
+/// its non-client iBGP peers as well as its clients (with the section 8
 /// ORIGINATOR_ID / CLUSTER_LIST loop-detection attributes on every
 /// reflected UPDATE).
 ///
@@ -668,7 +669,7 @@ pub unsafe extern "C" fn lr_bgp_peer_advertise_with_originator(
 /// handle, NULL route handle, or a NULL originator handle with
 /// `present != 0`.
 ///
-/// The route handle is **borrowed** — the caller retains ownership
+/// The route handle is **borrowed** - the caller retains ownership
 /// and must still free it via `lr_route_free`.
 ///
 /// # Safety
@@ -718,9 +719,9 @@ pub unsafe extern "C" fn lr_bgp_peer_advertise_reflected(
     )
 }
 
-/// Withdraw a list of IPv4/IPv6 prefixes (RFC 4271 §9.3). The peer
-/// must be Established — the call is a silent no-op otherwise (RFC
-/// 4271 §8).
+/// Withdraw a list of IPv4/IPv6 prefixes (RFC 4271 section 9.3). The peer
+/// must be Established - the call is a silent no-op otherwise (RFC
+/// 4271 section 8).
 ///
 /// `prefixes` points to `count` `lr_prefix_t` entries; `family_afi`
 /// / `family_safi` select the AFI/SAFI (1/1 = IPv4 unicast, 2/1 =
@@ -770,7 +771,7 @@ pub unsafe extern "C" fn lr_bgp_peer_withdraw(
     )
 }
 
-/// Send an End-of-RIB marker to this peer (RFC 4724 §2). For
+/// Send an End-of-RIB marker to this peer (RFC 4724 section 2). For
 /// IPv4 unicast this is an empty UPDATE; for other families it is
 /// an `MpUnreach` with an empty NLRI list. The peer must be
 /// Established. Multiprotocol families must be configured locally
@@ -801,14 +802,15 @@ pub unsafe extern "C" fn lr_bgp_peer_send_end_of_rib(
     )
 }
 
-// ---- PeerMessageStats (RFC 4271 §6 keepalive / open / update counters) ----
+// ---- PeerMessageStats (RFC 4271 section 6 keepalive / open / update counters)
+// ----
 
-/// One peer's message counters (RFC 4271 §6 — open / keepalive /
+/// One peer's message counters (RFC 4271 section 6 - open / keepalive /
 /// notification / update counters). Mirrors
 /// `lr_bgp::fsm::PeerMessageStats` field-for-field. Each counter is
 /// the cumulative number of messages of that kind sent / received
 /// since the peer was constructed (the counters are not reset on
-/// session reset — they reflect the lifetime of the
+/// session reset - they reflect the lifetime of the
 /// `BgpPeer` handle).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -825,7 +827,7 @@ pub struct lr_bgp_peer_message_stats_t {
     pub route_refresh_received: u64,
 }
 
-/// Read the peer's cumulative message counters (RFC 4271 §6). The
+/// Read the peer's cumulative message counters (RFC 4271 section 6). The
 /// struct is written to `*out`. Returns `LR_ERR_NULL` (-1) on a
 /// NULL peer or NULL `out`.
 ///
@@ -866,7 +868,8 @@ pub unsafe extern "C" fn lr_bgp_peer_message_stats(
     )
 }
 
-// ---- PeerConfig accessors (RFC 4271 §6.2 + §8 + RFC 4456 §9 + RFC 7947 §2) ----
+// ---- PeerConfig accessors (RFC 4271 section 6.2 + section 8 + RFC 4456
+// section 9 + RFC 7947 section 2) ----
 //
 // `PeerConfig` carries the per-peer knobs the FSM consults: hold /
 // keepalive / asn4 / ipv4_unicast / route-reflector-client / route-
@@ -874,7 +877,7 @@ pub unsafe extern "C" fn lr_bgp_peer_message_stats(
 // embedder so a C consumer can introspect the config the same way
 // the Rust API does.
 
-/// Read the configured hold time (RFC 4271 §4.2, seconds).
+/// Read the configured hold time (RFC 4271 section 4.2, seconds).
 ///
 /// # Safety
 /// `r` must be a valid BgpPeer handle.
@@ -886,7 +889,7 @@ pub unsafe extern "C" fn lr_bgp_peer_hold_time(r: lr_bgp_peer_t) -> u16 {
     )
 }
 
-/// Read the configured keepalive interval (RFC 4271 §4.3, seconds).
+/// Read the configured keepalive interval (RFC 4271 section 4.3, seconds).
 /// 0 means "use hold_time / 3" (the RFC 4271 default).
 ///
 /// # Safety
@@ -903,7 +906,7 @@ pub unsafe extern "C" fn lr_bgp_peer_keepalive(r: lr_bgp_peer_t) -> u16 {
     )
 }
 
-/// Read the local AS (RFC 4271 §4.2). For RFC 6793 four-octet-AS
+/// Read the local AS (RFC 4271 section 4.2). For RFC 6793 four-octet-AS
 /// peers this is the full 32-bit value; the wire form unwraps to
 /// AS_TRANS (23456) when above 16 bits.
 ///
@@ -933,7 +936,7 @@ pub unsafe extern "C" fn lr_bgp_peer_asn4(r: lr_bgp_peer_t) -> u8 {
     )
 }
 
-/// 1 when IPv4 unicast is active for this peer (RFC 4271 §8 —
+/// 1 when IPv4 unicast is active for this peer (RFC 4271 section 8 -
 /// "bgp default ipv4-unicast" knob; FRR `no bgp default ipv4-unicast`).
 ///
 /// # Safety
@@ -950,7 +953,7 @@ pub unsafe extern "C" fn lr_bgp_peer_ipv4_unicast_active(r: lr_bgp_peer_t) -> u8
     )
 }
 
-/// 1 when this peer is a route-reflector client (RFC 4456 §9).
+/// 1 when this peer is a route-reflector client (RFC 4456 section 9).
 ///
 /// # Safety
 /// `r` must be a valid BgpPeer handle.
@@ -966,7 +969,7 @@ pub unsafe extern "C" fn lr_bgp_peer_is_rr_client(r: lr_bgp_peer_t) -> u8 {
     )
 }
 
-/// 1 when this peer is a route-server client (RFC 7947 §2.1).
+/// 1 when this peer is a route-server client (RFC 7947 section 2.1).
 ///
 /// # Safety
 /// `r` must be a valid BgpPeer handle.
@@ -982,7 +985,7 @@ pub unsafe extern "C" fn lr_bgp_peer_is_rs_client(r: lr_bgp_peer_t) -> u8 {
     )
 }
 
-/// Peer role (RFC 9234 §3.1): 0 = eBGP, 1 = iBGP, 2 =
+/// Peer role (RFC 9234 section 3.1): 0 = eBGP, 1 = iBGP, 2 =
 /// ConfederationExternal, 3 = ConfederationInternal. Mirrors
 /// `lr_bgp::role::PeerRole`.
 ///
@@ -1006,10 +1009,10 @@ pub unsafe extern "C" fn lr_bgp_peer_role(r: lr_bgp_peer_t) -> i32 {
 }
 
 // ---- Negotiated-capability queries (RFC 2918 / RFC 4724 / RFC 7313 /
-// RFC 7911 / RFC 5549 / RFC 9494). Pure getters — safe to call on a
+// RFC 7911 / RFC 5549 / RFC 9494). Pure getters - safe to call on a
 // peer in any FSM state (returns 0 / -1 when not yet negotiated). ----
 
-/// `BgpPeer::route_refresh_negotiated` (RFC 2918 §2) — 1 when the
+/// `BgpPeer::route_refresh_negotiated` (RFC 2918 section 2) - 1 when the
 /// peer advertised the Route Refresh capability, 0 otherwise. Returns
 /// 0 on a NULL handle.
 ///
@@ -1027,7 +1030,7 @@ pub unsafe extern "C" fn lr_bgp_peer_route_refresh_negotiated(r: lr_bgp_peer_t) 
     )
 }
 
-/// `BgpPeer::enhanced_route_refresh_negotiated` (RFC 7313 §2) — 1
+/// `BgpPeer::enhanced_route_refresh_negotiated` (RFC 7313 section 2) - 1
 /// when the peer advertised the Enhanced Route Refresh capability
 /// (BoR/EoR markers), 0 otherwise. Returns 0 on a NULL handle.
 ///
@@ -1045,7 +1048,7 @@ pub unsafe extern "C" fn lr_bgp_peer_enhanced_route_refresh_negotiated(r: lr_bgp
     )
 }
 
-/// `BgpPeer::add_path_negotiated` (RFC 7911) — 1 when AddPath was
+/// `BgpPeer::add_path_negotiated` (RFC 7911) - 1 when AddPath was
 /// negotiated in either direction, 0 otherwise. Returns 0 on a NULL
 /// handle.
 ///
@@ -1063,7 +1066,7 @@ pub unsafe extern "C" fn lr_bgp_peer_add_path_negotiated(r: lr_bgp_peer_t) -> u8
     )
 }
 
-/// `BgpPeer::add_path_tx_for(family)` (RFC 7911) — 1 when AddPath TX
+/// `BgpPeer::add_path_tx_for(family)` (RFC 7911) - 1 when AddPath TX
 /// is negotiated for `family`, 0 otherwise. Returns 0 on a NULL
 /// handle or for an unknown family.
 ///
@@ -1089,7 +1092,7 @@ pub unsafe extern "C" fn lr_bgp_peer_add_path_tx_for(
     )
 }
 
-/// `BgpPeer::add_path_rx_for(family)` (RFC 7911) — 1 when AddPath RX
+/// `BgpPeer::add_path_rx_for(family)` (RFC 7911) - 1 when AddPath RX
 /// is negotiated for `family`, 0 otherwise. Returns 0 on a NULL
 /// handle.
 ///
@@ -1116,7 +1119,7 @@ pub unsafe extern "C" fn lr_bgp_peer_add_path_rx_for(
 }
 
 /// `BgpPeer::extended_next_hop_for(nlri_afi, nlri_safi, nexthop_afi)`
-/// (RFC 5549 §3) — 1 when the (nlri_afi, nlri_safi, nexthop_afi)
+/// (RFC 5549 section 3) - 1 when the (nlri_afi, nlri_safi, nexthop_afi)
 /// tuple is in the negotiated extended-next-hop set, 0 otherwise.
 /// Returns 0 on a NULL handle.
 ///
@@ -1139,7 +1142,7 @@ pub unsafe extern "C" fn lr_bgp_peer_extended_next_hop_for(
     )
 }
 
-/// `BgpPeer::negotiated_graceful_restart_time` (RFC 4724 §4) —
+/// `BgpPeer::negotiated_graceful_restart_time` (RFC 4724 section 4) -
 /// returns the peer's advertised graceful-restart time (seconds), or
 /// -1 when the peer did not advertise the GR capability. Returns -1
 /// on a NULL handle.
@@ -1158,7 +1161,7 @@ pub unsafe extern "C" fn lr_bgp_peer_negotiated_graceful_restart_time(r: lr_bgp_
     )
 }
 
-/// `BgpPeer::llgr_negotiated` (RFC 9494 §4) — 1 when the peer
+/// `BgpPeer::llgr_negotiated` (RFC 9494 section 4) - 1 when the peer
 /// advertised the Long-Lived Graceful Restart capability, 0
 /// otherwise. Returns 0 on a NULL handle.
 ///
@@ -1176,7 +1179,7 @@ pub unsafe extern "C" fn lr_bgp_peer_llgr_negotiated(r: lr_bgp_peer_t) -> u8 {
     )
 }
 
-/// `BgpPeer::negotiated_llgr_stale_time(family)` (RFC 9494 §4.2) —
+/// `BgpPeer::negotiated_llgr_stale_time(family)` (RFC 9494 section 4.2) -
 /// returns the peer's advertised LLGR stale time for `family`
 /// (seconds), or 0 when the peer did not advertise LLGR for that
 /// family. Returns 0 on a NULL handle.
@@ -1203,8 +1206,8 @@ pub unsafe extern "C" fn lr_bgp_peer_negotiated_llgr_stale_time(
     )
 }
 
-/// `BgpPeer::received_cease_collision` (RFC 4271 §6.8 + RFC 9494
-/// §4.1) — 1 when the peer sent a CEASE NOTIFICATION that we recorded
+/// `BgpPeer::received_cease_collision` (RFC 4271 section 6.8 + RFC 9494
+/// section 4.1) - 1 when the peer sent a CEASE NOTIFICATION that we recorded
 /// as a collision event. Returns 0 on a NULL handle.
 ///
 /// # Safety
@@ -1221,7 +1224,7 @@ pub unsafe extern "C" fn lr_bgp_peer_received_cease_collision(r: lr_bgp_peer_t) 
     )
 }
 
-/// `BgpPeer::notification_received` (RFC 4271 §6) — 1 when the peer
+/// `BgpPeer::notification_received` (RFC 4271 section 6) - 1 when the peer
 /// sent any NOTIFICATION message. Returns 0 on a NULL handle.
 ///
 /// # Safety
@@ -1241,7 +1244,7 @@ pub unsafe extern "C" fn lr_bgp_peer_notification_received(r: lr_bgp_peer_t) -> 
 // ---- Write paths: request_route_refresh / begin_/end_enhanced_rr /
 // enqueue_notification / reset. ----
 
-/// `BgpPeer::request_route_refresh(family)` (RFC 2918 §2) — emit a
+/// `BgpPeer::request_route_refresh(family)` (RFC 2918 section 2) - emit a
 /// ROUTE_REFRESH for `family` if the peer advertised the capability.
 /// Returns 1 when the request was queued, 0 otherwise. Returns 0 on
 /// a NULL handle.
@@ -1268,7 +1271,7 @@ pub unsafe extern "C" fn lr_bgp_peer_request_route_refresh(
     )
 }
 
-/// `BgpPeer::begin_enhanced_route_refresh(family)` (RFC 7313 §2) —
+/// `BgpPeer::begin_enhanced_route_refresh(family)` (RFC 7313 section 2) -
 /// emit a BoR (Beginning-of-RIB) marker for `family` if the peer
 /// advertised the Enhanced Route Refresh capability. Returns 1 when
 /// the marker was queued, 0 otherwise. Returns 0 on a NULL handle.
@@ -1295,7 +1298,7 @@ pub unsafe extern "C" fn lr_bgp_peer_begin_enhanced_route_refresh(
     )
 }
 
-/// `BgpPeer::end_enhanced_route_refresh(family)` (RFC 7313 §2) —
+/// `BgpPeer::end_enhanced_route_refresh(family)` (RFC 7313 section 2) -
 /// emit an EoR (End-of-RIB) marker for `family` if the peer
 /// advertised the Enhanced Route Refresh capability. Returns 1 when
 /// the marker was queued, 0 otherwise. Returns 0 on a NULL handle.
@@ -1322,15 +1325,15 @@ pub unsafe extern "C" fn lr_bgp_peer_end_enhanced_route_refresh(
     )
 }
 
-/// `BgpPeer::enqueue_notification(code, subcode)` (RFC 4271 §6) —
+/// `BgpPeer::enqueue_notification(code, subcode)` (RFC 4271 section 6) -
 /// queue a NOTIFICATION for transmission on the next drain. The peer
-/// is not torn down here — the embedder still needs to call
+/// is not torn down here - the embedder still needs to call
 /// `lr_bgp_peer_step_transport_close` (or wait for the peer's TCP
 /// close). Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL handle.
 ///
 /// `code` is the raw BGP error-code byte (1=Header, 2=Open, 3=Update,
 /// 4=HoldTimerExpired, 5=FsmError, 6=Cease, 7=RouteRefresh). Unknown
-/// codes map to Cease (RFC 4271 §6.6 — safest fallback).
+/// codes map to Cease (RFC 4271 section 6.6 - safest fallback).
 ///
 /// # Safety
 /// `r` must be a valid BgpPeer handle.
@@ -1362,7 +1365,7 @@ pub unsafe extern "C" fn lr_bgp_peer_enqueue_notification(
     )
 }
 
-/// `BgpPeer::reset()` (RFC 4271 §8.2) — tear the FSM back to Idle
+/// `BgpPeer::reset()` (RFC 4271 section 8.2) - tear the FSM back to Idle
 /// without freeing the handle. The peer's state is reset so a
 /// subsequent `lr_bgp_peer_step_manual_start` re-opens the session.
 /// Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL handle.
@@ -1395,7 +1398,7 @@ mod tests {
         assert_eq!(unsafe { lr_bgp_peer_state(p) }, LR_BGP_STATE_IDLE);
         assert_eq!(unsafe { lr_bgp_peer_is_established(p) }, 0);
 
-        // No OPEN received yet — peer_bgp_id returns 0 (absent).
+        // No OPEN received yet - peer_bgp_id returns 0 (absent).
         let mut id = 0u32;
         let rc = unsafe { lr_bgp_peer_peer_bgp_id(p, &raw mut id) };
         assert_eq!(rc, 0);
@@ -1407,7 +1410,7 @@ mod tests {
     fn ffi_bgp_peer_manual_start_transitions_to_connect() {
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
         // ManualStart on an Idle peer transitions to Connect (RFC 4271
-        // §8.1.2 — the peer initiates a TCP connect).
+        // section 8.1.2 - the peer initiates a TCP connect).
         let rc = unsafe { lr_bgp_peer_step_manual_start(p) };
         assert_eq!(rc, 0);
         assert_eq!(unsafe { lr_bgp_peer_state(p) }, LR_BGP_STATE_CONNECT);
@@ -1422,7 +1425,7 @@ mod tests {
         let rc = unsafe { lr_bgp_peer_drain_outgoing(p, &raw mut out) };
         assert_eq!(rc, 0);
         // The peer emits an OPEN once a transport is opened. Without
-        // a TransportOpen event the queue may be empty — that is also
+        // a TransportOpen event the queue may be empty - that is also
         // a valid outcome.
         if !out.ptr.is_null() {
             unsafe { crate::bytes::lr_bytes_free(&raw mut out) };
@@ -1454,10 +1457,10 @@ mod tests {
     #[test]
     fn ffi_bgp_peer_advertise_rejects_null_route() {
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
-        // NULL route → LR_ERR_NULL.
+        // NULL route -> LR_ERR_NULL.
         let rc = unsafe { lr_bgp_peer_advertise(p, std::ptr::null_mut()) };
         assert_eq!(rc, LR_ERR_NULL);
-        // NULL peer → LR_ERR_NULL.
+        // NULL peer -> LR_ERR_NULL.
         let rc = unsafe { lr_bgp_peer_advertise(std::ptr::null_mut(), std::ptr::null_mut()) };
         assert_eq!(rc, LR_ERR_NULL);
         unsafe { lr_bgp_peer_free(p) };
@@ -1465,7 +1468,7 @@ mod tests {
 
     #[test]
     fn ffi_bgp_peer_advertise_returns_zero_when_not_established() {
-        // A peer in Idle refuses to advertise — the call must return 0
+        // A peer in Idle refuses to advertise - the call must return 0
         // (route not queued), not LR_ERR_NULL or a panic.
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
         // Build a minimal Route handle: IPv4 /32, BGP protocol.
@@ -1487,7 +1490,7 @@ mod tests {
 
     #[test]
     fn ffi_bgp_peer_advertise_with_originator_rejects_null_safely() {
-        // NULL peer → LR_ERR_NULL (no originator passed).
+        // NULL peer -> LR_ERR_NULL (no originator passed).
         let rc = unsafe {
             lr_bgp_peer_advertise_with_originator(
                 std::ptr::null_mut(),
@@ -1497,13 +1500,13 @@ mod tests {
             )
         };
         assert_eq!(rc, LR_ERR_NULL);
-        // Non-null peer, NULL route → LR_ERR_NULL.
+        // Non-null peer, NULL route -> LR_ERR_NULL.
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
         let rc = unsafe {
             lr_bgp_peer_advertise_with_originator(p, std::ptr::null_mut(), 0, std::ptr::null())
         };
         assert_eq!(rc, LR_ERR_NULL);
-        // Originator present but addr NULL → LR_ERR_NULL.
+        // Originator present but addr NULL -> LR_ERR_NULL.
         let route = unsafe {
             crate::policy_objects::lr_route_new_v4(
                 [203, 0, 113, 1].as_ptr(),
@@ -1561,14 +1564,14 @@ mod tests {
 
     #[test]
     fn ffi_bgp_peer_withdraw_handles_null_safely() {
-        // NULL peer → LR_ERR_NULL.
+        // NULL peer -> LR_ERR_NULL.
         let rc = unsafe { lr_bgp_peer_withdraw(std::ptr::null_mut(), std::ptr::null(), 0, 1, 1) };
         assert_eq!(rc, LR_ERR_NULL);
     }
 
     #[test]
     fn ffi_bgp_peer_withdraw_is_noop_on_idle_peer() {
-        // An Idle peer's withdraw is a silent no-op (RFC 4271 §8).
+        // An Idle peer's withdraw is a silent no-op (RFC 4271 section 8).
         // The call returns 0 without panicking.
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
         let prefix = crate::policy::lr_prefix_t {
@@ -1632,7 +1635,7 @@ mod tests {
         assert_eq!(stats.open_sent, 0);
         assert_eq!(stats.update_received, 0);
         assert_eq!(stats.keepalive_received, 0);
-        // NULL peer / out → LR_ERR_NULL.
+        // NULL peer / out -> LR_ERR_NULL.
         let rc = unsafe { lr_bgp_peer_message_stats(std::ptr::null_mut(), &raw mut stats) };
         assert_eq!(rc, LR_ERR_NULL);
         let rc = unsafe { lr_bgp_peer_message_stats(p, std::ptr::null_mut()) };
@@ -1647,12 +1650,12 @@ mod tests {
         assert_eq!(unsafe { lr_bgp_peer_keepalive(p) }, 30);
         assert_eq!(unsafe { lr_bgp_peer_local_as(p) }, 64512);
         assert_eq!(unsafe { lr_bgp_peer_asn4(p) }, 1);
-        // Default PeerConfig has ipv4_unicast active (RFC 4271 §8
+        // Default PeerConfig has ipv4_unicast active (RFC 4271 section 8
         // default) and no RR/RS client flags.
         assert_eq!(unsafe { lr_bgp_peer_ipv4_unicast_active(p) }, 1);
         assert_eq!(unsafe { lr_bgp_peer_is_rr_client(p) }, 0);
         assert_eq!(unsafe { lr_bgp_peer_is_rs_client(p) }, 0);
-        // 64512 != 64513 → eBGP, role = 0.
+        // 64512 != 64513 -> eBGP, role = 0.
         assert_eq!(unsafe { lr_bgp_peer_role(p) }, 0);
         unsafe { lr_bgp_peer_free(p) };
     }
@@ -1674,7 +1677,7 @@ mod tests {
 
     #[test]
     fn ffi_bgp_peer_capability_queries_default_to_unset() {
-        // A fresh peer has not negotiated any capabilities yet — all
+        // A fresh peer has not negotiated any capabilities yet - all
         // the negotiated-capability queries return 0 / -1.
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
         assert_eq!(unsafe { lr_bgp_peer_route_refresh_negotiated(p) }, 0);
@@ -1729,10 +1732,10 @@ mod tests {
     fn ffi_bgp_peer_add_path_tx_for_handles_null_and_unnegotiated() {
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
         let ipv4 = crate::core_util::lr_nlri_family_ipv4_unicast();
-        // AddPath is not negotiated → 0.
+        // AddPath is not negotiated -> 0.
         assert_eq!(unsafe { lr_bgp_peer_add_path_tx_for(p, ipv4) }, 0);
         assert_eq!(unsafe { lr_bgp_peer_add_path_rx_for(p, ipv4) }, 0);
-        // NULL handle → 0.
+        // NULL handle -> 0.
         assert_eq!(
             unsafe { lr_bgp_peer_add_path_tx_for(std::ptr::null_mut(), ipv4) },
             0
@@ -1746,7 +1749,7 @@ mod tests {
 
     #[test]
     fn ffi_bgp_peer_extended_next_hop_for_handles_null() {
-        // NULL handle → 0.
+        // NULL handle -> 0.
         assert_eq!(
             unsafe { lr_bgp_peer_extended_next_hop_for(std::ptr::null_mut(), 1, 1, 2) },
             0
@@ -1757,7 +1760,7 @@ mod tests {
     fn ffi_bgp_peer_negotiated_llgr_stale_time_handles_null_and_unnegotiated() {
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
         let ipv4 = crate::core_util::lr_nlri_family_ipv4_unicast();
-        // LLGR is not negotiated → 0.
+        // LLGR is not negotiated -> 0.
         assert_eq!(
             unsafe { lr_bgp_peer_negotiated_llgr_stale_time(p, ipv4) },
             0
@@ -1771,11 +1774,11 @@ mod tests {
 
     #[test]
     fn ffi_bgp_peer_request_route_refresh_returns_zero_unnegotiated() {
-        // A fresh peer has not negotiated Route Refresh → request returns 0.
+        // A fresh peer has not negotiated Route Refresh -> request returns 0.
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
         let ipv4 = crate::core_util::lr_nlri_family_ipv4_unicast();
         assert_eq!(unsafe { lr_bgp_peer_request_route_refresh(p, ipv4) }, 0);
-        // NULL handle → 0.
+        // NULL handle -> 0.
         assert_eq!(
             unsafe { lr_bgp_peer_request_route_refresh(std::ptr::null_mut(), ipv4) },
             0
@@ -1800,7 +1803,7 @@ mod tests {
 
     #[test]
     fn ffi_bgp_peer_enqueue_notification_returns_null_on_null_handle() {
-        // NULL handle → LR_ERR_NULL.
+        // NULL handle -> LR_ERR_NULL.
         assert_eq!(
             unsafe { lr_bgp_peer_enqueue_notification(std::ptr::null_mut(), 6, 0) },
             LR_ERR_NULL
@@ -1809,10 +1812,10 @@ mod tests {
 
     #[test]
     fn ffi_bgp_peer_enqueue_notification_unknown_code_maps_to_cease() {
-        // An unknown error code maps to Cease (RFC 4271 §6.6) — the call
+        // An unknown error code maps to Cease (RFC 4271 section 6.6) - the call
         // succeeds and the peer state is unaltered (no panic).
         let p = lr_bgp_peer_new(64512, 64513, 0x0a000001, 90, 30, 1);
-        // code=99 is unknown — maps to Cease (6); call returns 0.
+        // code=99 is unknown - maps to Cease (6); call returns 0.
         assert_eq!(unsafe { lr_bgp_peer_enqueue_notification(p, 99, 0) }, 0);
         // Standard Cease code (6) also returns 0.
         assert_eq!(unsafe { lr_bgp_peer_enqueue_notification(p, 6, 1) }, 0);
@@ -1821,7 +1824,7 @@ mod tests {
 
     #[test]
     fn ffi_bgp_peer_reset_returns_null_on_null_handle() {
-        // NULL handle → LR_ERR_NULL.
+        // NULL handle -> LR_ERR_NULL.
         assert_eq!(
             unsafe { lr_bgp_peer_reset(std::ptr::null_mut()) },
             LR_ERR_NULL

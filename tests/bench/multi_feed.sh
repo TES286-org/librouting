@@ -2,8 +2,8 @@
 # Multi-collector full-table feed (issue #101 "Benchmark Based on Real
 # Data"): one source daemon per RIPE RIS collector dump, each speaking
 # from its own ASN, all advertising into a single target daemon. The
-# target then holds the multi-peer table a real transit router sees —
-# the same prefixes from several vantage points, with per-AS paths —
+# target then holds the multi-peer table a real transit router sees -
+# the same prefixes from several vantage points, with per-AS paths -
 # at dual-stack full-table scale. This is the shape the single-feed
 # comparison leg (real_data.sh) cannot cover: there every target sees
 # exactly one peer's view.
@@ -32,8 +32,8 @@ OUT_ROOT=$(cd -- "$OUT_ROOT" && pwd -P)
 OUT=$(mktemp -d "$OUT_ROOT/run.XXXXXX")
 echo "Report directory: $OUT"
 
-# Three collectors on three continents — Stockholm, New York and
-# Singapore — each sees the DFZ through a different peer set, so the
+# Three collectors on three continents - Stockholm, New York and
+# Singapore - each sees the DFZ through a different peer set, so the
 # target's Adj-RIB-In carries distinct paths per feed. The sizes stay
 # inside a nightly job's download and disk budget.
 URLS=${LR_MULTI_FEED_URLS:-"https://data.ris.ripe.net/rrc07/latest-bview.gz \
@@ -42,7 +42,7 @@ https://data.ris.ripe.net/rrc23/latest-bview.gz"}
 # Local dumps override the fetch (space-separated .mrt paths); the
 # smoke run and local verification feed fixtures through this knob.
 MRTS=${LR_MULTI_FEED_MRTS:-}
-# Each feed keeps this many prefixes per family — the whole IPv6
+# Each feed keeps this many prefixes per family - the whole IPv6
 # table of a public dump is ~270k prefixes, so the cap bounds the
 # IPv4 half while the IPv6 half rides whole; a few hundred thousand
 # prefixes per feed keeps the three-feed run inside a nightly
@@ -112,7 +112,7 @@ wait_ready() {
 }
 
 bgp_count() {
-    # proto=bgp routes=N out of `show routes count` — the Loc-RIB's
+    # proto=bgp routes=N out of `show routes count` - the Loc-RIB's
     # BGP-originated prefix count.
     "$LRCTL" --socket "$1" show routes count |
         awk '/^  proto=bgp routes=/ { sub("routes=", "", $2); print $2 }'
@@ -126,7 +126,7 @@ for i in "${!MRTS[@]}"; do
     api="$OUT/source_$i.api"
     # --mp-family ipv6-unicast puts both stacks in the session's
     # OPEN (IPv4 rides the RFC 4271 default), so the dual-stack feed
-    # is announced whole. The dump's own next-hops are preserved —
+    # is announced whole. The dump's own next-hops are preserved -
     # next-hop-self is off, the shape a collector's peers see.
     "$DAEMON" --local-as "$asn" --peer-as "$TARGET_AS" \
         --router-id "10.0.0.$((11 + i))" \
@@ -163,9 +163,9 @@ TARGET_API="$OUT/target.api"
     # The target imports every feed but exports nothing: a transit
     # router does not re-advertise learned prefixes back toward the
     # sessions it learned them from, and with three sources an
-    # accept-all export would build a reflection loop — source A's
+    # accept-all export would build a reflection loop - source A's
     # prefixes re-exported to sources B and C, re-learned by them,
-    # and re-advertised back — silently rewriting every source's own
+    # and re-advertised back - silently rewriting every source's own
     # Loc-RIB. RFC 8212's default-deny export gives the "exports
     # nothing" half; the per-peer import map restores accept-all
     # inbound.

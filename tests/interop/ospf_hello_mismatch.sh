@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# OSPFv2 RFC 2328 §10.5 Hello parameter agreement e2e: two lr-daemon
+# OSPFv2 RFC 2328 section 10.5 Hello parameter agreement e2e: two lr-daemon
 # speakers over OSPF multicast inside one rootless user/network
 # namespace, exercising:
 #
-#   phase 1 — mismatched HelloInterval/RouterDeadInterval (r1 at 1 s /
+#   phase 1 - mismatched HelloInterval/RouterDeadInterval (r1 at 1 s /
 #             4 s, r2 at 2 s / 8 s): each side drops the other's
 #             Hellos at the receive boundary with an operator-visible
-#             warning naming the mismatch, and no adjacency forms —
-#             the asymmetric-liveness case §10.5 exists to prevent
+#             warning naming the mismatch, and no adjacency forms -
+#             the asymmetric-liveness case section 10.5 exists to prevent
 #             (without the check the two sides form a one-sided
 #             adjacency where r1 declares r2 dead while r2 keeps it);
-#   phase 2 — r2 restarts with matching timers: the same wire, the
-#             same keys, only the timers change — the adjacency forms,
+#   phase 2 - r2 restarts with matching timers: the same wire, the
+#             same keys, only the timers change - the adjacency forms,
 #             proving the drop was parameter-specific.
 #
 # The lab runs inside `unshare -Urn` (user + network namespace):
@@ -94,9 +94,9 @@ DAEMON_B=$(lr_start_daemon "$R2" "$OUT/r2.log" \
     --config "$OUT/r2.lr" \
     --api-socket "$OUT/r2.ctl")
 
-# Each side names the other's mismatched Hello in its log (§10.5's
-# operator-visible drop — the alternative is a silently stuck Init).
-echo "== waiting for the §10.5 drop warnings =="
+# Each side names the other's mismatched Hello in its log (section 10.5's
+# operator-visible drop - the alternative is a silently stuck Init).
+echo "== waiting for the section 10.5 drop warnings =="
 lr_wait_log "$OUT/r1.log" "ospf hello: dropping packet from 2.2.2.2 on" 30
 lr_wait_log "$OUT/r1.log" "hello interval mismatch" 30
 lr_wait_log "$OUT/r2.log" "ospf hello: dropping packet from 1.1.1.1 on" 30
@@ -120,7 +120,7 @@ DAEMON_B=$(lr_start_daemon "$R2" "$OUT/r2b.log" \
     --config "$OUT/r2.lr" \
     --api-socket "$OUT/r2b.ctl")
 
-# The same wire with matched timers must converge — the phase-1 drops
+# The same wire with matched timers must converge - the phase-1 drops
 # were parameter-specific, not a broken link.
 lr_wait_log "$OUT/r2b.log" "ospf neighbor 1.1.1.1 Full (area" 30
 lr_wait_log "$OUT/r1.log" "ospf neighbor 2.2.2.2 Full (area" 30

@@ -2,8 +2,8 @@
 //!
 //! OSPF rides directly on IP: protocol number 89 for OSPFv2, multicast
 //! to `224.0.0.5` (AllSPFRouters) / `224.0.0.6` (AllDRouters) on the
-//! attached network. That makes the transport a *system* concern — raw
-//! sockets need privileges and per-OS APIs — so it lives in this crate
+//! attached network. That makes the transport a *system* concern - raw
+//! sockets need privileges and per-OS APIs - so it lives in this crate
 //! beside [`tcp_auth`](crate::tcp_auth) and [`gtsm`](crate::gtsm),
 //! while `lr-ospf` stays OS-independent.
 //!
@@ -14,11 +14,11 @@
 //! - `SO_BINDTODEVICE` scopes both receive and multicast egress to the
 //!   configured interface, so several interfaces can run concurrently
 //!   without cross-talk.
-//! - Both multicast groups are joined (§A.1 requires listening on
+//! - Both multicast groups are joined (section A.1 requires listening on
 //!   AllSPFRouters; AllDRouters carries LS-Updates/Acks from the DR on
 //!   broadcast networks).
-//! - `IP_MULTICAST_TTL = 1` and `IP_MULTICAST_LOOP` (configurable — the
-//!   self-test path needs it on) follow §A.1: multicast packets must
+//! - `IP_MULTICAST_TTL = 1` and `IP_MULTICAST_LOOP` (configurable - the
+//!   self-test path needs it on) follow section A.1: multicast packets must
 //!   carry TTL 1... actually OSPF requires TTL 255 for the GTSM-style
 //!   checks of newer specifications; TTL 1 is what every
 //!   implementation sends for multicast because 224.0.0.x is
@@ -32,14 +32,14 @@
 //!
 //! | Platform | OSPF raw socket | Interface enumeration |
 //! |----------|-----------------|------------------------|
-//! | Linux    | yes — `SO_BINDTODEVICE` + `ip_mreqn` membership by index | yes — `getifaddrs(3)` |
-//! | macOS / FreeBSD / NetBSD / OpenBSD | unsupported | yes — `getifaddrs(3)` (BSD `sa_len`+`sa_family` layout) |
-//! | Windows  | unsupported | yes — `GetAdaptersAddresses` (IP Helper API) |
+//! | Linux    | yes - `SO_BINDTODEVICE` + `ip_mreqn` membership by index | yes - `getifaddrs(3)` |
+//! | macOS / FreeBSD / NetBSD / OpenBSD | unsupported | yes - `getifaddrs(3)` (BSD `sa_len`+`sa_family` layout) |
+//! | Windows  | unsupported | yes - `GetAdaptersAddresses` (IP Helper API) |
 //! | other    | [`OspfTransportError::Unsupported`] | [`OspfTransportError::Unsupported`] |
 //!
 //! Raw sockets require `CAP_NET_RAW`: the daemon must run as root, or
 //! inside a user+network namespace (`unshare -Urn`) where the capability
-//! is granted — the interop scripts use the latter to stay rootless.
+//! is granted - the interop scripts use the latter to stay rootless.
 //!
 //! Babel's `[[babel.interface]]` glob matcher (which needs only
 //! enumeration, not raw sockets) works on every platform listed above.
@@ -61,13 +61,14 @@
 use std::fmt;
 use std::net::Ipv4Addr;
 
-/// AllSPFRouters (RFC 2328 §A.1): all routers running OSPF.
+/// AllSPFRouters (RFC 2328 section A.1): all routers running OSPF.
 pub const ALL_SPF_ROUTERS: [u8; 4] = [224, 0, 0, 5];
-/// AllDRouters (RFC 2328 §A.1): the DR and BDR only.
+/// AllDRouters (RFC 2328 section A.1): the DR and BDR only.
 pub const ALL_D_ROUTERS: [u8; 4] = [224, 0, 0, 6];
-/// AllSPFRouters, IPv6 (RFC 5340 §A.3.2 / RFC 4291 link-local multicast).
+/// AllSPFRouters, IPv6 (RFC 5340 section A.3.2 / RFC 4291 link-local
+/// multicast).
 pub const ALL_SPF_ROUTERS_V6: [u8; 16] = [0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5];
-/// AllDRouters, IPv6 (RFC 5340 §A.3.2).
+/// AllDRouters, IPv6 (RFC 5340 section A.3.2).
 pub const ALL_D_ROUTERS_V6: [u8; 16] = [0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6];
 
 /// IP protocol number assigned to OSPF (IANA).
@@ -86,7 +87,7 @@ pub enum OspfTransportError {
 }
 
 impl OspfTransportError {
-    /// True when the failure is a missing `CAP_NET_RAW` (`EPERM`) —
+    /// True when the failure is a missing `CAP_NET_RAW` (`EPERM`) -
     /// callers use this to degrade gracefully instead of failing hard.
     pub fn is_permission_denied(&self) -> bool {
         matches!(self, Self::Os { errno: 1, .. })
@@ -125,7 +126,7 @@ impl InterfaceV4Addr {
 
 /// One IPv6 address of an interface, with its prefix length and the
 /// scope id a link-local address is bound to (the interface index).
-/// RFC 7552 §6.1 rule 5 classifies addresses for the LDP transport:
+/// RFC 7552 section 6.1 rule 5 classifies addresses for the LDP transport:
 /// prefer a global unicast address over unique-local or link-local.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InterfaceV6Addr {
@@ -136,15 +137,15 @@ pub struct InterfaceV6Addr {
 }
 
 impl InterfaceV6Addr {
-    /// Global unicast (2000::/3) — the address family an RFC 7552
-    /// §6.1 LDP transport address should come from.
+    /// Global unicast (2000::/3) - the address family an RFC 7552
+    /// section 6.1 LDP transport address should come from.
     pub fn is_global_unicast(&self) -> bool {
         (self.addr.segments()[0] & 0xe000) == 0x2000
     }
 
     /// The network address of this prefix (host bits zeroed). The
     /// connected-route installer keys the Loc-RIB on the network
-    /// prefix — the kernel's connected rows are network-shaped, and
+    /// prefix - the kernel's connected rows are network-shaped, and
     /// installing a `2001:db8::1/64`-style prefix would neither match
     /// the kernel's on-link route nor be a valid destination prefix.
     pub fn network(&self) -> std::net::Ipv6Addr {
@@ -161,8 +162,8 @@ impl InterfaceV6Addr {
     }
 
     /// Link-local (fe80::/10). Not usable as an LDP targeted-Hello
-    /// endpoint (RFC 7552 §5.2) and never preferred for the transport
-    /// address TLV (§6.1 rule 5).
+    /// endpoint (RFC 7552 section 5.2) and never preferred for the transport
+    /// address TLV (section 6.1 rule 5).
     pub fn is_link_local(&self) -> bool {
         (self.addr.segments()[0] & 0xffc0) == 0xfe80
     }
@@ -183,8 +184,8 @@ pub struct InterfaceEntry {
     pub v4: Vec<std::net::Ipv4Addr>,
     pub v6: Vec<std::net::Ipv6Addr>,
     /// The interface is administratively up (`IFF_UP`). A down
-    /// interface is not a usable Babel transport — `check link`
-    /// (BIRD `check link yes`, RFC 8966 §A.2) withdraws its routes.
+    /// interface is not a usable Babel transport - `check link`
+    /// (BIRD `check link yes`, RFC 8966 section A.2) withdraws its routes.
     pub up: bool,
     /// The interface is operationally running (`IFF_RUNNING`, carrier
     /// present). Some administratively-up interfaces carry no carrier
@@ -206,7 +207,7 @@ pub fn prefix_mask(prefix_len: u8) -> u32 {
 // Platform dispatch
 // ---------------------------------------------------------------------------
 
-/// Resolve an interface name to the **IPv6 scope id** — the index IPv6
+/// Resolve an interface name to the **IPv6 scope id** - the index IPv6
 /// sockets, multicast memberships and link-local addresses are scoped
 /// by. Windows carries a dedicated `Ipv6IfIndex` that can diverge from
 /// the adapter's `IfIndex`; elsewhere the kernel has a single index and
@@ -393,7 +394,7 @@ mod tests {
         assert!(!e2.is_permission_denied());
     }
 
-    /// Live socket test — requires CAP_NET_RAW, skips otherwise. Run
+    /// Live socket test - requires CAP_NET_RAW, skips otherwise. Run
     /// under `unshare -Urn` (see tests/interop/ospf.sh) to exercise.
     #[cfg(target_os = "linux")]
     #[test]
@@ -433,7 +434,7 @@ mod tests {
         }
         match got {
             Some(n) => assert!(n >= payload.len(), "received {n} bytes"),
-            None => eprintln!("skipped (loopback multicast not delivered — lo down?)"),
+            None => eprintln!("skipped (loopback multicast not delivered - lo down?)"),
         }
     }
 }

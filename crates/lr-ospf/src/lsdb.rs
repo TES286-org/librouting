@@ -6,17 +6,17 @@ use std::collections::BTreeMap;
 use crate::abr::{next_sequence, INITIAL_SEQUENCE_NUMBER, MAX_SEQUENCE_NUMBER};
 use crate::lsa::{Lsa, LsaHeader, LsaKey};
 
-/// RFC 2328 §14: LSAs are refreshed before they reach MaxAge.
+/// RFC 2328 section 14: LSAs are refreshed before they reach MaxAge.
 pub const MAX_AGE_SECS: u16 = 3_600;
-/// RFC 2328 §14.1: default self-originated LSA refresh interval.
+/// RFC 2328 section 14.1: default self-originated LSA refresh interval.
 pub const LS_REFRESH_TIME_SECS: u16 = 1_800;
 
 /// Whether an LSA sequence number is inside the usable space
-/// `0x80000001..=0x7fffffff` (RFC 2328 §12.1.2). `0x80000000` is
+/// `0x80000001..=0x7fffffff` (RFC 2328 section 12.1.2). `0x80000000` is
 /// reserved and must never be used. Values in the low half of the
 /// circular space (`0x00000000..=0x7ffffffe`) cannot be produced by
-/// legitimate origination — LSAs are started at `0x80000001` and
-/// flushed rather than wrapped past `0x7fffffff` — so they are treated
+/// legitimate origination - LSAs are started at `0x80000001` and
+/// flushed rather than wrapped past `0x7fffffff` - so they are treated
 /// as malformed instead of being compared (an instance such as
 /// `0x00000001` would otherwise compare "newer" than a stored
 /// `0x80000001` and poison the watermark).
@@ -24,23 +24,23 @@ pub(crate) fn sequence_in_range(seq: u32) -> bool {
     seq >= INITIAL_SEQUENCE_NUMBER || seq == MAX_SEQUENCE_NUMBER
 }
 
-/// RFC 2328 §13.1's tie-break magnitude: two instances whose
+/// RFC 2328 section 13.1's tie-break magnitude: two instances whose
 /// sequence numbers and checksums match but whose ages differ by
-/// more than this are not duplicates — the younger one is the more
+/// more than this are not duplicates - the younger one is the more
 /// recent (Appendix A, MaxAgeDiff).
 pub const MAX_AGE_DIFF_SECS: u16 = 15 * 60;
 
-/// RFC 2328 §13.1 — which of two instances of the same LSA is more
+/// RFC 2328 section 13.1 - which of two instances of the same LSA is more
 /// recent. `stored_age` is the stored instance's age at comparison
 /// time (its header age plus whatever it has aged in the database
-/// since install — see [`effective_age_secs`]), because §13.1
+/// since install - see [`effective_age_secs`]), because section 13.1
 /// compares the ages as they are now, not as they were at install.
 ///
 /// The order is the RFC's own:
 ///
-/// 1. the newer sequence number (the signed space of §12.1.1).
-/// 2. with equal sequence numbers, the **larger checksum** — the
-///    checksum excludes the age field (§C.4), so instances that
+/// 1. the newer sequence number (the signed space of section 12.1.1).
+/// 2. with equal sequence numbers, the **larger checksum** - the
+///    checksum excludes the age field (section C.4), so instances that
 ///    differ only in age compare equal here and fall through to the
 ///    age rules, while instances that differ in content are ordered
 ///    by the checksum alone, whatever their ages.
@@ -48,15 +48,15 @@ pub const MAX_AGE_DIFF_SECS: u16 = 15 * 60;
 ///    is MaxAge when the other is not (the flush case).
 /// 4. with equal sequence numbers and checksums and neither (or both)
 ///    MaxAge, the **younger** instance when the ages differ by more
-///    than [`MAX_AGE_DIFF_SECS`] — the clock-skew rule, which keeps a
+///    than [`MAX_AGE_DIFF_SECS`] - the clock-skew rule, which keeps a
 ///    copy that only sat in the database from reaching MaxAge early
 ///    by age inflation.
 /// 5. anything else is an identical duplicate.
 ///
-/// Ages take part with the DoNotAge bit masked off (RFC 1793 §2.2).
+/// Ages take part with the DoNotAge bit masked off (RFC 1793 section 2.2).
 ///
-/// §13.1's own note: the comparison serves both the receive-install
-/// path and the Database Exchange procedure — the two call sites
+/// section 13.1's own note: the comparison serves both the receive-install
+/// path and the Database Exchange procedure - the two call sites
 /// share this function, or adjacency bring-up and steady-state
 /// install would disagree about which instance wins.
 pub(crate) fn compare_lsa_instances(
@@ -90,8 +90,8 @@ pub(crate) fn compare_lsa_instances(
 
 /// The stored instance's age at `now_ms`: the header age plus the
 /// time the instance has aged locally since install. A DoNotAge
-/// instance does not age while held (RFC 1793 §2.2), and the sum
-/// saturates at MaxAge — an instance whose age crosses MaxAge
+/// instance does not age while held (RFC 1793 section 2.2), and the sum
+/// saturates at MaxAge - an instance whose age crosses MaxAge
 /// between two age-out passes reads as MaxAge, the value the age-out
 /// path assigns it.
 pub(crate) fn effective_age_secs(entry: &LsaEntry, now_ms: u64) -> u16 {
@@ -103,7 +103,7 @@ pub(crate) fn effective_age_secs(entry: &LsaEntry, now_ms: u64) -> u16 {
     u16::try_from(aged.min(u64::from(MAX_AGE_SECS))).unwrap_or(MAX_AGE_SECS)
 }
 
-/// Outcome of installing one LSA instance (RFC 2328 §13).
+/// Outcome of installing one LSA instance (RFC 2328 section 13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallOutcome {
     /// No previous instance existed; the LSA was added.
@@ -136,7 +136,7 @@ pub struct LsaEntry {
 #[derive(Default)]
 pub struct Lsdb {
     entries: BTreeMap<LsaKey, LsaEntry>,
-    /// Sequence number watermark — used to detect newer instances.
+    /// Sequence number watermark - used to detect newer instances.
     seq_watermark: BTreeMap<LsaKey, u32>,
     /// Monotonic content revision counter, bumped on every install or
     /// removal that changes the database. Reads of derived projections
@@ -146,9 +146,9 @@ pub struct Lsdb {
     /// `(lsdb_pointer, version)` and recomputes only when the version
     /// moves. The counter is bumped exactly when
     /// [`InstallOutcome::changed`] is true for an [`install`](Self::install)
-    /// and when [`remove`](Self::remove) returns `Some` — refresh
+    /// and when [`remove`](Self::remove) returns `Some` - refresh
     /// re-writes and `Ignored` installs leave it untouched so a pure
-    /// refresh tick (RFC 2328 §14.1) does not invalidate caches built
+    /// refresh tick (RFC 2328 section 14.1) does not invalidate caches built
     /// from the previous content.
     version: u64,
 }
@@ -166,7 +166,7 @@ impl Lsdb {
         self.entries.is_empty()
     }
 
-    /// Monotonic content revision counter — bumped on every
+    /// Monotonic content revision counter - bumped on every
     /// [`install`](Self::install) or [`remove`](Self::remove) that
     /// changes the database. A caller that maintains a derived
     /// projection (for example the SRv6 database in
@@ -181,38 +181,36 @@ impl Lsdb {
         self.version
     }
 
-    /// Install one LSA instance (RFC 2328 §13): newer instances replace
+    /// Install one LSA instance (RFC 2328 section 13): newer instances replace
     /// the stored copy, duplicates and older instances are ignored, and an
     /// instance aged to MaxAge purges the LSA from the database.
     ///
     /// The [`version`](Self::version) counter is bumped exactly when the
     /// install changes the database ([`InstallOutcome::changed`] is
-    /// true). `Ignored` installs leave the counter — and every cache
-    /// keyed on it — untouched.
+    /// true). `Ignored` installs leave the counter - and every cache
+    /// keyed on it - untouched.
     pub fn install(&mut self, lsa: Lsa, now_ms: u64) -> InstallOutcome {
         let key = lsa.key();
         // Reject out-of-range sequence numbers (the reserved 0x80000000
-        // and the unreachable wrap region) outright — never compared,
+        // and the unreachable wrap region) outright - never compared,
         // so a malformed instance cannot be treated as newer than a
-        // valid one or poison the watermark (§12.1.2).
+        // valid one or poison the watermark (section 12.1.2).
         if !sequence_in_range(lsa.header.ls_sequence_number) {
             return InstallOutcome::Ignored;
         }
-        // RFC 2328 §13 steps (5)/(7)/(8) with §13.1's comparison in
-        // between (see [`compare_lsa_instances`] for the full rule
-        // order — sequence number, then checksum, then MaxAge, then
-        // the MaxAgeDiff tie-break): only an instance MORE RECENT
-        // than the stored copy may replace it, and the MaxAge flush
-        // rides the same comparison. A MaxAge instance whose sequence
-        // number is not newer than the stored copy is §13 step (8)'s
-        // "database copy is more recent" case — the router discards it
-        // (and sends the database copy back, the caller's exchange
-        // layer) — so a stale or forged MaxAge flush (e.g. a replayed
-        // early 0x80000001 instance) can no longer wash a newer live
-        // LSA out of the LSDB. With no stored copy, step (5)'s "no
-        // database copy" arm installs any in-range instance; a MaxAge
-        // instance with no stored copy is step (4)'s ack-and-discard
-        // case, observable here as `Ignored`.
+        // RFC 2328 section 13 steps (5)/(7)/(8) with section 13.1's comparison
+        // in between (see [`compare_lsa_instances`] for the full rule order -
+        // sequence number, then checksum, then MaxAge, then the MaxAgeDiff
+        // tie-break): only an instance MORE RECENT than the stored copy may
+        // replace it, and the MaxAge flush rides the same comparison. A MaxAge
+        // instance whose sequence number is not newer than the stored copy is
+        // section 13 step (8)'s "database copy is more recent" case - the
+        // router discards it (and sends the database copy back, the caller's
+        // exchange layer) - so a stale or forged MaxAge flush (e.g. a replayed
+        // early 0x80000001 instance) can no longer wash a newer live LSA out of
+        // the LSDB. With no stored copy, step (5)'s "no database copy" arm
+        // installs any in-range instance; a MaxAge instance with no stored copy
+        // is step (4)'s ack-and-discard case, observable here as `Ignored`.
         let more_recent = match self.entries.get(&key) {
             None => true,
             Some(entry) => {
@@ -225,7 +223,7 @@ impl Lsdb {
             return InstallOutcome::Ignored;
         }
         if lsa.header.age_seconds() >= MAX_AGE_SECS {
-            // §13 step (5)(d) with a more-recent MaxAge instance: the
+            // section 13 step (5)(d) with a more-recent MaxAge instance: the
             // aged-out LSA is flushed (and its watermark removed so
             // re-origination may restart at the initial sequence
             // number).
@@ -234,8 +232,8 @@ impl Lsdb {
                 self.version = self.version.wrapping_add(1);
                 return InstallOutcome::Purged;
             }
-            // §13 step (4): MaxAge with no stored instance and no
-            // Exchange/Loading neighbours — nothing to flush.
+            // section 13 step (4): MaxAge with no stored instance and no
+            // Exchange/Loading neighbours - nothing to flush.
             return InstallOutcome::Ignored;
         }
         self.seq_watermark
@@ -276,13 +274,13 @@ impl Lsdb {
         self.entries.iter()
     }
 
-    /// Return self-originated LSAs due for RFC 2328 §14.1 refresh.
+    /// Return self-originated LSAs due for RFC 2328 section 14.1 refresh.
     ///
     /// Each returned LSA has its sequence number incremented, age reset to
     /// zero, and checksum cleared for the egress encoder to recompute. The
     /// refreshed instance replaces the installed copy atomically.
     ///
-    /// LSAs carrying the DoNotAge bit are never due: RFC 1793 §2.2 —
+    /// LSAs carrying the DoNotAge bit are never due: RFC 1793 section 2.2 -
     /// such LSAs "are not aged while they are held in the link state
     /// database, which means that they do not have to be refreshed".
     ///
@@ -311,8 +309,8 @@ impl Lsdb {
             };
             let mut lsa = entry.lsa.clone();
             let Some(sequence) = next_sequence(Some(lsa.header.ls_sequence_number)) else {
-                // §14.1: the advance refuses to leave the usable
-                // space (§12.1.2) — at MAX_SEQUENCE_NUMBER and at the
+                // section 14.1: the advance refuses to leave the usable
+                // space (section 12.1.2) - at MAX_SEQUENCE_NUMBER and at the
                 // 0xffffffff wrap edge the successor falls in the
                 // wrap region the in-range gate rejects. Either way
                 // the LSA skips this refresh round and leaves via the
@@ -322,7 +320,8 @@ impl Lsdb {
             };
             lsa.header.ls_sequence_number = sequence;
             lsa.header.ls_age = 0;
-            lsa.finalize(); // length + §C.4 checksum cover the new instance
+            // Length + section C.4 checksum cover the new instance.
+            lsa.finalize();
             self.seq_watermark.insert(key, sequence);
             self.entries.insert(
                 key,
@@ -336,16 +335,16 @@ impl Lsdb {
         refreshed
     }
 
-    /// Aging — LSAs whose age exceeds MAX_AGE (3600s) are removed.
+    /// Aging - LSAs whose age exceeds MAX_AGE (3600s) are removed.
     ///
-    /// RFC 2328 §14: "the router must attempt to flush the LSA from
+    /// RFC 2328 section 14: "the router must attempt to flush the LSA from
     /// the routing domain. This is done simply by reflooding the
     /// MaxAge LSA just as if it was a newly originated LSA". The
     /// returned instances carry `LS age = MaxAge` with the sequence
-    /// number and checksum left alone (§14.1 — the Fletcher checksum
-    /// excludes the age field, §C.4, so rewriting it is wire-legal);
+    /// number and checksum left alone (section 14.1 - the Fletcher checksum
+    /// excludes the age field, section C.4, so rewriting it is wire-legal);
     /// the caller floods them through the normal path, which also
-    /// places each on the neighbours' retransmission lists (§13.3).
+    /// places each on the neighbours' retransmission lists (section 13.3).
     /// Discarding them instead lets a late retransmission from a
     /// neighbour re-introduce the expired instance as if it were new.
     ///
@@ -354,9 +353,9 @@ impl Lsdb {
     /// depends on its contents is invalidated).
     ///
     /// LSAs carrying the DoNotAge bit are never aged out locally
-    /// (RFC 1793 §2.2: they "are not aged while they are held in the
+    /// (RFC 1793 section 2.2: they "are not aged while they are held in the
     /// link state database"). A DoNotAge LSA still leaves through a
-    /// received MaxAge instance — `DoNotAge+MaxAge` and `MaxAge`
+    /// received MaxAge instance - `DoNotAge+MaxAge` and `MaxAge`
     /// purge at [`install`](Self::install).
     pub fn age_out(&mut self, now_ms: u64) -> Vec<Lsa> {
         const MAX_AGE: u64 = MAX_AGE_SECS as u64 * 1000;
@@ -470,7 +469,7 @@ mod tests {
         assert_eq!(db.install(again, 11), InstallOutcome::Ignored);
     }
 
-    /// Regression: RFC 2328 §13 step (8) — a MaxAge instance that is
+    /// Regression: RFC 2328 section 13 step (8) - a MaxAge instance that is
     /// NOT more recent than the stored copy is discarded; it must not
     /// flush the newer live LSA out of the LSDB. A replayed or forged
     /// flush carrying an old sequence number (e.g. a 0x80000001
@@ -483,15 +482,15 @@ mod tests {
             db.install(make_lsa(1, 2, 0x80000005), 0),
             InstallOutcome::New
         );
-        // An older MaxAge instance: not more recent → §13 step (8).
+        // An older MaxAge instance: not more recent -> section 13 step (8).
         let mut stale_flush = make_lsa(1, 2, 0x80000001);
         stale_flush.header.ls_age = MAX_AGE_SECS;
         assert_eq!(db.install(stale_flush, 5), InstallOutcome::Ignored);
         assert_eq!(db.len(), 1, "the live instance must survive");
         let e = db.get(&make_lsa(1, 2, 0).key()).unwrap();
         assert_eq!(e.lsa.header.ls_sequence_number, 0x80000005);
-        // §13.1: an equal-sequence MaxAge instance IS the more recent
-        // one — the MaxAge tiebreaker makes it a genuine flush.
+        // section 13.1: an equal-sequence MaxAge instance IS the more recent
+        // one - the MaxAge tiebreaker makes it a genuine flush.
         let mut tiebreak_flush = make_lsa(1, 2, 0x80000005);
         tiebreak_flush.header.ls_age = MAX_AGE_SECS;
         assert_eq!(db.install(tiebreak_flush, 6), InstallOutcome::Purged);
@@ -499,7 +498,7 @@ mod tests {
     }
 
     /// Regression: an out-of-range sequence number must not reach the
-    /// MaxAge flush either — the malformed-instance rejection (§12.1.2
+    /// MaxAge flush either - the malformed-instance rejection (section 12.1.2
     /// hardening) runs before every comparison.
     #[test]
     fn max_age_with_out_of_range_sequence_is_ignored() {
@@ -557,7 +556,7 @@ mod tests {
     fn age_out_max_age() {
         let mut db = Lsdb::new();
         // Installed at age 0; after 3600 s of wallclock it ages out.
-        // (Instances that *arrive* at MaxAge are purged at install time —
+        // (Instances that *arrive* at MaxAge are purged at install time -
         // see `max_age_instance_purges`.)
         db.install(make_lsa(1, 2, 0x80000001), 0);
         assert_eq!(db.len(), 1);
@@ -565,16 +564,16 @@ mod tests {
         let removed = db.age_out(3_600_000);
         assert_eq!(removed.len(), 1);
         assert!(db.is_empty());
-        // RFC 2328 §14: the removed instance leaves as the MaxAge
-        // flush — age rewritten to MaxAge, sequence number and
-        // checksum left alone (§14.1) so a neighbour compares it as
+        // RFC 2328 section 14: the removed instance leaves as the MaxAge
+        // flush - age rewritten to MaxAge, sequence number and
+        // checksum left alone (section 14.1) so a neighbour compares it as
         // the genuine successor of its stored copy.
         assert_eq!(removed[0].header.ls_age, MAX_AGE_SECS);
         assert_eq!(removed[0].header.ls_sequence_number, 0x80000001);
         assert_eq!(removed[0].header.ls_checksum, 0);
     }
 
-    /// Regression: RFC 1793 §2.2 — an LSA whose LS age carries the
+    /// Regression: RFC 1793 section 2.2 - an LSA whose LS age carries the
     /// DoNotAge bit is not aged while it is held in the link state
     /// database. It installs like any other instance and survives both
     /// the aging sweep and the refresh sweep, however much wallclock
@@ -588,10 +587,10 @@ mod tests {
         let mut dna = make_lsa(1, 2, 0x80000001);
         dna.header.ls_age = LsaHeader::DO_NOT_AGE; // DoNotAge+0
         assert_eq!(db.install(dna.clone(), 0), InstallOutcome::New);
-        // Far past MaxAge in wallclock — the sweep must not touch it.
+        // Far past MaxAge in wallclock - the sweep must not touch it.
         assert!(db.age_out(60 * 60 * 1000 * 8).is_empty());
         assert_eq!(db.len(), 1);
-        // The refresh sweep must not touch it either (RFC 1793 §2.2:
+        // The refresh sweep must not touch it either (RFC 1793 section 2.2:
         // DoNotAge LSAs "do not have to be refreshed").
         assert!(db.refresh_due(2, 60 * 60 * 1000 * 8).is_empty());
         // A newer plain instance still replaces it.
@@ -603,9 +602,9 @@ mod tests {
         assert!(!e.lsa.header.do_not_age());
     }
 
-    /// RFC 1793 §2.2: `DoNotAge+MaxAge` is equivalent to `MaxAge` —
+    /// RFC 1793 section 2.2: `DoNotAge+MaxAge` is equivalent to `MaxAge` -
     /// a more-recent instance carrying both flushes the stored entry,
-    /// and an equal-sequence instance wins the §13.1 tiebreak.
+    /// and an equal-sequence instance wins the section 13.1 tiebreak.
     #[test]
     fn do_not_age_plus_max_age_instance_purges() {
         let mut db = Lsdb::new();
@@ -618,7 +617,7 @@ mod tests {
         assert_eq!(db.install(flush, 5), InstallOutcome::Purged);
         assert!(db.is_empty());
         // The equal-sequence tiebreak also recognises DoNotAge+MaxAge
-        // (the ages compare with the bit masked off, §2.2).
+        // (the ages compare with the bit masked off, section 2.2).
         assert_eq!(
             db.install(make_lsa(1, 2, 0x80000009), 6),
             InstallOutcome::New
@@ -629,8 +628,8 @@ mod tests {
         assert!(db.is_empty());
     }
 
-    /// RFC 1793 §2.2: "Any LS age field not falling into these two
-    /// ranges should be considered to be equal to MaxAge" — a plain
+    /// RFC 1793 section 2.2: "Any LS age field not falling into these two
+    /// ranges should be considered to be equal to MaxAge" - a plain
     /// age between MaxAge and DoNotAge (3601..0x7fff) is an invalid
     /// spelling that flushes like MaxAge rather than sitting in the
     /// database unageable.
@@ -683,9 +682,9 @@ mod tests {
 
     #[test]
     fn equal_sequence_larger_checksum_wins() {
-        // RFC 2328 §13.1 rule 2: with equal sequence numbers, the
-        // instance with the larger checksum is more recent — the
-        // checksum covers the body (§C.4 excludes the age), so this
+        // RFC 2328 section 13.1 rule 2: with equal sequence numbers, the
+        // instance with the larger checksum is more recent - the
+        // checksum covers the body (section C.4 excludes the age), so this
         // is the "re-originated at the same sequence" case and the
         // content with the larger digest value supersedes, whatever
         // the ages.
@@ -704,10 +703,10 @@ mod tests {
 
     #[test]
     fn equal_sequence_and_checksum_younger_by_more_than_max_age_diff_wins() {
-        // RFC 2328 §13.1 rule 4: with equal sequence numbers and
+        // RFC 2328 section 13.1 rule 4: with equal sequence numbers and
         // checksums (the same content), a copy whose age differs from
         // the stored one by more than MaxAgeDiff (15 minutes) makes
-        // the YOUNGER instance more recent — the clock-skew rule that
+        // the YOUNGER instance more recent - the clock-skew rule that
         // keeps a locally aged copy from reaching MaxAge early.
         let mut db = Lsdb::new();
         let first = make_lsa(1, 2, 0x80000001);
@@ -723,8 +722,8 @@ mod tests {
 
     #[test]
     fn equal_sequence_and_checksum_within_max_age_diff_is_a_duplicate() {
-        // §13.1 rule 5: the same content within MaxAgeDiff of the
-        // stored age is an identical duplicate — it neither replaces
+        // section 13.1 rule 5: the same content within MaxAgeDiff of the
+        // stored age is an identical duplicate - it neither replaces
         // nor purges.
         let mut db = Lsdb::new();
         db.install(make_lsa(1, 2, 0x80000001), 0);
@@ -738,7 +737,7 @@ mod tests {
 
     #[test]
     fn a_max_age_flush_needs_the_stored_checksum() {
-        // §13.1's rule order puts the checksum ahead of the MaxAge
+        // section 13.1's rule order puts the checksum ahead of the MaxAge
         // flush: a MaxAge instance at an equal sequence number but a
         // SMALLER checksum does not wash the live copy out, and the
         // same-checksum MaxAge instance does.
@@ -764,13 +763,13 @@ mod tests {
             db.install(make_lsa(1, 2, 0x80000001), 0),
             InstallOutcome::New
         );
-        // The reserved sequence number (RFC 2328 §12.1.2) is rejected.
+        // The reserved sequence number (RFC 2328 section 12.1.2) is rejected.
         assert_eq!(
             db.install(make_lsa(1, 2, 0x80000000), 5),
             InstallOutcome::Ignored
         );
         // An instance from the unreachable wrap region must not compare
-        // "newer" than a stored 0x80000001 (audit D1) — it is rejected
+        // "newer" than a stored 0x80000001 (audit D1) - it is rejected
         // outright so the watermark cannot be poisoned.
         assert_eq!(
             db.install(make_lsa(1, 2, 0x00000001), 6),
@@ -786,13 +785,13 @@ mod tests {
     #[test]
     fn max_sequence_number_is_accepted_but_not_refreshed() {
         let mut db = Lsdb::new();
-        // 0x7fffffff is the legitimate maximum (RFC 2328 §12.1.2).
+        // 0x7fffffff is the legitimate maximum (RFC 2328 section 12.1.2).
         assert_eq!(
             db.install(make_lsa(1, 2, 0x7fffffff), 0),
             InstallOutcome::New
         );
-        // Refreshing it would produce the reserved 0x80000000 — the
-        // refresh is skipped instead (the LSA must be flushed, §14.1).
+        // Refreshing it would produce the reserved 0x80000000 - the
+        // refresh is skipped instead (the LSA must be flushed, section 14.1).
         assert!(db.refresh_due(2, 1_800_000).is_empty());
     }
 
@@ -821,7 +820,7 @@ mod tests {
         );
         assert_eq!(db.version(), 2);
 
-        // MaxAge instance purges — bumps.
+        // MaxAge instance purges - bumps.
         let mut flush = make_lsa(1, 2, 0x80000003);
         flush.header.ls_age = MAX_AGE_SECS;
         assert_eq!(db.install(flush, 10), InstallOutcome::Purged);
@@ -837,21 +836,21 @@ mod tests {
         );
         assert_eq!(db.version(), 1);
 
-        // Older instance — ignored, version does not move.
+        // Older instance - ignored, version does not move.
         assert_eq!(
             db.install(make_lsa(1, 2, 0x80000003), 1),
             InstallOutcome::Ignored
         );
         assert_eq!(db.version(), 1);
 
-        // Reserved sequence number — ignored.
+        // Reserved sequence number - ignored.
         assert_eq!(
             db.install(make_lsa(1, 2, 0x80000000), 2),
             InstallOutcome::Ignored
         );
         assert_eq!(db.version(), 1);
 
-        // Out-of-range (wrap-region) sequence — ignored.
+        // Out-of-range (wrap-region) sequence - ignored.
         assert_eq!(
             db.install(make_lsa(1, 2, 0x00000001), 3),
             InstallOutcome::Ignored
@@ -890,11 +889,11 @@ mod tests {
         db.install(make_lsa(3, 2, 0x80000001), 0);
         assert_eq!(db.version(), 3);
 
-        // Before MaxAge — nothing removed, version untouched.
+        // Before MaxAge - nothing removed, version untouched.
         assert!(db.age_out(3_599_999).is_empty());
         assert_eq!(db.version(), 3);
 
-        // At MaxAge — every entry removed, version bumps per LSA.
+        // At MaxAge - every entry removed, version bumps per LSA.
         let removed = db.age_out(3_600_000);
         assert_eq!(removed.len(), 3);
         assert_eq!(db.version(), 6);
@@ -909,7 +908,7 @@ mod tests {
         assert_eq!(db.version(), 1);
 
         // A refresh re-writes the same body under a new sequence
-        // number — the SRv6 / BGP-LS projections that depend on the
+        // number - the SRv6 / BGP-LS projections that depend on the
         // body stay valid, so the version counter does not move.
         let refreshed = db.refresh_due(2, 1_800_000);
         assert_eq!(refreshed.len(), 1);

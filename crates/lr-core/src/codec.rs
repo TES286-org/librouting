@@ -3,7 +3,7 @@
 //! Every protocol codec implements [`Encoder`] + [`Decoder`] (and hence
 //! [`Codec`]). The decoder is stateful (per-session framing carryover); the
 //! encoder is stateless. The decoder returns `Ok(None)` when the buffer does
-//! not yet contain a complete frame — the embedder must accumulate more bytes
+//! not yet contain a complete frame - the embedder must accumulate more bytes
 //! and call again.
 //!
 //! Codecs never perform I/O. They consume [`crate::buf::ReadBuf`] /

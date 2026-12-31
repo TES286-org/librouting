@@ -1,8 +1,8 @@
 //! Multi-session Babel semantics at the router level:
 //! per-session split horizon through `babel_reachable`, link-down route
 //! flushing through `babel_flush_session`, the BABEL-RTT round trip
-//! through `feed_input_at` (RFC 8966 §A.2.4) and route expiry through
-//! `babel_gc` (RFC 8966 §3.2.5).
+//! through `feed_input_at` (RFC 8966 section A.2.4) and route expiry through
+//! `babel_gc` (RFC 8966 section 3.2.5).
 
 use lr_babel::message::{Hello, Ihu, NextHop, RouterId as RouterIdTlv, Update};
 use lr_babel::tlv::{Tlv, TlvType};
@@ -11,8 +11,8 @@ use lr_core::rib::Protocol;
 use lr_router::{DefaultRouter, RouterInstance, SessionConfig};
 
 /// Build a Babel frame announcing `prefix` on behalf of `router_id`
-/// (the source claim, §4.6.7: the Router-Id TLV applies to the Updates
-/// that follow it). The IHU carries the peer's rxcost toward us —
+/// (the source claim, section 4.6.7: the Router-Id TLV applies to the Updates
+/// that follow it). The IHU carries the peer's rxcost toward us -
 /// babeld/BIRD learn nothing from a neighbour that has not yet sent
 /// an IHU (txcost stays infinite), so the daemon-shaped frame always
 /// includes one.
@@ -118,7 +118,7 @@ fn babel_reachable_dedups_by_source_claim_lowest_metric() {
     assert_eq!(from_c.len(), 1);
     // The learned metric folds in the reception-side link cost (advertised
     // + txcost 96 from the IHU): 96 + 96 = 192 via A, 150 + 96 = 246 via
-    // B — the cheaper claim wins.
+    // B - the cheaper claim wins.
     assert_eq!(from_c[0].metric, 192, "the cheaper claim wins");
 }
 
@@ -174,7 +174,7 @@ fn feed_input_at_drives_the_rtt_measurement() {
     let our_hello_ts = 100_000u32;
     // The peer received it at peer-time 5_002_000, and sent its own
     // timestamped Hello at peer-time 5_003_000, which reaches us at
-    // our-time 104_500 (d1=2ms, remote_wait=1ms, d2=1.5ms → RTT 3.5ms).
+    // our-time 104_500 (d1=2ms, remote_wait=1ms, d2=1.5ms -> RTT 3.5ms).
     let mut frame = lr_babel::BabelFrame::empty();
     frame.body.push(Tlv::new(
         TlvType::Hello,
@@ -194,13 +194,13 @@ fn feed_input_at_drives_the_rtt_measurement() {
     let wire = lr_babel::BabelCodec::new().encode_vec(&ihu).unwrap();
     r.feed_input_at(a, &wire, 110, 110_000).unwrap();
 
-    // First sample doubles (conservative start): 2 × 3.5 ms.
+    // First sample doubles (conservative start): 2 x 3.5 ms.
     assert_eq!(r.babel_rtt_us(a, 110), Some(7_000));
     // An unknown session reports nothing.
     assert_eq!(r.babel_rtt_us(lr_router::SessionHandle(999), 110), None);
 }
 
-/// RFC 8966 §3.2.5 at the router level: routes vanish from the Loc-RIB
+/// RFC 8966 section 3.2.5 at the router level: routes vanish from the Loc-RIB
 /// once their re-announcement hold time lapses, and a neighbour that
 /// stops its Hellos loses everything it taught us.
 #[test]
@@ -208,12 +208,12 @@ fn babel_gc_expires_stale_routes() {
     let mut r = DefaultRouter::new();
     let a = babel_session(&mut r, IpAddr::V4([127, 10, 0, 2]));
     // Peer announces 10.99.1.0/24 with a 3 s update interval at t=1 s
-    // (hold 30 s — the 30 s floor applies since 6 × 3s = 18s < 30s),
-    // Hellos and IHUs both with a 60 s interval — their k-out-of-j
-    // window and IHU hold time (RFC 8966 §3.4.2: 3.5 × the advertised
+    // (hold 30 s - the 30 s floor applies since 6 x 3s = 18s < 30s),
+    // Hellos and IHUs both with a 60 s interval - their k-out-of-j
+    // window and IHU hold time (RFC 8966 section 3.4.2: 3.5 x the advertised
     // interval) stay far past the horizon, so the neighbour's link
     // cost is alive throughout and only the route's own hold timer can
-    // expire it — isolating §3.2.5 from the link-death retraction.
+    // expire it - isolating section 3.2.5 from the link-death retraction.
     let mut frame = lr_babel::BabelFrame::empty();
     frame
         .body

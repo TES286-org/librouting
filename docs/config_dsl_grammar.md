@@ -12,8 +12,8 @@ The commented reference file is
 derived from `crates/lr-cli/src/config_dsl/` (`lexer.rs`, `parser.rs`,
 `emit.rs`). When the two disagree, the code wins.
 
-The TOML dialect is the legacy input. It no longer loads — every load
-path refuses it with a one-line error — and `lr-daemon config to-dsl`
+The TOML dialect is the legacy input. It no longer loads - every load
+path refuses it with a one-line error - and `lr-daemon config to-dsl`
 is the one-way converter that reads it. A `.toml`-named file whose
 content no dialect recognises (an empty or comment-only file) resolves
 to the legacy dialect too, so the refusal still names the migration.
@@ -23,7 +23,7 @@ converter reads it; the load paths refuse it).
 Design ground rules:
 
 - **One language for structure and policy.** Filter bodies are written
-  directly between braces — no TOML string escaping, no `body = "..."`
+  directly between braces - no TOML string escaping, no `body = "..."`
   quoting games. The filter language itself
   ([`filter_dsl_grammar.md`](filter_dsl_grammar.md)) is embedded
   verbatim; its grammar does not change here.
@@ -41,7 +41,7 @@ Design ground rules:
   `static.route`, `peer-template` and the policy bank) are hard
   errors (typo
   protection). Unknown keys under `bgp`, inside a `peer` block and at
-  top level stay tolerated-with-warning for forward compatibility — the
+  top level stay tolerated-with-warning for forward compatibility - the
   exact posture of the TOML frontend, because it is the same code.
   Unknown block names are always errors.
 
@@ -96,7 +96,7 @@ comment      = "#" { ? any character except newline ? } ;
 - A list element is a string or a bare word only: booleans and
   suffixed numbers are rejected, and lists do not nest.
 - Any other character (for example `=`, `~`) is a token the grammar
-  rejects outside a filter body — only filter syntax contains them.
+  rejects outside a filter body - only filter syntax contains them.
   Inside a filter body the raw source is sliced, so anything goes.
 
 ## Blocks and sections
@@ -107,31 +107,31 @@ lowers to:
 
 | DSL block                       | identity lowers to | TOML section              |
 | ------------------------------- | ------------------ | ------------------------- |
-| `bgp { }`                       | —                  | `[bgp]`                   |
-| `bgp { rpki { } }`              | —                  | `[bgp.rpki]`              |
-| `bgp { peer-health { } }`       | —                  | `[bgp.peer_health]`       |
-| `logging { }`                   | —                  | `[logging]`               |
-| `safety { }`                    | —                  | `[safety]`                |
-| `shutdown { }`                  | —                  | `[shutdown]`              |
-| `ospf { }`                      | —                  | `[ospf]`                  |
-| `ospf_auth { }`                 | —                  | `[ospf.auth]`             |
+| `bgp { }`                       | -                  | `[bgp]`                   |
+| `bgp { rpki { } }`              | -                  | `[bgp.rpki]`              |
+| `bgp { peer-health { } }`       | -                  | `[bgp.peer_health]`       |
+| `logging { }`                   | -                  | `[logging]`               |
+| `safety { }`                    | -                  | `[safety]`                |
+| `shutdown { }`                  | -                  | `[shutdown]`              |
+| `ospf { }`                      | -                  | `[ospf]`                  |
+| `ospf_auth { }`                 | -                  | `[ospf.auth]`             |
 | `ospf { area ID { } }`          | `id`               | `[[ospf.area]]`           |
 | `ospf { interface NAME { } }`   | `name`             | `[[ospf.interface]]`      |
 | `ospf { prefix-sid P { } }`     | `prefix`           | `[[ospf.prefix_sid]]`     |
 | `ospf { mapping-server P { } }` | `prefix`           | `[[ospf.mapping_server]]` |
 | `ospf { srv6-locator P { } }`   | `prefix`           | `[[ospf.srv6_locator]]`   |
-| `babel { }`                     | —                  | `[babel]`                 |
-| `babel { key { } }`             | —                  | `[[babel.key]]`           |
+| `babel { }`                     | -                  | `[babel]`                 |
+| `babel { key { } }`             | -                  | `[[babel.key]]`           |
 | `babel { interface NAME { } }`  | `name`             | `[[babel.interface]]`     |
-| `static { }`                    | —                  | none (container only)     |
+| `static { }`                    | -                  | none (container only)     |
 | `static { route P { } }`        | `prefix`           | `[[static.route]]`        |
-| `ldp { }`                       | —                  | `[ldp]`                   |
+| `ldp { }`                       | -                  | `[ldp]`                   |
 | `ldp { interface NAME { } }`    | `name`             | `[[ldp.interface]]`       |
 | `ldp { targeted ADDR { } }`     | `address`          | `[[ldp.targeted]]`        |
 | `ldp { bind P { } }`            | `prefix`           | `[[ldp.bind]]`            |
-| `damping { }`                   | —                  | `[damping]`               |
-| `kernel { }`                    | —                  | `[kernel]`                |
-| `bgp-ls { }`                    | —                  | `[bgp_ls]`                |
+| `damping { }`                   | -                  | `[damping]`               |
+| `kernel { }`                    | -                  | `[kernel]`                |
+| `bgp-ls { }`                    | -                  | `[bgp_ls]`                |
 | `peer NAME { }`                 | `name`             | `[[peer]]`                |
 | `peer-template NAME { }`        | template name      | `[peer-template.NAME]`    |
 | `prefix-list NAME { }`          | `name`             | `[[prefix-list]]`         |
@@ -140,28 +140,28 @@ lowers to:
 | `route-map NAME { }`            | `name`             | `[[route-map]]`           |
 | `filter NAME { }`               | `name`             | `[[filter]]`              |
 | `filter-function NAME { }`      | `name`             | `[[filter_function]]`     |
-| `roa { }`                       | —                  | `[[roa]]`                 |
-| `bgp.roa_source { }`            | —                  | `[[bgp.roa_source]]`      |
-| `bgp.network_route_map { }`     | —                  | `[[bgp.network_route_map]]` |
-| `redistribute { }`              | —                  | `[[redistribute]]`        |
-| `aggregate { }`                 | —                  | `[[aggregate]]`           |
+| `roa { }`                       | -                  | `[[roa]]`                 |
+| `bgp.roa_source { }`            | -                  | `[[bgp.roa_source]]`      |
+| `bgp.network_route_map { }`     | -                  | `[[bgp.network_route_map]]` |
+| `redistribute { }`              | -                  | `[[redistribute]]`        |
+| `aggregate { }`                 | -                  | `[[aggregate]]`           |
 
 - The identity argument is sugar for the identity key: `peer "core-1"`
   behaves exactly as if `name "core-1";` were the first statement of the
   block. An explicit inner key of the same name overrides it.
 - The dotted section vocabulary of TOML (`ospf.prefix_sid`) becomes
   nesting or kebab-case block names; the _keys_ inside keep their exact
-  TOML spelling (`hello_interval_ms`, `origin_as`, `match_prefix`, …).
+  TOML spelling (`hello_interval_ms`, `origin_as`, `match_prefix`, ...).
   This is what makes one shared dispatch possible.
 - Every block may appear more than once. A single-section block
   merges its keys in file order, exactly like repeated TOML tables;
   an array block appends a new entry each time, so two
   `route-map "x"` blocks are two entries of one map. Same-named
   `prefix-list` / `as-path-list` / `community-list` blocks are entries
-  of one list, in file order — FRR applies same-named
+  of one list, in file order - FRR applies same-named
   `ip prefix-list` / access-list lines as one sequence, and the
   converter emits one block per FRR line.
-- Sub-blocks (`area`, `interface`, `key`, `rpki`, `route`, …) are only
+- Sub-blocks (`area`, `interface`, `key`, `rpki`, `route`, ...) are only
   valid inside their parent block; at top level they are errors.
 - `static` is a container for its `route` blocks: it has no TOML section
   and no keys of its own, so a key directly inside it is warned about
@@ -185,7 +185,7 @@ bgp {
     peer_as 64513;
     router_id 10.0.0.1;
     hold_time 90s;                      # unit suffix: 90 seconds
-    mrai_ms 30s;                        # RFC 4271 §9.2.1.1 pacing (ms; unset = 0 = off, FRR's default posture)
+    mrai_ms 30s;                        # RFC 4271 section 9.2.1.1 pacing (ms; unset = 0 = off, FRR's default posture)
     mp_families [ipv4-unicast, ipv6-unicast];
     install_kernel true;
     networks [203.0.113.0/24, 198.51.100.0/24];
@@ -198,8 +198,8 @@ bgp {
     software_version "lr/2.0";          # draft-abraitis-bgp-version-capability-18
     software_version_encoding "latest"; # "latest" (default) | "draft-11"
     paths_limit "1:1:16,2:1:32";        # draft-ietf-idr-addpath-paths-limit-00
-    paths_limit_action "teardown";      # "discard" (default) | "teardown" (§4)
-    paths_limit_cease_subcode 64;       # §4 subcode wire value (IANA still TBD, §7.2)
+    paths_limit_action "teardown";      # "discard" (default) | "teardown" (section 4)
+    paths_limit_cease_subcode 64;       # section 4 subcode wire value (IANA still TBD, section 7.2)
     link_local_next_hop true;           # draft-ietf-idr-linklocal-capability-06
     orf "1:1:64:both,2:1:64:receive";   # RFC 5291 capability modes
     orf_entries "1:1 10 permit 10.0.0.0/16 0 24";  # entries to send (afi:safi seq permit|deny prefix minlen maxlen)
@@ -237,7 +237,7 @@ Value lowering to the shared dispatch:
 Top-level keys select the protocol set: `protocol bgp;` (one name) or
 `protocol "bgp,ospf";` (quoted list) or `protocols [bgp, ospf];` (list
 form). Omitting them lets the daemon infer the set from the engine
-content the file wires — BGP peers, a listen address, originated
+content the file wires - BGP peers, a listen address, originated
 networks, a spelled peer AS or labelled networks activate `bgp`;
 OSPF area/interface
 blocks activate `ospf`; Babel interface blocks activate `babel`; LDP
@@ -255,7 +255,7 @@ command line:
 - A numeric key rejects anything that does not parse as an integer for
   the key's type, instead of falling back to the default. The error
   names the key and the value.
-- `max_prefixes` also rejects `0` — the limit must be at least one
+- `max_prefixes` also rejects `0` - the limit must be at least one
   route; omit the key to run without a limit.
 - `max_prefix_threshold` is a percentage: `0..=100`, where `0` disables
   the early warning. Anything above 100 is a parse error naming the
@@ -266,33 +266,33 @@ command line:
 
 ### Unit suffixes
 
-The whitelist lives in the parser, keyed by _(section, key)_ — the same
+The whitelist lives in the parser, keyed by _(section, key)_ - the same
 key name may carry different units in different sections
 (`hello_interval` is seconds under `ospf`, but an alias of
 `hello_interval_ms` inside a `babel interface` block):
 
-- **Seconds** (`s` ×1, `m` ×60, `h` ×3600): `hold_time`,
+- **Seconds** (`s` x1, `m` x60, `h` x3600): `hold_time`,
   `graceful_restart_time`, `llgr_stale_time`, `llgr_max_stale_time`,
   `grace_period`, `helper_grace_cap`, `dead_interval`, `hello_interval`
-  (OSPF — hello/dead intervals are seconds per RFC 2328; OSPFv3 caps
+  (OSPF - hello/dead intervals are seconds per RFC 2328; OSPFv3 caps
   `dead_interval` at 65535, the 16-bit Hello field of RFC 5340
-  §A.3.2), `keepalive_time`, `link_hold_time`, `targeted_hold_time`,
+  section A.3.2), `keepalive_time`, `link_hold_time`, `targeted_hold_time`,
   `decay_interval_s`, `rxmt_interval` (the `retransmit_interval`
   alias takes the same suffixes).
-- **Milliseconds** (`ms` ×1, `s` ×1000): `bfd_min_rx_ms`, `bfd_min_tx_ms`
-  (both capped at `4294967` — RFC 5880 encodes the intervals as a
+- **Milliseconds** (`ms` x1, `s` x1000): `bfd_min_rx_ms`, `bfd_min_tx_ms`
+  (both capped at `4294967` - RFC 5880 encodes the intervals as a
   u32-microsecond field), `gr_reconnect_ms`, `gr_recovery_ms`,
   `hello_interval_ms`, `update_interval_ms`, `mrai_ms` (RFC 4271
-  §9.2.1.1 pacing, capped at 600000 — FRR caps its
+  section 9.2.1.1 pacing, capped at 600000 - FRR caps its
   `advertisement-interval` at 600 seconds), and the `hello_interval` /
   `update_interval` aliases inside `babel interface` blocks.
-- **Microseconds** (`us` ×1, `ms` ×1000): `rtt_min`, `rtt_max` (Babel RTT,
-  RFC 8966 §3.4.2).
-- **Scale** (`k` ×1000, `M` ×1_000_000): `max_prefixes`,
+- **Microseconds** (`us` x1, `ms` x1000): `rtt_min`, `rtt_max` (Babel RTT,
+  RFC 8966 section 3.4.2).
+- **Scale** (`k` x1000, `M` x1_000_000): `max_prefixes`,
   `add_path_max_paths`, `label_max`, `label_min`.
 
 A suffixed literal on a key outside the whitelist is a hard parse error
-naming the key — the DSL never guesses a unit.
+naming the key - the DSL never guesses a unit.
 
 ## Filter blocks
 
@@ -307,7 +307,7 @@ filter customer-in {
 }
 ```
 
-The body is captured **verbatim** — the exact source text between the
+The body is captured **verbatim** - the exact source text between the
 braces is what `FilterSpec::body` stores, and what `config to-dsl`
 re-emits. Brace matching rides the token stream, so a `}` inside `"..."`
 or after `#` does not close the block and filter syntax needs no
@@ -336,7 +336,7 @@ include "peers/lab.lr";
   (`include 'peers/*.lr' matched 0 files`) and parsing continues; a
   directory that cannot be read is an error.
 - Cycle detection (via canonical paths) and an include nesting depth
-  capped at 16 include statements fail closed — a glob with many
+  capped at 16 include statements fail closed - a glob with many
   matches is one statement, not one per file.
 
 ## Name resolution
@@ -353,7 +353,7 @@ The references between policy objects are resolved later, when the
 daemon builds its policy set: `DaemonConfig::finalize_policy_references`
 resolves every peer's `import` / `export` route-map and
 `import_filter` / `export_filter` names against the declared policy
-bank, `daemon_policy::build_policy_set` resolves route-map →
+bank, `daemon_policy::build_policy_set` resolves route-map ->
 prefix-list / as-path-list / community-list, and
 `daemon_policy::build_filters` compiles every filter body. All of
 them fail closed. `config check` does not run these steps (see
@@ -363,8 +363,8 @@ below).
 
 ### `lr-daemon config check [--dialect lr|toml|bird|frr] <file>`
 
-Loads the file through `daemon_config::load_config_file` — the same
-entry point startup and reload use — and then runs
+Loads the file through `daemon_config::load_config_file` - the same
+entry point startup and reload use - and then runs
 `DaemonConfig::finalize`. It validates:
 
 - the dialect (from `--dialect`/`--config-dialect`, else recognised from
@@ -379,16 +379,16 @@ It then prints the resolved IR: the dialect, the protocol set, the peer
 and template counts, originated and labelled networks, the policy
 counts, the per-protocol counts and every warning.
 
-It resolves every cross-section name reference — route-map entries
+It resolves every cross-section name reference - route-map entries
 against the declared lists, peers against the declared route-maps and
 filters, the Babel and kernel filter surfaces against the declared
-filters — so a typo'd name fails the check with the same sentence the
+filters - so a typo'd name fails the check with the same sentence the
 daemon reports. It then compiles the policy plane through the same
 pair of builders the daemon's boot and the reload pre-check run
 (`daemon_policy::build_policy_set` for the list and route-map bodies,
 `daemon_policy::build_filters` for every `[[filter]]` and
 `[[filter_function]]` body), so a body that does not compile fails
-the check with the same positioned diagnostic the daemon prints — a
+the check with the same positioned diagnostic the daemon prints - a
 config that passes `config check` never fails at startup for a
 policy surface (name or body).
 
@@ -401,9 +401,9 @@ Exit codes:
 | 2    | Usage error (bad arguments or `--dialect`)  |
 
 Content detection keys on block headers only the DSL opens (`bgp {`,
-`peer "x" {`, …), on `.lr` include lines, and on the protocol-set
+`peer "x" {`, ...), on `.lr` include lines, and on the protocol-set
 top-level keys (`protocol bgp;`, `protocol "bgp,ospf";`,
-`protocols [bgp, ospf];`) — those spellings carry no `{ … }` body, so a
+`protocols [bgp, ospf];`) - those spellings carry no `{ ... }` body, so a
 BIRD protocol stanza (which always opens one) never collides with them.
 A file whose top-level statements are only `filter` blocks is ambiguous
 with a BIRD file and needs `--dialect lr`.
@@ -430,7 +430,7 @@ equivalent `.lr` program on stdout.
   filter with a `description`; a filter without a body; and a list
   element that cannot round-trip through the array channel (empty, or
   containing a comma, a quote, a backslash or surrounding whitespace).
-- **Round-trip property**: `parse(TOML) → to-dsl → parse(.lr)` produces
+- **Round-trip property**: `parse(TOML) -> to-dsl -> parse(.lr)` produces
   an IR equal (`PartialEq`) to the original, for every file the
   converter accepts. `config_path`, `config_dialect` and `warnings` are
   load bookkeeping and are never emitted.

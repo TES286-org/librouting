@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Babel end-to-end: an unsatisfiable Seqno Request is forwarded along a
 # route the daemon holds, unicast to the route's neighbour with the hop
-# count decremented (RFC 8966 §3.8.1.2 / §4.6.11).
+# count decremented (RFC 8966 section 3.8.1.2 / section 4.6.11).
 #
 # Root cause: the router's Babel TLV dispatch only handled Seqno
-# Requests naming its own router-id — a request naming a foreign
+# Requests naming its own router-id - a request naming a foreign
 # origin was dropped with no answer and no forwarding, so a restarted
 # peer could never recover its feasibility for the stale claim: the
 # request has to travel toward the origin through us.
@@ -13,7 +13,7 @@
 #   - the upstream neighbour (127.10.0.2) teaches the daemon a route
 #     to 10.99.4.0/24 with router-id 172.23.10.97 and seqno 100;
 #   - the requester (127.10.0.3) sends a Seqno Request for the same
-#     claim naming that router-id with seqno 200 — unsatisfiable from
+#     claim naming that router-id with seqno 200 - unsatisfiable from
 #     the route the daemon holds (same router-id, seqno 100 < 200),
 #     and the only route toward the destination was learned from the
 #     upstream, not from the requester.
@@ -22,7 +22,7 @@
 # body carries a Seqno-Request TLV naming the same router-id, seqno
 # 200 and prefix, with the hop count decremented from 3 to 2.
 #
-# Loopback + user namespace — no reference daemon.
+# Loopback + user namespace - no reference daemon.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -94,7 +94,7 @@ done
 #    seqno 100, metric 192).
 python3 tests/interop/babel_send.py teach "$RID_HEX" 1 24 0a630400 100 192 \
     >"$OUT/teach.bin"
-# 2. The requester asks for the same claim with seqno 200 — higher
+# 2. The requester asks for the same claim with seqno 200 - higher
 #    than anything the daemon holds for that router-id.
 python3 tests/interop/babel_send.py seqno-request "$RID_HEX" 1 24 0a630400 200 3 \
     >"$OUT/request.bin"
@@ -112,7 +112,7 @@ REQUESTER = "127.10.0.3"
 out = "/tmp/lr_babel_seqno_forward"
 
 up = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-# Several Babel speakers on one host share the port (RFC 8966 §4).
+# Several Babel speakers on one host share the port (RFC 8966 section 4).
 up.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 up.bind((UPSTREAM, PORT))
 up.settimeout(10)
@@ -180,6 +180,6 @@ if ae != 1 or plen != 24 or prefix != "0a6304":
     ok = False
 if not ok:
     sys.exit(1)
-print("PASS: the unsatisfiable Seqno Request was forwarded unicast with hop 3 → 2")
+print("PASS: the unsatisfiable Seqno Request was forwarded unicast with hop 3 -> 2")
 PY
 INNER

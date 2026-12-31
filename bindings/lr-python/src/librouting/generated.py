@@ -38,14 +38,14 @@ class BabelAckReq:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_ack_req_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -101,14 +101,14 @@ class BabelAck:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_ack_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -167,14 +167,14 @@ class BabelFrameArray:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_frame_array_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -197,7 +197,7 @@ class BabelFrameArray:
         return _lib.lr_babel_frame_array_len(self._ptr)
 
     def at(self, index):
-        """Low-level wrapper for ``lr_babel_frame_array_at``. See ``include/lr_ffi.h``. The returned handle is borrowed from the frame array — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_babel_frame_array_at``. See ``include/lr_ffi.h``. The returned handle is borrowed from the frame array - ``__del__`` does not free it"""
         p = _lib.lr_babel_frame_array_at(self._ptr, index)
         if not p:
             raise LrError(last_error())
@@ -225,14 +225,14 @@ class BabelHello:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_hello_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -313,14 +313,14 @@ class BabelIhu:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_ihu_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -394,14 +394,14 @@ class BabelMacKey:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_mac_key_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -468,14 +468,14 @@ class BabelNextHop:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_next_hop_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -530,14 +530,14 @@ class BabelPacketCounter:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_packet_counter_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -597,14 +597,14 @@ class BabelPseudoHeader:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_pseudo_header_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -651,14 +651,14 @@ class BabelReplayProtection:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_replay_protection_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -710,14 +710,14 @@ class BabelRouteRequest:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_route_request_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -757,14 +757,14 @@ class BabelSeqnoRequest:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_seqno_request_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -812,14 +812,14 @@ class BabelTlv:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_tlv_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -878,14 +878,14 @@ class BabelUpdate:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_babel_update_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1012,14 +1012,14 @@ class BfdConfig:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bfd_config_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1133,14 +1133,14 @@ class BfdSessionEvent:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bfd_session_event_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1191,14 +1191,14 @@ class BfdSession:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bfd_session_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1217,7 +1217,7 @@ class BfdSession:
         return self._ptr
 
     def set_keyed_auth(self, auth):
-        """Low-level wrapper for ``lr_bfd_session_set_keyed_auth``. See ``include/lr_ffi.h``. The ``auth`` handle is consumed on success — a wrapper object passed here is detached, do not close or reuse it."""
+        """Low-level wrapper for ``lr_bfd_session_set_keyed_auth``. See ``include/lr_ffi.h``. The ``auth`` handle is consumed on success - a wrapper object passed here is detached, do not close or reuse it."""
         _auth_ptr = getattr(auth, "_ptr", auth)
         rc = _lib.lr_bfd_session_set_keyed_auth(self._ptr, _auth_ptr)
         if rc < 0:
@@ -1349,14 +1349,14 @@ class BgpCapabilityArray:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_capability_array_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1396,14 +1396,14 @@ class BgpCapability:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_capability_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1443,14 +1443,14 @@ class BgpCodec:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_codec_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1530,14 +1530,14 @@ class BgpCommunity:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_community_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1604,14 +1604,14 @@ class BgpConfedConfig:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_confed_config_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1675,14 +1675,14 @@ class BgpExtCommunity:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_ext_community_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1753,14 +1753,14 @@ class BgpLsAttr:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_ls_attr_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1853,14 +1853,14 @@ class BgpLsTlv:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_ls_tlv_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1923,14 +1923,14 @@ class BgpLsTlvVec:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_ls_tlv_vec_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -1953,7 +1953,7 @@ class BgpLsTlvVec:
         return _lib.lr_bgp_ls_tlv_vec_len(self._ptr)
 
     def at(self, index):
-        """Low-level wrapper for ``lr_bgp_ls_tlv_vec_at``. See ``include/lr_ffi.h``. The returned handle is borrowed from the vec — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_bgp_ls_tlv_vec_at``. See ``include/lr_ffi.h``. The returned handle is borrowed from the vec - ``__del__`` does not free it"""
         p = _lib.lr_bgp_ls_tlv_vec_at(self._ptr, index)
         if not p:
             raise LrError(last_error())
@@ -1981,14 +1981,14 @@ class BgpOtc:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_otc_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -2051,14 +2051,14 @@ class BgpPeerConfig:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_peer_config_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -2224,14 +2224,14 @@ class BgpPeer:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_peer_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -2542,14 +2542,14 @@ class BgpPeerTopology:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_peer_topology_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -2617,14 +2617,14 @@ class BgpRrConfig:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_rr_config_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -2680,14 +2680,14 @@ class BgpRsConfig:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bgp_rs_config_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -2755,14 +2755,14 @@ class BmpCodec:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bmp_codec_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -2838,14 +2838,14 @@ class BmpMessage:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bmp_message_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -2911,14 +2911,14 @@ class BytesT:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_bytes_t_handle`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -2958,14 +2958,14 @@ class DampingTable:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_damping_table_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3063,14 +3063,14 @@ class Filter:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_filter_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3121,14 +3121,14 @@ class LdpDiscoveryConfig:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_discovery_config_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3218,14 +3218,14 @@ class LdpDiscovery:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_discovery_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3298,14 +3298,14 @@ class LdpEngineConfig:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_engine_config_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3444,14 +3444,14 @@ class LdpEngine:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_engine_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3629,14 +3629,14 @@ class LdpFec:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_fec_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3687,14 +3687,14 @@ class LdpLabelStore:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_label_store_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3778,14 +3778,14 @@ class LdpLabel:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_label_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3841,14 +3841,14 @@ class LdpPdu:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_pdu_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -3912,14 +3912,14 @@ class LdpSession:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_session_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4080,14 +4080,14 @@ class LdpTransit:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ldp_transit_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4155,14 +4155,14 @@ class MplsLabelStack:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_mpls_label_stack_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4276,14 +4276,14 @@ class MplsLabel:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_mpls_label_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4385,14 +4385,14 @@ class MrtReader:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_mrt_reader_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4461,14 +4461,14 @@ class MrtRecord:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_mrt_record_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4543,14 +4543,14 @@ class MrtRibDump:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_mrt_rib_dump_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4616,14 +4616,14 @@ class OspfAsbrDest:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_asbr_dest_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4679,14 +4679,14 @@ class OspfCryptoAuth:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_crypto_auth_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4768,14 +4768,14 @@ class OspfDbExchange:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_db_exchange_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -4902,7 +4902,7 @@ class OspfExternalRoute:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
@@ -4985,7 +4985,7 @@ class OspfExternalRouteV3:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
@@ -5067,14 +5067,14 @@ class OspfExternalRouteV3Vec:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_external_route_v3_vec_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5097,7 +5097,7 @@ class OspfExternalRouteV3Vec:
         return _lib.lr_ospf_external_route_v3_vec_len(self._ptr)
 
     def at(self, index):
-        """Low-level wrapper for ``lr_ospf_external_route_v3_vec_at``. See ``include/lr_ffi.h``. The returned handle is borrowed from the vec — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_ospf_external_route_v3_vec_at``. See ``include/lr_ffi.h``. The returned handle is borrowed from the vec - ``__del__`` does not free it"""
         p = _lib.lr_ospf_external_route_v3_vec_at(self._ptr, index)
         if not p:
             raise LrError(last_error())
@@ -5125,14 +5125,14 @@ class OspfExternalRouteVec:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_external_route_vec_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5155,7 +5155,7 @@ class OspfExternalRouteVec:
         return _lib.lr_ospf_external_route_vec_len(self._ptr)
 
     def at(self, index):
-        """Low-level wrapper for ``lr_ospf_external_route_vec_at``. See ``include/lr_ffi.h``. The returned handle is borrowed from the vec — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_ospf_external_route_vec_at``. See ``include/lr_ffi.h``. The returned handle is borrowed from the vec - ``__del__`` does not free it"""
         p = _lib.lr_ospf_external_route_vec_at(self._ptr, index)
         if not p:
             raise LrError(last_error())
@@ -5183,14 +5183,14 @@ class OspfHelperEntry:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_helper_entry_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5250,14 +5250,14 @@ class OspfIfAction:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_if_action_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5297,14 +5297,14 @@ class OspfInterface:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_interface_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5458,14 +5458,14 @@ class OspfLsaBox:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_lsa_box_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5505,14 +5505,14 @@ class OspfLsaHdrBox:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_lsa_hdr_box_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5552,14 +5552,14 @@ class OspfNeighbor:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_neighbor_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5642,14 +5642,14 @@ class OspfNssaDefault:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_nssa_default_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5697,14 +5697,14 @@ class OspfNssaRouteVec:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_nssa_route_vec_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5744,14 +5744,14 @@ class OspfPacket:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_packet_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5811,7 +5811,7 @@ class OspfRestartTracker:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
@@ -5854,14 +5854,14 @@ class OspfRetransmit:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_retransmit_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -5947,14 +5947,14 @@ class OspfRouterLsaLink:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_router_lsa_link_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6002,14 +6002,14 @@ class OspfSimplePassword:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_simple_password_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6061,14 +6061,14 @@ class OspfSpfResult:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_spf_result_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6108,14 +6108,14 @@ class OspfSpfV3Result:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_spf_v3_result_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6155,14 +6155,14 @@ class OspfSrDb:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_sr_db_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6202,14 +6202,14 @@ class OspfSrv6Db:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_srv6_db_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6249,14 +6249,14 @@ class OspfSummaryDest:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_summary_dest_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6315,14 +6315,14 @@ class OspfV3Auth:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_ospf_v3_auth_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6404,14 +6404,14 @@ class Osroute:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_osroute_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6494,14 +6494,14 @@ class PeerHealthTable:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_peer_health_table_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6580,14 +6580,14 @@ class PolicyChain:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_policy_chain_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6650,14 +6650,14 @@ class Policy:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_policy_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6688,7 +6688,7 @@ class Policy:
         return _lib.lr_policy_name(self._ptr)
 
     def chain(self):
-        """Low-level wrapper for ``lr_policy_chain``. See ``include/lr_ffi.h``. The returned handle is borrowed from the policy — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_policy_chain``. See ``include/lr_ffi.h``. The returned handle is borrowed from the policy - ``__del__`` does not free it"""
         p = _lib.lr_policy_chain(self._ptr)
         if not p:
             raise LrError(last_error())
@@ -6716,14 +6716,14 @@ class RoaTableBuilder:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_roa_table_builder_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6793,14 +6793,14 @@ class RoaTable:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_roa_table_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -6867,14 +6867,14 @@ class RtrPdu:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_rtr_pdu_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -7026,14 +7026,14 @@ class SafetyNet:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_safety_net_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -7142,14 +7142,14 @@ class SessionConfig:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_session_config_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -7168,91 +7168,91 @@ class SessionConfig:
         return self._ptr
 
     def with_mp_families(self, families, count):
-        """Low-level wrapper for ``lr_session_config_with_mp_families``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_mp_families``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_mp_families(self._ptr, families, count)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_add_path(self):
-        """Low-level wrapper for ``lr_session_config_with_add_path``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_add_path``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_add_path(self._ptr)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_extended_next_hop(self):
-        """Low-level wrapper for ``lr_session_config_with_extended_next_hop``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_extended_next_hop``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_extended_next_hop(self._ptr)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_extended_next_hop_tuple(self, nlri_afi, nlri_safi, nexthop_afi):
-        """Low-level wrapper for ``lr_session_config_with_extended_next_hop_tuple``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_extended_next_hop_tuple``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_extended_next_hop_tuple(self._ptr, nlri_afi, nlri_safi, nexthop_afi)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_graceful_restart(self, restart_time_secs):
-        """Low-level wrapper for ``lr_session_config_with_graceful_restart``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_graceful_restart``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_graceful_restart(self._ptr, restart_time_secs)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_graceful_restart_state(self, state):
-        """Low-level wrapper for ``lr_session_config_with_graceful_restart_state``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_graceful_restart_state``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_graceful_restart_state(self._ptr, state)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_long_lived_gr(self, stale_time_secs):
-        """Low-level wrapper for ``lr_session_config_with_long_lived_gr``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_long_lived_gr``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_long_lived_gr(self._ptr, stale_time_secs)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_llgr_max_stale_time(self, cap_secs):
-        """Low-level wrapper for ``lr_session_config_with_llgr_max_stale_time``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_llgr_max_stale_time``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_llgr_max_stale_time(self._ptr, cap_secs)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_mrai_ms(self, mrai_ms):
-        """Low-level wrapper for ``lr_session_config_with_mrai_ms``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_mrai_ms``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_mrai_ms(self._ptr, mrai_ms)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_route_reflector_client(self):
-        """Low-level wrapper for ``lr_session_config_with_route_reflector_client``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_route_reflector_client``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_route_reflector_client(self._ptr)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_maximum_prefix(self, limit, action):
-        """Low-level wrapper for ``lr_session_config_with_maximum_prefix``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_maximum_prefix``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_maximum_prefix(self._ptr, limit, action)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_maximum_prefix_threshold(self, pct):
-        """Low-level wrapper for ``lr_session_config_with_maximum_prefix_threshold``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_maximum_prefix_threshold``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_maximum_prefix_threshold(self._ptr, pct)
         if not p:
             raise LrError(last_error())
         return SessionConfig.__wrap_borrowed__(p)
 
     def with_maximum_prefix_restart_time(self, secs):
-        """Low-level wrapper for ``lr_session_config_with_maximum_prefix_restart_time``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver — ``__del__`` does not free it"""
+        """Low-level wrapper for ``lr_session_config_with_maximum_prefix_restart_time``. See ``include/lr_ffi.h``. The returned handle is borrowed from the receiver - ``__del__`` does not free it"""
         p = _lib.lr_session_config_with_maximum_prefix_restart_time(self._ptr, secs)
         if not p:
             raise LrError(last_error())
@@ -7280,14 +7280,14 @@ class Srv6Locator:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_srv6_locator_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -7368,14 +7368,14 @@ class Srv6Sid:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_srv6_sid_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -7446,14 +7446,14 @@ class Srv6Srh:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_srv6_srh_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -7600,14 +7600,14 @@ class TcpAuth:
     @classmethod
     def __wrap_borrowed__(cls, ptr):
         """Wrap a borrowed handle WITHOUT taking ownership:
-        ``__del__`` does not free it — the C side still owns the
+        ``__del__`` does not free it - the C side still owns the
         handle (see the ownership prose next to the entry point in
         ``include/lr_ffi.h``)."""
         return cls(ptr, owns=False)
 
     def free(self) -> None:
         """Release the underlying ``lr_tcp_auth_t`` handle. A no-op on a
-        borrowed wrapper — the owner frees the handle."""
+        borrowed wrapper - the owner frees the handle."""
         if not getattr(self, "_owns", True):
             return
         if getattr(self, "_ptr", None) is not None and self._ptr != ffi.NULL:
@@ -7656,7 +7656,7 @@ def babel_feasible(route_seqno, route_metric, feasible_seqno, feasible_metric):
     return _lib.lr_babel_feasible(route_seqno, route_metric, feasible_seqno, feasible_metric)
 
 def best_path_select(routes, count, cfg):
-    """Low-level wrapper for ``lr_best_path_select``. See ``include/lr_ffi.h``. The returned handle is borrowed from the routes array — ``__del__`` does not free it"""
+    """Low-level wrapper for ``lr_best_path_select``. See ``include/lr_ffi.h``. The returned handle is borrowed from the routes array - ``__del__`` does not free it"""
     p = _lib.lr_best_path_select(routes, count, cfg)
     if not p:
         raise LrError(last_error())

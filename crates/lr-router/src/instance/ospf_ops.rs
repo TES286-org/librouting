@@ -3,17 +3,17 @@
 //! These methods live in a sibling module so [`super::DefaultRouter`]'s
 //! main impl block stays readable. Rust allows `impl Type` blocks in any
 //! module within the same crate, and methods in a child module can access
-//! private fields of the type — so NO field visibility changes are needed.
+//! private fields of the type - so NO field visibility changes are needed.
 
 use super::*;
 
 impl DefaultRouter {
     /// Flood `lsas` to every OSPF session of `area` except `exclude`
-    /// (RFC 2328 §13.3). Each LSA is also recorded on the receiving
-    /// neighbor's [`LinkStateRetransmissionList`] (§13.5) so the poll
+    /// (RFC 2328 section 13.3). Each LSA is also recorded on the receiving
+    /// neighbor's [`LinkStateRetransmissionList`] (section 13.5) so the poll
     /// loop can retransmit any that go un-acked past `RxmtInterval`
-    /// (§13.6), and so the LS-Acknowledgment handler can drain them
-    /// (§13.7). The list replaces the previous fire-and-forget flood
+    /// (section 13.6), and so the LS-Acknowledgment handler can drain them
+    /// (section 13.7). The list replaces the previous fire-and-forget flood
     /// path, which silently lost LSAs on a single dropped LS-Update.
     pub(super) fn ospf_flood(&mut self, area_id: u32, lsas: &[Lsa], exclude: Option<u64>) {
         if lsas.is_empty() {
@@ -27,13 +27,13 @@ impl DefaultRouter {
             if runtime.area_id != area_id || exclude == Some(*handle) {
                 continue;
             }
-            // §13.5 step 5: record the LSA on this neighbor's
+            // section 13.5 step 5: record the LSA on this neighbor's
             // retransmission list BEFORE sending, so a fast ack that
             // races the packet egress can still find the entry on the
             // list (and not trigger a stray-ack diagnostic). The
             // list keeps the most recently flooded instance per LSA
-            // identity — overwriting the entry for a re-flood of the
-            // same LSA is correct (§13.3 step 4 — if the LSA is
+            // identity - overwriting the entry for a re-flood of the
+            // same LSA is correct (section 13.3 step 4 - if the LSA is
             // already on the list, do not add a second instance; the
             // newer instance is the one we want to track).
             for lsa in lsas {
@@ -55,9 +55,9 @@ impl DefaultRouter {
 
     /// Whether this router currently acts as an OSPF area border router
     /// for `protocol`: attached to the backbone plus at least one other
-    /// area, all areas running that version (RFC 2328 §12.4.3 for v2;
-    /// RFC 5340 §4.4.3.4 for v3). Stub/NSSA summaries, defaults,
-    /// type-7 → type-5 translation and the v3 inter-area/ASBR
+    /// area, all areas running that version (RFC 2328 section 12.4.3 for v2;
+    /// RFC 5340 section 4.4.3.4 for v3). Stub/NSSA summaries, defaults,
+    /// type-7 -> type-5 translation and the v3 inter-area/ASBR
     /// summaries all hinge on border-router status.
     pub(super) fn ospf_is_abr_for(&self, protocol: Protocol) -> bool {
         self.ospf_router_id.is_some()
@@ -68,7 +68,7 @@ impl DefaultRouter {
 
     /// Whether this router currently acts as an OSPF area border router:
     /// attached to the backbone plus at least one other area, all v2
-    /// (RFC 2328 §12.4.3). Stub/NSSA summaries, defaults and type-7 →
+    /// (RFC 2328 section 12.4.3). Stub/NSSA summaries, defaults and type-7 ->
     /// type-5 translation all hinge on border-router status.
     pub(super) fn ospf_is_abr(&self) -> bool {
         self.ospf_is_abr_for(Protocol::Ospfv2)
@@ -78,7 +78,7 @@ impl DefaultRouter {
     /// `timers throttle spf` adaptive shape). `delay_ms` is the delay
     /// from a quiet-window LSDB change to the run, `hold_ms` the
     /// interval that doubles per consecutive deferred run, and
-    /// `max_hold_ms` its cap — all in milliseconds. A zero `hold_ms`
+    /// `max_hold_ms` its cap - all in milliseconds. A zero `hold_ms`
     /// disables pacing: every LSDB change recomputes inline, the
     /// default a fresh router ships with. The daemon arms
     /// `0 / 50 / 5000` (FRR's shipped defaults) at startup.
@@ -91,7 +91,7 @@ impl DefaultRouter {
             .reconfigure(delay_ms, hold_ms, max_hold_ms);
     }
 
-    /// The armed SPF-run pacing — `(delay, hold, max-hold)` in ms,
+    /// The armed SPF-run pacing - `(delay, hold, max-hold)` in ms,
     /// the triple [`Self::set_ospf_spf_throttle_ms`] last installed.
     /// `(0, 0, 0)` is the fresh-router default: pacing off.
     pub fn ospf_spf_throttle_ms(&self) -> (u32, u32, u32) {
@@ -103,11 +103,11 @@ impl DefaultRouter {
     }
 
     /// The recompute chain every LSDB change eventually runs:
-    /// re-evaluate the virtual links (RFC 2328 §15 — a link coming
+    /// re-evaluate the virtual links (RFC 2328 section 15 - a link coming
     /// up attaches the backbone and changes border-router status),
-    /// re-run ABR summary origination (§12.4.3) so inter-area
-    /// knowledge propagates, refresh the NSSA type-7 → type-5
-    /// translations (RFC 3101 §3.2) and finally rebuild the merged
+    /// re-run ABR summary origination (section 12.4.3) so inter-area
+    /// knowledge propagates, refresh the NSSA type-7 -> type-5
+    /// translations (RFC 3101 section 3.2) and finally rebuild the merged
     /// view.
     fn ospf_recompute_chain(&mut self) -> RuntimeDelta {
         self.ospf_eval_virtual_links();
@@ -119,13 +119,13 @@ impl DefaultRouter {
     /// Recompute the OSPF route table after any area LSDB changed.
     ///
     /// With pacing off (the library default) the chain runs inline
-    /// and the delta is the caller's to apply — the historical
+    /// and the delta is the caller's to apply - the historical
     /// contract every embedder and in-process test drives. With
     /// pacing armed, the chain runs when the throttle's decision
     /// says: a change outside every hold window still runs inline
     /// (an idle router converges immediately), a change inside one
     /// returns an empty delta and the pending run fires from
-    /// [`super::DefaultRouter::tick`] at the due time — one merged
+    /// [`super::DefaultRouter::tick`] at the due time - one merged
     /// chain per hold interval under an LSU burst, where the inline
     /// contract paid one per LSU packet. A pending request absorbs
     /// every change that arrives before it fires.
@@ -142,7 +142,7 @@ impl DefaultRouter {
     /// Drain a pending SPF run whose due time [`Self::tick`]'s clock
     /// has reached, applying the delta the inline path would have
     /// applied. A no-op when nothing is pending or the due time is
-    /// still ahead — `tick` calls this every pass.
+    /// still ahead - `tick` calls this every pass.
     pub(super) fn ospf_spf_drain_due(&mut self) {
         let Some(due) = self.ospf_spf_throttle.pending_due_ms() else {
             return;
@@ -155,18 +155,18 @@ impl DefaultRouter {
         self.apply_runtime_delta(delta);
     }
 
-    /// One area's computed route table: intra-area routes from SPF
-    /// (RFC 2328 §16.1) merged with inter-area routes derived from
-    /// summary-LSAs (§16.2) and external routes from type-5 LSAs (§16.4)
-    /// or, in an NSSA, type-7 LSAs (RFC 3101 §2.5). Intra-area paths win
-    /// per prefix, then inter-area, then external (§11) —
+    /// One area's computed route table: intra-area routes from SPF (RFC 2328
+    /// section 16.1) merged with inter-area routes derived from summary-LSAs
+    /// (section 16.2) and external routes from type-5 LSAs (section 16.4) or,
+    /// in an NSSA, type-7 LSAs (RFC 3101 section 2.5). Intra-area paths win per
+    /// prefix, then inter-area, then external (section 11) -
     /// `OspfTableEntry::beats` encodes the full order.
     ///
     /// Stub/NSSA areas (`kind`) never see type-5/type-4 LSAs (they are
-    /// refused at install time — this filter is a second line of
+    /// refused at install time - this filter is a second line of
     /// defence), `no_summary` areas only honour the default type-3
     /// summary, and the NSSA external calculation receives the
-    /// border-router default-install rules of RFC 3101 §2.5 step (3).
+    /// border-router default-install rules of RFC 3101 section 2.5 step (3).
     pub(super) fn ospf_area_table(
         kind: &OspfAreaType,
         border_router: bool,
@@ -187,13 +187,13 @@ impl DefaultRouter {
             // route to the same prefix (next_hop = Some, higher metric).
             // Overwriting would install a gateway route for a directly
             // connected network, which the kernel FIB mirror then uses
-            // to replace the connected route — breaking reachability to
+            // to replace the connected route - breaking reachability to
             // the gateway itself and cascading ENETUNREACH on every
             // downstream route that points through it.
             table.entry(r.prefix).or_insert_with(|| {
                 OspfTableEntry::intra(r.metric, r.next_hop.first().copied())
-                    // RFC 2328 §A.4 `Advertising Router` field
-                    // — the Router-LSA's advertising router for
+                    // RFC 2328 section A.4 `Advertising Router` field
+                    // - the Router-LSA's advertising router for
                     // stub routes (the router that owns the stub
                     // network). SpfRoute carries it on the new
                     // `router_id` field; the policy DSL's
@@ -204,20 +204,20 @@ impl DefaultRouter {
             });
         }
         for r in spf::summary_routes(lsdb, spf_result) {
-            // `no_summary` areas must only ever derive the default from
-            // type-3 summaries (RFC 2328 §12.4.3; RFC 3101 §2.7). A /0
+            // `no_summary` areas must only ever derive the default from type-3
+            // summaries (RFC 2328 section 12.4.3; RFC 3101 section 2.7). A /0
             // prefix is necessarily 0.0.0.0/0.
             if kind.no_summary() && r.prefix.prefix_len != 0 {
                 continue;
             }
             table.entry(r.prefix).or_insert_with(|| {
-                // RFC 2328 §16.2: the next hop toward an inter-area
+                // RFC 2328 section 16.2: the next hop toward an inter-area
                 // destination is the next hop toward the border router
-                // that originated the winning summary-LSA — the
-                // §16.1 tree's first hop for that border router (the
+                // that originated the winning summary-LSA - the
+                // section 16.1 tree's first hop for that border router (the
                 // ECMP set's first element).
                 OspfTableEntry::inter(r.metric, r.border_router, r.next_hop.first().copied())
-                    // RFC 2328 §A.4.3 — the summary-LSA's
+                    // RFC 2328 section A.4.3 - the summary-LSA's
                     // advertising router IS the ABR that
                     // originated it, the same value as the
                     // `border_router` argument above. SpfRoute
@@ -227,20 +227,20 @@ impl DefaultRouter {
         }
         match kind {
             OspfAreaType::Normal => {
-                // `external_routes_excluding_self` resolves §16.4 (6)
+                // `external_routes_excluding_self` resolves section 16.4 (6)
                 // among competing type-5 candidates per prefix and skips
-                // self-originated LSAs (§16.4 (2)), so at most one
-                // external candidate remains — it only fills prefixes
+                // self-originated LSAs (section 16.4 (2)), so at most one
+                // external candidate remains - it only fills prefixes
                 // without an internal route.
                 for r in external_routes_excluding_self(lsdb, spf_result, router_id) {
                     table.entry(r.prefix).or_insert_with(|| {
-                        // RFC 2328 §16.4: the next hop follows the internal
-                        // leg — toward the ASBR (or the border router of a
-                        // type-4 leg) with no forwarding address, toward
-                        // the covering route's gateway with one (the FA
-                        // itself when the covering route is connected).
-                        // The `external_routes` resolution performs the
-                        // FRR `ospf_ase_calculate_new_route` arithmetic.
+                        // RFC 2328 section 16.4: the next hop follows the
+                        // internal leg - toward the ASBR (or the border router
+                        // of a type-4 leg) with no forwarding address, toward
+                        // the covering route's gateway with one (the FA itself
+                        // when the covering route is connected). The
+                        // `external_routes` resolution performs the FRR
+                        // `ospf_ase_calculate_new_route` arithmetic.
                         OspfTableEntry::external(
                             r.metric,
                             r.metric_type,
@@ -250,16 +250,16 @@ impl DefaultRouter {
                             r.internal_cost,
                             r.next_hop,
                         )
-                        // RFC 2328 §A.4.5 bullet h: the v2 LSA body
+                        // RFC 2328 section A.4.5 bullet h: the v2 LSA body
                         // always carries a 4-byte tag field (zero is
                         // well-formed), so the OSPF route computation
-                        // always surfaces it for type-5 externals —
+                        // always surfaces it for type-5 externals -
                         // `Route::tag = Some(route_tag)` on the
                         // resulting RIB route, and the policy DSL's
                         // `ospf.tag` field reads it via the
                         // `lr_policy::ospf::tag` accessor.
                         .with_route_tag(Some(r.route_tag))
-                        // RFC 2328 §A.4 — the AS-external-LSA's
+                        // RFC 2328 section A.4 - the AS-external-LSA's
                         // advertising router IS the ASBR (the same
                         // value as the `asbr` argument above). The
                         // OSPF route computation surfaces it through
@@ -271,17 +271,17 @@ impl DefaultRouter {
                 }
             }
             OspfAreaType::Nssa { .. } => {
-                // RFC 3101 §2.5: type-7 externals with the same §16.4
-                // metric semantics (type-5 and type-7 metrics are
-                // directly comparable).
+                // RFC 3101 section 2.5: type-7 externals with the same section
+                // 16.4 metric semantics (type-5 and type-7 metrics are directly
+                // comparable).
                 let opts = NssaCalcOpts {
                     border_router,
                     summaries_suppressed: kind.no_summary(),
                 };
                 for r in nssa_routes_excluding_self(lsdb, spf_result, opts, router_id) {
                     table.entry(r.prefix).or_insert_with(|| {
-                        // RFC 3101 §2.5: the type-7 next hop follows the
-                        // same resolution as the type-5 path — toward
+                        // RFC 3101 section 2.5: the type-7 next hop follows the
+                        // same resolution as the type-5 path - toward
                         // the ASBR within the NSSA, or the covering
                         // route's gateway toward the forwarding address.
                         OspfTableEntry::external(
@@ -293,14 +293,14 @@ impl DefaultRouter {
                             r.internal_cost,
                             r.next_hop,
                         )
-                        // RFC 3101 §2.3 / Appendix A: the type-7 LSA
+                        // RFC 3101 section 2.3 / Appendix A: the type-7 LSA
                         // body is byte-identical to the type-5 body,
                         // so the v2 LSA tag is always present (zero
                         // is well-formed). The OSPF route computation
                         // surfaces it for type-7 externals the same
                         // way it does for type-5 externals above.
                         .with_route_tag(Some(r.route_tag))
-                        // RFC 3101 §3 — the type-7 LSA's advertising
+                        // RFC 3101 section 3 - the type-7 LSA's advertising
                         // router IS the ASBR (the same value as the
                         // `asbr` argument above), mirroring the
                         // type-5 path. Surfaces it through the private
@@ -325,12 +325,12 @@ impl DefaultRouter {
     ///
     /// Cost: one `Srv6Database::from_lsdb` call per area whose LSDB
     /// changed since the last refresh. Areas whose `version` matches
-    /// the cached value (the common case — a §14.1 refresh re-writes
+    /// the cached value (the common case - a section 14.1 refresh re-writes
     /// the same body under a new sequence number; an SPF re-run sees
     /// the same LSDB; periodic ticks see the same LSDB) skip the
     /// O(LSDB) re-walk entirely.
     fn ospf_v3_refresh_srv6_db_cache(&mut self) {
-        // Prune detached areas — keep only the area IDs still in
+        // Prune detached areas - keep only the area IDs still in
         // `ospf_areas`. `BTreeMap::retain` is O(N) on the cache size,
         // not on the LSDB, so it stays cheap even for a router with a
         // large area LSDB.
@@ -369,7 +369,7 @@ impl DefaultRouter {
     /// SRv6 database projection when `ospf_v3_refresh_srv6_db_cache`
     /// populated one for the area. A cache miss (an area not yet seen
     /// by the cache, or an area that was just attached) falls back to
-    /// the no-cache path — the SPF still produces a correct result.
+    /// the no-cache path - the SPF still produces a correct result.
     /// The cache hit path is the common case and avoids the
     /// O(LSDB) `Srv6Database::from_lsdb` re-walk on every SPF run.
     fn ospf_v3_run_spf(&self, area_id: u32, lsdb: &Lsdb, router_id: u32) -> spf::SpfResultV3 {
@@ -400,7 +400,7 @@ impl DefaultRouter {
     /// Rebuild the merged OSPF route table across all areas and diff it
     /// against the published set. Across areas: intra-area beats
     /// inter-area, then lowest metric, then lowest area ID (areas iterate
-    /// in sorted order, so the first entry of a full tie wins —
+    /// in sorted order, so the first entry of a full tie wins -
     /// deterministic).
     pub(super) fn ospf_recompute(&mut self) -> RuntimeDelta {
         let Some(router_id) = self.ospf_router_id else {
@@ -419,12 +419,12 @@ impl DefaultRouter {
         for (area_id, area) in &self.ospf_areas {
             if area.protocol == Protocol::Ospfv3 {
                 // OSPFv3 area (RFC 5340): the intra-area calculation
-                // runs over the v3 LSDB — intra-area prefixes plus,
-                // with `ospf_srv6_receive` on, the RFC 9513 §5 SRv6
-                // locators; then the inter-area summaries (§4.8.3,
-                // 0x2003) and AS externals (§4.8.5, 0x4005).
+                // runs over the v3 LSDB - intra-area prefixes plus,
+                // with `ospf_srv6_receive` on, the RFC 9513 section 5 SRv6
+                // locators; then the inter-area summaries (section 4.8.3,
+                // 0x2003) and AS externals (section 4.8.5, 0x4005).
                 //
-                // The SRv6 database the §5 locator attachment reads
+                // The SRv6 database the section 5 locator attachment reads
                 // comes from the per-area cache populated by
                 // `ospf_v3_refresh_srv6_db_cache` above. The cache
                 // hit path skips the O(LSDB) re-walk that
@@ -435,7 +435,7 @@ impl DefaultRouter {
                 for r in &spf3.routes {
                     table.entry(r.prefix).or_insert_with(|| {
                         OspfTableEntry::intra_v3(r.metric, r.next_hop.first().copied())
-                            // RFC 5340 §A.4 — the v3 Intra-Area-Prefix
+                            // RFC 5340 section A.4 - the v3 Intra-Area-Prefix
                             // LSA's referenced advertising router. For
                             // Router references this is the router's own
                             // Router-ID; for Network references it is
@@ -449,11 +449,11 @@ impl DefaultRouter {
                     });
                 }
                 if self.ospf_srv6_receive {
-                    // RFC 9513 §5: locators of supported algorithms
+                    // RFC 9513 section 5: locators of supported algorithms
                     // install as forwarding entries. A prefix
                     // reachability advertisement covering the same
                     // prefix (the Intra-Area-Prefix routes above)
-                    // MUST be preferred (§5), so this only fills the
+                    // MUST be preferred (section 5), so this only fills the
                     // gaps the IAP routes left.
                     for loc in &spf3.locators {
                         if !Self::ospf_srv6_algorithm_supported(loc.algorithm) {
@@ -464,8 +464,8 @@ impl DefaultRouter {
                         });
                     }
                 }
-                // §4.8.3: inter-area routes from 0x2003 summaries —
-                // intra-area paths win per prefix (§16.2 (b)), and
+                // section 4.8.3: inter-area routes from 0x2003 summaries -
+                // intra-area paths win per prefix (section 16.2 (b)), and
                 // `no_summary` areas derive only the default (the same
                 // rule the v2 area table applies).
                 for r in if self.ospf_v3_extended_lsas {
@@ -484,12 +484,12 @@ impl DefaultRouter {
                         label: None,
                         label_nh: None,
                         next_hop: r.next_hop.first().copied(),
-                        // Inter-area summary routes (RFC 5340 §4.8.3
+                        // Inter-area summary routes (RFC 5340 section 4.8.3
                         // 0x2003 / RFC 8362 0xA023) carry no LSA tag
-                        // — the summary body has no tag field.
+                        // - the summary body has no tag field.
                         route_tag: None,
                         // The inter-area-prefix-LSA's advertising
-                        // router IS the ABR that originated it — the
+                        // router IS the ABR that originated it - the
                         // same value as the `border_router` field
                         // above. SpfRoute carries it on the new
                         // `router_id` field so the policy DSL's
@@ -499,10 +499,10 @@ impl DefaultRouter {
                         router_id: r.router_id,
                     });
                 }
-                // §4.8.5: AS externals from 0x4005 — `external_routes_v3`
-                // resolves the §16.4 (6) preference among candidates, and
-                // the entry only fills prefixes without an internal or
-                // inter-area route (§11 path preference).
+                // section 4.8.5: AS externals from 0x4005 -
+                // `external_routes_v3` resolves the section 16.4 (6) preference
+                // among candidates, and the entry only fills prefixes without
+                // an internal or inter-area route (section 11 path preference).
                 for r in if self.ospf_v3_extended_lsas {
                     lr_ospf::external::external_routes_v3_extended_excluding_self(
                         &area.lsdb, &spf3, router_id,
@@ -523,8 +523,8 @@ impl DefaultRouter {
                         label: None,
                         label_nh: None,
                         next_hop: r.next_hop,
-                        // RFC 5340 §A.4.7 T bit / RFC 8362 §3.6
-                        // External-Prefix sub-TLV 3 — the v3
+                        // RFC 5340 section A.4.7 T bit / RFC 8362 section 3.6
+                        // External-Prefix sub-TLV 3 - the v3
                         // external route tag. `None` when the LSA
                         // carries no tag; `Some(t)` when it does.
                         // The route-computation loop below copies
@@ -533,7 +533,7 @@ impl DefaultRouter {
                         // it.
                         route_tag: r.route_tag,
                         // The AS-external-LSA's advertising router
-                        // IS the ASBR — the same value as the
+                        // IS the ASBR - the same value as the
                         // `asbr` field above. The OSPF route
                         // computation surfaces it through the
                         // private `LrOspfRouterId` path attribute
@@ -542,18 +542,17 @@ impl DefaultRouter {
                         router_id: Some(r.asbr),
                     });
                 }
-                // RFC 5340 §4.4.3.6 + RFC 3101 §2.5: type-7 externals
-                // from 0x2007 NSSA-LSAs (or 0xA027 E-Type-7-LSAs under
-                // Extended-LSA mode). The v3 NSSA selection rules
-                // mirror the v2 NSSA path: the FA must be covered by
-                // an intra-area path of the NSSA itself (no summary
-                // cover) and the ASBR must be reachable within the
-                // NSSA (no inter-area-router leg). `NssaCalcOpts`
-                // carries the border-router / summary-suppression
-                // flags so the §2.5 step (3) [NSSA] default-route
-                // install rules apply on the v3 side too. The entry
-                // fills only prefixes the type-5 / internal /
-                // inter-area paths did not — §11 path preference.
+                // RFC 5340 section 4.4.3.6 + RFC 3101 section 2.5: type-7
+                // externals from 0x2007 NSSA-LSAs (or 0xA027 E-Type-7-LSAs
+                // under Extended-LSA mode). The v3 NSSA selection rules mirror
+                // the v2 NSSA path: the FA must be covered by an intra-area
+                // path of the NSSA itself (no summary cover) and the ASBR must
+                // be reachable within the NSSA (no inter-area-router leg).
+                // `NssaCalcOpts` carries the border-router /
+                // summary-suppression flags so the section 2.5 step (3) [NSSA]
+                // default-route install rules apply on the v3 side too. The
+                // entry fills only prefixes the type-5 / internal / inter-area
+                // paths did not - section 11 path preference.
                 if area.kind.is_nssa() {
                     let opts = NssaCalcOpts {
                         border_router: self.ospf_is_abr_for(Protocol::Ospfv3),
@@ -579,7 +578,7 @@ impl DefaultRouter {
                             label: None,
                             label_nh: None,
                             next_hop: r.next_hop,
-                            // RFC 3101 §2.3 / RFC 8362 §3.6 — the
+                            // RFC 3101 section 2.3 / RFC 8362 section 3.6 - the
                             // v3 type-7 route tag travels in the same
                             // T bit / External-Prefix sub-TLV 3 the
                             // type-5 path uses; the OSPF route
@@ -615,7 +614,7 @@ impl DefaultRouter {
             if self.ospf_sr_receive {
                 // RFC 8665 reception: project the area's SR state and
                 // attach the resolved labels to the routes they map
-                // onto (fail-soft — an LSDB without SR LSAs yields an
+                // onto (fail-soft - an LSDB without SR LSAs yields an
                 // empty database and changes nothing).
                 let srdb = lr_ospf::srdb::SrDatabase::from_lsdb(&area.lsdb);
                 Self::ospf_attach_sr_labels(&mut table, &srdb, &spf_result);
@@ -637,20 +636,20 @@ impl DefaultRouter {
             .map(|(prefix, (entry, area_id, protocol))| {
                 // OSPFv3 routes are IPv6 routes: the v3 SPF derives
                 // IPv6 prefixes and link-local next hops, so they key
-                // into the v6-unicast family (RFC 5340 §3.1 — OSPF for
+                // into the v6-unicast family (RFC 5340 section 3.1 - OSPF for
                 // IPv6 installs IPv6 routes).
                 let key = if protocol == Protocol::Ospfv3 {
                     RouteKey::new(prefix, NlriFamily::IPV6_UNICAST)
                 } else {
                     RouteKey::new(prefix, NlriFamily::IPV4_UNICAST)
                 };
-                // RFC 5340 §4.8.5: an OSPFv3 external route with a
+                // RFC 5340 section 4.8.5: an OSPFv3 external route with a
                 // forwarding address forwards traffic to that address,
-                // not to the ASBR — the FA is a global IPv6 address the
+                // not to the ASBR - the FA is a global IPv6 address the
                 // kernel routes by itself, so it needs no gateway
                 // resolution. The v2 form keeps the constructor's
                 // `next_hop`: `external_routes` / `nssa_routes` already
-                // resolved the §16.4 internal leg there (the covering
+                // resolved the section 16.4 internal leg there (the covering
                 // route's gateway toward an off-link forwarding
                 // address included).
                 let mut next_hop = match (protocol, entry.kind) {
@@ -664,7 +663,7 @@ impl DefaultRouter {
                     _ => entry.next_hop,
                 };
                 // RFC 8660 head end: an SR-labelled route enters the
-                // LSP — the private LrMplsLabelStack attribute carries
+                // LSP - the private LrMplsLabelStack attribute carries
                 // the label to the kernel mirror (same channel the
                 // RFC 8277 BGP-LU routes use), and the next hop is the
                 // first hop toward the prefix-SID originator.
@@ -681,9 +680,9 @@ impl DefaultRouter {
                     attributes = attrs.into();
                     next_hop = Some(nh);
                 }
-                // RFC 2328 §16.4: a type-2 external route's
+                // RFC 2328 section 16.4: a type-2 external route's
                 // `preference.metric` IS the external metric (the
-                // E-bit-set LSA value) — the metric the §16.4 (6)
+                // E-bit-set LSA value) - the metric the section 16.4 (6)
                 // type-2 preference ranks against. Carry that same
                 // value in the private `LrOspfMetric2` attribute so
                 // the policy DSL's `ospf.metric2` field can surface
@@ -706,16 +705,16 @@ impl DefaultRouter {
                         value: (entry.metric as u32).to_be_bytes().to_vec(),
                     });
                 }
-                // RFC 2328 §A.4 `Advertising Router` field / RFC 5340
-                // §A.4 the same field on every v3 LSA — the OSPF
+                // RFC 2328 section A.4 `Advertising Router` field / RFC 5340
+                // section A.4 the same field on every v3 LSA - the OSPF
                 // Router-ID of the router that originated the LSA the
                 // route was computed from (the Router-LSA's
                 // advertising router for intra-area stub routes; the
-                // Network-LSA's advertising router — the DR — for
+                // Network-LSA's advertising router - the DR - for
                 // intra-area transit routes; the summary-LSA's
-                // advertising router — the ABR — for inter-area
-                // routes; the AS-external-LSA's advertising router —
-                // the ASBR — for external routes). Carry the value in
+                // advertising router - the ABR - for inter-area
+                // routes; the AS-external-LSA's advertising router -
+                // the ASBR - for external routes). Carry the value in
                 // the private `LrOspfRouterId` attribute so the policy
                 // DSL's `ospf.router_id` field can surface it
                 // (mirrors BIRD's `ospf_router_id` eattr). Attached
@@ -748,9 +747,9 @@ impl DefaultRouter {
                     attributes,
                     age_ms: 0,
                     path_id: 0,
-                    // RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3 /
-                    // RFC 5340 §A.4.7 T bit / RFC 8362 §3.6
-                    // External-Prefix sub-TLV 3 — the external route
+                    // RFC 2328 section A.4.5 bullet h / RFC 3101 section 2.3 /
+                    // RFC 5340 section A.4.7 T bit / RFC 8362 section 3.6
+                    // External-Prefix sub-TLV 3 - the external route
                     // tag the OSPF route computation surfaces for
                     // external routes. `None` for intra-area and
                     // inter-area routes (the LSA carries no tag for
@@ -770,18 +769,18 @@ impl DefaultRouter {
         self.ospf_diff_published(current)
     }
 
-    /// Attach the RFC 8665 §5 labels an SR database resolves for the
+    /// Attach the RFC 8665 section 5 labels an SR database resolves for the
     /// table's prefixes. Only intra-area and inter-area entries are
     /// labelled: their paths follow the prefix-SID originator, while an
     /// external route forwards to the ASBR or the type-5 forwarding
-    /// address — a different path than the one the SID encodes. The
+    /// address - a different path than the one the SID encodes. The
     /// label plus its next hop ride the entry (see
     /// [`OspfTableEntry::label`]); the entry kind and metric are
     /// untouched, so route selection is unaffected.
     ///
     /// Prefixes without a direct Prefix-SID advertisement fall back to
-    /// the SR Mapping Server's M-flagged ranges (RFC 8665 §4, RFC 8661
-    /// §3.2.3): the LSP rides the prefix's *own* path, so the entry
+    /// the SR Mapping Server's M-flagged ranges (RFC 8665 section 4, RFC 8661
+    /// section 3.2.3): the LSP rides the prefix's *own* path, so the entry
     /// keeps the route's regular next hop and only the label is
     /// attached.
     pub(super) fn ospf_attach_sr_labels(
@@ -799,8 +798,8 @@ impl DefaultRouter {
                 continue;
             }
             if let Some(label) = srdb.mapping_label_for(prefix, spf) {
-                // RFC 8661 §3.2.2: install the mapping exactly as if
-                // the prefix owner had advertised it — the LSP rides
+                // RFC 8661 section 3.2.2: install the mapping exactly as if
+                // the prefix owner had advertised it - the LSP rides
                 // the prefix's own path (intra: the SPF route's next
                 // hop; inter: the path toward the advertising border
                 // router), not the path toward the mapping server.
@@ -847,11 +846,11 @@ impl DefaultRouter {
         delta
     }
 
-    /// ABR summary origination for both protocol planes (RFC 2328
-    /// §12.4.3 / RFC 5340 §4.4.3.4): each version's ABR machinery runs
-    /// when every attached area speaks it, and its self-originated
-    /// summaries are flushed when it does not (fail-closed — e.g. a
-    /// mixed v2/v3 router acts as an ABR for neither version).
+    /// ABR summary origination for both protocol planes (RFC 2328 section
+    /// 12.4.3 / RFC 5340 section 4.4.3.4): each version's ABR machinery runs
+    /// when every attached area speaks it, and its self-originated summaries
+    /// are flushed when it does not (fail-closed - e.g. a mixed v2/v3 router
+    /// acts as an ABR for neither version).
     pub(super) fn ospf_summarize_areas(&mut self) -> bool {
         let Some(router_id) = self.ospf_router_id else {
             return false;
@@ -869,11 +868,11 @@ impl DefaultRouter {
                     || key.ls_type == LsaTypeV2::SummaryAsbrLsa as u16
             });
             // ... and the ABR-injected NSSA defaults lose their
-            // justification too (RFC 3101 §2.4).
+            // justification too (RFC 3101 section 2.4).
             changed |= self.ospf_nssa_defaults();
         }
-        // OSPFv3 plane: 0x2003 inter-area-prefix and 0x2004
-        // inter-area-router summaries (RFC 5340 §4.4.3.4/§4.4.3.5).
+        // OSPFv3 plane: 0x2003 inter-area-prefix and 0x2004 inter-area-router
+        // summaries (RFC 5340 section 4.4.3.4/section 4.4.3.5).
         if self.ospf_is_abr_for(Protocol::Ospfv3) {
             changed |= self.ospf_summarize_areas_v3(router_id);
         } else {
@@ -883,13 +882,13 @@ impl DefaultRouter {
             });
             self.ospf_v3_summary_lsids.clear();
             // The v3 NSSA defaults lose their border-router
-            // justification too (RFC 3101 §2.4).
+            // justification too (RFC 3101 section 2.4).
             changed |= self.ospf_nssa_defaults_v3();
         }
         changed
     }
 
-    /// OSPFv2 ABR summary origination (RFC 2328 §12.4.3). See
+    /// OSPFv2 ABR summary origination (RFC 2328 section 12.4.3). See
     /// [`Self::ospf_summarize_areas`] for the dispatch rules.
     pub(super) fn ospf_summarize_areas_v2(&mut self, router_id: u32) -> bool {
         // 1. Fresh per-area SPF results and route tables.
@@ -898,15 +897,14 @@ impl DefaultRouter {
             .iter()
             .map(|(id, area)| (*id, spf::run_spf(&area.lsdb, router_id)))
             .collect();
-        // RFC 3101 §3.1 reachability cache: the union of every router
-        // ID reachable from the local router through its regular
-        // (non-stubby, non-NSSA) v2 areas' intra-area SPF. Stubby and
-        // NSSA areas are excluded — they are not part of the AS's
-        // transit topology (RFC 2328 §3.6; RFC 3101 §3.1). The cache
-        // feeds `ospf_translate_nssa`'s translator-election qualifier
-        // so a border router visible in the NSSA's LSDB but
-        // unreachable across the regular areas cannot steal the
-        // translator role from a reachable one.
+        // RFC 3101 section 3.1 reachability cache: the union of every router ID
+        // reachable from the local router through its regular (non-stubby,
+        // non-NSSA) v2 areas' intra-area SPF. Stubby and NSSA areas are
+        // excluded - they are not part of the AS's transit topology (RFC 2328
+        // section 3.6; RFC 3101 section 3.1). The cache feeds
+        // `ospf_translate_nssa`'s translator-election qualifier so a border
+        // router visible in the NSSA's LSDB but unreachable across the regular
+        // areas cannot steal the translator role from a reachable one.
         let mut reachable: HashSet<u32> = HashSet::new();
         reachable.insert(router_id);
         for (id, area) in &self.ospf_areas {
@@ -969,8 +967,8 @@ impl DefaultRouter {
                 s
             } else if kind.no_summary() {
                 // Totally-stubby / totally-NSSA target: only the injected
-                // default (RFC 2328 §3.6; RFC 3101 §2.7 switches NSSAs to
-                // a type-3 default when summaries are suppressed).
+                // default (RFC 2328 section 3.6; RFC 3101 section 2.7 switches
+                // NSSAs to a type-3 default when summaries are suppressed).
                 BTreeMap::new()
             } else {
                 let mut s = BTreeMap::new();
@@ -981,8 +979,8 @@ impl DefaultRouter {
                     }
                 }
                 // (b) Inter-area routes other ABRs put into the backbone.
-                //     External routes (§16.4) are never summarized — they
-                //     travel as type-5 LSAs at AS scope.
+                //     External routes (section 16.4) are never summarized -
+                //     they travel as type-5 LSAs at AS scope.
                 for (p, e) in &backbone {
                     if !e.is_intra()
                         && !e.is_own_inter(router_id)
@@ -991,7 +989,7 @@ impl DefaultRouter {
                         s.insert(*p, e.metric);
                     }
                 }
-                // (c) Intra nets of the remaining non-backbone areas — the
+                // (c) Intra nets of the remaining non-backbone areas - the
                 //     mirror of this router's own backbone summaries.
                 for (id, t) in &tables {
                     if *id == 0 || *id == target {
@@ -1007,8 +1005,8 @@ impl DefaultRouter {
                 }
                 s
             };
-            // Border-router default into stub/NSSA targets (RFC 2328
-            // §3.6; RFC 3101 §2.7): a type-3 summary default with the
+            // Border-router default into stub/NSSA targets (RFC 2328 section
+            // 3.6; RFC 3101 section 2.7): a type-3 summary default with the
             // configured metric. NSSAs with summaries imported carry the
             // default as a type-7 LSA instead (see `ospf_nssa_defaults`).
             if target != 0 {
@@ -1116,16 +1114,16 @@ impl DefaultRouter {
         for (area_id, lsas) in floods {
             self.ospf_flood(area_id, &lsas, None);
         }
-        // RFC 3101 §2.4: border-router type-7 defaults for NSSAs that
+        // RFC 3101 section 2.4: border-router type-7 defaults for NSSAs that
         // still import summaries.
         let nssa_default_changed = self.ospf_nssa_defaults();
-        // §12.4.3: summary-ASBR (type-4) origination for ASBRs that this
+        // section 12.4.3: summary-ASBR (type-4) origination for ASBRs that this
         // ABR can reach but the target area cannot (see the helper).
         self.ospf_summarize_asbrs(router_id, &spf_results) | changed | nssa_default_changed
     }
 
-    /// OSPFv3 ABR summary origination (RFC 5340 §4.4.3.4 and
-    /// §4.4.3.5) — the v3 mirror of [`Self::ospf_summarize_areas_v2`]:
+    /// OSPFv3 ABR summary origination (RFC 5340 section 4.4.3.4 and
+    /// section 4.4.3.5) - the v3 mirror of [`Self::ospf_summarize_areas_v2`]:
     ///
     /// - 0x2003 inter-area-prefix-LSAs follow the v2 type-3 source
     ///   rules (into the backbone: every non-backbone area's
@@ -1133,13 +1131,13 @@ impl DefaultRouter {
     ///   intra-area prefixes plus the inter-area routes other ABRs
     ///   summarized there; the target's own intra-area prefixes are
     ///   never summarized back; stubby targets receive the configured
-    ///   default instead — a zero-length prefix, the v3 default form).
+    ///   default instead - a zero-length prefix, the v3 default form).
     /// - 0x2004 inter-area-router-LSAs advertise ASBRs (the
     ///   advertisers of 0x4005 LSAs) that are reachable through other
     ///   areas but not intra-area in the target, at the ABR's own cost
-    ///   — LS ID = the destination router ID.
+    ///   -- LS ID = the destination router ID.
     ///
-    /// The 0x2003 LS ID carries no addressing semantics (§4.4.3.4), so
+    /// The 0x2003 LS ID carries no addressing semantics (section 4.4.3.4), so
     /// each prefix keeps a stable per-area LS ID: the previous
     /// instance's LS ID is reused when one exists, else the next free
     /// ID is allocated (FRR `ospf6_new_ls_id` parity).
@@ -1170,7 +1168,7 @@ impl DefaultRouter {
                 for r in &spf3.routes {
                     t.entry(r.prefix).or_insert_with(|| {
                         OspfTableEntry::intra_v3(r.metric, r.next_hop.first().copied())
-                            // RFC 5340 §A.4 — the v3 Intra-Area-Prefix
+                            // RFC 5340 section A.4 - the v3 Intra-Area-Prefix
                             // LSA's referenced advertising router; the
                             // same value the global `ospf_recompute`
                             // path attaches. Surfaced here so the ABR
@@ -1196,12 +1194,12 @@ impl DefaultRouter {
                         label: None,
                         label_nh: None,
                         next_hop: r.next_hop.first().copied(),
-                        // Inter-area summary routes (RFC 5340 §4.8.3
-                        // 0x2003 / RFC 8362 0xA023) carry no LSA tag —
+                        // Inter-area summary routes (RFC 5340 section 4.8.3
+                        // 0x2003 / RFC 8362 0xA023) carry no LSA tag -
                         // the summary body has no tag field.
                         route_tag: None,
                         // The inter-area-prefix-LSA's advertising
-                        // router IS the ABR — the same value as the
+                        // router IS the ABR - the same value as the
                         // `border_router` field above. SpfRoute carries
                         // it on the new `router_id` field so the ABR
                         // summary origination code below can keep
@@ -1274,12 +1272,11 @@ impl DefaultRouter {
                 }
                 s
             };
-            // Border-router default into stub/NSSA targets (RFC 2328
-            // §3.6; RFC 3101 §2.7): an inter-area-prefix default (the
-            // zero-length prefix form of §4.4.3.4) with the configured
-            // metric. NSSAs that still import summaries carry the
-            // default as a type-7 LSA instead (see
-            // `ospf_nssa_defaults_v3`).
+            // Border-router default into stub/NSSA targets (RFC 2328 section
+            // 3.6; RFC 3101 section 2.7): an inter-area-prefix default (the
+            // zero-length prefix form of section 4.4.3.4) with the configured
+            // metric. NSSAs that still import summaries carry the default as a
+            // type-7 LSA instead (see `ospf_nssa_defaults_v3`).
             if target != 0 {
                 if let Some(metric) = kind.default_metric() {
                     if !kind.is_nssa() || kind.no_summary() {
@@ -1324,9 +1321,9 @@ impl DefaultRouter {
                 // else holds the slot: a flushed summary (MaxAge
                 // purges at install) frees its id for the lowest-free
                 // allocator to hand to a different prefix, and this
-                // map keeps the stale mapping — re-using it would
+                // map keeps the stale mapping - re-using it would
                 // collapse two prefixes onto one LSDB key
-                // (RFC 5340 §A.4.5 keys an LSA by LS type, LS ID and
+                // (RFC 5340 section A.4.5 keys an LSA by LS type, LS ID and
                 // advertising router), where their LSAs overwrite
                 // each other on every recompute. The slot must be
                 // free, or hold an instance of this same prefix, and
@@ -1407,21 +1404,21 @@ impl DefaultRouter {
         for (area_id, lsas) in floods {
             self.ospf_flood(area_id, &lsas, None);
         }
-        // RFC 3101 §2.4: border-router type-7 defaults for v3 NSSAs
+        // RFC 3101 section 2.4: border-router type-7 defaults for v3 NSSAs
         // that still import summaries.
         let nssa_default_changed = self.ospf_nssa_defaults_v3();
-        // §4.4.3.5: 0x2004 inter-area-router summaries for ASBRs this
+        // section 4.4.3.5: 0x2004 inter-area-router summaries for ASBRs this
         // ABR can reach but the target area cannot.
         self.ospf_summarize_asbrs_v3(router_id, &spf_results) | changed | nssa_default_changed
     }
 
-    /// RFC 5340 §4.4.3.5 (the v3 type-4): for every ASBR — the
-    /// advertisers of the 0x4005 LSAs present in the v3 LSDBs —
+    /// RFC 5340 section 4.4.3.5 (the v3 type-4): for every ASBR - the
+    /// advertisers of the 0x4005 LSAs present in the v3 LSDBs -
     /// originate into each attached v3 area an inter-area-router-LSA
     /// when the ASBR is intra-area reachable through one of the
     /// router's other areas but not through the target. The advertised
     /// metric is the ABR's own cost to the ASBR; the Options field
-    /// mirrors the destination's Router-LSA options (§4.4.3.5); the LS
+    /// mirrors the destination's Router-LSA options (section 4.4.3.5); the LS
     /// ID is the destination router ID. Stale self-originated 0x2004s
     /// whose ASBR lost reachability are flushed.
     pub(super) fn ospf_summarize_asbrs_v3(
@@ -1527,7 +1524,7 @@ impl DefaultRouter {
                     .filter_map(|(_, r)| {
                         let d = r.vertices.get(&spf::V3VertexId::Router(asbr)).copied()?;
                         // The options the destination's own Router-LSA
-                        // advertises (§4.4.3.5).
+                        // advertises (section 4.4.3.5).
                         let opts = r.router_options.get(&asbr).copied().unwrap_or(0);
                         Some((d, opts))
                     })
@@ -1587,7 +1584,7 @@ impl DefaultRouter {
     }
 
     /// MaxAge-flush every self-originated LSA whose key satisfies `pred`
-    /// across all areas (RFC 2328 §14.1). Returns whether any LSDB
+    /// across all areas (RFC 2328 section 14.1). Returns whether any LSDB
     /// changed; flushes are flooded on their area.
     pub(super) fn ospf_flush_self_lsa_types(
         &mut self,
@@ -1623,7 +1620,7 @@ impl DefaultRouter {
         changed
     }
 
-    /// RFC 3101 §2.4/§2.7: keep the border-router type-7 default
+    /// RFC 3101 section 2.4/section 2.7: keep the border-router type-7 default
     /// (`0.0.0.0/0`, P-bit clear, zero forwarding address) in sync in
     /// every attached NSSA that imports summaries. Defaults for
     /// `no_summary` NSSAs and for non-ABR routers are flushed. A
@@ -1704,7 +1701,7 @@ impl DefaultRouter {
 
     /// The v3 twin of [`Self::ospf_nssa_defaults`]: keep the
     /// border-router type-7 default (`::/0`, P-bit clear, no
-    /// forwarding address — RFC 3101 §2.5 step (3)) in sync in every
+    /// forwarding address - RFC 3101 section 2.5 step (3)) in sync in every
     /// OSPFv3 NSSA that still imports summaries. Losing border-router
     /// status (or the area turning `no_summary`, or a redistributed
     /// `::/0` taking over) flushes the default. Called from
@@ -1756,8 +1753,8 @@ impl DefaultRouter {
                     continue;
                 }
                 let prev_seq = existing.as_ref().map(|lsa| lsa.header.ls_sequence_number);
-                // The type-7 default never carries the P-bit (§2.5
-                // step (3) — it exists to keep the NSSA's own default
+                // The type-7 default never carries the P-bit (section 2.5
+                // step (3) - it exists to keep the NSSA's own default
                 // internal, not to be translated) and no forwarding
                 // address.
                 let mut dest = lr_ospf::lsa::v3::V3ExternalDestination::new(
@@ -1791,16 +1788,15 @@ impl DefaultRouter {
         changed
     }
 
-    /// RFC 2328 §12.4.3 (type-4): for every ASBR — the advertisers of the
-    /// type-5 LSAs present in the LSDB, which are synchronized across
-    /// areas at AS scope — originate into each attached area a
-    /// summary-ASBR-LSA when the ASBR is intra-area reachable through one
-    /// of the router's other areas but not through the target. The
-    /// advertised metric is the ABR's own cost to the ASBR. Existing
-    /// self-originated type-4s whose ASBR lost reachability are flushed.
-    /// Stub/NSSA targets never receive type-4s (RFC 2328 §3.6, RFC 3101
-    /// §2.1 — no type-5s live there, so ASBR locations are meaningless);
-    /// stale ones are flushed.
+    /// RFC 2328 section 12.4.3 (type-4): for every ASBR - the advertisers of
+    /// the type-5 LSAs present in the LSDB, which are synchronized across areas
+    /// at AS scope - originate into each attached area a summary-ASBR-LSA when
+    /// the ASBR is intra-area reachable through one of the router's other areas
+    /// but not through the target. The advertised metric is the ABR's own cost
+    /// to the ASBR. Existing self-originated type-4s whose ASBR lost
+    /// reachability are flushed. Stub/NSSA targets never receive type-4s (RFC
+    /// 2328 section 3.6, RFC 3101 section 2.1 - no type-5s live there, so ASBR
+    /// locations are meaningless); stale ones are flushed.
     pub(super) fn ospf_summarize_asbrs(
         &mut self,
         router_id: u32,
@@ -1823,7 +1819,7 @@ impl DefaultRouter {
         let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
         let areas: Vec<u32> = self.ospf_areas.keys().copied().collect();
         for target in areas {
-            // Stub/NSSA areas refuse type-4s — flush any stale ones and
+            // Stub/NSSA areas refuse type-4s - flush any stale ones and
             // move on.
             if self
                 .ospf_areas
@@ -1891,7 +1887,7 @@ impl DefaultRouter {
                     .copied()
                     .min();
                 let Some(cost) = best else {
-                    continue; // unreachable through us — nothing to advertise
+                    continue; // unreachable through us - nothing to advertise
                 };
                 let dest =
                     lr_ospf::external::AsbrDestination::new(asbr, cost.min(0x00ff_fffe) as u32);
@@ -1939,20 +1935,20 @@ impl DefaultRouter {
         changed
     }
 
-    /// RFC 3101 §3.2: refresh the type-7 → type-5 translations this router
-    /// maintains as a border router of its NSSAs.
+    /// RFC 3101 section 3.2: refresh the type-7 -> type-5 translations this
+    /// router maintains as a border router of its NSSAs.
     ///
     /// For every installed type-7 LSA in an attached NSSA that (a) is not
     /// the default, (b) carries the P-bit and (c) has a non-zero
-    /// forwarding address (§3.2 step (1)), the elected translator
-    /// (§3.1: highest router ID among the area's B-bit routers, Nt-bit
-    /// wins) originates a type-5 copy — same network, mask, metric type,
-    /// metric, forwarding address and tag; itself as advertising router —
+    /// forwarding address (section 3.2 step (1)), the elected translator
+    /// (section 3.1: highest router ID among the area's B-bit routers, Nt-bit
+    /// wins) originates a type-5 copy - same network, mask, metric type,
+    /// metric, forwarding address and tag; itself as advertising router -
     /// into every attached *regular* area (AS scope). Translations whose
     /// source disappeared, lost its P-bit or forwarding address, or whose
     /// translator role was lost are MaxAge-flushed. A locally redistributed
     /// network with the same link-state ID suppresses translation (the
-    /// locally sourced type-5 wins, §3.2 note) and shields its LSA from
+    /// locally sourced type-5 wins, section 3.2 note) and shields its LSA from
     /// the flush.
     ///
     /// Returns whether any LSDB changed.
@@ -1973,7 +1969,7 @@ impl DefaultRouter {
                     router_id,
                     Some(&self.ospf_as_reachable_routers),
                 ) {
-                    continue; // §3.1: another border router translates
+                    continue; // section 3.1: another border router translates
                 }
                 for (key, entry) in area.lsdb.iter() {
                     if key.ls_type != LsaTypeV2::NssaExternalLsa as u16 {
@@ -1982,7 +1978,7 @@ impl DefaultRouter {
                     let Some(body) = lr_ospf::lsa::decode_as_external_body(&entry.lsa.body) else {
                         continue;
                     };
-                    // §3.2 step (1): defaults, P-bit-clear LSAs and
+                    // section 3.2 step (1): defaults, P-bit-clear LSAs and
                     // zero-forwarding-address LSAs are not translated.
                     if entry.lsa.header.options & N_P_BIT == 0
                         || body.forwarding_addr == 0

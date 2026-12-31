@@ -37,7 +37,7 @@ babel {
 
     # Measure RTT without applying a metric penalty (BIRD `rtt send yes`
     # with `rtt cost 0`). Useful for monitoring and for a peer that
-    # sends timestamped Hellos — without rtt_send, the peer has nothing
+    # sends timestamped Hellos - without rtt_send, the peer has nothing
     # to echo and reports RTT 0.
     interface "wg0" {
         type "tunnel";
@@ -70,10 +70,10 @@ any single character, `\` escapes the next character.
 | --- | ---- | ------- | ------- |
 | `name` | string | required | Interface name or glob, the block identity |
 | `type` / `kind` | string | `"wired"` | `wired`, `wireless` or `tunnel` |
-| `hello_interval_ms` | duration | 1000 ms | Hello interval (RFC 8966 §3.1) |
-| `update_interval_ms` | duration | 3× hello | Multicast update interval |
-| `rxcost` | int | 96 | Nominal receive cost: advertised in IHUs (§3.4.2) and applied to the local k-out-of-j rxcost (§A.2.1) |
-| `rtt_cost` | int | 96 on `tunnel`, else 0 | RTT metric penalty (§A.2.4) |
+| `hello_interval_ms` | duration | 1000 ms | Hello interval (RFC 8966 section 3.1) |
+| `update_interval_ms` | duration | 3x hello | Multicast update interval |
+| `rxcost` | int | 96 | Nominal receive cost: advertised in IHUs (section 3.4.2) and applied to the local k-out-of-j rxcost (section A.2.1) |
+| `rtt_cost` | int | 96 on `tunnel`, else 0 | RTT metric penalty (section A.2.4) |
 | `rtt_send` | bool | `rtt_cost > 0` | Send BABEL-RTT timestamp sub-TLVs in Hellos and echo them in IHUs (BIRD `rtt send yes`, FRR `babel enable-timestamps`). Defaults to off when `rtt_cost` is 0; on when `rtt_cost > 0` so a config that only sets the penalty keeps working. Set `rtt_send true` to measure RTT without applying a metric penalty. |
 | `rtt_min` | duration | 10 ms | Lower RTT bound |
 | `rtt_max` | duration | 120 ms | Upper RTT bound |
@@ -96,7 +96,7 @@ Startup logs every pattern and every session:
 ```text
 daemon: babel 3 interface pattern(s) configured; enumerating 6 system interface(s)
 daemon: babel interface pattern 'eth*' matched 2 interface(s): eth0, eth1
-daemon: babel interface eth0 session 1 — v6 hello 4000ms update 12000ms rxcost 96 router-id 10:0:0:1 rtt-send check-link
+daemon: babel interface eth0 session 1 - v6 hello 4000ms update 12000ms rxcost 96 router-id 10:0:0:1 rtt-send check-link
 ```
 
 The `rtt-send` tag appears when the interface attaches BABEL-RTT
@@ -117,7 +117,7 @@ lrctl --socket /run/lr-daemon.api routes show 2001:db8::/32
 
 ## Reference
 
-- RFC 8966 — The Babel Routing Protocol (§A.2 link cost models)
-- RFC 8967 — MAC authentication for Babel (per-interface keys)
-- [`babel_source_specific.md`](babel_source_specific.md) — RFC 9079
+- RFC 8966 - The Babel Routing Protocol (section A.2 link cost models)
+- RFC 8967 - MAC authentication for Babel (per-interface keys)
+- [`babel_source_specific.md`](babel_source_specific.md) - RFC 9079
   routes over the same sessions

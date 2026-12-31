@@ -3,7 +3,7 @@
 //! The codec keeps attributes as raw `flags | type | len | value` TLVs
 //! (the format layer stays `lr-bgp`-free); this module walks the TLV
 //! sequence and decodes the display-relevant attributes through the
-//! `lr-bgp` decoders — one source of truth for AS paths, next hops and
+//! `lr-bgp` decoders - one source of truth for AS paths, next hops and
 //! communities.
 
 use lr_bgp::path::{AttrType, MpReach, PathAttrFlags, PathAttribute, PathAttributes};
@@ -29,8 +29,8 @@ pub struct AttrSummary {
 /// Walk `entry.attributes` and decode the interesting parts.
 ///
 /// The AS path is resolved at 4-byte width by default (modern dumps);
-/// when the entry carries both AS_PATH and AS4_PATH — the RFC 4893
-/// transition encoding where AS_PATH holds `AS_TRANS` placeholders —
+/// when the entry carries both AS_PATH and AS4_PATH - the RFC 4893
+/// transition encoding where AS_PATH holds `AS_TRANS` placeholders -
 /// the 4-byte path wins. A 2-byte-only path is decoded as such when no
 /// 4-byte form decodes.
 pub fn walk_attributes(entry: &RibEntry) -> AttrSummary {
@@ -44,7 +44,7 @@ pub fn walk_attributes(entry: &RibEntry) -> AttrSummary {
         Some(ip) => Some(ip),
         None => mp_reach_next_hop(&attrs),
     };
-    // Prefer the AS4_PATH when present (RFC 4893 §4.2.2 transition
+    // Prefer the AS4_PATH when present (RFC 4893 section 4.2.2 transition
     // encoding); otherwise decode AS_PATH at 4-byte width, falling back
     // to 2-byte.
     summary.as_path = attrs
@@ -61,7 +61,7 @@ pub fn walk_attributes(entry: &RibEntry) -> AttrSummary {
 
 /// Decode a raw `flags | type | len | value` sequence. Malformed
 /// trailing bytes are dropped (a dump tool must not die on one bad
-/// entry — BIRD/FRR agree).
+/// entry - BIRD/FRR agree).
 fn decode_tlv_set(bytes: &[u8]) -> PathAttributes {
     let mut out = PathAttributes::new();
     let mut i = 0;
@@ -101,7 +101,7 @@ fn read_len(bytes: &[u8], extended: bool) -> Option<usize> {
 
 /// The MP_REACH_NLRI (type 14) next hop, when NEXT_HOP is absent.
 ///
-/// RFC 6396 §4.3.4 keeps only the next-hop length and address in a
+/// RFC 6396 section 4.3.4 keeps only the next-hop length and address in a
 /// RIB entry. Some writers retain the full RFC 4760 UPDATE form.
 fn mp_reach_next_hop(attrs: &PathAttributes) -> Option<IpAddr> {
     let value = &attrs.get(AttrType::MpReachNlri)?.value;
@@ -112,9 +112,9 @@ fn mp_reach_next_hop(attrs: &PathAttributes) -> Option<IpAddr> {
     MpReach::decode(value).map(|reach| reach.next_hop.primary())
 }
 
-/// Decode a bare next-hop blob from the reduced RFC 6396 §4.3.4
+/// Decode a bare next-hop blob from the reduced RFC 6396 section 4.3.4
 /// form. The length names the family: 4 = IPv4, 16 = IPv6 global,
-/// 32 = IPv6 global followed by link-local (RFC 8950 §3) — the
+/// 32 = IPv6 global followed by link-local (RFC 8950 section 3) - the
 /// global address is the one the summary reports.
 fn reduced_next_hop(bytes: &[u8]) -> Option<IpAddr> {
     match bytes.len() {

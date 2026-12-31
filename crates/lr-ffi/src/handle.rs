@@ -80,27 +80,27 @@ pub unsafe fn unbox_router(r: lr_router_t) {
 
 /// Lock the router for use.
 ///
-/// # Non-reentrant — deadlock hazard (read carefully)
+/// # Non-reentrant - deadlock hazard (read carefully)
 ///
 /// Every FFI entry point holds this lock for the entire call, including
 /// while running import/export hooks and the BMP sink. The underlying
 /// `std::sync::Mutex` is **not reentrant**: a hook, sink or callback that
 /// calls *any* `lr_*` function for the same router on the same thread will
 /// deadlock on the second acquisition. Never call back into the FFI from
-/// code that runs under this lock — collect the work you need and call back
+/// code that runs under this lock - collect the work you need and call back
 /// only after the entry point returns.
 ///
 /// A panic while the lock is held poisons the mutex; after that every
 /// `lock_router` returns `None` and every entry point fails. The
 /// `catch_unwind` barrier in `lib.rs` prevents most panics from escaping,
 /// but a panic that originates outside Rust (C unwind, abort) is not
-/// recoverable and leaves the router unusable — treat the handle as
+/// recoverable and leaves the router unusable - treat the handle as
 /// poisoned after any such event.
 ///
 /// # Safety
 /// `r` must have been produced by [`box_router`] and must not be destroyed
 /// (via [`unbox_router`]) while another thread is inside a call that holds
-/// this lock — see the destroy contract above.
+/// this lock - see the destroy contract above.
 pub unsafe fn lock_router(r: lr_router_t) -> Option<std::sync::MutexGuard<'static, DefaultRouter>> {
     if r.is_null() {
         return None;
@@ -171,7 +171,7 @@ pub struct OpaqueResolver {
 pub type lr_resolver_t = *mut OpaqueResolver;
 
 /// Helper to construct an opaque store from a `RoaStore`. No Mutex
-/// wrapper — `RoaStore` is already `Send + Sync` (its readers are
+/// wrapper - `RoaStore` is already `Send + Sync` (its readers are
 /// read-locked `Arc` clones), so wrapping it in a `Mutex` would
 /// serialize the FFI validation path against the advertised lock-free
 /// reads. Concurrent `lr_roa_store_*` calls are safe; the only
@@ -191,7 +191,7 @@ pub unsafe fn unbox_roa_store(s: lr_roa_store_t) -> Box<lr_bgp::RoaStore> {
 }
 
 /// Opaque compiled-filter handle (`lr_policy::filter::bytecode::
-/// CompiledFilter` — the D3.7 stack VM, the same hot path the daemon
+/// CompiledFilter` - the D3.7 stack VM, the same hot path the daemon
 /// executes per route).
 #[repr(C)]
 pub struct OpaqueFilter {
@@ -203,7 +203,7 @@ pub type lr_filter_t = *mut OpaqueFilter;
 // ---- Parsed-message handles (BGP/OSPF/Babel) ----
 //
 // The codec round-trip surface (`lr_bgp_decode` etc.) returns the
-// canonical re-encoded bytes — useful for fuzzing/differential checks
+// canonical re-encoded bytes - useful for fuzzing/differential checks
 // but useless for embedders that need to inspect a parsed message's
 // fields. The handles below box a parsed `BgpMessage` (and eventually
 // `OspfPacket` / `BabelFrame`) so the matching `lr_*_message_*`

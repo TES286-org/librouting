@@ -15,7 +15,7 @@ cargo test --workspace --all-features
 
 The toolchain and the minimum supported Rust version are pinned in
 [`rust-toolchain.toml`](rust-toolchain.toml) and
-`[workspace.package] rust-version` in [`Cargo.toml`](Cargo.toml) — check
+`[workspace.package] rust-version` in [`Cargo.toml`](Cargo.toml) - check
 those files rather than trusting a number written in prose. Do not
 introduce a dependency that needs a newer toolchain without bumping the
 MSRV in the same change.
@@ -38,14 +38,14 @@ MSRV in the same change.
 
 ## Commit messages
 
-Conventional Commits — `type(scope): summary`, imperative, under 72
+Conventional Commits - `type(scope): summary`, imperative, under 72
 characters:
 
 ```text
 type(scope): imperative summary under 72 chars
 
 Body: explain why the change is needed. Wrap at 80 columns. Reference
-the RFC section (RFC 8966 §A.2.4), the issue, or the prior commit when
+the RFC section (RFC 8966 section A.2.4), the issue, or the prior commit when
 it helps.
 
 BREAKING CHANGE: only when a consumer has to change something.
@@ -56,7 +56,7 @@ BREAKING CHANGE: only when a consumer has to change something.
 | `feat` | New user-visible feature or capability |
 | `fix` | Bug fix |
 | `refactor` | Restructuring with no behaviour change |
-| `perf` | Performance work — include the measured delta |
+| `perf` | Performance work - include the measured delta |
 | `docs` | Documentation only |
 | `test` | Tests only |
 | `chore` | Tooling, dependencies, non-user-visible cleanup |
@@ -74,8 +74,8 @@ Recognised scopes: a crate name without the `lr-` prefix (`bgp`, `ospf`,
 
 A user-visible change adds one bullet under `Unreleased` in
 [`CHANGELOG.md`](CHANGELOG.md), in the matching `Added`, `Changed` or
-`Fixed` group, newest first. The bullet names the surface — the config
-key, flag, API or wire field an embedder greps for — and cites the RFC
+`Fixed` group, newest first. The bullet names the surface - the config
+key, flag, API or wire field an embedder greps for - and cites the RFC
 section when one governs the behaviour. One to three lines; the commit
 message carries the narrative. An entry that needs its own heading or
 its own paragraph belongs in the commit body, not in the changelog.
@@ -102,7 +102,7 @@ its own paragraph belongs in the commit body, not in the changelog.
 - [ ] Commit messages follow the format above.
 - [ ] A user-visible change carries its one-bullet changelog entry
       (see [Changelog](#changelog)).
-- [ ] No `println!` or `dbg!` in committed code — use `tracing`.
+- [ ] No `println!` or `dbg!` in committed code - use `tracing`.
 - [ ] Documents follow [`docs/STYLE.md`](docs/STYLE.md), and
       `tests/lint_docs.sh` passes.
 
@@ -111,24 +111,24 @@ its own paragraph belongs in the commit body, not in the changelog.
 Four layers, cheapest first. Prefer the layer that proves the most with
 the least code.
 
-1. **Unit tests** — `#[cfg(test)] mod tests` inside a crate. Fast and
+1. **Unit tests** - `#[cfg(test)] mod tests` inside a crate. Fast and
    deterministic. New public functions need one; codecs need one per
    wire form.
-2. **Integration tests** — `crates/*/tests/*.rs`. Cross-crate scenarios
+2. **Integration tests** - `crates/*/tests/*.rs`. Cross-crate scenarios
    that drive the daemon's own pipeline end to end.
-3. **Interop tests** — `tests/interop/*.sh`. Bash scripts that run
+3. **Interop tests** - `tests/interop/*.sh`. Bash scripts that run
    `lr-daemon` against a reference daemon, or against a second
    `lr-daemon` where no reference is available. They skip cleanly when
    the reference binary is missing. Every script has to be listed in
    [`docs/INTEROP.md`](docs/INTEROP.md); `tests/lint_interop_doc.sh`
    enforces it.
-4. **Kernel-gated tests** — `#[ignore]`d tests that need root and a
+4. **Kernel-gated tests** - `#[ignore]`d tests that need root and a
    kernel feature (TCP-AO, MPLS, SRv6). `tests/vm/run_vm.sh` runs them
    in a QEMU guest during the nightly job.
 
 ## Adding a crate
 
-New crates are rare — discuss it in an issue first.
+New crates are rare - discuss it in an issue first.
 
 1. Add it under `crates/lr-<name>/`.
 2. Add it to `members` in the root [`Cargo.toml`](Cargo.toml).
@@ -144,8 +144,8 @@ When you implement or extend an RFC:
 1. Add a row to [`docs/RFC_MAP.md`](docs/RFC_MAP.md): the RFC number,
    the `lr-crate::module` path, and what it implements.
 2. Update the capability table in [`docs/STATUS.md`](docs/STATUS.md).
-3. Cite the section in the doc comment and in the commit message —
-   `RFC 8966 §A.2.4 — RTT measurement TLV`.
+3. Cite the section in the doc comment and in the commit message -
+   `RFC 8966 section A.2.4 - RTT measurement TLV`.
 
 ## Release flow
 

@@ -9,8 +9,8 @@
 //! operator is left looking at a NOTIFICATION storm with no clue why.
 //!
 //! This module asks the kernel the same question `connect()` will ask
-//! at TCP-open time — "what source address would you use to reach this
-//! destination?" — and reports back so the daemon can warn *at startup*,
+//! at TCP-open time - "what source address would you use to reach this
+//! destination?" - and reports back so the daemon can warn *at startup*,
 //! before the first dial, instead of after the peer has already sent a
 //! Cease / Connection Collision Resolution NOTIFICATION.
 //!
@@ -18,9 +18,9 @@
 //!
 //! | Platform | Status |
 //! |----------|--------|
-//! | Windows  | yes — `GetBestRoute2` + a real `bind()` test |
-//! | Linux    | yes — `RTM_GETROUTE` with `RTA_PREFSRC` reports the kernel's preferred source |
-//! | other    | partial (no-op) — returns `Ok` so the daemon still runs; the diagnostic does not fire |
+//! | Windows  | yes - `GetBestRoute2` + a real `bind()` test |
+//! | Linux    | yes - `RTM_GETROUTE` with `RTA_PREFSRC` reports the kernel's preferred source |
+//! | other    | partial (no-op) - returns `Ok` so the daemon still runs; the diagnostic does not fire |
 //!
 //! The function is safe to call at startup; it performs one syscall per
 //! peer and never blocks.
@@ -28,7 +28,7 @@
 use lr_core::addr::IpAddr;
 
 /// The kernel's answer to "what source address would you use to reach
-/// `peer`?" — `None` when the kernel has no opinion (the diagnostic
+/// `peer`?" - `None` when the kernel has no opinion (the diagnostic
 /// falls back to "no warning").
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KernelSource {
@@ -44,12 +44,12 @@ pub struct KernelSource {
 /// carry the detail the daemon should log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SourceCheck {
-    /// The configured source is usable — the daemon's `connect_bound`
+    /// The configured source is usable - the daemon's `connect_bound`
     /// will bind to it successfully (verified by a real `bind()` test
     /// on Windows), so the peer will see the configured source IP.
     Ok,
     /// The kernel would source the connection from a different
-    /// address than the configured `local` (informational — the
+    /// address than the configured `local` (informational - the
     /// daemon binds, overriding this default). This variant is
     /// returned by the non-Windows implementations that cannot do a
     /// real bind test.
@@ -59,7 +59,7 @@ pub enum SourceCheck {
     },
     /// The `bind()` to the configured `local` fails (e.g.
     /// `WSAEADDRNOTAVAIL` on Windows). The daemon's fallback uses the
-    /// kernel's default source — `kernel_default` — which the peer
+    /// kernel's default source - `kernel_default` - which the peer
     /// will reject. The operator must either assign `configured` to
     /// the egress interface or configure Weak Host Model.
     BindFails {
@@ -67,7 +67,7 @@ pub enum SourceCheck {
         kernel_default: KernelSource,
     },
     /// The kernel reported no route to the peer at all. The daemon
-    /// should warn — the connection will fail with `ENETUNREACH` /
+    /// should warn - the connection will fail with `ENETUNREACH` /
     /// `WSAENETUNREACH` at TCP-open time.
     NoRoute,
 }
@@ -102,7 +102,7 @@ mod imp {
     /// The diagnostic does TWO things:
     ///
     /// 1. Asks `GetBestRoute2` for the kernel's default source
-    ///    choice — informational only. The daemon's `connect_bound`
+    ///    choice - informational only. The daemon's `connect_bound`
     ///    binds to the configured `local`, which OVERRIDES this
     ///    default (with `IP_UNICAST_IF` pinning the egress interface
     ///    on Windows). The kernel's default is NOT what the daemon
@@ -111,7 +111,7 @@ mod imp {
     ///
     /// 2. Creates a real TCP socket, binds it to the configured
     ///    `local:0`, and checks whether the bind succeeds. If the
-    ///    bind fails (e.g. `WSAEADDRNOTAVAIL` — the address is not
+    ///    bind fails (e.g. `WSAEADDRNOTAVAIL` - the address is not
     ///    assigned to any interface, or the kernel refuses to bind a
     ///    non-egress source under the Strong Host Model), the daemon's
     ///    `connect_bound` will also fail, and the daemon's fallback
@@ -119,12 +119,12 @@ mod imp {
     ///    This is the condition the operator actually needs to fix.
     pub fn check_source_compatibility(local: IpAddr, peer: IpAddr) -> SourceCheck {
         // Step 1: query the kernel's default source choice
-        // (informational — the daemon binds, so this is NOT the
+        // (informational - the daemon binds, so this is NOT the
         // actual source unless the bind fails).
         let kernel_info = kernel_default_source(&peer);
 
         // Step 2: verify the bind actually works with the configured
-        // local address. This is the real test — if bind fails, the
+        // local address. This is the real test - if bind fails, the
         // daemon falls back to the kernel's default source, and the
         // peer sees the wrong source IP.
         match test_bind(&local) {
@@ -139,7 +139,7 @@ mod imp {
                 // The bind fails: the address is not assigned to any
                 // interface, or the kernel refuses under the Strong
                 // Host Model. The daemon's fallback uses the kernel's
-                // default source — which the peer will reject.
+                // default source - which the peer will reject.
                 match kernel_info {
                     Some(ks) => SourceCheck::BindFails {
                         configured: local,
@@ -149,7 +149,7 @@ mod imp {
                 }
             }
             BindResult::OtherError => {
-                // Unexpected bind error — treat as "no route" so the
+                // Unexpected bind error - treat as "no route" so the
                 // daemon still dials (the diagnostic is a hint, not a
                 // gate). The operator can investigate via the
                 // "connected from" log line after the first dial.
@@ -160,7 +160,7 @@ mod imp {
 
     /// The result of a test `bind()` with the configured local address.
     enum BindResult {
-        /// The bind succeeded — the daemon's `connect_bound` will use
+        /// The bind succeeded - the daemon's `connect_bound` will use
         /// this address as the source.
         Ok,
         /// `WSAEADDRNOTAVAIL`: the address is not assigned to any
@@ -168,19 +168,19 @@ mod imp {
         /// Model. The daemon's fallback uses the kernel's default
         /// source.
         AddrNotAvailable,
-        /// Any other bind error — non-fatal, the diagnostic returns
+        /// Any other bind error - non-fatal, the diagnostic returns
         /// `Ok` so the daemon still dials.
         OtherError,
     }
 
     /// Create a TCP socket, bind it to `local:0`, check the result,
-    /// then close the socket. Does NOT connect — we only need to know
+    /// then close the socket. Does NOT connect - we only need to know
     /// whether the kernel accepts the bind.
     fn test_bind(local: &IpAddr) -> BindResult {
         // Initialise Winsock once. WSAStartup is ref-counted; calling
         // it multiple times is safe (each WSAStartup needs a matching
         // WSACleanup, but for a diagnostic that runs once at startup
-        // we can leak the WSAStartup — the process exits soon enough,
+        // we can leak the WSAStartup - the process exits soon enough,
         // and WSACleanup on shutdown is best-effort).
         let mut wsa_data: WSADATA = unsafe { core::mem::zeroed() };
         let rc = unsafe { WSAStartup(0x0202, &mut wsa_data) };
@@ -198,7 +198,7 @@ mod imp {
             return BindResult::OtherError;
         }
         // Allow re-binding during the test (in case the daemon is
-        // already listening on 0.0.0.0:0 — unlikely but defensive).
+        // already listening on 0.0.0.0:0 - unlikely but defensive).
         let one: i32 = 1;
         let _ = unsafe {
             windows_sys::Win32::Networking::WinSock::setsockopt(
@@ -349,7 +349,7 @@ mod imp {
     /// binds to a `local` that is not on the egress interface, the
     /// kernel's `connect()` would either fail (Strong Host Model is
     /// the default for routed output) or silently use the egress
-    /// interface's address — this diagnostic surfaces the mismatch
+    /// interface's address - this diagnostic surfaces the mismatch
     /// before the dial.
     ///
     /// The implementation opens a `NETLINK_ROUTE` socket, issues a
@@ -358,7 +358,7 @@ mod imp {
     /// kernel's reply for `RTA_PREFSRC` and `RTA_OIF`. The diagnostic
     /// is a *hint*: any failure to consult the kernel (socket open,
     /// send, recv, parse) returns `SourceCheck::Ok` so the daemon
-    /// still dials — the operator's fallback log line ("outbound TCP
+    /// still dials - the operator's fallback log line ("outbound TCP
     /// established from <addr>") is the source of truth once the
     /// connection lands.
     pub fn check_source_compatibility(local: IpAddr, peer: IpAddr) -> SourceCheck {
@@ -407,7 +407,7 @@ mod imp {
         // `CloseGuard` closes the fd on drop so every early return
         // below stays leak-free even on parse failure.
         let _guard = CloseGuard(fd);
-        // The kernel-assigned port ID the reply must echo back —
+        // The kernel-assigned port ID the reply must echo back -
         // without it a forged datagram from a local process would be
         // indistinguishable from the kernel's answer.
         let pid = socket_port_id(fd).unwrap_or(u32::MAX);
@@ -457,7 +457,7 @@ mod imp {
 
     /// Build the `RTM_GETROUTE` request for `peer`:
     /// `nlmsghdr (16) + rtmsg (12) + RTA_DST (4 + addr_len)`, padded
-    /// to 4-byte alignment. No `NLM_F_DUMP` — the kernel answers with
+    /// to 4-byte alignment. No `NLM_F_DUMP` - the kernel answers with
     /// the single route it would use, including `RTA_PREFSRC` and
     /// `RTA_OIF` (the shape `ip route get <addr>` produces).
     fn build_getroute_request(peer: IpAddr) -> Option<Vec<u8>> {
@@ -518,9 +518,9 @@ mod imp {
     /// Receive the kernel's reply: the first datagram whose first
     /// message echoes the request's sequence number and this
     /// socket's port ID (the correlation `linux::RtNetlink` and
-    /// iproute2 apply — see `linux::reply_is_correlated`). A single
+    /// iproute2 apply - see `linux::reply_is_correlated`). A single
     /// correlated read is the expected shape for a one-shot
-    /// `RTM_GETROUTE` (the kernel's answer fits in 8 KiB — the
+    /// `RTM_GETROUTE` (the kernel's answer fits in 8 KiB - the
     /// largest route the kernel would return carries a handful of
     /// attributes, `RTA_PREFSRC`, `RTA_OIF`, optionally
     /// `RTA_GATEWAY` / `RTA_MULTIPATH`); uncorrelated datagrams are
@@ -541,7 +541,7 @@ mod imp {
                 crate::linux::Readable::Timeout | crate::linux::Readable::Failed(_) => return None,
             }
             // The whole datagram, sized to it (the shared
-            // peek-grow receive) — a reply longer than a fixed buffer
+            // peek-grow receive) - a reply longer than a fixed buffer
             // truncated here before the correlation could drop it.
             // A read failure reads as "no reply": the documented
             // fallback for this diagnostic is `Ok`, the same answer
@@ -560,7 +560,7 @@ mod imp {
         }
     }
 
-    /// The kernel-assigned netlink port ID of the socket — the
+    /// The kernel-assigned netlink port ID of the socket - the
     /// `nl_pid` a correlated kernel reply carries in its header.
     fn socket_port_id(fd: i32) -> Option<u32> {
         let mut local = libc_sockaddr_nl {
@@ -599,7 +599,7 @@ mod imp {
         if nlmsg_type == NLMSG_ERROR {
             // nlmsgerr: <error:i32> at offset 16. Negative errno on
             // failure, zero on ack. The 20-byte floor covers the
-            // nlmsghdr plus the error code — a shorter reply is
+            // nlmsghdr plus the error code - a shorter reply is
             // malformed, never a slice panic (the sibling parsers in
             // `linux.rs` / `seg6_route.rs` use the same guard).
             if resp.len() < 20 {
@@ -620,7 +620,7 @@ mod imp {
         }
         // Walk the attributes after the 16-byte nlmsghdr + 12-byte
         // rtmsg. The reply may carry `RTA_MULTIPATH` (a nested
-        // `RTA_GATEWAY` / `RTA_OIF` per next-hop) — for the diagnostic
+        // `RTA_GATEWAY` / `RTA_OIF` per next-hop) - for the diagnostic
         // we only need `RTA_PREFSRC` and `RTA_OIF` on the top-level
         // message, which the kernel stamps for the chosen egress.
         let mut source: Option<IpAddr> = None;
@@ -658,7 +658,7 @@ mod imp {
                 // The kernel returned a route without a preferred
                 // source (e.g. `RTN_BLACKHOLE` / `RTN_UNREACHABLE`).
                 // That is not a "no route" answer, but it is also not
-                // a usable egress — fall back to `Ok` so the daemon
+                // a usable egress - fall back to `Ok` so the daemon
                 // still dials and the operator's log line is the
                 // source of truth.
                 KernelResolve::Unavailable
@@ -711,7 +711,7 @@ mod imp {
     // Netlink flags (uapi/linux/netlink.h).
     const NLM_F_REQUEST: u16 = 0x01;
 
-    // FFI shims — same approach as `mpls_route.rs` (no `libc` crate
+    // FFI shims - same approach as `mpls_route.rs` (no `libc` crate
     // dependency; raw `extern "C"` to the C library).
     #[repr(C)]
     #[allow(non_camel_case_types)]
@@ -790,7 +790,7 @@ mod imp {
         }
 
         /// A well-formed NLMSG_ERROR with a negative errno maps to
-        /// `NoRoute` — the pin for the errno arm the guard protects.
+        /// `NoRoute` - the pin for the errno arm the guard protects.
         #[test]
         fn error_reply_with_errno_maps_to_no_route() {
             let mut buf = vec![0u8; 20];
@@ -867,14 +867,14 @@ mod tests {
     /// that carries a default route (any destination matches
     /// `0.0.0.0/0`), so we instead assert the diagnostic returns
     /// one of the documented `SourceCheck` variants without panicking
-    /// — the helper's contract is "never block the daemon on a kernel
+    /// -- the helper's contract is "never block the daemon on a kernel
     /// query that might fail", and any of the four arms is a valid
     /// outcome when the route table is unknown to the test.
     #[cfg(target_os = "linux")]
     #[test]
     fn diagnostic_is_total_on_any_peer() {
         let local = IpAddr::V4([127, 0, 0, 1]);
-        // 198.51.100.0/24 is RFC 5737 documentation range — never
+        // 198.51.100.0/24 is RFC 5737 documentation range - never
         // routed in any production network, so the kernel's answer is
         // environment-dependent (sandbox default route vs. hermetic
         // CI). The diagnostic must not panic either way.
@@ -909,7 +909,7 @@ mod tests {
     }
 
     /// The no-op platform (the cfg branch that compiles when no
-    /// native helper is available) returns `Ok` — the diagnostic is
+    /// native helper is available) returns `Ok` - the diagnostic is
     /// a hint, not a gate, so callers can run unconditionally.
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     #[test]

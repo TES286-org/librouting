@@ -1,4 +1,4 @@
-//! OSPF packet body accessors FFI — HelloBody, DbDescBody, LsUpdateBody.
+//! OSPF packet body accessors FFI - HelloBody, DbDescBody, LsUpdateBody.
 //!
 //! The existing `lr_ospf_packet_*` surface exposes header fields and
 //! the `body_kind` tag, but embedders couldn't read the body content
@@ -18,7 +18,7 @@ use crate::ospf_lsdb::lr_ospf_lsa_hdr_t;
 const LR_ERR_NULL: i32 = LrError::Null as i32;
 const LR_ERR_INVALID_HANDLE: i32 = LrError::InvalidHandle as i32;
 
-/// `lr_ospf_packet_t` — the opaque packet handle (re-exported from
+/// `lr_ospf_packet_t` - the opaque packet handle (re-exported from
 /// ospf.rs so this module is self-contained).
 pub type lr_ospf_packet_t = *mut crate::ospf::OpaqueOspfPacket;
 
@@ -52,16 +52,16 @@ pub unsafe extern "C" fn lr_ospf_hello_network_mask(p: lr_ospf_packet_t) -> u32 
     )
 }
 
-/// Read the Hello body's Interface ID (RFC 5340 §A.3.2.1) — the
+/// Read the Hello body's Interface ID (RFC 5340 section A.3.2.1) - the
 /// 4-byte wire slot v2 uses for the network mask. v3 has no network
 /// mask; the slot identifies the interface the Hello was sent on, so
 /// the receiver can correlate it with the matching Link-LSA (per
-/// §A.4.9, the Link-LSA's Link State ID equals this Interface ID).
+/// section A.4.9, the Link-LSA's Link State ID equals this Interface ID).
 ///
 /// This is the v3-named alias of [`lr_ospf_hello_network_mask`]; the
 /// two read the same wire slot. Embedders processing an OSPFv3 Hello
 /// should call this accessor instead of `lr_ospf_hello_network_mask`
-/// so the call site documents the v3 intent — reading
+/// so the call site documents the v3 intent - reading
 /// `lr_ospf_hello_network_mask` for v3 looks like "the network mask
 /// is 7", which is misleading on its face.
 ///
@@ -390,16 +390,16 @@ mod tests {
     }
 
     /// Build a v3 Hello packet whose first 4 bytes carry the
-    /// Interface ID (RFC 5340 §A.3.2.1 reuses the v2 network_mask
-    /// slot). The two FFI accessors — `lr_ospf_hello_network_mask`
-    /// (v2-named) and `lr_ospf_hello_interface_id` (v3-named) — read
+    /// Interface ID (RFC 5340 section A.3.2.1 reuses the v2 network_mask
+    /// slot). The two FFI accessors - `lr_ospf_hello_network_mask`
+    /// (v2-named) and `lr_ospf_hello_interface_id` (v3-named) - read
     /// the same wire slot; this v3 fixture exercises the alias
     /// contract.
     fn make_v3_hello_packet(interface_id: u32) -> lr_ospf_packet_t {
         let hello = HelloBody {
             network_mask: 0,
             hello_interval: 10,
-            options: 0x13, // RFC 5340 §A.2: V6|R|E
+            options: 0x13, // RFC 5340 section A.2: V6|R|E
             priority: 1,
             dead_interval: 40,
             dr: 0,
@@ -431,7 +431,7 @@ mod tests {
         let p = make_hello_packet();
         assert_eq!(unsafe { lr_ospf_hello_network_mask(p) }, 0xffff_ff00);
         // The v3-named alias reads the same wire slot as the v2
-        // `network_mask` accessor — RFC 5340 §A.3.2.1 reuses the v2
+        // `network_mask` accessor - RFC 5340 section A.3.2.1 reuses the v2
         // slot for the Interface ID, so the two FFI functions agree
         // byte-for-byte on a v2 packet (the v3 caller should never
         // construct a v2 packet, but the alias contract is that the
@@ -452,16 +452,16 @@ mod tests {
     /// The v3-named `lr_ospf_hello_interface_id` accessor reads the
     /// Interface ID from a v3 Hello; the v2-named
     /// `lr_ospf_hello_network_mask` reads the same byte (the wire
-    /// slot is shared per RFC 5340 §A.3.2.1). A v3 caller uses the
+    /// slot is shared per RFC 5340 section A.3.2.1). A v3 caller uses the
     /// v3-named accessor so the call site documents the v3 intent
-    /// — `interface_id()` reads as "the Interface ID is 7", while
+    /// -- `interface_id()` reads as "the Interface ID is 7", while
     /// `network_mask()` reads as "the network mask is 7", which is
     /// misleading on a v3 Hello.
     #[test]
     fn ffi_hello_interface_id_v3_alias_reads_v3_slot() {
         let p = make_v3_hello_packet(7);
         assert_eq!(unsafe { lr_ospf_hello_interface_id(p) }, 7);
-        // The v2-named alias reads the same byte — the two FFI
+        // The v2-named alias reads the same byte - the two FFI
         // functions are intentional mirrors so embedders that hold
         // a v3 packet and call the v2-named accessor (e.g. legacy
         // code that has not migrated) still see the correct value.
@@ -470,7 +470,7 @@ mod tests {
     }
 
     /// The v3 Hello body uses the 24-bit options layout (RFC 5340
-    /// §A.2) — V6|R|E. The FFI surfaces the decoded `options` field
+    /// section A.2) - V6|R|E. The FFI surfaces the decoded `options` field
     /// so the embedder does not need to walk the wire bytes.
     #[test]
     fn ffi_hello_options_v3_returns_24bit_options() {
@@ -481,8 +481,8 @@ mod tests {
 
     #[test]
     fn ffi_hello_readers_on_non_hello_return_zero() {
-        // Build a DbDesc packet and try to read Hello fields — should
-        // return 0 (no panic, no error — just zero).
+        // Build a DbDesc packet and try to read Hello fields - should
+        // return 0 (no panic, no error - just zero).
         let pkt = OspfPacket {
             header: OspfHeader {
                 version: 2,

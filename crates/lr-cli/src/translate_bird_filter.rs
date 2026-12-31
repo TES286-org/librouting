@@ -6,7 +6,7 @@
 //! The mapping below was verified against BIRD's grammar and lexer
 //! first-hand (`filter/config.Y` + `conf/cf-lex.l`, CZ-NIC sources):
 //!
-//! * Boolean operators are **only** the symbolic `&&` / `||` / `!` —
+//! * Boolean operators are **only** the symbolic `&&` / `||` / `!` -
 //!   there are no `and` / `or` / `not` keywords in BIRD 2 (the
 //!   `CF_KEYWORDS` block in `filter/config.Y` does not declare them).
 //!   BIRD 2 has ONE `=` operator and no `:=` token: inside a term it
@@ -21,15 +21,15 @@
 //! * BGP attributes are `bgp_path`, `bgp_local_pref`, `bgp_med`,
 //!   `bgp_next_hop`, `bgp_origin`, `bgp_community`,
 //!   `bgp_ext_community`, `bgp_large_community`; lr spells them
-//!   `bgp.as_path`, `bgp.local_pref`, … — a word-level rename.
+//!   `bgp.as_path`, `bgp.local_pref`, ... - a word-level rename.
 //! * Variables are typed (`int x = 5;`, `int x;`); lr's `let` is
 //!   untyped.
 //! * `roa_check(table)` returns `ROA_VALID` / `ROA_UNKNOWN` /
 //!   `ROA_INVALID`; lr exposes the merged store as `roa.state`
 //!   compared against `"valid"` / `"not-found"` / `"invalid"`.
-//! * `define NAME = value;` is BIRD's constant machinery — lr has
+//! * `define NAME = value;` is BIRD's constant machinery - lr has
 //!   none, so constants are substituted textually before translation.
-//! * `function name(int a, …) { … }` — lr's user functions (D3.1)
+//! * `function name(int a, ...) { ... }` - lr's user functions (D3.1)
 //!   take untyped parameters, so parameter types are stripped.
 //! * A BIRD prefix set (`'[' fprefix_set ']'`, a `T_PREFIX_SET`
 //!   constant) reads its item semantics from the `fprefix` grammar:
@@ -39,9 +39,9 @@
 //!   translated plain item is pinned to `{len,len}`, `P/L+` maps to
 //!   lr's plain item and `P/L-` has no lr spelling (reported, not
 //!   approximated). A bare prefix on the `~` RHS is `net_in_netX` in
-//!   BIRD — the same net-in-net read as lr's plain item — so it
+//!   BIRD - the same net-in-net read as lr's plain item - so it
 //!   passes through. See `rewrite_prefix_sets`.
-//! * `case x { … }` has a structured translation: the arm separator
+//! * `case x { ... }` has a structured translation: the arm separator
 //!   `:` becomes `=>`, `else:` becomes `default =>` and a
 //!   multi-statement arm body is wrapped in a block; a range arm
 //!   (`a .. b:`) has no lr equivalent and is reported.
@@ -50,11 +50,11 @@
 //!
 //! BIRD filters are behaviour-critical. When a body contains ANY
 //! construct without a faithful lr mapping (`print`, BIRD route
-//! attributes lr does not model — `from`, `gw`, `ifname`, …, `proto`
+//! attributes lr does not model - `from`, `gw`, `ifname`, ..., `proto`
 //! comparisons (BIRD's `proto` is the protocol *instance* name while
 //! lr's is the protocol *type*), as-path accessors beyond the method
 //! calls, multi-table `roa_check`, a `case` range arm, a super-prefix
-//! set item, …) the filter is **not emitted at all** and the
+//! set item, ...) the filter is **not emitted at all** and the
 //! offending constructs are reported. A silently re-filtered policy
 //! would be worse than a visible conversion gap. Every emitted body
 //! is additionally validated by running it through
@@ -87,10 +87,10 @@ pub(super) struct RoaRow {
 pub(super) struct BirdFilterSource {
     /// `(name, value_text)` in source order.
     pub defines: Vec<(String, String)>,
-    /// `(name, header_and_body)` — everything from the `function`
+    /// `(name, header_and_body)` - everything from the `function`
     /// header line through the closing brace.
     pub functions: Vec<(String, String)>,
-    /// `(name, body_lines)` — the inside of `filter NAME { … }`.
+    /// `(name, body_lines)` - the inside of `filter NAME { ... }`.
     pub filters: Vec<(String, Vec<String>)>,
     /// Per-`roa table` entry lists, in source order.
     pub roa_tables: Vec<Vec<RoaRow>>,
@@ -108,7 +108,7 @@ pub(super) struct TranslatedFilters {
 
 /// Translate the whole captured filter set. Returns the emitted
 /// filters plus the ROA rows extracted from `roa table` blocks (the
-/// entries carry over regardless of filter outcomes — they feed the
+/// entries carry over regardless of filter outcomes - they feed the
 /// daemon's `[[roa]]` tables).
 pub(super) fn translate(src: &BirdFilterSource) -> (TranslatedFilters, Vec<RoaRow>) {
     let mut roa_rows: Vec<RoaRow> = Vec::new();
@@ -180,7 +180,7 @@ pub(super) fn translate(src: &BirdFilterSource) -> (TranslatedFilters, Vec<RoaRo
                 }
                 full.push_str(&translated);
                 // Backstop: an emitted filter must compile in lr, and
-                // compile() does not check variable references — a leftover
+                // compile() does not check variable references - a leftover
                 // BIRD constant or attribute word would only fail at
                 // route-eval time. One `compile` call feeds both checks
                 // (the previous shape called `compile` twice and the
@@ -216,7 +216,7 @@ pub(super) fn translate(src: &BirdFilterSource) -> (TranslatedFilters, Vec<RoaRo
 
 /// Translate `import where EXPR` / `export where EXPR`: BIRD's
 /// semantics are "accept iff EXPR holds", so the lr body wraps the
-/// translated expression in `if … then accept; reject;`. Returns the
+/// translated expression in `if ... then accept; reject;`. Returns the
 /// lr body or the unfaithful-construct notes.
 pub(super) fn translate_where(expr: &str, src: &BirdFilterSource) -> Result<String, Vec<String>> {
     let ctx = Ctx {
@@ -225,7 +225,7 @@ pub(super) fn translate_where(expr: &str, src: &BirdFilterSource) -> Result<Stri
     };
     let translated = {
         // A `where` clause is one term: every `=` inside it is the
-        // term-level equality — a body-opening `net = 10.0.0.0/8` is
+        // term-level equality - a body-opening `net = 10.0.0.0/8` is
         // an equality test, never an assignment.
         let (out, notes) = translate_body_inner(expr, &ctx, BodyKind::Term);
         if !notes.is_empty() {
@@ -277,11 +277,11 @@ const TYPE_WORDS: &[&str] = &[
     "mac",
 ];
 
-/// BIRD route attributes (and friends) with no faithful lr meaning —
+/// BIRD route attributes (and friends) with no faithful lr meaning -
 /// any occurrence marks the filter unfaithful. `proto` is listed for
 /// a different reason: BIRD's `proto` is the protocol *instance*
 /// name while lr's `proto` is the protocol *type*, so a comparison
-/// would silently change meaning. `case` is NOT listed here — it has
+/// would silently change meaning. `case` is NOT listed here - it has
 /// a structural translation handled by `rewrite_cases` below.
 const UNMAPPABLE_WORDS: &[&str] = &[
     "from",
@@ -320,29 +320,27 @@ const UNMAPPABLE_WORDS: &[&str] = &[
     // [`UNMAPPABLE_PREFIXES`] below.
 ];
 
-/// BIRD attribute-word prefixes with no lr equivalent (per-protocol
-/// attributes: `krt_source`, …). `ospf_` is intentionally NOT in
-/// this list — the lr DSL now exposes `ospf.metric1` (RFC 2328 §16 /
-/// RFC 5340 §4.1), `ospf.metric2` (RFC 2328 §16.4 / RFC 5340 §4.8.5),
-/// `ospf.tag` (RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3 / RFC 5340
-/// §A.4.7 T bit / RFC 8362 §3.6 External-Prefix sub-TLV 3) and
-/// `ospf.router_id` (RFC 2328 §A.4 `Advertising Router` field /
-/// RFC 5340 §A.4 the same field on every v3 LSA), and the BIRD
-/// translator renames `ospf_metric1` to `ospf.metric1`, `ospf_metric2`
-/// to `ospf.metric2`, `ospf_tag` to `ospf.tag`, and `ospf_router_id`
-/// to `ospf.router_id`. `babel_` is intentionally NOT in this list
-/// either — the lr DSL now exposes `babel.metric` (RFC 8966 §3.2 +
-/// §3.4.3), `babel.seqno` (RFC 8966 §3.2 + §4.6.9) and
-/// `babel.router_id` (RFC 8966 §3.2 + §4.6.8), and the BIRD
-/// translator renames `babel_metric` to `babel.metric`,
-/// `babel_seqno` to `babel.seqno`, and `babel_router_id` to
-/// `babel.router_id`. With this release every BIRD per-route
-/// filter attribute the BIRD 2 grammar declares under the
-/// `ospf_*` / `babel_*` prefixes has a faithful lr-DSL spelling;
-/// the remaining unmappable per-route attributes are the BIRD
-/// route-source enum literals (RTS_BGP, RTS_STATIC, ...) and the
-/// kernel / RIP / static / direct / device / pipe / aggregated
-/// per-protocol attributes, gated by the `*_` prefixes below.
+/// BIRD attribute-word prefixes with no lr equivalent (per-protocol attributes:
+/// `krt_source`, ...). `ospf_` is intentionally NOT in this list - the lr DSL
+/// now exposes `ospf.metric1` (RFC 2328 section 16 / RFC 5340 section 4.1),
+/// `ospf.metric2` (RFC 2328 section 16.4 / RFC 5340 section 4.8.5), `ospf.tag`
+/// (RFC 2328 section A.4.5 bullet h / RFC 3101 section 2.3 / RFC 5340 section
+/// A.4.7 T bit / RFC 8362 section 3.6 External-Prefix sub-TLV 3) and
+/// `ospf.router_id` (RFC 2328 section A.4 `Advertising Router` field / RFC 5340
+/// section A.4 the same field on every v3 LSA), and the BIRD translator renames
+/// `ospf_metric1` to `ospf.metric1`, `ospf_metric2` to `ospf.metric2`,
+/// `ospf_tag` to `ospf.tag`, and `ospf_router_id` to `ospf.router_id`. `babel_`
+/// is intentionally NOT in this list either - the lr DSL now exposes
+/// `babel.metric` (RFC 8966 section 3.2 + section 3.4.3), `babel.seqno` (RFC
+/// 8966 section 3.2 + section 4.6.9) and `babel.router_id` (RFC 8966 section
+/// 3.2 + section 4.6.8), and the BIRD translator renames `babel_metric` to
+/// `babel.metric`, `babel_seqno` to `babel.seqno`, and `babel_router_id` to
+/// `babel.router_id`. With this release every BIRD per-route filter attribute
+/// the BIRD 2 grammar declares under the `ospf_*` / `babel_*` prefixes has a
+/// faithful lr-DSL spelling; the remaining unmappable per-route attributes are
+/// the BIRD route-source enum literals (RTS_BGP, RTS_STATIC, ...) and the
+/// kernel / RIP / static / direct / device / pipe / aggregated per-protocol
+/// attributes, gated by the `*_` prefixes below.
 const UNMAPPABLE_PREFIXES: &[&str] = &[
     "krt_",
     "rip_",
@@ -351,11 +349,11 @@ const UNMAPPABLE_PREFIXES: &[&str] = &[
     "device_",
     "pipe_",
     "aggregated_",
-    // BIRD route-source enum literals (RTS_BGP, RTS_STATIC, …).
+    // BIRD route-source enum literals (RTS_BGP, RTS_STATIC, ...).
     "RTS_",
 ];
 
-/// BIRD attribute renames → lr DSL spellings.
+/// BIRD attribute renames -> lr DSL spellings.
 const RENAMES: &[(&str, &str)] = &[
     ("bgp_path", "bgp.as_path"),
     ("bgp_local_pref", "bgp.local_pref"),
@@ -365,7 +363,7 @@ const RENAMES: &[(&str, &str)] = &[
     ("bgp_community", "bgp.communities"),
     ("bgp_ext_community", "bgp.ext_communities"),
     ("bgp_large_community", "bgp.large_communities"),
-    // RFC 4271 §5.1.6 + RFC 4456 §8 — read-only attributes the lr
+    // RFC 4271 section 5.1.6 + RFC 4456 section 8 - read-only attributes the lr
     // DSL now exposes (see RouteFieldKind::{BgpAtomicAggregate,
     // BgpOriginatorId, BgpClusterList}). BIRD's filter language
     // treats `bgp_atomic_aggregate` as a boolean, `bgp_originator_id`
@@ -375,18 +373,18 @@ const RENAMES: &[(&str, &str)] = &[
     ("bgp_atomic_aggregate", "bgp.atomic_aggregate"),
     ("bgp_originator_id", "bgp.originator_id"),
     ("bgp_cluster_list", "bgp.cluster_list"),
-    // RFC 9234 §3.1 — OTC ("Only To Customer") is a 4-byte AS
+    // RFC 9234 section 3.1 - OTC ("Only To Customer") is a 4-byte AS
     // number surfaced as an integer (0 = absent or set to zero).
     // BIRD's filter language spells it `bgp_otc`; lr's DSL matches
     // the integer shape exactly, so the rename is faithful.
     ("bgp_otc", "bgp.otc"),
-    // RFC 7311 — AIGP ("Accumulated IGP Metric") is an 8-byte
+    // RFC 7311 - AIGP ("Accumulated IGP Metric") is an 8-byte
     // accumulated metric surfaced as an integer (0 = absent or set
     // to zero). BIRD's filter language spells it `bgp_aigp`; lr's
     // DSL matches the integer shape exactly, so the rename is
     // faithful.
     ("bgp_aigp", "bgp.aigp"),
-    // RFC 4271 §5.1.7 — AGGREGATOR is a structured (asn, speaker)
+    // RFC 4271 section 5.1.7 - AGGREGATOR is a structured (asn, speaker)
     // pair. BIRD's filter language spells it `bgp_aggregator` (an
     // egroup value); lr's DSL decomposes the pair into two fields
     // (`bgp.aggregator.asn`, `bgp.aggregator.speaker`). The canonical
@@ -394,38 +392,37 @@ const RENAMES: &[(&str, &str)] = &[
     // aggregated?"); the rename maps it to `defined(bgp.aggregator.asn)`,
     // which is faithful because both components are present together
     // or absent together. A bare `bgp_aggregator` reference (e.g. in
-    // a comparison or print) maps to the AS number — the component an
+    // a comparison or print) maps to the AS number - the component an
     // operator most often matches against.
     ("bgp_aggregator", "bgp.aggregator.asn"),
-    // RFC 6514 §5 — PMSI Tunnel is an opaque bytestring in BIRD's
+    // RFC 6514 section 5 - PMSI Tunnel is an opaque bytestring in BIRD's
     // filter language (`EAF_TYPE_OPAQUE` + `T_ENUM_EMPTY`); the
     // only meaningful operation is `defined(bgp_pmsi_tunnel)`
-    // ("does the route carry a PMSI Tunnel binding — i.e. is it
+    // ("does the route carry a PMSI Tunnel binding - i.e. is it
     // an MVPN A-D route?"). lr's DSL mirrors that surface as a
     // read-only `Bool` field `bgp.pmsi_tunnel` (`true` when
     // present, `false` when absent), so the canonical idiom
     // `if defined(bgp_pmsi_tunnel) then reject;` translates
     // faithfully to `if defined(bgp.pmsi_tunnel) then reject;`.
     ("bgp_pmsi_tunnel", "bgp.pmsi_tunnel"),
-    // RFC 2328 §16 / RFC 5340 §4.1 — `ospf_metric1` is the primary
-    // OSPF metric (the SPF cost for intra-area and inter-area
-    // routes; the cost-plus-external-metric for type-1 external
-    // routes; the cost alone for type-2 external routes). lr's DSL
-    // spells it `ospf.metric1` (read-only `Int`, `0` when the route
-    // is not OSPF, mirroring BIRD's eattr default for an unattached
-    // `ospf_metric1` reference). The canonical idiom `if
-    // ospf_metric1 > 100 then reject;` translates faithfully to
+    // RFC 2328 section 16 / RFC 5340 section 4.1 - `ospf_metric1` is the
+    // primary OSPF metric (the SPF cost for intra-area and inter-area routes;
+    // the cost-plus-external-metric for type-1 external routes; the cost alone
+    // for type-2 external routes). lr's DSL spells it `ospf.metric1` (read-only
+    // `Int`, `0` when the route is not OSPF, mirroring BIRD's eattr default for
+    // an unattached `ospf_metric1` reference). The canonical idiom
+    // `if ospf_metric1 > 100 then reject;` translates faithfully to
     // `if ospf.metric1 > 100 then reject;`.
     ("ospf_metric1", "ospf.metric1"),
-    // RFC 2328 §16.4 / RFC 5340 §4.8.5 — `ospf_metric2` is the
+    // RFC 2328 section 16.4 / RFC 5340 section 4.8.5 - `ospf_metric2` is the
     // type-2 external OSPF metric (the E-bit-set LSA metric the
-    // §16.4 (6) type-2 preference ranks against — alone; the cost
+    // section 16.4 (6) type-2 preference ranks against - alone; the cost
     // to the ASBR breaks the tie, and that cost lives in
     // `ospf.metric1` for type-2 externals in lr's
     // `preference.metric` model). lr's DSL spells it `ospf.metric2`
     // (read-only `Int`, `0` when the route is not a type-2
-    // external — i.e. a non-OSPF route, an OSPF intra-area /
-    // inter-area route, or an OSPF type-1 external route —
+    // external - i.e. a non-OSPF route, an OSPF intra-area /
+    // inter-area route, or an OSPF type-1 external route -
     // mirroring BIRD's eattr default for an unattached
     // `ospf_metric2` reference). The canonical idiom `if
     // defined(ospf_metric2) && ospf_metric2 > 100 then reject;`
@@ -434,65 +431,64 @@ const RENAMES: &[(&str, &str)] = &[
     // distinguishes "not a type-2 external" from "type-2 external
     // with metric 0").
     ("ospf_metric2", "ospf.metric2"),
-    // RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3 / RFC 5340 §A.4.7
-    // T bit / RFC 8362 §3.6 External-Prefix sub-TLV 3 — `ospf_tag`
+    // RFC 2328 section A.4.5 bullet h / RFC 3101 section 2.3 / RFC 5340 section
+    // A.4.7 T bit / RFC 8362 section 3.6 External-Prefix sub-TLV 3 - `ospf_tag`
     // is the 32-bit external route tag carried in type-5 / type-7
-    // AS-external-LSA bodies. lr's DSL spells it `ospf.tag`
-    // (read-only `Int`, `0` when the route carries no tag — a
-    // non-OSPF route, an OSPF intra-area / inter-area route, or a
-    // v3 external without the T bit set — mirroring BIRD's eattr
-    // default for an unattached `ospf_tag` reference). The
-    // canonical idiom `if defined(ospf_tag) && ospf_tag ==
-    // 0xdead_beef then accept;` translates faithfully to `if
-    // defined(ospf.tag) && ospf.tag == 0xdead_beef then accept;`
-    // (the `defined()` arm distinguishes "no tag" from "tag of
-    // zero": the v2 LSA body always carries a 4-byte tag field,
-    // zero being well-formed per RFC 2328 §A.4.5, so a v2
-    // external always surfaces `Some(t)` and `defined(ospf.tag)`
-    // is true even when the tag is zero; the v3 form's T bit
-    // distinguishes "no tag" (T bit clear) from "tag of zero"
-    // (T bit set, value 0)).
+    // AS-external-LSA bodies. lr's DSL spells it `ospf.tag` (read-only `Int`,
+    // `0` when the route carries no tag - a non-OSPF route, an OSPF intra-area
+    // / inter-area route, or a v3 external without the T bit set - mirroring
+    // BIRD's eattr default for an unattached `ospf_tag` reference). The
+    // canonical idiom
+    // `if defined(ospf_tag) && ospf_tag == 0xdead_beef then accept;` translates
+    // faithfully to
+    // `if defined(ospf.tag) && ospf.tag == 0xdead_beef then accept;` (the
+    // `defined()` arm distinguishes "no tag" from "tag of zero": the v2 LSA
+    // body always carries a 4-byte tag field, zero being well-formed per RFC
+    // 2328 section A.4.5, so a v2 external always surfaces `Some(t)` and
+    // `defined(ospf.tag)` is true even when the tag is zero; the v3 form's T
+    // bit distinguishes "no tag" (T bit clear) from "tag of zero" (T bit set,
+    // value 0)).
     ("ospf_tag", "ospf.tag"),
-    // RFC 2328 §A.4 `Advertising Router` field / RFC 5340 §A.4
-    // the same field on every v3 LSA — `ospf_router_id` is the
+    // RFC 2328 section A.4 `Advertising Router` field / RFC 5340 section A.4
+    // the same field on every v3 LSA - `ospf_router_id` is the
     // 32-bit OSPF Router-ID of the router that originated the LSA
     // the route was computed from (the Router-LSA's advertising
     // router for intra-area stub routes; the Network-LSA's
-    // advertising router — the DR — for intra-area transit routes;
-    // the summary-LSA's advertising router — the ABR — for
+    // advertising router - the DR - for intra-area transit routes;
+    // the summary-LSA's advertising router - the ABR - for
     // inter-area routes; the AS-external-LSA's advertising router
-    // — the ASBR — for external routes). lr's DSL spells it
+    // - the ASBR - for external routes). lr's DSL spells it
     // `ospf.router_id` (read-only `Int`, `0` when the route
-    // carries no OSPF router-id attribute — a non-OSPF route, or
+    // carries no OSPF router-id attribute - a non-OSPF route, or
     // an OSPF route whose computation could not identify the
-    // originating LSA's advertising router — mirroring BIRD's
+    // originating LSA's advertising router - mirroring BIRD's
     // eattr default for an unattached `ospf_router_id` reference).
     // The canonical idiom `if defined(ospf_router_id) &&
     // ospf_router_id == 192.0.2.1 then accept;` translates
     // faithfully to `if defined(ospf.router_id) && ospf.router_id
     // == 192.0.2.1 then accept;` (the `defined()` arm
     // distinguishes "no attribute" from "attribute present but
-    // zero": RFC 2328 §3.1.b recommends a non-zero Router-ID but
+    // zero": RFC 2328 section 3.1.b recommends a non-zero Router-ID but
     // does not forbid 0.0.0.0, so an OSPF route with Router-ID
     // 0.0.0.0 reads as `0` for `ospf.router_id == 0` and
     // `defined(ospf.router_id)` is true).
     ("ospf_router_id", "ospf.router_id"),
-    // RFC 8966 §3.2 + §3.4.3 — `babel_metric` is the route's
+    // RFC 8966 section 3.2 + section 3.4.3 - `babel_metric` is the route's
     // primary Babel metric (the value the Update TLV advertised,
     // folded into `route.preference.metric` by the Babel route
-    // computation after applying the receiver-side link cost —
+    // computation after applying the receiver-side link cost -
     // the field the decision process ranks against, lowest-
-    // metric feasible route wins per RFC 8966 §3.5.1). lr's DSL
+    // metric feasible route wins per RFC 8966 section 3.5.1). lr's DSL
     // spells it `babel.metric` (read-only `Int`, `0` when the
     // route is not Babel, mirroring BIRD's eattr default for an
     // unattached `babel_metric` reference). The canonical idiom
     // `if babel_metric > 100 then reject;` translates faithfully
     // to `if babel.metric > 100 then reject;`.
     ("babel_metric", "babel.metric"),
-    // RFC 8966 §3.2 + §4.6.9 — `babel_seqno` is the route's
+    // RFC 8966 section 3.2 + section 4.6.9 - `babel_seqno` is the route's
     // 16-bit unsigned Babel sequence number (the source's
     // sequence number the feasibility machinery ranks against
-    // per RFC 8966 §3.4.2). lr's DSL spells it `babel.seqno`
+    // per RFC 8966 section 3.4.2). lr's DSL spells it `babel.seqno`
     // (read-only `Int`, `0` when the route is not Babel,
     // mirroring BIRD's eattr default for an unattached
     // `babel_seqno` reference). The canonical idiom `if
@@ -500,17 +496,17 @@ const RENAMES: &[(&str, &str)] = &[
     // translates faithfully to `if defined(babel.seqno) &&
     // babel.seqno > 100 then reject;` (the `defined()` arm
     // distinguishes "non-Babel route" from "Babel route with
-    // seqno 0" — RFC 8966 §3.1 treats 0 as a valid sequence
+    // seqno 0" - RFC 8966 section 3.1 treats 0 as a valid sequence
     // number).
     ("babel_seqno", "babel.seqno"),
-    // RFC 8966 §3.2 + §4.6.8 — `babel_router_id` is the route's
+    // RFC 8966 section 3.2 + section 4.6.8 - `babel_router_id` is the route's
     // 64-bit Babel Router-ID (the EUI-64-style value the
     // route's source claims; carried in every Update TLV's
     // Router-Id TLV so the receiver pairs the route with its
     // source). lr's DSL spells it `babel.router_id` (read-only
     // `Int`, `0` when the route is not Babel, mirroring BIRD's
     // eattr default for an unattached `babel_router_id`
-    // reference — though BIRD stores the value as an opaque
+    // reference - though BIRD stores the value as an opaque
     // 8-byte bytestring under `EAF_TYPE_OPAQUE`, lr's DSL
     // exposes it as a 64-bit `Int` for the canonical
     // `defined(babel_router_id)` idiom and for direct equality
@@ -519,11 +515,11 @@ const RENAMES: &[(&str, &str)] = &[
     // translates faithfully to `if defined(babel.router_id)
     // then accept;` (the `defined()` arm distinguishes "no
     // attribute" from "attribute present but zero": RFC 8966
-    // §3.1 does not forbid Router-ID 0, so a Babel route with
+    // section 3.1 does not forbid Router-ID 0, so a Babel route with
     // Router-ID 0 reads as `0` for `babel.router_id == 0` and
     // `defined(babel.router_id)` is true).
     ("babel_router_id", "babel.router_id"),
-    // RFC 6811 outcome literals → lr's roa.state strings.
+    // RFC 6811 outcome literals -> lr's roa.state strings.
     ("ROA_VALID", "\"valid\""),
     ("ROA_UNKNOWN", "\"not-found\""),
     ("ROA_INVALID", "\"invalid\""),
@@ -544,7 +540,7 @@ const CHAIN_METHODS: &[&str] = &["prepend", "delete", "filter", "add"];
 enum Tok {
     /// `[A-Za-z_][A-Za-z0-9_]*`
     Word(String),
-    /// A `"…"` string literal (verbatim, quotes included).
+    /// A `"..."` string literal (verbatim, quotes included).
     Str(String),
     /// One punctuation token; multi-char operators (`&&`, `||`, `!=`,
     /// `!~`, `==`, `<=`, `>=`, `:=`) stay together, everything else
@@ -603,7 +599,7 @@ fn tokenize(text: &str) -> Vec<Token> {
                 // Two-byte operators are ASCII: a multi-byte UTF-8
                 // character's lead byte never begins one. Match on the
                 // raw bytes and only slice a two-byte token when `i`
-                // and `i + 2` are both char boundaries — slicing at
+                // and `i + 2` are both char boundaries - slicing at
                 // `i + 2` past a multi-byte character can land
                 // mid-character and panic.
                 let two_byte_operator = i + 2 <= bytes.len()
@@ -705,7 +701,7 @@ fn translate_body(body: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
     }
 }
 
-/// Translate a `function name(types…) { … }` capture: strip the
+/// Translate a `function name(types...) { ... }` capture: strip the
 /// parameter types, translate the body, rebuild the lr declaration.
 fn translate_function(text: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
     // Split header from body at the first `{`.
@@ -714,7 +710,7 @@ fn translate_function(text: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
     };
     let header = &text[..brace];
     let rest = &text[brace..];
-    // Body ends at the LAST `}` — BIRD function captures carry the
+    // Body ends at the LAST `}` - BIRD function captures carry the
     // full brace-matched block, so the final `}` closes the function.
     let trimmed = rest.trim_end();
     let Some(close_rel) = trimmed.rfind('}') else {
@@ -724,7 +720,7 @@ fn translate_function(text: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
     let tail = &trimmed[close_rel..];
 
     let toks = tokenize(header);
-    // Rewrite `function f(int a, ip prefix b)` → `function f(a, b)`:
+    // Rewrite `function f(int a, ip prefix b)` -> `function f(a, b)`:
     // type words before a parameter name are dropped.
     let mut rewritten: Vec<Option<String>> = vec![None; toks.len()];
     let mut i = 0;
@@ -733,7 +729,7 @@ fn translate_function(text: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
             i += 1;
             continue;
         }
-        // Parameter type run: 1–2 type words followed by a param name.
+        // Parameter type run: 1-2 type words followed by a param name.
         if matches!(&toks[i].tok, Tok::Word(_)) {
             let mut j = i;
             let mut words = 0;
@@ -748,7 +744,7 @@ fn translate_function(text: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
             }
             if words > 0 {
                 if let Some(Tok::Word(name)) = toks.get(j).map(|t| &t.tok) {
-                    // `j` is the parameter name — it moves into the
+                    // `j` is the parameter name - it moves into the
                     // first type word's slot (keeping the type run's
                     // leading gap), everything else in the run drops.
                     rewritten[i] = Some(name.clone());
@@ -779,30 +775,30 @@ fn translate_function(text: &str, ctx: &Ctx) -> Result<String, Vec<String>> {
 /// is exact (`lo = hi = pxlen`), `P/L+` covers the prefix and every
 /// more-specific, `P/L-` covers the prefixes that cover it,
 /// `P/L{A,B}` is the length range. lr's own item semantics differ by
-/// design (a plain item covers every more-specific — see
-/// `docs/filter_dsl_grammar.md` §3.4), so a translated plain BIRD
+/// design (a plain item covers every more-specific - see
+/// `docs/filter_dsl_grammar.md` section 3.4), so a translated plain BIRD
 /// item must pin its length or the ported filter would admit routes
 /// BIRD never admitted: BIRD `if net ~ [ 10.0.0.0/8 ] then accept;`
 /// accepts one /8, the verbatim lr spelling accepts the whole 10/8
 /// space.
 enum PrefixItem {
-    /// BIRD `P/L` — exact in BIRD, pinned to `P/L{L,L}` in lr.
+    /// BIRD `P/L` - exact in BIRD, pinned to `P/L{L,L}` in lr.
     Exact,
-    /// BIRD `P/L+` — covering; lr's plain item carries the same
+    /// BIRD `P/L+` - covering; lr's plain item carries the same
     /// meaning, so the item keeps its `P/L` spelling.
     Cover,
-    /// BIRD `P/L-` — the prefixes that cover `P/L`. lr's
+    /// BIRD `P/L-` - the prefixes that cover `P/L`. lr's
     /// `prefix_set_matches` clamps the lower bound at the item's own
     /// length, so the form has no lr spelling.
     Super,
-    /// BIRD `P/L{A,B}` — the length range; lr spells and reads the
+    /// BIRD `P/L{A,B}` - the length range; lr spells and reads the
     /// range identically, so the item passes through verbatim.
     Range,
 }
 
 /// Parse one BIRD prefix-set item (already trimmed): its kind, the
 /// `ADDR` before the `/` and the length. `None` when the text is not
-/// a prefix item — the caller then treats the whole set as a
+/// a prefix item - the caller then treats the whole set as a
 /// non-prefix set and leaves it verbatim.
 fn parse_prefix_item(item: &str) -> Option<(PrefixItem, &str, u16)> {
     let slash = item.find('/')?;
@@ -850,7 +846,7 @@ fn parse_prefix_item(item: &str) -> Option<(PrefixItem, &str, u16)> {
 }
 
 /// A BIRD `net_ip_` address: four dotted decimal octets for IPv4, or
-/// an IPv6 literal (hex digits, colons and dots — the permissiveness
+/// an IPv6 literal (hex digits, colons and dots - the permissiveness
 /// is deliberate: an invalid literal the translator misclassifies
 /// still fails the `compile` backstop, so no invalid filter gets
 /// through).
@@ -876,7 +872,7 @@ fn valid_bird_address(addr: &str) -> bool {
 /// semantics. BIRD's `fprefix_set` only ever appears bracketed
 /// (`'[' fprefix_set ']'`, a `T_PREFIX_SET` constant), so the pass
 /// recognises a bracketed literal whose every top-level item parses
-/// as a prefix item and leaves every other bracket shape verbatim —
+/// as a prefix item and leaves every other bracket shape verbatim -
 /// an AS-path set (`[ 65000 65001 ]`), a community set
 /// (`[ (1,2) ]`) or a mixed literal keeps its spelling. A bare
 /// prefix after `~` is not bracketed and needs no rewrite: BIRD
@@ -894,7 +890,7 @@ fn rewrite_prefix_sets(body: &str, notes: &mut Vec<String>) -> String {
         match bytes[i] {
             b'"' => {
                 // A string literal passes through untouched, escapes
-                // included — a quoted `[ ... ]` must not be rewritten.
+                // included - a quoted `[ ... ]` must not be rewritten.
                 let start = i;
                 i += 1;
                 while i < body.len() {
@@ -969,7 +965,7 @@ fn rewrite_prefix_sets(body: &str, notes: &mut Vec<String>) -> String {
 }
 
 /// Rewrite the items of one bracketed literal. `Some` carries the new
-/// content; `None` leaves the literal verbatim — either it is not a
+/// content; `None` leaves the literal verbatim - either it is not a
 /// prefix set, or one of its items is a super-prefix form the caller
 /// already reported as unfaithful.
 fn rewrite_set_content(content: &str, notes: &mut Vec<String>) -> Option<String> {
@@ -1009,7 +1005,7 @@ fn rewrite_set_content(content: &str, notes: &mut Vec<String>) -> Option<String>
             PrefixItem::Super => {
                 notes.push(format!(
                     "BIRD super-prefix set item `{trimmed}` (the prefixes that \
-                     cover it) has no lr equivalent — lr's prefix-set lower \
+                     cover it) has no lr equivalent - lr's prefix-set lower \
                      bound never drops below the item's own length"
                 ));
                 return None;
@@ -1060,9 +1056,9 @@ fn with_leading_space(body: &str, toks: &[Token], idx: usize, replacement: &str)
     }
 }
 
-/// Pre-pass: rewrite every BIRD `case … { … }` block in the token
+/// Pre-pass: rewrite every BIRD `case ... { ... }` block in the token
 /// stream into lr DSL syntax. BIRD (verified against `filter/config.Y`
-/// §`switch_body`) spells an arm as `switch_items ':' cmds_scoped`
+/// section `switch_body`) spells an arm as `switch_items ':' cmds_scoped`
 /// and the default arm as `ELSECOL cmds_scoped` (where `ELSECOL` is
 /// the lexer's `else:` token); lr DSL spells them `pat => stmt` and
 /// `default => stmt` (commit `f1fc747`'s D14.1 audit trail). The
@@ -1071,7 +1067,7 @@ fn with_leading_space(body: &str, toks: &[Token], idx: usize, replacement: &str)
 ///
 /// 1. The arm separator `:` (at the top of the case body, depth 1)
 ///    becomes `=>`. A `:` inside `()` / `[]` / `{}` is a pair or
-///    set literal and is left alone — depth tracking distinguishes
+///    set literal and is left alone - depth tracking distinguishes
 ///    the two.
 /// 2. `else :` (two tokens in lr's tokenizer; BIRD's lexer collapses
 ///    them to `ELSECOL`) becomes `default =>`.
@@ -1080,10 +1076,10 @@ fn with_leading_space(body: &str, toks: &[Token], idx: usize, replacement: &str)
 ///    `pat: cmd1; cmd2;` in BIRD (multi-statement, no braces) would
 ///    parse wrongly in lr (the second `cmd2;` would be read as the
 ///    start of a new arm). The rewrite wraps every non-block arm
-///    body in `{ … }` so the body always parses as one `Block`.
+///    body in `{ ... }` so the body always parses as one `Block`.
 ///
-/// Range arms (`a .. b:`) have no lr equivalent — lr case arms match
-/// exact values only — and are reported as unfaithful. Nested cases
+/// Range arms (`a .. b:`) have no lr equivalent - lr case arms match
+/// exact values only - and are reported as unfaithful. Nested cases
 /// are handled recursively.
 fn rewrite_cases(
     body: &str,
@@ -1128,7 +1124,7 @@ fn rewrite_one_case(
         j += 1;
     }
     if j >= toks.len() {
-        return start + 1; // Malformed — let the regular pass report.
+        return start + 1; // Malformed - let the regular pass report.
     }
     // `j` is the `{` opening the case body. Step inside.
     let mut depth: i32 = 1;
@@ -1141,7 +1137,7 @@ fn rewrite_one_case(
     }
     let mut state = State::Pattern;
     // True when the current arm body is a `{ cmds }` block (BIRD
-    // already braces it) — we do not inject an extra `{`.
+    // already braces it) - we do not inject an extra `{`.
     let mut arm_body_is_block = false;
     // True when we injected a `{` to wrap a non-block arm body.
     let mut arm_body_open = false;
@@ -1151,7 +1147,7 @@ fn rewrite_one_case(
         match (tok, &state) {
             // --- Pattern state: scanning arm patterns ---------------
             (Tok::Word(w), State::Pattern) if w == "else" && depth == 1 => {
-                // `else :` → `default =>`. The `:` is the next token.
+                // `else :` -> `default =>`. The `:` is the next token.
                 if let Some(arm) = start_arm_body(body, toks, rewritten, j, false) {
                     arm_body_open = arm.open;
                     arm_body_is_block = arm.is_block;
@@ -1159,7 +1155,7 @@ fn rewrite_one_case(
                     j = arm.next;
                     continue;
                 }
-                // Malformed `else` without `:` — leave as-is.
+                // Malformed `else` without `:` - leave as-is.
             }
             (Tok::Word(w), State::Pattern) if w == "case" => {
                 // Nested case inside the scrutinee or pattern (rare).
@@ -1167,7 +1163,7 @@ fn rewrite_one_case(
                 continue;
             }
             (Tok::Sym(s), State::Pattern) if s == ":" && depth == 1 => {
-                // Arm separator `:` → `=>`. Wrap the arm body if it
+                // Arm separator `:` -> `=>`. Wrap the arm body if it
                 // is not already a `{ cmds }` block. Use
                 // `with_leading_space` so `100:` (no space before
                 // `:`) becomes `100 =>` not `100=>`.
@@ -1183,7 +1179,7 @@ fn rewrite_one_case(
             }
             (Tok::Sym(s), State::Pattern) if s == ".." && depth == 1 => {
                 notes.push(
-                    "case arm range (`a .. b`) has no lr equivalent — \
+                    "case arm range (`a .. b`) has no lr equivalent - \
                      lr case arms match exact values only"
                         .to_string(),
                 );
@@ -1266,9 +1262,9 @@ struct ArmBody {
 /// Common logic for opening an arm body after rewriting the separator
 /// to `=>`. Handles two shapes:
 ///
-/// * `pat : { cmds }` — the arm body is already a block. We leave it
+/// * `pat : { cmds }` - the arm body is already a block. We leave it
 ///   alone (`is_block = true`, `open = false`).
-/// * `pat : cmd;` — the arm body is a bare command. We inject a `{`
+/// * `pat : cmd;` - the arm body is a bare command. We inject a `{`
 ///   before the command token (`open = true`); the matching `}` is
 ///   appended by the Body-state scan when it hits `;` or `}`.
 ///
@@ -1291,7 +1287,7 @@ fn start_arm_body(
     // token after `:`. Detect which by looking at `toks[at]`.
     let (name_idx, colon_idx, body_idx) = match &toks.get(at)?.tok {
         Tok::Word(w) if w == "else" => {
-            // `else : <body>` — the `:` is at `at + 1`.
+            // `else : <body>` - the `:` is at `at + 1`.
             let colon = at + 1;
             if !matches!(&toks.get(colon)?.tok, Tok::Sym(s) if s == ":") {
                 return None;
@@ -1304,7 +1300,7 @@ fn start_arm_body(
         }
     };
 
-    // Rewrite `else` → `default` (with prefix) and `:` → `=>`.
+    // Rewrite `else` -> `default` (with prefix) and `:` -> `=>`.
     if name_idx != colon_idx {
         let name_repl = format!("{prefix}default");
         rewritten[name_idx] = Some(with_leading_space(body, toks, name_idx, &name_repl));
@@ -1330,7 +1326,7 @@ fn start_arm_body(
     }
 }
 
-/// What BIRD grammar the translated text is — decides how the `=`
+/// What BIRD grammar the translated text is - decides how the `=`
 /// operator is read. BIRD 2 has one `=` token (`filter/config.Y`):
 /// inside a term it is equality (`term '=' term`), and as a
 /// statement it is an assignment (`dynamic_attr '=' term ';'`,
@@ -1340,9 +1336,9 @@ fn start_arm_body(
 /// `=` inside it is the equality.
 #[derive(Clone, Copy, PartialEq)]
 enum BodyKind {
-    /// A `cmds` list — statements may open with an assignment.
+    /// A `cmds` list - statements may open with an assignment.
     Commands,
-    /// A single term (BIRD `where` clauses) — never an assignment.
+    /// A single term (BIRD `where` clauses) - never an assignment.
     Term,
 }
 
@@ -1353,9 +1349,9 @@ fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<S
     let mut rewritten: Vec<Option<String>> = vec![None; toks.len()];
     let mut notes: Vec<String> = Vec::new();
 
-    // Structural pre-pass: rewrite BIRD `case … { … }` blocks into
-    // lr DSL syntax (`:` → `=>`, `else:` → `default =>`, multi-stmt
-    // arm bodies wrapped in `{ … }`). See `rewrite_cases`.
+    // Structural pre-pass: rewrite BIRD `case ... { ... }` blocks into
+    // lr DSL syntax (`:` -> `=>`, `else:` -> `default =>`, multi-stmt
+    // arm bodies wrapped in `{ ... }`). See `rewrite_cases`.
     rewrite_cases(body, &toks, &mut rewritten, &mut notes);
 
     let mut prev_significant: Option<&Tok> = None;
@@ -1369,7 +1365,7 @@ fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<S
                 // gained `!~` (BinaryOp::NotMatch) as a peer of `~`
                 // in commit 1b09aa7, sharing Match precedence (4)
                 // with BIRD's `filter/config.Y` rule layering. No
-                // re-parenthesisation needed — BIRD spells both
+                // re-parenthesisation needed - BIRD spells both
                 // forms identically.
                 // Operator spelling: BIRD 2 has ONE `=` token and no
                 // `:=` (verified against `filter/config.Y`): as a
@@ -1386,7 +1382,7 @@ fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<S
                 // translation notes.
                 if s == "=" {
                     if assignment_position(&toks, i, kind) {
-                        // Statement-position assignment — lr spells it
+                        // Statement-position assignment - lr spells it
                         // `=` too: no rewrite.
                     } else {
                         rewritten[i] = Some("==".to_string());
@@ -1417,7 +1413,7 @@ fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<S
                     i += 1;
                     continue;
                 }
-                // 3. `roa_check(table)` — maps to `roa.state` only for
+                // 3. `roa_check(table)` - maps to `roa.state` only for
                 //    the single-table zero-argument form.
                 if w == "roa_check" {
                     match parse_roa_check(&toks, i) {
@@ -1440,9 +1436,9 @@ fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<S
                     i += 1;
                     continue;
                 }
-                // 4. Typed variable declarations → `let name = …;`.
+                // 4. Typed variable declarations -> `let name = ...;`.
                 if let Some((name_idx, eq_idx, is_init)) = parse_decl(&toks, i) {
-                    // `int x = 5;` → `let x = 5;`; `int x;` → a typed
+                    // `int x = 5;` -> `let x = 5;`; `int x;` -> a typed
                     // zero value (lr has no undefined).
                     let name = match &toks[name_idx].tok {
                         Tok::Word(n) => n.clone(),
@@ -1464,7 +1460,7 @@ fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<S
                                     _ => String::new(),
                                 };
                                 notes.push(format!(
-                                    "BIRD variable `{name}` of type `{ty}` has no lr default — \
+                                    "BIRD variable `{name}` of type `{ty}` has no lr default - \
                                      initialize it explicitly in the source filter"
                                 ));
                                 String::new()
@@ -1476,14 +1472,14 @@ fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<S
                     }
                     // An initialised declaration's separator is an
                     // assignment: pin it to lr's `=` here and resume
-                    // past it — the positional `=` rule would see the
+                    // past it - the positional `=` rule would see the
                     // name preceded by the type word (not a statement
                     // boundary) and rewrite it to `==`.
                     if is_init {
                         rewritten[eq_idx] = Some("=".to_string());
                         i = eq_idx + 1;
                     } else {
-                        // `TYPE name;` — resume at the `;` (verbatim).
+                        // `TYPE name;` - resume at the `;` (verbatim).
                         i = eq_idx;
                     }
                     prev_significant = Some(&toks[name_idx].tok);
@@ -1525,7 +1521,7 @@ fn translate_body_inner(body: &str, ctx: &Ctx, kind: BodyKind) -> (String, Vec<S
 }
 
 /// Recognise a variable declaration starting at `idx` (a type word).
-/// Returns `(name_index, separator_index, is_initialised)` — the
+/// Returns `(name_index, separator_index, is_initialised)` - the
 /// caller rewrites the type word to `let` and, for bare declarations,
 /// splices a zero value into the name token.
 fn parse_decl(toks: &[Token], idx: usize) -> Option<(usize, usize, bool)> {
@@ -1534,7 +1530,7 @@ fn parse_decl(toks: &[Token], idx: usize) -> Option<(usize, usize, bool)> {
         _ => return None,
     };
     let mut j = idx + 1;
-    // Two-word types (`ip prefix`, `ip pair`, …).
+    // Two-word types (`ip prefix`, `ip pair`, ...).
     if type_word == "ip" {
         if let Some(Tok::Word(w2)) = toks.get(j).map(|t| &t.tok) {
             if ["prefix", "pair", "quad", "ec", "lc"].contains(&w2.as_str()) {
@@ -1547,14 +1543,14 @@ fn parse_decl(toks: &[Token], idx: usize) -> Option<(usize, usize, bool)> {
         return None;
     }
     match toks.get(j + 1).map(|t| &t.tok) {
-        // `TYPE name = …` — BIRD 2's initialised declaration (the
+        // `TYPE name = ...` - BIRD 2's initialised declaration (the
         // grammar's `type symbol '=' term ';'`, no `:=` token exists).
         Some(Tok::Sym(s)) if s == "=" => Some((j, j + 1, true)),
         // `:=` is tolerated as a legacy initialised-declaration
-        // spelling for configs written against lr's older notes —
+        // spelling for configs written against lr's older notes -
         // BIRD 2 itself never emits it.
         Some(Tok::Sym(s)) if s == ":=" => Some((j, j + 1, true)),
-        // `TYPE name;` — bare declaration.
+        // `TYPE name;` - bare declaration.
         Some(Tok::Sym(s)) if s == ";" => Some((j, j + 1, false)),
         _ => None,
     }
@@ -1563,11 +1559,11 @@ fn parse_decl(toks: &[Token], idx: usize) -> Option<(usize, usize, bool)> {
 /// Decide whether the `=` at token index `idx` is BIRD's
 /// statement-level assignment rather than the term-level equality.
 /// The `=` is an assignment iff it directly follows the lvalue word
-/// that opens a statement — the token before the lvalue is a
+/// that opens a statement - the token before the lvalue is a
 /// statement boundary (`;`, `{`, `}`, BIRD's case-arm separator `:`),
 /// or one of the single-statement body openers (`then`, `else`,
 /// `do`), or the lvalue is the body's first token (command lists
-/// only — a `where` term starting `net = 10.0.0.0/8` is an
+/// only - a `where` term starting `net = 10.0.0.0/8` is an
 /// equality). Every other `=` sits inside a term (`if a = b then`,
 /// `print a = b`, `return a = b`, parenthesised comparisons) where
 /// BIRD parses equality.
@@ -1589,7 +1585,7 @@ fn assignment_position(toks: &[Token], idx: usize, kind: BodyKind) -> bool {
         // after an enclosing `{`, after a closing `}`, or after
         // BIRD's case-arm `:` (which opens the arm's command list).
         Tok::Sym(s) => matches!(s.as_str(), ";" | "{" | "}" | ":"),
-        // `if cond then cmd`, `… then cmd else cmd` and
+        // `if cond then cmd`, `... then cmd else cmd` and
         // `for var in term do cmd` carry single-statement bodies
         // that may open with an assignment.
         Tok::Word(w) => matches!(w.as_str(), "then" | "else" | "do"),
@@ -1599,7 +1595,7 @@ fn assignment_position(toks: &[Token], idx: usize, kind: BodyKind) -> bool {
 
 /// Recognise `roa_check ( table )` at `idx`. Returns the index of the
 /// closing `)` plus the table argument when extra arguments were
-/// present (`roa_check(t, net, asn)` — the explicit-argument form).
+/// present (`roa_check(t, net, asn)` - the explicit-argument form).
 fn parse_roa_check(toks: &[Token], idx: usize) -> Option<(usize, Option<String>)> {
     if !matches!(toks.get(idx + 1).map(|t| &t.tok), Some(Tok::Sym(s)) if s == "(") {
         return None;
@@ -1642,7 +1638,7 @@ impl Tok {
 /// `let` or function parameter introduced. lr's compiler does not
 /// check variable names (they resolve at eval time), so a leftover
 /// BIRD constant or attribute word would only surface as a per-route
-/// evaluation error — fail the translation instead.
+/// evaluation error - fail the translation instead.
 fn verify_vars(filter: &Filter) -> Vec<String> {
     let mut unknown: Vec<String> = Vec::new();
     let mut scope: Vec<String> = Vec::new();
@@ -1670,7 +1666,7 @@ fn walk_expr(e: &Expr, scope: &mut Vec<String>, unknown: &mut Vec<String>) {
         Expr::Var(name, _) => {
             if !scope.iter().any(|s| s == name) {
                 unknown.push(format!(
-                    "variable or constant `{name}` is never introduced — a BIRD \
+                    "variable or constant `{name}` is never introduced - a BIRD \
                      `define`/local that did not translate"
                 ));
             }
@@ -1734,7 +1730,7 @@ fn walk_stmt(stmt: &Stmt, scope: &mut Vec<String>, unknown: &mut Vec<String>) {
             walk_expr(value, scope, unknown);
             if !scope.iter().any(|s| s == name) {
                 unknown.push(format!(
-                    "assignment to `{name}` which nothing introduced — a BIRD \
+                    "assignment to `{name}` which nothing introduced - a BIRD \
                      `define`/local that did not translate"
                 ));
             }

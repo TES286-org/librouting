@@ -1,5 +1,5 @@
-//! OSPF ABR summary-LSA + NSSA-LSA origination (RFC 2328 §12.4.3,
-//! RFC 3101 §2.4) and the §16.4 NSSA route projection.
+//! OSPF ABR summary-LSA + NSSA-LSA origination (RFC 2328 section 12.4.3,
+//! RFC 3101 section 2.4) and the section 16.4 NSSA route projection.
 //!
 //! Mirrors the public Rust API of `lr_ospf::abr` and `lr_ospf::nssa`:
 //! - `SummaryDestination` / `originate_summary_lsa` / `flush_summary_lsa`
@@ -35,17 +35,17 @@ use crate::guarded;
 const LR_ERR_NULL: i32 = LrError::Null as i32;
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
-/// NSSA P-bit (RFC 3101 §2.4) — set on type-7 LSAs that ask border
+/// NSSA P-bit (RFC 3101 section 2.4) - set on type-7 LSAs that ask border
 /// routers to translate them into type-5s.
 pub use crate::ospf_constants::LR_OSPF_NSSA_N_P_BIT;
 
-/// NSSA translator-mode calculation options — mirrors
+/// NSSA translator-mode calculation options - mirrors
 /// `NssaCalcOpts`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct lr_ospf_nssa_calc_opts_t {
     /// 1 = the calculating router is a border router of the NSSA
-    /// (§2.5 step (3): skip type-7 defaults the border router would
+    /// (section 2.5 step (3): skip type-7 defaults the border router would
     /// not install).
     pub border_router: u8,
     /// 1 = the NSSA suppresses type-3 summary import ("no-summary"
@@ -79,7 +79,7 @@ unsafe fn borrow_summary(d: lr_ospf_summary_dest_t) -> Option<&'static SummaryDe
     Some(unsafe { &*(d as *const SummaryDestination) })
 }
 
-/// Construct a `SummaryDestination` (RFC 2328 §12.4.3) for type-3
+/// Construct a `SummaryDestination` (RFC 2328 section 12.4.3) for type-3
 /// summary-LSA origination. The `prefix_v4` / `prefix_v6` slots follow
 /// the same convention as the rest of the FFI: pass exactly one.
 ///
@@ -228,7 +228,7 @@ pub unsafe extern "C" fn lr_ospf_summary_lsa_id_for(
             } else {
                 unsafe { std::slice::from_raw_parts(existing, count) }
             };
-            // Unpack each u32 as (ls_id_low_24, prefix_len_high_8) —
+            // Unpack each u32 as (ls_id_low_24, prefix_len_high_8) -
             // for v4 LS-IDs only the low 24 bits matter (top 8 are
             // the prefix length).
             let existing_pairs: Vec<(u32, u8)> = existing_slice
@@ -247,7 +247,7 @@ pub unsafe extern "C" fn lr_ospf_summary_lsa_id_for(
     )
 }
 
-/// Originate a type-3 summary-LSA (RFC 2328 §12.4.3). The `dest`
+/// Originate a type-3 summary-LSA (RFC 2328 section 12.4.3). The `dest`
 /// carries the prefix and metric; `prev_seq` is the previous
 /// instance's sequence number (`NULL` to start fresh).
 ///
@@ -291,7 +291,7 @@ pub unsafe extern "C" fn lr_ospf_originate_summary_lsa(
     )
 }
 
-/// MaxAge-flush an existing summary-LSA (RFC 2328 §14.1).
+/// MaxAge-flush an existing summary-LSA (RFC 2328 section 14.1).
 ///
 /// # Safety
 /// `existing` must be a valid `lr_ospf_lsa_box_t` handle (borrowed);
@@ -326,7 +326,7 @@ pub unsafe extern "C" fn lr_ospf_flush_summary_lsa(
     )
 }
 
-/// Originate an OSPFv3 inter-area-prefix-LSA (RFC 5340 §4.4.3).
+/// Originate an OSPFv3 inter-area-prefix-LSA (RFC 5340 section 4.4.3).
 ///
 /// # Safety
 /// `dest` must be a valid `SummaryDestination` handle; `out` must
@@ -380,12 +380,12 @@ pub struct OpaqueOspfNssaDefault {
 }
 pub type lr_ospf_nssa_default_t = *mut OpaqueOspfNssaDefault;
 
-/// Construct a `NssaDefault` (RFC 3101 §2.4 default summary) for
-/// `originate_nssa_default_lsa`. The `metric` is the only field —
-/// the type-7 default always carries the E-bit (RFC 3101 §2.4).
+/// Construct a `NssaDefault` (RFC 3101 section 2.4 default summary) for
+/// `originate_nssa_default_lsa`. The `metric` is the only field -
+/// the type-7 default always carries the E-bit (RFC 3101 section 2.4).
 ///
 /// # Safety
-/// None — the inputs are by value.
+/// None - the inputs are by value.
 #[no_mangle]
 pub extern "C" fn lr_ospf_nssa_default_new(metric: u32) -> lr_ospf_nssa_default_t {
     guarded(
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn lr_ospf_nssa_default_free(d: lr_ospf_nssa_default_t) {
     )
 }
 
-/// Originate a type-7 NSSA-LSA (RFC 3101 §2.4) for the given
+/// Originate a type-7 NSSA-LSA (RFC 3101 section 2.4) for the given
 /// `ExternalDestination`. The `p_bit` is taken from the dest (set
 /// with `lr_ospf_external_dest_set_p_bit`).
 ///
@@ -491,7 +491,7 @@ pub unsafe extern "C" fn lr_ospf_flush_nssa_lsa(
     )
 }
 
-/// Originate a type-7 default NSSA-LSA (RFC 3101 §2.4 default
+/// Originate a type-7 default NSSA-LSA (RFC 3101 section 2.4 default
 /// summary).
 ///
 /// # Safety
@@ -532,8 +532,8 @@ pub unsafe extern "C" fn lr_ospf_originate_nssa_default_lsa(
     )
 }
 
-/// True when the local `router_id` is elected as the type-7→type-5
-/// translator for the area whose LSDB is `lsdb` (RFC 3101 §2.5 step
+/// True when the local `router_id` is elected as the type-7->type-5
+/// translator for the area whose LSDB is `lsdb` (RFC 3101 section 2.5 step
 /// (2)). Returns 0 (false) on a NULL handle.
 ///
 /// # Safety
@@ -554,20 +554,20 @@ pub unsafe extern "C" fn lr_ospf_is_elected_translator(
     )
 }
 
-/// True when the local `router_id` is elected as the type-7→type-5
-/// translator for the area whose LSDB is `lsdb` (RFC 3101 §2.5 step
-/// (2) + §3.1 reachability qualifier). Returns 0 (false) on a NULL
+/// True when the local `router_id` is elected as the type-7->type-5
+/// translator for the area whose LSDB is `lsdb` (RFC 3101 section 2.5 step
+/// (2) + section 3.1 reachability qualifier). Returns 0 (false) on a NULL
 /// `lsdb` handle or a NULL `reachable` pointer with a non-zero
 /// `reachable_count`.
 ///
 /// `reachable` points at an array of `reachable_count` OSPF router
 /// IDs the caller has computed are reachable through the local AS's
-/// regular (non-stubby, non-NSSA) areas' intra-area SPF — the
+/// regular (non-stubby, non-NSSA) areas' intra-area SPF - the
 /// `ospf_as_reachable_routers` cache the daemon populates after
 /// every summarize/SPF cycle. A candidate border router that is in
 /// the NSSA's LSDB but not in `reachable` is dropped from the
 /// election, so a stale or partitioned NSSA border router cannot
-/// steal the translator role from a reachable one (RFC 3101 §3.1).
+/// steal the translator role from a reachable one (RFC 3101 section 3.1).
 /// Pass `reachable = NULL` with `reachable_count = 0` to use the
 /// legacy election (NSSA reachability only, matching
 /// [`lr_ospf_is_elected_translator`]).
@@ -592,7 +592,7 @@ pub unsafe extern "C" fn lr_ospf_is_elected_translator_with_reachability(
             // NULL pointer with non-zero count is a malformed call;
             // fail closed (return 0 = "not the translator"). NULL
             // pointer with zero count selects the legacy form
-            // (NSSA reachability only) — the same behaviour as
+            // (NSSA reachability only) - the same behaviour as
             // `lr_ospf_is_elected_translator`.
             let set: Option<HashSet<u32>> = if reachable_count == 0 {
                 None
@@ -608,7 +608,7 @@ pub unsafe extern "C" fn lr_ospf_is_elected_translator_with_reachability(
     )
 }
 
-/// True when the LSA's P-bit (RFC 3101 §2.4) is set. Returns 0 on a
+/// True when the LSA's P-bit (RFC 3101 section 2.4) is set. Returns 0 on a
 /// NULL handle.
 ///
 /// # Safety
@@ -626,16 +626,17 @@ pub unsafe extern "C" fn lr_ospf_nssa_p_bit_set(lsa: crate::ospf_lsdb::lr_ospf_l
     )
 }
 
-// ---- NSSA route projection (§16.4) ----
+// ---- NSSA route projection (section 16.4) ----
 
-/// Opaque `Vec<ExternalRoute>` handle (the §16.4 NSSA calculation
-/// output). Reuses the v2 external-route vec type — NSSA routes are
+/// Opaque `Vec<ExternalRoute>` handle (the section 16.4 NSSA calculation
+/// output). Reuses the v2 external-route vec type - NSSA routes are
 /// ExternalRoute values, just computed from type-7 LSAs instead of
 /// type-5s.
 pub type lr_ospf_nssa_route_vec_t = crate::ospf_external::lr_ospf_external_route_vec_t;
 
-/// Compute the §16.4 NSSA route candidates for one area (RFC 3101
-/// §2.4 + RFC 2328 §16.4). Returns a freshly-allocated vec handle.
+/// Compute the section 16.4 NSSA route candidates for one area (RFC 3101
+/// section 2.4 + RFC 2328 section 16.4). Returns a freshly-allocated vec
+/// handle.
 ///
 /// # Safety
 /// `lsdb` and `spf_result` must be valid handles.
@@ -660,7 +661,7 @@ pub unsafe extern "C" fn lr_ospf_nssa_routes(
     )
 }
 
-/// v3 form of [`lr_ospf_nssa_routes`] (RFC 5340 §4.4.3.6).
+/// v3 form of [`lr_ospf_nssa_routes`] (RFC 5340 section 4.4.3.6).
 ///
 /// # Safety
 /// `lsdb` and `spf_result` must be valid handles.
@@ -685,7 +686,7 @@ pub unsafe extern "C" fn lr_ospf_nssa_routes_v3(
     )
 }
 
-/// Extended-LSA mode of [`lr_ospf_nssa_routes_v3`] (RFC 8362 §6.1).
+/// Extended-LSA mode of [`lr_ospf_nssa_routes_v3`] (RFC 8362 section 6.1).
 ///
 /// # Safety
 /// `lsdb` and `spf_result` must be valid handles.
@@ -745,7 +746,7 @@ mod tests {
             )
         };
         assert_eq!(rc, 1);
-        // 10.0.0.0/24 → network = 0x0A000000.
+        // 10.0.0.0/24 -> network = 0x0A000000.
         assert_eq!(out, 0x0A000000);
     }
 

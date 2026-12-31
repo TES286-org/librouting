@@ -77,4 +77,4 @@ entrypoint is `lr-daemon` directly and it handles SIGTERM/SIGINT itself.
 `.github/workflows/docker.yml` builds the image on every push and pull
 request, and nightly on a schedule; it checks that the CLI binaries and
 `liblr_ffi.so` are present, and reports the image size. It never pushes to a
-registry — `release.yml` handles release tags.
+registry - `release.yml` handles release tags.

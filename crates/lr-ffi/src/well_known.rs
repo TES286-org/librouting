@@ -1,15 +1,15 @@
-//! BGP well-known path attribute codec FFI — `lr_bgp_well_known_*`.
+//! BGP well-known path attribute codec FFI - `lr_bgp_well_known_*`.
 //!
 //! Mirrors the public Rust API of `lr_bgp::path::well_known::{Origin,
 //! NextHop, Med, LocalPref, AtomicAggregate, Aggregator,
 //! OriginatorId, ClusterList, Aigp, PmsiTunnel}` so an embedder can
-//! build, inspect and round-trip the RFC 4271 §5.1 well-known path
+//! build, inspect and round-trip the RFC 4271 section 5.1 well-known path
 //! attributes without going through the higher-level
 //! `lr_bgp_path_attrs_*` collection API.
 //!
 //! The well-known attributes are stateless codecs: each takes raw
 //! bytes (or a small set of fields) and produces raw bytes. They are
-//! not opaque handles — every entry point is a free function that
+//! not opaque handles - every entry point is a free function that
 //! writes the encoded form into a caller-supplied `lr_bytes_t` (or
 //! reads it from a caller-supplied byte slice). This matches the
 //! Rust inherent-impl API where `decode(b: &[u8]) -> Option<Self>`
@@ -17,15 +17,23 @@
 //!
 //! # Surface
 //!
-//! - `lr_bgp_well_known_origin_decode` / `_encode` — ORIGIN (RFC 4271 §5.1.2).
-//! - `lr_bgp_well_known_next_hop_decode` / `_encode` — NEXT_HOP (RFC 4271 §5.1.3).
-//! - `lr_bgp_well_known_med_decode` / `_encode` — MULTI_EXIT_DISC (RFC 4271 §5.1.4).
-//! - `lr_bgp_well_known_local_pref_decode` / `_encode` — LOCAL_PREF (RFC 4271 §5.1.5).
-//! - `lr_bgp_well_known_aggregator_decode` / `_encode_4` — AGGREGATOR (RFC 4271 §5.1.7 / RFC 6793).
-//! - `lr_bgp_well_known_originator_id_decode` / `_encode` — ORIGINATOR_ID (RFC 4456 §8).
-//! - `lr_bgp_well_known_cluster_list_decode` / `_encode` — CLUSTER_LIST (RFC 4456 §8).
-//! - `lr_bgp_well_known_aigp_decode` / `_encode` — AIGP (RFC 7311).
-//! - `lr_bgp_well_known_pmsi_tunnel_decode` / `_encode` — PMSI Tunnel (RFC 6514 §5).
+//! - `lr_bgp_well_known_origin_decode` / `_encode` - ORIGIN (RFC 4271 section
+//!   5.1.2).
+//! - `lr_bgp_well_known_next_hop_decode` / `_encode` - NEXT_HOP (RFC 4271
+//!   section 5.1.3).
+//! - `lr_bgp_well_known_med_decode` / `_encode` - MULTI_EXIT_DISC (RFC 4271
+//!   section 5.1.4).
+//! - `lr_bgp_well_known_local_pref_decode` / `_encode` - LOCAL_PREF (RFC 4271
+//!   section 5.1.5).
+//! - `lr_bgp_well_known_aggregator_decode` / `_encode_4` - AGGREGATOR (RFC 4271
+//!   section 5.1.7 / RFC 6793).
+//! - `lr_bgp_well_known_originator_id_decode` / `_encode` - ORIGINATOR_ID (RFC
+//!   4456 section 8).
+//! - `lr_bgp_well_known_cluster_list_decode` / `_encode` - CLUSTER_LIST (RFC
+//!   4456 section 8).
+//! - `lr_bgp_well_known_aigp_decode` / `_encode` - AIGP (RFC 7311).
+//! - `lr_bgp_well_known_pmsi_tunnel_decode` / `_encode` - PMSI Tunnel (RFC 6514
+//!   section 5).
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the
@@ -44,9 +52,9 @@ use crate::handle::lr_bytes_t;
 const LR_ERR_NULL: i32 = LrError::Null as i32;
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
-// ---- ORIGIN (RFC 4271 §5.1.2) ----
+// ---- ORIGIN (RFC 4271 section 5.1.2) ----
 
-/// Decode an ORIGIN attribute (RFC 4271 §5.1.2). `data` is the
+/// Decode an ORIGIN attribute (RFC 4271 section 5.1.2). `data` is the
 /// attribute value (1 byte: 0=IGP, 1=EGP, 2=INCOMPLETE). Writes the
 /// origin kind (0/1/2) to `*out`. Returns 0 on success, `LR_ERR_NULL`
 /// on a NULL pointer, `LR_ERR_OTHER` on a decode failure.
@@ -93,7 +101,7 @@ pub extern "C" fn lr_bgp_well_known_origin_encode(kind: u8, out: *mut lr_bytes_t
             if out.is_null() {
                 return LR_ERR_NULL;
             }
-            // The Rust side masks nothing — but the wire form is a single
+            // The Rust side masks nothing - but the wire form is a single
             // byte 0/1/2, so we validate here.
             if kind > 2 {
                 set_last_error(format!("ORIGIN encode: invalid kind {kind}"));
@@ -112,9 +120,9 @@ pub extern "C" fn lr_bgp_well_known_origin_encode(kind: u8, out: *mut lr_bytes_t
     )
 }
 
-// ---- NEXT_HOP (RFC 4271 §5.1.3) ----
+// ---- NEXT_HOP (RFC 4271 section 5.1.3) ----
 
-/// Decode a NEXT_HOP attribute (RFC 4271 §5.1.3). `data` is the
+/// Decode a NEXT_HOP attribute (RFC 4271 section 5.1.3). `data` is the
 /// attribute value: 4 bytes (IPv4) or 16 bytes (IPv6 for IPv4 NLRI
 /// under RFC 5549). Writes 1 to `*out_is_ipv6` when the next-hop is
 /// IPv6 (or IPv4-over-IPv6), 0 when it is IPv4. The address bytes
@@ -200,9 +208,9 @@ pub unsafe extern "C" fn lr_bgp_well_known_next_hop_encode(
     )
 }
 
-// ---- MULTI_EXIT_DISC (RFC 4271 §5.1.4) ----
+// ---- MULTI_EXIT_DISC (RFC 4271 section 5.1.4) ----
 
-/// Decode a MULTI_EXIT_DISC attribute (RFC 4271 §5.1.4). `data` is
+/// Decode a MULTI_EXIT_DISC attribute (RFC 4271 section 5.1.4). `data` is
 /// 4 bytes (big-endian u32). Writes the metric to `*out`.
 ///
 /// # Safety
@@ -254,9 +262,9 @@ pub extern "C" fn lr_bgp_well_known_med_encode(value: u32, out: *mut lr_bytes_t)
     )
 }
 
-// ---- LOCAL_PREF (RFC 4271 §5.1.5) ----
+// ---- LOCAL_PREF (RFC 4271 section 5.1.5) ----
 
-/// Decode a LOCAL_PREF attribute (RFC 4271 §5.1.5). `data` is 4 bytes.
+/// Decode a LOCAL_PREF attribute (RFC 4271 section 5.1.5). `data` is 4 bytes.
 ///
 /// # Safety
 /// See [`lr_bgp_well_known_med_decode`].
@@ -306,9 +314,9 @@ pub extern "C" fn lr_bgp_well_known_local_pref_encode(value: u32, out: *mut lr_b
     )
 }
 
-// ---- AGGREGATOR (RFC 4271 §5.1.7 / RFC 6793) ----
+// ---- AGGREGATOR (RFC 4271 section 5.1.7 / RFC 6793) ----
 
-/// Decode an AGGREGATOR attribute (RFC 4271 §5.1.7 / RFC 6793). The
+/// Decode an AGGREGATOR attribute (RFC 4271 section 5.1.7 / RFC 6793). The
 /// `data` argument is 6 bytes (2-octet AS + 4-octet speaker) or 8
 /// bytes (4-octet AS + 4-octet speaker). Writes the ASN to `*out_asn`
 /// and the 4-byte speaker BGP identifier to `out_speaker`.
@@ -380,9 +388,9 @@ pub unsafe extern "C" fn lr_bgp_well_known_aggregator_encode_4(
     )
 }
 
-// ---- ORIGINATOR_ID (RFC 4456 §8) ----
+// ---- ORIGINATOR_ID (RFC 4456 section 8) ----
 
-/// Decode an ORIGINATOR_ID attribute (RFC 4456 §8). `data` is 4 bytes
+/// Decode an ORIGINATOR_ID attribute (RFC 4456 section 8). `data` is 4 bytes
 /// (BGP Identifier). Writes the identifier to `*out_bgp_id`.
 ///
 /// # Safety
@@ -434,9 +442,9 @@ pub extern "C" fn lr_bgp_well_known_originator_id_encode(bgp_id: u32, out: *mut 
     )
 }
 
-// ---- CLUSTER_LIST (RFC 4456 §8) ----
+// ---- CLUSTER_LIST (RFC 4456 section 8) ----
 
-/// Decode a CLUSTER_LIST attribute (RFC 4456 §8). `data` is a
+/// Decode a CLUSTER_LIST attribute (RFC 4456 section 8). `data` is a
 /// sequence of 4-byte cluster IDs. Writes the cluster IDs as a flat
 /// `uint32_t` array into a caller-supplied buffer; writes the count
 /// to `*out_count`. If the buffer is too small, writes the required
@@ -584,9 +592,9 @@ pub extern "C" fn lr_bgp_well_known_aigp_encode(metric: u64, out: *mut lr_bytes_
     )
 }
 
-// ---- PMSI Tunnel (RFC 6514 §5) ----
+// ---- PMSI Tunnel (RFC 6514 section 5) ----
 
-/// Decode a PMSI Tunnel attribute (RFC 6514 §5). `data` is the
+/// Decode a PMSI Tunnel attribute (RFC 6514 section 5). `data` is the
 /// attribute value: 1 byte flags + 1 byte tunnel type + 1 byte
 /// label length (always 3) + 3-byte label + tunnel-id bytes. Writes
 /// the flags, tunnel type, label, and tunnel-id length to the

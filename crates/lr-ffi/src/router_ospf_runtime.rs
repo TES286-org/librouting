@@ -1,9 +1,9 @@
-//! `RouterInstance` OSPF runtime hooks — virtual-link management and
+//! `RouterInstance` OSPF runtime hooks - virtual-link management and
 //! AS-external redistribution that were previously unreachable from
 //! the C ABI. The Rust `DefaultRouter` already implements the
-//! underlying methods (RFC 2328 §15 virtual links, §12.4.3 type-5
-//! origination, RFC 5340 §4.4.3.6 v3 AS-external origination,
-//! RFC 3101 §2.4 / §2.5 type-7 NSSA handling, the ASBR `E`-bit
+//! underlying methods (RFC 2328 section 15 virtual links, section 12.4.3 type-5
+//! origination, RFC 5340 section 4.4.3.6 v3 AS-external origination,
+//! RFC 3101 section 2.4 / section 2.5 type-7 NSSA handling, the ASBR `E`-bit
 //! inspection the daemon's Router-LSA originator uses to re-originate
 //! on the ASBR flip), but the FFI surface only exposed the
 //! per-session OSPF *config* (area-kind / mtu / network-type via
@@ -18,10 +18,10 @@
 //! `crates/lr-router/src/instance/mod.rs` one-to-one so a C embedder
 //! can drive the OSPF runtime the same way the daemon's OSPF module
 //! does. The v3 plane gets its own external-destination handle
-//! (`lr_ospf_v3_external_dest_t`) — `V3ExternalDestination`'s shape
+//! (`lr_ospf_v3_external_dest_t`) - `V3ExternalDestination`'s shape
 //! differs from `ExternalDestination` (the forwarding address is an
 //! IPv6 16-byte array rather than a 32-bit IPv4 word, and there is no
-//! `p_bit` field — the P-bit rides in the prefix-options byte the
+//! `p_bit` field - the P-bit rides in the prefix-options byte the
 //! v3 LSA header carries), so the v2 `lr_ospf_external_dest_t`
 //! handle cannot be reused.
 //!
@@ -49,7 +49,8 @@ const LR_ERR_INVALID_HANDLE: i32 = LrError::InvalidHandle as i32;
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 // =========================================================================
-// V3ExternalDestination — opaque handle (RFC 5340 §4.4.3.6 / §A.4.7).
+// V3ExternalDestination - opaque handle (RFC 5340 section 4.4.3.6 / section
+// A.4.7).
 // =========================================================================
 
 /// Opaque `V3ExternalDestination` handle. Wraps a boxed
@@ -81,7 +82,7 @@ unsafe fn unbox_v3_dest(d: lr_ospf_v3_external_dest_t) -> Option<Box<V3ExternalD
 }
 
 /// Construct an `V3ExternalDestination` for OSPFv3 AS-external / NSSA
-/// origination (RFC 5340 §A.4.7). The `prefix_v4` / `prefix_v6` slots
+/// origination (RFC 5340 section A.4.7). The `prefix_v4` / `prefix_v6` slots
 /// follow the same convention as the rest of the FFI: pass exactly
 /// one of them, the other NULL. `metric_type2` is `1` for a Type-2
 /// external metric (E bit set) or `0` for Type-1; the metric is
@@ -106,7 +107,7 @@ pub unsafe extern "C" fn lr_ospf_v3_external_dest_new(
         || unsafe {
             if !prefix_v4.is_null() {
                 set_last_error(
-                    "lr_ospf_v3_external_dest_new: v3 plane carries IPv6 prefixes only — pass prefix_v6".into(),
+                    "lr_ospf_v3_external_dest_new: v3 plane carries IPv6 prefixes only - pass prefix_v6".into(),
                 );
                 return std::ptr::null_mut();
             }
@@ -135,9 +136,9 @@ pub unsafe extern "C" fn lr_ospf_v3_external_dest_new(
     )
 }
 
-/// Set the IPv6 forwarding address (RFC 5340 §A.4.7 `F` bit). When
+/// Set the IPv6 forwarding address (RFC 5340 section A.4.7 `F` bit). When
 /// set, traffic for the prefix is forwarded directly to the FA rather
-/// than to the ASBR. The address MUST be a global IPv6 address —
+/// than to the ASBR. The address MUST be a global IPv6 address -
 /// unspecified and link-local values are illegal and rejected by the
 /// router's redistribute entry point. Pass 16 zero bytes to clear.
 ///
@@ -160,7 +161,7 @@ pub unsafe extern "C" fn lr_ospf_v3_external_dest_set_forwarding_addr(
             let b = unsafe { std::slice::from_raw_parts(addr, 16) };
             let mut octets = [0u8; 16];
             octets.copy_from_slice(b);
-            // SAFETY: the caller guarantees no concurrent access —
+            // SAFETY: the caller guarantees no concurrent access -
             // same no-race contract as the rest of the FFI.
             (*(d as *mut V3ExternalDestination)).forwarding_addr = Some(octets);
             0
@@ -190,7 +191,7 @@ pub unsafe extern "C" fn lr_ospf_v3_external_dest_clear_forwarding_addr(
     )
 }
 
-/// Set the external route tag (RFC 5340 §A.4.7 `T` bit).
+/// Set the external route tag (RFC 5340 section A.4.7 `T` bit).
 ///
 /// # Safety
 /// `d` must be a valid handle.
@@ -271,7 +272,7 @@ pub extern "C" fn lr_ospf_v3_external_dest_metric(d: lr_ospf_v3_external_dest_t)
 }
 
 /// `1` when the metric is Type-2 (E bit set), `0` for Type-1, `0` for
-/// a NULL handle (defensive — Type-1 is the safer default).
+/// a NULL handle (defensive - Type-1 is the safer default).
 #[no_mangle]
 pub extern "C" fn lr_ospf_v3_external_dest_type2(d: lr_ospf_v3_external_dest_t) -> u8 {
     guarded(
@@ -370,19 +371,19 @@ pub unsafe extern "C" fn lr_ospf_v3_external_dest_free(d: lr_ospf_v3_external_de
 }
 
 // =========================================================================
-// OSPF virtual-link management (RFC 2328 §15 + RFC 3101 §2.1).
+// OSPF virtual-link management (RFC 2328 section 15 + RFC 3101 section 2.1).
 // =========================================================================
 
 /// Configure a virtual link to the area border router `endpoint`,
-/// riding through `transit_area` (RFC 2328 §15). Both endpoints
+/// riding through `transit_area` (RFC 2328 section 15). Both endpoints
 /// must configure each other; the link is up as soon as this
 /// router's transit-area SPF reaches the endpoint. While up it
 /// materializes a backbone (area 0) adjacency.
 ///
 /// Return codes: `1` when the link was added, `0` when OSPF is not
 /// active, the transit area is not attached, runs OSPFv3 or is a
-/// stub/NSSA area (§15: virtual links cannot cross stub areas; RFC
-/// 3101 §2.1 extends this to NSSAs), the endpoint is this router
+/// stub/NSSA area (section 15: virtual links cannot cross stub areas; RFC
+/// 3101 section 2.1 extends this to NSSAs), the endpoint is this router
 /// itself, or the link already exists; `-1` null out pointer,
 /// `-2` invalid handle, [`LR_ERR_PANIC`] on panic.
 ///
@@ -435,7 +436,7 @@ pub unsafe extern "C" fn lr_router_ospf_remove_virtual_link(
 }
 
 /// Whether the virtual link through `transit_area` to `endpoint` is
-/// currently up (RFC 2328 §15: the endpoint is intra-area reachable
+/// currently up (RFC 2328 section 15: the endpoint is intra-area reachable
 /// through the transit area).
 ///
 /// Return codes: `1` up, `0` down or unknown, `-2` invalid handle,
@@ -461,7 +462,7 @@ pub unsafe extern "C" fn lr_router_ospf_virtual_link_up(
     )
 }
 
-/// The backbone session handle of an up virtual link — the embedder
+/// The backbone session handle of an up virtual link - the embedder
 /// wires its transport: drain it with `lr_router_drain_output` and
 /// deliver the bytes to the peer endpoint's virtual session
 /// (tunnelled through the transit area), feeding what returns the
@@ -512,11 +513,12 @@ pub unsafe extern "C" fn lr_router_ospf_virtual_link_session(
 }
 
 // =========================================================================
-// OSPF AS-external redistribution (RFC 2328 §12.4.3 / RFC 5340 §4.4.3.6).
+// OSPF AS-external redistribution (RFC 2328 section 12.4.3 / RFC 5340 section
+// 4.4.3.6).
 // =========================================================================
 
 /// Redistribute one external destination on the OSPFv2 plane (RFC
-/// 2328 §12.4.3): originate a type-5 AS-external-LSA (and a type-7
+/// 2328 section 12.4.3): originate a type-5 AS-external-LSA (and a type-7
 /// NSSA-LSA in NSSA areas) into every attached OSPFv2 area and
 /// remember the destination so areas that attach later catch up.
 /// The `dest` handle is *borrowed* (the caller still owns it and
@@ -525,9 +527,9 @@ pub unsafe extern "C" fn lr_router_ospf_virtual_link_session(
 /// Return codes: `1` when the redistribution intent was recorded
 /// (and the type-5 / type-7 LSA was originated into every attached
 /// area; the LSA may not be installed when no OSPFv2 area is
-/// attached yet — the intent replays when the first area
+/// attached yet - the intent replays when the first area
 /// attaches), `0` when the destination's prefix is not IPv4 (the
-/// v2 plane carries IPv4 prefixes only — use
+/// v2 plane carries IPv4 prefixes only - use
 /// [`lr_router_ospf_redistribute_v3`] for IPv6), `-1` NULL handle,
 /// `-2` invalid router handle, [`LR_ERR_PANIC`] on panic.
 ///
@@ -545,7 +547,7 @@ pub unsafe extern "C" fn lr_router_ospf_redistribute(
                 return LR_ERR_NULL;
             };
             // Clone because `ospf_redistribute` takes the destination
-            // by value — the caller still owns the handle and frees
+            // by value - the caller still owns the handle and frees
             // it via `lr_ospf_external_dest_free`.
             let dest_clone: ExternalDestination = *dest_val;
             let mut router = match unsafe { lock_router(r) } {
@@ -559,7 +561,7 @@ pub unsafe extern "C" fn lr_router_ospf_redistribute(
 }
 
 /// Drop the redistribution intent covering `prefix` on the OSPFv2
-/// plane (RFC 2328 §12.4.3, RFC 3101 §2.4): MaxAge-flush the
+/// plane (RFC 2328 section 12.4.3, RFC 3101 section 2.4): MaxAge-flush the
 /// self-originated type-5 LSA (regular areas) and type-7 LSA (NSSAs)
 /// from every area and flood the flush. The v3 plane takes over
 /// automatically for IPv6 prefixes.
@@ -589,17 +591,17 @@ pub unsafe extern "C" fn lr_router_ospf_unredistribute(
 }
 
 /// Redistribute one external destination on the OSPFv3 plane (RFC
-/// 5340 §4.4.3.6): originate a 0x4005 AS-external-LSA into every
+/// 5340 section 4.4.3.6): originate a 0x4005 AS-external-LSA into every
 /// attached OSPFv3 area. The `dest` handle is *borrowed* (the caller
 /// still owns it and must free it via
 /// [`lr_ospf_v3_external_dest_free`]). The forwarding address, when
-/// set, must be a global IPv6 address — unspecified and link-local
-/// values are illegal (§A.4.7) and the router rejects them with
+/// set, must be a global IPv6 address - unspecified and link-local
+/// values are illegal (section A.4.7) and the router rejects them with
 /// `0`.
 ///
 /// Return codes: `1` when the redistribution intent was recorded,
 /// `0` when the destination's prefix is not IPv6 (the v3 plane
-/// carries IPv6 prefixes only — use [`lr_router_ospf_redistribute`]
+/// carries IPv6 prefixes only - use [`lr_router_ospf_redistribute`]
 /// for IPv4) or the forwarding address is illegal, `-1` NULL
 /// handle, `-2` invalid router handle, [`LR_ERR_PANIC`] on panic.
 ///
@@ -628,7 +630,7 @@ pub unsafe extern "C" fn lr_router_ospf_redistribute_v3(
 }
 
 /// Drop the redistribution intent covering `prefix` on the OSPFv3
-/// plane (RFC 5340 §A.4.7): MaxAge-flush the self-originated 0x4005
+/// plane (RFC 5340 section A.4.7): MaxAge-flush the self-originated 0x4005
 /// AS-external-LSA from every area and flood the flush.
 ///
 /// Return codes: `1` when a matching redistribution existed and was
@@ -656,11 +658,11 @@ pub unsafe extern "C" fn lr_router_ospf_unredistribute_v3(
 }
 
 // =========================================================================
-// OSPF ASBR inspection (RFC 2328 §12.4.1.1's E-bit condition).
+// OSPF ASBR inspection (RFC 2328 section 12.4.1.1's E-bit condition).
 // =========================================================================
 
 /// `1` while at least one AS-external redistribution intent is
-/// recorded (the `E`-bit condition of the router-LSA flags — lets
+/// recorded (the `E`-bit condition of the router-LSA flags - lets
 /// the daemon notice the ASBR status flip and re-originate its
 /// Router-LSAs immediately). `0` otherwise. `-2` invalid handle,
 /// [`LR_ERR_PANIC`] on panic.
@@ -682,8 +684,8 @@ pub unsafe extern "C" fn lr_router_ospf_is_asbr(r: lr_router_t) -> i32 {
 }
 
 // =========================================================================
-// OSPF DR/BDR election reporting (RFC 2328 §9.4 step 7) + Router-LSA
-// flags reader (RFC 2328 §A.4.2 V/E/B bits). These mirror the Rust
+// OSPF DR/BDR election reporting (RFC 2328 section 9.4 step 7) + Router-LSA
+// flags reader (RFC 2328 section A.4.2 V/E/B bits). These mirror the Rust
 // `DefaultRouter::set_ospf_dr_state` and `ospf_router_lsa_flags` so a
 // C embedder running its own DR/BDR election over bidirectional
 // neighbors can report the result, and read the V/E/B bits the
@@ -691,23 +693,23 @@ pub unsafe extern "C" fn lr_router_ospf_is_asbr(r: lr_router_t) -> i32 {
 // having to re-derive them from the LSDB.
 // =========================================================================
 
-/// Push the current DR/BDR election result (RFC 2328 §9.4) for the
+/// Push the current DR/BDR election result (RFC 2328 section 9.4) for the
 /// OSPF segment a session's interface attaches to. The embedder (the
 /// daemon or an OSPF-speaking embedder) runs the election over the
-/// bidirectional neighbors — `lr_ospf::interface::elect` is the
-/// reference algorithm — and reports the elected routers here as
-/// their IP interface addresses (§A.3.2 wire identity). Mirrors
+/// bidirectional neighbors - `lr_ospf::interface::elect` is the
+/// reference algorithm - and reports the elected routers here as
+/// their IP interface addresses (section A.3.2 wire identity). Mirrors
 /// `DefaultRouter::set_ospf_dr_state` one-to-one.
 ///
 /// `session` is the handle returned by `lr_router_add_ospf_session*`
 /// / `lr_router_add_ospfv3_session`. `dr` / `bdr` are the elected
-/// routers' IP interface addresses (0.0.0.0 when none is elected —
-/// §9.4 permits a no-DR / no-BDR outcome on a stub segment).
+/// routers' IP interface addresses (0.0.0.0 when none is elected -
+/// section 9.4 permits a no-DR / no-BDR outcome on a stub segment).
 ///
 /// On a successful call, `*out_changed` is set to `1` when the DR/BDR
-/// pair changed (the §10.4 adjacency decision was re-run for the
+/// pair changed (the section 10.4 adjacency decision was re-run for the
 /// session's neighbor) and `0` when it did not. The pointer may be
-/// NULL — the changed flag is then discarded.
+/// NULL - the changed flag is then discarded.
 ///
 /// Returns `0` on success, [`LR_ERR_INVALID_HANDLE`] (-2) on a NULL
 /// router handle, [`LR_ERR_OTHER`] (-6) on an unknown session or a
@@ -751,20 +753,20 @@ pub unsafe extern "C" fn lr_router_set_ospf_dr_state(
     )
 }
 
-/// Read the Router-LSA body flags (RFC 2328 §A.4.2 V/E/B bits) the
+/// Read the Router-LSA body flags (RFC 2328 section A.4.2 V/E/B bits) the
 /// router should advertise for `area_id`, derived from the router's
-/// current state — mirrors `DefaultRouter::ospf_router_lsa_flags`
+/// current state - mirrors `DefaultRouter::ospf_router_lsa_flags`
 /// one-to-one. The daemon's re-originate path consults this on every
 /// Router-LSA; embedders doing their own origination should too.
 ///
 /// On a successful call:
 /// * `*out_v` is `1` when this router is an endpoint of a virtual
-///   link whose transit area is `area_id` (§15: the V-bit rides the
+///   link whose transit area is `area_id` (section 15: the V-bit rides the
 ///   transit area's Router-LSA), `0` otherwise.
 /// * `*out_e` is `1` when at least one AS-external redistribution
-///   intent exists (the ASBR condition — §12.4.1.1), `0` otherwise.
+///   intent exists (the ASBR condition - section 12.4.1.1), `0` otherwise.
 /// * `*out_b` is `1` when the router is attached to more than one
-///   OSPFv2 area (the ABR condition — §12.4.1), `0` otherwise.
+///   OSPFv2 area (the ABR condition - section 12.4.1), `0` otherwise.
 ///
 /// Returns `0` on success, [`LR_ERR_INVALID_HANDLE`] (-2) on a NULL
 /// router handle, [`LR_ERR_OTHER`] (-6) when `area_id` is unknown to
@@ -795,8 +797,8 @@ pub unsafe extern "C" fn lr_router_ospf_router_lsa_flags(
                 Some(g) => g,
                 None => return LR_ERR_INVALID_HANDLE,
             };
-            // Unknown area → mirror the Rust API's "no-area" outcome.
-            // The Rust reader does not error on an unknown area — it
+            // Unknown area -> mirror the Rust API's "no-area" outcome.
+            // The Rust reader does not error on an unknown area - it
             // returns the empty-LSDB flags (`{ virtual_link: false,
             // asbr: <whatever>, border: <v2 areas > 1> }`). But the
             // C ABI surface should surface a miss so the embedder
@@ -821,14 +823,14 @@ pub unsafe extern "C" fn lr_router_ospf_router_lsa_flags(
 }
 
 // =========================================================================
-// OspfAreaType — value-type C ABI for `lr_router::OspfAreaType`
-// (RFC 2328 §3.6 stub areas; RFC 3101 NSSA). The Rust enum has 3
+// OspfAreaType - value-type C ABI for `lr_router::OspfAreaType`
+// (RFC 2328 section 3.6 stub areas; RFC 3101 NSSA). The Rust enum has 3
 // variants (`Normal` / `Stub { default_metric, no_summary }` / `Nssa
 // { default_metric, no_summary }`). The pre-existing C ABI
-// representation — the i32 constants `LR_AREA_NORMAL` / `LR_AREA_STUB`
+// representation - the i32 constants `LR_AREA_NORMAL` / `LR_AREA_STUB`
 // / `LR_AREA_STUB_NO_SUMMARY` / `LR_AREA_NSSA` /
 // `LR_AREA_NSSA_NO_SUMMARY` plus `lr_router_ospf_set_area_type(r,
-// area_id, kind)` — is lossy: the `default_metric` field is dropped
+// area_id, kind)` - is lossy: the `default_metric` field is dropped
 // at the boundary (the existing `area_kind_from_i32` always fills
 // `default_metric: 0`), so an embedder driving the standalone setter
 // cannot configure the border-router-injected default route's
@@ -847,7 +849,7 @@ pub unsafe extern "C" fn lr_router_ospf_router_lsa_flags(
 use lr_router::OspfAreaType;
 
 /// `lr_router::OspfAreaType` projected as a plain C struct value
-/// (no opaque handle — the Rust enum is `Copy`, so a value type is
+/// (no opaque handle - the Rust enum is `Copy`, so a value type is
 /// the natural C ABI shape).
 ///
 /// `kind` is one of the `LR_AREA_*` constants defined in
@@ -865,7 +867,7 @@ pub struct lr_ospf_area_type_t {
     /// STUB_NO_SUMMARY=2, NSSA=3, NSSA_NO_SUMMARY=4).
     pub kind: i32,
     /// Border-router-injected default-route metric for stub / NSSA
-    /// areas (RFC 2328 §3.6, RFC 3101 §2.7). 0 for `Normal`.
+    /// areas (RFC 2328 section 3.6, RFC 3101 section 2.7). 0 for `Normal`.
     pub default_metric: u32,
 }
 
@@ -932,7 +934,7 @@ impl From<&lr_ospf_area_type_t> for OspfAreaType {
                 default_metric: t.default_metric,
                 no_summary: true,
             },
-            // Unknown kind falls back to Normal — defensive
+            // Unknown kind falls back to Normal - defensive
             // default for a malformed struct that came in over the
             // C ABI. The router still rejects unknown kinds via the
             // setter entry points below.
@@ -941,9 +943,9 @@ impl From<&lr_ospf_area_type_t> for OspfAreaType {
     }
 }
 
-/// Construct an `OspfAreaType::Normal` value — the regular area
+/// Construct an `OspfAreaType::Normal` value - the regular area
 /// kind where type-3 / type-4 summaries and type-5 externals flow
-/// freely (RFC 2328 §3.6).
+/// freely (RFC 2328 section 3.6).
 #[no_mangle]
 pub extern "C" fn lr_ospf_area_type_normal() -> lr_ospf_area_type_t {
     lr_ospf_area_type_t {
@@ -953,9 +955,9 @@ pub extern "C" fn lr_ospf_area_type_normal() -> lr_ospf_area_type_t {
 }
 
 /// Construct an `OspfAreaType::stub(default_metric)` value (RFC 2328
-/// §3.6): no type-5 or type-4 LSAs enter; the border routers inject a
+/// section 3.6): no type-5 or type-4 LSAs enter; the border routers inject a
 /// type-3 summary default (`0.0.0.0/0`) with `default_metric`.
-/// Summaries are imported — for the "totally stubby" variant use
+/// Summaries are imported - for the "totally stubby" variant use
 /// [`lr_ospf_area_type_stub_no_summary`].
 #[no_mangle]
 pub extern "C" fn lr_ospf_area_type_stub(default_metric: u32) -> lr_ospf_area_type_t {
@@ -966,7 +968,7 @@ pub extern "C" fn lr_ospf_area_type_stub(default_metric: u32) -> lr_ospf_area_ty
 }
 
 /// Construct an `OspfAreaType::stub_no_summary(default_metric)` value
-/// — the totally-stubby variant of [`lr_ospf_area_type_stub`] (no
+/// -- the totally-stubby variant of [`lr_ospf_area_type_stub`] (no
 /// type-3 summaries except the injected default).
 #[no_mangle]
 pub extern "C" fn lr_ospf_area_type_stub_no_summary(default_metric: u32) -> lr_ospf_area_type_t {
@@ -977,7 +979,7 @@ pub extern "C" fn lr_ospf_area_type_stub_no_summary(default_metric: u32) -> lr_o
 }
 
 /// Construct an `OspfAreaType::nssa(default_metric)` value (RFC 3101
-/// §2.7): like stub, but internal ASBRs may redistribute externals as
+/// section 2.7): like stub, but internal ASBRs may redistribute externals as
 /// area-scoped type-7 LSAs, which the elected border router
 /// translates into type-5s for the rest of the AS.
 #[no_mangle]
@@ -989,7 +991,7 @@ pub extern "C" fn lr_ospf_area_type_nssa(default_metric: u32) -> lr_ospf_area_ty
 }
 
 /// Construct an `OspfAreaType::nssa_no_summary(default_metric)` value
-/// — the totally-NSSA variant of [`lr_ospf_area_type_nssa`] (no
+/// -- the totally-NSSA variant of [`lr_ospf_area_type_nssa`] (no
 /// type-3 summaries except the type-3 default).
 #[no_mangle]
 pub extern "C" fn lr_ospf_area_type_nssa_no_summary(default_metric: u32) -> lr_ospf_area_type_t {
@@ -1027,7 +1029,7 @@ pub extern "C" fn lr_ospf_area_type_is_nssa(t: lr_ospf_area_type_t) -> u8 {
     ))
 }
 
-/// `1` when `t` is stubby (stub or NSSA — type-5 / type-4 LSAs are
+/// `1` when `t` is stubby (stub or NSSA - type-5 / type-4 LSAs are
 /// refused), `0` otherwise. Mirrors `OspfAreaType::is_stubby`.
 #[no_mangle]
 pub extern "C" fn lr_ospf_area_type_is_stubby(t: lr_ospf_area_type_t) -> u8 {
@@ -1073,12 +1075,12 @@ pub unsafe extern "C" fn lr_ospf_area_type_default_metric(
 }
 
 /// Set an attached OSPF area's type policy using the full
-/// struct-value (RFC 2328 §3.6 / RFC 3101). The struct-value variant
+/// struct-value (RFC 2328 section 3.6 / RFC 3101). The struct-value variant
 /// of [`crate::router::lr_router_ospf_set_area_type`]: it accepts the
 /// border-router-injected default-route metric (which the legacy i32
 /// setter drops on the floor). The router refuses to convert the
-/// backbone (`area_id == 0`) to a stub / NSSA kind (RFC 2328 §3.6,
-/// RFC 3101 §2.1) and refuses a no-op conversion (the kind is already
+/// backbone (`area_id == 0`) to a stub / NSSA kind (RFC 2328 section 3.6,
+/// RFC 3101 section 2.1) and refuses a no-op conversion (the kind is already
 /// `t`); both return `0`.
 ///
 /// Returns `1` when the conversion landed, `0` when refused (no-op
@@ -1110,11 +1112,11 @@ pub unsafe extern "C" fn lr_router_ospf_set_area_type_ext(
     )
 }
 
-/// Read one attached OSPF area's type policy (RFC 2328 §3.6 /
+/// Read one attached OSPF area's type policy (RFC 2328 section 3.6 /
 /// RFC 3101). Mirrors `DefaultRouter::ospf_area_type`: writes the
 /// struct-value into `*out` and returns `1` when the area is
 /// attached, returns `0` when the area is unknown (not yet attached
-/// or already torn down — `*out` is left untouched).
+/// or already torn down - `*out` is left untouched).
 ///
 /// Returns `1` (area found, `*out` written), `0` (area not found),
 /// `LR_ERR_NULL` (-1) on a NULL `out` or a NULL / poisoned router
@@ -1273,7 +1275,7 @@ mod tests {
     }
 
     /// `prefix_len > 128` used to be accepted here and later sliced
-    /// past the 16-byte address at LSA encode time — a panic, and an
+    /// past the 16-byte address at LSA encode time - a panic, and an
     /// abort in the release profile that kills the embedding
     /// process. The decoder rejects such lengths on the wire; the
     /// constructor must reject them at the handle boundary.
@@ -1321,7 +1323,7 @@ mod tests {
         // Adding the same vlink twice is a no-op.
         let rc = unsafe { lr_router_ospf_add_virtual_link(r, 1, 0xc0a80002) };
         assert_eq!(rc, 0, "duplicate vlink add must be refused");
-        // The link is down until SPF reaches the endpoint — the
+        // The link is down until SPF reaches the endpoint - the
         // router does not have a router-LSA for the endpoint, so SPF
         // will not reach it.
         let rc = unsafe { lr_router_ospf_virtual_link_up(r, 1, 0xc0a80002) };
@@ -1341,7 +1343,7 @@ mod tests {
 
     #[test]
     fn virtual_link_across_stub_area_is_refused() {
-        // Stub areas cannot carry virtual links (RFC 2328 §15).
+        // Stub areas cannot carry virtual links (RFC 2328 section 15).
         let r = ospf_router_with_area(2, crate::sessions::LR_AREA_STUB, 100);
         let rc = unsafe { lr_router_ospf_add_virtual_link(r, 2, 0xc0a80002) };
         assert_eq!(rc, 0, "vlink across stub area must be refused");
@@ -1403,7 +1405,7 @@ mod tests {
     fn redistribute_v3_via_ffi_records_intent_and_marks_asbr() {
         // Build a router with one OSPFv2 area. The router records v3
         // redistribution intents regardless of which area version is
-        // attached — the LSA only originates once a v3 area is
+        // attached - the LSA only originates once a v3 area is
         // attached, but the intent is recorded immediately so the
         // area catches up on attach.
         let r = ospf_router_with_area(1, crate::sessions::LR_AREA_NORMAL, 0);
@@ -1415,13 +1417,13 @@ mod tests {
         assert!(!dest.is_null());
         let rc = unsafe { lr_router_ospf_redistribute_v3(r, dest) };
         assert_eq!(rc, 1, "v3 redistribute must succeed for IPv6 prefix");
-        // ASBR flag set — the intent map is non-empty.
+        // ASBR flag set - the intent map is non-empty.
         let rc = unsafe { lr_router_ospf_is_asbr(r) };
         assert_eq!(rc, 1);
         // Drop the intent. With only a v2 area attached, no v3 LSA
         // was ever originated, so the underlying `ospf_unredistribute_v3`
         // returns `changed=false` (the intent was removed but nothing
-        // was flushed) — `0` is the documented return for "nothing
+        // was flushed) - `0` is the documented return for "nothing
         // changed on the wire". The ASBR flag flipping back to `0`
         // confirms the intent was in fact dropped.
         let prefix = unsafe { crate::core::lr_core_prefix_v6(addr.as_ptr(), 48) };
@@ -1442,7 +1444,7 @@ mod tests {
         let dest =
             unsafe { lr_ospf_v3_external_dest_new(std::ptr::null(), addr.as_ptr(), 48, 100, 0) };
         assert!(!dest.is_null());
-        // Link-local forwarding address (fe80::) — RFC 5340 §A.4.7
+        // Link-local forwarding address (fe80::) - RFC 5340 section A.4.7
         // forbids it; the router rejects with `0`.
         let fa: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01];
         let rc = unsafe { lr_ospf_v3_external_dest_set_forwarding_addr(dest, fa.as_ptr()) };
@@ -1456,7 +1458,7 @@ mod tests {
     #[test]
     fn redistribute_v2_rejects_v6_prefix_via_dest_handle() {
         // lr_ospf_external_dest_new accepts a v6 prefix pointer, but
-        // the v2 redistribute plane only carries IPv4 prefixes —
+        // the v2 redistribute plane only carries IPv4 prefixes -
         // passing a v6 ExternalDestination returns `0`.
         let r = ospf_router_with_area(1, crate::sessions::LR_AREA_NORMAL, 0);
         let addr: [u8; 16] = [
@@ -1518,7 +1520,7 @@ mod tests {
         assert_eq!(lr_ospf_area_type_no_summary(t), 0);
         let mut dm: u32 = 0xffff_ffff;
         assert_eq!(unsafe { lr_ospf_area_type_default_metric(t, &mut dm) }, 0);
-        // The reader left `*out` untouched on the None branch —
+        // The reader left `*out` untouched on the None branch -
         // the contract the C++ / Python / Go wrappers depend on.
         assert_eq!(dm, 0xffff_ffff);
 
@@ -1591,7 +1593,7 @@ mod tests {
     #[test]
     fn ospf_area_type_round_trip_through_rust_enum() {
         // The From<OspfAreaType> / From<&lr_ospf_area_type_t> impls
-        // must be inverses — every Rust enum value produces a C
+        // must be inverses - every Rust enum value produces a C
         // struct that, read back, produces the same Rust enum value.
         fn round_trip(t: lr_router::OspfAreaType) {
             let c = lr_ospf_area_type_t::from(t);
@@ -1636,7 +1638,7 @@ mod tests {
     #[test]
     fn lr_router_ospf_set_area_type_ext_round_trips_default_metric() {
         // The legacy `lr_router_ospf_set_area_type(r, area, kind)`
-        // drops the default_metric to 0 — that's the gap the
+        // drops the default_metric to 0 - that's the gap the
         // struct-value `_ext` variant closes.
         let r = ospf_router_with_area(5, crate::sessions::LR_AREA_NORMAL, 0);
         // Convert area 5 to NSSA(42) through the struct-value setter.
@@ -1661,7 +1663,7 @@ mod tests {
         let rc =
             unsafe { lr_router_ospf_set_area_type_ext(r, 5, lr_ospf_area_type_nssa_no_summary(7)) };
         assert_eq!(rc, 0);
-        // Backbone cannot become a stub area (RFC 2328 §3.6).
+        // Backbone cannot become a stub area (RFC 2328 section 3.6).
         // First attach a backbone area on a fresh router.
         let r2 = ospf_router_with_area(0, crate::sessions::LR_AREA_NORMAL, 0);
         let rc = unsafe { lr_router_ospf_set_area_type_ext(r2, 0, lr_ospf_area_type_stub(1)) };
@@ -1701,15 +1703,15 @@ mod tests {
         let rc =
             unsafe { lr_router_ospf_router_lsa_flags(r, 7, &raw mut v, &raw mut e, &raw mut b) };
         assert_eq!(rc, 0);
-        assert_eq!(v, 0, "no vlink → V=0");
-        assert_eq!(e, 0, "no externals → E=0");
-        assert_eq!(b, 0, "single area → B=0");
+        assert_eq!(v, 0, "no vlink -> V=0");
+        assert_eq!(e, 0, "no externals -> E=0");
+        assert_eq!(b, 0, "single area -> B=0");
         unsafe { crate::handle::unbox_router(r) };
     }
 
     #[test]
     fn lr_router_ospf_router_lsa_flags_sets_e_bit_after_redistribute() {
-        // Redistribute one v2 external route → the E-bit must flip on.
+        // Redistribute one v2 external route -> the E-bit must flip on.
         let r = ospf_router_with_area(5, crate::sessions::LR_AREA_NORMAL, 0);
         // Before redistribution: E=0.
         let mut v = 9u8;
@@ -1733,11 +1735,12 @@ mod tests {
         assert!(!dest.is_null(), "v2 external dest allocation succeeds");
         let rc = unsafe { lr_router_ospf_redistribute(r, dest) };
         assert_eq!(rc, 1, "v2 redistribute lands");
-        // After redistribution: E=1 (ASBR bit on, per RFC 2328 §12.4.1.1).
+        // After redistribution: E=1 (ASBR bit on, per RFC 2328 section
+        // 12.4.1.1).
         let rc =
             unsafe { lr_router_ospf_router_lsa_flags(r, 5, &raw mut v, &raw mut e, &raw mut b) };
         assert_eq!(rc, 0);
-        assert_eq!(e, 1, "AS-external intent → E=1");
+        assert_eq!(e, 1, "AS-external intent -> E=1");
         // V/B unchanged.
         assert_eq!(v, 0);
         assert_eq!(b, 0);
@@ -1755,7 +1758,7 @@ mod tests {
         let mut b = 9u8;
         let rc =
             unsafe { lr_router_ospf_router_lsa_flags(r, 999, &raw mut v, &raw mut e, &raw mut b) };
-        assert_eq!(rc, LR_ERR_OTHER, "unknown area → -6");
+        assert_eq!(rc, LR_ERR_OTHER, "unknown area -> -6");
         // Out slots untouched on the miss path.
         assert_eq!(v, 9);
         assert_eq!(e, 9);
@@ -1800,7 +1803,7 @@ mod tests {
 
     #[test]
     fn lr_router_set_ospf_dr_state_unknown_session_errors() {
-        // A fresh router without any OSPF session — any session handle
+        // A fresh router without any OSPF session - any session handle
         // is unknown. The Rust API rejects with "no session".
         let router = lr_router::DefaultRouter::new();
         let r = box_router(router);
@@ -1808,7 +1811,7 @@ mod tests {
         let rc = unsafe {
             lr_router_set_ospf_dr_state(r, 999, 0xc0a80001, 0xc0a80002, &raw mut changed)
         };
-        assert_eq!(rc, LR_ERR_OTHER, "unknown session → -6 with last_error");
+        assert_eq!(rc, LR_ERR_OTHER, "unknown session -> -6 with last_error");
         assert_eq!(changed, 0, "out_changed written to 0 before the error path");
         unsafe { crate::handle::unbox_router(r) };
     }
@@ -1823,7 +1826,7 @@ mod tests {
 
     #[test]
     fn lr_router_set_ospf_dr_state_null_out_changed_is_allowed() {
-        // NULL out_changed is permitted — the changed flag is then
+        // NULL out_changed is permitted - the changed flag is then
         // discarded. The call still has to return through the error
         // path (unknown session) without writing through NULL.
         let router = lr_router::DefaultRouter::new();
@@ -1838,12 +1841,12 @@ mod tests {
         // Build an OSPF router with one session. The runtime starts
         // with dr=bdr=0 (the OSPF runtime's `dr`/`bdr` fields are
         // 0-initialized by `OspfRuntime::new`). Pushing dr=0/bdr=0 is
-        // a no-op — `set_ospf_dr_state` returns Ok(false), and
+        // a no-op - `set_ospf_dr_state` returns Ok(false), and
         // `*out_changed` is 0.
         let r = ospf_router_with_area(0, crate::sessions::LR_AREA_NORMAL, 0);
         // The `ospf_router_with_area` helper attached a session and
         // returned its handle through the C ABI; we recover the handle
-        // from `session_summaries()` — the helper did not surface it,
+        // from `session_summaries()` - the helper did not surface it,
         // but `lr_router_session_count` is `1` so the session is at
         // index 0. Use the inspection surface's `session_summary_at`
         // to read the handle.
@@ -1853,24 +1856,24 @@ mod tests {
         let rc = unsafe { crate::inspection::lr_router_session_summary_at(r, 0, &raw mut summary) };
         assert_eq!(rc, 0, "session_summary_at returns 0");
         let session = summary.handle;
-        // Push dr=0/bdr=0 — no-op, changed=0.
+        // Push dr=0/bdr=0 - no-op, changed=0.
         let mut changed = 9u8;
         let rc = unsafe { lr_router_set_ospf_dr_state(r, session, 0, 0, &raw mut changed) };
         assert_eq!(rc, 0);
-        assert_eq!(changed, 0, "no-op DR/BDR push → changed=0");
-        // Push a real DR/BDR pair — changed=1 (the runtime fields
+        assert_eq!(changed, 0, "no-op DR/BDR push -> changed=0");
+        // Push a real DR/BDR pair - changed=1 (the runtime fields
         // moved from 0 to the new values).
         let rc = unsafe {
             lr_router_set_ospf_dr_state(r, session, 0xc0a80001, 0xc0a80002, &raw mut changed)
         };
         assert_eq!(rc, 0);
-        assert_eq!(changed, 1, "first real DR/BDR → changed=1");
-        // Push the same pair again — no-op, changed=0.
+        assert_eq!(changed, 1, "first real DR/BDR -> changed=1");
+        // Push the same pair again - no-op, changed=0.
         let rc = unsafe {
             lr_router_set_ospf_dr_state(r, session, 0xc0a80001, 0xc0a80002, &raw mut changed)
         };
         assert_eq!(rc, 0);
-        assert_eq!(changed, 0, "same DR/BDR again → changed=0");
+        assert_eq!(changed, 0, "same DR/BDR again -> changed=0");
         unsafe { crate::handle::unbox_router(r) };
     }
 }

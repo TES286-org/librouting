@@ -220,7 +220,7 @@ def test_babel_egress_nexthops_non_babel_returns_none():
 
 def test_babel_egress_nexthops_v6_session_reports_local():
     """A Babel v6 session reports the local v6 address as the egress
-    next hop (the peer-address fallback per RFC 8966 §3.5.3)."""
+    next hop (the peer-address fallback per RFC 8966 section 3.5.3)."""
     with librouting.Router() as r:
         local = bytes([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1])
         h = r.add_babel_session(local)
@@ -265,7 +265,7 @@ def test_babel_take_generated_seqno_requests_initially_empty():
 
 
 def test_babel_take_generated_seqno_request_for_infeasible_update():
-    """RFC 8966 §3.8.2.2: an infeasible update from the incumbent
+    """RFC 8966 section 3.8.2.2: an infeasible update from the incumbent
     neighbour surfaces a generated Seqno Request asking the origin for
     the feasibility distance's seqno + 1."""
     import ipaddress
@@ -279,7 +279,7 @@ def test_babel_take_generated_seqno_request_for_infeasible_update():
         r.babel_note_peer(h, peer)
 
         # Two frames: Hello + wildcard IHU + Router-Id + Update for
-        # fd00::99/64 at seqno 100 — first metric 0 (the fd), then
+        # fd00::99/64 at seqno 100 - first metric 0 (the fd), then
         # metric 200 at the same seqno (infeasible; the sender is the
         # incumbent).
         import struct

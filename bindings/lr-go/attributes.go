@@ -10,9 +10,9 @@
 // # API hierarchy
 //
 // The Go surface mirrors the Rust module split:
-//   - Attributes      — lr_core::attr::Attributes (generic typed-attribute carrier)
-//   - ApplySetChecked — lr_policy::action::apply_set_checked (fail-closed SetAction)
-//   - ApplySetError   — lr_policy::action::ApplySetError (RequiresBgpFeature variant)
+//   - Attributes      - lr_core::attr::Attributes (generic typed-attribute carrier)
+//   - ApplySetChecked - lr_policy::action::apply_set_checked (fail-closed SetAction)
+//   - ApplySetError   - lr_policy::action::ApplySetError (RequiresBgpFeature variant)
 //
 // Each owned handle is garbage-collected via runtime.SetFinalizer,
 // matching the rest of this package. Use Free() for explicit teardown.
@@ -36,7 +36,7 @@ import (
 )
 
 // ----------------------------------------------------------------------
-// Constants — mirror LR_APPLY_SET_ERROR_* in lr_ffi.h.
+// Constants - mirror LR_APPLY_SET_ERROR_* in lr_ffi.h.
 //
 // The SetAction discriminants (LR_SET_*) are already defined in
 // librouting.go (SetLocalPref / SetMed / SetPrependAs /
@@ -117,13 +117,13 @@ func ApplySetChecked(route *Route, setKind uint8, arg1, arg2, arg3 uint32) error
 }
 
 // ----------------------------------------------------------------------
-// Attributes — mirrors lr_core::attr::Attributes.
+// Attributes - mirrors lr_core::attr::Attributes.
 // ----------------------------------------------------------------------
 
 // Attributes is an owned generic attribute-set handle. Wraps the
 // boxed lr_attributes_t so a Go embedder can build, populate and read
 // a typed-attribute container using the same surface the Rust crate
-// exposes. The container is a BTreeMap keyed by 8-bit tag — insertion
+// exposes. The container is a BTreeMap keyed by 8-bit tag - insertion
 // replaces any existing entry for the same tag, iteration order is
 // ascending by tag.
 type Attributes struct {
@@ -197,7 +197,7 @@ func (a *Attributes) Insert(tag uint8, flags uint8, value []byte) error {
 
 // Get reads one attribute by tag. Returns (flags, value, true) when
 // the tag is present, (0, nil, false) when absent. The full value is
-// returned — the C ABI returns the total length even when the
+// returned - the C ABI returns the total length even when the
 // caller's buffer is too small, and this binding grows its slice to
 // fit on the second pass.
 func (a *Attributes) Get(tag uint8) (flags uint8, value []byte, ok bool, err error) {
@@ -226,7 +226,7 @@ func (a *Attributes) Get(tag uint8) (flags uint8, value []byte, ok bool, err err
 
 // GetU32BE reads a 4-byte big-endian unsigned integer attribute.
 // Returns 0 when the tag is absent or the value is not exactly 4
-// bytes long — use Get when the distinction matters.
+// bytes long - use Get when the distinction matters.
 func (a *Attributes) GetU32BE(tag uint8) uint32 {
 	if a == nil || a.ptr == nil {
 		return 0
@@ -292,7 +292,7 @@ func (a *Attributes) At(index int) (tag, flags uint8, value []byte, ok bool, err
 }
 
 // Iter returns a slice of (tag, flags, value) tuples for every
-// attribute in ascending tag order. Convenience wrapper around At —
+// attribute in ascending tag order. Convenience wrapper around At -
 // the caller does not have to drive the index loop.
 func (a *Attributes) Iter() ([]AttributesEntry, error) {
 	n := a.Len()

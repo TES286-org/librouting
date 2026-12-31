@@ -2,7 +2,7 @@ use super::*;
 use crate::daemon_config::DaemonConfig;
 
 /// Render through the converter (the same `render_dsl` the CLI and
-/// compat mode call) — panics on a render failure instead of
+/// compat mode call) - panics on a render failure instead of
 /// propagating a Result through every assertion.
 fn render(out: super::ConfigOut) -> String {
     super::render_dsl(&out).expect("render_dsl")
@@ -79,10 +79,10 @@ protocol bgp uplink {
     assert!(dsl.contains("# UNMAPPED: peer uplink: multihop 2;"));
 }
 
-/// BIRD `bfd off;` — the explicit disable. BIRD's tokenizer leaves
+/// BIRD `bfd off;` - the explicit disable. BIRD's tokenizer leaves
 /// the trailing `;` on the value token, so the comparison must trim
 /// it: untrimmed, `off;` != `off` and a disabled session converted
-/// to *enabled* — a BFD responder outage would then tear the BGP
+/// to *enabled* - a BFD responder outage would then tear the BGP
 /// session the source config had deliberately decoupled.
 #[test]
 fn bird_bfd_off_maps_to_bfd_disabled() {
@@ -197,9 +197,9 @@ fn frr_no_activate_maps_to_default_off() {
     assert_eq!(out.peers[0].default_ipv4_unicast, Some(false));
 }
 
-/// FRR `neighbor X shutdown` — the peer is administratively down.
-/// Maps onto the per-peer `shutdown = true` key (RFC 4486 §3 +
-/// RFC 8203 §2); the daemon's connector stays passive and the
+/// FRR `neighbor X shutdown` - the peer is administratively down.
+/// Maps onto the per-peer `shutdown = true` key (RFC 4486 section 3 +
+/// RFC 8203 section 2); the daemon's connector stays passive and the
 /// listener refuses inbound SYNs from this peer's address.
 #[test]
 fn frr_neighbor_shutdown_maps_to_peer_shutdown_true() {
@@ -212,12 +212,12 @@ fn frr_neighbor_shutdown_maps_to_peer_shutdown_true() {
     assert_eq!(cfg.peers.len(), 1);
     assert_eq!(cfg.peers[0].shutdown, Some(true));
     assert!(dsl.contains("shutdown true;"));
-    // No UNMAPPED note — the line is fully mapped now.
+    // No UNMAPPED note - the line is fully mapped now.
     assert!(!dsl.contains("# UNMAPPED: neighbor 10.0.0.2 shutdown"));
 }
 
-/// FRR `no neighbor X shutdown` — the explicit un-shutdown form
-/// (RFC 4486 §3 — re-enable a peer that was administratively down).
+/// FRR `no neighbor X shutdown` - the explicit un-shutdown form
+/// (RFC 4486 section 3 - re-enable a peer that was administratively down).
 /// Maps onto `shutdown = false` so the operator's explicit
 /// re-enable survives a `lr translate` round-trip (a future reload
 /// that flips the source back to `neighbor X shutdown` lands as
@@ -235,8 +235,8 @@ fn frr_no_neighbor_shutdown_maps_to_peer_shutdown_false() {
     assert!(dsl.contains("shutdown false;"));
 }
 
-/// FRR `neighbor X shutdown message MSG...` (RFC 8203 §2 shutdown
-/// communication) — the message is accepted but not modelled, and
+/// FRR `neighbor X shutdown message MSG...` (RFC 8203 section 2 shutdown
+/// communication) - the message is accepted but not modelled, and
 /// the converter still maps the `shutdown` flag. The message
 /// qualifier is silently stripped (a follow-up can surface it as a
 /// `lr:` directive).
@@ -252,7 +252,7 @@ fn frr_neighbor_shutdown_with_message_still_maps() {
 }
 
 /// A peer without `neighbor X shutdown` carries `shutdown = None`
-/// (the default) — the daemon treats the peer as up.
+/// (the default) - the daemon treats the peer as up.
 #[test]
 fn frr_peer_without_shutdown_defaults_to_none() {
     let out = translate_frr(
@@ -263,7 +263,7 @@ fn frr_peer_without_shutdown_defaults_to_none() {
     assert_eq!(out.peers[0].shutdown, None);
 }
 
-/// BIRD `disabled;` (the bare form, which BIRD treats as `yes`) —
+/// BIRD `disabled;` (the bare form, which BIRD treats as `yes`) -
 /// the peer is administratively down. Maps onto `shutdown = true`
 /// in the rendered DSL.
 #[test]
@@ -284,7 +284,7 @@ protocol bgp p1 {
     assert!(dsl.contains("shutdown true;"));
 }
 
-/// BIRD `disabled yes;` — the explicit form. Same mapping as the
+/// BIRD `disabled yes;` - the explicit form. Same mapping as the
 /// bare form: `shutdown = true`.
 #[test]
 fn bird_disabled_yes_maps_to_peer_shutdown_true() {
@@ -302,7 +302,7 @@ protocol bgp p1 {
     assert_eq!(cfg.peers[0].shutdown, Some(true));
 }
 
-/// BIRD `disabled no;` — the explicit un-shutdown (lr's default).
+/// BIRD `disabled no;` - the explicit un-shutdown (lr's default).
 /// Maps onto `shutdown = false` so the operator's explicit
 /// re-enable survives the round-trip.
 #[test]
@@ -323,7 +323,7 @@ protocol bgp p1 {
 }
 
 /// BIRD `disabled "reason string";` (RFC 8203 shutdown
-/// communication) — the message is accepted but not modelled, and
+/// communication) - the message is accepted but not modelled, and
 /// the converter still maps the `shutdown` flag.
 #[test]
 fn bird_disabled_with_reason_string_still_maps() {
@@ -342,7 +342,7 @@ protocol bgp p1 {
 }
 
 /// A BIRD BGP stanza without `disabled` carries `shutdown = None`
-/// (the default) — the daemon treats the peer as up.
+/// (the default) - the daemon treats the peer as up.
 #[test]
 fn bird_peer_without_disabled_defaults_to_none() {
     let out = translate_bird(
@@ -358,7 +358,7 @@ protocol bgp p1 {
     assert_eq!(out.peers[0].shutdown, None);
 }
 
-/// `remote-as` combined with other attributes on one line — the
+/// `remote-as` combined with other attributes on one line - the
 /// e2e compat test surfaced this hand-written shape, where the
 /// old first-token-only dispatch silently dropped the peer AS.
 #[test]
@@ -380,7 +380,7 @@ fn frr_enforce_first_as_default_is_on() {
     assert_eq!(bird.enforce_first_as, None);
 }
 
-/// Both `key value` and `key = value` directive spellings work —
+/// Both `key value` and `key = value` directive spellings work -
 /// the latter is the natural TOML-shaped habit.
 #[test]
 fn directives_accept_assignment_form() {
@@ -417,7 +417,7 @@ protocol bgp v6peer {
     ));
     let cfg = roundtrip(&dsl);
     let peer = &cfg.peers[0];
-    // BIRD would never exchange IPv4 NLRI with this peer — the
+    // BIRD would never exchange IPv4 NLRI with this peer - the
     // implicit v4 activation must be switched off and v6 listed.
     assert_eq!(peer.default_ipv4_unicast, Some(false));
     assert_eq!(
@@ -500,7 +500,7 @@ fn frr_ipv6_activate_adds_family() {
 #[test]
 fn frr_stub_without_remote_as_is_dropped_with_note() {
     let dsl = render(translate_frr("router bgp 64512\n neighbor 10.0.0.2 bfd\n"));
-    // The peer cannot start without an AS — dropped, with the
+    // The peer cannot start without an AS - dropped, with the
     // reason surfaced as a global UNMAPPED comment. The eBGP policy
     // stays at lr's `rfc8212` default: FRR's traditional profile
     // (what a config without `frr defaults` runs) keeps the
@@ -519,7 +519,7 @@ fn frr_stub_without_remote_as_is_dropped_with_note() {
 /// `neighbor ADDR peer-group WORD`. Before the mapping the group
 /// lines materialised a stub peer named after the group (dropped at
 /// the remote-as pass with a note) and every group-level setting was
-/// lost — members ran bare. The group is now a `peer-template`
+/// lost - members ran bare. The group is now a `peer-template`
 /// block, members reference it through `extends`, and the daemon's
 /// finalize merge resolves the inheritance: every member starts with
 /// the group's AS and keys.
@@ -620,7 +620,7 @@ fn frr_peer_group_activate_reaches_the_members() {
 }
 
 /// `no neighbor X peer-group` removes the membership: the peer stops
-/// inheriting (FRR semantics), and — with no `remote-as` of its own —
+/// inheriting (FRR semantics), and - with no `remote-as` of its own -
 /// it is dropped with the note instead of silently running on the
 /// group's AS.
 #[test]
@@ -674,13 +674,13 @@ fn frr_dangling_membership_and_group_cycle_stay_loadable() {
     );
     let cfg = roundtrip(&dsl);
     // The dangling member keeps its own AS; the cycle's groups carry
-    // their own ASes — everything loads.
+    // their own ASes - everything loads.
     assert_eq!(cfg.peers.len(), 1);
     assert_eq!(cfg.peers[0].peer_as, 64520);
 }
 
 /// `no bgp default ipv4-unicast` turns the implicit IPv4 activation
-/// off — but a member whose group carries an explicit
+/// off - but a member whose group carries an explicit
 /// `neighbor PG activate` inherits the group's decision; the per-peer
 /// implicit-off the post-pass inserts would shadow it.
 #[test]
@@ -813,7 +813,7 @@ fn bird_unnamed_protocol_keeps_its_filter_attachments() {
     // generated bgpN name (conf/cf-lex.l cf_default_name with BGP's
     // "bgp%d" template). The conversion used to leave the peer
     // unnamed, so the deferred `import filter` attachment found no
-    // peer and dropped the filter silently — the peer ran accept-all
+    // peer and dropped the filter silently - the peer ran accept-all
     // where BIRD filtered. The generated name is referenceable the
     // same way BIRD's is.
     let dsl = render(translate_bird(
@@ -897,7 +897,7 @@ protocol bgp uplink {
 
 #[test]
 fn bird_unfaithful_filter_is_not_attached() {
-    // `proto` compares the BIRD instance name — no faithful lr
+    // `proto` compares the BIRD instance name - no faithful lr
     // translation exists, so the filter must NOT attach.
     let dsl = render(translate_bird(
         r#"
@@ -916,7 +916,7 @@ protocol bgp cust {
     let cfg = roundtrip(&dsl);
     assert!(cfg.filters.is_empty(), "unfaithful filter must not emit");
     assert!(dsl.contains(
-        "filter from_customer: filter NOT attached — BIRD route attribute or statement `proto`"
+        "filter from_customer: filter NOT attached - BIRD route attribute or statement `proto`"
     ));
     assert_eq!(cfg.peers[0].import_filter, None);
 }
@@ -1144,10 +1144,10 @@ protocol bgp lr {
     assert!(dsl.contains(
         "# UNMAPPED: peer lr: local port 17992 (lr listens on the daemon's global listener)"
     ));
-    // The filter is referenced but never defined in the source —
+    // The filter is referenced but never defined in the source -
     // reported, and nothing attaches.
     assert!(dsl.contains(
-        "# UNMAPPED: peer lr: export filter export_to_lr: filter NOT attached — filter is not defined"
+        "# UNMAPPED: peer lr: export filter export_to_lr: filter NOT attached - filter is not defined"
     ));
 }
 
@@ -1385,7 +1385,7 @@ fn frr_dangling_match_is_noted_and_cleared() {
              !\n",
     ));
     // The daemon's policy compiler fails startup on unknown list
-    // names — the reference is dropped with a visible note so the
+    // names - the reference is dropped with a visible note so the
     // generated TOML still loads.
     assert!(dsl.contains("no such as-path access-list"));
     assert!(!dsl.contains("match_as_path"));
@@ -1416,14 +1416,14 @@ protocol bgp p1 {
 
 // ---------------------------------------------------------------------------
 // OSPF translation (BIRD `protocol ospf` and FRR `router ospf` /
-// `interface IFNAME` blocks) — RFC 2328 §C / RFC 5340 §A.4.
+// `interface IFNAME` blocks) - RFC 2328 section C / RFC 5340 section A.4.
 // ---------------------------------------------------------------------------
 
 #[test]
 fn bird_ospf_protocol_maps_areas_and_interfaces() {
     // The shape the BIRD-users mailing list actually deploys: an area
     // block with one or more interface blocks inside, each carrying
-    // the common RFC 2328 §C.1 parameters.
+    // the common RFC 2328 section C.1 parameters.
     let dsl = render(translate_bird(
         r#"
 router id 10.0.0.1;
@@ -1481,7 +1481,7 @@ protocol bgp p1 {
     let eth2 = &cfg.ospf_interfaces[2];
     assert_eq!(eth2.name.as_deref(), Some("eth2"));
     assert_eq!(eth2.area, Some(1));
-    // The converter names the carry-over and the content inference —
+    // The converter names the carry-over and the content inference -
     // same shape as the Babel note.
     assert!(dsl.contains("infers the protocol set from its content"));
 }
@@ -1489,7 +1489,7 @@ protocol bgp p1 {
 #[test]
 fn bird_ospf_dead_count_becomes_unmapped_note() {
     // BIRD's legacy `dead count N;` (dead interval = N * hello) has
-    // no direct lr equivalent — lr uses an explicit `dead_interval`
+    // no direct lr equivalent - lr uses an explicit `dead_interval`
     // in seconds. The converter notes the gap instead of dropping it.
     let dsl = render(translate_bird(
         r#"
@@ -1513,10 +1513,10 @@ protocol ospf my_ospf {
 
 #[test]
 fn bird_ospf_unmapped_interface_parameters_stay_visible() {
-    // transmit delay, wait, authentication, password — all noted
+    // transmit delay, wait, authentication, password - all noted
     // per-interface so the operator sees the gap. `retransmit 5;` is
     // now mapped onto [[ospf.interface]] rxmt_interval = 5 (RFC 2328
-    // Appendix B `RxmtInterval`, BIRD `rxmtint` parity — the previous
+    // Appendix B `RxmtInterval`, BIRD `rxmtint` parity - the previous
     // unmapped note is gone); the rest of the BIRD OSPF interface
     // parameters with no lr equivalent still surface as `# UNMAPPED:`
     // comments so a gap is visible instead of silent.
@@ -1593,7 +1593,7 @@ protocol ospf my_ospf {
 "#,
     ));
     assert!(
-        dsl.contains("retransmit 0 — lr rejects 0 s; use a positive value"),
+        dsl.contains("retransmit 0 - lr rejects 0 s; use a positive value"),
         "expected an unmapped note for `retransmit 0;`; got:\n{dsl}"
     );
     assert!(
@@ -1619,7 +1619,7 @@ protocol ospf my_ospf {
 "#,
     ));
     assert!(
-        dsl.contains("retransmit oops — not a whole-seconds value"),
+        dsl.contains("retransmit oops - not a whole-seconds value"),
         "expected an unmapped note for the non-numeric retransmit; got:\n{dsl}"
     );
 }
@@ -1662,14 +1662,14 @@ router ospf
 "#,
     ));
     assert!(
-        dsl.contains("retransmit-interval 0 — lr rejects 0 s; use a positive value"),
+        dsl.contains("retransmit-interval 0 - lr rejects 0 s; use a positive value"),
         "expected an unmapped note for `ip ospf retransmit-interval 0`; got:\n{dsl}"
     );
 }
 
 #[test]
 fn bird_ospf_protocol_level_statement_is_noted() {
-    // `rfc1583 yes;` has no lr equivalent — noted at protocol level.
+    // `rfc1583 yes;` has no lr equivalent - noted at protocol level.
     let dsl = render(translate_bird(
         r#"
 router id 10.0.0.1;
@@ -1685,7 +1685,7 @@ protocol ospf my_ospf {
 #[test]
 fn frr_ospf_router_block_maps_areas_and_router_id() {
     // FRR `router ospf` with area policy + `router-id`, plus a
-    // top-level `interface IFNAME` block with `ip ospf …` directives.
+    // top-level `interface IFNAME` block with `ip ospf ...` directives.
     let dsl = render(translate_frr(
         "router ospf\n\
          router-id 1.1.1.1\n\
@@ -1753,11 +1753,11 @@ fn frr_ospf_network_area_is_noted_as_unmapped() {
     assert!(dsl.contains("map the matching interface manually"));
 }
 
-/// `ospf router-id A.B.C.D` — the spelling current FRR writes
+/// `ospf router-id A.B.C.D` - the spelling current FRR writes
 /// inside `router ospf` (ospfd/ospf_vty.c `ospf_router_id_cmd`; the
 /// bare `router-id` form is DEFUN_HIDDEN legacy). Before the arm
 /// existed the line was dropped silently and the rendered config
-/// reached the daemon without any router-id — the corpus round-trip
+/// reached the daemon without any router-id - the corpus round-trip
 /// masked the loss by seeding one.
 #[test]
 fn frr_ospf_prefixed_router_id_maps_onto_the_identity() {
@@ -1776,12 +1776,12 @@ fn frr_ospf_prefixed_router_id_maps_onto_the_identity() {
     assert_eq!(legacy_cfg.router_id.as_str(), "10.0.0.2", "got:\n{legacy}");
 }
 
-/// An FRR `router …` statement with no lr mapping must surface as an
+/// An FRR `router ...` statement with no lr mapping must surface as an
 /// UNMAPPED note, not vanish: `timers bgp`, `maximum-paths` and
 /// `distance bgp` change routing behaviour in the source, and a
 /// silent drop would change the converted config's behaviour without
 /// the operator ever seeing it. Top-level housekeeping (`hostname`,
-/// `log …`, `end`) stays silent — it configures the box, not the
+/// `log ...`, `end`) stays silent - it configures the box, not the
 /// routing.
 #[test]
 fn frr_unmapped_router_statements_are_noted() {
@@ -1814,7 +1814,7 @@ fn frr_unmapped_router_statements_are_noted() {
 
 /// `no bgp network import-check` is lr's own origination behaviour
 /// (the daemon injects every `networks` entry without a RIB
-/// presence check), so the statement is consumed silently — a note
+/// presence check), so the statement is consumed silently - a note
 /// would be noise.
 #[test]
 fn frr_no_bgp_network_import_check_is_consumed_silently() {
@@ -1832,7 +1832,7 @@ fn frr_no_bgp_network_import_check_is_consumed_silently() {
     );
 }
 
-/// `no bgp default ipv4-unicast` — the dual-stack idiom: IPv4 unicast
+/// `no bgp default ipv4-unicast` - the dual-stack idiom: IPv4 unicast
 /// is not auto-activated for peers, each family is enabled explicitly.
 /// lr's per-peer knob carries exactly that, applied to every peer
 /// without an explicit activation of its own.
@@ -1858,7 +1858,7 @@ fn frr_no_bgp_default_ipv4_unicast_maps_to_the_peer_key() {
         "got:\n{dsl}"
     );
     assert!(dsl.contains("default_ipv4_unicast false;"));
-    // The flag may also precede the peers — the post-pass order is
+    // The flag may also precede the peers - the post-pass order is
     // position-independent.
     let early = render(translate_frr(
         "router bgp 64512\n no bgp default ipv4-unicast\n neighbor 192.0.2.2 remote-as 64513\n !\n",
@@ -1869,7 +1869,7 @@ fn frr_no_bgp_default_ipv4_unicast_maps_to_the_peer_key() {
 
 #[test]
 fn frr_ospf_interface_without_ospf_directives_produces_no_row() {
-    // A plain `interface IFNAME` block with only `ip address …` lines
+    // A plain `interface IFNAME` block with only `ip address ...` lines
     // should not produce an empty `[[ospf.interface]]` table.
     let dsl = render(translate_frr(
         "interface eth0\n\
@@ -1886,7 +1886,7 @@ fn frr_ospf_interface_without_ospf_directives_produces_no_row() {
 #[test]
 fn frr_ospf_unmapped_area_options_are_noted() {
     // `area N range PREFIX` and `area N export-list NAME` have no lr
-    // equivalent — noted on the area row.
+    // equivalent - noted on the area row.
     let dsl = render(translate_frr(
         "router ospf\n\
          area 0.0.0.1 range 10.0.0.0/8\n\
@@ -1902,7 +1902,7 @@ fn frr_ospf_unmapped_area_options_are_noted() {
 #[test]
 fn frr_ospfv3_router_block_sets_the_version_key() {
     // `router ospfv3` maps onto the daemon's OSPF wire-version key
-    // directly — the converted config runs OSPFv3 without a manual
+    // directly - the converted config runs OSPFv3 without a manual
     // `ospf_version` edit (the note the converter used to print told
     // the operator to set the key by hand).
     let dsl = render(translate_frr(
@@ -1958,8 +1958,8 @@ fn frr_ospfv3_router_id_maps() {
 fn frr_ospfv3_interface_directives_map() {
     // The `ospfv3 cost|hello-interval|dead-interval|priority|network|
     // area N` directives inside an `interface IFNAME` block map onto
-    // the same `[[ospf.interface]]` row the v2 `ip ospf …` directives
-    // produce (RFC 5340 §A.4, FRR `ospf6d`).
+    // the same `[[ospf.interface]]` row the v2 `ip ospf ...` directives
+    // produce (RFC 5340 section A.4, FRR `ospf6d`).
     let dsl = render(translate_frr(
         "router ospfv3\n\
          ospfv3 router-id 10.0.0.1\n\
@@ -1997,7 +1997,7 @@ fn frr_ospfv3_interface_directives_map() {
 
 #[test]
 fn frr_ospfv3_instance_id_maps() {
-    // `ospfv3 instance-id N` (RFC 5340 §A.3.1) maps onto the
+    // `ospfv3 instance-id N` (RFC 5340 section A.3.1) maps onto the
     // per-interface `instance_id`; the v2 `ip ospf instance-id`
     // (RFC 6549 multi-instance) stays a note.
     let dsl = render(translate_frr(
@@ -2014,8 +2014,8 @@ fn frr_ospfv3_instance_id_maps() {
     assert_eq!(cfg.ospf_interfaces[0].instance_id, Some(7));
     assert!(!dsl.contains("no lr equivalent"), "the v3 key maps: {dsl}");
 
-    // The v2 spelling has no mapping — RFC 6549 multi-instance is out
-    // of scope — and the note says so on the matching row.
+    // The v2 spelling has no mapping - RFC 6549 multi-instance is out
+    // of scope - and the note says so on the matching row.
     let dsl = render(translate_frr(
         "router ospf\n\
          area 1 stub\n\
@@ -2041,8 +2041,8 @@ fn frr_ospfv3_instance_id_maps() {
 #[test]
 fn frr_ospfv3_prefixed_area_policy_maps() {
     // `ospfv3 area N stub|nssa|default-cost M` inside `router ospfv3`
-    // — the v3 spelling of the area policy. Same shape as the bare v2
-    // `area N …` form; routes through the same handler.
+    // - the v3 spelling of the area policy. Same shape as the bare v2
+    // `area N ...` form; routes through the same handler.
     let dsl = render(translate_frr(
         "router ospfv3\n\
          ospfv3 router-id 10.0.0.1\n\
@@ -2062,7 +2062,7 @@ fn frr_ospfv3_prefixed_area_policy_maps() {
 #[test]
 fn frr_ospfv3_network_area_is_noted_as_unmapped() {
     // `ospfv3 network PREFIX area N` (the v3 spelling of the v2 `network
-    // PREFIX area N`) cannot map mechanically — lr keys interfaces by
+    // PREFIX area N`) cannot map mechanically - lr keys interfaces by
     // name, not prefix (same gap as v2). The converter notes the gap
     // with a hint instead of silently dropping.
     let dsl = render(translate_frr(
@@ -2076,7 +2076,7 @@ fn frr_ospfv3_network_area_is_noted_as_unmapped() {
 
 #[test]
 fn frr_ospfv3_router_level_unknown_directive_is_noted() {
-    // `ospfv3 abr-type …`, `ospfv3 log-adjacency-changes`, … have no lr
+    // `ospfv3 abr-type ...`, `ospfv3 log-adjacency-changes`, ... have no lr
     // equivalent. The converter surfaces the gap as an UNMAPPED note
     // instead of silently dropping the directive.
     let dsl = render(translate_frr(
@@ -2091,10 +2091,10 @@ fn frr_ospfv3_router_level_unknown_directive_is_noted() {
 
 #[test]
 fn frr_ospfv3_interface_directives_work_outside_router_ospfv3() {
-    // FRR accepts `ospfv3 cost …` inside a top-level `interface IFNAME`
-    // block — the block does not have to be nested inside `router
+    // FRR accepts `ospfv3 cost ...` inside a top-level `interface IFNAME`
+    // block - the block does not have to be nested inside `router
     // ospfv3`. The converter routes these the same way as the nested
-    // form (matches the v2 `ip ospf …` behaviour, which also works at
+    // form (matches the v2 `ip ospf ...` behaviour, which also works at
     // top-level interface blocks).
     let dsl = render(translate_frr(
         "interface eth0\n\
@@ -2168,7 +2168,7 @@ fn frr_aggregate_address_summary_only_carries_through() {
         "rendered DSL must carry summary_only true"
     );
     assert!(
-        !dsl.contains("# UNMAPPED: aggregate-address 192.0.2.0/24 — summary-only"),
+        !dsl.contains("# UNMAPPED: aggregate-address 192.0.2.0/24 - summary-only"),
         "summary-only is no longer unmapped"
     );
 }
@@ -2198,7 +2198,7 @@ fn frr_aggregate_address_as_set_carries_through() {
         "rendered DSL must carry as_set true"
     );
     assert!(
-        !dsl.contains("# UNMAPPED: aggregate-address 192.0.2.0/24 — as-set"),
+        !dsl.contains("# UNMAPPED: aggregate-address 192.0.2.0/24 - as-set"),
         "as-set is no longer unmapped"
     );
 }
@@ -2234,16 +2234,16 @@ fn frr_aggregate_address_route_map_carries_unmapped_note() {
     assert_eq!(cfg.aggregates.len(), 1);
     assert_eq!(cfg.aggregates[0].prefix.as_deref(), Some("192.0.2.0/24"));
     assert!(cfg.aggregates[0].as_set);
-    // `route-map NAME` carries an unmapped note — lr's [[aggregate]]
+    // `route-map NAME` carries an unmapped note - lr's [[aggregate]]
     // has no per-aggregate route-map surface today.
     assert!(
-        dsl.contains("route-map RM-AGG — lr's aggregate block has no per-aggregate attribute hook"),
+        dsl.contains("route-map RM-AGG - lr's aggregate block has no per-aggregate attribute hook"),
         "route-map NAME must surface its own UNMAPPED note"
     );
     // The summary-only/as-set qualifiers are mapped (no UNMAPPED note
     // for them); only the route-map is unmapped.
     assert!(
-        !dsl.contains("# UNMAPPED: aggregate-address 192.0.2.0/24 — as-set"),
+        !dsl.contains("# UNMAPPED: aggregate-address 192.0.2.0/24 - as-set"),
         "as-set is no longer unmapped; only route-map is"
     );
 }
@@ -2252,7 +2252,7 @@ fn frr_aggregate_address_route_map_carries_unmapped_note() {
 fn frr_aggregate_address_outside_router_bgp_is_dropped() {
     // `aggregate-address` outside `router bgp` (e.g. at the top level)
     // is a config error in FRR. The converter must not emit a
-    // [[aggregate]] row from such a line — silently dropping it
+    // [[aggregate]] row from such a line - silently dropping it
     // matches the catch-all for other top-level noise.
     let out = translate_frr("aggregate-address 192.0.2.0/24\n");
     assert!(out.aggregates.is_empty());
@@ -2273,7 +2273,7 @@ fn frr_redistribute_ospf_into_bgp_emits_pipe_and_engines() {
     assert_eq!(rd.source.as_deref(), Some("ospf"));
     assert_eq!(rd.target.as_deref(), Some("bgp"));
     assert_eq!(rd.metric, Some(100));
-    // The pipe needs the ospf engine running — the converter emits
+    // The pipe needs the ospf engine running - the converter emits
     // `protocol "bgp,ospf"` so finalize accepts the pipe.
     assert!(
         dsl.contains("protocol \"bgp,ospf\";"),
@@ -2302,8 +2302,8 @@ fn frr_redistribute_babel_into_bgp_emits_babel_engine() {
 
 #[test]
 fn frr_redistribute_bgp_into_bgp_no_extra_engine() {
-    // A bgp→bgp pipe (FRR's `redistribute bgp` inside `router bgp`)
-    // re-originates BGP routes as locally-originated — lr supports it
+    // A bgp->bgp pipe (FRR's `redistribute bgp` inside `router bgp`)
+    // re-originates BGP routes as locally-originated - lr supports it
     // without an extra engine, so no `protocols = [...]` line.
     let dsl = render(translate_frr(
         "router bgp 64512\n\
@@ -2318,15 +2318,15 @@ fn frr_redistribute_bgp_into_bgp_no_extra_engine() {
     assert_eq!(cfg.redistributes[0].target.as_deref(), Some("bgp"));
     assert!(
         !dsl.contains("protocols = "),
-        "bgp→bgp pipe must not emit a protocols line"
+        "bgp->bgp pipe must not emit a protocols line"
     );
 }
 
 #[test]
 fn frr_redistribute_connected_maps_to_connected_source() {
-    // FRR `redistribute connected` (in `router bgp` → address-family
+    // FRR `redistribute connected` (in `router bgp` -> address-family
     // ipv4 unicast) now maps onto lr's `[[redistribute]] source =
-    // "connected" target = "bgp"` pipe — the daemon enumerates
+    // "connected" target = "bgp"` pipe - the daemon enumerates
     // kernel interface network prefixes at startup via
     // `install_connected` and pushes them through any matching
     // pipe (BIRD `redistribute direct` / FRR `redistribute connected`
@@ -2351,9 +2351,9 @@ fn frr_redistribute_connected_maps_to_connected_source() {
 
 #[test]
 fn frr_redistribute_static_maps_to_static_source() {
-    // FRR `redistribute static` (in `router bgp` → address-family
+    // FRR `redistribute static` (in `router bgp` -> address-family
     // ipv4 unicast) now maps onto lr's `[[redistribute]] source =
-    // "static" target = "bgp"` pipe — the daemon installs
+    // "static" target = "bgp"` pipe - the daemon installs
     // operator-configured `[[static.route]]` entries via
     // `install_static` and pushes them through any matching pipe
     // (BIRD `redistribute static` / FRR `redistribute static` parity).
@@ -2376,7 +2376,7 @@ fn frr_redistribute_static_maps_to_static_source() {
 
 #[test]
 fn frr_redistribute_kernel_is_still_unmapped() {
-    // FRR `redistribute kernel` (the kernel RIB — routes installed
+    // FRR `redistribute kernel` (the kernel RIB - routes installed
     // by another daemon or by `ip route add`) is a distinct concept
     // that lr does not have an injection surface for; the converter
     // still leaves it as an unmapped note so the operator sees the
@@ -2402,10 +2402,10 @@ fn frr_redistribute_kernel_is_still_unmapped() {
 
 #[test]
 fn frr_redistribute_route_map_is_unmapped() {
-    // A `redistribute … route-map NAME` whose NAME is not defined
+    // A `redistribute ... route-map NAME` whose NAME is not defined
     // anywhere in the source config: the resolver cannot look the
     // route-map up, so it carries an unmapped note that says so
-    // (and the redistribute row still lands — with an empty allow
+    // (and the redistribute row still lands - with an empty allow
     // list, which means "redistribute everything").
     let dsl = render(translate_frr(
         "router bgp 64512\n\
@@ -2433,7 +2433,7 @@ fn frr_redistribute_route_map_translates_to_allow_list() {
     // exactly `RedistributionPipe::matches`'s bit-level containment
     // check, so the converter copies the prefixes onto the pipe's
     // `allow` list. FRR permits the prefix-list to be defined after
-    // the `redistribute` line (forward reference) — the resolver
+    // the `redistribute` line (forward reference) - the resolver
     // runs only after the whole file has been scanned.
     let dsl = render(translate_frr(
         "router bgp 64512\n\
@@ -2674,7 +2674,7 @@ fn frr_redistribute_route_map_undefined_prefix_list_is_unmapped() {
     // The existing route-map reference-validation pass clears the
     // dangling `match_prefix` (pushing an unmapped note onto the
     // route-map row), and our resolver then sees the route-map has
-    // no `match_prefix` (and an unmapped clause) — both surface as
+    // no `match_prefix` (and an unmapped clause) - both surface as
     // reasons in the redistribute's unmapped note.
     let dsl = render(translate_frr(
         "router bgp 64512\n\
@@ -2787,7 +2787,7 @@ fn frr_redistribute_route_map_preserves_metric() {
 
 #[test]
 fn frr_redistribute_route_map_into_ospf_target_translates() {
-    // The route-map translation works for OSPF targets too — the
+    // The route-map translation works for OSPF targets too - the
     // resolver is target-agnostic (it only inspects the route-map
     // and prefix-list tables).
     let dsl = render(translate_frr(
@@ -2814,7 +2814,7 @@ fn frr_redistribute_into_ospf_targets_ospf() {
              redistribute bgp metric 50\n\
              !\n",
     ));
-    // OSPF target — round-trip with protocol=ospf (per corpus
+    // OSPF target - round-trip with protocol=ospf (per corpus
     // convention) but the converter still emits the bgp engine in
     // the protocols list.
     let cfg = roundtrip_ospf(&dsl);
@@ -2860,7 +2860,7 @@ fn frr_no_bgp_ebgp_requires_policy_is_silently_consumed() {
     // `no bgp ebgp-requires-policy` opts the config out of FRR's
     // traditional-profile default-deny, which is lr's
     // `ebgp_policy = "accept-all"` mode. The FRR directive must not
-    // appear as an UNMAPPED note — that would be noise, the rendered
+    // appear as an UNMAPPED note - that would be noise, the rendered
     // config carries exactly its intent.
     assert!(
         !dsl.to_lowercase().contains("ebgp-requires-policy"),
@@ -2874,11 +2874,11 @@ fn frr_no_bgp_ebgp_requires_policy_is_silently_consumed() {
 }
 
 /// FRR's traditional profile (the default, and what a config without
-/// `frr defaults` runs) keeps `bgp ebgp-requires-policy` on — a
+/// `frr defaults` runs) keeps `bgp ebgp-requires-policy` on - a
 /// policy-less eBGP peer exchanges nothing, per direction, which is
 /// lr's own `rfc8212` default. The conversion must not loosen the
 /// source's default (bgpd/bgp_vty.c
-/// `FRR_CFG_DEFAULT_BOOL(BGP_EBGP_REQUIRES_POLICY, …)`).
+/// `FRR_CFG_DEFAULT_BOOL(BGP_EBGP_REQUIRES_POLICY, ...)`).
 #[test]
 fn frr_traditional_default_keeps_rfc8212_deny() {
     let dsl = render(translate_frr(
@@ -2935,7 +2935,7 @@ fn frr_defaults_datacenter_switches_to_accept_all() {
 }
 
 /// An unknown profile name is a conversion gap, not a silent
-/// guess — the note names the statement.
+/// guess - the note names the statement.
 #[test]
 fn frr_unknown_defaults_profile_is_noted() {
     let out = translate_frr("frr defaults lab\n");
@@ -2949,7 +2949,7 @@ fn frr_unknown_defaults_profile_is_noted() {
 }
 
 /// `no bgp enforce-first-as` must win over the `router bgp` stanza's
-/// FRR default (on) — without the arm the converted config enforced
+/// FRR default (on) - without the arm the converted config enforced
 /// the exact check the source disabled (last line wins, as in FRR).
 #[test]
 fn frr_no_bgp_enforce_first_as_overrides_the_dialect_default() {
@@ -2978,8 +2978,8 @@ fn frr_no_bgp_enforce_first_as_overrides_the_dialect_default() {
 fn frr_network_with_route_map_emits_bgp_network_route_map_table() {
     // (defects.txt L75): FRR `network PREFIX route-map NAME`
     // now maps onto a `[[bgp.network_route_map]]` row + the prefix
-    // joining `networks` — the daemon applies the route-map at
-    // origination (RFC 4271 §9.1.2.1). The previous shape noted the
+    // joining `networks` - the daemon applies the route-map at
+    // origination (RFC 4271 section 9.1.2.1). The previous shape noted the
     // route-map as unmapped; the unmapped note is gone. The route-map
     // is defined in the source so the roundtrip's finalize passes.
     let dsl = render(translate_frr(
@@ -3013,7 +3013,7 @@ fn frr_network_with_route_map_emits_bgp_network_route_map_table() {
 
 #[test]
 fn frr_network_with_route_map_missing_name_notes_unmapped() {
-    // `network PREFIX route-map` without a name — the converter notes
+    // `network PREFIX route-map` without a name - the converter notes
     // the missing name instead of emitting a `[[bgp.network_route_map]]`
     // row whose `route_map` is empty (the daemon's finalize would
     // reject the empty name anyway, but surfacing it at translate time
@@ -3032,7 +3032,7 @@ fn frr_network_with_route_map_missing_name_notes_unmapped() {
         "no row emitted for a route-map with no name"
     );
     assert!(
-        dsl.contains("network 203.0.113.0/24 route-map — missing name"),
+        dsl.contains("network 203.0.113.0/24 route-map - missing name"),
         "expected unmapped note for the missing name, got:\n{dsl}"
     );
 }
@@ -3040,7 +3040,7 @@ fn frr_network_with_route_map_missing_name_notes_unmapped() {
 #[test]
 fn frr_network_without_route_map_still_emits_just_networks() {
     // A plain `network PREFIX` (no `route-map` qualifier) still
-    // joins `networks` and emits no `[[bgp.network_route_map]]` row —
+    // joins `networks` and emits no `[[bgp.network_route_map]]` row -
     // the historical behaviour is unchanged.
     let dsl = render(translate_frr(
         "router bgp 64512\n\
@@ -3085,12 +3085,12 @@ fn frr_network_route_map_with_route_map_definition_round_trips() {
     );
     // The route-map definition lands on `cfg.route_maps` (the daemon
     // parser accepts `[[route-map]]` rows). The finalize step
-    // succeeds — pin that.
+    // succeeds - pin that.
     cfg.finalize()
         .expect("finalize accepts the round-tripped config");
 }
 
-// ---- RFC 4271 §5.1.6 + RFC 4456 §8: BIRD attribute renames ----
+// ---- RFC 4271 section 5.1.6 + RFC 4456 section 8: BIRD attribute renames ----
 
 /// BIRD's `bgp_atomic_aggregate`, `bgp_originator_id` and
 /// `bgp_cluster_list` attributes rename to lr's dotted spellings and
@@ -3138,13 +3138,13 @@ protocol bgp rr_client {
         body.contains("bgp.originator_id == 10.0.0.1"),
         "body: {body}"
     );
-    // `defined()` and `~` survive verbatim — they share spelling
+    // `defined()` and `~` survive verbatim - they share spelling
     // between BIRD and lr.
     assert!(body.contains("defined(bgp.cluster_list)"), "body: {body}");
     assert!(body.contains("10.0.0.1 ~ bgp.cluster_list"), "body: {body}");
 }
 
-// ---- RFC 9234 §3.1: BIRD attribute rename for OTC ----
+// ---- RFC 9234 section 3.1: BIRD attribute rename for OTC ----
 
 /// BIRD's `bgp_otc` attribute renames to lr's `bgp.otc` and the body
 /// compiles in the lr filter DSL. The two arms mirror the canonical
@@ -3184,7 +3184,7 @@ protocol bgp customer {
     // BIRD `=` for equality swapped to lr `==`.
     assert!(body.contains("bgp.otc == 0"), "body: {body}");
     assert!(body.contains("bgp.otc != 0"), "body: {body}");
-    // `defined()` survives verbatim — it shares spelling between
+    // `defined()` survives verbatim - it shares spelling between
     // BIRD and lr.
     assert!(body.contains("defined(bgp.otc)"), "body: {body}");
 }
@@ -3223,12 +3223,12 @@ protocol bgp customer {
     // BIRD `=` for equality swapped to lr `==`.
     assert!(body.contains("bgp.aigp == 0"), "body: {body}");
     assert!(body.contains("bgp.aigp < 100"), "body: {body}");
-    // `defined()` survives verbatim — it shares spelling between
+    // `defined()` survives verbatim - it shares spelling between
     // BIRD and lr.
     assert!(body.contains("defined(bgp.aigp)"), "body: {body}");
 }
 
-// ---- RFC 4271 §5.1.7: BIRD attribute rename for AGGREGATOR ----
+// ---- RFC 4271 section 5.1.7: BIRD attribute rename for AGGREGATOR ----
 
 /// BIRD's `bgp_aggregator` attribute renames to lr's
 /// `bgp.aggregator.asn` and the body compiles in the lr filter DSL.
@@ -3265,21 +3265,21 @@ protocol bgp customer {
     let body = cfg.filters[0].body.as_deref().unwrap_or("");
     // BIRD spelling is gone.
     assert!(!body.contains("bgp_aggregator"), "body: {body}");
-    // lr spelling is present — the canonical probe for `defined()`.
+    // lr spelling is present - the canonical probe for `defined()`.
     assert!(body.contains("bgp.aggregator.asn"), "body: {body}");
     // BIRD `=` for equality swapped to lr `==`.
     assert!(body.contains("bgp.aggregator.asn == 0"), "body: {body}");
-    // `defined()` survives verbatim — it shares spelling between
+    // `defined()` survives verbatim - it shares spelling between
     // BIRD and lr.
     assert!(body.contains("defined(bgp.aggregator.asn)"), "body: {body}");
 }
 
-// ---- RFC 6514 §5: BIRD attribute rename for PMSI Tunnel ----
+// ---- RFC 6514 section 5: BIRD attribute rename for PMSI Tunnel ----
 
 /// BIRD's `bgp_pmsi_tunnel` attribute renames to lr's
 /// `bgp.pmsi_tunnel` and the body compiles in the lr filter DSL.
 /// The canonical BIRD idiom is `defined(bgp_pmsi_tunnel)` ("does
-/// the route carry a PMSI Tunnel binding — i.e. is it an MVPN
+/// the route carry a PMSI Tunnel binding - i.e. is it an MVPN
 /// A-D route?"); the rename maps it to `defined(bgp.pmsi_tunnel)`,
 /// which is faithful because BIRD exposes the attribute as an
 /// opaque bytestring (`EAF_TYPE_OPAQUE` + `T_ENUM_EMPTY`) and lr's
@@ -3313,15 +3313,16 @@ protocol bgp customer {
     assert!(!body.contains("bgp_pmsi_tunnel"), "body: {body}");
     // lr spelling is present.
     assert!(body.contains("bgp.pmsi_tunnel"), "body: {body}");
-    // `defined()` survives verbatim — it shares spelling between
+    // `defined()` survives verbatim - it shares spelling between
     // BIRD and lr.
     assert!(body.contains("defined(bgp.pmsi_tunnel)"), "body: {body}");
     assert!(body.contains("!defined(bgp.pmsi_tunnel)"), "body: {body}");
 }
 
-// ---- RFC 4456 §3 + §10: route-reflector wiring (BIRD + FRR) ----
+// ---- RFC 4456 section 3 + section 10: route-reflector wiring (BIRD + FRR)
+// ----
 
-/// BIRD's `rr client;` directive (RFC 4456 §3) maps onto the per-peer
+/// BIRD's `rr client;` directive (RFC 4456 section 3) maps onto the per-peer
 /// `route_reflector_client = true` TOML key. Without it the converter
 /// would push the line to `# UNMAPPED:`, forcing the operator to
 /// hand-migrate every RR-client peer; with it a BIRD config carrying
@@ -3382,17 +3383,17 @@ protocol bgp non_client {
         "expected `route_reflector_client true;` in rendered DSL:\n{dsl}"
     );
     // The unmapped list must NOT keep the original `rr client;`
-    // line as a fallback note — the directive mapped successfully.
+    // line as a fallback note - the directive mapped successfully.
     assert!(
         !dsl.contains("# UNMAPPED: rr client"),
         "rr client should not appear as UNMAPPED:\n{dsl}"
     );
 }
 
-/// BIRD's `route reflector cluster_id A.B.C.D;` (RFC 4456 §10) maps
+/// BIRD's `route reflector cluster_id A.B.C.D;` (RFC 4456 section 10) maps
 /// onto the router-wide `[bgp] route_reflector_cluster_id` key. The
 /// directive appears inside a `protocol bgp` stanza in BIRD, but lr
-/// keys it off the `[bgp]` global — last write wins when the source
+/// keys it off the `[bgp]` global - last write wins when the source
 /// has multiple RR-client peers, mirroring BIRD's own router-wide
 /// effective cluster id. `cluster_id 0.0.0.0` is BIRD's spelling for
 /// "use the local router id", which is lr's default fall-through too;
@@ -3447,7 +3448,7 @@ protocol bgp rr_client_a {
     ));
     let cfg = roundtrip(&dsl);
     // 0.0.0.0 is BIRD's "fall back to the local router id" spelling,
-    // which is also lr's default — no key needs to be emitted.
+    // which is also lr's default - no key needs to be emitted.
     assert_eq!(
         cfg.route_reflector_cluster_id, None,
         "cluster_id 0.0.0.0 must not be emitted as a key"
@@ -3458,9 +3459,9 @@ protocol bgp rr_client_a {
     );
 }
 
-/// FRR's `bgp cluster-id A.B.C.D` (RFC 4456 §10) maps onto the
+/// FRR's `bgp cluster-id A.B.C.D` (RFC 4456 section 10) maps onto the
 /// router-wide `[bgp] route_reflector_cluster_id` key. The integer
-/// form FRR also accepts (`bgp cluster-id 16843009`) does not map —
+/// form FRR also accepts (`bgp cluster-id 16843009`) does not map -
 /// lr keeps the IPv4-dotted-quad spelling and surfaces the original
 /// line as `# UNMAPPED:` so the operator can convert it manually.
 #[test]
@@ -3516,7 +3517,7 @@ router bgp 64512
     );
 }
 
-/// FRR's `neighbor ADDR route-reflector-client` (RFC 4456 §3), which
+/// FRR's `neighbor ADDR route-reflector-client` (RFC 4456 section 3), which
 /// FRR only allows inside an `address-family` block, maps onto the
 /// per-peer `route_reflector_client = true` config key. Without it
 /// the directive would land in `# UNMAPPED:` like the `bgp cluster-id`
@@ -3578,21 +3579,21 @@ router bgp 64512
 /// once dropped five converter-reachable fields
 /// (`route_reflector_cluster_id`, `route_reflector_client`,
 /// `shutdown`, `summary_only`, `as_set`) and the loader-level
-/// round-trips never noticed — they only check "loads and finalizes".
+/// round-trips never noticed - they only check "loads and finalizes".
 /// This pins field-level IR equality: a dropped key fails here with
 /// a struct diff, so compat mode can never silently run a degraded
 /// config relative to what `lr translate` prints.
 fn assert_dsl_is_ir_complete(out: &super::ConfigOut) {
     let (built, notes) = super::to_daemon_config(out).expect("to_daemon_config");
     let dsl = super::render_dsl(out).expect("render_dsl");
-    // The same seed `to_daemon_config` builds on — the emitter omits
+    // The same seed `to_daemon_config` builds on - the emitter omits
     // keys equal to the shipped defaults, so the re-parse must start
     // from those defaults for the omitted keys to land back on the
     // built values.
     let mut parsed = DaemonConfig::with_defaults();
     crate::config_dsl::parse_dsl_text(&dsl, None, &mut parsed)
         .unwrap_or_else(|e| panic!("generated DSL must parse: {e}\n---\n{dsl}"));
-    assert_eq!(built, parsed, "IR must survive ConfigOut → DSL → IR");
+    assert_eq!(built, parsed, "IR must survive ConfigOut -> DSL -> IR");
     // The rendered banner carries every note exactly once.
     for note in &notes {
         let needle = format!("# UNMAPPED: {note}");
@@ -3710,7 +3711,7 @@ fn frr_kitchen_sink_dsl_is_ir_complete() {
 
 #[test]
 fn hold_time_past_the_u16_ceiling_fails_the_conversion() {
-    // RFC 4271 §4.2 caps the Hold Time at 65535 seconds; a source
+    // RFC 4271 section 4.2 caps the Hold Time at 65535 seconds; a source
     // value past the ceiling cannot be honoured, and the daemon's
     // loader would reject the equivalent key the same way. The
     // conversion fails loudly naming the peer instead of silently
@@ -3814,7 +3815,7 @@ fn frr_attribute_unchanged_with_as_path_stays_visible() {
              neighbor 10.0.0.2 remote-as 64513\n\
              neighbor 10.0.0.2 attribute-unchanged as-path next-hop\n",
     ));
-    // as-path freezing has no lr equivalent — the line stays visible
+    // as-path freezing has no lr equivalent - the line stays visible
     // as an UNMAPPED note instead of being narrowed to the
     // next-hop half.
     assert!(
@@ -3881,7 +3882,7 @@ fn bird_next_hop_preserve_is_the_newer_spelling_of_keep() {
 
 // -----------------------------------------------------------------------
 // BIRD include expansion (the reference implementation resolves the
-// directive lexically, before any parsing — conf/cf-lex.l)
+// directive lexically, before any parsing - conf/cf-lex.l)
 // -----------------------------------------------------------------------
 
 /// A scratch directory the test fills with BIRD include files; the
@@ -3923,7 +3924,7 @@ impl Drop for IncludeLab {
 #[test]
 fn bird_include_splices_the_referenced_files_at_the_directive() {
     // The standing BIRD deployment shape: a top-level config that
-    // pulls its whole peer table from `include "peers/*.conf"` —
+    // pulls its whole peer table from `include "peers/*.conf"` -
     // alphabetical order, exactly as BIRD's glob(3) call delivers.
     let lab = IncludeLab::new("glob");
     lab.write(
@@ -3969,7 +3970,7 @@ fn bird_include_resolves_relative_to_the_including_file() {
 #[test]
 fn bird_include_missing_plain_file_is_an_error() {
     // BIRD answers an unreadable non-glob include with a
-    // configuration error — the conversion must refuse rather than
+    // configuration error - the conversion must refuse rather than
     // silently produce a daemon missing the included peers.
     let lab = IncludeLab::new("missing");
     let err = expand_bird_includes_source("include \"not-there.conf\";\n", &lab.dir)
@@ -3980,7 +3981,7 @@ fn bird_include_missing_plain_file_is_an_error() {
 #[test]
 fn bird_include_glob_matching_nothing_stays_silent() {
     // A glob with no matches is not an error in BIRD (the glob(3)
-    // path returns without complaint) — the conversion must keep
+    // path returns without complaint) - the conversion must keep
     // loading, with nothing from the empty pattern.
     let lab = IncludeLab::new("empty-glob");
     lab.write(
@@ -4010,13 +4011,13 @@ fn bird_include_cycle_is_an_error_at_the_depth_cap() {
 fn bird_include_without_a_source_note_is_visible() {
     // Inline text (no file to resolve against): the include line
     // stays in the parse and surfaces as an unmapped note instead of
-    // vanishing — the operator must see that referenced content is
+    // vanishing - the operator must see that referenced content is
     // absent from the conversion.
     let dsl = render(translate_bird(
         "router id 10.0.0.1;\ninclude \"peers/*.conf\";\n",
     ));
     assert!(
-        dsl.contains("include \"peers/*.conf\" — not expanded"),
+        dsl.contains("include \"peers/*.conf\" - not expanded"),
         "the note names the include: {dsl}"
     );
 }
@@ -4034,7 +4035,7 @@ fn bird_include_inside_a_stanza_notes_on_the_peer() {
          }\n",
     ));
     assert!(
-        dsl.contains("peer uplink: include \"common.conf\" — not expanded"),
+        dsl.contains("peer uplink: include \"common.conf\" - not expanded"),
         "the note lands on the peer: {dsl}"
     );
 }
@@ -4042,8 +4043,8 @@ fn bird_include_inside_a_stanza_notes_on_the_peer() {
 #[test]
 fn bird_include_ignores_comment_and_separator_noise() {
     // The directive line needs its semicolon (the lexer rule ends in
-    // `;`). Comments are stripped before the pattern is read — the
-    // same `strip_comments` pass the expansion runs — so a comment
+    // `;`). Comments are stripped before the pattern is read - the
+    // same `strip_comments` pass the expansion runs - so a comment
     // before the semicolon leaves the directive unterminated, exactly
     // as in BIRD's lexer.
     assert_eq!(
@@ -4107,7 +4108,7 @@ fn bird_template_bpg_maps_to_peer_template_and_extends() {
     // The standing BIRD idiom for many similarly configured peers:
     // common keys in a `template bgp`, per-peer overrides in each
     // `protocol bgp NAME from TEMPLATE`. The conversion keeps the
-    // structure — `peer-template` + `extends` — and the daemon's
+    // structure - `peer-template` + `extends` - and the daemon's
     // finalize performs the same most-specific-wins merge BIRD's
     // proto_copy_config does.
     let dsl = render(translate_bird(
@@ -4137,7 +4138,7 @@ fn bird_template_bpg_maps_to_peer_template_and_extends() {
     assert_eq!(cfg.peers.len(), 2);
     for peer in &cfg.peers {
         // The template's NEXT_HOP policy flows into both peers at
-        // finalize — the same merge BIRD's instantiation performs —
+        // finalize - the same merge BIRD's instantiation performs -
         // and the inheritance is resolved away.
         assert_eq!(peer.next_hop_self, Some(true));
         assert_eq!(peer.extends, None, "finalize resolves the inheritance");
@@ -4183,8 +4184,8 @@ fn bird_template_from_template_chains() {
 
 #[test]
 fn bird_unnamed_template_carries_an_ignored_note() {
-    // `template bgp { … }` without a name gets a BIRD-generated name
-    // nothing in the file can reference — the conversion notes it
+    // `template bgp { ... }` without a name gets a BIRD-generated name
+    // nothing in the file can reference - the conversion notes it
     // instead of emitting a peer-template no peer can extend.
     let dsl = render(translate_bird("template bgp {\n hold time 30;\n }\n"));
     assert!(
@@ -4210,7 +4211,7 @@ fn bird_template_of_another_protocol_is_noted() {
 fn bird_from_reference_that_is_not_a_template_is_noted() {
     // `from` may only name a mapped template in the conversion: a
     // reference to anything else drops its extends (the generated
-    // DSL must stay loadable — finalize fails on unknown names) and
+    // DSL must stay loadable - finalize fails on unknown names) and
     // notes the loss.
     let dsl = render(translate_bird(
         "protocol bgp weird from nowhere {\n\
@@ -4270,7 +4271,7 @@ fn bird_ospf_v2_marker_and_plain_form_stay_on_v2() {
 #[test]
 fn bird_ospf_v3_and_v2_in_one_config_note_the_conflict() {
     // lr runs one OSPF engine per process: the first version wins
-    // and the mixed config is noted — the operator must split the
+    // and the mixed config is noted - the operator must split the
     // daemon rather than trust the merged interface tables.
     let dsl = render(translate_bird(
         "protocol ospf v3 {\n}\nprotocol ospf v2 {\n}\n",
@@ -4286,7 +4287,7 @@ fn bird_ospf_v3_and_v2_in_one_config_note_the_conflict() {
 fn bird_ospf_instance_id_maps_per_interface_and_default() {
     // BIRD's per-interface `interface "eth0" instance 5 { }` suffix
     // and the protocol-level `instance id 3;` default both map onto
-    // the v3 `[[ospf.interface]] instance_id` (RFC 5340 §A.3.1 — the
+    // the v3 `[[ospf.interface]] instance_id` (RFC 5340 section A.3.1 - the
     // per-interface suffix wins over the protocol-level default).
     let dsl = render(translate_bird(
         r#"
@@ -4325,7 +4326,7 @@ protocol ospf v3 backbone {
     assert!(!dsl.contains("no lr equivalent"), "nothing noted: {dsl}");
 
     // A v2 stanza's `instance id` is the RFC 6549 multi-instance
-    // reading — out of scope, noted instead of silently dropped.
+    // reading - out of scope, noted instead of silently dropped.
     let dsl = render(translate_bird(
         r#"
 protocol ospf v2 internal {

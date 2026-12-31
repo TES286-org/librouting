@@ -118,7 +118,7 @@ fn as_path_and_communities_round_trip() {
     assert_eq!(&got[6..], &[1, 2, 3]);
 
     // Extended communities: a four-octet-AS route target in the
-    // non-transitive spelling (kind 0x42), AS 64512, local 5 — the
+    // non-transitive spelling (kind 0x42), AS 64512, local 5 - the
     // six value octets in wire order.
     assert_eq!(
         unsafe { lr_route_add_ext_community(r, 0x42, 0x02, [0, 0, 0xFC, 0x00, 0, 5].as_ptr()) },
@@ -144,7 +144,7 @@ fn as_path_and_communities_round_trip() {
 
 #[test]
 fn route_clone_is_independent() {
-    // Clone: an independent handle — mutating the original never
+    // Clone: an independent handle - mutating the original never
     // changes the clone, and each side frees its own handle.
     let r = v4_route([198, 51, 100, 0], 24);
     assert_eq!(unsafe { lr_route_set_metric(r, 42) }, 0);
@@ -251,8 +251,8 @@ fn prefix_list_frr_ge_le_defaults() {
     // (the natural zero-initialized ge/le) matches the prefix length
     // exactly; `ge` alone widens to the family maximum; `le = 255`
     // means no upper bound. The old shape copied ge/le verbatim, so
-    // the zero-initialized spelling produced [0, 0] — a window that
-    // never matches — and `ge = 0, le = 255` matched every length.
+    // the zero-initialized spelling produced [0, 0] - a window that
+    // never matches - and `ge = 0, le = 255` matched every length.
     let p8 = {
         let mut p = lr_prefix_t {
             addr: [0u8; 16],

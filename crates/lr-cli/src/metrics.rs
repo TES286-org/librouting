@@ -10,7 +10,7 @@
 //!
 //! No HTTP dependency is pulled in: the request line is parsed by
 //! hand (the only methods the daemon answers are `GET /metrics` and
-//! `GET /` — every other request gets a `404`). This mirrors the
+//! `GET /` - every other request gets a `404`). This mirrors the
 //! project's stance on `api.rs` (hand-rolled server, no `tokio` /
 //! `hyper` dependency) and keeps the release-archive binary surface
 //! unchanged.
@@ -21,7 +21,7 @@
 //! own short-lived thread so a slow client cannot hold the metrics
 //! endpoint hostage.
 //!
-//! Unlike `api.rs` (which switches transport per platform — Unix
+//! Unlike `api.rs` (which switches transport per platform - Unix
 //! domain socket on Unix, named pipe on Windows), the metrics
 //! endpoint binds a plain TCP listener. `std::net::TcpListener` is
 //! available on every target the workspace supports, so the metrics
@@ -35,7 +35,7 @@
 //! | Metric                       | Type    | Labels                          | Source                                   |
 //! | ---------------------------- | ------- | ------------------------------- | ---------------------------------------- |
 //! | `lr_info`                    | gauge=1 | `version`, `local_as`, `peer_as`, `router_id`, `config_path`, `config_dialect` | daemon identity (for join queries)  |
-//! | `lr_uptime_seconds`          | gauge   | —                               | `Instant::elapsed()` since `spawn`       |
+//! | `lr_uptime_seconds`          | gauge   | -                               | `Instant::elapsed()` since `spawn`       |
 //! | `lr_sessions_total`          | gauge   | `kind`, `state`                 | `session_summaries()` count per (kind, state) |
 //! | `lr_established_sessions`    | gauge   | `kind`                          | `session_summaries().established` count |
 //! | `lr_session_up`              | gauge=0/1 | `kind`, `session`, `peer`     | per-session established flag            |
@@ -44,23 +44,23 @@
 //! | `lr_session_negotiated_hold_time_seconds` | gauge | `kind`, `session`, `peer` | per-session negotiated hold time     |
 //! | `lr_session_last_keepalive_received_ms` | gauge | `kind`, `session`, `peer` | per-session `SessionStats::last_keepalive_received_ms` (BGP only) |
 //! | `lr_session_last_error`     | gauge=1 | `kind`, `session`, `peer`, `error_kind` | per-session last error kind (one series holds 1, the rest 0) |
-//! | `lr_rib_entries`             | gauge   | —                               | `rib_len()`                              |
+//! | `lr_rib_entries`             | gauge   | -                               | `rib_len()`                              |
 //! | `lr_rib_entries_by_protocol` | gauge  | `protocol`                      | `len_by_protocol()` (the shards' running counts) |
 //! | `lr_adj_rib_in_entries`      | gauge   | `kind`                          | sum of `adj_rib_in_len` per kind         |
-//! | `lr_aggregates_count`        | gauge   | —                               | `aggregate_prefixes().len()`              |
-//! | `lr_static_routes_count`     | gauge   | —                               | `static_routes().len()`                   |
-//! | `lr_originated_routes_count` | gauge   | —                               | `originated_keys().len()`                 |
+//! | `lr_aggregates_count`        | gauge   | -                               | `aggregate_prefixes().len()`              |
+//! | `lr_static_routes_count`     | gauge   | -                               | `static_routes().len()`                   |
+//! | `lr_originated_routes_count` | gauge   | -                               | `originated_keys().len()`                 |
 //! | `lr_bgp_updates_total`      | counter | `session`, `peer`, `direction`  | `SessionSummary::updates_received/sent` per BGP session (legacy; see `lr_bgp_messages_total{type="update"}` for the comprehensive view) |
 //! | `lr_bgp_messages_total`     | counter | `session`, `peer`, `type`, `direction` | `SessionSummary::message_stats` per BGP session (open/update/notification/keepalive/route_refresh) |
-//! | `lr_roa_entries`             | gauge   | —                               | `RoaStore::len()` (when present)        |
-//! | `lr_event_bus_published_total` | counter | —                            | `EventBus::published_total` |
-//! | `lr_event_bus_dropped_total`  | counter | —                              | `EventBus::dropped_total`  |
-//! | `lr_process_resident_bytes` | gauge   | —                               | `/proc/self/status` VmRSS (Linux only) |
-//! | `lr_process_virtual_bytes`  | gauge   | —                               | `/proc/self/status` VmSize (Linux only) |
+//! | `lr_roa_entries`             | gauge   | -                               | `RoaStore::len()` (when present)        |
+//! | `lr_event_bus_published_total` | counter | -                            | `EventBus::published_total` |
+//! | `lr_event_bus_dropped_total`  | counter | -                              | `EventBus::dropped_total`  |
+//! | `lr_process_resident_bytes` | gauge   | -                               | `/proc/self/status` VmRSS (Linux only) |
+//! | `lr_process_virtual_bytes`  | gauge   | -                               | `/proc/self/status` VmSize (Linux only) |
 //! | `lr_filter_eval_duration_seconds` | histogram | `direction`, `filter`      | `FilterMetricsRegistry` (when present)  |
 //!
 //! The exporter is **opt-in** (default off, like `api_socket`):
-//! `--metrics-addr 127.0.0.1:9119` / top-level `metrics_addr = "…"`.
+//! `--metrics-addr 127.0.0.1:9119` / top-level `metrics_addr = "..."`.
 //!
 //! The histogram series is emitted only when a registry was wired in
 //! (BGP daemon with `--metrics-addr`); recording is likewise gated on
@@ -72,13 +72,13 @@ use std::sync::{Arc, RwLock};
 
 use lr_router::DefaultRouter;
 
-/// A fixed-bucket duration histogram recorded through atomics — no
+/// A fixed-bucket duration histogram recorded through atomics - no
 /// locks on the recording path (the filter hooks run per route).
 ///
 /// The bucket upper bounds are nanosecond values chosen around the
-/// measured filter-VM hot path (60–430 ns per evaluation
+/// measured filter-VM hot path (60-430 ns per evaluation
 /// for the standard shapes, low microseconds for set-heavy filters):
-/// 100 ns … 10 ms plus the implicit `+Inf` bucket. Fixed bounds keep
+/// 100 ns ... 10 ms plus the implicit `+Inf` bucket. Fixed bounds keep
 /// `DurationHistogram` a single allocation-free struct that can be
 /// shared as `Arc` between the hooks and the exporter thread.
 ///
@@ -94,9 +94,9 @@ pub struct DurationHistogram {
 
 /// One filter series' runtime statistics: the evaluation-latency
 /// histogram plus the reject counter. A filter that rejects a route
-/// drops it silently otherwise — the verdict is `Drop` and the reason
-/// a `reject "…"` statement carried never reaches any operator
-/// surface — so the counter is the rate an embedder's scraper alerts
+/// drops it silently otherwise - the verdict is `Drop` and the reason
+/// a `reject "..."` statement carried never reaches any operator
+/// surface - so the counter is the rate an embedder's scraper alerts
 /// on and the one-time warn (claimed through
 /// [`Self::claim_reject_warn_slot`]) is the sample that names a
 /// prefix and a reason.
@@ -181,15 +181,15 @@ impl DurationHistogram {
 
     /// Render the Prometheus lines for this histogram (bucket, sum,
     /// count) under one label set. `labels` is a pre-rendered
-    /// `{k="v",…}` fragment (possibly empty); the `le` label is
+    /// `{k="v",...}` fragment (possibly empty); the `le` label is
     /// appended per bucket line.
     fn render(&self, out: &mut String, metric: &str, labels: &str) {
         use std::fmt::Write as _;
-        // The label-set shape differs between "no labels" (`{le=…}`)
-        // and "some labels" (`{…,le=…}`): the `le` label joins the
+        // The label-set shape differs between "no labels" (`{le=...}`)
+        // and "some labels" (`{...,le=...}`): the `le` label joins the
         // existing set with a comma *inside* the braces (the incoming
-        // fragment carries its own `{…}`), so strip the closing brace
-        // and let the format string re-add `le=…}`.
+        // fragment carries its own `{...}`), so strip the closing brace
+        // and let the format string re-add `le=...}`.
         let open = if labels.is_empty() {
             "{".to_string()
         } else {
@@ -208,7 +208,7 @@ impl DurationHistogram {
         // The `+Inf` bucket closes the series: its value equals
         // `_count`, which is how `histogram_quantile` and tools like
         // `promtool check metrics` verify the cumulative buckets add
-        // up. Samples above the highest finite bound (they exist —
+        // up. Samples above the highest finite bound (they exist -
         // `record` counts them in `count`/`sum` but no finite bucket)
         // land here.
         let _ = writeln!(out, "{metric}_bucket{open}le=\"+Inf\"}} {count}");
@@ -233,7 +233,7 @@ fn format_secs(ns: u64) -> String {
 }
 
 /// Which side of the import/export pipeline a filter evaluation
-/// belongs to — the histogram label value.
+/// belongs to - the histogram label value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FilterDirection {
     Import,
@@ -262,7 +262,7 @@ impl FilterDirection {
 /// exposition context.
 ///
 /// The internal `__roa_validate` filter registers like any user
-/// filter — its latency is the ROA-validation cost, which is exactly
+/// filter - its latency is the ROA-validation cost, which is exactly
 /// what an operator debugging slow imports wants to see separated
 /// from the user policy.
 pub struct FilterMetricsRegistry {
@@ -287,7 +287,7 @@ impl FilterMetricsRegistry {
         stats
     }
 
-    /// The statistics for one (direction, filter) series — the series
+    /// The statistics for one (direction, filter) series - the series
     /// [`Self::register`] would append, reusing the existing entry
     /// when the name is already registered. A reload that rebuilds a
     /// built-in hook (the ROA validation changing its action) hands
@@ -333,7 +333,7 @@ impl FilterMetricsRegistry {
         }
         // The reject counter is the operator's view of what a filter
         // dropped: `Drop` verdicts are silent on every other surface
-        // (the reason a `reject "…"` statement carried reaches only
+        // (the reason a `reject "..."` statement carried reaches only
         // the one-time warn), so the per-series rate lives here.
         let _ = writeln!(
             out,
@@ -363,7 +363,7 @@ impl Default for FilterMetricsRegistry {
 /// Mirrors [`crate::api::ApiContext`] in shape so a caller can build
 /// both from the same `Runtime` snapshot. The `roa_len` closure is
 /// optional because the daemon's `Runtime` struct does not yet carry
-/// a `RoaStore` reference for every engine — when `None`, the
+/// a `RoaStore` reference for every engine - when `None`, the
 /// `lr_roa_entries` metric is omitted (rather than emitting a
 /// misleading zero).
 ///
@@ -372,7 +372,7 @@ impl Default for FilterMetricsRegistry {
 pub struct MetricsContext {
     pub info: MetricsInfo,
     pub router: Arc<RwLock<DefaultRouter>>,
-    /// The shared Loc-RIB handle (issue #101 — the multi-threaded RIB
+    /// The shared Loc-RIB handle (issue #101 - the multi-threaded RIB
     /// read path): `lr_rib_entries` and the per-protocol route counts
     /// read through the per-family shard locks instead of the
     /// router's `RwLock`, so a scrape never waits behind the
@@ -385,26 +385,26 @@ pub struct MetricsContext {
     /// up (a non-zero drop rate).
     pub event_bus: lr_router::event_bus::EventBus,
     pub running: Arc<AtomicBool>,
-    /// Optional ROA store size reader. `None` → the
+    /// Optional ROA store size reader. `None` -> the
     /// `lr_roa_entries` metric is omitted. The closure must be cheap
-    /// (a single `Arc<RoaStore>::len()` under no lock — the store is
+    /// (a single `Arc<RoaStore>::len()` under no lock - the store is
     /// already `Arc`-swapped atomically, so reads are lock-free).
     pub roa_len: Option<Box<dyn Fn() -> usize + Send + Sync>>,
-    /// Per-filter evaluation histograms. `None` →
+    /// Per-filter evaluation histograms. `None` ->
     /// the `lr_filter_eval_duration_seconds` block is omitted. Built
     /// by the BGP daemon when `--metrics-addr` is configured and
     /// shared with the import/export filter hooks, which record into
     /// it only when it exists.
     pub filter_metrics: Option<Arc<FilterMetricsRegistry>>,
     /// Human-readable label per session handle (the `peer` label of
-    /// `lr_bgp_updates_total`): the BGP daemon maps handle →
+    /// `lr_bgp_updates_total`): the BGP daemon maps handle ->
     /// configured peer name/address. Falls back to `"?"` for
     /// sessions without a label (non-BGP daemons never emit BGP
     /// series, so the fallback is cosmetic).
     pub session_label: Box<dyn Fn(u64) -> String + Send + Sync>,
     /// Live speaker identity `(local_as, router_id)` reader. When
     /// present, every scrape overlays the values it returns onto
-    /// `MetricsInfo`'s `local_as` / `router_id` — the BGP engine's
+    /// `MetricsInfo`'s `local_as` / `router_id` - the BGP engine's
     /// reload updates the underlying runtime state on a
     /// speaker-identity change, and the `lr_info` labels must never
     /// serve the pre-reload identity. `None` for daemon modes without
@@ -441,7 +441,7 @@ mod imp {
     use std::thread;
     use std::time::Duration;
 
-    /// Everything a connection thread needs to render one scrape —
+    /// Everything a connection thread needs to render one scrape -
     /// the [`MetricsContext`] fields, re-shaped for sharing across
     /// the accept loop and its per-connection threads (every field
     /// `Arc`-cloned once per accepted connection).
@@ -486,7 +486,7 @@ mod imp {
             let rib_len = rib.len();
             // Group Loc-RIB best paths by `Route::protocol`'s
             // BIRD-style name (the same one `show routes count`
-            // uses — kept in lockstep via the shared
+            // uses - kept in lockstep via the shared
             // `bird_name()` accessor so the two surfaces never
             // drift). The shard maintains the per-protocol totals at
             // install time, so the scrape reads a small map per
@@ -498,7 +498,7 @@ mod imp {
             // `originated_keys` are all `pub` on `DefaultRouter`
             // (the `RouterInstance` trait only carries the
             // runtime-Loc-RIB accessors, but the configuration
-            // helpers are intrinsic to the concrete type — they
+            // helpers are intrinsic to the concrete type - they
             // walk the daemon's `static_routes` / `aggregates`
             // / `originated` tables, not the Loc-RIB).
             let aggregates_count = r.aggregate_prefixes().len() as u64;
@@ -535,7 +535,7 @@ mod imp {
         let has_roa = ctx.roa_len.is_some();
         let roa_len: Arc<dyn Fn() -> usize + Send + Sync> = match ctx.roa_len {
             Some(f) => Arc::from(f),
-            // Placeholder — only called when `has_roa` is true, so the
+            // Placeholder - only called when `has_roa` is true, so the
             // value here is never observed by a scrape.
             None => Arc::new(|| 0),
         };
@@ -576,7 +576,7 @@ mod imp {
 
     /// Upper bound on the HTTP request line. A connection that drips
     /// bytes without ever ending its line stops at this cap instead of
-    /// growing the buffer without bound — the same discipline the
+    /// growing the buffer without bound - the same discipline the
     /// runtime API applies to its command line. Anything a real
     /// scraper sends (`GET /metrics HTTP/1.0`) fits two orders of
     /// magnitude under it. Each connection runs on its own thread, so
@@ -594,7 +594,7 @@ mod imp {
         // counted one by one: `BufReader::read_line` discards an
         // unterminated partial when the read times out, so a drip-fed
         // line never trips a cap through it. Raw reads keep every
-        // byte, count it, and stop at the first newline or the cap —
+        // byte, count it, and stop at the first newline or the cap -
         // whichever comes first. A stalled connection (no bytes for
         // ~2.5 s across four timeout rounds) is dropped, and a request
         // line that reaches the cap without ending is answered with
@@ -688,7 +688,7 @@ mod imp {
         // FIN), and a client mid-`read_to_end` sees
         // `ConnectionReset` instead of the response. The request
         // line's read may already have consumed header bytes past the
-        // first newline (a scrape usually arrives as one write) —
+        // first newline (a scrape usually arrives as one write) -
         // those buffered bytes are drained first, then the socket
         // supplies the rest. The loop consumes through the
         // blank-line terminator; the byte cap and the read timeout
@@ -741,7 +741,7 @@ mod imp {
     /// Render the Prometheus text exposition format. The body is
     /// built into a `String` under a single read-lock acquisition
     /// (so the lock is held for microseconds, not for the duration
-    /// of the network write — same contract as `api.rs`'s `status`
+    /// of the network write - same contract as `api.rs`'s `status`
     /// handler).
     fn render_metrics(state: &ScrapeState) -> String {
         let ScrapeState {
@@ -772,14 +772,14 @@ mod imp {
         };
         // Snapshot everything we need from the router under one
         // read-lock acquisition. The lock is held for microseconds
-        // (no I/O while it's held — same contract as `api.rs`'s
+        // (no I/O while it's held - same contract as `api.rs`'s
         // `status` handler). Per-session labels are looked up after
         // the lock release; the closure is `Send + Sync` and does
         // not need the router lock.
         let snap = match router.read() {
             Ok(r) => RenderSnapshot::collect(&r, rib, *started),
             Err(_) => {
-                // Router lock poisoned — emit a minimal body so the
+                // Router lock poisoned - emit a minimal body so the
                 // scrape does not hang. Prometheus treats `up=0` as
                 // the "target is down" signal; we still emit `lr_info`
                 // and `lr_uptime_seconds` so the operator can identify
@@ -802,7 +802,7 @@ mod imp {
 
         let mut out = String::with_capacity(4096);
 
-        // lr_info — identity gauge (always 1). Useful for `sum by
+        // lr_info - identity gauge (always 1). Useful for `sum by
         // (version)` queries that join against the daemon's release.
         writeln!(out, "# HELP lr_info librouting daemon identity (always 1).").ok();
         writeln!(out, "# TYPE lr_info gauge").ok();
@@ -818,12 +818,12 @@ mod imp {
         )
         .ok();
 
-        // lr_uptime_seconds — daemon uptime since metrics thread spawn.
+        // lr_uptime_seconds - daemon uptime since metrics thread spawn.
         writeln!(out, "# HELP lr_uptime_seconds Daemon uptime in seconds.").ok();
         writeln!(out, "# TYPE lr_uptime_seconds gauge").ok();
         writeln!(out, "lr_uptime_seconds {}", snap.uptime).ok();
 
-        // lr_sessions_total — count per (kind, state). Gauges because
+        // lr_sessions_total - count per (kind, state). Gauges because
         // the value can go down (session teardown).
         writeln!(
             out,
@@ -831,7 +831,7 @@ mod imp {
         )
         .ok();
         writeln!(out, "# TYPE lr_sessions_total gauge").ok();
-        // Group by (kind, state) → count. The summaries are already
+        // Group by (kind, state) -> count. The summaries are already
         // returned in a deterministic order (BTreeMap-ordered handles),
         // so the output is stable across scrapes.
         let mut by_kind_state: std::collections::BTreeMap<(&'static str, &'static str), u64> =
@@ -855,7 +855,7 @@ mod imp {
             .ok();
         }
 
-        // lr_established_sessions — count per kind, established only.
+        // lr_established_sessions - count per kind, established only.
         writeln!(
             out,
             "# HELP lr_established_sessions Number of sessions in the established / Full / Up state, by protocol kind."
@@ -876,7 +876,7 @@ mod imp {
             }
         }
 
-        // lr_adj_rib_in_entries — sum of adj_rib_in_len per kind.
+        // lr_adj_rib_in_entries - sum of adj_rib_in_len per kind.
         writeln!(
             out,
             "# HELP lr_adj_rib_in_entries Total routes held in Adj-RIB-In across all sessions of each protocol kind."
@@ -887,7 +887,7 @@ mod imp {
             writeln!(out, "lr_adj_rib_in_entries{{kind=\"{kind}\"}} {n}").ok();
         }
 
-        // Per-session gauges — `lr_session_up`, transitions counter,
+        // Per-session gauges - `lr_session_up`, transitions counter,
         // per-session Adj-RIB-In, negotiated hold time, last
         // keepalive, last error. These give an operator per-neighbor
         // visibility that the kind-aggregate above cannot (a single
@@ -931,7 +931,7 @@ mod imp {
         )
         .ok();
         writeln!(out, "# TYPE lr_session_last_error gauge").ok();
-        // The full error-kind enumeration — emitted as a 0 for every
+        // The full error-kind enumeration - emitted as a 0 for every
         // kind the session is NOT currently in, so a scrape can join
         // on `error_kind` and see every session's current or absent
         // classification. Picking 0 for "no error" + 1 for the current
@@ -991,7 +991,7 @@ mod imp {
             }
         }
 
-        // lr_bgp_updates_total — legacy per-session BGP UPDATE
+        // lr_bgp_updates_total - legacy per-session BGP UPDATE
         // counter (FRR "Message statistics" parity). Counters, not
         // gauges: they are monotonic for the daemon's lifetime
         // (per-neighbor, surviving session flaps). Kept for
@@ -1026,9 +1026,9 @@ mod imp {
                 .ok();
             }
 
-            // lr_bgp_messages_total — comprehensive per-PDU counter
-            // (BIRD `show protocols all` parity). 5 PDU types × 2
-            // directions × N sessions. Each series is monotonic
+            // lr_bgp_messages_total - comprehensive per-PDU counter
+            // (BIRD `show protocols all` parity). 5 PDU types x 2
+            // directions x N sessions. Each series is monotonic
             // across session re-establishment (the underlying
             // PeerMessageStats survives a session flap). Counters
             // because the value is monotonic for the daemon's lifetime.
@@ -1039,7 +1039,7 @@ mod imp {
             .ok();
             writeln!(out, "# TYPE lr_bgp_messages_total counter").ok();
             // Order matters for stable diffs: type outer, direction
-            // inner — matches how a human reads the BIRD output.
+            // inner - matches how a human reads the BIRD output.
             // `MessageKind` carries the label and the two accessor
             // closures in one place so the loop below does not
             // carry three parallel arrays. `lr_bgp::PeerMessageStats`
@@ -1101,7 +1101,7 @@ mod imp {
             }
         }
 
-        // lr_rib_entries — the Loc-RIB size.
+        // lr_rib_entries - the Loc-RIB size.
         writeln!(
             out,
             "# HELP lr_rib_entries Number of routes in the Loc-RIB (best-path selection output)."
@@ -1110,7 +1110,7 @@ mod imp {
         writeln!(out, "# TYPE lr_rib_entries gauge").ok();
         writeln!(out, "lr_rib_entries {}", snap.rib_len).ok();
 
-        // lr_rib_entries_by_protocol — per-protocol breakdown of the
+        // lr_rib_entries_by_protocol - per-protocol breakdown of the
         // Loc-RIB best paths. BIRD `show route count` parity. Gauges
         // because a route's protocol membership can change as
         // sessions flap.
@@ -1131,7 +1131,7 @@ mod imp {
         }
 
         // lr_aggregates_count / lr_static_routes_count /
-        // lr_originated_routes_count — operator-side configuration
+        // lr_originated_routes_count - operator-side configuration
         // gauges so a scrape can answer "is the daemon still
         // originating its aggregates?" at a glance.
         writeln!(
@@ -1142,8 +1142,8 @@ mod imp {
         writeln!(out, "# TYPE lr_aggregates_count gauge").ok();
         writeln!(out, "lr_aggregates_count {}", snap.aggregates_count).ok();
 
-        // lr_event_bus_published_total / lr_event_bus_dropped_total —
-        // the daemon's event-bus lifetime totals (issue #101 — the
+        // lr_event_bus_published_total / lr_event_bus_dropped_total -
+        // the daemon's event-bus lifetime totals (issue #101 - the
         // wiring). A rising `dropped` on a daemon whose kernel mirror
         // or scraper is subscribed means a subscriber is not keeping
         // up: the bus drops events on the slow subscriber only (the
@@ -1190,7 +1190,7 @@ mod imp {
         writeln!(out, "# TYPE lr_originated_routes_count gauge").ok();
         writeln!(out, "lr_originated_routes_count {}", snap.originated_count).ok();
 
-        // lr_roa_entries — the ROA store size (when a store is
+        // lr_roa_entries - the ROA store size (when a store is
         // configured). Omitted entirely when no store is present so
         // scrapes do not see a misleading zero.
         if *has_roa {
@@ -1203,13 +1203,13 @@ mod imp {
             writeln!(out, "lr_roa_entries {}", roa_len()).ok();
         }
 
-        // lr_process_resident_bytes / lr_process_virtual_bytes —
+        // lr_process_resident_bytes / lr_process_virtual_bytes -
         // the daemon's memory usage. Linux-only (matches BIRD's
         // `show memory` stance on platforms without a discoverable
         // value). Emitted even when both fields are None so the
         // metric is always present in the exposition (a misleading
         // zero is the lesser evil than a missing series an alert
-        // keys on — but on Linux the value is the real RSS/VmSize).
+        // keys on - but on Linux the value is the real RSS/VmSize).
         let mem = crate::sysinfo::process_memory();
         writeln!(
             out,
@@ -1230,7 +1230,7 @@ mod imp {
             writeln!(out, "lr_process_virtual_bytes {vsz}").ok();
         }
 
-        // lr_filter_eval_duration_seconds — the per-filter DSL
+        // lr_filter_eval_duration_seconds - the per-filter DSL
         // evaluation histogram. Omitted entirely when no registry
         // was wired in (no `--metrics-addr`, or a daemon mode with
         // no filter hooks).
@@ -1242,7 +1242,7 @@ mod imp {
     }
 
     /// Escape a string for inclusion in a Prometheus label value:
-    /// `\` → `\\`, `"` → `\"`, `\n` → `\n`. Per the exposition
+    /// `\` -> `\\`, `"` -> `\"`, `\n` -> `\n`. Per the exposition
     /// format spec, those are the only three escapes.
     fn escape_label(s: &str) -> String {
         let mut out = String::with_capacity(s.len());

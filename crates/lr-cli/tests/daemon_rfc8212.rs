@@ -1,15 +1,15 @@
 //! End-to-end tests for the RFC 8212 default eBGP route behaviors on
 //! the real `lr-daemon` binary.
 //!
-//! RFC 8212 §3 (updating RFC 4271 §9.1/§9.1.3): routes from an
-//! external peer without an explicit Import Policy are not eligible
-//! for the decision process, and routes must not enter the Adj-RIB-Out
-//! of an external peer without an explicit Export Policy. The daemon
-//! enables the mode by default (`[bgp] ebgp_policy = "rfc8212"`);
-//! `accept-all` restores the legacy default-accept the RFC permits as
-//! a deviation (Appendix A "insecure-mode").
+//! RFC 8212 section 3 (updating RFC 4271 section 9.1/section 9.1.3): routes
+//! from an external peer without an explicit Import Policy are not eligible for
+//! the decision process, and routes must not enter the Adj-RIB-Out of an
+//! external peer without an explicit Export Policy. The daemon enables the mode
+//! by default (`[bgp] ebgp_policy = "rfc8212"`); `accept-all` restores the
+//! legacy default-accept the RFC permits as a deviation (Appendix A
+//! "insecure-mode").
 //!
-//! Topology per test: A (AS64512, originates 203.0.113.0/24) → B
+//! Topology per test: A (AS64512, originates 203.0.113.0/24) -> B
 //! (AS64513, receives), over real TCP on loopback.
 
 #![cfg(unix)]
@@ -99,7 +99,7 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 }
 
 /// Wait until the log stops growing for 1s (convergence), then return
-/// it — used for negative assertions (the route must NOT appear).
+/// it - used for negative assertions (the route must NOT appear).
 fn wait_quiet(path: &std::path::Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut last = String::new();
@@ -132,8 +132,8 @@ fn free_port() -> u16 {
 }
 
 /// Default mode: the session establishes, but without import/export
-/// route-maps nothing flows in either direction — deny-in keeps the
-/// prefix out of B's Loc-RIB, deny-out keeps A from announcing — and
+/// route-maps nothing flows in either direction - deny-in keeps the
+/// prefix out of B's Loc-RIB, deny-out keeps A from announcing - and
 /// both sides say so at startup (RFC 8212 Appendix A guidance).
 #[test]
 fn default_mode_denies_both_directions() {
@@ -172,10 +172,10 @@ fn default_mode_denies_both_directions() {
         "deny-b",
     );
 
-    // The session itself must come up — RFC 8212 filters routes, not
+    // The session itself must come up - RFC 8212 filters routes, not
     // transport.
-    wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
 
     // Startup warnings name the incomplete configuration on each side.
     wait_log_all(
@@ -361,7 +361,7 @@ fn ibgp_sessions_are_exempt() {
     );
 }
 
-/// An unknown mode is a hard startup error — never silently
+/// An unknown mode is a hard startup error - never silently
 /// permissive.
 #[test]
 fn unknown_mode_fails_startup() {

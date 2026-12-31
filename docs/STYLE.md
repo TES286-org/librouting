@@ -26,10 +26,10 @@ parentheses, split it.
 - **Name the actor.** "The router drops the route", not "the route is
   dropped".
 - **Delete the throat-clearing.** "It is worth noting that", "Note
-  that", "In order to", "It should be noted that", "As we can see" —
+  that", "In order to", "It should be noted that", "As we can see" -
   cut them; the sentence is fine without.
 - **Delete the adjectives.** `robust`, `seamless`, `powerful`,
-  `comprehensive`, `state-of-the-art`, `production-grade`, `fully` —
+  `comprehensive`, `state-of-the-art`, `production-grade`, `fully` -
   none of them carry information. Say what the code does instead.
 - **Define jargon on first use, in the same sentence.** "MRAI (the
   minimum route advertisement interval)"; after that, use the term.
@@ -45,8 +45,8 @@ be written down in prose:
 
 | Do not write | Write instead |
 | --- | --- |
-| a literal dependency version, e.g. a pinned `lr-bgp = "…"` | `lr-bgp = "<version>"`, and point at `Cargo.toml` |
-| "as of March 2025" | nothing — state the behaviour |
+| a literal dependency version, e.g. a pinned `lr-bgp = "..."` | `lr-bgp = "<version>"`, and point at `Cargo.toml` |
+| "as of March 2025" | nothing - state the behaviour |
 | "18 crates", "69 labs" | "the crates under `crates/`" |
 | "currently", "now", "at the time of writing" | the present tense |
 | a commit hash | the file and line, or nothing |
@@ -67,7 +67,7 @@ The lint enforces these; they are not suggestions.
 
 - **Wrap prose at 80 columns.** Not 79, not "around 80". A line whose
   overflow is one unbreakable token is allowed, and so are fenced code,
-  indented code, table rows and bare URLs — none of those can be wrapped
+  indented code, table rows and bare URLs - none of those can be wrapped
   without changing what they mean.
 - **Fence every code block and tag its language** (` ```sh `, ` ```rust `,
   ` ```toml `, ` ```text `).
@@ -79,7 +79,7 @@ The lint enforces these; they are not suggestions.
   content wants a list or its own section. Tables wider than the 80-column
   budget are a sign of that.
 - Prefer relative links (`../README.md`) over bare paths in prose, and
-  check they resolve — the lint fails on a dead relative link.
+  check they resolve - the lint fails on a dead relative link.
 
 ## 5. Point at the code
 
@@ -92,7 +92,7 @@ the document is wrong; fix it in the same change.
 - Do not copy a whole file into a document. Show the two lines that
   matter and link the rest.
 - Cite the RFC section when explaining protocol behaviour:
-  `RFC 4271 §9.1.2`. Keep the citation next to the claim it supports.
+  `RFC 4271 section 9.1.2`. Keep the citation next to the claim it supports.
 
 ## 6. Where content goes
 

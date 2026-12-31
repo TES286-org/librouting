@@ -1,4 +1,4 @@
-//! BFD Authentication Section C ABI (RFC 5880 §4.2-§4.4 + §6.7).
+//! BFD Authentication Section C ABI (RFC 5880 sections 4.2-4.4 + section 6.7).
 //!
 //! Mirrors the public Rust API of `lr_bfd::auth::{AuthType, AuthKey,
 //! AuthSection}` and `lr_bfd::keyed_auth::BfdKeyedAuth` so an embedder
@@ -8,9 +8,9 @@
 //! - inspect an `AuthType` code (`expected_digest_len` / `is_keyed_hash`
 //!   / `is_meticulous` readers);
 //! - build / read / free `AuthSection` handles (the wire form of the
-//!   Authentication Section, RFC 5880 §4.2-§4.4);
+//!   Authentication Section, RFC 5880 sections 4.2-4.4);
 //! - build / read / free `AuthKey` handles (the per-key secret + key
-//!   id pair, RFC 5880 §4.2);
+//!   id pair, RFC 5880 section 4.2);
 //! - ask a `BfdKeyedAuth` for the auth section to ride the next
 //!   outbound packet (`auth_section_for_tx`);
 //! - sign an encoded outbound packet in place (`sign_packet`);
@@ -98,7 +98,7 @@ pub(crate) unsafe fn borrow_section_pub(s: lr_bfd_auth_section_t) -> Option<&'st
     Some(unsafe { &*(s as *const AuthSection) })
 }
 
-// ---- AuthType constants (mirror RFC 5880 §8 IANA registry) ----
+// ---- AuthType constants (mirror RFC 5880 section 8 IANA registry) ----
 
 pub const LR_BFD_AUTH_TYPE_SIMPLE_PASSWORD: u8 = 1;
 pub const LR_BFD_AUTH_TYPE_KEYED_MD5: u8 = 2;
@@ -108,10 +108,10 @@ pub const LR_BFD_AUTH_TYPE_METICULOUS_KEYED_SHA1: u8 = 5;
 
 // ---- AuthType free-function readers ----
 
-/// Expected digest length for the keyed-hash auth types
-/// (RFC 5880 §4.3 / §4.4): 16 for the MD5 variants, 20 for the SHA1
-/// variants. Returns `-1` for Simple Password (variable length) and
-/// unknown types (no fixed length to validate against).
+/// Expected digest length for the keyed-hash auth types (RFC 5880 section 4.3 /
+/// section 4.4): 16 for the MD5 variants, 20 for the SHA1 variants. Returns
+/// `-1` for Simple Password (variable length) and unknown types (no fixed
+/// length to validate against).
 ///
 /// Mirrors `lr_bfd::auth::AuthType::expected_digest_len`.
 #[no_mangle]
@@ -128,10 +128,10 @@ pub extern "C" fn lr_bfd_auth_type_expected_digest_len(auth_type: u8) -> isize {
     )
 }
 
-/// True (1) when `auth_type` is one of the four keyed-hash types
-/// (KeyedMd5 / MeticulousKeyedMd5 / KeyedSha1 / MeticulousKeyedSha1);
-/// they share the §4.3/§4.4 layout: reserved byte + sequence number +
-/// digest. Simple Password and unknown types return 0.
+/// True (1) when `auth_type` is one of the four keyed-hash types (KeyedMd5 /
+/// MeticulousKeyedMd5 / KeyedSha1 / MeticulousKeyedSha1); they share the
+/// section 4.3/section 4.4 layout: reserved byte + sequence number + digest.
+/// Simple Password and unknown types return 0.
 ///
 /// Mirrors `lr_bfd::auth::AuthType::is_keyed_hash`.
 #[no_mangle]
@@ -154,9 +154,9 @@ pub extern "C" fn lr_bfd_auth_type_is_meticulous(auth_type: u8) -> u8 {
 /// Returns NULL on a NULL secret (when `secret_len > 0`) or on panic.
 ///
 /// The key carries the per-key shared secret the digest computation
-/// folds in (RFC 5880 §4.2 / §4.3 / §4.4). Use
-/// [`lr_bfd_auth_key_simple_password`] for the §4.2 Simple Password
-/// convenience constructor that documents the §4.2 length rule (1..=16
+/// folds in (RFC 5880 section 4.2 / section 4.3 / section 4.4). Use
+/// [`lr_bfd_auth_key_simple_password`] for the section 4.2 Simple Password
+/// convenience constructor that documents the section 4.2 length rule (1..=16
 /// bytes).
 ///
 /// # Safety
@@ -185,7 +185,7 @@ pub unsafe extern "C" fn lr_bfd_auth_key_new(
     )
 }
 
-/// Construct a Simple Password `AuthKey` (RFC 5880 §4.2). Passwords
+/// Construct a Simple Password `AuthKey` (RFC 5880 section 4.2). Passwords
 /// must be 1..=16 bytes; the C ABI does not enforce the upper bound
 /// (the codec rejects longer passwords at encode time) so the
 /// constructor is infallible. Returns NULL on a NULL password or on
@@ -237,8 +237,8 @@ pub unsafe extern "C" fn lr_bfd_auth_key_free(k: lr_bfd_auth_key_t) {
     )
 }
 
-/// Read the key id (RFC 5880 §4.3 / §4.4 `Auth Key ID`). Returns 0 on
-/// a NULL handle.
+/// Read the key id (RFC 5880 section 4.3 / section 4.4 `Auth Key ID`). Returns
+/// 0 on a NULL handle.
 ///
 /// # Safety
 /// `k` must be a valid handle.
@@ -305,9 +305,9 @@ pub unsafe extern "C" fn lr_bfd_auth_key_data(
 
 // ---- AuthSection lifecycle ----
 
-/// Construct a Simple Password `AuthSection` (RFC 5880 §4.2). The
+/// Construct a Simple Password `AuthSection` (RFC 5880 section 4.2). The
 /// `password` slice becomes the section's `data`; `key_id` is the
-/// `Auth Key ID` field. The wire codec later enforces the §4.2
+/// `Auth Key ID` field. The wire codec later enforces the section 4.2
 /// length rule (1..=16 bytes) at encode time. Returns NULL on a NULL
 /// password (when `password_len > 0`) or on panic.
 ///
@@ -342,7 +342,7 @@ pub unsafe extern "C" fn lr_bfd_auth_section_simple_password(
     )
 }
 
-/// Construct a Keyed MD5 `AuthSection` (RFC 5880 §4.3, type 2). The
+/// Construct a Keyed MD5 `AuthSection` (RFC 5880 section 4.3, type 2). The
 /// `digest` slice carries the 16-byte MD5 digest the codec will emit
 /// in the Auth Key/Digest field. Returns NULL on a NULL digest or on
 /// panic.
@@ -378,7 +378,7 @@ pub unsafe extern "C" fn lr_bfd_auth_section_keyed_md5(
     )
 }
 
-/// Construct a Meticulous Keyed MD5 `AuthSection` (RFC 5880 §4.3,
+/// Construct a Meticulous Keyed MD5 `AuthSection` (RFC 5880 section 4.3,
 /// type 3). Mirrors `lr_bfd::auth::AuthSection::meticulous_keyed_md5`.
 ///
 /// # Safety
@@ -410,7 +410,7 @@ pub unsafe extern "C" fn lr_bfd_auth_section_meticulous_keyed_md5(
     )
 }
 
-/// Construct a Keyed SHA1 `AuthSection` (RFC 5880 §4.4, type 4). The
+/// Construct a Keyed SHA1 `AuthSection` (RFC 5880 section 4.4, type 4). The
 /// `digest` slice carries the 20-byte SHA1 digest. Returns NULL on a
 /// NULL digest or on panic. Mirrors
 /// `lr_bfd::auth::AuthSection::keyed_sha1`.
@@ -443,7 +443,7 @@ pub unsafe extern "C" fn lr_bfd_auth_section_keyed_sha1(
     )
 }
 
-/// Construct a Meticulous Keyed SHA1 `AuthSection` (RFC 5880 §4.4,
+/// Construct a Meticulous Keyed SHA1 `AuthSection` (RFC 5880 section 4.4,
 /// type 5). Mirrors
 /// `lr_bfd::auth::AuthSection::meticulous_keyed_sha1`.
 ///
@@ -507,8 +507,8 @@ pub unsafe extern "C" fn lr_bfd_auth_section_auth_type(s: lr_bfd_auth_section_t)
     )
 }
 
-/// Read the key id (RFC 5880 §4.3 / §4.4 `Auth Key ID`). Returns 0 on
-/// a NULL handle.
+/// Read the key id (RFC 5880 section 4.3 / section 4.4 `Auth Key ID`). Returns
+/// 0 on a NULL handle.
 ///
 /// # Safety
 /// `s` must be a valid handle.
@@ -520,11 +520,10 @@ pub unsafe extern "C" fn lr_bfd_auth_section_key_id(s: lr_bfd_auth_section_t) ->
     )
 }
 
-/// Read the sequence number (RFC 5880 §4.3 / §4.4). Returns 1 when
-/// the section carries a sequence (the keyed-hash types), 0
-/// otherwise (Simple Password / unknown types) — the value is
-/// written to `*out_sequence`. Returns `LR_ERR_NULL` (-1) on a NULL
-/// handle or NULL out-pointer.
+/// Read the sequence number (RFC 5880 section 4.3 / section 4.4). Returns 1
+/// when the section carries a sequence (the keyed-hash types), 0 otherwise
+/// (Simple Password / unknown types) - the value is written to `*out_sequence`.
+/// Returns `LR_ERR_NULL` (-1) on a NULL handle or NULL out-pointer.
 ///
 /// # Safety
 /// `s` must be a valid handle. `out_sequence` must point to a
@@ -554,8 +553,8 @@ pub unsafe extern "C" fn lr_bfd_auth_section_sequence(
     )
 }
 
-/// Read the data length (RFC 5880 §4.2 password bytes / §4.3 / §4.4
-/// digest bytes). Returns 0 on a NULL handle.
+/// Read the data length (RFC 5880 section 4.2 password bytes / section 4.3 /
+/// section 4.4 digest bytes). Returns 0 on a NULL handle.
 ///
 /// # Safety
 /// `s` must be a valid handle.
@@ -610,7 +609,7 @@ pub unsafe extern "C" fn lr_bfd_auth_section_data(
 
 /// Total wire length of the section (the `Auth Len` field value):
 /// Simple Password = 3 + password length; Keyed MD5 = 24; Keyed
-/// SHA1 = 28 (RFC 5880 §4.2-§4.4). Returns 0 on a NULL handle.
+/// SHA1 = 28 (RFC 5880 sections 4.2-4.4). Returns 0 on a NULL handle.
 ///
 /// Mirrors `lr_bfd::auth::AuthSection::wire_len`.
 ///
@@ -724,7 +723,7 @@ mod tests {
     fn ffi_auth_key_data_too_small_returns_other() {
         let secret = b"this-is-a-very-long-key-buffer";
         let k = unsafe { lr_bfd_auth_key_new(1, secret.as_ptr(), secret.len()) };
-        // Buffer too small — LR_ERR_OTHER and len written.
+        // Buffer too small - LR_ERR_OTHER and len written.
         let mut out = [0u8; 4];
         let mut len = 0usize;
         let rc = unsafe { lr_bfd_auth_key_data(k, out.as_mut_ptr(), out.len(), &raw mut len) };
@@ -747,7 +746,7 @@ mod tests {
         let mut seq = 0u32;
         assert_eq!(unsafe { lr_bfd_auth_section_sequence(s, &raw mut seq) }, 0);
         assert_eq!(unsafe { lr_bfd_auth_section_data_len(s) }, pw.len());
-        // wire_len = 3 + password length per RFC 5880 §4.2.
+        // wire_len = 3 + password length per RFC 5880 section 4.2.
         assert_eq!(unsafe { lr_bfd_auth_section_wire_len(s) }, 3 + pw.len());
         let mut out = [0u8; 16];
         let mut len = 0usize;
@@ -772,7 +771,7 @@ mod tests {
         assert_eq!(unsafe { lr_bfd_auth_section_sequence(s, &raw mut seq) }, 1);
         assert_eq!(seq, 0xdead_beef);
         assert_eq!(unsafe { lr_bfd_auth_section_data_len(s) }, 16);
-        // Keyed MD5 wire length is 24 (RFC 5880 §4.3).
+        // Keyed MD5 wire length is 24 (RFC 5880 section 4.3).
         assert_eq!(unsafe { lr_bfd_auth_section_wire_len(s) }, 24);
         unsafe { lr_bfd_auth_section_free(s) };
     }
@@ -791,7 +790,7 @@ mod tests {
         let mut seq = 0u32;
         assert_eq!(unsafe { lr_bfd_auth_section_sequence(s, &raw mut seq) }, 1);
         assert_eq!(seq, 0xfeed_face);
-        // Keyed SHA1 wire length is 28 (RFC 5880 §4.4).
+        // Keyed SHA1 wire length is 28 (RFC 5880 section 4.4).
         assert_eq!(unsafe { lr_bfd_auth_section_wire_len(s) }, 28);
         unsafe { lr_bfd_auth_section_free(s) };
     }
@@ -853,7 +852,7 @@ mod tests {
     fn ffi_auth_section_data_too_small_returns_other() {
         let digest = [0xab; 16];
         let s = unsafe { lr_bfd_auth_section_keyed_md5(2, 1, digest.as_ptr(), digest.len()) };
-        // Buffer too small — LR_ERR_OTHER and len written.
+        // Buffer too small - LR_ERR_OTHER and len written.
         let mut out = [0u8; 4];
         let mut len = 0usize;
         let rc = unsafe { lr_bfd_auth_section_data(s, out.as_mut_ptr(), out.len(), &raw mut len) };

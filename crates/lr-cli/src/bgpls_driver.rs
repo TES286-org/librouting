@@ -23,15 +23,15 @@ use crate::Component;
 /// each metric-bearing Prefix NLRI its Prefix Metric in the BGP-LS
 /// Attribute) to every BGP-LS session, and
 /// [`DefaultRouter::bgpls_republish_end_x`] to push the End.X /
-/// LAN End.X NLRIs paired with their BGP-LS Attribute (RFC 9514 §7
-/// SRv6 Endpoint Behavior) — one UPDATE per End.X NLRI since each
+/// LAN End.X NLRIs paired with their BGP-LS Attribute (RFC 9514 section 7
+/// SRv6 Endpoint Behavior) - one UPDATE per End.X NLRI since each
 /// carries its own attribute.
 ///
 /// After the area walk, the driver also polls the daemon's BGP
 /// session identity hash ([`DefaultRouter::bgp_session_identity_hash`])
 /// and, on change, runs [`DefaultRouter::bgpls_republish_epe`] to
 /// push an incremental MP_REACH / MP_UNREACH UPDATE of the EPE Link
-/// NLRI set (RFC 9086 §3 + §5 — one NLRI per Established BGP peer
+/// NLRI set (RFC 9086 section 3 + section 5 - one NLRI per Established BGP peer
 /// session, paired with a BGP-LS Attribute carrying the PeerNode
 /// SID) to every BGP-LS session. The EPE projection is router-wide
 /// (not per-area) so it lives at the driver level, not in the
@@ -48,28 +48,28 @@ use crate::Component;
 pub(crate) struct BgplsDriver {
     as_number: u32,
     bgp_ls_id: u32,
-    /// RFC 9552 §3.2 BGP-LS Instance-ID — carried in every emitted
+    /// RFC 9552 section 3.2 BGP-LS Instance-ID - carried in every emitted
     /// NLRI's `identifier` field, sourced from the operator's
     /// `[bgp_ls] instance_id` configuration. Defaults to 0 (the
-    /// RFC 9552 §3.2 single-instance recommendation).
+    /// RFC 9552 section 3.2 single-instance recommendation).
     instance_id: u64,
     areas: Vec<u32>,
     cache: HashMap<u32, BgplsAreaCache>,
     /// Last projected EPE `(BgpLsNlri, BgpLsAttr)` pair set, so
     /// [`DefaultRouter::bgpls_republish_epe`] computes a true diff
-    /// against it. Router-wide — the EPE projection is not per-area.
+    /// against it. Router-wide - the EPE projection is not per-area.
     epe_pairs: Vec<(
         lr_bgp::path::bgp_ls::BgpLsNlri,
         lr_bgp::path::bgp_ls_attr::BgpLsAttr,
     )>,
     /// Last seen [`DefaultRouter::bgp_session_identity_hash`] value.
     /// The tick step re-projects the EPE NLRI set only when this
-    /// changes — saves a per-tick full projection when the BGP
+    /// changes - saves a per-tick full projection when the BGP
     /// session table is stable.
     epe_session_hash: u64,
     /// Last seen [`DefaultRouter::bgpls_session_set_hash`] value. A
-    /// change — the first BGP-LS session coming up, a drop, a
-    /// re-establishment — clears every cached baseline and forces
+    /// change - the first BGP-LS session coming up, a drop, a
+    /// re-establishment - clears every cached baseline and forces
     /// the next pass to re-run every projection, so the newly
     /// established session receives the full topology instead of
     /// only the future deltas.
@@ -77,24 +77,24 @@ pub(crate) struct BgplsDriver {
     /// Whether the one-time PeerNode-SID placeholder caveat has been
     /// logged: the first EPE projection that emits sessions tells the
     /// operator the projected index is a per-session placeholder, not
-    /// an allocated SRGB index — once per daemon lifetime.
+    /// an allocated SRGB index - once per daemon lifetime.
     epe_placeholder_warned: bool,
 }
 
 /// Per-area BGP-LS driver cache. `version` is the last seen
 /// `topology_version`; `nlri_pairs` is the last projected topology
 /// pair set (Node / Link / Prefix + SRv6 End SID NLRIs, each with its
-/// BGP-LS Attribute — empty for the NLRI kinds that carry no metric)
+/// BGP-LS Attribute - empty for the NLRI kinds that carry no metric)
 /// so [`DefaultRouter::bgpls_republish`] computes the delta against
 /// it; `end_x_pairs` is the last projected End.X `(BgpLsNlri,
 /// BgpLsAttr)` pair set so [`DefaultRouter::bgpls_republish_end_x`]
 /// computes its own delta against it. The two caches are independent
-/// — the topology projection does not touch the End.X database, and
+/// -- the topology projection does not touch the End.X database, and
 /// the End.X projection does not touch the LSA walk the topology
 /// projection runs.
 struct BgplsAreaCache {
     version: u64,
-    /// The topology projection as `(BgpLsNlri, BgpLsAttr)` pairs —
+    /// The topology projection as `(BgpLsNlri, BgpLsAttr)` pairs -
     /// the NLRI plus its metric attribute (Link NLRIs carry the IGP
     /// Metric TLV, Prefix NLRIs the Prefix Metric TLV; Node and End
     /// SID NLRIs carry an empty attribute).
@@ -136,7 +136,7 @@ impl BgplsDriver {
     /// attribute) when it changes.
     pub(crate) fn tick(&mut self, router: &mut DefaultRouter) {
         // The BGP-LS session-set watch: a change means some session
-        // must (re)receive the full projection — a fresh session has
+        // must (re)receive the full projection - a fresh session has
         // no prior state on the wire to delta against, the same reason
         // an AFI/SAFI's Loc-RIB is dumped on session establishment.
         // Clear every cached baseline (the next pass's diff is the
@@ -156,7 +156,7 @@ impl BgplsDriver {
         }
         // Snapshot the area set under the write lock we already hold.
         // An empty configured list means "every area the router holds"
-        // — a router that learns areas dynamically does not need them
+        // - a router that learns areas dynamically does not need them
         // listed up front.
         let areas: Vec<u32> = if self.areas.is_empty() {
             router.ospf_area_ids().to_vec()
@@ -257,7 +257,7 @@ impl BgplsDriver {
         }
         // The first projection that emits EPE sessions says, once,
         // what those NLRIs carry: the PeerNode-SID is the session
-        // handle reinterpreted as an SRGB index — a stable
+        // handle reinterpreted as an SRGB index - a stable
         // placeholder no operator key replaces yet, so a controller
         // resolving it against the local SRGB gets a label that was
         // never allocated (docs/ROADMAP.md tracks the configuration
@@ -268,7 +268,7 @@ impl BgplsDriver {
                 Component::Bgp,
                 "bgp-ls epe: PeerNode-SID is a per-session placeholder \
                  (SRGB index = the session handle; no configuration key \
-                 allocates a real index yet) — do not steer onto it \
+                 allocates a real index yet) - do not steer onto it \
                  until the SID configuration surface lands \
                  (docs/ROADMAP.md)"
             );

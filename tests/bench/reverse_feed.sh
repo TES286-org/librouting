@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Reverse bench leg (issue #101 "Benchmark Based on Real Data"): BIRD
 # as the source, lr-daemon as the target. Every other leg of the
-# real-data bench feeds its targets from an lr source — a source-side
+# real-data bench feeds its targets from an lr source - a source-side
 # defect (an attribute-bag shortchange, a silent withhold) hits every
 # target symmetrically, so the comparison legs agree and the defect
 # is invisible. This leg originates the table on the reference side:
@@ -101,7 +101,7 @@ fi
 cat "$OUT/to-bird.err"
 # The converter's own count line names what the source will hold; the
 # target must receive exactly that many routes. The count match uses
-# POSIX `grep -oE`, not ripgrep — CI images do not guarantee `rg` on
+# POSIX `grep -oE`, not ripgrep - CI images do not guarantee `rg` on
 # PATH (the same posture the interop labs take).
 expected=$(grep -oE 'wrote [0-9]+ ipv4 and [0-9]+ ipv6' "$OUT/to-bird.err" |
     awk '{ s += $2 + $5 } END { print s + 0 }')
@@ -144,7 +144,7 @@ while ! "$BIRDC" -s "$OUT/bird.ctl" show status >/dev/null 2>&1; do
     fi
     sleep 2
 done
-# The static table the source now holds — the ground truth the
+# The static table the source now holds - the ground truth the
 # target's received set is compared against.
 source_count=$("$BIRDC" -s "$OUT/bird.ctl" 'show route count' |
     awk '/in table master4/ { v4 = $1 } /in table master6/ { v6 = $1 }
@@ -156,7 +156,7 @@ echo "== starting the lr target =="
 # --mp-family ipv6-unicast puts both stacks in the session's OPEN
 # (IPv4 rides the RFC 4271 default), so the target receives the
 # dual-stack table the source exports. The safety block runs the
-# target at the reference admission posture — BIRD applies no
+# target at the reference admission posture - BIRD applies no
 # AS-path length ceiling and no martian-prefix import rejection by
 # default, and a target that silently drops the few prefixes a
 # public dump carries those shapes in never settles on the source's
@@ -241,11 +241,11 @@ fi
 # The honest claim of the reverse leg: every prefix the source holds,
 # the target received. The prefix-diff output names anything else:
 # `only in <source>` is a route the source advertised (or held) that
-# the target never saw — the receive-side gap this leg exists to
-# catch — while `only in <target>` entries are the target's own
+# the target never saw - the receive-side gap this leg exists to
+# catch - while `only in <target>` entries are the target's own
 # connected prefixes (the source deliberately holds no kernel
 # routes), bounded by the host's interface count.
-# A differing pair exits 1 — the report is the output, the exit code
+# A differing pair exits 1 - the report is the output, the exit code
 # is not the verdict here (the counts below are).
 diff_out=$("$BIN" mrt diff --prefixes "$BIRD_MRT" "$TARGET_MRT" || true)
 only_source=$(printf '%s\n' "$diff_out" | grep -c '^  only in '"$BIRD_MRT"':' || true)

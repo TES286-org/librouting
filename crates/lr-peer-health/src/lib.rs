@@ -45,8 +45,8 @@ pub use tier::{PeerHealthTier, MAX_TIER};
 
 /// Per-tick budget state for the global recovery rate limit: at or
 /// above the `soft_degraded` budget, at most one session recovers per
-/// tick (issue #99 §Global protection's "freeze automatic recovery",
-/// without the permanent wedge a full freeze produced — recovery is
+/// tick (issue #99 section Global protection's "freeze automatic recovery",
+/// without the permanent wedge a full freeze produced - recovery is
 /// the only thing that lowers the degraded count).
 #[derive(Debug, Clone, Copy, Default)]
 struct TickBudget {
@@ -62,10 +62,10 @@ pub struct SessionState {
     /// the router clock is milliseconds-since-daemon-start, so a
     /// session created at any `now_ms > 0` would never match the
     /// sentinel and would blend its first sample against an implicit
-    /// zero baseline — badly under-estimating a legitimately chatty
+    /// zero baseline - badly under-estimating a legitimately chatty
     /// peer's budget.
     pub baseline_seeded: bool,
-    /// Event timestamps, **sorted ascending** — the invariant
+    /// Event timestamps, **sorted ascending** - the invariant
     /// [`Self::record_event`] maintains and every window query and
     /// prune relies on. Append through a mutation of this field only
     /// if the result stays sorted.
@@ -80,14 +80,14 @@ pub struct SessionState {
     pub counters: SessionCounters,
     pub stale: Arc<StaleSet>,
     pub pending_escalation: Option<PeerHealthTier>,
-    /// All prefixes the peer has advertised (issue #99 §Recovery:
+    /// All prefixes the peer has advertised (issue #99 section Recovery:
     /// "Mark affected prefixes stale"). Populated by
     /// [`PeerHealthTable::observe_prefix`]; retired by
     /// [`PeerHealthTable::forget_prefix`]. On escalation to a
     /// degraded tier, every prefix in this set is marked stale so
     /// ECMP excludes it (`BestPath::multipath_tiered` skips stale
     /// paths). A fresh UPDATE for a prefix re-admits it (clears
-    /// the stale marker) — see `PeerHealthImportHook::on_import`.
+    /// the stale marker) - see `PeerHealthImportHook::on_import`.
     ///
     /// Held behind an [`Arc`] so the per-event state-machine run
     /// (which snapshots the session it transitions) clones the
@@ -95,7 +95,7 @@ pub struct SessionState {
     /// set holds hundreds of thousands of prefixes, and the import
     /// path deep-cloned it on every UPDATE. Mutations go through
     /// `Arc::make_mut`, which copies only when the reference is
-    /// shared — never, once the transient snapshot writes back.
+    /// shared - never, once the transient snapshot writes back.
     pub prefixes: Arc<BTreeSet<Prefix>>,
 }
 
@@ -152,10 +152,10 @@ impl SessionState {
     fn prune_events(&mut self, cutoff_ms: u64) {
         // Remove events older than `cutoff_ms`. The vec is sorted
         // (see [`Self::record_event`]), so the expired prefix is
-        // located with a binary search and dropped in one drain —
+        // located with a binary search and dropped in one drain -
         // a feed of fresh events pays O(log n) and no walk at all,
         // where the previous `retain` scanned every retained event
-        // on every call (O(events²) over a burst).
+        // on every call (O(events^2) over a burst).
         let idx = self.events.partition_point(|ts| *ts < cutoff_ms);
         if idx > 0 {
             self.events.drain(0..idx);
@@ -165,7 +165,7 @@ impl SessionState {
     fn count_in_window(&self, window_s: u64, now_ms: u64) -> u64 {
         let cutoff = now_ms.saturating_sub(window_s.saturating_mul(1000));
         // The vec is sorted, so the events at or after `cutoff` are
-        // the suffix past the first index the search finds — one
+        // the suffix past the first index the search finds - one
         // binary search, O(log n). Detection consults four windows
         // per accounting call (short/mid/long plus the baseline
         // sample), and a full-table feed lands one event per route
@@ -186,8 +186,8 @@ impl SessionState {
     fn record_event(&mut self, now_ms: u64) {
         // Keep the vec sorted by timestamp: in-order appends (the
         // monotone router clock) are the O(1) amortized push; an
-        // out-of-order timestamp — a test or an embedder with its own
-        // clock — inserts at its binary-searched position so the
+        // out-of-order timestamp - a test or an embedder with its own
+        // clock - inserts at its binary-searched position so the
         // window counts and the prune above stay exact. The memmove
         // only ever happens on that rare path, and the previous
         // scan-everything queries already paid the walk unconditionally.
@@ -201,10 +201,10 @@ impl SessionState {
     }
 
     fn compute_baseline(&mut self, now_ms: u64, cfg: &PeerHealthConfig) -> f64 {
-        // §Detection: "Maintain an EWMA baseline per session; freeze
+        // section Detection: "Maintain an EWMA baseline per session; freeze
         // or restrict baseline updates while degraded." The EWMA is
         // updated only while the session is at L0 AND no detection
-        // window is currently over budget — a burst's own events sit
+        // window is currently over budget - a burst's own events sit
         // in the sample window, so blending during the burst would
         // let an escalating flapper raise its own budget (weaker
         // suppression each cycle) before the tier catches up.
@@ -239,7 +239,7 @@ impl SessionState {
         self.baseline_rate
     }
 
-    /// Whether any detection window is currently over budget — the
+    /// Whether any detection window is currently over budget - the
     /// condition under which the baseline update is frozen (a burst
     /// must not raise its own budget).
     fn any_window_tripped(&self, cfg: &PeerHealthConfig, now_ms: u64) -> bool {
@@ -284,7 +284,7 @@ pub struct PeerHealthTable {
     observed_ms: u64,
     degraded_session_count: u32,
     peak_tier: PeerHealthTier,
-    /// Per-tier session census, indexed by `PeerHealthTier::as_u8` —
+    /// Per-tier session census, indexed by `PeerHealthTier::as_u8` -
     /// every insert, tier transition and removal moves exactly one
     /// count between bins, so the aggregate counters (and the
     /// budget gates' internal degraded count, see
@@ -323,7 +323,7 @@ impl PeerHealthTable {
         &self.cfg
     }
 
-    /// Update the rollout mode in-place (issue #99 §Rollout — SIGHUP
+    /// Update the rollout mode in-place (issue #99 section Rollout - SIGHUP
     /// live reload). Session state (baselines, counters, tiers, stale
     /// sets) is preserved across the transition so a mode change does
     /// not lose the EWMA history the state machine has accumulated.
@@ -335,7 +335,7 @@ impl PeerHealthTable {
     /// and stale marking on the next escalation.
     ///
     /// Window lengths, budgets, and other tuning parameters are NOT
-    /// changed here — issue #99 §Rollout: "online parameters should
+    /// changed here - issue #99 section Rollout: "online parameters should
     /// remain stable during comparison windows." A restart is required
     /// to re-tune the windows.
     pub fn set_rollout_mode(&mut self, rollout: RolloutMode) {
@@ -419,7 +419,7 @@ impl PeerHealthTable {
         entry.record_event(now_ms);
         // An event-driven run has no tick budget of its own to spend;
         // a fresh one means the soft-budget rate limit applies per
-        // event rather than per tick — acceptable because event-driven
+        // event rather than per tick - acceptable because event-driven
         // recoveries also require the session's full dwell+cooldown.
         // The census keeps the gates' degraded count live, so no
         // table walk is needed before the state machine runs.
@@ -480,7 +480,7 @@ impl PeerHealthTable {
     /// the import hook stamps on routes and the tier the speaker's
     /// `BestPath::rank_tiered` sees. Shadow modes (`off`, `observe`,
     /// `shadow`, `shadow-best-path`) return `L0` so routing is
-    /// unaffected — issue #99 §Rollout: shadow phases must not
+    /// unaffected - issue #99 section Rollout: shadow phases must not
     /// change selection. `limited` returns the effective tier
     /// capped at `L1`; `full` returns the effective tier as-is.
     ///
@@ -507,7 +507,7 @@ impl PeerHealthTable {
         self.tier(peer_id, family) != PeerHealthTier::L0
     }
 
-    /// The **internal** tier for `(peer, family)` — what the state
+    /// The **internal** tier for `(peer, family)` - what the state
     /// machine actually computed, after the `effective_tier` cap
     /// (e.g. `limited` caps at L1) but BEFORE the rollout-mode
     /// mask. Shadow modes return L0 from [`Self::tier`] (the public
@@ -531,7 +531,7 @@ impl PeerHealthTable {
             peer_id,
             family,
             baseline_rate: s.baseline_rate,
-            // The INTERNAL tier — what the state machine computed,
+            // The INTERNAL tier - what the state machine computed,
             // after the effective_tier cap (e.g. `limited` caps at
             // L1) but BEFORE the rollout-mode mask. Shadow modes
             // return L0 from `tier()` (the public tier) but the
@@ -563,7 +563,7 @@ impl PeerHealthTable {
         }
     }
 
-    /// Record that the peer advertised `prefix` (issue #99 §Recovery:
+    /// Record that the peer advertised `prefix` (issue #99 section Recovery:
     /// "Mark affected prefixes stale"). The import hook calls this on
     /// every accepted UPDATE so the table knows the peer's full
     /// advertisement set; on escalation, `apply_transition` marks
@@ -671,8 +671,8 @@ impl PeerHealthTable {
 
         for _ in 0..=(MAX_TIER as u8 as usize) {
             // The state machine gates read the INTERNAL degraded
-            // count — the state machine's own tiers, not the
-            // rollout-masked public view — so a shadow-mode run
+            // count - the state machine's own tiers, not the
+            // rollout-masked public view - so a shadow-mode run
             // computes the same tiers Full mode would (the shadow
             // phases exist to predict Full-mode behavior). The
             // census derives it live, including every transition
@@ -732,10 +732,10 @@ impl PeerHealthTable {
                         .saturating_mul(s.backoff as u64);
                 let cooldown_ok = now_ms.saturating_sub(s.last_recovery_ms)
                     >= cfg.min_recovery_interval_s.saturating_mul(1000);
-                // Global soft budget (issue #99 §Global protection:
+                // Global soft budget (issue #99 section Global protection:
                 // "freeze automatic recovery"): below it, recovery
                 // proceeds freely; at or above it, recovery is
-                // RATE-LIMITED to one session per tick — the
+                // RATE-LIMITED to one session per tick - the
                 // anti-storm intent, without the wedge a hard freeze
                 // produced (recovery is the only thing that lowers
                 // the count, so a full freeze at `count >= soft`
@@ -758,7 +758,7 @@ impl PeerHealthTable {
                 && s.tier == PeerHealthTier::L0
             {
                 // The hard budget forces a minimum tier (issue #99
-                // §Global protection). This is a global-protection
+                // section Global protection). This is a global-protection
                 // posture, NOT evidence against the peer: no stale
                 // marking rides with it (marking every healthy
                 // peer's prefixes stale during a network-wide event
@@ -771,10 +771,10 @@ impl PeerHealthTable {
         }
 
         // One full stable baseline window at L0 clears the recovery
-        // backoff — a repeat flapper's dwell stretches within a flap
+        // backoff - a repeat flapper's dwell stretches within a flap
         // cycle, while a peer that stayed quiet for a whole window
         // starts fresh. (Resetting the backoff at the L0 transition
-        // itself defeated the mechanism: the classic L0↔L1 repeat
+        // itself defeated the mechanism: the classic L0<->L1 repeat
         // flapper always saw the base dwell.)
         if s.tier == PeerHealthTier::L0
             && s.backoff > 1
@@ -802,7 +802,7 @@ impl PeerHealthTable {
         // (off / observe / shadow / shadow-best-path). The aggregate
         // counters must match that view so `lrctl show peer-health`
         // and `degraded_session_count()` report 0 degraded sessions
-        // when the mechanism is not publicly active — otherwise a
+        // when the mechanism is not publicly active - otherwise a
         // flip to Off would leave stale counts that confuse operators
         // and the global-budget logic. Every counter derives from
         // the per-tier census, so this runs in constant time however
@@ -870,11 +870,11 @@ fn apply_transition(
         if new_tier > s.counters.peak_tier {
             s.counters.peak_tier = new_tier;
         }
-        // §Recovery: "Mark affected prefixes stale."
+        // section Recovery: "Mark affected prefixes stale."
         // Every prefix the peer has advertised is now stale so
         // ECMP excludes it (`BestPath::multipath_tiered` skips
         // stale paths). A fresh UPDATE for a prefix re-admits
-        // it (clears the stale marker) — see
+        // it (clears the stale marker) - see
         // `PeerHealthImportHook::on_import`. Only applied in
         // modes that apply stale markings (`limited` / `full`);
         // shadow modes never mark stale.
@@ -888,7 +888,7 @@ fn apply_transition(
         s.last_recovery_ms = now_ms;
         s.counters.recoveries = s.counters.recoveries.saturating_add(1);
         // The backoff doubles per recovery step and deliberately
-        // survives the L0 return — the classic L0<->L1 repeat flapper
+        // survives the L0 return - the classic L0<->L1 repeat flapper
         // must see a stretching dwell, not the base one every cycle.
         // It clears after one full stable baseline window at L0 (see
         // run_state_machine).
@@ -898,7 +898,7 @@ fn apply_transition(
 
 /// A minimum-tier transition forced by the global hard budget: the
 /// tier and bookkeeping of [`apply_transition`] without the stale
-/// marking — a global-protection posture is not evidence against the
+/// marking - a global-protection posture is not evidence against the
 /// peer, and marking every healthy session's prefixes stale during a
 /// network-wide event would strip ECMP alternates on top of it.
 fn apply_transition_min(
@@ -969,7 +969,7 @@ mod tests {
     fn a_large_burst_counts_exactly() {
         // The churn shape the table exists to observe: one event per
         // route of a full-table feed, same session, all inside the
-        // window. The counts must stay exact at that scale — the
+        // window. The counts must stay exact at that scale - the
         // queries are binary searches, not walks.
         let mut s = SessionState::new(0);
         for i in 0..100_000u64 {
@@ -1216,7 +1216,7 @@ mod tests {
         // once per UPDATE and once per session per tick). This pins
         // the census to the observable aggregates across the
         // lifecycle: burst into a degraded tier, forget one degraded
-        // session, re-insert a fresh one for the same key, reset —
+        // session, re-insert a fresh one for the same key, reset -
         // every step must land where a full table walk would.
         let mut t = PeerHealthTable::new(cfg_test());
         let fam = NlriFamily::IPV4_UNICAST;
@@ -1296,7 +1296,7 @@ mod tests {
 
     #[test]
     fn set_rollout_mode_preserves_state_and_flips_tier() {
-        // §Rollout: SIGHUP live reload flips the rollout
+        // section Rollout: SIGHUP live reload flips the rollout
         // mode in-place without losing session state.
         let mut t = PeerHealthTable::new(cfg_test());
         train_then_burst(&mut t, 1, NlriFamily::IPV4_UNICAST, 10_000, 200, 10);
@@ -1340,7 +1340,7 @@ mod tests {
     #[test]
     fn soft_budget_rate_limits_recovery_without_wedging() {
         // With the soft budget at 2, three degraded sessions must still
-        // ALL recover — one per tick — instead of being frozen forever
+        // ALL recover - one per tick - instead of being frozen forever
         // (the pre-fix `degraded_count < soft` gate could never lift
         // once tripped, because recovery is the only thing that
         // lowers the count).
@@ -1356,7 +1356,7 @@ mod tests {
         assert_eq!(t.degraded_session_count(), 3);
         // Ticks past every window: at or above the soft budget at most
         // ONE recovery transition fires per tick (the anti-storm
-        // rate limit), and the count always reaches 0 — the wedge a
+        // rate limit), and the count always reaches 0 - the wedge a
         // full freeze produced (no recovery ever) is gone.
         let mut now = final_ms + 200_000;
         let mut ticks = 0;
@@ -1381,7 +1381,7 @@ mod tests {
 
     #[test]
     fn hard_budget_gate_does_not_mark_stale() {
-        // The hard budget forces healthy sessions to L1 — a global
+        // The hard budget forces healthy sessions to L1 - a global
         // posture, not evidence against the peer. Their prefixes must
         // NOT be marked stale (that would strip ECMP alternates during
         // a network-wide event). Peers 1-3 degrade for real; peer 4 is
@@ -1413,7 +1413,7 @@ mod tests {
 
     #[test]
     fn ewma_first_sample_seeds_not_blends_with_zero() {
-        // A session created at now_ms > 0 (the common case — the router
+        // A session created at now_ms > 0 (the common case - the router
         // clock is ms-since-daemon-start) must seed the EWMA with its
         // first sample. The pre-fix `last_baseline_ms == 0` sentinel
         // never fired for such a session, so the first sample blended
@@ -1489,11 +1489,11 @@ mod tests {
         let _ = t.tick(2_000);
     }
 
-    /// The event path (`account_update` → `run_state_machine`) snapshots
+    /// The event path (`account_update` -> `run_state_machine`) snapshots
     /// the session it transitions. With the advertisement and stale sets
     /// behind `Arc`s the snapshot shares them instead of deep-cloning
     /// several hundred thousand prefixes per UPDATE at a full internet
-    /// table, and the write-back must leave the references unshared —
+    /// table, and the write-back must leave the references unshared -
     /// otherwise every later `observe_prefix` / `readmit` pays the copy
     /// it was meant to avoid (`Arc::make_mut` on a shared reference).
     #[test]
@@ -1556,7 +1556,7 @@ mod tests {
         let mut t = PeerHealthTable::new(cfg_test());
         let fam = NlriFamily::IPV4_UNICAST;
         // One event creates the session (it may already escalate one
-        // tier — the set is empty then, nothing to mark).
+        // tier - the set is empty then, nothing to mark).
         t.account_update(1, fam, 0);
         let p = Prefix::new_v4([198, 51, 100, 0], 24);
         t.observe_prefix(1, fam, &p);

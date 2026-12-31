@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
-# RFC 4271 §6.8 collision-loss backoff regression (deterministic).
+# RFC 4271 section 6.8 collision-loss backoff regression (deterministic).
 #
 # A fake BGP speaker accepts every connection and answers with a Cease /
-# Connection Collision Resolution NOTIFICATION (RFC 4486 subcode 7) —
+# Connection Collision Resolution NOTIFICATION (RFC 4486 subcode 7) -
 # exactly what a reference router sends when IT holds the surviving
 # session (Established-protection rule) or its resolver picks the other
 # transport. The rc.4 defect: lr-daemon redialed ~1 s after every loss
 # (the reconnect backoff reset on every successful TCP connect) and
-# hammered the peer indefinitely — the production Windows RR loop.
+# hammered the peer indefinitely - the production Windows RR loop.
 #
 # The fix: the loss latches a collision backoff (the peer's hold window,
-# clamped 10–120 s) before the next dial, so the attempt rate must
+# clamped 10-120 s) before the next dial, so the attempt rate must
 # collapse. With hold_time 10 s the daemon makes ~2 attempts in 16 s;
 # the pre-fix daemon made ~16.
 #
-# Loopback only — no namespaces, no reference daemon.
+# Loopback only - no namespaces, no reference daemon.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -46,7 +46,7 @@ while time.time() < deadline:
     except socket.timeout:
         continue
     # No OPEN in return: the FSM sits in OpenSent, and the Cease/7 is
-    # fatal from any state (RFC 4271 §6.7 / §6.8) — exactly the
+    # fatal from any state (RFC 4271 section 6.7 / section 6.8) - exactly the
     # peer-resolver-lost signature.
     try:
         conn.sendall(notify)
@@ -59,7 +59,7 @@ FAKE_PID=$!
 trap 'kill $FAKE_PID 2>/dev/null || true' EXIT
 sleep 0.5
 
-echo "== starting lr-daemon (hold_time 10s → collision backoff 10s) =="
+echo "== starting lr-daemon (hold_time 10s -> collision backoff 10s) =="
 "$BIN" --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 \
     --hold-time 10 \
     --peer 127.0.0.1:$PORT >"$OUT/daemon.log" 2>&1 &
@@ -72,22 +72,22 @@ trap 'kill $FAKE_PID $DAEMON_PID 2>/dev/null || true' EXIT
 sleep 16
 
 ATTEMPTS=$(grep -cF "connecting to 127.0.0.1:$PORT" "$OUT/daemon.log" || true)
-LOSSES=$(grep -cF "connection lost the RFC 4271 §6.8 collision resolution" "$OUT/daemon.log" || true)
+LOSSES=$(grep -cF "connection lost the RFC 4271 section 6.8 collision resolution" "$OUT/daemon.log" || true)
 echo "attempts: $ATTEMPTS, collision losses: $LOSSES"
 
 if [ "$LOSSES" -lt 1 ]; then
-    echo "FAIL: no collision loss was exercised — the fake peer did not run?"
+    echo "FAIL: no collision loss was exercised - the fake peer did not run?"
     cat "$OUT/fake.log" "$OUT/daemon.log"
     exit 1
 fi
 if [ "$ATTEMPTS" -gt 4 ]; then
-    echo "FAIL: $ATTEMPTS attempts in 16 s — the connector is hammering a"
+    echo "FAIL: $ATTEMPTS attempts in 16 s - the connector is hammering a"
     echo "      peer that keeps answering Cease/7 (rc.4 regression)"
     grep -F "reconnecting in" "$OUT/daemon.log" | head -20
     exit 1
 fi
 if [ "$ATTEMPTS" -lt 2 ]; then
-    echo "FAIL: only $ATTEMPTS attempts — the connector stopped dialing entirely?"
+    echo "FAIL: only $ATTEMPTS attempts - the connector stopped dialing entirely?"
     cat "$OUT/daemon.log"
     exit 1
 fi

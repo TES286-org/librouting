@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # LDP dual-stack interop test: lr-daemon x FRR ldpd over IPv6 (RFC 7552).
 #
-# Topology — two rootless network namespaces joined by a veth pair, both
+# Topology - two rootless network namespaces joined by a veth pair, both
 # address families on the link:
 #
 #   netns r1: lr-daemon LSR-id 1.1.1.1
 #             veth0: 10.99.1.1/24 + fd00:99::1/64
 #             binds 203.0.113.0/24 -> 24000
-#        ↑↓ LDP link Hellos (224.0.0.2 / ff02::2) + TCP 646 session
-#   netns r2: FRR stack — zebra + ldpd, LSR-id 10.99.1.2
+#        <-> LDP link Hellos (224.0.0.2 / ff02::2) + TCP 646 session
+#   netns r2: FRR stack - zebra + ldpd, LSR-id 10.99.1.2
 #             veth1: 10.99.1.2/24 + fd00:99::2/64, ipv4 + ipv6 AFs
 #
 # Success criteria:
-#   1. The session comes up over the IPv6 transport (RFC 7552 §6.1.1
+#   1. The session comes up over the IPv6 transport (RFC 7552 section 6.1.1
 #      default TR preference, both sides advertise the dual-stack
 #      capability; verified on both the lr and FRR sides).
 #   2. lr learns FRR's IPv4 binding for its connected network
-#      10.99.1.0/24 (implicit null — FRR's egress/PHP policy).
+#      10.99.1.0/24 (implicit null - FRR's egress/PHP policy).
 #   3. FRR learns lr's binding for 203.0.113.0/24 label 24000 (vty).
 #   4. lr learns FRR's IPv6 FEC binding for fd00:99::/64 (the ipv6
 #      address-family advertises its connected prefix; vty-verified on
@@ -41,7 +41,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v unshare >/dev/null 2>&1 || { echo "SKIP: unshare (util-linux) not installed"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no LDP port 646 bind"
+    echo "SKIP: unprivileged user namespaces unavailable - no LDP port 646 bind"
     exit 0
 }
 

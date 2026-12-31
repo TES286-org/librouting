@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# OSPFv3 broadcast segments (RFC 5340 §4.1.2): two lr-daemons over a
-# veth pair, both running `network_type = "broadcast"` — the DR/BDR
-# election slice acceptance gate. The election runs the RFC 2328 §9.4
+# OSPFv3 broadcast segments (RFC 5340 section 4.1.2): two lr-daemons over a
+# veth pair, both running `network_type = "broadcast"` - the DR/BDR
+# election slice acceptance gate. The election runs the RFC 2328 section 9.4
 # algorithm on Router-ID identity (FRR ospf6d `dr_election` parity);
-# the DR originates the Network-LSA (§4.4.3.3) and the
-# network-referenced Intra-Area-Prefix-LSA (§4.4.3.5); transit links
-# (§A.4.3 type 2) replace the p2p descriptions.
+# the DR originates the Network-LSA (section 4.4.3.3) and the
+# network-referenced Intra-Area-Prefix-LSA (section 4.4.3.5); transit links
+# (section A.4.3 type 2) replace the p2p descriptions.
 #
-#   netns r1: lr-daemon 1.1.1.1 — veth0 fd00:10::1/64, lo 2001:db8:1::1/64
-#        ↑↓ OSPFv3 multicast (ff02::5) over the veth pair, broadcast type
-#   netns r2: lr-daemon 2.2.2.2 — veth1 fd00:10::2/64, lo 2001:db8:2::1/64
+#   netns r1: lr-daemon 1.1.1.1 - veth0 fd00:10::1/64, lo 2001:db8:1::1/64
+#        <-> OSPFv3 multicast (ff02::5) over the veth pair, broadcast type
+#   netns r2: lr-daemon 2.2.2.2 - veth1 fd00:10::2/64, lo 2001:db8:2::1/64
 #
 # Success criteria:
 #   1. The WaitTimer/BackupSeen election converges: r2 (higher Router
-#      ID) is DR, r1 is BDR — both logs agree.
-#   2. Full adjacency on both sides (the §10.4 gate only lets the
+#      ID) is DR, r1 is BDR - both logs agree.
+#   2. Full adjacency on both sides (the section 10.4 gate only lets the
 #      elected pair and its neighbors reach Full).
 #   3. r1's Loc-RIB carries 2001:db8:2::/64 proto=Ospfv3 via r2's
-#      link-local — routes resolve through the Network-LSA network
+#      link-local - routes resolve through the Network-LSA network
 #      vertex (transit links + back-link check), not a p2p link.
 #   4. r1 (the non-DR) computes fd00:10::/64 from r2's
-#      network-referenced Intra-Area-Prefix-LSA — the only source,
+#      network-referenced Intra-Area-Prefix-LSA - the only source,
 #      because both sides skip the transit-reported veth prefix from
 #      their router-referenced IAP. The OSPF route computation
 #      (`show ospf state`) carries it with the DR's router-id, while
@@ -47,7 +47,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed (API queries)"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -171,12 +171,12 @@ nsenter -t "$R2" -n "$BIN" --log-target rib=debug --log-target osroute=debug --p
     >"$OUT/r2.log" 2>&1 &
 DAEMON_B=$!
 
-echo "== waiting for the election to converge (§9.4 on Router-ID identity) =="
-wait_log "$OUT/r1.log" "elected DR 2.2.2.2 / BDR 1.1.1.1 — we are Backup" 25
-wait_log "$OUT/r2.log" "elected DR 2.2.2.2 / BDR 1.1.1.1 — we are DR" 25
-echo "PASS: r2 (higher Router ID) is DR, r1 is BDR — both routers agree"
+echo "== waiting for the election to converge (section 9.4 on Router-ID identity) =="
+wait_log "$OUT/r1.log" "elected DR 2.2.2.2 / BDR 1.1.1.1 - we are Backup" 25
+wait_log "$OUT/r2.log" "elected DR 2.2.2.2 / BDR 1.1.1.1 - we are DR" 25
+echo "PASS: r2 (higher Router ID) is DR, r1 is BDR - both routers agree"
 
-echo "== waiting for the v3 adjacency (the elected pair, §10.4) =="
+echo "== waiting for the v3 adjacency (the elected pair, section 10.4) =="
 wait_log "$OUT/r1.log" "Full" 25
 wait_log "$OUT/r2.log" "Full" 25
 echo "PASS: OSPFv3 adjacency Full on both routers"
@@ -200,10 +200,10 @@ echo "$ROUTES2" | grep -F "2001:db8:1::/64" | grep -qF "proto=Ospfv3" || {
 }
 echo "PASS: r2 learned 2001:db8:1::/64 proto=Ospfv3 symmetrically"
 
-echo "== the network-referenced Intra-Area-Prefix-LSA (§4.4.3.5) =="
+echo "== the network-referenced Intra-Area-Prefix-LSA (section 4.4.3.5) =="
 # The segment prefix has two independent surfaces on r1: the OSPF
 # route computation (show ospf state) must derive it from the DR's
-# network-referenced IAP (router-id 2.2.2.2 — the DR), never from a
+# network-referenced IAP (router-id 2.2.2.2 - the DR), never from a
 # router-referenced IAP (both routers skip the transit-reported
 # prefix there); and the Loc-RIB best path stays connected, because
 # admin distance 0 outranks the Ospfv3 candidate (110).
@@ -211,14 +211,14 @@ wait_api "$OUT/r1.ctl" "show ospf state" "prefix=fd00:10::/64" 25
 STATE1=$(api_cmd "$OUT/r1.ctl" "show ospf state")
 echo "$STATE1" | grep -F "prefix=fd00:10::/64" | grep -qF "router-id=2.2.2.2" || {
     echo "FAIL: r1 (non-DR) computes fd00:10::/64 without the DR's router-id"
-    echo "      — the network-referenced IAP never arrived (or its prefixes"
+    echo "      - the network-referenced IAP never arrived (or its prefixes"
     echo "      were skipped from it)"
     echo "-- r1 show ospf state --"; echo "$STATE1"; exit 1;
 }
 echo "PASS: r1 computes fd00:10::/64 from r2's network-referenced IAP (the DR advertises the segment)"
 if echo "$STATE1" | grep -F "prefix=fd00:10::/64" | grep -qF "router-id=1.1.1.1"; then
     echo "FAIL: r1's own router-referenced IAP lists the transit prefix"
-    echo "      (§4.4.3.5 keeps transit-reported prefixes out of it)"
+    echo "      (section 4.4.3.5 keeps transit-reported prefixes out of it)"
     echo "-- r1 show ospf state --"; echo "$STATE1"; exit 1
 fi
 echo "$ROUTES1" | grep -F "fd00:10::/64" | grep -qF "proto=Connected" || {
@@ -226,7 +226,7 @@ echo "$ROUTES1" | grep -F "fd00:10::/64" | grep -qF "proto=Connected" || {
     echo "      (admin distance 0 outranks the Ospfv3 candidate)"
     echo "-- r1 routes --"; echo "$ROUTES1"; exit 1;
 }
-echo "PASS: the Loc-RIB keeps fd00:10::/64 connected — the Ospfv3 route is a candidate, never the best path"
+echo "PASS: the Loc-RIB keeps fd00:10::/64 connected - the Ospfv3 route is a candidate, never the best path"
 
 echo "== dead-timer withdrawal: killing r2 must retract its prefixes on r1 =="
 kill "$DAEMON_B" 2>/dev/null || true

@@ -1,10 +1,10 @@
-//! RPKI ROA store FFI — a live, thread-safe ROA database for C
+//! RPKI ROA store FFI - a live, thread-safe ROA database for C
 //! embedders (RFC 6482 / RFC 6811 / RFC 8210;).
 //!
 //! `lr_roa_store_t` wraps `lr_bgp::RoaStore`: two provenance layers
 //! (static configuration entries + RTR cache entries), atomic
 //! whole-table snapshot swaps, and lock-free validation reads. This
-//! is the surface `lr_router_add_roa_entry` was stubbed for — a real,
+//! is the surface `lr_router_add_roa_entry` was stubbed for - a real,
 //! mutable table a C embedder can drive from their own RTR client or
 //! configuration loader:
 //!
@@ -40,7 +40,7 @@ pub const LR_ROA_INVALID: u8 = 2;
 /// One ROA entry for the FFI surface. IPv4 addresses go in the first
 /// four bytes of `addr` with `is_ipv6 = 0`; IPv6 uses all sixteen
 /// bytes with `is_ipv6 = 1`. `max_length` must be >= `prefix_len`
-/// (and <= 32 / 128) — malformed entries fail the whole batch with
+/// (and <= 32 / 128) - malformed entries fail the whole batch with
 /// `LrError::Other` semantics (rc != 0) and never reach the store.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -54,12 +54,12 @@ pub struct lr_roa_entry_t {
     /// Maximum authorized prefix length.
     pub max_length: u8,
     /// Authorized origin AS. AS 0 marks the blackhole range
-    /// (RFC 6483 §4).
+    /// (RFC 6483 section 4).
     pub asn: u32,
 }
 
-/// One record delta for `lr_roa_store_apply_deltas` — the wire shape
-/// of an RTR Prefix PDU (RFC 8210 §5.6/§5.7).
+/// One record delta for `lr_roa_store_apply_deltas` - the wire shape
+/// of an RTR Prefix PDU (RFC 8210 section 5.6/section 5.7).
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct lr_roa_delta_t {
@@ -91,7 +91,7 @@ impl lr_roa_entry_t {
 
 /// Check that `prefix_len` fits the address family and build the
 /// `Prefix`. Shared by every FFI entry point that takes a
-/// caller-supplied `(address bytes, prefix_len)` pair — the C header
+/// caller-supplied `(address bytes, prefix_len)` pair - the C header
 /// documents the range (0..=32 for v4, 0..=128 for v6), and a value
 /// past the family width must surface as an error instead of
 /// landing on a silently truncated trie lookup.
@@ -135,7 +135,7 @@ pub unsafe extern "C" fn lr_roa_store_free(s: lr_roa_store_t) {
 /// Atomically replace the **static** layer (local configuration) with
 /// `len` entries. RTR-learned entries are preserved. Returns 0 on
 /// success; -6 (`Other`) with the last-error string set when any
-/// entry is malformed — in that case nothing is applied.
+/// entry is malformed - in that case nothing is applied.
 ///
 /// # Safety
 /// `s` must be a live store handle; `entries` must point at `len`
@@ -166,11 +166,10 @@ pub unsafe extern "C" fn lr_roa_store_replace_static(
     )
 }
 
-/// Apply a batch of RTR deltas atomically (one completed sync).
-/// Duplicates coalesce and unknown withdrawals are no-ops — the RFC
-/// 8210 §5.6 / §12 code-6 semantics live in the set math. Returns 0
-/// on success, -6 with last-error on a malformed entry (nothing
-/// applied), -1/-4 as usual.
+/// Apply a batch of RTR deltas atomically (one completed sync). Duplicates
+/// coalesce and unknown withdrawals are no-ops - the RFC 8210 section 5.6 /
+/// section 12 code-6 semantics live in the set math. Returns 0 on success, -6
+/// with last-error on a malformed entry (nothing applied), -1/-4 as usual.
 ///
 /// # Safety
 /// `s` must be a live store handle; `deltas` must point at `len`
@@ -215,7 +214,7 @@ pub unsafe extern "C" fn lr_roa_store_apply_deltas(
     )
 }
 
-/// Withdraw every RTR-learned entry — the RFC 8210 §6 data-expiry and
+/// Withdraw every RTR-learned entry - the RFC 8210 section 6 data-expiry and
 /// cache-change response. Static entries survive.
 ///
 /// # Safety
@@ -251,7 +250,7 @@ pub unsafe extern "C" fn lr_roa_store_len(s: lr_roa_store_t) -> usize {
     )
 }
 
-/// RFC 6811 §2 validation against the current snapshot. Writes
+/// RFC 6811 section 2 validation against the current snapshot. Writes
 /// `LR_ROA_VALID` / `LR_ROA_NOT_FOUND` / `LR_ROA_INVALID` to
 /// `out_state`. A zero `has_origin_as` flag (no origin AS) yields
 /// `LR_ROA_NOT_FOUND`. A prefix length above the address family width returns
@@ -463,14 +462,14 @@ pub unsafe extern "C" fn lr_roa_store_rtr_len(s: lr_roa_store_t) -> usize {
 /// `LR_ERR_INVALID_HANDLE` (-2) on a NULL store and `LR_ERR_OTHER`
 /// (-6) on a malformed entry. The unchecked form (Rust's
 /// `provenance_of`) returns `RoaProvenance::Static` for orphan
-/// entries — use [`lr_roa_store_provenance_of_checked`] for the
+/// entries - use [`lr_roa_store_provenance_of_checked`] for the
 /// variant that returns `LR_ROA_PROVENANCE_NONE` instead.
 pub const LR_ROA_PROVENANCE_STATIC: u8 = 0;
 pub const LR_ROA_PROVENANCE_RTR: u8 = 1;
 pub const LR_ROA_PROVENANCE_BOTH: u8 = 2;
 pub const LR_ROA_PROVENANCE_NONE: u8 = 3;
 
-/// Unchecked provenance lookup — orphans return
+/// Unchecked provenance lookup - orphans return
 /// `LR_ROA_PROVENANCE_STATIC` (the historical fallback).
 ///
 /// # Safety
@@ -512,7 +511,7 @@ pub unsafe extern "C" fn lr_roa_store_provenance_of(
     )
 }
 
-/// Checked provenance lookup — orphans return
+/// Checked provenance lookup - orphans return
 /// `LR_ROA_PROVENANCE_NONE`. Returns 1 (without writing `*out`)
 /// when the entry is in neither layer, 0 on a successful match
 /// (the tag is written), and negative on error.
@@ -552,7 +551,7 @@ pub unsafe extern "C" fn lr_roa_store_provenance_of_checked(
                     unsafe { *out = tag }
                     LrError::Ok as i32
                 }
-                None => 1, // orphan entry — no provenance
+                None => 1, // orphan entry - no provenance
             }
         },
         LrError::Panic as i32,
@@ -612,8 +611,8 @@ mod tests {
         assert_eq!(rc, 0);
         assert_eq!(state, LR_ROA_VALID);
 
-        // Wrong origin → Invalid; uncovered prefix → NotFound; no
-        // origin AS → NotFound (RFC 6811 §2).
+        // Wrong origin -> Invalid; uncovered prefix -> NotFound; no
+        // origin AS -> NotFound (RFC 6811 section 2).
         let rc = unsafe {
             lr_roa_store_validate(
                 s,
@@ -836,7 +835,7 @@ mod tests {
         // `Static` fallback only runs when `debug_assert!` is
         // compiled out (release builds): there the unchecked API
         // returns `LR_ERR_OK` and writes `LR_ROA_PROVENANCE_STATIC`
-        // — the mislabeling the checked form exists to avoid. Assert
+        // - the mislabeling the checked form exists to avoid. Assert
         // both paths so the test is correct under both profiles; a
         // release-mode run that previously failed on the panic
         // assertion now exercises the fallback contract instead.

@@ -1,14 +1,13 @@
-//! OSPF Grace-LSA — RFC 3623 (OSPFv2) and RFC 5187 (OSPFv3).
+//! OSPF Grace-LSA - RFC 3623 (OSPFv2) and RFC 5187 (OSPFv3).
 //!
-//! The v2 Grace-LSA is a **link-local** scoped Opaque-LSA (RFC 5250
-//! type 9, Opaque Type 3, Opaque ID 0) that a restarting router floods
-//! to announce its planned shutdown and request that neighbors retain
-//! its LSAs for a grace period (RFC 3623 Appendix A). The v3
-//! counterpart is the dedicated link-scoped LS type **0x000b** with
-//! the Link State ID carrying the originating Interface ID (RFC 5187
-//! §2.1/§2.2 — no opaque-type packing, v3 has no RFC 5250). The body
-//! is the same TLV sequence in both versions (RFC 3623 §3 /
-//! RFC 5187 §2.2):
+//! The v2 Grace-LSA is a **link-local** scoped Opaque-LSA (RFC 5250 type 9,
+//! Opaque Type 3, Opaque ID 0) that a restarting router floods to announce its
+//! planned shutdown and request that neighbors retain its LSAs for a grace
+//! period (RFC 3623 Appendix A). The v3 counterpart is the dedicated
+//! link-scoped LS type **0x000b** with the Link State ID carrying the
+//! originating Interface ID (RFC 5187 section 2.1/section 2.2 - no opaque-type
+//! packing, v3 has no RFC 5250). The body is the same TLV sequence in both
+//! versions (RFC 3623 section 3 / RFC 5187 section 2.2):
 //!
 //! | Type | Name                     | Width | Required |
 //! |------|--------------------------|-------|----------|
@@ -19,25 +18,25 @@
 //! TLVs are padded to four-octet alignment; the padding is not included
 //! in the Length field (RFC 3623 Appendix A).
 //!
-//! ## Opaque LSA ID packing (RFC 5250 §3.1 — OSPFv2 only)
+//! ## Opaque LSA ID packing (RFC 5250 section 3.1 - OSPFv2 only)
 //!
 //! The 32-bit `link_state_id` of a v2 Opaque LSA is partitioned into:
-//! - Opaque Type (8 MSBs) — `3` for the Grace-LSA (RFC 3623 §2.1).
-//! - Opaque ID (24 LSBs) — typically `0` for the Grace-LSA.
+//! - Opaque Type (8 MSBs) - `3` for the Grace-LSA (RFC 3623 section 2.1).
+//! - Opaque ID (24 LSBs) - typically `0` for the Grace-LSA.
 //!
-//! ## Capability signalling — what neighbours actually look at
+//! ## Capability signalling - what neighbours actually look at
 //!
 //! Neither RFC 3623 nor RFC 5187 defines a Graceful Restart capability
 //! bit in the OSPF options field: the Grace-LSA itself is the signal
 //! (a router that can act as a helper reacts to receiving one, RFC
-//! 3623 §3.1 — the same for v3 per RFC 5187 §1). The O-bit in the
+//! 3623 section 3.1 - the same for v3 per RFC 5187 section 1). The O-bit in the
 //! OSPFv2 options field belongs to RFC 5250 and means *Opaque LSA
-//! capability*, and per RFC 5250 §3 it is meaningful in Database
+//! capability*, and per RFC 5250 section 3 it is meaningful in Database
 //! Description packets only ("the O-bit SHOULD NOT be set and MUST be
 //! ignored when received in packets other than Database Description
 //! packets"). FRR spells it out on the receive side ("O-bit abuse?")
 //! and sets it only in opaque-LSA headers and DBDs; BIRD masks it into
-//! DD packets only. The helpers here follow the RFC 5250 reading —
+//! DD packets only. The helpers here follow the RFC 5250 reading -
 //! see [`OPTIONS_O_BIT`]. OSPFv3 has no opaque-LSA machinery at all
 //! (flooding scope lives in the LS type's S-bits), so no equivalent
 //! bit exists on the v3 wire.
@@ -47,30 +46,30 @@ use lr_core::addr::IpAddr;
 use crate::abr::next_sequence;
 use crate::lsa::{Lsa, LsaHeader, LsaTypeV2};
 
-/// Opaque Type for the Grace-LSA (RFC 3623 §2.1).
+/// Opaque Type for the Grace-LSA (RFC 3623 section 2.1).
 pub const OPAQUE_TYPE_GRACE: u8 = 3;
 
-/// The OSPFv3 LS type of the Grace-LSA (RFC 5187 §2.1): LSA function
+/// The OSPFv3 LS type of the Grace-LSA (RFC 5187 section 2.1): LSA function
 /// code 11, S2/S1 = 0 (link-local flooding scope), U-bit = 0 (not
 /// applicable to link-scoped LSAs). FRR parity: `OSPF6_LSTYPE_GRACE_LSA`.
 pub const LS_TYPE_GRACE_V3: u16 = 0x000b;
 
 /// The OSPFv2 LS type a Grace-LSA rides on: type 9, the link-local
-/// scoped Opaque-LSA (RFC 5250 §3, RFC 3623 §2.1).
+/// scoped Opaque-LSA (RFC 5250 section 3, RFC 3623 section 2.1).
 pub fn grace_lsa_type() -> u16 {
     LsaTypeV2::OpaqueLinkLsa as u16
 }
 
-/// The OSPFv2 options-field O-bit — RFC 5250 §3: the sender is willing
+/// The OSPFv2 options-field O-bit - RFC 5250 section 3: the sender is willing
 /// to receive and forward Opaque LSAs. Meaningful in Database
-/// Description packets (and opaque-LSA headers); RFC 5250 §3 says it
+/// Description packets (and opaque-LSA headers); RFC 5250 section 3 says it
 /// "SHOULD NOT be set and MUST be ignored when received in packets
 /// other than Database Description packets". This is *not* a
-/// Graceful-Restart capability signal — RFC 3623/5187 define none; the
+/// Graceful-Restart capability signal - RFC 3623/5187 define none; the
 /// Grace-LSA itself is the signal (see the module docs).
 pub const OPTIONS_O_BIT: u8 = 0x40;
 
-/// Pack the Opaque LSA ID (RFC 5250 §3.1): 8-bit Opaque Type in the
+/// Pack the Opaque LSA ID (RFC 5250 section 3.1): 8-bit Opaque Type in the
 /// MSBs, 24-bit Opaque ID in the LSBs.
 pub fn opaque_lsa_id(opaque_type: u8, opaque_id: u32) -> u32 {
     ((opaque_type as u32) << 24) | (opaque_id & 0x00ff_ffff)
@@ -83,21 +82,21 @@ pub fn unpack_opaque_lsa_id(link_state_id: u32) -> (u8, u32) {
     (opaque_type, opaque_id)
 }
 
-/// Grace-LSA TLV type codes (RFC 3623 Appendix A / RFC 5187 §3).
+/// Grace-LSA TLV type codes (RFC 3623 Appendix A / RFC 5187 section 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub enum GraceTlvType {
     /// Grace Period (4 bytes, in seconds). Mandatory. The restarting
     /// router asks neighbours to retain its LSAs for at most this
-    /// long after the shutdown (RFC 3623 §3.1).
+    /// long after the shutdown (RFC 3623 section 3.1).
     GracePeriod = 1,
     /// Graceful Restart Reason (1 byte). Mandatory. 0=unknown,
     /// 1=software restart, 2=software reload/upgrade, 3=switchover
-    /// to a redundant control processor (RFC 3623 §3.2).
+    /// to a redundant control processor (RFC 3623 section 3.2).
     Reason = 2,
     /// IP Interface Address. Optional; the IPv4 interface address of
-    /// the restarting router on the segment (RFC 3623 §3.3, length 4),
-    /// or its IPv6 interface address (RFC 5187 §3, length 16).
+    /// the restarting router on the segment (RFC 3623 section 3.3, length 4),
+    /// or its IPv6 interface address (RFC 5187 section 3, length 16).
     IpInterfaceAddress = 3,
 }
 
@@ -112,17 +111,17 @@ impl GraceTlvType {
     }
 }
 
-/// The reason a router is gracefully restarting (RFC 3623 §3.3).
+/// The reason a router is gracefully restarting (RFC 3623 section 3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum GraceReason {
-    /// The reason is not known (RFC 3623 §3.3).
+    /// The reason is not known (RFC 3623 section 3.3).
     Unknown = 0,
     /// Software restart (e.g. the OSPF process was restarted).
     SoftwareRestart = 1,
     /// Software reload / upgrade (e.g. the router image was reloaded).
     SoftwareReload = 2,
-    /// Switchover to a redundant control processor (RFC 3623 §3.3).
+    /// Switchover to a redundant control processor (RFC 3623 section 3.3).
     RedundantSwitchover = 3,
 }
 
@@ -152,7 +151,7 @@ pub struct GraceLsaBody {
     /// Grace-LSA.
     pub ipv4_address: Option<[u8; 4]>,
     /// IPv6 address of the restarting router's interface (optional,
-    /// TLV 3 with a 16-octet value, RFC 5187 §3). Present for OSPFv3.
+    /// TLV 3 with a 16-octet value, RFC 5187 section 3). Present for OSPFv3.
     pub ipv6_address: Option<[u8; 16]>,
 }
 
@@ -191,7 +190,7 @@ impl GraceLsaBody {
     /// Decode a Grace-LSA body. Returns `None` when either of the
     /// mandatory TLVs (Grace Period, Reason) is missing, or when a
     /// TLV's declared length does not match the wire width for that
-    /// type (the codec is strict — a peer that sends a malformed
+    /// type (the codec is strict - a peer that sends a malformed
     /// Grace-LSA should be treated as not gracefully restarting).
     pub fn decode(body: &[u8]) -> Option<Self> {
         let mut grace_period: Option<u32> = None;
@@ -228,7 +227,7 @@ impl GraceLsaBody {
                     a.copy_from_slice(&body[i..i + 16]);
                     ipv6_address = Some(a);
                 }
-                // Unknown TLV type or wrong length — skip it. RFC 3623
+                // Unknown TLV type or wrong length - skip it. RFC 3623
                 // says unknown TLVs "MUST be ignored", so we do not
                 // fail the whole decode for forward-compat with future
                 // extensions. A known type with the wrong length is
@@ -253,11 +252,11 @@ impl GraceLsaBody {
     }
 }
 
-/// Build a complete OSPFv2 Grace-LSA (RFC 3623 §2, Appendix A). The LSA
+/// Build a complete OSPFv2 Grace-LSA (RFC 3623 section 2, Appendix A). The LSA
 /// is a **link-local** scoped Opaque-LSA (type 9) with the Opaque Type
 /// set to `3` (Grace-LSA) in the top 8 bits of the link_state_id.
 ///
-/// The returned LSA is finalized — length fixed, RFC 2328 §C.4
+/// The returned LSA is finalized - length fixed, RFC 2328 section C.4
 /// checksum computed.
 pub fn originate_grace_lsa_v2(
     router_id: u32,
@@ -272,7 +271,7 @@ pub fn originate_grace_lsa_v2(
             // E-bit (area carries external routes) plus the RFC 5250
             // O-bit, matching FRR's `ospf_gr.c` opaque-LSA header
             // (`options |= OSPF_OPTION_O`). BIRD leaves the options at
-            // 0 here — the header options field is informational for
+            // 0 here - the header options field is informational for
             // link-local opaque LSAs, so either form interoperates.
             options: 0x02 | OPTIONS_O_BIT,
             ls_type: LsaTypeV2::OpaqueLinkLsa as u16,
@@ -288,22 +287,22 @@ pub fn originate_grace_lsa_v2(
     Some(lsa)
 }
 
-/// Build a complete OSPFv3 Grace-LSA (RFC 5187 §2). The LSA carries
-/// the dedicated link-scoped LS type 0x000b and — unlike v2's opaque
-/// ID packing — the **Interface ID** of the originating interface as
-/// the Link State ID (RFC 5187 §2.2: "The Link State ID of a
+/// Build a complete OSPFv3 Grace-LSA (RFC 5187 section 2). The LSA carries
+/// the dedicated link-scoped LS type 0x000b and - unlike v2's opaque
+/// ID packing - the **Interface ID** of the originating interface as
+/// the Link State ID (RFC 5187 section 2.2: "The Link State ID of a
 /// grace-LSA in OSPFv3 is the Interface ID of the interface
 /// originating the LSA", matching FRR's `ospf6_gr_lsa_originate`).
 /// `interface_id` is therefore also the LSA's identity for sequence
 /// lineage: one Grace-LSA per interface.
 ///
-/// The body carries the same TLVs as v2; RFC 5187 §1 notes the
+/// The body carries the same TLVs as v2; RFC 5187 section 1 notes the
 /// router-address TLV is *not required* for v3 (neighbours are
 /// Router-ID identified), so `ipv6_address: None` is the
-/// interoperable default — set it only when a receiver needs the
+/// interoperable default - set it only when a receiver needs the
 /// extra source verification.
 ///
-/// The returned LSA is finalized — length fixed, RFC 2328 §C.4
+/// The returned LSA is finalized - length fixed, RFC 2328 section C.4
 /// checksum computed (RFC 5340 keeps the v2 LSA checksum algorithm).
 pub fn originate_grace_lsa_v3(
     router_id: u32,
@@ -316,10 +315,10 @@ pub fn originate_grace_lsa_v3(
     let mut lsa = Lsa {
         header: LsaHeader {
             ls_age: 0,
-            // v3 headers have no options byte (RFC 5340 §A.4.2);
+            // v3 headers have no options byte (RFC 5340 section A.4.2);
             // `to_wire` emits the full 16-bit type for values > 0xff
             // and the zero-high-byte form for 0x000b through the v2
-            // branch with options == 0 — the correct [0x00][0x0b].
+            // branch with options == 0 - the correct [0x00][0x0b].
             options: 0,
             ls_type: LS_TYPE_GRACE_V3,
             link_state_id: interface_id,
@@ -335,15 +334,15 @@ pub fn originate_grace_lsa_v3(
 }
 
 /// Set the RFC 5250 O-bit on an OSPF options byte (see
-/// [`OPTIONS_O_BIT`] — Opaque-LSA capability, DBD scope). Callers that
+/// [`OPTIONS_O_BIT`] - Opaque-LSA capability, DBD scope). Callers that
 /// already compute their own options can OR in [`OPTIONS_O_BIT`]
 /// directly; this helper makes the intent explicit.
 pub fn with_grace_restart_capable(options: u8) -> u8 {
     options | OPTIONS_O_BIT
 }
 
-/// True when the O-bit is set in an OSPF options byte — the sender is
-/// Opaque-LSA capable (RFC 5250 §3). Not a Graceful Restart signal.
+/// True when the O-bit is set in an OSPF options byte - the sender is
+/// Opaque-LSA capable (RFC 5250 section 3). Not a Graceful Restart signal.
 pub fn is_grace_restart_capable(options: u8) -> bool {
     options & OPTIONS_O_BIT != 0
 }
@@ -385,7 +384,7 @@ mod tests {
 
     #[test]
     fn options_o_bit_helper() {
-        // RFC 5250 §3: the O-bit marks Opaque-LSA capability.
+        // RFC 5250 section 3: the O-bit marks Opaque-LSA capability.
         let opts = with_grace_restart_capable(0x02);
         assert!(is_grace_restart_capable(opts));
         assert!(!is_grace_restart_capable(0x02));
@@ -465,7 +464,7 @@ mod tests {
 
     #[test]
     fn grace_lsa_body_decode_missing_mandatory_tlv_fails() {
-        // Missing Grace Period (type 1) — only Reason present.
+        // Missing Grace Period (type 1) - only Reason present.
         let mut wire = Vec::new();
         wire.extend_from_slice(&(GraceTlvType::Reason as u16).to_be_bytes());
         wire.extend_from_slice(&1u16.to_be_bytes());
@@ -476,7 +475,7 @@ mod tests {
 
     #[test]
     fn grace_lsa_body_decode_missing_reason_fails() {
-        // Missing Reason (type 2) — only Grace Period present.
+        // Missing Reason (type 2) - only Grace Period present.
         let mut wire = Vec::new();
         wire.extend_from_slice(&(GraceTlvType::GracePeriod as u16).to_be_bytes());
         wire.extend_from_slice(&4u16.to_be_bytes());
@@ -584,16 +583,16 @@ mod tests {
         let body = GraceLsaBody {
             grace_period: 120,
             reason: GraceReason::SoftwareRestart,
-            // RFC 5187 §1: the router-address TLV is not required for
-            // v3 — neighbours are Router-ID identified.
+            // RFC 5187 section 1: the router-address TLV is not required for
+            // v3 - neighbours are Router-ID identified.
             ipv4_address: None,
             ipv6_address: None,
         };
         let lsa = originate_grace_lsa_v3(0x0a00_0001, 42, &body, None).expect("originate");
-        // RFC 5187 §2.1: LS type 0x000b (function code 11, link-local
-        // scope, U-bit 0) — not v2's opaque type 9.
+        // RFC 5187 section 2.1: LS type 0x000b (function code 11, link-local
+        // scope, U-bit 0) - not v2's opaque type 9.
         assert_eq!(lsa.header.ls_type, LS_TYPE_GRACE_V3);
-        // RFC 5187 §2.2: the Link State ID is the Interface ID of the
+        // RFC 5187 section 2.2: the Link State ID is the Interface ID of the
         // originating interface (FRR: lsa_header->id = ifindex).
         assert_eq!(lsa.header.link_state_id, 42);
         assert_eq!(lsa.header.advertising_router, 0x0a00_0001);

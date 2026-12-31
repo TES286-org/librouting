@@ -17,10 +17,10 @@ fn sample_advert() -> SrPrefixAdvert {
 fn ext_prefix_tlv_wire_shape_matches_rfc7684_8665() {
     let wire = sample_advert().encode_ext_prefix_tlv();
     // TLV type 1, length 20 (8 descriptor + 4 prefix + 12
-    // sub-TLV) — the body is a multiple of 4 without padding.
+    // sub-TLV) - the body is a multiple of 4 without padding.
     assert_eq!(&wire[0..2], &[0, 1]);
     assert_eq!(&wire[2..4], &20u16.to_be_bytes());
-    // RFC 7684 §2.1: route_type, prefix_len, af, flags.
+    // RFC 7684 section 2.1: route_type, prefix_len, af, flags.
     assert_eq!(wire[4], 1);
     assert_eq!(wire[5], 24);
     assert_eq!(wire[6], 0);
@@ -30,7 +30,7 @@ fn ext_prefix_tlv_wire_shape_matches_rfc7684_8665() {
     // Prefix-SID sub-TLV: type 2, len 8.
     assert_eq!(&wire[12..14], &[0, 2]);
     assert_eq!(&wire[14..16], &[0, 8]);
-    // RFC 8665 §5: flags, reserved, MT-ID, algorithm, SID/Index(4).
+    // RFC 8665 section 5: flags, reserved, MT-ID, algorithm, SID/Index(4).
     assert_eq!(wire[16], 0x40); // NP
     assert_eq!(wire[17], 0); // reserved
     assert_eq!(wire[18], 0); // MT-ID
@@ -61,7 +61,7 @@ fn ext_prefix_lsa_roundtrip() {
 fn ext_prefix_lsa_decode_skips_unknown_subtlvs_and_tlbs() {
     // Extended Prefix TLV with the Prefix-SID sub-TLV followed by
     // an unknown sub-TLV (type 0xBEEF): the SID still decodes, the
-    // unknown one is skipped per RFC 8665 §9. Value length: 8
+    // unknown one is skipped per RFC 8665 section 9. Value length: 8
     // (descriptor + prefix) + 12 (SID sub-TLV) + 8 (unknown, 1
     // octet value padded to 4) = 28.
     let mut wire = Vec::new();
@@ -81,7 +81,7 @@ fn ext_prefix_lsa_decode_skips_unknown_subtlvs_and_tlbs() {
 
 #[test]
 fn ext_prefix_lsa_decode_local_label_shape() {
-    // RFC 8665 §5 length-7 shape: a 3-octet local label (V/L set).
+    // RFC 8665 section 5 length-7 shape: a 3-octet local label (V/L set).
     let mut wire = Vec::new();
     wire.extend_from_slice(&TLV_EXT_PREFIX.to_be_bytes());
     wire.extend_from_slice(&20u16.to_be_bytes());
@@ -116,7 +116,7 @@ fn ri_sr_lsa_wire_shape_matches_rfc8665() {
     assert_eq!(&wire[2..4], &[0, 1]);
     assert_eq!(wire[4], 0);
     assert_eq!(&wire[5..8], &[0, 0, 0]);
-    // SID/Label Range TLV: type 9, len 12 — range size (3),
+    // SID/Label Range TLV: type 9, len 12 - range size (3),
     // reserved (1), SID/Label sub-TLV (type 1, len 4, base).
     assert_eq!(&wire[8..10], &[0, 9]);
     assert_eq!(&wire[10..12], &12u16.to_be_bytes());
@@ -145,7 +145,7 @@ fn ri_sr_lsa_roundtrip() {
 
 #[test]
 fn ri_sr_lsa_without_srgb_is_not_an_sr_node() {
-    // Only the algorithm TLV: no SRGB → Ok(None).
+    // Only the algorithm TLV: no SRGB -> Ok(None).
     let mut wire = Vec::new();
     wire.extend_from_slice(&TLV_SR_ALGORITHM.to_be_bytes());
     wire.extend_from_slice(&1u16.to_be_bytes());
@@ -163,7 +163,7 @@ fn ri_sr_lsa_rejects_invalid_srgb() {
 }
 
 /// A hand-built RI body with the algorithm TLV plus an SRGB TLV whose
-/// SID/Label sub-TLV carries `base` (the 4-octet shape) — the encoder
+/// SID/Label sub-TLV carries `base` (the 4-octet shape) - the encoder
 /// refuses to emit an out-of-space base, so the decode-side gate needs
 /// the wire built by hand.
 fn ri_body_with_srgb_base(base: u32) -> Vec<u8> {
@@ -183,7 +183,7 @@ fn ri_body_with_srgb_base(base: u32) -> Vec<u8> {
 }
 
 /// A received SRGB outside the MPLS label space contributes no SRGB
-/// (RFC 8665 §3.1: the SID/Label sub-TLV carries the first *label* of
+/// (RFC 8665 section 3.1: the SID/Label sub-TLV carries the first *label* of
 /// the range). The regression: the decoder only checked `base != 0`,
 /// so a crafted base near u32::MAX entered the srgbs table and every
 /// `base + index` resolution overflowed (a debug-build panic, a
@@ -192,7 +192,7 @@ fn ri_body_with_srgb_base(base: u32) -> Vec<u8> {
 /// `MPLS_LABEL_UNRESERVED_MIN..MPLS_LABEL_MAX`).
 #[test]
 fn ri_sr_lsa_decode_rejects_out_of_space_srgb() {
-    // The crafted wrap edge — the exact base the old arithmetic
+    // The crafted wrap edge - the exact base the old arithmetic
     // overflowed on.
     assert_eq!(
         decode_ri_sr_lsa_body(&ri_body_with_srgb_base(0xffff_ffff)),
@@ -238,7 +238,7 @@ fn ri_sr_lsa_decode_rejects_out_of_space_srgb() {
 /// debug build and wrapped to a small wrong label in a release build.
 /// The LSDB path cannot build this input any more (the decode gate
 /// rejects the block), but `RiSrBlock` is a public type an embedder
-/// can hand in directly — the arithmetic stays checked.
+/// can hand in directly - the arithmetic stays checked.
 #[test]
 fn remote_label_refuses_unrepresentable_sums() {
     let srgb = RiSrBlock {
@@ -262,8 +262,8 @@ fn remote_label_refuses_unrepresentable_sums() {
     };
     assert_eq!(adj.remote_label(&srgb), None);
     // The boundary one below still resolves: base + sid == u32::MAX is
-    // representable (though no LSDB path can build it — the decode
-    // gate rejects the base — the arithmetic itself only refuses the
+    // representable (though no LSDB path can build it - the decode
+    // gate rejects the base - the arithmetic itself only refuses the
     // sums that do not exist).
     let sid_edge = SrPrefixSidTlv {
         flags: 0,
@@ -353,17 +353,17 @@ fn sequence_handling_matches_grace_lsa_originator() {
         next.header.ls_sequence_number,
         first.header.ls_sequence_number + 1
     );
-    // Sequence exhaustion returns None (§12.1.2).
+    // Sequence exhaustion returns None (section 12.1.2).
     assert!(originate_sr_prefix_lsa(1, &sample_advert(), 0, Some(MAX_SEQUENCE_NUMBER)).is_none());
     assert!(originate_sr_ri_lsa(1, 16_000, 8_000, Some(MAX_SEQUENCE_NUMBER)).is_none());
 }
 
 // -------------------------------------------------------------
-// RFC 8665 §6: Adj-SID / LAN Adj-SID sub-TLVs + Extended Link LSA
+// RFC 8665 section 6: Adj-SID / LAN Adj-SID sub-TLVs + Extended Link LSA
 // -------------------------------------------------------------
 
 /// A p2p link to neighbour 2.2.2.2 over 10.0.0.1 carrying one
-/// local (V/L) adjacency SID 24001 — the shape lr originates.
+/// local (V/L) adjacency SID 24001 - the shape lr originates.
 fn sample_link() -> (SrLinkAdvert, Vec<SrAdjSidTlv>) {
     (
         SrLinkAdvert {
@@ -387,11 +387,11 @@ fn adj_sid_subtlv_wire_shape_matches_rfc8665_6_1() {
     let wire = encode_ext_link_tlv(&advert, &sids);
     // TLV type 1, unpadded length 24: 12 descriptor + 12 sub-TLV
     // (4 header + 8 body: flags, rsvd, mt-id, weight, 3-octet
-    // label + 1 pad — the length field excludes the pad,
-    // RFC 7684 §2.3).
+    // label + 1 pad - the length field excludes the pad,
+    // RFC 7684 section 2.3).
     assert_eq!(&wire[0..2], &[0, 1]);
     assert_eq!(&wire[2..4], &24u16.to_be_bytes());
-    // RFC 7684 §3.1: link_type, reserved(3), link_id, link_data.
+    // RFC 7684 section 3.1: link_type, reserved(3), link_id, link_data.
     assert_eq!(wire[4], link_type::POINT_TO_POINT);
     assert_eq!(&wire[5..8], &[0, 0, 0]);
     assert_eq!(&wire[8..12], &[2, 2, 2, 2]);
@@ -399,7 +399,7 @@ fn adj_sid_subtlv_wire_shape_matches_rfc8665_6_1() {
     // Adj-SID sub-TLV: type 2, length 7 (3-octet label shape).
     assert_eq!(&wire[16..18], &[0, 2]);
     assert_eq!(&wire[18..20], &7u16.to_be_bytes());
-    // RFC 8665 §6.1: flags (V|L|P), reserved, MT-ID, weight,
+    // RFC 8665 section 6.1: flags (V|L|P), reserved, MT-ID, weight,
     // SID/Index/Label (3 octets) + pad.
     assert_eq!(wire[20], adj_flags::V | adj_flags::L | adj_flags::P);
     assert_eq!(wire[21], 0); // reserved
@@ -413,7 +413,7 @@ fn adj_sid_subtlv_wire_shape_matches_rfc8665_6_1() {
 
 #[test]
 fn adj_sid_subtlv_index_shape_is_length_8() {
-    // V/L clear: the 4-octet global index shape (RFC 8665 §6.1).
+    // V/L clear: the 4-octet global index shape (RFC 8665 section 6.1).
     let (advert, mut sids) = sample_link();
     sids[0].flags = adj_flags::P;
     let wire = encode_ext_link_tlv(&advert, &sids);
@@ -485,7 +485,7 @@ fn ext_link_lsa_decode_accepts_index_and_label_lengths() {
 fn ext_link_lsa_decode_skips_unknown_subtlvs() {
     // An Adj-SID followed by an unknown sub-TLV (type 0xBEEF):
     // the SID still decodes, the unknown one is skipped per
-    // RFC 8665 §9.
+    // RFC 8665 section 9.
     let mut value = Vec::new();
     // 12 descriptor + 12 (padded label sub-TLV) + 8 unknown.
     value.extend_from_slice(&[link_type::POINT_TO_POINT, 0, 0, 0]);
@@ -546,7 +546,7 @@ fn originate_link_lsa_is_finalized_area_opaque_type8() {
     assert_eq!(decoded[0].1[0].sid, 24001);
     // An empty link list is never originated.
     assert!(originate_sr_link_lsa(1, &[], 2, None).is_none());
-    // Sequence exhaustion returns None (§12.1.2).
+    // Sequence exhaustion returns None (section 12.1.2).
     assert!(originate_sr_link_lsa(1, &[sample_link()], 2, Some(MAX_SEQUENCE_NUMBER)).is_none());
 }
 
@@ -586,7 +586,7 @@ fn adj_sid_remote_label_resolves_local_and_global_shapes() {
 }
 
 // -------------------------------------------------------------
-// RFC 8665 §4: Extended Prefix Range TLV (SR Mapping Server)
+// RFC 8665 section 4: Extended Prefix Range TLV (SR Mapping Server)
 // -------------------------------------------------------------
 
 /// A mapping-server range: prefixes 10.77.0.0/24 .. 10.77.0.3/24
@@ -616,7 +616,7 @@ fn ext_prefix_range_tlv_wire_shape_matches_rfc8665_4() {
     // length 24: 12 descriptor + 12 sub-TLV.
     assert_eq!(&wire[0..2], &[0, 2]);
     assert_eq!(&wire[2..4], &24u16.to_be_bytes());
-    // RFC 8665 §4: prefix_len, af, range_size(2), flags,
+    // RFC 8665 section 4: prefix_len, af, range_size(2), flags,
     // reserved(3), prefix.
     assert_eq!(wire[4], 24);
     assert_eq!(wire[5], 0); // AF IPv4 unicast
@@ -656,7 +656,7 @@ fn ext_prefix_range_tlv_roundtrip_and_full_decode() {
         other => panic!("expected Range advert, got {other:?}"),
     }
     // The plain prefix decode skips range TLVs (documented
-    // behaviour — mapping-server entries need the full walk).
+    // behaviour - mapping-server entries need the full walk).
     assert!(decode_ext_prefix_lsa_body(&wire)
         .expect("decode")
         .is_empty());
@@ -683,7 +683,7 @@ fn originate_prefix_range_lsa_is_finalized_opaque_type7() {
         ..range
     };
     assert!(originate_sr_prefix_range_lsa(1, &bad, &sid, 22, None).is_none());
-    // Sequence exhaustion returns None (§12.1.2).
+    // Sequence exhaustion returns None (section 12.1.2).
     assert!(
         originate_sr_prefix_range_lsa(1, &range, &sid, 23, Some(MAX_SEQUENCE_NUMBER)).is_none()
     );

@@ -1,7 +1,7 @@
 # BFD-driven fast failure detection
 
-BGP notices a dead peer only when the hold timer expires — 90 s at the
-default `hold_time 90s` — and it never notices a broken forwarding path
+BGP notices a dead peer only when the hold timer expires - 90 s at the
+default `hold_time 90s` - and it never notices a broken forwarding path
 while the TCP session stays alive. BFD closes both gaps. This page
 configures the daemon's BFD fast-fail and shows the library session an
 embedder drives directly.
@@ -10,14 +10,14 @@ embedder drives directly.
 
 Detection time is the peer's detection multiplier times
 `max(required_min_rx_interval, the peer's desired_min_tx_interval)`
-(RFC 5880 §6.8.4). With `detect_mult 3` and 50 ms intervals that is
-150 ms, roughly 600× faster than a 90 s BGP hold timer. The daemon's
+(RFC 5880 section 6.8.4). With `detect_mult 3` and 50 ms intervals that is
+150 ms, roughly 600x faster than a 90 s BGP hold timer. The daemon's
 defaults are `bfd_min_tx_ms 100`, `bfd_min_rx_ms 100` and
 `bfd_multiplier 3`, so detection is about 300 ms out of the box.
 
 While the session is not Up the transmit interval is floored at one
-second (RFC 5880 §6.8.3). Interval changes while Up are confirmed with a
-Poll/Final sequence (§6.5).
+second (RFC 5880 section 6.8.3). Interval changes while Up are confirmed with a
+Poll/Final sequence (section 6.5).
 
 ## Configuration
 
@@ -39,7 +39,7 @@ bgp {
 }
 ```
 
-A peer block carries the per-peer BFD keys — `bfd` to enable its
+A peer block carries the per-peer BFD keys - `bfd` to enable its
 session, `bfd_multihop` (RFC 5883 multihop: UDP 4784, no TTL check)
 and `bfd_strict_mode`. The timer triple is router-wide: it lives in
 the `bgp` block only, and every BFD session the daemon runs shares
@@ -74,7 +74,7 @@ uses UDP 3784 (RFC 5881); multihop uses 4784 (RFC 5883).
 3. On `BfdSessionEvent::Timeout` logs
    `daemon: bfd: peer <label>: detection time expired`, closes the
    transport, and purges the routes that session contributed
-   (RFC 4271 §8.2.2), instead of waiting out the hold timer.
+   (RFC 4271 section 8.2.2), instead of waiting out the hold timer.
 4. Holds off reconnecting while BFD is down (after it has been up at
    least once), so a dead path is not connect-stormed.
 
@@ -95,9 +95,9 @@ sudo tcpdump -i eth0 -n 'udp port 3784'
 ```
 
 `lrctl sessions` shows `state=Established`. Break the path under the
-session — drop the peer's traffic at the firewall, or freeze the daemon
-with `SIGSTOP` and keep its TCP socket open — and the session drops
-within about `detect_mult × interval`, not 90 s. BFD Control packets at
+session - drop the peer's traffic at the firewall, or freeze the daemon
+with `SIGSTOP` and keep its TCP socket open - and the session drops
+within about `detect_mult x interval`, not 90 s. BFD Control packets at
 the negotiated interval confirm the session is live in the capture.
 
 ## Driving the session yourself
@@ -118,7 +118,7 @@ fn main() {
         detect_mult: 3,
         desired_min_tx_interval: 50_000,  // 50 ms
         required_min_rx_interval: 50_000, // 50 ms
-        // Single-hop BFD (RFC 5881 §3) requires both sides to be Active.
+        // Single-hop BFD (RFC 5881 section 3) requires both sides to be Active.
         role: SessionRole::Active,
         ..Default::default()
     };
@@ -144,11 +144,11 @@ session is already Down. Tear down the transport that rides on it; for
 BGP that is the TCP connection, which raises `BgpEvent::TransportClose`.
 `lr_osroute::bfd_transport` provides the socket model: one shared receive
 socket on the well-known port plus one transmit socket per session with
-an ephemeral source port (RFC 5881 §4).
+an ephemeral source port (RFC 5881 section 4).
 
 ## Reference
 
-- RFC 5880 — Bidirectional Forwarding Detection
-- RFC 5881 §3, §4 — single-hop BFD
-- RFC 5883 — BFD for multihop paths
-- [`../INTEROP.md`](../INTEROP.md) — the BIRD BFD lab
+- RFC 5880 - Bidirectional Forwarding Detection
+- RFC 5881 section 3, section 4 - single-hop BFD
+- RFC 5883 - BFD for multihop paths
+- [`../INTEROP.md`](../INTEROP.md) - the BIRD BFD lab

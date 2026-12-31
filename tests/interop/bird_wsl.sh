@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # BIRD-in-WSL2 interop test: lr-daemon on the Windows host exchanges
 # BGP with BIRD 2 running inside WSL2's pre-installed Ubuntu 22.04.
-# Verifies cross-OS BGP interoperability — lr-daemon's TCP stack on
+# Verifies cross-OS BGP interoperability - lr-daemon's TCP stack on
 # Windows talking to BIRD's TCP stack on Linux via the WSL2 vETH
 # gateway.
 #
 # Architecture:
 #   lr-daemon.exe (Windows host, AS64512, listener 0.0.0.0:$LR_PORT)
-#        ↑↓ TCP via the WSL2 NAT vETH gateway
+#        <-> TCP via the WSL2 NAT vETH gateway
 #   BIRD 2 (WSL2 Ubuntu, AS64513, connector to <gateway-ip>:$LR_PORT)
 #
 # WSL2 NAT networking: the Linux side sees a default route via the
 # host's WSL-side vEthernet address. `ip route show default` from
-# inside WSL2 prints that gateway IP — Windows host's WSL NIC. BIRD
+# inside WSL2 prints that gateway IP - Windows host's WSL NIC. BIRD
 # connecting to that IP reaches lr-daemon bound to 0.0.0.0 on the
 # Windows host directly.
 #
@@ -32,12 +32,12 @@
 # Windows Server 2022 (the windows-2022 GitHub Actions runner base
 # image) has no Microsoft Store, so `wsl --install -d Ubuntu` does
 # not work. The script uses `wsl --import` with an Ubuntu
-# cloud-images rootfs tarball — the canonical Windows Server 2022
+# cloud-images rootfs tarball - the canonical Windows Server 2022
 # WSL2 distro install path.
 #
 # Env override:
 #   LR_PORT         pin the listener port (default: probed free on
-#                   the runtime the lab settles on — bind-verified
+#                   the runtime the lab settles on - bind-verified
 #                   on 0.0.0.0 for the WSL2 path, the shared
 #                   connect probe for the host path)
 #
@@ -54,7 +54,7 @@ cd "$(dirname "$0")/../.."
 #
 # Setting `MSYS_NO_PATHCONV=1` inline before each `wsl` invocation
 # disables the translation for that single command. The variable
-# is *not* exported globally — other Windows binaries (curl, mkdir,
+# is *not* exported globally - other Windows binaries (curl, mkdir,
 # tee) keep the MSYS translation so `/tmp/foo` still resolves to
 # %TEMP%\foo for them.
 #
@@ -74,11 +74,11 @@ OUT=/tmp/lr_bird_wsl
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 # Detect a usable BIRD runtime. The first match wins:
-#   1. WSL2 + Ubuntu (Windows GitHub Actions runner — WSL2 is enabled
+#   1. WSL2 + Ubuntu (Windows GitHub Actions runner - WSL2 is enabled
 #      but no distro is registered. The windows-2022 runner runs
 #      Windows Server 2022 which has no Microsoft Store, so
 #      `wsl --install -d Ubuntu` does not work. Use `wsl --import`
-#      with an Ubuntu cloud-images rootfs tarball instead — the
+#      with an Ubuntu cloud-images rootfs tarball instead - the
 #      canonical Windows Server 2022 WSL2 install path).
 #   2. Host-installed `bird` / `birdc` on PATH (Linux).
 #   3. SKIP if neither is available.
@@ -87,7 +87,7 @@ WSL_DISTRO=lr-bird  # the name we register the imported rootfs under
 if command -v wsl >/dev/null 2>&1; then
     # If a previously-imported distro exists, reuse it; otherwise
     # download the Ubuntu 22.04 base rootfs and import it. The
-    # tarball is ~100 MB (the minimal `ubuntu-base` image — same
+    # tarball is ~100 MB (the minimal `ubuntu-base` image - same
     # rootfs Docker's official `ubuntu:22.04` image is built from,
     # with apt sources pre-configured so `apt-get install` works
     # after `apt-get update`).
@@ -116,17 +116,17 @@ if command -v wsl >/dev/null 2>&1; then
     if wsl -l -q 2>/dev/null | tr -d '\0' | grep -qi "^$WSL_DISTRO$"; then
         # Install bird2, wslu and iproute2 inside the imported distro.
         # The default user for `wsl --import` is root, so no sudo needed.
-        # `wslu` provides `wslpath` — the Windows ↔ WSL2 path
-        # translator — which the ubuntu-base image does not ship by
+        # `wslu` provides `wslpath` - the Windows <-> WSL2 path
+        # translator - which the ubuntu-base image does not ship by
         # default. Without it, the script cannot translate the host's
         # /tmp path of bird.conf to the /mnt/c/... form BIRD inside
         # WSL2 needs. `iproute2` ships the `ip` binary the gateway
         # detection block below needs to read the default route's
-        # next hop — the ubuntu-base image does not ship it either,
+        # next hop - the ubuntu-base image does not ship it either,
         # and without it the script falls back to /etc/resolv.conf's
         # `nameserver` entry, which on Windows Server 2025's WSL2
         # NAT mode is the DNS forwarder (10.255.255.254), NOT the
-        # host gateway IP — BIRD then connects to the DNS
+        # host gateway IP - BIRD then connects to the DNS
         # forwarder (or nothing) and dies with ECONNREFUSED.
         # Check all three binaries so a half-installed state (bird
         # present but wslu or ip missing) triggers a re-install.
@@ -154,13 +154,13 @@ fi
 # The port is picked here (after the runtime is known, not at the
 # top) because the two runtimes prove it free differently:
 #
-#   * wsl (Windows): a bind probe — open a listener on 0.0.0.0:candidate,
+#   * wsl (Windows): a bind probe - open a listener on 0.0.0.0:candidate,
 #     close it, take the port only when the bind succeeded. Binding
 #     0.0.0.0 is the daemon's own bind (`--listen 0.0.0.0:$LR_PORT`),
-#     so the probe proves exactly the operation the lab performs —
+#     so the probe proves exactly the operation the lab performs -
 #     and a bind failure also rejects the ports Windows reserves for
 #     the Hyper-V NAT ("excluded port ranges"; a connect probe
-#     cannot see those — nothing answers on them, but no process can
+#     cannot see those - nothing answers on them, but no process can
 #     bind them either). The candidates sit in the picker's
 #     16384..32767 window for parity with every other lab.
 #   * host (Linux): the shared connect probe (`_pick_port.sh`).
@@ -196,16 +196,16 @@ fi
 # --- Windows firewall: the WSL2 inbound SYN needs the port open ---
 # Windows Defender Firewall classifies the WSL vEthernet adapter as
 # the "Public" profile and drops the inbound SYN to the daemon's
-# listener by default — BIRD then sits in `Connect` for the whole
+# listener by default - BIRD then sits in `Connect` for the whole
 # script deadline and the daemon observes no connection attempt at
 # all. The listener port moves every run, so the allow rule must
 # follow it: the lab opens (and closes, on every exit path) its own
 # rule scoped to the one port it is using. `netsh` needs an
-# elevated shell — the CI runner shell is elevated; a developer
+# elevated shell - the CI runner shell is elevated; a developer
 # shell without elevation prints the warning and keeps whatever
 # firewall state the machine already has.
 WSL_FW_PORT=""
-wsl_firewall_open() { # <port> — inbound TCP allow rule for the port
+wsl_firewall_open() { # <port> - inbound TCP allow rule for the port
     netsh advfirewall firewall delete rule \
         name="lr-bird-interop-$1" >/dev/null 2>&1 || true
     netsh advfirewall firewall add rule \
@@ -222,7 +222,7 @@ if [ "$BIRD_RUNTIME" = wsl ]; then
     WSL_FW_PORT=$LR_PORT
     wsl_firewall_open "$LR_PORT" || echo \
         "WARN: could not open inbound TCP $LR_PORT in the Windows firewall " \
-        "(needs an elevated shell) — BIRD inside WSL2 may not reach the daemon"
+        "(needs an elevated shell) - BIRD inside WSL2 may not reach the daemon"
     # The trap covers the window before the main cleanup trap below
     # is installed; that trap replaces this one and closes the rule
     # too.
@@ -231,9 +231,9 @@ fi
 
 # BIRD needs to connect to lr-daemon. The destination IP and the
 # lr-daemon listen address depend on the runtime:
-#   * host (Linux)  — both sides are on the same loopback, so 127.0.0.1
+#   * host (Linux)  - both sides are on the same loopback, so 127.0.0.1
 #     on both ends. lr-daemon binds 127.0.0.1.
-#   * wsl (Windows) — BIRD inside WSL2 cannot reach the Windows host's
+#   * wsl (Windows) - BIRD inside WSL2 cannot reach the Windows host's
 #     127.0.0.1; WSL2 NAT networking routes via the host's WSL-side
 #     vEthernet address. Compute that gateway IP from inside WSL2
 #     with `ip route show default`, and bind lr-daemon to 0.0.0.0 so
@@ -247,7 +247,7 @@ LR_LISTEN_ADDR=127.0.0.1
 if [ "$BIRD_RUNTIME" = wsl ]; then
     # The WSL2 host gateway IP is the default route's next hop from
     # inside the namespace. We avoid `wsl ... -- bash -c 'awk ...'`
-    # (nested shell quoting through wsl.exe is fragile — Windows
+    # (nested shell quoting through wsl.exe is fragile - Windows
     # Server 2025's wsl.exe mangled the inner `awk '{print $2}'`
     # program into something that printed the whole `nameserver
     # 10.255.255.254` line, killing BIRD with a config syntax
@@ -273,7 +273,7 @@ if [ "$BIRD_RUNTIME" = wsl ]; then
         | awk '/^default/ {print $3; exit}' \
         | tr -d '\r\n') || true
     if [ -z "$LR_NEIGHBOR_IP" ]; then
-        # Fall back to /etc/resolv.conf's nameserver — the WSL2
+        # Fall back to /etc/resolv.conf's nameserver - the WSL2
         # init writes the host gateway IP there too. ubuntu-base
         # may not have a populated resolv.conf until networking is
         # up, so this is a true last-resort.
@@ -289,7 +289,7 @@ if [ "$BIRD_RUNTIME" = wsl ]; then
     echo "== WSL2 host gateway IP: $LR_NEIGHBOR_IP (lr-daemon will bind $LR_LISTEN_ADDR)"
 fi
 
-# BIRD config — emitted after the runtime+gateway detection so the
+# BIRD config - emitted after the runtime+gateway detection so the
 # `neighbor` line uses the WSL2 host gateway IP on Windows and
 # 127.0.0.1 on Linux host. `multihop 2` is kept so the eBGP session
 # tolerates the cross-namespace next hop.
@@ -342,7 +342,7 @@ bird_run() { # <config-path>
     case "$BIRD_RUNTIME" in
         wsl)
             # Convert the Windows path of the config to a WSL2 path
-            # (C:\... → /mnt/c/...). wslpath (from the wslu package,
+            # (C:\... -> /mnt/c/...). wslpath (from the wslu package,
             # installed above) handles the translation. As a manual
             # fallback if wslpath is somehow still missing, sed-
             # translate the Windows path: replace backslashes with
@@ -352,7 +352,7 @@ bird_run() { # <config-path>
             win_cfg=$(cygpath -w "$cfg" 2>/dev/null || echo "$cfg")
             wsl_cfg=$(wsl_no_pathconv -d "$WSL_DISTRO" -- wslpath -u "$win_cfg" 2>/dev/null || true)
             if [ -z "$wsl_cfg" ] || [ "$wsl_cfg" = "$win_cfg" ]; then
-                # Manual fallback: C:\Users\... → /mnt/c/Users/...
+                # Manual fallback: C:\Users\... -> /mnt/c/Users/...
                 wsl_cfg=$(echo "$win_cfg" | sed 's|\\|/|g' | sed 's|^\([A-Za-z]\):|/mnt/\L\1|')
             fi
             wsl_no_pathconv -d "$WSL_DISTRO" -- bird -f -c "$wsl_cfg" -s "$BIRD_CTL_WSL" \
@@ -388,10 +388,10 @@ bird_shutdown() {
     fi
 }
 
-echo "== starting BIRD ($BIRD_RUNTIME) → connects to lr-daemon at $LR_NEIGHBOR_IP:$LR_PORT =="
+echo "== starting BIRD ($BIRD_RUNTIME) -> connects to lr-daemon at $LR_NEIGHBOR_IP:$LR_PORT =="
 bird_run "$OUT/bird.conf"
-# The main cleanup trap: the BIRD shutdown, the daemon kill and —
-# when the wsl runtime opened one — the firewall rule removal. It
+# The main cleanup trap: the BIRD shutdown, the daemon kill and -
+# when the wsl runtime opened one - the firewall rule removal. It
 # replaces the early wsl_firewall_close-only trap set above.
 trap 'bird_shutdown; kill ${LR_PID:-} 2>/dev/null || true; wsl_firewall_close' EXIT
 sleep 1
@@ -452,6 +452,6 @@ if [ $ok_bird -eq 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: BIRD-in-WSL2 interop — bidirectional route exchange"
+    echo "PASS: BIRD-in-WSL2 interop - bidirectional route exchange"
 fi
 exit $fail

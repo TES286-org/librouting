@@ -1,4 +1,4 @@
-//! `cargo bench -p lr-router --bench reselect_convergence` — measure
+//! `cargo bench -p lr-router --bench reselect_convergence` - measure
 //! the decision-process cost of a full-table convergence: one eBGP
 //! session delivering N prefixes in one UPDATE stream, the shape a
 //! live session's initial table transfer takes (and the MRT-feed
@@ -6,11 +6,11 @@
 //!
 //! Two scenarios:
 //!
-//! * `converge_plain` — no aggregates registered. Every imported
+//! * `converge_plain` - no aggregates registered. Every imported
 //!   route re-runs the decision process for its prefix; the dominant
 //!   cost is the candidate collection for one prefix out of a table
 //!   that grows to N routes.
-//! * `converge_aggregate` — one `10.0.0.0/8` aggregate registered
+//! * `converge_aggregate` - one `10.0.0.0/8` aggregate registered
 //!   before the feed. Every import also runs the aggregate
 //!   recompute, which has to find the more-specific routes that
 //!   contribute to the aggregate.
@@ -36,10 +36,10 @@ fn prefix_at(i: u32) -> Prefix {
 }
 
 /// Build the B speaker with `n` prefixes originated, plus its full
-/// UPDATE output stream toward A — the initial table transfer A will
+/// UPDATE output stream toward A - the initial table transfer A will
 /// consume. B is established against a scratch A first so the stream
 /// carries UPDATEs only (an OPEN arriving on an established session
-/// is an FSM error, RFC 4271 §6.2). The stream is deterministic, so
+/// is an FSM error, RFC 4271 section 6.2). The stream is deterministic, so
 /// it is built once per scale and reused by every measurement.
 fn advertisement_stream(n: u32) -> Vec<u8> {
     let (_scratch_a, _scratch_a_h, mut b, b_session) = established_pair();
@@ -55,7 +55,7 @@ fn advertisement_stream(n: u32) -> Vec<u8> {
 }
 
 /// Wire a fresh A speaker and establish the session with B. Returns
-/// both routers and A's session handle — the OPEN/KEEPALIVE exchange
+/// both routers and A's session handle - the OPEN/KEEPALIVE exchange
 /// the establish dance needs.
 fn established_pair() -> (DefaultRouter, SessionHandle, DefaultRouter, SessionHandle) {
     let mut a = DefaultRouter::new();
@@ -92,7 +92,7 @@ fn bench_converge_plain(c: &mut Criterion) {
     group.sample_size(10);
     for &n in CONVERGE_SCALES.iter() {
         let stream = advertisement_stream(n);
-        // Validate once per scale: every prefix lands in the Loc-RIB —
+        // Validate once per scale: every prefix lands in the Loc-RIB -
         // a broken decision process fails the bench instead of
         // measuring garbage.
         let (mut a, a_session, _b, _b_session) = established_pair();
@@ -119,7 +119,7 @@ fn bench_converge_aggregate(c: &mut Criterion) {
     for &n in AGGREGATE_SCALES.iter() {
         let stream = advertisement_stream(n);
         // Validate once per scale: the aggregate originates off the
-        // first specific and every specific lands — a broken decision
+        // first specific and every specific lands - a broken decision
         // process fails the bench instead of measuring garbage.
         let (mut a, a_session, _b, _b_session) = established_pair();
         a.add_aggregate(Prefix::new_v4([10, 0, 0, 0], 8));
@@ -158,7 +158,7 @@ fn bench_reannounce_plain(c: &mut Criterion) {
         let stream = advertisement_stream(n);
         // Validate once per scale: the re-announcement pass re-enters
         // every prefix's decision process and lands exactly the table
-        // the first pass built — a broken unchanged-path gate (a
+        // the first pass built - a broken unchanged-path gate (a
         // spurious replacement per re-arrival) fails the bench
         // instead of measuring garbage.
         let (mut a, a_session, _b, _b_session) = established_pair();

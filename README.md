@@ -6,7 +6,7 @@ codecs, and it is verified against BIRD 2 and FRR 10.
 
 The protocol crates are transport-free: they never open a socket and never
 touch a routing table. The embedder owns bytes, time and the kernel; the
-library owns protocol state. `lr-daemon` is the reference embedder — a
+library owns protocol state. `lr-daemon` is the reference embedder - a
 complete program built only from the public library API, so anything the
 daemon does is something you can do.
 
@@ -16,21 +16,21 @@ daemon does is something you can do.
 git clone https://github.com/TES286-org/librouting.git
 cd librouting
 cargo build --release -p lr-cli
-# → target/release/lr          inspection CLI
-# → target/release/lr-daemon   reference daemon
-# → target/release/lrctl       operational CLI
+# -> target/release/lr          inspection CLI
+# -> target/release/lr-daemon   reference daemon
+# -> target/release/lrctl       operational CLI
 ```
 
 Bring up two BGP speakers on loopback. Speaker A listens and originates a
 prefix; speaker B connects and learns it:
 
 ```sh
-# Terminal 1 — speaker A
+# Terminal 1 - speaker A
 lr-daemon --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 \
           --listen 127.0.0.1:1179 --local-address 192.0.2.1 \
           --network 203.0.113.0/24
 
-# Terminal 2 — speaker B
+# Terminal 2 - speaker B
 lr-daemon --local-as 64513 --peer-as 64512 --router-id 10.0.0.2 \
           --peer 127.0.0.1:1179 --local-address 192.0.2.2
 ```
@@ -106,17 +106,17 @@ The design behind the C surface is in
 
 [`docs/README.md`](docs/README.md) is the full index. The short version:
 
-- **Use it** — [`docs/tutorial.md`](docs/tutorial.md),
+- **Use it** - [`docs/tutorial.md`](docs/tutorial.md),
   [`docs/api/`](docs/api/), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-- **Run it** — [`docs/lr-daemon.md`](docs/lr-daemon.md),
+- **Run it** - [`docs/lr-daemon.md`](docs/lr-daemon.md),
   [`docs/lr-daemon-reference.md`](docs/lr-daemon-reference.md),
   [`docs/RUNBOOK.md`](docs/RUNBOOK.md)
-- **Configure it** — [`docs/config_dsl_grammar.md`](docs/config_dsl_grammar.md),
+- **Configure it** - [`docs/config_dsl_grammar.md`](docs/config_dsl_grammar.md),
   [`docs/filter_dsl_grammar.md`](docs/filter_dsl_grammar.md)
-- **Check coverage** — [`docs/STATUS.md`](docs/STATUS.md),
+- **Check coverage** - [`docs/STATUS.md`](docs/STATUS.md),
   [`docs/RFC_MAP.md`](docs/RFC_MAP.md),
   [`docs/INTEROP.md`](docs/INTEROP.md)
-- **Contribute** — [`CONTRIBUTING.md`](CONTRIBUTING.md),
+- **Contribute** - [`CONTRIBUTING.md`](CONTRIBUTING.md),
   [`docs/STYLE.md`](docs/STYLE.md)
 
 ## Status
@@ -125,7 +125,7 @@ The library is past 1.0 and in its stability window: the public Rust API and
 the C ABI are frozen, so a breaking change ships as a major-version bump
 and a release-notes entry. The workspace version lives in
 `[workspace.package] version` in `Cargo.toml`; that file is the source of
-truth. [`docs/RELEASE-PLAN.md`](docs/RELEASE-PLAN.md) §4 has the post-1.0
+truth. [`docs/RELEASE-PLAN.md`](docs/RELEASE-PLAN.md) section 4 has the post-1.0
 governance rules.
 
 [`docs/STATUS.md`](docs/STATUS.md) lists what is implemented and what is

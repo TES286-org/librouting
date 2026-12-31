@@ -1,4 +1,4 @@
-//! Wire-message analyzer — decode a hex blob into readable messages.
+//! Wire-message analyzer - decode a hex blob into readable messages.
 //!
 //! Usage:
 //!   echo 001e0204... | cargo run -- bgp

@@ -5,7 +5,7 @@
 # propagates from A to B.
 #
 #   A (AS64512, listens on a probed port, originates 198.51.100.0/24 label 100)
-#        ↑↓ TCP
+#        <-> TCP
 #   B (AS64513, connects, receives the labelled route)
 #
 # Both sides negotiate IPv4 labelled-unicast via `--mp-family
@@ -42,8 +42,8 @@ DAEMON_B=$(lr_daemon_spawn "$OUT/b.log" \
 
 # --- 1. ESTABLISHED + LEARNED (up to 30 s: slow CI runners) ---
 echo "== waiting for the session to establish and the labelled route to propagate =="
-lr_wait_log "$OUT/a.log" "session #1 → Established" 30
-lr_wait_log "$OUT/b.log" "session #1 → Established" 30
+lr_wait_log "$OUT/a.log" "session #1 -> Established" 30
+lr_wait_log "$OUT/b.log" "session #1 -> Established" 30
 lr_wait_log "$OUT/a.log" "originating labelled 198.51.100.0/24" 30
 lr_wait_log "$OUT/b.log" "route installed 198.51.100.0/24" 30
 kill -0 "$DAEMON_A" 2>/dev/null || { echo "FAIL: daemon A died"; cat "$OUT/a.log"; exit 1; }
@@ -57,4 +57,4 @@ lr_wait_log "$OUT/b.log" "route withdrawn 198.51.100.0/24" 30
 echo "   PASS: labelled route withdrawn after session loss"
 
 echo
-echo "PASS: two-daemon RFC 8277 labelled-unicast interop — labelled route propagated + withdrawn"
+echo "PASS: two-daemon RFC 8277 labelled-unicast interop - labelled route propagated + withdrawn"

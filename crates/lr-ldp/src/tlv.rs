@@ -1,17 +1,17 @@
-//! LDP TLV value encodings (RFC 5036 §3.4).
+//! LDP TLV value encodings (RFC 5036 section 3.4).
 //!
 //! Each type here owns the *value* bytes of one TLV: `encode_value`
 //! writes the Value field and `decode_value` parses it from a slice.
 //! The TLV header framing (U/F/type/length) is handled by the message
 //! codec in [`crate::message`], which also routes unknown TLVs into
-//! [`RawTlv`] buckets per the §3.3 U-bit rules.
+//! [`RawTlv`] buckets per the section 3.3 U-bit rules.
 //!
-//! Handled here: FEC (§3.4.1), Generic Label (§3.4.2.1), Address List
-//! (§3.4.3), Hop Count (§3.4.4), Path Vector (§3.4.5), Status (§3.4.6),
-//! Common Hello Parameters (§3.5.2), Common Session Parameters
-//! (§3.5.3), the IPv4/IPv6 Transport Address TLVs (§3.5.2, RFC 7552),
-//! the Configuration Sequence Number (§3.5.2) and the Label Request
-//! Message ID (§3.8).
+//! Handled here: FEC (section 3.4.1), Generic Label (section 3.4.2.1), Address
+//! List (section 3.4.3), Hop Count (section 3.4.4), Path Vector (section
+//! 3.4.5), Status (section 3.4.6), Common Hello Parameters (section 3.5.2),
+//! Common Session Parameters (section 3.5.3), the IPv4/IPv6 Transport Address
+//! TLVs (section 3.5.2, RFC 7552), the Configuration Sequence Number (section
+//! 3.5.2) and the Label Request Message ID (section 3.8).
 
 use crate::pdu::{tlv_header_word, AdvertisementMode, LdpId, TlvType, LDP_VERSION};
 #[cfg(not(feature = "std"))]
@@ -23,13 +23,13 @@ use lr_core::buf::WriteBuf;
 use lr_core::error::{EncodeError, ErrorKind, ParseError};
 
 // ---------------------------------------------------------------------------
-// Generic Label (§3.4.2.1)
+// Generic Label (section 3.4.2.1)
 // ---------------------------------------------------------------------------
 
 /// A Generic Label TLV value: a 20-bit MPLS label (RFC 3032) in a
 /// 4-octet field. The special labels (IPv4 Explicit NULL = 0,
 /// Router Alert = 1, IPv6 Explicit NULL = 2, Implicit NULL = 3) are
-/// carried as ordinary values; RFC 5036 §3.10.2 notes Implicit NULL is
+/// carried as ordinary values; RFC 5036 section 3.10.2 notes Implicit NULL is
 /// represented as label value 3.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct GenericLabel(pub u32);
@@ -47,13 +47,13 @@ impl GenericLabel {
 }
 
 // ---------------------------------------------------------------------------
-// FEC TLV (§3.4.1)
+// FEC TLV (section 3.4.1)
 // ---------------------------------------------------------------------------
 
 /// A FEC element. This version of LDP defines the Wildcard element
-/// (Label Withdraw / Release only, §3.4.1) and the Prefix element;
+/// (Label Withdraw / Release only, section 3.4.1) and the Prefix element;
 /// unknown element types abort message processing per the FEC
-/// procedures (§3.4.1.1).
+/// procedures (section 3.4.1.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FecElement {
     /// Prefix FEC element: address family + prefix length + prefix.
@@ -140,8 +140,8 @@ impl FecElement {
                 let mut addr = [0u8; 16];
                 addr[..want].copy_from_slice(&buf[base + 4..base + 4 + want]);
                 *off = base + 4 + want;
-                // RFC 5036 §3.4.1: the Prefix is "padded to a byte
-                // boundary" — the padding bits are not part of the FEC.
+                // RFC 5036 section 3.4.1: the Prefix is "padded to a byte
+                // boundary" - the padding bits are not part of the FEC.
                 // Clear them so a non-canonical spelling and the
                 // canonical one map to the same FEC key (matching
                 // bindings, withdrawals and re-advertisements) exactly
@@ -168,7 +168,7 @@ fn prefix_wire_bytes(p: &Prefix) -> usize {
 
 /// Address family number, wire byte count and padded address bytes for
 /// a Prefix FEC element. The trailing bits past the prefix length are
-/// cleared (RFC 5036 §3.4.1 pads the Prefix to a byte boundary), so a
+/// cleared (RFC 5036 section 3.4.1 pads the Prefix to a byte boundary), so a
 /// caller-built `Prefix` with host bits set goes onto the wire in the
 /// canonical form the receiver keys on.
 fn prefix_wire_fields(p: &Prefix) -> Result<(u16, usize, [u8; 16]), EncodeError> {
@@ -196,7 +196,7 @@ fn prefix_wire_fields(p: &Prefix) -> Result<(u16, usize, [u8; 16]), EncodeError>
 }
 
 /// A FEC TLV value: one or more FEC elements. Multiple elements are
-/// only permitted in Label Mapping messages (§3.4.1).
+/// only permitted in Label Mapping messages (section 3.4.1).
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct Fec {
     pub elements: alloc::vec::Vec<FecElement>,
@@ -231,7 +231,7 @@ impl Fec {
 }
 
 // ---------------------------------------------------------------------------
-// Address List TLV (§3.4.3)
+// Address List TLV (section 3.4.3)
 // ---------------------------------------------------------------------------
 
 /// An Address List TLV value: an address family plus a homogeneous list
@@ -252,9 +252,9 @@ impl AddressList {
             }
             Some(IpAddr::V6(_)) => {
                 // Symmetric with the IPv4 branch: an Address List TLV is
-                // single-family (RFC 5036 §3.4.3), and an IPv6-first
+                // single-family (RFC 5036 section 3.4.3), and an IPv6-first
                 // mixed list would otherwise encode AF=2 followed by
-                // raw 4-octet IPv4 bodies — illegal on the wire.
+                // raw 4-octet IPv4 bodies - illegal on the wire.
                 if self.addresses.iter().any(|a| a.is_ipv4()) {
                     return Err(EncodeError::InvalidValue("mixed-family address list"));
                 }
@@ -266,7 +266,7 @@ impl AddressList {
 }
 
 // ---------------------------------------------------------------------------
-// Common Hello Parameters TLV (§3.5.2)
+// Common Hello Parameters TLV (section 3.5.2)
 // ---------------------------------------------------------------------------
 
 /// The Common Hello Parameters TLV value (4 octets): Hold Time plus the
@@ -293,7 +293,7 @@ impl Default for HelloParams {
 }
 
 // ---------------------------------------------------------------------------
-// Common Session Parameters TLV (§3.5.3)
+// Common Session Parameters TLV (section 3.5.3)
 // ---------------------------------------------------------------------------
 
 /// The Common Session Parameters TLV value carried by every
@@ -331,16 +331,16 @@ impl Default for SessionParams {
 }
 
 // ---------------------------------------------------------------------------
-// Status TLV (§3.4.6) and the status code registry (§3.9)
+// Status TLV (section 3.4.6) and the status code registry (section 3.9)
 // ---------------------------------------------------------------------------
 
 /// A 32-bit LDP Status Code: the E (fatal) bit, the F (forward) bit and
-/// 30 bits of status data (RFC 5036 §3.4.6).
+/// 30 bits of status data (RFC 5036 section 3.4.6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct StatusCode(pub u32);
 
 impl StatusCode {
-    /// Status codes carry the RFC 5036 §3.9 "E" (fatal) column baked
+    /// Status codes carry the RFC 5036 section 3.9 "E" (fatal) column baked
     /// into the constant, matching the wire value the RFC requires.
     pub const SUCCESS: Self = Self(0x0000_0000);
     pub const BAD_LDP_IDENTIFIER: Self = Self::fatal(0x0000_0001);
@@ -368,13 +368,13 @@ impl StatusCode {
     pub const UNSUPPORTED_ADDRESS_FAMILY: Self = Self(0x0000_0017);
     pub const SESSION_REJECTED_BAD_KEEPALIVE_TIME: Self = Self::fatal(0x0000_0018);
     pub const INTERNAL_ERROR: Self = Self::fatal(0x0000_0019);
-    /// Transport Connection Mismatch (RFC 7552 §6.1.1): the peer's
+    /// Transport Connection Mismatch (RFC 7552 section 6.1.1): the peer's
     /// Dual-Stack capability preference does not match the local one.
     /// RFC 7552 says the notification is fatal.
     pub const TRANSPORT_CONNECTION_MISMATCH: Self = Self::fatal(0x0000_0032);
-    /// Dual-Stack Noncompliance (RFC 7552 §6.1.1): both address
+    /// Dual-Stack Noncompliance (RFC 7552 section 6.1.1): both address
     /// families of Hellos received without a Dual-Stack capability, or
-    /// the other family appearing mid-session from a legacy neighbor —
+    /// the other family appearing mid-session from a legacy neighbor -
     /// the RFC requires a fatal notification in both cases.
     pub const DUAL_STACK_NONCOMPLIANCE: Self = Self::fatal(0x0000_0033);
 
@@ -413,19 +413,19 @@ pub struct Status {
 // Simple scalar TLVs
 // ---------------------------------------------------------------------------
 
-/// Hop Count TLV value (§3.4.4).
+/// Hop Count TLV value (section 3.4.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct HopCount(pub u8);
 
-/// Path Vector TLV value (§3.4.5): the LSR Ids traversed so far.
+/// Path Vector TLV value (section 3.4.5): the LSR Ids traversed so far.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub struct PathVector(pub alloc::vec::Vec<u32>);
 
-/// Configuration Sequence Number TLV value (§3.5.2).
+/// Configuration Sequence Number TLV value (section 3.5.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct ConfigSequenceNumber(pub u32);
 
-/// Label Request Message ID TLV value (§3.8, used by Label Mapping).
+/// Label Request Message ID TLV value (section 3.8, used by Label Mapping).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct LabelRequestMessageId(pub u32);
 
@@ -442,9 +442,9 @@ impl TransportAddress {
     }
 }
 
-/// The transport-connection preference carried in the RFC 7552 §6.1.1
+/// The transport-connection preference carried in the RFC 7552 section 6.1.1
 /// Dual-Stack capability TLV. On the wire the 4-bit TR field takes the
-/// values `0100` (LDPoIPv4) and `0110` (LDPoIPv6 — the RFC default).
+/// values `0100` (LDPoIPv4) and `0110` (LDPoIPv6 - the RFC default).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TransportPreference {
     Ipv4,
@@ -452,7 +452,7 @@ pub enum TransportPreference {
 }
 
 impl TransportPreference {
-    /// The RFC 7552 default is LDPoIPv6 (§6.1.1: "The default
+    /// The RFC 7552 default is LDPoIPv6 (section 6.1.1: "The default
     /// preference is LDPoIPv6").
     pub const fn default_preference() -> Self {
         Self::Ipv6
@@ -477,7 +477,7 @@ impl TransportPreference {
     }
 }
 
-/// The Dual-Stack capability TLV (RFC 7552 §6.1.1, type 0x0701):
+/// The Dual-Stack capability TLV (RFC 7552 section 6.1.1, type 0x0701):
 /// conveys which address family an LSR prefers for the transport
 /// connection when both are possible.
 ///
@@ -490,8 +490,8 @@ pub struct DualStackCapability {
     pub preference: TransportPreference,
 }
 
-/// FT Session TLV value (RFC 3479 §8.2) — the graceful-restart
-/// advertisement of RFC 3478 §2, carried as an optional parameter of
+/// FT Session TLV value (RFC 3479 section 8.2) - the graceful-restart
+/// advertisement of RFC 3478 section 2, carried as an optional parameter of
 /// the Initialization message.
 ///
 /// ```text
@@ -500,7 +500,7 @@ pub struct DualStackCapability {
 ///  |        FT Reconnect Timeout (ms)  |  Recovery Time (ms)      |
 /// ```
 ///
-/// RFC 3478 §2 sends it with the L (Learn from Network) flag set and
+/// RFC 3478 section 2 sends it with the L (Learn from Network) flag set and
 /// every other flag clear; the senders' timers are in milliseconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FtSessionParams {
@@ -509,7 +509,7 @@ pub struct FtSessionParams {
     pub reconnect_ms: u32,
     /// Recovery Time (meaningful for a restarting LSR): how long this
     /// sender keeps its preserved forwarding state after sending the
-    /// Init. 0 = the sender did not preserve its state (§3.3: the
+    /// Init. 0 = the sender did not preserve its state (section 3.3: the
     /// receiver then deletes the stale bindings immediately).
     pub recovery_ms: u32,
 }
@@ -544,7 +544,7 @@ impl FtSessionParams {
 
 impl DualStackCapability {
     /// Value octets: TR in the top nibble of byte 0, everything else
-    /// zero (RFC 7552 §6.1.1: "It MUST be set to zero on transmission
+    /// zero (RFC 7552 section 6.1.1: "It MUST be set to zero on transmission
     /// and ignored on receipt").
     pub fn encode_value(&self, out: &mut alloc::vec::Vec<u8>) {
         out.push(self.preference.tr_nibble() << 4);
@@ -552,8 +552,8 @@ impl DualStackCapability {
     }
 
     /// Decode the 4 value octets. An unrecognized TR value fails the
-    /// parse — the caller discards the Hello and logs (RFC 7552
-    /// §6.1.1: "or does not get recognized").
+    /// parse - the caller discards the Hello and logs (RFC 7552
+    /// section 6.1.1: "or does not get recognized").
     pub fn decode_value(value: &[u8]) -> Result<Self, ParseError> {
         if value.len() < 4 {
             return Err(ParseError::new(
@@ -579,7 +579,7 @@ impl DualStackCapability {
 // ---------------------------------------------------------------------------
 
 /// An unrecognized TLV preserved verbatim so the receiver can apply the
-/// RFC 5036 §3.3 U-bit rules (silently ignore vs notify) and so the
+/// RFC 5036 section 3.3 U-bit rules (silently ignore vs notify) and so the
 /// codec round-trips bytes it does not interpret.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RawTlv {
@@ -656,7 +656,7 @@ pub mod wire {
             .ok_or(EncodeError::BufferFull)
     }
 
-    /// FT Session TLV value (RFC 3479 §8.2): flags with the RFC 3478 L
+    /// FT Session TLV value (RFC 3479 section 8.2): flags with the RFC 3478 L
     /// bit, reserved, then the two timers in milliseconds.
     pub fn ft_session(out: &mut WriteBuf<'_>, f: &FtSessionParams) -> Result<(), EncodeError> {
         let mut value = alloc::vec::Vec::with_capacity(12);
@@ -713,7 +713,7 @@ pub mod wire {
 // Value decode helpers (called from the message codec)
 // ---------------------------------------------------------------------------
 
-/// Decode the value octets of a FEC TLV into elements (§3.4.1). The
+/// Decode the value octets of a FEC TLV into elements (section 3.4.1). The
 /// whole value must decode cleanly; a trailing partial element is a
 /// truncation error.
 impl Fec {

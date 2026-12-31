@@ -30,7 +30,7 @@ difference fails the run. The harness saves download errors in
 | --- | --- |
 | `LR_BENCH_MRT` | Use a local uncompressed MRT dump |
 | `LR_BENCH_MRT_URL` | Override the RIPE RIS RRC26 gzip download URL |
-| `LR_BENCH_CAP` | Prefix limit per address family. Use `0` for no cap — the nightly job replays the whole dual-stack table |
+| `LR_BENCH_CAP` | Prefix limit per address family. Use `0` for no cap - the nightly job replays the whole dual-stack table |
 | `LR_BENCH_OUT` | Parent for run directories. Defaults to `/tmp/lr_bench` |
 | `LR_BENCH_BIN_DIR` | Directory containing `lr`, `lr-daemon`, and `lrctl` |
 | `LR_BENCH_PORT` | Source BGP port. Set a free port for parallel runs |
@@ -45,7 +45,7 @@ If a reference daemon is absent, the harness runs the available
 targets. The pull-request and nightly jobs install both reference
 daemons and run [the smoke test](../../tests/bench/smoke.sh) with a
 local MRT fixture. The nightly job runs the public replay with no
-cap — the whole dual-stack table — the Criterion replay bench against
+cap - the whole dual-stack table - the Criterion replay bench against
 the same resolved dump, and the multi-collector scenario below.
 The smoke test checks the memory report and rejects a failed
 download, a reload acknowledgment without a BGP request, a changed
@@ -77,7 +77,7 @@ The reported peak uses sampled values.
 ## Measure a live inbound soft reload
 
 After initial convergence, the harness requests an IPv4 BGP Route
-Refresh on the established session (RFC 2918 §4). It uses
+Refresh on the established session (RFC 2918 section 4). It uses
 `lrctl session <handle> refresh-in ipv4-unicast` for librouting,
 `reload in lrfeed` for BIRD, and
 `clear bgp ipv4 unicast 127.0.0.1 soft in` for FRR. The targets use
@@ -92,12 +92,12 @@ After delivery, the learned route count must match the baseline
 through the sampler's stability window. The harness captures the
 selected paths after that window.
 
-The sampler records the target's process-wide resident set size (RSS)
-and resets its Linux `VmHWM` through `/proc/<pid>/clear_refs` immediately
-before requesting the refresh. That sets the start of the peak window.
-The sampler reads the high-water mark and RSS when the routes settle.
-This requires writable Linux `clear_refs` for each target process.
-See the [kernel's procfs documentation](https://docs.kernel.org/6.12/filesystems/proc.html).
+The sampler records the target's process-wide resident set size (RSS) and resets
+its Linux `VmHWM` through `/proc/<pid>/clear_refs` immediately before requesting
+the refresh. That sets the start of the peak window. The sampler reads the
+high-water mark and RSS when the routes settle. This requires writable Linux
+`clear_refs` for each target process. See the
+[kernel's procfs documentation](https://docs.kernel.org/6.12/filesystems/proc.html).
 
 Read `<target>_reload.json` or the target's `soft_reload` object in
 `comparison.txt`.
@@ -131,10 +131,10 @@ and different paths. A snapshot error or any difference fails the run.
 Both comparisons use AS_PATH, next hop, the multi-exit discriminator
 (MED), and standard BGP communities. They ignore MRT entries with
 empty attributes, such as connected routes. They compare AS sets as
-unordered sets (RFC 4271 §4.3) and use the same community values for
+unordered sets (RFC 4271 section 4.3) and use the same community values for
 FRR's display names and the numeric MRT attributes.
 Import-time attribute changes appear in the report. For example,
-FRR can add `NO_EXPORT` when it receives `BLACKHOLE` (RFC 7999 §3.2).
+FRR can add `NO_EXPORT` when it receives `BLACKHOLE` (RFC 7999 section 3.2).
 
 ## Run the storage benchmark directly
 
@@ -158,8 +158,8 @@ cargo bench -p lr-mrt --bench mrt_replay
 
 The Criterion benchmark accepts an uncompressed dump through
 `LR_BENCH_MRT` and uses a generated fixture when the variable is
-unset. It measures the library-level storage hot path — parse plus
-Loc-RIB install, with no reactor, locks, or API socket — so its
+unset. It measures the library-level storage hot path - parse plus
+Loc-RIB install, with no reactor, locks, or API socket - so its
 numbers are not comparable with the daemon-pipeline measurements
 above; the nightly job points it at the dump the replay resolved to
 keep the two on one table.
@@ -182,7 +182,7 @@ LR_MULTI_FEED_URLS="<bview url> <bview url> <bview url>" \
 The default collectors are RIPE RIS Stockholm, New York and
 Singapore; `LR_MULTI_FEED_MRTS` feeds local dumps instead. Each
 source keeps `LR_MULTI_FEED_CAP` prefixes per family (400 000 by
-default — a whole public IPv6 table is around 270 000 prefixes, so
+default - a whole public IPv6 table is around 270 000 prefixes, so
 the cap bounds the IPv4 half and the IPv6 half rides whole). The
 target imports every feed and exports nothing: a transit router
 does not re-advertise learned prefixes back toward the sessions it
@@ -198,8 +198,8 @@ its source advertised.
 ## Feed the table out of BIRD (the reverse leg)
 
 Every leg above feeds its targets from an `lr` source, so a
-source-side defect — an attribute set the exporter drops, a route it
-silently withholds — short-changes every target symmetrically and
+source-side defect - an attribute set the exporter drops, a route it
+silently withholds - short-changes every target symmetrically and
 the comparison legs stay clean while routes go missing. The reverse
 leg turns the direction around:
 [`tests/bench/reverse_feed.sh`](../../tests/bench/reverse_feed.sh)
@@ -215,7 +215,7 @@ BIRD=bird BIRDC=birdc LR_BENCH_MRT=<bview.mrt> \
 The run fails if the target's Adj-RIB-In count never reaches the
 route count the converter wrote, or if the prefix-set comparison
 (`lr mrt diff --prefixes`) finds a prefix in the source's dump the
-target's dump lacks — the receive-side gap this leg exists to catch.
+target's dump lacks - the receive-side gap this leg exists to catch.
 Prefixes the target holds beyond the source's are the target's own
 connected routes (the source's config carries no kernel routes) and
 stay within a host's interface count. `LR_BENCH_CAP` bounds the

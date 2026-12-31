@@ -1,27 +1,27 @@
-//! `cargo bench -p lr-rib --bench rib_session_teardown` — measure
+//! `cargo bench -p lr-rib --bench rib_session_teardown` - measure
 //! session-scoped Adj-RIB-In/Out iteration cost on multi-peer tables.
 //!
 //! Exercises the four session-scoped paths that the previous
 //! `keys().filter()` shape made O(N) over the *whole* table:
 //!
-//! * `AdjRibIn::clear_for(origin)` — session teardown (drop one
+//! * `AdjRibIn::clear_for(origin)` - session teardown (drop one
 //!   peer's slice of Adj-RIB-In).
-//! * `AdjRibIn::mutate_origin(origin, …)` — GR / LLGR retention pass
-//!   (RFC 4724 §4 / RFC 9494 §4.2) that rewrites one peer's slice.
-//! * `AdjRibOut::clear_for(dest)` — outbound session teardown.
-//! * `AdjRibOut::advertised_keys(dest, family)` — table-refresh
+//! * `AdjRibIn::mutate_origin(origin, ...)` - GR / LLGR retention pass (RFC
+//!   4724 section 4 / RFC 9494 section 4.2) that rewrites one peer's slice.
+//! * `AdjRibOut::clear_for(dest)` - outbound session teardown.
+//! * `AdjRibOut::advertised_keys(dest, family)` - table-refresh
 //!   withdrawal bookkeeping for one destination + family.
 //!
-//! Each shape runs at three scales — a small enterprise router
+//! Each shape runs at three scales - a small enterprise router
 //! (100 routes / 5 peers), a medium edge (1 000 / 10) and a large
-//! IXP edge (10 000 / 20) — so the absolute numbers stay readable
+//! IXP edge (10 000 / 20) - so the absolute numbers stay readable
 //! across machines. The number of routes per peer stays comparable
 //! across scales (~20 / ~100 / ~500) so the per-peer cost is
 //! visible alongside the table-scale cost.
 //!
 //! After the range-bounding fix, every shape is O(K log N) where K
 //! is the *peer's* route count and N is the table size. Before the
-//! fix, every shape was O(N) — clearing one peer's 100 routes out
+//! fix, every shape was O(N) - clearing one peer's 100 routes out
 //! of a 10 000-route table iterated all 10 000 keys.
 
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Throughput};
@@ -91,7 +91,7 @@ fn populate_adj_rib_in(routes_per_peer: u32, peer_count: u64) -> AdjRibIn {
     rib
 }
 
-/// Populate an AdjRibOut with the same shape — every peer receives
+/// Populate an AdjRibOut with the same shape - every peer receives
 /// the same set of v4 + v6 advertisements.
 fn populate_adj_rib_out(routes_per_peer: u32, peer_count: u64) -> AdjRibOut {
     let mut rib = AdjRibOut::new();
@@ -148,7 +148,7 @@ fn bench_mutate_origin_adj_rib_in(c: &mut Criterion) {
                     || populate_adj_rib_in(routes_per_peer, peer_count),
                     |mut rib| {
                         // GR / LLGR-style pass: keep every route, but
-                        // touch every attribute bag — the closure runs
+                        // touch every attribute bag - the closure runs
                         // once per route of the named origin.
                         let removed = rib.mutate_origin(RouteOrigin { proto: 0, peer: 0 }, Some);
                         black_box((rib.len(), removed));

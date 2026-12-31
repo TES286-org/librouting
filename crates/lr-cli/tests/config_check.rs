@@ -3,7 +3,7 @@
 //!
 //! Each test runs the real `lr-daemon` binary as a subprocess and
 //! asserts the exit code plus the stdout/stderr report. `config check`
-//! never starts a daemon — it loads through the same
+//! never starts a daemon - it loads through the same
 //! `load_config_file` + `finalize` path startup uses, so a passing
 //! check is exactly "a daemon would accept this file".
 //!
@@ -20,7 +20,7 @@ use std::process::{Command, Stdio};
 
 const BIN: &str = env!("CARGO_BIN_EXE_lr-daemon");
 
-/// Run `lr-daemon config check …`; return (exit_code, stdout, stderr).
+/// Run `lr-daemon config check ...`; return (exit_code, stdout, stderr).
 fn check(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(BIN)
         .args(args)
@@ -86,7 +86,7 @@ fn valid_config_reports_resolved_ir() {
 #[test]
 fn shipped_template_passes() {
     // The standing golden file: whatever the TOML template documents
-    // must stay convertible, and its conversion must be checkable —
+    // must stay convertible, and its conversion must be checkable -
     // the migration path the removal error points at. The template
     // itself no longer loads (see `toml_file_is_refused`).
     let template =
@@ -133,7 +133,7 @@ fn toml_file_is_refused_with_the_migration_error() {
 #[test]
 fn shipped_lr_template_passes() {
     // Phase 3's DSL-first twin: the native dialect the daemon prefers
-    // must be checkable out of the box — content detection (no
+    // must be checkable out of the box - content detection (no
     // --config-dialect flag) recognises the .lr block grammar.
     let template =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/daemon.lr");
@@ -150,7 +150,7 @@ fn shipped_lr_template_passes() {
         "stdout: {stdout}"
     );
     assert!(stdout.contains("warnings: 0"), "stdout: {stdout}");
-    // The native dialect is the migration target — no deprecation
+    // The native dialect is the migration target - no deprecation
     // notice fires on .lr loads.
     assert!(!stdout.contains("deprecation:"), "stdout: {stdout}");
 }
@@ -158,9 +158,9 @@ fn shipped_lr_template_passes() {
 #[test]
 fn lr_dialect_forcing_still_works_on_filter_only_files() {
     // A file whose top-level statements are only `filter` blocks rides
-    // BIRD's detection heuristic (`filter f { … }` is ambiguous with
+    // BIRD's detection heuristic (`filter f { ... }` is ambiguous with
     // BIRD), so an explicit `--dialect lr` must force the native
-    // frontend — the documented flag contract from Phase 2.
+    // frontend - the documented flag contract from Phase 2.
     let path = std::env::temp_dir().join(format!(
         "lr-config-check-lr-forced-{}.lr",
         std::process::id()
@@ -191,7 +191,7 @@ fn parse_error_fails_with_position() {
 #[test]
 fn cross_section_reference_error_is_caught() {
     // Parses fine, fails finalize: the peer references a
-    // peer-template that does not exist — exactly the class of error
+    // peer-template that does not exist - exactly the class of error
     // that previously surfaced only at daemon start.
     let path = fixture(
         "cross-section",
@@ -224,7 +224,7 @@ fn bird_dialect_is_detected_and_reported() {
     let (code, stdout, stderr) = check(&["config", "check", path.to_str().unwrap()]);
     assert_eq!(code, 0, "stderr: {stderr}");
     assert!(stdout.contains("OK (dialect bird)"), "stdout: {stdout}");
-    // BIRD files are adoption inputs, not an lr authoring dialect —
+    // BIRD files are adoption inputs, not an lr authoring dialect -
     // no deprecation notice.
     assert!(!stdout.contains("deprecation:"), "stdout: {stdout}");
     let _ = std::fs::remove_file(&path);
@@ -233,8 +233,8 @@ fn bird_dialect_is_detected_and_reported() {
 #[test]
 fn forced_dialect_overrides_detection() {
     let path = fixture("forced", "router id 10.0.0.1;\nprotocol device {}\n");
-    // BIRD content forced through the TOML arm fails closed — the
-    // dialect no longer loads, forced or detected…
+    // BIRD content forced through the TOML arm fails closed - the
+    // dialect no longer loads, forced or detected...
     let (code, _stdout, stderr) = check(&[
         "config",
         "check",
@@ -243,7 +243,7 @@ fn forced_dialect_overrides_detection() {
         path.to_str().unwrap(),
     ]);
     assert_eq!(code, 1, "stderr: {stderr}");
-    // …and a bad dialect name is a usage error.
+    // ...and a bad dialect name is a usage error.
     let (code, _stdout, stderr) = check(&[
         "config",
         "check",
@@ -289,7 +289,7 @@ fn missing_file_fails_cleanly() {
     );
 }
 
-/// A typo'd numeric value fails the check with the key named — the
+/// A typo'd numeric value fails the check with the key named - the
 /// fail-closed posture every other key family documents. The daemon
 /// startup path and `config check` share `load_config_file`, so this
 /// pins the whole load path end to end.
@@ -320,7 +320,7 @@ fn typoed_numeric_value_fails_the_check() {
 /// engine and needs no router-id: the protocol set follows the
 /// configured content, so the check names the engine the file
 /// actually wires (it used to report `protocols: bgp` and demand the
-/// router-id the Babel engine does not need — RFC 8966 §3.3 derives
+/// router-id the Babel engine does not need - RFC 8966 section 3.3 derives
 /// its router-id from the local address).
 #[test]
 fn babel_only_file_reports_the_babel_engine_and_needs_no_router_id() {
@@ -339,7 +339,7 @@ fn babel_only_file_reports_the_babel_engine_and_needs_no_router_id() {
     assert!(stdout.contains("babel: 1 interfaces"), "stdout: {stdout}");
     assert!(
         stdout.contains("warnings: 0"),
-        "stdout: {stdout} — the Babel-only file carries no router-id warning"
+        "stdout: {stdout} - the Babel-only file carries no router-id warning"
     );
     let _ = std::fs::remove_file(&path);
 
@@ -372,7 +372,7 @@ fn babel_only_file_reports_the_babel_engine_and_needs_no_router_id() {
 /// (`daemon_policy.rs`): a typo'd filter, route-map or match-list
 /// name fails the check with the same sentence the daemon's own
 /// wiring reports. Before the finalize gate these sailed through the
-/// check and killed the boot — the "check passes, daemon refuses"
+/// check and killed the boot - the "check passes, daemon refuses"
 /// gap.
 #[test]
 fn policy_name_references_fail_the_check() {
@@ -473,7 +473,7 @@ fn policy_name_references_fail_the_check() {
 
 /// The filter bodies the daemon compiles at boot and at reload
 /// (`daemon_policy::build_filters`): a body that does not parse used
-/// to pass the check — the check only resolved names — and kill the
+/// to pass the check - the check only resolved names - and kill the
 /// daemon at startup with a positioned diagnostic the operator never
 /// saw at editing time.
 #[test]
@@ -549,10 +549,10 @@ fn route_map_list_body_error_fails_the_check() {
 
 /// The per-peer daemon gates and the safety block's finalisation run
 /// at startup and at every reload; the check runs them too, so a file
-/// that passes is one the daemon accepts — the exact contract this
+/// that passes is one the daemon accepts - the exact contract this
 /// file's header states. Before the shared gates, a peer without a
 /// reachable address, without a peer AS or an inbound peer without a
-/// listener — and a safety block with a bad exception spelling —
+/// listener - and a safety block with a bad exception spelling -
 /// passed the check and stopped the boot (or the SIGHUP) instead.
 #[test]
 fn daemon_startup_gates_and_safety_finalisation_fail_the_check() {

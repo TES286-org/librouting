@@ -1,12 +1,12 @@
-//! Transit-LSR label allocation (RFC 5036 §3.5.7.1.1).
+//! Transit-LSR label allocation (RFC 5036 section 3.5.7.1.1).
 //!
 //! A pure label-space bookkeeper: it hands out one locally significant
 //! label per transit FEC from a configured platform range, keeps the
 //! labels stable for the life of the FEC, and reclaims them when the
 //! last downstream binding for the FEC disappears.
 //!
-//! This module carries no protocol state of its own — the engine feeds
-//! it (first binding seen → `allocate`, last binding gone → `release`)
+//! This module carries no protocol state of its own - the engine feeds
+//! it (first binding seen -> `allocate`, last binding gone -> `release`)
 //! and reads back the label to advertise upstream and mirror into the
 //! dataplane. Everything here is `no_std` (the crate's embedders run on
 //! constrained targets too).
@@ -17,14 +17,14 @@ use alloc::vec::Vec;
 use lr_core::addr::Prefix;
 
 /// A downstream peer's binding metadata for one FEC, as received in
-/// the peer's Label Mapping: the label plus the §A.1.1.2 Hop Count /
-/// §A.2.2 Path Vector attributes (both optional on the wire) needed to
+/// the peer's Label Mapping: the label plus the section A.1.1.2 Hop Count /
+/// section A.2.2 Path Vector attributes (both optional on the wire) needed to
 /// propagate correct attributes in the re-advertised mapping, and the
 /// engine's receive sequence number for reflection detection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerBinding {
     pub label: GenericLabel,
-    /// Hop Count TLV as received (`None` = absent → unknown distance).
+    /// Hop Count TLV as received (`None` = absent -> unknown distance).
     pub hop_count: Option<u8>,
     /// Path Vector TLV as received (empty = absent).
     pub path_vector: Vec<u32>,
@@ -44,9 +44,9 @@ impl PeerBinding {
 
 /// The platform-wide transit label allocator.
 ///
-/// Labels are handed out from `label_min..=label_max` (RFC 3032 §1.2
+/// Labels are handed out from `label_min..=label_max` (RFC 3032 section 1.2
 /// constrains both bounds to 16..=1048575; the enforced validation
-/// lives in the daemon config — the allocator clamps defensively).
+/// lives in the daemon config - the allocator clamps defensively).
 /// Labels already promised to embedder-configured bindings arrive as
 /// `reserved` and are never re-allocated.
 #[derive(Debug, Clone)]
@@ -55,8 +55,8 @@ pub struct TransitAllocator {
     label_max: u32,
     /// Allocation cursor: the next candidate to try (wraps at max).
     next: u32,
-    /// FEC → allocated in-label. One label per FEC for its full
-    /// lifetime (§2.3.3 independent control: the allocation does not
+    /// FEC -> allocated in-label. One label per FEC for its full
+    /// lifetime (section 2.3.3 independent control: the allocation does not
     /// depend on the next hop's label).
     allocated: BTreeMap<Prefix, GenericLabel>,
     /// Label values currently handed out (for O(log n) skip checks).
@@ -116,7 +116,7 @@ impl TransitAllocator {
     /// picks the lowest free value from the cursor onward (wrapping
     /// once at the top of the range) and returns it; later calls return
     /// the same label. `None` = the range is exhausted (or the FEC
-    /// collides with a reserved label — callers treat both as "no
+    /// collides with a reserved label - callers treat both as "no
     /// transit LSP for this FEC").
     pub fn allocate(&mut self, prefix: Prefix) -> Option<GenericLabel> {
         if let Some(label) = self.allocated.get(&prefix) {
@@ -138,7 +138,7 @@ impl TransitAllocator {
             .map(|(p, _)| *p)
     }
 
-    /// Reserve `label` for an embedder binding added at runtime —
+    /// Reserve `label` for an embedder binding added at runtime -
     /// the twin of the `reserved` set [`Self::new`] seeds. Values
     /// outside the platform-writable window are ignored (the daemon
     /// config rejects those anyway, and the allocation range is
@@ -190,7 +190,7 @@ impl TransitAllocator {
                 // Free at `cursor`: either nothing used above it, or a
                 // hole in the used set. In the wrapped phase, values at
                 // or above `start` were already scanned before the
-                // wrap — only strictly lower holes remain.
+                // wrap - only strictly lower holes remain.
                 _ => {
                     if wrapped && cursor >= start {
                         return None;

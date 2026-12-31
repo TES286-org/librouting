@@ -14,8 +14,8 @@ fn prefix64(addr_hi: u16) -> V3Prefix {
     }
 }
 
-/// §A.4.3: the Router-LSA body is bits(1) + options(3) + 16-byte link
-/// descriptors running to the end of the LSA (no count field — the
+/// section A.4.3: the Router-LSA body is bits(1) + options(3) + 16-byte link
+/// descriptors running to the end of the LSA (no count field - the
 /// receiver derives it from the LSA length, FRR ospf6_lsa.h parity).
 /// Type 1 (p2p), metric 10, interface id 5, neighbor
 /// interface id 3, neighbor router id 0x0a00_0002.
@@ -53,7 +53,7 @@ fn router_lsa_body_wire_shape() {
     assert!(V3RouterLsaBody::decode(&wire[..15]).is_none());
 }
 
-/// §A.4.4: Network-LSA body = 0(1) + options(3) + Router IDs.
+/// section A.4.4: Network-LSA body = 0(1) + options(3) + Router IDs.
 #[test]
 fn network_lsa_body_wire_shape() {
     let body = V3NetworkLsaBody {
@@ -70,7 +70,7 @@ fn network_lsa_body_wire_shape() {
     assert_eq!(V3NetworkLsaBody::decode(&wire).unwrap(), body);
 }
 
-/// §A.4.9: Link-LSA body = priority(1) + options(3) + link-local(16)
+/// section A.4.9: Link-LSA body = priority(1) + options(3) + link-local(16)
 /// + #prefixes(4) + prefixes; a /64 prefix occupies 4 + 8 bytes.
 #[test]
 fn link_lsa_body_wire_shape() {
@@ -94,7 +94,7 @@ fn link_lsa_body_wire_shape() {
     assert_eq!(V3LinkLsaBody::decode(&wire).unwrap(), body);
 }
 
-/// §A.4.10: Intra-Area-Prefix body = #prefixes(2) + ref type(2) +
+/// section A.4.10: Intra-Area-Prefix body = #prefixes(2) + ref type(2) +
 /// ref LS ID(4) + ref Adv Router(4) + prefixes.
 #[test]
 fn intra_area_prefix_body_wire_shape() {
@@ -114,7 +114,7 @@ fn intra_area_prefix_body_wire_shape() {
     };
     let mut wire = Vec::new();
     body.encode(&mut wire);
-    // /64 → 4+8 bytes; /32 → 4+4 bytes.
+    // /64 -> 4+8 bytes; /32 -> 4+4 bytes.
     assert_eq!(wire.len(), 12 + 12 + 8);
     assert_eq!(&wire[0..2], &2u16.to_be_bytes());
     assert_eq!(&wire[2..4], &[0x20, 0x01]);
@@ -124,7 +124,7 @@ fn intra_area_prefix_body_wire_shape() {
     assert_eq!(back.prefixes[1].options, PREFIX_OPT_LA);
 }
 
-/// A /32 prefix occupies 4+4 bytes on the wire (ceil(32/32)×4);
+/// A /32 prefix occupies 4+4 bytes on the wire (ceil(32/32)x4);
 /// a /127 occupies 4+16 (ceil(127/32)=4 words).
 #[test]
 fn prefix_addr_bytes_len_rounding() {
@@ -139,7 +139,7 @@ fn prefix_addr_bytes_len_rounding() {
 }
 
 /// An out-of-range `prefix_len` used to slice past the 16-byte
-/// address (`ceil(200/32)×4 = 28` bytes) and panic. The encoder
+/// address (`ceil(200/32)x4 = 28` bytes) and panic. The encoder
 /// clamps the slice to the full address, like the SRv6 locator
 /// encoder in the same tree; the decoder rejects the result on the
 /// wire, so the value is never accepted into an LSDB.
@@ -192,7 +192,7 @@ fn originate_v3_router_lsa_shape() {
     )
     .unwrap();
     assert_eq!(next.header.ls_sequence_number, INITIAL_SEQUENCE_NUMBER + 1);
-    // Sequence exhaustion refuses to originate (§12.1.2).
+    // Sequence exhaustion refuses to originate (section 12.1.2).
     assert!(originate_v3_router_lsa(1, 0, 0, &links, Some(MAX_SEQUENCE_NUMBER)).is_none());
 }
 
@@ -234,10 +234,10 @@ fn originate_v3_intra_prefix_references_network() {
     assert_eq!(decoded.prefixes, prefixes);
 }
 
-/// §A.4.6: the Inter-Area-Router body is 0(1) + options(3) +
-/// 0(1) + metric(3) + destination router ID — 12 bytes total.
-/// Shape from RFC 5340 §4.4.3.5's RT7 example: options
-/// V6|E|R = 0x13 (v2 §A.2 bit values), metric 14, dest 0x0a00_0007.
+/// section A.4.6: the Inter-Area-Router body is 0(1) + options(3) +
+/// 0(1) + metric(3) + destination router ID - 12 bytes total.
+/// Shape from RFC 5340 section 4.4.3.5's RT7 example: options
+/// V6|E|R = 0x13 (v2 section A.2 bit values), metric 14, dest 0x0a00_0007.
 #[test]
 fn inter_area_router_body_wire_shape() {
     let body = V3InterAreaRouterBody {
@@ -295,11 +295,11 @@ fn originate_v3_inter_area_router_lsa_shape() {
     );
 }
 
-/// §A.4.7: the AS-External body is E|F|T + metric(3) + prefix (with
+/// section A.4.7: the AS-External body is E|F|T + metric(3) + prefix (with
 /// the trailing word = Referenced LS Type), then the optional
 /// forwarding address / route tag / referenced LS ID. The
-/// RFC 5340 §4.4.3.6 N12 example: type 2 (E), tag, metric 2, /40
-/// prefix (8 wire bytes); LS ID 123 is arbitrary per §4.4.3.6.
+/// RFC 5340 section 4.4.3.6 N12 example: type 2 (E), tag, metric 2, /40
+/// prefix (8 wire bytes); LS ID 123 is arbitrary per section 4.4.3.6.
 #[test]
 fn as_external_body_wire_shape() {
     let mut addr = [0u8; 16];
@@ -388,7 +388,7 @@ fn originate_v3_as_external_lsa_shape() {
     assert_eq!(lsa.header.link_state_id, 123);
     assert_eq!(lsa.header.advertising_router, 0x0a00_0007);
     assert!(lsa.checksum_ok());
-    // /48 → 8 wire bytes; the /48 host bits (0x0999 in the last two
+    // /48 -> 8 wire bytes; the /48 host bits (0x0999 in the last two
     // bytes) are zeroed.
     assert_eq!(lsa.header.length, 20 + 4 + 4 + 8);
     let decoded = V3AsExternalBody::decode(&lsa.body).unwrap();
@@ -415,9 +415,9 @@ fn originate_v3_as_external_lsa_shape() {
     );
 }
 
-/// RFC 5340 §A.4.5: the inter-area-prefix-LSA body carries one IPv6
+/// RFC 5340 section A.4.5: the inter-area-prefix-LSA body carries one IPv6
 /// prefix, so Plen is at most 128. `decode_v3_inter_area_prefix_body`
-/// rejects a malformed body whose Plen exceeds 128 — previously the
+/// rejects a malformed body whose Plen exceeds 128 - previously the
 /// bogus length propagated into the SPF calculation as
 /// `Prefix::new_v6(.., 200)`, since `Prefix::new_v6` is a `const fn`
 /// and does not validate.

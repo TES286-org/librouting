@@ -1,38 +1,38 @@
-//! `cargo bench -p lr-core --bench attr_bag` — measure the attribute
+//! `cargo bench -p lr-core --bench attr_bag` - measure the attribute
 //! bag's build, intern and read paths.
 //!
 //! Four benches cover the costs a full-table feed pays per UPDATE and
 //! per distinct attribute set:
 //!
-//! * `build_seven`   — insert the seven attributes a typical Internet
+//! * `build_seven`   - insert the seven attributes a typical Internet
 //!   route carries (ORIGIN, AS_PATH, NEXT_HOP, MED, LOCAL_PREF,
 //!   COMMUNITIES, AGGREGATOR). The per-UPDATE build cost on the
 //!   receive path.
-//! * `intern_miss`   — the first arrival of a distinct set: content
+//! * `intern_miss`   - the first arrival of a distinct set: content
 //!   hash, probe, miss, canonical registration. The steady state of
 //!   a feed that keeps learning new prefixes.
-//! * `intern_hit`    — a re-arrival of a set the table holds: content
+//! * `intern_hit`    - a re-arrival of a set the table holds: content
 //!   hash, probe, hit. The steady state of a converged table being
 //!   re-announced.
-//! * `read_local_pref` — the filter DSL's integer fast path: one
+//! * `read_local_pref` - the filter DSL's integer fast path: one
 //!   `get_u32_be` against a seven-attribute bag, the read every
 //!   import filter evaluation performs several of.
 //!
 //! The bag behind one set is a contiguous, tag-sorted buffer; these
 //! benches are the guard that keeps it contiguous in cost as well as
-//! in shape — a regression here is a regression on every route the
+//! in shape - a regression here is a regression on every route the
 //! receive path touches.
 
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion};
 use lr_core::attr::{intern::AttrInternTable, AttrTag, Attribute, Attributes};
 use std::hint::black_box;
 
-/// The LOCAL_PREF tag value BGP carries (RFC 4271 §5.1.5, type 5).
+/// The LOCAL_PREF tag value BGP carries (RFC 4271 section 5.1.5, type 5).
 const LOCAL_PREF: u8 = 5;
 
 /// The seven attributes a typical Internet route carries, with the
 /// sizes the RRC table shows for them. `distinct` varies LOCAL_PREF so
-/// every set built is a different content — the shape a feed of
+/// every set built is a different content - the shape a feed of
 /// distinct routes produces.
 fn seven_attributes(distinct: u32) -> Vec<Attribute> {
     vec![
@@ -76,7 +76,7 @@ fn seven_attributes(distinct: u32) -> Vec<Attribute> {
     ]
 }
 
-/// Build one bag from the seven attributes — the shape the BGP
+/// Build one bag from the seven attributes - the shape the BGP
 /// receive path produces per UPDATE.
 fn build_seven(attrs: Vec<Attribute>) -> Attributes {
     let mut bag = Attributes::new();

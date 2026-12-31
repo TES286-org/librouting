@@ -1,12 +1,12 @@
 //! BGP message codec.
 //!
 //! Implements [`lr_core::codec::Codec`] for [`BgpMessage`]. The decoder is
-//! streaming — it returns `Ok(None)` when the buffer doesn't yet contain a
+//! streaming - it returns `Ok(None)` when the buffer doesn't yet contain a
 //! complete message.
 //!
 //! # Wire format
 //!
-//! Every BGP message has a 19-byte header (RFC 4271 §4.1):
+//! Every BGP message has a 19-byte header (RFC 4271 section 4.1):
 //! - 16 bytes marker (`0xffffffffffffffffffffffffffffffff`)
 //! - 2 bytes total length (big-endian, [19, 4096])
 //! - 1 byte message type
@@ -38,9 +38,9 @@ use lr_core::nlri::NlriFamily;
 /// empty (plain single-path framing).
 ///
 /// Extended Message (RFC 8654) raises the per-message length ceiling
-/// from the RFC 4271 §4.1 4096-octet limit to 65535 octets once both
+/// from the RFC 4271 section 4.1 4096-octet limit to 65535 octets once both
 /// speakers advertise the capability. The codec accepts the larger
-/// inbound length only when `extended_message` is `true` — set after
+/// inbound length only when `extended_message` is `true` - set after
 /// OPEN negotiation completes; the encoder allocates a buffer large
 /// enough for the negotiated ceiling.
 #[derive(Default)]
@@ -58,7 +58,7 @@ pub struct BgpCodec {
     /// RFC 8654 Extended Message support negotiated for this session.
     /// When `true`, the decoder accepts messages up to 65535 octets
     /// and the encoder allocates a buffer large enough for the
-    /// negotiated ceiling. Defaults to `false` (the RFC 4271 §4.1
+    /// negotiated ceiling. Defaults to `false` (the RFC 4271 section 4.1
     /// 4096-octet ceiling).
     extended_message: bool,
 }
@@ -107,9 +107,9 @@ impl BgpCodec {
     }
 
     /// The maximum BGP message length the codec currently accepts
-    /// (RFC 4271 §4.1 4096 by default; RFC 8654 65535 when
+    /// (RFC 4271 section 4.1 4096 by default; RFC 8654 65535 when
     /// [`set_extended_message`] has been called with `true`). The
-    /// egress UPDATE packer (RFC 4271 §4.3 NLRI coalescing) reads the
+    /// egress UPDATE packer (RFC 4271 section 4.3 NLRI coalescing) reads the
     /// ceiling so a packed message never exceeds what the session
     /// negotiated.
     pub(crate) fn max_len(&self) -> u16 {
@@ -164,8 +164,8 @@ impl BgpCodec {
     }
 
     /// Post-process one `try_decode_frame` result: a salvaged UPDATE
-    /// (RFC 7606 §4) consumed its frame, so the carryover must drop it
-    /// before the error escapes — the caller keeps pulling frames off
+    /// (RFC 7606 section 4) consumed its frame, so the carryover must drop it
+    /// before the error escapes - the caller keeps pulling frames off
     /// the same stream after acting on the salvage, and a defective
     /// frame left in the buffer would fail every later decode. Every
     /// other error keeps the frame in place: those errors are fatal
@@ -194,7 +194,7 @@ impl BgpCodec {
     /// Direct encode of a message to a fresh Vec.
     pub fn encode_vec(&self, msg: &BgpMessage) -> Result<Vec<u8>, EncodeError> {
         // Allocate for the negotiated message ceiling so an
-        // Extended Message-sized UPDATE (RFC 8654 §3) does not
+        // Extended Message-sized UPDATE (RFC 8654 section 3) does not
         // overflow the buffer. The default 4096-octet ceiling
         // covers every non-extended message.
         let mut buf = vec![0u8; self.max_len() as usize];
@@ -208,9 +208,9 @@ impl BgpCodec {
 const MARKER: [u8; 16] = [0xff; 16];
 
 const MIN_LEN: u16 = 19;
-/// RFC 4271 §4.1 maximum message length.
+/// RFC 4271 section 4.1 maximum message length.
 const MAX_LEN: u16 = 4096;
-/// RFC 8654 §3 maximum message length when the Extended Message
+/// RFC 8654 section 3 maximum message length when the Extended Message
 /// capability is negotiated.
 const MAX_LEN_EXTENDED: u16 = 65535;
 
@@ -220,8 +220,8 @@ const MAX_LEN_EXTENDED: u16 = 65535;
 ///
 /// `rx_v4_add_path` selects the RFC 7911 framing (4-octet path identifier
 /// ahead of each prefix) for the plain IPv4 NLRI/withdrawn sections.
-/// `max_len` is the per-session message length ceiling (RFC 4271 §4.1
-/// 4096 by default; RFC 8654 §3 65535 when Extended Message is
+/// `max_len` is the per-session message length ceiling (RFC 4271 section 4.1
+/// 4096 by default; RFC 8654 section 3 65535 when Extended Message is
 /// negotiated).
 fn try_decode_frame(
     buf: &[u8],
@@ -240,9 +240,9 @@ fn try_decode_frame(
     }
     let len = u16::from_be_bytes([buf[16], buf[17]]);
     let kind = buf[18];
-    // RFC 8654 §4: the Extended Message ceiling applies to every
+    // RFC 8654 section 4: the Extended Message ceiling applies to every
     // message except OPEN and KEEPALIVE, which keep the RFC 4271
-    // §4.1 4096-octet limit even after the capability is negotiated.
+    // section 4.1 4096-octet limit even after the capability is negotiated.
     let ceiling = if kind == BgpMessageType::Open as u8 || kind == BgpMessageType::Keepalive as u8 {
         MAX_LEN
     } else {
@@ -284,7 +284,7 @@ impl Encoder<BgpMessage> for BgpCodec {
             BgpMessage::RouteRefresh(r) => encode_route_refresh(r, out)?,
         }
         let total = out.position() - start;
-        // RFC 8654 §4: Extended Message does not raise the OPEN or
+        // RFC 8654 section 4: Extended Message does not raise the OPEN or
         // KEEPALIVE ceiling. Refuse rather than emit a frame a
         // conforming peer would reject with Bad Message Length.
         if total > MAX_LEN as usize && matches!(msg, BgpMessage::Open(_) | BgpMessage::Keepalive(_))
@@ -325,7 +325,7 @@ impl Decoder<BgpMessage> for BgpCodec {
                     lr_core::error::ParseError::invalid(BgpHeader::LEN, "bgp.body").with_detail(s)
                 }
                 // The generic trait path has no per-route verdict to
-                // carry: a salvaged UPDATE (RFC 7606 §4) surfaces as
+                // carry: a salvaged UPDATE (RFC 7606 section 4) surfaces as
                 // an invalid frame, the same flattening the
                 // NOTIFICATION arm applies. The FSM path
                 // (`decode_bgp`) receives the salvage payload.
@@ -359,7 +359,7 @@ fn decode_body(kind: u8, body: &[u8], rx_v4_add_path: bool) -> Result<BgpMessage
             // Attach the frame's whole length so the streaming decode
             // paths can drop the defective frame from the carryover
             // and the next message still parses. `decode_update` sets
-            // the placeholder 0 — it sees only its own body.
+            // the placeholder 0 - it sees only its own body.
             Err(BgpError::TreatAsWithdraw { update, reason, .. }) => {
                 Err(BgpError::TreatAsWithdraw {
                     update,
@@ -371,9 +371,9 @@ fn decode_body(kind: u8, body: &[u8], rx_v4_add_path: bool) -> Result<BgpMessage
         },
         BgpMessageType::Notification => Ok(BgpMessage::Notification(decode_notification(body))),
         BgpMessageType::Keepalive => {
-            // RFC 4271 §6.1: a KEEPALIVE whose Length is not 19 is a
+            // RFC 4271 section 6.1: a KEEPALIVE whose Length is not 19 is a
             // Bad Message Length header error, and "the Data field
-            // MUST contain the erroneous Length field" — the declared
+            // MUST contain the erroneous Length field" - the declared
             // length here is the fixed header plus whatever body the
             // peer sent.
             if !body.is_empty() {
@@ -390,11 +390,11 @@ fn decode_body(kind: u8, body: &[u8], rx_v4_add_path: bool) -> Result<BgpMessage
     }
 }
 
-/// An OPEN whose body cannot hold the fixed header (RFC 4271 §4.1:
+/// An OPEN whose body cannot hold the fixed header (RFC 4271 section 4.1:
 /// 10 octets) is a message whose declared Length sits below the
-/// 29-octet OPEN minimum. RFC 4271 §6.1: "if the Length field of an
+/// 29-octet OPEN minimum. RFC 4271 section 6.1: "if the Length field of an
 /// OPEN message is less than the minimum length of the OPEN message
-/// … the Error Subcode MUST be set to Bad Message Length. The Data
+/// ... the Error Subcode MUST be set to Bad Message Length. The Data
 /// field MUST contain the erroneous Length field." FRR's
 /// `bgp_open_receive` sends the same Header/Bad-Msg-Length form with
 /// the two-octet length in the Data field.
@@ -410,10 +410,10 @@ fn open_header_length_error(body_len: usize) -> BgpError {
 /// An OPEN whose optional-parameters region is internally inconsistent
 /// (a declared extent running past the message, or a parameter header
 /// or value overrunning the region) is an OPEN Message Error
-/// (RFC 4271 §6.2). No subcode is registered for the shape, so the
-/// NOTIFICATION carries subcode 0 (Unspecific) per §4.5's "if no
+/// (RFC 4271 section 6.2). No subcode is registered for the shape, so the
+/// NOTIFICATION carries subcode 0 (Unspecific) per section 4.5's "if no
 /// Error Subcode is defined, then a value of zero (Unspecific) MUST
-/// be used" — the same value FRR's `BGP_NOTIFY_OPEN_MALFORMED_ATTR`
+/// be used" - the same value FRR's `BGP_NOTIFY_OPEN_MALFORMED_ATTR`
 /// sends. Subcode 8 is deprecated by RFC 9234's registry cleanup and
 /// is never sent.
 fn bad_open_length() -> BgpError {
@@ -434,7 +434,7 @@ fn decode_open(body: &[u8]) -> Result<Open, BgpError> {
     let bgp_id = lr_core::addr::RouterId(u32::from_be_bytes([body[5], body[6], body[7], body[8]]));
     let params_len = body[9] as usize;
 
-    // RFC 9072 §2: when the one-octet Optional Parameters Length is
+    // RFC 9072 section 2: when the one-octet Optional Parameters Length is
     // non-zero, the octet after it decides the encoding. Type code 255
     // marks the extended format: a two-octet Optional Parameters
     // Length follows, and every parameter carries a two-octet length.
@@ -459,7 +459,7 @@ fn decode_open(body: &[u8]) -> Result<Open, BgpError> {
         let header_len = if extended { 3 } else { 2 };
         // A parameter header and its value must fit inside the declared
         // Optional-Parameters-Length region; extending past it is a
-        // Bad OPEN Length error, not silently accepted (RFC 4271 §6.2).
+        // Bad OPEN Length error, not silently accepted (RFC 4271 section 6.2).
         if i + header_len > end {
             return Err(bad_open_length());
         }
@@ -490,11 +490,11 @@ fn decode_open(body: &[u8]) -> Result<Open, BgpError> {
 
 fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> {
     if body.len() < 4 {
-        // RFC 4271 §6.1: an UPDATE whose Length sits below the
+        // RFC 4271 section 6.1: an UPDATE whose Length sits below the
         // 23-octet minimum (19 header + 2 withdrawn-routes length + 2
         // total-path-attribute length) is a Message Header Error with
         // the subcode Bad Message Length, and "the Data field MUST
-        // contain the erroneous Length field" — the same form the
+        // contain the erroneous Length field" - the same form the
         // OPEN and KEEPALIVE paths above send. Classifying it as an
         // Update Error / Malformed Attribute List mislabels the
         // session-reset cause in the peer's logs.
@@ -514,9 +514,9 @@ fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> 
         )));
     }
     let withdrawn_bytes = &body[2..2 + withdrawn_len];
-    // RFC 4271 §6.3: a syntactically incorrect Withdrawn Routes or NLRI
-    // field is the Invalid Network Field error — the field cannot be
-    // walked, so the session resets (RFC 7606 §5.3 applies the same
+    // RFC 4271 section 6.3: a syntactically incorrect Withdrawn Routes or NLRI
+    // field is the Invalid Network Field error - the field cannot be
+    // walked, so the session resets (RFC 7606 section 5.3 applies the same
     // syntax rules to both fields).
     let withdrawn =
         decode_nlri_set(withdrawn_bytes, rx_v4_add_path).map_err(invalid_network_field)?;
@@ -531,12 +531,12 @@ fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> 
     let attr_len = u16::from_be_bytes([body[i], body[i + 1]]) as usize;
     i += 2;
     if i + attr_len > body.len() {
-        // RFC 4271 §6.3 (unchanged by RFC 7606 §3b): a Total
+        // RFC 4271 section 6.3 (unchanged by RFC 7606 section 3b): a Total
         // Attribute Length too large for the message is the
-        // Malformed Attribute List error — the same subcode the
+        // Malformed Attribute List error - the same subcode the
         // Withdrawn Routes Length overrun above answers with. The
         // framing is broken at the message level, so the session
-        // resets; §4's treat-as-withdraw applies only to defects
+        // resets; section 4's treat-as-withdraw applies only to defects
         // inside the attribute list.
         return Err(BgpError::Notification(BgpNotification::new(
             crate::error::BgpErrorCode::Update as u8,
@@ -547,13 +547,13 @@ fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> 
     let attr_bytes = &body[i..i + attr_len];
     let (attributes, defect) = decode_path_attributes(attr_bytes)?;
     i += attr_len;
-    // RFC 7606 §4: a framing error inside the attribute list is
+    // RFC 7606 section 4: a framing error inside the attribute list is
     // treat-as-withdraw, and the Total Attribute Length locates the
-    // start of the NLRI field — so the NLRI is parsed here even though
+    // start of the NLRI field - so the NLRI is parsed here even though
     // the attribute walk stopped early. The gate mirrors FRR's
     // `bgp_attr_parse` tail: treat-as-withdraw needs at least one
     // locatable reachable NLRI field (the plain section or a
-    // successfully parsed MP_REACH_NLRI, §3j/§5.2); a defective
+    // successfully parsed MP_REACH_NLRI, section 3j/section 5.2); a defective
     // message that carries neither cannot have its routes located, so
     // the session resets with the Malformed Attribute List error.
     if let Some(defect) = defect {
@@ -573,7 +573,7 @@ fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> 
             }),
             reason: defect.reason(),
             // Placeholder: `decode_body` fills the whole frame length
-            // (header included) — this function only sees its body.
+            // (header included) - this function only sees its body.
             consumed: 0,
         });
     }
@@ -588,7 +588,7 @@ fn decode_update(body: &[u8], rx_v4_add_path: bool) -> Result<Update, BgpError> 
 /// Decode the plain IPv4 NLRI section. With RFC 7911 Add-Path active each
 /// entry is `<path-id:4, prefix-len:1, prefix>`; otherwise `<prefix-len:1,
 /// prefix>`. A prefix length above 32 bits is invalid for IPv4 (RFC 4271
-/// §4.3) and rejects the whole set — it must never panic.
+/// section 4.3) and rejects the whole set - it must never panic.
 fn decode_nlri_set(bytes: &[u8], add_path: bool) -> Result<Vec<Nlri>, String> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -618,7 +618,7 @@ fn decode_nlri_set(bytes: &[u8], add_path: bool) -> Result<Vec<Nlri>, String> {
         let mut a = [0u8; 4];
         a[..n].copy_from_slice(&bytes[i..i + n]);
         i += n;
-        // RFC 4271 §4.3: the trailing bits are irrelevant — clear them
+        // RFC 4271 section 4.3: the trailing bits are irrelevant - clear them
         // so a padded announcement and the canonical spelling of the
         // same network share one RIB key (and one withdraw match).
         out.push(Nlri::new(path_id, Prefix::new_v4(a, pl).normalized()));
@@ -626,7 +626,7 @@ fn decode_nlri_set(bytes: &[u8], add_path: bool) -> Result<Vec<Nlri>, String> {
     Ok(out)
 }
 
-/// Map a Withdrawn Routes / NLRI syntax error to the RFC 4271 §6.3
+/// Map a Withdrawn Routes / NLRI syntax error to the RFC 4271 section 6.3
 /// Invalid Network Field NOTIFICATION. The reason text rides the Data
 /// field for diagnostics; RFC 4271 leaves that field's content
 /// unspecified for this subcode.
@@ -638,23 +638,22 @@ fn invalid_network_field(reason: String) -> BgpError {
     ))
 }
 
-/// True when the attribute set carries an MP_REACH_NLRI (RFC 4760 §3)
-/// whose NLRI portion is non-empty — the layout is AFI(2) SAFI(1)
-/// next-hop-length(1) next-hop(len) reserved(1) NLRI(rest), so the
-/// NLRI part is non-empty exactly when the value outlives the
-/// reserved octet as well as the next-hop block. RFC 7606 §3j/§5.2:
-/// an attribute-list defect on a message that locates no reachable
-/// NLRI at all resets the session instead of being treated as
-/// withdraw.
+/// True when the attribute set carries an MP_REACH_NLRI (RFC 4760 section 3)
+/// whose NLRI portion is non-empty - the layout is AFI(2) SAFI(1)
+/// next-hop-length(1) next-hop(len) reserved(1) NLRI(rest), so the NLRI part is
+/// non-empty exactly when the value outlives the reserved octet as well as the
+/// next-hop block. RFC 7606 section 3j/section 5.2: an attribute-list defect on
+/// a message that locates no reachable NLRI at all resets the session instead
+/// of being treated as withdraw.
 fn mp_reach_carries_nlri(attributes: &PathAttributes) -> bool {
     attributes
         .get(AttrType::MpReachNlri)
         .is_some_and(|attr| attr.value.len() > 4 && attr.value.len() > 5 + attr.value[3] as usize)
 }
 
-/// The RFC 7606 §4 framing defects inside a path-attribute list. Both
-/// leave the Total Attribute Length — and with it the start of the
-/// NLRI field — locatable, so the message is salvageable for a
+/// The RFC 7606 section 4 framing defects inside a path-attribute list. Both
+/// leave the Total Attribute Length - and with it the start of the
+/// NLRI field - locatable, so the message is salvageable for a
 /// treat-as-withdraw walk instead of resetting the session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AttributeListDefect {
@@ -667,27 +666,27 @@ pub(crate) enum AttributeListDefect {
 }
 
 impl AttributeListDefect {
-    /// The log reason (RFC 7606 §6 asks for one when a route is
+    /// The log reason (RFC 7606 section 6 asks for one when a route is
     /// affected by a malformed attribute).
     fn reason(self) -> &'static str {
         match self {
             Self::TruncatedAttributeHeader => {
-                "fewer than three octets remain for an attribute header (RFC 7606 §4)"
+                "fewer than three octets remain for an attribute header (RFC 7606 section 4)"
             }
             Self::TailAttributeOverrun => {
-                "the last attribute's length exceeds the Total Attribute Length (RFC 7606 §4)"
+                "the last attribute's length exceeds the Total Attribute Length (RFC 7606 section 4)"
             }
         }
     }
 }
 
 /// Decode the attribute list. `Ok((attributes, None))` is a clean walk.
-/// `Ok((attributes, Some(defect)))` is the RFC 7606 §4 shape: the
+/// `Ok((attributes, Some(defect)))` is the RFC 7606 section 4 shape: the
 /// returned attributes are the prefix parsed before the defect, and
 /// the caller must treat every route the message advertises as
-/// withdrawn — the Total Attribute Length still locates the NLRI, so
+/// withdrawn - the Total Attribute Length still locates the NLRI, so
 /// the message is salvageable. The repeated-MP_* check keeps its
-/// session-reset NOTIFICATION (RFC 7606 §3g).
+/// session-reset NOTIFICATION (RFC 7606 section 3g).
 fn decode_path_attributes(
     bytes: &[u8],
 ) -> Result<(PathAttributes, Option<AttributeListDefect>), BgpError> {
@@ -718,8 +717,8 @@ fn decode_path_attributes(
             // Ingress private-codepoint filter. The private
             // `AttrType::Lr*` variants (243-255, minus the type-251
             // exchange-plane wire attribute) carry router-internal
-            // state — IGP metric, peer source, OSPF/Babel ingress
-            // fields, health tiering, the MPLS label stack — and the
+            // state - IGP metric, peer source, OSPF/Babel ingress
+            // fields, health tiering, the MPLS label stack - and the
             // encoder strips them for exactly that reason (see
             // `encode_update`). Mapping them here to `Other` instead
             // keeps a remote peer from injecting them with a forged
@@ -728,7 +727,7 @@ fn decode_path_attributes(
             // `label_stack()`, ...) no longer match it, and the value
             // rides the normal unrecognized-optional-transitive path
             // (forwarded, never interpreted). Without this the forged
-            // tag would steer the best-path tiebreaks (the §9.1.2.2
+            // tag would steer the best-path tiebreaks (the section 9.1.2.2
             // (e) IGP metric and the peer-source step 8) and the
             // policy DSL's private fields.
             attr_type: if crate::path::is_private_codepoint(ty_byte) {
@@ -738,8 +737,8 @@ fn decode_path_attributes(
             },
             value,
         };
-        // RFC 7606 §3g: a repeated MP_REACH_NLRI or MP_UNREACH_NLRI is
-        // a Malformed Attribute List error — the two fields a
+        // RFC 7606 section 3g: a repeated MP_REACH_NLRI or MP_UNREACH_NLRI is
+        // a Malformed Attribute List error - the two fields a
         // treat-as-withdraw walk depends on can no longer be told
         // apart. Any other attribute appearing more than once keeps
         // its first occurrence; the later ones are discarded and the
@@ -765,9 +764,9 @@ fn decode_path_attributes(
 }
 
 fn decode_notification(body: &[u8]) -> BgpNotification {
-    // RFC 4271 §4.5: a NOTIFICATION body is code(1) + subcode(1) + data.
+    // RFC 4271 section 4.5: a NOTIFICATION body is code(1) + subcode(1) + data.
     // A shorter body is a header error (Bad Message Length) rather than
-    // a valid notification with code 0 — and §6.1 puts the declared
+    // a valid notification with code 0 - and section 6.1 puts the declared
     // message Length in the Data field ("the Length field of a
     // NOTIFICATION message is less than the minimum length of the
     // NOTIFICATION message").
@@ -785,7 +784,7 @@ fn decode_notification(body: &[u8]) -> BgpNotification {
     BgpNotification::new(code, sub, data)
 }
 
-/// A malformed ROUTE-REFRESH or ORF payload. RFC 7313 §5 assigns
+/// A malformed ROUTE-REFRESH or ORF payload. RFC 7313 section 5 assigns
 /// subcode 1 "Invalid Message Length" to the ROUTE-REFRESH error code
 /// (7); RFC 5291 does not define a more specific code, so a truncated
 /// ORF block uses the same notification.
@@ -798,9 +797,9 @@ fn bad_route_refresh_length() -> BgpError {
 }
 
 fn decode_route_refresh(body: &[u8]) -> Result<RouteRefresh, BgpError> {
-    // RFC 2918 §3: a plain ROUTE-REFRESH is exactly 4 bytes
+    // RFC 2918 section 3: a plain ROUTE-REFRESH is exactly 4 bytes
     // (AFI:2, subtype:1, SAFI:1); RFC 7313 BoRR/EoRR share the layout.
-    // RFC 5291 §4 appends When-to-refresh and ORF blocks from the fifth
+    // RFC 5291 section 4 appends When-to-refresh and ORF blocks from the fifth
     // octet on. Anything shorter than the four-octet prefix cannot be
     // either message.
     if body.len() < 4 {
@@ -810,8 +809,8 @@ fn decode_route_refresh(body: &[u8]) -> Result<RouteRefresh, BgpError> {
     let safi = body[3];
     let family = NlriFamily { afi, safi };
     if body.len() == 4 {
-        // RFC 7313 §3.2: a ROUTE-REFRESH with an unknown subtype MUST
-        // be ignored — surface it as an unknown subtype the FSM skips
+        // RFC 7313 section 3.2: a ROUTE-REFRESH with an unknown subtype MUST
+        // be ignored - surface it as an unknown subtype the FSM skips
         // rather than tearing the session down.
         let subtype = crate::message::RouteRefreshSubtype::from_u8(body[2])
             .unwrap_or(crate::message::RouteRefreshSubtype::Unknown);
@@ -822,7 +821,7 @@ fn decode_route_refresh(body: &[u8]) -> Result<RouteRefresh, BgpError> {
         });
     }
 
-    // RFC 5291 §4: the third octet is reserved in an ORF message.
+    // RFC 5291 section 4: the third octet is reserved in an ORF message.
     if body[2] != 0 {
         return Err(bad_route_refresh_length());
     }
@@ -839,7 +838,7 @@ fn decode_route_refresh(body: &[u8]) -> Result<RouteRefresh, BgpError> {
         let bytes = r.get_bytes(len).ok_or_else(bad_route_refresh_length)?;
         lists.push(decode_orf_list(afi, orf_type, bytes)?);
     }
-    // RFC 5291 §4: an ORF message carries one or more ORFs.
+    // RFC 5291 section 4: an ORF message carries one or more ORFs.
     if lists.is_empty() {
         return Err(bad_route_refresh_length());
     }
@@ -850,11 +849,11 @@ fn decode_route_refresh(body: &[u8]) -> Result<RouteRefresh, BgpError> {
     })
 }
 
-/// Decode one `(ORF Type, length, entries)` block (RFC 5291 §4).
+/// Decode one `(ORF Type, length, entries)` block (RFC 5291 section 4).
 ///
 /// Only the Address Prefix ORF (type 64, RFC 5292) has a known
 /// layout. Other types are preserved as one [`OrfEntry::Raw`] block so
-/// the receiver can ignore them per RFC 5291 §6 without guessing at
+/// the receiver can ignore them per RFC 5291 section 6 without guessing at
 /// their entry boundaries.
 fn decode_orf_list(
     afi: u16,
@@ -870,7 +869,7 @@ fn decode_orf_list(
     let max_bits: u8 = match afi {
         1 => 32,
         2 => 128,
-        // RFC 5292 §3: Length/Maxlen are bounded by the address
+        // RFC 5292 section 3: Length/Maxlen are bounded by the address
         // family's host-address length. An ORF for another AFI is not
         // one this implementation advertised, so keep it raw.
         _ => {
@@ -896,12 +895,12 @@ fn decode_orf_list(
         let prefix_len = r.get_u8().ok_or_else(bad_route_refresh_length)?;
         let nbytes = usize::from(prefix_len).div_ceil(8);
         let raw = r.get_bytes(nbytes).ok_or_else(bad_route_refresh_length)?;
-        // RFC 5292 §2/§3: Length and Maxlen are bounded by the family,
-        // and a specified Minlen must sit strictly above the Length and
-        // no higher than a specified Maxlen (`0 <= Length < Minlen <=
-        // Maxlen`). A semantic violation is not a framing error:
-        // RFC 5291 §6 removes the whole ORF instead, which the router
-        // does when it sees `OrfAction::Unknown`.
+        // RFC 5292 section 2/section 3: Length and Maxlen are bounded by the
+        // family, and a specified Minlen must sit strictly above the Length and
+        // no higher than a specified Maxlen (`0 <= Length < Minlen <= Maxlen`).
+        // A semantic violation is not a framing error: RFC 5291 section 6
+        // removes the whole ORF instead, which the router does when it sees
+        // `OrfAction::Unknown`.
         let semantic_bad = prefix_len > max_bits
             || min_len > max_bits
             || max_len > max_bits
@@ -948,10 +947,10 @@ fn encode_open(o: &Open, out: &mut WriteBuf<'_>) -> Result<(), EncodeError> {
     out.put_bytes(&o.bgp_id.to_v4_bytes())
         .ok_or(EncodeError::BufferFull)?;
 
-    // RFC 9072 §2: the base encoding caps the Optional Parameters
+    // RFC 9072 section 2: the base encoding caps the Optional Parameters
     // field at 255 octets; past that the extended encoding is
     // mandatory. Compute the size first so the choice is made before
-    // any length field is written — the base encoder used to cast the
+    // any length field is written - the base encoder used to cast the
     // total to `u8` and silently corrupt an oversized OPEN.
     let mut base_len = 0usize;
     let mut extended_len = 0usize;
@@ -1062,13 +1061,13 @@ fn is_never_wire_encoded(a: &PathAttribute) -> bool {
     )
 }
 
-/// Encode one UPDATE's path-attribute section into a flat vector —
-/// the same bytes [`encode_update`] writes between the withdrawn-routes
-/// length and the (legacy) NLRI section, in the same order, under the
-/// same private-tag skip rule. The egress UPDATE packer uses the bytes
-/// as its attribute-sharing group key and for the message-size
-/// arithmetic (RFC 4271 §4.1 / RFC 8654 §3 ceiling), so both the key
-/// and the size are exactly what the wire encoder will produce.
+/// Encode one UPDATE's path-attribute section into a flat vector - the same
+/// bytes [`encode_update`] writes between the withdrawn-routes length and the
+/// (legacy) NLRI section, in the same order, under the same private-tag skip
+/// rule. The egress UPDATE packer uses the bytes as its attribute-sharing group
+/// key and for the message-size arithmetic (RFC 4271 section 4.1 / RFC 8654
+/// section 3 ceiling), so both the key and the size are exactly what the wire
+/// encoder will produce.
 pub(crate) fn encode_attr_section(attrs: &PathAttributes) -> Vec<u8> {
     let mut out = Vec::new();
     for a in attrs.iter() {
@@ -1100,11 +1099,11 @@ fn encode_nlri(entry: &Nlri, add_path: bool, out: &mut WriteBuf<'_>) -> Result<(
             "NLRI in legacy section must be IPv4",
         ));
     }
-    // RFC 4271 §4.3 bounds the legacy-section prefix length at 32. A
+    // RFC 4271 section 4.3 bounds the legacy-section prefix length at 32. A
     // `Prefix` built through its public fields can carry more, and the
     // fixed `[u8; 4]` address buffer cannot satisfy `n = ceil(len / 8)`
-    // — the slice below would panic. The decoder rejects the same input
-    // (RFC 4271 §6.3), so the encoder surfaces it as an error instead of
+    // - the slice below would panic. The decoder rejects the same input
+    // (RFC 4271 section 6.3), so the encoder surfaces it as an error instead of
     // crashing the writer: an upstream producer of a malformed prefix is
     // a bug to report, not a process to take down.
     if p.prefix_len > 32 {
@@ -1130,7 +1129,7 @@ fn encode_nlri(entry: &Nlri, add_path: bool, out: &mut WriteBuf<'_>) -> Result<(
             ));
         }
     };
-    // Zero the host bits past the prefix length (RFC 4271 §4.3) — the
+    // Zero the host bits past the prefix length (RFC 4271 section 4.3) - the
     // same canonical-wire contract the MP encoder holds, so a
     // caller-built `Prefix` with host bits set cannot leak them onto
     // the wire and split the receiver's RIB.
@@ -1175,7 +1174,7 @@ fn encode_route_refresh(r: &RouteRefresh, out: &mut WriteBuf<'_>) -> Result<(), 
     out.put_u16_be(r.family.afi)
         .ok_or(EncodeError::BufferFull)?;
     match &r.orf {
-        // RFC 5291 §4: the third octet is reserved in an ORF message.
+        // RFC 5291 section 4: the third octet is reserved in an ORF message.
         Some(_) => out.put_u8(0).ok_or(EncodeError::BufferFull)?,
         None => out.put_u8(r.subtype as u8).ok_or(EncodeError::BufferFull)?,
     }
@@ -1229,7 +1228,7 @@ fn encode_orf_entry(
     if value.action == OrfAction::RemoveAll {
         return Ok(());
     }
-    // RFC 5292 §3 carries one address prefix per entry. The Length
+    // RFC 5292 section 3 carries one address prefix per entry. The Length
     // field bounds the address-octet count at the family's address
     // size: 32 for IPv4, 128 for IPv6. `Prefix` exposes public fields
     // and `Prefix::new_v4` / `Prefix::new_v6` are `const fn` with no
@@ -1237,7 +1236,7 @@ fn encode_orf_entry(
     // stream before PR #155 hardened it), so a producer with a length
     // bug could hand the encoder a `prefix_len` past the family's
     // ceiling. The previous shape wrote that length byte verbatim and
-    // truncated the address with `min(4)` / `min(16)` — a peer
+    // truncated the address with `min(4)` / `min(16)` - a peer
     // reading `ceil(len / 8)` octets then consumed the next entry's
     // first byte, desynchronising the whole ORF block. Reject the
     // entry up front, mirroring `encode_ipv4_nlri`'s posture: never
@@ -1252,11 +1251,11 @@ fn encode_orf_entry(
             "orf prefix length exceeds the address family ceiling",
         ));
     }
-    // RFC 5292 §3 bounds Min and Max by the family the same way it
+    // RFC 5292 section 3 bounds Min and Max by the family the same way it
     // bounds Length, and the decoder marks an entry that violates the
-    // bounds as `OrfAction::Unknown` (RFC 5291 §6 removes it). The
+    // bounds as `OrfAction::Unknown` (RFC 5291 section 6 removes it). The
     // encoder holds the other half of that contract: it never emits an
-    // entry its own decoder would drop — `min_len`/`max_len` are
+    // entry its own decoder would drop - `min_len`/`max_len` are
     // fixed-width fields, so an out-of-range value desynchronises
     // nothing, but a peer still has to reject the entry, and an
     // operator should hear about it at the producer instead.
@@ -1270,7 +1269,7 @@ fn encode_orf_entry(
             "orf min length exceeds max length",
         ));
     }
-    // RFC 5292 §2: a specified Minlen sits strictly above the entry's
+    // RFC 5292 section 2: a specified Minlen sits strictly above the entry's
     // own Length (`0 <= Length < Minlen`). The decoder marks a
     // violation as `OrfAction::Unknown`; the encoder never emits one.
     if value.min_len != 0 && value.min_len <= value.prefix.prefix_len {

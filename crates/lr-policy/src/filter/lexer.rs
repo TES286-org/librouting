@@ -96,8 +96,8 @@ pub enum TokenKind {
     Bgp,
     Roa,
     Ospf,
-    /// `babel` — opens the `babel.{metric,seqno,router_id}` dotted
-    /// field surface (RFC 8966 — the Babel per-route attributes
+    /// `babel` - opens the `babel.{metric,seqno,router_id}` dotted
+    /// field surface (RFC 8966 - the Babel per-route attributes
     /// BIRD's filter language exposes under the `babel_*` prefix).
     /// The BIRD translator renames `babel_metric` to `babel.metric`,
     /// `babel_seqno` to `babel.seqno`, and `babel_router_id` to
@@ -109,7 +109,7 @@ pub enum TokenKind {
     Eof,
 }
 
-/// Lexer error: always fatal — the parser does not try to recover.
+/// Lexer error: always fatal - the parser does not try to recover.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LexerError {
     /// Byte span of the offending lexeme (point spans for
@@ -213,7 +213,7 @@ impl<'a> Lexer<'a> {
                     self.advance();
                 }
                 Some(b'#') => {
-                    // Line comment — skip to end of line.
+                    // Line comment - skip to end of line.
                     while let Some(b) = self.peek() {
                         if b == b'\n' {
                             break;
@@ -237,10 +237,10 @@ impl<'a> Lexer<'a> {
 
         // Identifiers / keywords (start with letter or underscore),
         // plus the structured-literal peek: an IPv6 literal whose
-        // first hextet starts with a letter (a–f) — `fd00:1234:56ab::/48`,
-        // `dead::/64` — is recognized by the whole-run parse before the
+        // first hextet starts with a letter (a-f) - `fd00:1234:56ab::/48`,
+        // `dead::/64` - is recognized by the whole-run parse before the
         // identifier path runs, so the address is one token and not an
-        // `Ident` + `Colon` + … split. A run that does not parse leaves
+        // `Ident` + `Colon` + ... split. A run that does not parse leaves
         // the cursor untouched and falls through to `lex_ident` as
         // before.
         if b == b'_' || b.is_ascii_alphabetic() {
@@ -250,7 +250,7 @@ impl<'a> Lexer<'a> {
             return self.lex_ident(start, line, col);
         }
 
-        // Numbers — integers, possibly followed by an address / prefix
+        // Numbers - integers, possibly followed by an address / prefix
         // (e.g. `10.0.0.0` or `2001:db8::/32`). The lexer is greedy
         // here: it collects the whole run of digits / dots / colons /
         // hex digits / `/` so the parser gets one token; the value
@@ -259,7 +259,7 @@ impl<'a> Lexer<'a> {
             return self.lex_numeric_or_address(start, line, col);
         }
 
-        // `::`-prefixed IPv6 literals (RFC 4291 §2.2): `::`, `::1`,
+        // `::`-prefixed IPv6 literals (RFC 4291 section 2.2): `::`, `::1`,
         // `::ffff:192.0.2.1`. A leading `:` cannot be a community
         // pattern (those always start with an `Int` or `*`), and the
         // grammar uses `::` only inside IPv6 text. Peek the run; if
@@ -277,7 +277,7 @@ impl<'a> Lexer<'a> {
             return self.lex_string(start, line, col);
         }
 
-        // A bare `?` is the `_` synonym the grammar documents (§1.5):
+        // A bare `?` is the `_` synonym the grammar documents (section 1.5):
         // both spell the AS-path wildcard token, and neither carries
         // regex meaning in the DSL.
         if b == b'?' {
@@ -305,7 +305,7 @@ impl<'a> Lexer<'a> {
         line: u32,
         col: u32,
     ) -> Result<Option<Token>, LexerError> {
-        // Only `::` is unambiguously an IPv6 prefix — a lone `:`
+        // Only `::` is unambiguously an IPv6 prefix - a lone `:`
         // followed by a hex digit is not valid IPv6 text on its own
         // (an IPv6 address must have eight hextets or `::`).
         if self.src.get(self.pos) != Some(&b':') || self.src.get(self.pos + 1) != Some(&b':') {
@@ -411,7 +411,7 @@ impl<'a> Lexer<'a> {
     /// The structured parses let `2001:1::1`, `2606:4700:4700::1111`,
     /// `1:2:3:4:5:6:7:8`, `0:0:0:0:0:0:0:0` and `fd00:1234:56ab::/48`
     /// lex as one token even though every hextet may be purely
-    /// decimal — the fallbacks only fire when the run does NOT parse
+    /// decimal - the fallbacks only fire when the run does NOT parse
     /// as an IPv6 address or prefix. The grammar's `int:int`
     /// community shape and `int:int:int` large-community shape are
     /// still produced as separate `Int` / `Colon` tokens by the
@@ -485,7 +485,7 @@ impl<'a> Lexer<'a> {
         // reaches input the structured parses rejected.
         //
         // The run stops at the FIRST `:` when no `.` has been seen
-        // yet AND the segment after the `:` is purely decimal — that
+        // yet AND the segment after the `:` is purely decimal - that
         // distinguishes a community pair `64512:100` from an IPv6
         // address whose second hextet happens to be decimal (handled
         // by the structured peek above).
@@ -506,9 +506,9 @@ impl<'a> Lexer<'a> {
                     // Peek the segment after the `:`. If it's purely
                     // decimal digits terminated by a non-hex /
                     // non-address char (`,`, `]`, `;`, ...), treat
-                    // this as a community pair — stop here.
+                    // this as a community pair - stop here.
                     // `64512:*` (D3.4 wildcard pattern) is a pair
-                    // too — the value component is the `*`.
+                    // too - the value component is the `*`.
                     if self.src.get(self.pos + 1) == Some(&b'*') {
                         break;
                     }
@@ -520,7 +520,7 @@ impl<'a> Lexer<'a> {
                             any_digit = true;
                             p += 1;
                         } else if nb.is_ascii_hexdigit() && nb.is_ascii_alphabetic() {
-                            // a-f → could be IPv6
+                            // a-f -> could be IPv6
                             all_decimal = false;
                             break;
                         } else {
@@ -528,7 +528,7 @@ impl<'a> Lexer<'a> {
                         }
                     }
                     if all_decimal && any_digit {
-                        // Community pair — break before `:`.
+                        // Community pair - break before `:`.
                         break;
                     }
                 }
@@ -858,7 +858,7 @@ mod tests {
     #[test]
     fn integer_literals() {
         let toks = kinds("0 42 65535 -7");
-        // Negative numbers are lexed as Minus + Int — the parser
+        // Negative numbers are lexed as Minus + Int - the parser
         // folds them via UnaryOp::Neg.
         assert_eq!(
             toks,
@@ -909,7 +909,7 @@ mod tests {
             "1:2:3:4:5:6:7:8",
             "0:0:0:0:0:0:0:0",
             // Mixed IPv4-embedded form: a dotted quad in the last
-            // hextet (RFC 4291 §2.2.3).
+            // hextet (RFC 4291 section 2.2.3).
             "::ffff:192.0.2.1",
             "::1",
             "::",
@@ -949,7 +949,7 @@ mod tests {
     /// `Value::LargeCommunities` from the token shape.
     #[test]
     fn community_pairs_stay_split_after_ipv6_fix() {
-        // `asn:value` — two Int tokens separated by a Colon.
+        // `asn:value` - two Int tokens separated by a Colon.
         let toks = kinds("64512:100");
         assert_eq!(
             toks,
@@ -960,7 +960,7 @@ mod tests {
                 TokenKind::Eof,
             ]
         );
-        // `g:d1:d2` — three Int tokens separated by two Colons.
+        // `g:d1:d2` - three Int tokens separated by two Colons.
         let toks = kinds("64512:100:200");
         assert_eq!(
             toks,
@@ -973,7 +973,7 @@ mod tests {
                 TokenKind::Eof,
             ]
         );
-        // `asn:*` — the `*` is a wildcard value component.
+        // `asn:*` - the `*` is a wildcard value component.
         let toks = kinds("64512:*");
         assert_eq!(
             toks,
@@ -984,7 +984,7 @@ mod tests {
                 TokenKind::Eof,
             ]
         );
-        // `*:value` — the `*` is a wildcard ASN component. The `*`
+        // `*:value` - the `*` is a wildcard ASN component. The `*`
         // is not part of the numeric run, so the lexer emits Star
         // first, then `:` as Colon, then the value.
         let toks = kinds("*:100");
@@ -997,7 +997,7 @@ mod tests {
                 TokenKind::Eof,
             ]
         );
-        // Zeroes — `0:0` is a community pair, not a partial IPv6.
+        // Zeroes - `0:0` is a community pair, not a partial IPv6.
         let toks = kinds("0:0");
         assert_eq!(
             toks,
@@ -1024,7 +1024,7 @@ mod tests {
     }
 
     /// Regression: an IPv6 literal whose FIRST hextet starts with a
-    /// letter used to lex as `Ident` + `Colon` + … — the letter path
+    /// letter used to lex as `Ident` + `Colon` + ... - the letter path
     /// dispatched on the first byte before any address parse ran.
     /// The structured peek now runs on the letter path too, so the
     /// whole address/prefix is one token. The user-reported shape is
@@ -1068,7 +1068,7 @@ mod tests {
     }
 
     /// Guard the flip side of the fix: identifiers whose spelling is
-    /// hex-letter-shaped must still lex as identifiers — the
+    /// hex-letter-shaped must still lex as identifiers - the
     /// `IpAddr` / `Prefix` parses of them fail on hextet-count or
     /// `/` grounds, so the identifier path is unchanged for them.
     #[test]
@@ -1080,7 +1080,7 @@ mod tests {
                 "{word}"
             );
         }
-        // `bgp` is the keyword — the peek must not swallow it as an
+        // `bgp` is the keyword - the peek must not swallow it as an
         // address (`IpAddr::from_str("bgp")` fails on hextet count;
         // this pins the dispatch order).
         assert_eq!(kinds("bgp"), vec![TokenKind::Bgp, TokenKind::Eof]);
@@ -1178,7 +1178,7 @@ mod tests {
 
     #[test]
     fn question_mark_is_the_underscore_synonym() {
-        // The grammar (§1.5) documents the bare `?` byte as the `_`
+        // The grammar (section 1.5) documents the bare `?` byte as the `_`
         // synonym; before this arm it was a fatal UnexpectedChar and
         // a filter using it reported a misleading EmptyFilterBody.
         let toks = kinds("?");

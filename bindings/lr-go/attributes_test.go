@@ -14,7 +14,7 @@ import (
 )
 
 // ----------------------------------------------------------------------
-// Constants — mirror LR_SET_* and LR_APPLY_SET_ERROR_*.
+// Constants - mirror LR_SET_* and LR_APPLY_SET_ERROR_*.
 // ----------------------------------------------------------------------
 
 func TestAttributesConstants(t *testing.T) {
@@ -217,7 +217,7 @@ func TestAttributesAtRoundTrip(t *testing.T) {
 	if a.Len() != 2 {
 		t.Errorf("Len = %d, want 2", a.Len())
 	}
-	// BTreeMap ordering: tag 5 before tag 7 — index 1 is tag 7.
+	// BTreeMap ordering: tag 5 before tag 7 - index 1 is tag 7.
 	tag, flags, value, ok, err := a.At(1)
 	if err != nil {
 		t.Fatalf("At: %v", err)
@@ -439,6 +439,6 @@ func TestApplySetCheckedUnknownKindRaisesError(t *testing.T) {
 
 func TestApplySetCheckedNilRouteReturnsError(t *testing.T) {
 	if err := ApplySetChecked(nil, SetMetric, 0, 0, 0); err == nil {
-		t.Fatal("ApplySetChecked(nil, …) returned nil, want error")
+		t.Fatal("ApplySetChecked(nil, ...) returned nil, want error")
 	}
 }

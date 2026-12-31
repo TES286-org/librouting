@@ -5,7 +5,7 @@ use super::*;
 /// Timeline (abstract, shared "true" time): we send our Hello at
 /// T=0; the peer receives it at T=`d1`; the peer sends its own Hello
 /// at T=`d1 + remote_wait`; we receive it at T=`d1 + remote_wait +
-/// d2`. The RTT is `d1 + d2` — independent of `remote_wait`, which
+/// d2`. The RTT is `d1 + d2` - independent of `remote_wait`, which
 /// the subtraction cancels.
 fn exchange(rtt: &mut BabelNeighbor, d1: u32, remote_wait: u32, d2: u32) {
     // Our clock (arbitrary origin 100_000): we sent our Hello at
@@ -67,7 +67,7 @@ fn rtt_exchange_measures_the_round_trip() {
 
 #[test]
 fn rtt_is_independent_of_remote_wait() {
-    // The same 3.5 ms RTT with a 500 ms remote wait — the peer was
+    // The same 3.5 ms RTT with a 500 ms remote wait - the peer was
     // slow to answer, the RTT must not change.
     let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
     exchange(&mut n, 2_000, 500_000, 1_500);
@@ -82,7 +82,7 @@ fn rtt_ewma_converges_toward_samples() {
     // A second identical sample: (42*3500 + 214*7000)/256 = 6425.
     exchange(&mut n, 2_000, 1_000, 1_500);
     assert_eq!(n.rtt_us(10), Some(6_425));
-    // A third: (42*3500 + 214*6425)/256 = 5945 — converging to 3500.
+    // A third: (42*3500 + 214*6425)/256 = 5945 - converging to 3500.
     exchange(&mut n, 2_000, 1_000, 1_500);
     assert_eq!(n.rtt_us(10), Some(5_945));
 }
@@ -131,7 +131,7 @@ fn rtt_after_expiry_relearns_conservatively() {
 #[test]
 fn rtt_cost_linear_ramp_between_bounds() {
     let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 9]), 0);
-    // d1 = 20 ms, d2 = 20 ms → RTT 40 ms, doubled = 80 ms.
+    // d1 = 20 ms, d2 = 20 ms -> RTT 40 ms, doubled = 80 ms.
     exchange(&mut n, 20_000, 10_000, 20_000);
     // rtt_min 10 ms, rtt_max 120 ms, penalty 96:
     // 96 * (80_000-10_000) / (120_000-10_000) = 61.
@@ -152,7 +152,9 @@ fn rtt_below_min_costs_nothing_above_max_saturates() {
 fn rtt_cost_degenerate_bounds_do_not_divide_by_zero() {
     let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 9]), 0);
     exchange(&mut n, 20_000, 10_000, 20_000); // smoothed 80 ms
-                                              // rtt_min == rtt_max == 50 ms, rtt above → saturate, not panic.
+                                              // rtt_min == rtt_max == 50 ms,
+                                              // rtt above -> saturate, not
+                                              // panic.
     assert_eq!(n.rtt_cost(0, 50_000, 50_000, 96), 96);
 }
 
@@ -169,7 +171,7 @@ fn rtt_echo_freshness_window() {
     // The boundary is exclusive on the upper end: a Hello received
     // exactly `RTT_ECHO_FRESHNESS_MS` ago is still echoed. The
     // daemon's announce loop runs at `hello_interval_ms` (default
-    // 1000 ms) — `>=` would drop the echo at the exact tick the
+    // 1000 ms) - `>=` would drop the echo at the exact tick the
     // announce needs it, producing the persistent `RTT 0.000`
     // symptom on the BIRD peer even with both sides advertising
     // `rtt cost > 0`.
@@ -194,7 +196,7 @@ fn rtt_stale_echo_rejected_by_sanity_window() {
     // A fresh Hello record...
     n.hello_timestamped(1, 100, 1_000_000, 0, 3_000_000);
     // ...but the echo refers to a Hello sent hours ago in our clock:
-    // both waiting differences wrap huge → the sample is dropped.
+    // both waiting differences wrap huge -> the sample is dropped.
     n.ihu_echo(96, 100, 500_000_000, 900_000_000, 10);
     assert_eq!(n.rtt_us(10), None);
 }
@@ -211,18 +213,18 @@ fn rtt_wraparound_keeps_small_deltas_correct() {
     let our_hello_ts = u32::MAX - 1_500;
     let peer_recv_of_ours = peer_hello_ts - 400;
     n.ihu_echo(96, 100, our_hello_ts, peer_recv_of_ours, 10);
-    // remote = 400, local = 500 → RTT 100 us, doubled on first sample.
+    // remote = 400, local = 500 -> RTT 100 us, doubled on first sample.
     assert_eq!(n.rtt_us(10), Some(200));
 }
 
 // ---------------------------------------------------------------------------
-// rxcost — regression for the missed-hellos computation that used to
+// rxcost - regression for the missed-hellos computation that used to
 // confuse "history length" with "missed count" (defects.txt L244-L249).
 // ---------------------------------------------------------------------------
 
-/// First Hello: no missed packets to count yet — the bitmask has one
+/// First Hello: no missed packets to count yet - the bitmask has one
 /// bit set, hello_cnt is 1. With limit=12: rcv=1, max=1, 1*16 >= 12*1,
-/// link is good → rxcost = 96 (nominal wired cost).
+/// link is good -> rxcost = 96 (nominal wired cost).
 #[test]
 fn rxcost_first_hello_is_nominal() {
     let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
@@ -240,9 +242,9 @@ fn rxcost_perfect_reception_stays_at_nominal() {
     assert_eq!(n.rxcost, 96, "no missed Hellos => nominal rxcost");
 }
 
-/// Hellos 1, 2, 3, 5 (missed 4) — the bitmask has 3 bits set in a
+/// Hellos 1, 2, 3, 5 (missed 4) - the bitmask has 3 bits set in a
 /// 4-slot window. With limit=12: rcv=3, max=4, 3*16=48 >= 12*4=48,
-/// link is still good → rxcost = 96. One missed Hello out of 4 is
+/// link is still good -> rxcost = 96. One missed Hello out of 4 is
 /// 75% reception, exactly at the default limit threshold.
 #[test]
 fn rxcost_one_missed_hello_stays_nominal_at_default_limit() {
@@ -253,13 +255,13 @@ fn rxcost_one_missed_hello_stays_nominal_at_default_limit() {
     n.hello(5, 100, 0); // missed 4 in transit
     assert_eq!(
         n.rxcost, 96,
-        "one missed Hello out of 4 is 75% — at the default limit=12 threshold"
+        "one missed Hello out of 4 is 75% - at the default limit=12 threshold"
     );
 }
 
 /// When enough Hellos are missed that the reception ratio drops below
 /// the limit threshold, the rxcost flips to INFINITY (0xffff). This
-/// matches BIRD's binary k-out-of-j selection — there is no gradual
+/// matches BIRD's binary k-out-of-j selection - there is no gradual
 /// degradation.
 #[test]
 fn rxcost_saturates_to_infinity_below_limit_threshold() {
@@ -268,11 +270,11 @@ fn rxcost_saturates_to_infinity_below_limit_threshold() {
     n.hello(2, 100, 0);
     // Miss 14 Hellos (seqnos 3..=16), then receive 17. The bitmask
     // has 2 bits set in a 16-slot window: rcv=2, max=16,
-    // 2*16=32 < 12*16=192 → INFINITY.
+    // 2*16=32 < 12*16=192 -> INFINITY.
     n.hello(17, 100, 0);
     assert_eq!(
         n.rxcost, 0xffff,
-        "2 of 16 Hellos received (12.5%) is below the 75% limit → INFINITY"
+        "2 of 16 Hellos received (12.5%) is below the 75% limit -> INFINITY"
     );
 }
 
@@ -284,21 +286,21 @@ fn rxcost_wraps_correctly_across_seqno_modulus() {
     n.hello(u16::MAX - 1, 100, 0); // 65534
     n.hello(u16::MAX, 100, 0); // 65535
     n.hello(1, 100, 0); // wraps to 1; delta = 1 - 0 = 1 (mod 2^16)
-    assert_eq!(n.rxcost, 96, "no gaps across the wrap → nominal");
+    assert_eq!(n.rxcost, 96, "no gaps across the wrap -> nominal");
 }
 
 /// Hello expiry: when the gc loop calls expire_hellos after the
-/// 1.5× interval deadline, the bitmask shifts left, dropping old bits.
+/// 1.5x interval deadline, the bitmask shifts left, dropping old bits.
 /// After enough expiries, the bitmask clears and rxcost goes to
 /// INFINITY. This is BIRD's babel_expire_hello behavior.
 #[test]
 fn hello_expiry_shifts_bitmask_and_degrades_rxcost() {
     let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
-    // interval_cs = 100 → 10 seconds. Expiry = 15 seconds.
+    // interval_cs = 100 -> 10 seconds. Expiry = 15 seconds.
     n.hello(1, 100, 0);
     assert_eq!(n.hello_map, 0b1);
     assert_eq!(n.rxcost, 96);
-    // At t=1600ms, just past the 1500ms (1.5× interval) expiry.
+    // At t=1600ms, just past the 1500ms (1.5x interval) expiry.
     // One shift fires.
     let changed = n.expire_hellos(1_600);
     assert!(changed, "expiry should have fired");
@@ -306,14 +308,14 @@ fn hello_expiry_shifts_bitmask_and_degrades_rxcost() {
     // its place). hello_cnt grew to 2.
     assert_eq!(n.hello_map, 0b10);
     assert_eq!(n.hello_cnt, 2);
-    // rcv=1, max=2, 1*16=16 >= 12*2=24? No, 16 < 24 → INFINITY.
+    // rcv=1, max=2, 1*16=16 >= 12*2=24? No, 16 < 24 -> INFINITY.
     assert_eq!(
         n.rxcost, 0xffff,
         "one of two slots filled (50%) is below 75%"
     );
 }
 
-/// A large seqno jump (> 16) resets the history — the peer restarted
+/// A large seqno jump (> 16) resets the history - the peer restarted
 /// with a very different seqno (BIRD's "flush entries" branch).
 #[test]
 fn large_seqno_jump_resets_history() {
@@ -322,16 +324,16 @@ fn large_seqno_jump_resets_history() {
     n.hello(2, 100, 0);
     n.hello(3, 100, 0);
     assert_eq!(n.hello_cnt, 3);
-    // Jump by 100 — peer restarted.
+    // Jump by 100 - peer restarted.
     n.hello(103, 100, 0);
     assert_eq!(n.hello_cnt, 1, "history was reset by the large jump");
     assert_eq!(n.hello_map, 0b1);
     assert_eq!(n.rxcost, 96);
 }
 
-/// The IHU hold timer (RFC 8966 §3.4.2): "When a neighbour's IHU timer
+/// The IHU hold timer (RFC 8966 section 3.4.2): "When a neighbour's IHU timer
 /// expires, the neighbour's txcost is set to infinity." The hold time
-/// is 3.5 × the interval the last IHU advertised (Appendix B, "IHU
+/// is 3.5 x the interval the last IHU advertised (Appendix B, "IHU
 /// Hold time"; BIRD's `BABEL_IHU_EXPIRY_FACTOR`).
 #[test]
 fn txcost_expires_after_the_ihu_hold_time() {
@@ -372,9 +374,9 @@ fn ihu_with_zero_interval_expires_on_the_next_sweep() {
     assert_eq!(n.txcost, 0xffff);
 }
 
-/// An IHU that never arrived leaves the txcost at INFINITY — the
+/// An IHU that never arrived leaves the txcost at INFINITY - the
 /// expiry is a no-op there (babeld/BIRD accept no Update from such a
-/// neighbour, cost INFINITY, RFC 8966 §3.4.3).
+/// neighbour, cost INFINITY, RFC 8966 section 3.4.3).
 #[test]
 fn expire_ihu_without_any_ihu_is_a_noop() {
     let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
@@ -382,8 +384,8 @@ fn expire_ihu_without_any_ihu_is_a_noop() {
     assert_eq!(n.txcost, 0xffff);
 }
 
-/// The interface's nominal receive cost C (RFC 8966 §A.2.1) — the
-/// `rxcost` key — is the rxcost a passing Hello history reports, not
+/// The interface's nominal receive cost C (RFC 8966 section A.2.1) - the
+/// `rxcost` key - is the rxcost a passing Hello history reports, not
 /// the hardcoded wired default: a wireless interface (rxcost 256)
 /// measures 256 while the link is up. The pre-fix code ignored the
 /// configured value entirely on the receive side.
@@ -414,18 +416,17 @@ fn rxcost_reports_the_configured_nominal_cost() {
     assert_eq!(m.rxcost, 128, "the retune applies without a new Hello");
 }
 
-/// A Hello carrying interval 0 (RFC 8966 §4.6.2, "unspecified") keeps the
-/// previously learned interval: babeld's `update_neighbour` only records
-/// a non-zero interval, so the expiry machinery keeps running on the old
-/// cadence. Without the guard the interval is overwritten with 0, the
-/// expiry freezes, and a silent peer's rxcost stays at its nominal value
-/// forever.
+/// A Hello carrying interval 0 (RFC 8966 section 4.6.2, "unspecified") keeps
+/// the previously learned interval: babeld's `update_neighbour` only records a
+/// non-zero interval, so the expiry machinery keeps running on the old cadence.
+/// Without the guard the interval is overwritten with 0, the expiry freezes,
+/// and a silent peer's rxcost stays at its nominal value forever.
 #[test]
 fn hello_interval_zero_keeps_the_learned_interval() {
     let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);
     n.hello(1, 100, 0); // interval 100 cs = 10 s, expiry at 1.5 s
     assert_eq!(n.hello_interval_cs, 100);
-    n.hello(2, 0, 1_000); // unspecified interval — keep 100
+    n.hello(2, 0, 1_000); // unspecified interval - keep 100
     assert_eq!(
         n.hello_interval_cs, 100,
         "an interval-0 Hello must not unlearn the cadence"
@@ -440,7 +441,7 @@ fn hello_interval_zero_keeps_the_learned_interval() {
 
 /// A neighbour whose every Hello carried interval 0 never learned a
 /// cadence, so the first expiry sweep empties the history and the cost
-/// is INFINITY — babeld computes 16 missed Hellos in the same state and
+/// is INFINITY - babeld computes 16 missed Hellos in the same state and
 /// BIRD's zero-interval expiry factor decays the map to nothing on the
 /// first tick. Without the wipe the history froze forever with its
 /// nominal rxcost after the peer went silent.
@@ -453,8 +454,8 @@ fn never_learned_interval_fails_dead_on_the_first_sweep() {
     // One second later the gc sweep finds no cadence ever learned.
     let changed = n.expire_hellos(1_000);
     assert!(changed, "a history with no cadence is wiped, not frozen");
-    assert_eq!(n.hello_map, 0, "the map is empty — the link is dead");
-    assert_eq!(n.rxcost, 0xffff, "no cadence ever learned → INFINITY");
+    assert_eq!(n.hello_map, 0, "the map is empty - the link is dead");
+    assert_eq!(n.rxcost, 0xffff, "no cadence ever learned -> INFINITY");
     // The wipe is idempotent: the next sweep reports no change.
     assert!(!n.expire_hellos(2_000));
 }

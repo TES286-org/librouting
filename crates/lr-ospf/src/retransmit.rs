@@ -1,14 +1,15 @@
-//! Per-neighbor LSA retransmission list (RFC 2328 §13.5 / §13.6 / §13.7).
+//! Per-neighbor LSA retransmission list (RFC 2328 section 13.5 / section 13.6 /
+//! section 13.7).
 //!
 //! When an LSA is flooded to a neighbor the same instance is added to
-//! that neighbor's *Link State Retransmission List* (§13.5). The list
+//! that neighbor's *Link State Retransmission List* (section 13.5). The list
 //! is drained by two events:
 //!
-//! - **LS-Acknowledgment received (§13.7)** — the neighbor's Link State
+//! - **LS-Acknowledgment received (section 13.7)** - the neighbor's Link State
 //!   Acknowledgment packet carries the LSA headers it has received; the
 //!   matching entries are removed from the list.
-//! - **Retransmission timer (§13.6 / Appendix C `RxmtInterval`)** — every
-//!   `RxmtInterval`, every entry still on the list is re-flooded to the
+//! - **Retransmission timer (section 13.6 / Appendix C `RxmtInterval`)** -
+//!   every `RxmtInterval`, every entry still on the list is re-flooded to the
 //!   neighbor as a unicast LS-Update.
 //!
 //! Without this list the flood path is fire-and-forget: a single dropped
@@ -18,14 +19,14 @@
 //!
 //! # Storage shape
 //!
-//! `BTreeMap<LsaKey, (Lsa, last_sent_ms)>` — keyed by the LSA identity
+//! `BTreeMap<LsaKey, (Lsa, last_sent_ms)>` - keyed by the LSA identity
 //! (`(ls_type, link_state_id, advertising_router)`, matching [`LsaKey`]).
 //! `BTreeMap` gives ordered iteration so a `poll` walk is deterministic
 //! (handy for tests that compare packet streams) and lookups/removals
 //! are `O(log n)`.
 //!
 //! The full LSA instance is cached so a retransmit does not have to
-//! re-resolve the LSDB: per RFC 2328 §13.6 the retransmitted instance
+//! re-resolve the LSDB: per RFC 2328 section 13.6 the retransmitted instance
 //! is the one we most recently flooded, even if the LSDB has since
 //! installed a newer instance (the receiver will accept it as a
 //! duplicate, re-ack to silence us, and the newer instance arrives
@@ -40,7 +41,7 @@
 
 use crate::lsa::{Lsa, LsaHeader, LsaKey, MAX_AGE_SECS};
 
-/// One entry on the retransmission list — the LSA instance we flooded
+/// One entry on the retransmission list - the LSA instance we flooded
 /// plus the wall-clock `now_ms` of the most recent (re)transmission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RetransmitEntry {
@@ -51,9 +52,9 @@ pub struct RetransmitEntry {
     pub last_sent_ms: u64,
 }
 
-/// Per-neighbor LSA retransmission list (RFC 2328 §13.5). The list
+/// Per-neighbor LSA retransmission list (RFC 2328 section 13.5). The list
 /// tracks every LSA we have flooded to a neighbor and not yet seen
-/// acknowledged by an LS-Acknowledgment packet (§13.7).
+/// acknowledged by an LS-Acknowledgment packet (section 13.7).
 #[derive(Debug, Default, Clone)]
 pub struct LinkStateRetransmissionList {
     entries: std::collections::BTreeMap<LsaKey, RetransmitEntry>,
@@ -76,8 +77,8 @@ impl LinkStateRetransmissionList {
     }
 
     /// Record `lsa` as just flooded to this neighbor at `now_ms`
-    /// (RFC 2328 §13.5 step 5). If the same key is already on the
-    /// list (a duplicate flood — same instance re-flooded, or a newer
+    /// (RFC 2328 section 13.5 step 5). If the same key is already on the
+    /// list (a duplicate flood - same instance re-flooded, or a newer
     /// instance of the same LSA), the entry is overwritten with the
     /// new instance and the send timestamp is reset.
     ///
@@ -93,27 +94,27 @@ impl LinkStateRetransmissionList {
         );
     }
 
-    /// Apply one LS-Acknowledgment packet (§13.7): for every header in
+    /// Apply one LS-Acknowledgment packet (section 13.7): for every header in
     /// `ack`, remove the matching entry from the list. Returns the
     /// number of entries actually removed so the caller can emit a
-    /// diagnostic when an ack did not clear an entry — either because
+    /// diagnostic when an ack did not clear an entry - either because
     /// it referenced an LSA we never flooded, or because it named a
-    /// different instance than the one pending (both are §13.7's
+    /// different instance than the one pending (both are section 13.7's
     /// "questionable acknowledgment", logged by the caller).
     ///
-    /// §13.7 removes an entry only when "the acknowledgment is for the
-    /// same instance that is contained on the list" — an instance is
+    /// section 13.7 removes an entry only when "the acknowledgment is for the
+    /// same instance that is contained on the list" - an instance is
     /// the LSA identity (`LsaKey`: type / LS-ID / advertising router)
     /// plus its sequence number and checksum, with the two MaxAge
     /// classes distinguished (FRR's `ospf_lsa_more_recent`, BIRD's
-    /// `lsa_comp ... != CMP_SAME` — both keep the entry and log on a
+    /// `lsa_comp ... != CMP_SAME` - both keep the entry and log on a
     /// mismatch). An ack for a different instance must NOT clear the
     /// entry: the neighbor may be re-acking a stale duplicate while the
     /// instance we actually owe it is still unacknowledged, and
-    /// clearing on identity alone would stop the §13.6 retransmission
+    /// clearing on identity alone would stop the section 13.6 retransmission
     /// early and leave the neighbor without the newer instance.
     ///
-    /// Performance: `O(m log n)` for `m` acked headers — one map
+    /// Performance: `O(m log n)` for `m` acked headers - one map
     /// lookup per header, plus a removal for each matching instance.
     pub fn apply_acks(&mut self, ack: &[LsaHeader]) -> usize {
         let mut removed = 0usize;
@@ -130,7 +131,7 @@ impl LinkStateRetransmissionList {
     }
 
     /// Walk the list and return the LSAs whose
-    /// `now_ms - last_sent_ms >= rxmt_interval` (RFC 2328 §13.6). The
+    /// `now_ms - last_sent_ms >= rxmt_interval` (RFC 2328 section 13.6). The
     /// returned LSAs are *not* removed from the list; their
     /// `last_sent_ms` is bumped to `now_ms` so the next retransmit
     /// cycle waits another full `rxmt_interval`. The caller is
@@ -138,7 +139,7 @@ impl LinkStateRetransmissionList {
     /// LS-Update packet addressed to this neighbor.
     ///
     /// The walk is `O(n)`; `n` is bounded by the area LSDB size, which
-    /// is itself bounded by `MaxAge` eviction — so the worst case is
+    /// is itself bounded by `MaxAge` eviction - so the worst case is
     /// the area's full LSA count, the same shape BIRD walks every
     /// `RxmtInterval` per neighbor.
     pub fn poll(&mut self, now_ms: u64, rxmt_interval: u64) -> Vec<Lsa> {
@@ -165,8 +166,8 @@ impl LinkStateRetransmissionList {
         self.entries.remove(key).is_some()
     }
 
-    /// Drop every entry — used on neighbor reset (§10.1 `Kill`,
-    /// §10.9 sequence-mismatch restart, §14 LSDB flush).
+    /// Drop every entry - used on neighbor reset (section 10.1 `Kill`,
+    /// section 10.9 sequence-mismatch restart, section 14 LSDB flush).
     pub fn clear(&mut self) {
         self.entries.clear();
     }
@@ -180,7 +181,7 @@ impl LinkStateRetransmissionList {
 
     /// True when the list holds `lsa`'s identity (type / LS-ID /
     /// advertising router). Used by tests and the
-    /// `ospf_flood`-to-this-neighbor short-circuit (§13.3 step 4 —
+    /// `ospf_flood`-to-this-neighbor short-circuit (section 13.3 step 4 -
     /// "if the LSA is already on the retransmission list for this
     /// neighbor, do not add it again").
     pub fn contains(&self, key: &LsaKey) -> bool {
@@ -188,11 +189,11 @@ impl LinkStateRetransmissionList {
     }
 }
 
-/// Whether two LSA headers name the same instance — the §13.7 test
+/// Whether two LSA headers name the same instance - the section 13.7 test
 /// an LS-Acknowledgment must pass before it may clear a retransmit
 /// entry. Equal `LsaKey` is necessary but not sufficient: the
 /// sequence number and the checksum must match too, and the two
-/// MaxAge classes (`age_seconds() >= MAX_AGE_SECS`) must agree — the
+/// MaxAge classes (`age_seconds() >= MAX_AGE_SECS`) must agree - the
 /// FRR `ospf_lsa_more_recent` == 0 / BIRD `lsa_comp` == `CMP_SAME`
 /// identity. The raw LS age is not compared: the age the neighbor
 /// echoes back has advanced by the wire's `InfTransDelay` steps while
@@ -235,7 +236,7 @@ mod tests {
     #[test]
     fn record_flood_replaces_on_same_key() {
         // A newer instance of the same LSA (same (type, ls_id, adv))
-        // overwrites the older instance — the retransmit list always
+        // overwrites the older instance - the retransmit list always
         // carries the most recently flooded instance.
         let mut list = LinkStateRetransmissionList::new();
         list.record_flood(lsa(1, 0x01020304, 0x01020304, 0x80000001), 1_000);
@@ -264,13 +265,13 @@ mod tests {
 
     #[test]
     fn apply_acks_keeps_a_different_instance() {
-        // §13.7: "if the acknowledgment is for the same instance that
+        // section 13.7: "if the acknowledgment is for the same instance that
         // is contained on the list, remove the item... otherwise: log
         // the questionable acknowledgment". An ack for a stale instance
         // (here an older sequence number under the same key) must NOT
-        // clear the entry — the instance we owe the neighbor is still
+        // clear the entry - the instance we owe the neighbor is still
         // unacknowledged, and clearing on identity alone would stop
-        // the §13.6 retransmission early.
+        // the section 13.6 retransmission early.
         let mut list = LinkStateRetransmissionList::new();
         list.record_flood(lsa(1, 1, 0xa, 0x80000005), 0);
         let ack = vec![LsaHeader {
@@ -292,9 +293,9 @@ mod tests {
 
     #[test]
     fn apply_acks_silent_on_stray_ack() {
-        // An ack for an LSA we never flooded is a no-op (§13.7 step 5:
+        // An ack for an LSA we never flooded is a no-op (section 13.7 step 5:
         // the receiver "may" send a duplicate ack; we must accept it
-        // silently). Returns 0 — caller can log if it cares.
+        // silently). Returns 0 - caller can log if it cares.
         let mut list = LinkStateRetransmissionList::new();
         list.record_flood(lsa(1, 1, 0xa, 1), 0);
         let ack = vec![lsa(1, 99, 0xa, 1).header];
@@ -309,7 +310,7 @@ mod tests {
         list.record_flood(lsa(1, 2, 0xa, 1), 6_000);
 
         // rxmt_interval = 5_000ms. At now=6_000 the first LSA is 5_000ms
-        // old and the second is 0ms old — only the first retransmits.
+        // old and the second is 0ms old - only the first retransmits.
         let out = list.poll(6_000, 5_000);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].header.link_state_id, 1);

@@ -4,7 +4,7 @@
 // include/lr_ffi.h marks `lr_policy_chain`, `lr_best_path_select`,
 // `lr_babel_frame_array_at` and the BGP-LS / OSPF external-route vec
 // element accessors as returning pointers the C side still owns ("NOT
-// owned — do not free it" / "a pointer into `routes`, NOT a fresh
+// owned - do not free it" / "a pointer into `routes`, NOT a fresh
 // allocation"). The generated wrappers used to attach the runtime
 // finalizer to these returns like they do for owning constructors; the
 // finalizer then freed a handle the owner still held, and the owner's
@@ -25,7 +25,7 @@
 //
 // `lr_policy_chain`'s wrapper gets the same generated shape as the
 // BestPathSelect free function had (the rendering tests cover both
-// paths — method and free function); a Go behaviour test for it would
+// paths - method and free function); a Go behaviour test for it would
 // need a cgo-built C string for NewPolicy, so its runtime behaviour is
 // pinned from the Python binding, which builds the C string natively.
 
@@ -62,12 +62,12 @@ func TestBestPathSelectReturnsTheCallersRoute(t *testing.T) {
 		t.Fatal("BestPathSelect returned nil")
 	}
 	// The contract (include/lr_ffi.h): the return is a pointer into
-	// the caller's routes, NOT a fresh allocation — the wrapper must
+	// the caller's routes, NOT a fresh allocation - the wrapper must
 	// carry one of the caller's own handles.
 	if best.ptr != a.ptr && best.ptr != b.ptr {
 		t.Fatalf("BestPathSelect returned %p, which is none of the caller's routes (%p, %p)", best.ptr, a.ptr, b.ptr)
 	}
-	// RFC 4271 §9.1.1: LOCAL_PREF 200 beats 100.
+	// RFC 4271 section 9.1.1: LOCAL_PREF 200 beats 100.
 	if best.ptr != a.ptr {
 		t.Fatalf("BestPathSelect returned the LOCAL_PREF 100 route; want the 200 one")
 	}

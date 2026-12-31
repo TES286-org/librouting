@@ -53,7 +53,7 @@ impl Daemon {
     /// is generous (60 s) to tolerate tarpaulin's per-process
     /// instrumentation overhead, which can slow daemon startup
     /// well past the 15 s that was enough under plain `cargo test`.
-    /// A real failure still surfaces — the deadline is bounded, and
+    /// A real failure still surfaces - the deadline is bounded, and
     /// the panic message includes the full daemon log so the cause
     /// (bind failure, parse error, etc.) is visible.
     fn wait_log(&self, needle: &str, what: &str) {
@@ -103,7 +103,7 @@ impl Drop for Daemon {
         let _ = self.child.kill();
         // Bounded wait: a daemon wedged in a syscall (D-state,
         // e.g. a TCP close that never returns) cannot be reaped
-        // immediately even after SIGKILL — the kernel queues the
+        // immediately even after SIGKILL - the kernel queues the
         // signal but does not deliver it until the syscall exits.
         // A blocking `wait()` here would then stall the test binary
         // indefinitely, which is the historic macOS CI hang pattern.
@@ -173,7 +173,7 @@ fn lrctl_status_proxies_daemon_reply() {
     );
     // The Loc-RIB total (`rib-entries N`) is host-dependent: the
     // daemon also installs connected routes from the kernel
-    // interface enumeration (`install_connected` — BIRD `protocol
+    // interface enumeration (`install_connected` - BIRD `protocol
     // direct` / FRR `redistribute connected` parity). A CI runner
     // with a non-loopback UP interface contributes one extra
     // `proto=direct` route. Assert the BGP-originated network is
@@ -197,7 +197,7 @@ fn lrctl_status_proxies_daemon_reply() {
     assert!(ok, "lrctl status (post-flag) failed");
     assert!(stdout.contains("local-as 64512"));
 
-    // Clean up via `lrctl shutdown` — exercises the shutdown path too.
+    // Clean up via `lrctl shutdown` - exercises the shutdown path too.
     let (ok, stdout, _stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
     assert!(ok, "lrctl shutdown failed: stderr={stderr}");
     assert!(stdout.contains("shutting down"));
@@ -276,13 +276,13 @@ fn lrctl_routes_show_and_filter() {
     );
     d.wait_log("runtime API on", "api socket up");
 
-    // Full dump — both prefixes present.
+    // Full dump - both prefixes present.
     let (ok, stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "routes", "show"]);
     assert!(ok, "lrctl routes show failed: stderr={stderr}");
     assert!(stdout.contains("203.0.113.0/24"), "routes stdout: {stdout}");
     assert!(stdout.contains("203.0.113.0/25"), "routes stdout: {stdout}");
 
-    // Filtered — only the requested prefix.
+    // Filtered - only the requested prefix.
     let (ok, stdout, stderr) = lrctl(&[
         "--socket",
         socket.to_str().unwrap(),
@@ -300,7 +300,7 @@ fn lrctl_routes_show_and_filter() {
         "filtered stdout should not contain unrequested prefix: {stdout}"
     );
 
-    // Non-existent prefix — exit 0, empty stdout, stderr note.
+    // Non-existent prefix - exit 0, empty stdout, stderr note.
     let (ok, stdout, stderr) = lrctl(&[
         "--socket",
         socket.to_str().unwrap(),
@@ -372,7 +372,7 @@ fn lrctl_routes_show_and_filter() {
 }
 
 /// The whole command may arrive as one quoted argument
-/// (`lrctl "routes count"`) as well as one argument per word — the
+/// (`lrctl "routes count"`) as well as one argument per word - the
 /// shape `birdc` accepts, which scripts migrating from BIRD rely
 /// on. The command argument splits on its spaces; the arguments
 /// after it stay verbatim, so a hostile newline in a data argument
@@ -533,7 +533,7 @@ fn lrctl_reload_proxies_reload_command() {
 }
 
 /// `lrctl filter compile <body>` validates a filter DSL body
-/// client-side — no daemon connection required. Positive and negative
+/// client-side - no daemon connection required. Positive and negative
 /// cases pin the two paths.
 #[test]
 fn lrctl_filter_compile_validates_body() {
@@ -627,7 +627,7 @@ fn lrctl_help_lists_subcommands() {
     }
 }
 
-/// Without `--socket`, `LRCTL_SOCKET` names the API socket — the
+/// Without `--socket`, `LRCTL_SOCKET` names the API socket - the
 /// scripted-install override that keeps a long-running daemon's path
 /// out of every invocation.
 #[test]
@@ -679,7 +679,7 @@ fn lrctl_version_prints_version() {
 
 // ---------------------------------------------------------------------------
 
-// BIRD-style `lrctl show …` family.
+// BIRD-style `lrctl show ...` family.
 //
 // One e2e test per subcommand. Each spawns a real `lr-daemon` on a
 // loopback port with `--api-socket`, then runs the real `lrctl`
@@ -688,20 +688,20 @@ fn lrctl_version_prints_version() {
 // block so a regression in one does not mask the others.
 // ---------------------------------------------------------------------------
 
-/// Helper: spawn a daemon configured the way the `show …` tests need
+/// Helper: spawn a daemon configured the way the `show ...` tests need
 /// (one BGP session + one originated prefix). Each test passes its
 /// own `port` so parallel `cargo test` execution does not collide on
 /// the listen socket: two live daemons on one port mean the loser logs
-/// `bind …: Address already in use` and never reaches "runtime API
+/// `bind ...: Address already in use` and never reaches "runtime API
 /// on", so its test burns the full 60 s wait and fails. The ranges:
 ///
-/// - 18091..18095 — the `lrctl_status` / `routes` / `dump` / `reload`
+/// - 18091..18095 - the `lrctl_status` / `routes` / `dump` / `reload`
 ///   family at the top of the file, with 18096 for the
 ///   whole-command-as-one-argument test;
-/// - 18101..18118 — the `show …` family;
-/// - 18121..18124 — the ROA `list` / `count` / `bogus` / multi-write
+/// - 18101..18118 - the `show ...` family;
+/// - 18121..18124 - the ROA `list` / `count` / `bogus` / multi-write
 ///   family;
-/// - 18131..18139 — the session soft-reconfig / refresh-in / bad-op
+/// - 18131..18139 - the session soft-reconfig / refresh-in / bad-op
 ///   family, with 18139 for the show-sessions directions test.
 ///
 /// Adding a test means taking an unused port from one of those ranges
@@ -839,7 +839,7 @@ fn lrctl_show_sessions_extends_legacy_output() {
         "show sessions detail stdout: {stdout}"
     );
 
-    // `show sessions list` is rejected — `list` belongs to the
+    // `show sessions list` is rejected - `list` belongs to the
     // legacy `sessions` command, not the new `show` family.
     let (ok, _stdout, stderr) = lrctl(&[
         "--socket",
@@ -880,7 +880,7 @@ fn lrctl_show_session_handle_renders_deep_dive() {
     );
 
     // Unknown handle: the daemon returns an error line, but the
-    // transport itself succeeded — `lrctl` exits 1 because the
+    // transport itself succeeded - `lrctl` exits 1 because the
     // daemon's reply starts with `error:`.
     let (ok, stdout, _stderr) = lrctl(&[
         "--socket",
@@ -895,7 +895,7 @@ fn lrctl_show_session_handle_renders_deep_dive() {
         "show session 999 stdout: {stdout}"
     );
 
-    // The session is addressable by its name too — the spawned
+    // The session is addressable by its name too - the spawned
     // daemon's legacy `--listen` peer carries the `(unnamed)` label,
     // and the name resolves through the same path a configured peer
     // name does.
@@ -931,7 +931,7 @@ fn lrctl_show_session_handle_renders_deep_dive() {
     let _ = d.wait_exit();
 }
 
-/// `show sessions directions` — the per-direction split of the
+/// `show sessions directions` - the per-direction split of the
 /// neighbour view. The spawned daemon runs a single outbound-only
 /// session, so the split shows the same one row, tagged with its
 /// direction.
@@ -974,7 +974,7 @@ fn lrctl_show_routes_count_groups_by_protocol() {
     assert!(ok, "lrctl show routes count failed: stderr={stderr}");
     // The `total N` line is host-dependent: the daemon also installs
     // connected routes from the kernel interface enumeration
-    // (`install_connected` — BIRD `protocol direct` / FRR
+    // (`install_connected` - BIRD `protocol direct` / FRR
     // `redistribute connected` parity). A CI runner with a non-loopback
     // UP interface contributes one extra `proto=direct` route. Assert
     // the BGP-originated network is present (`proto=bgp routes=1`) and
@@ -1044,7 +1044,7 @@ fn lrctl_show_unknown_subcommand_exits_nonzero() {
 
 /// `lrctl show peer-health` proxies the daemon's per-session
 /// peer-health view. An unconfigured daemon (peer-health flap
-/// suppression off) answers with the `rollout=off` summary line —
+/// suppression off) answers with the `rollout=off` summary line -
 /// the documented client-side command used to exit 2 with "unknown
 /// show subcommand" although the daemon command and the command
 /// table in docs/lr-cli.md both existed.
@@ -1077,7 +1077,7 @@ fn lrctl_show_peer_health_proxies_the_daemon_view() {
     let _ = d.wait_exit();
 }
 
-/// `lrctl memory` — the top-level alias of `show memory` the command
+/// `lrctl memory` - the top-level alias of `show memory` the command
 /// table documents.
 #[test]
 fn lrctl_memory_alias_matches_show_memory() {
@@ -1100,8 +1100,8 @@ fn lrctl_memory_alias_matches_show_memory() {
 /// Operator tokens that reach the wire must not carry whitespace: the
 /// daemon's runtime API reads commands line by line, so a newline in
 /// an argument would execute a second, unsolicited command (the
-/// `shutdown` here). Every rejection below must happen client-side —
-/// exit 2, no round-trip — and the daemon must still answer
+/// `shutdown` here). Every rejection below must happen client-side -
+/// exit 2, no round-trip - and the daemon must still answer
 /// afterwards.
 #[test]
 fn lrctl_rejects_whitespace_tokens_before_they_reach_the_wire() {
@@ -1153,12 +1153,12 @@ fn lrctl_rejects_whitespace_tokens_before_they_reach_the_wire() {
 }
 
 /// A peer whose configured name carries characters that would break
-/// the line-oriented reply — a newline that forges a whole reply line
+/// the line-oriented reply - a newline that forges a whole reply line
 /// (one starting with `error:` flips `lrctl`'s exit code) and a
-/// non-ASCII glyph — reaches every output format intact:
+/// non-ASCII glyph - reaches every output format intact:
 ///
 /// - `plain` keeps one line per session, with the odd characters as
-///   `\u{…}` escape spellings (the daemon's display escape);
+///   `\u{...}` escape spellings (the daemon's display escape);
 /// - `pretty` shows the same spellings with no ANSI bytes (colour is
 ///   off under a pipe);
 /// - `json` decodes the spellings back, so a JSON consumer receives
@@ -1171,9 +1171,9 @@ fn lrctl_sessions_survive_a_hostile_peer_name() {
     std::fs::write(
         &cfg,
         // The DSL string lexer turns `\n` into a real newline, so the
-        // configured name is `edge-<newline>1-边`.
+        // configured name is `edge-<newline>1-<CJK>`.
         "bgp {\nlocal_as 64512;\nrouter_id \"10.0.0.1\";\n}\n\
-         peer \"edge-\\n1-边\" {\nremote \"127.0.0.1:18901\";\npeer_as 64513;\n}\n",
+         peer \"edge-\\n1-\u{8fb9}\" {\nremote \"127.0.0.1:18901\";\npeer_as 64513;\n}\n",
     )
     .expect("write test config");
     let socket = dir.join("daemon.api");
@@ -1195,7 +1195,7 @@ fn lrctl_sessions_survive_a_hostile_peer_name() {
     assert_eq!(
         stdout.lines().count(),
         1,
-        "the whole reply is one line — no forged line: {stdout:?}"
+        "the whole reply is one line - no forged line: {stdout:?}"
     );
     assert!(
         stdout.contains("name=edge-\\u{a}1-\\u{8fb9}"),
@@ -1223,7 +1223,7 @@ fn lrctl_sessions_survive_a_hostile_peer_name() {
         lrctl(&["--socket", socket.to_str().unwrap(), "--json", "sessions"]);
     assert!(ok, "lrctl --json sessions failed");
     assert!(
-        stdout.contains("\"name\":\"edge-\\n1-边\""),
+        stdout.contains("\"name\":\"edge-\\n1-\u{8fb9}\""),
         "the JSON value is the raw name: {stdout:?}"
     );
 
@@ -1232,7 +1232,7 @@ fn lrctl_sessions_survive_a_hostile_peer_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// `lrctl ping` — round-trip health check. The daemon is up; `ping`
+// `lrctl ping` - round-trip health check. The daemon is up; `ping`
 // must exit 0 with `ok Nms` (or a JSON object under --json).
 // ---------------------------------------------------------------------------
 #[test]
@@ -1278,7 +1278,7 @@ fn lrctl_ping_json_emits_object_with_round_trip_ms() {
 
 #[test]
 fn lrctl_ping_fails_when_daemon_is_down() {
-    // No daemon spawned — connect should fail.
+    // No daemon spawned - connect should fail.
     let socket =
         std::env::temp_dir().join(format!("lrctl-test-ping-down-{}.sock", std::process::id()));
     let _ = std::fs::remove_file(&socket);
@@ -1290,7 +1290,7 @@ fn lrctl_ping_fails_when_daemon_is_down() {
     );
 }
 
-// `lrctl neighbor` — BIRD-style alias for `sessions`/`show session`.
+// `lrctl neighbor` - BIRD-style alias for `sessions`/`show session`.
 // ---------------------------------------------------------------------------
 #[test]
 fn lrctl_neighbor_lists_sessions() {
@@ -1332,7 +1332,7 @@ fn lrctl_neighbor_unknown_name_reports_the_resolver_error() {
     let (socket, d) = spawn_show_daemon("neighbor-bad", "18113");
     // A session target that is neither a configured name nor a live
     // handle reaches the daemon's resolver, which reports the miss in
-    // the reply body — the proxy surfaces that as a non-zero exit.
+    // the reply body - the proxy surfaces that as a non-zero exit.
     let (ok, stdout, _stderr) = lrctl(&[
         "--socket",
         socket.to_str().unwrap(),
@@ -1349,7 +1349,7 @@ fn lrctl_neighbor_unknown_name_reports_the_resolver_error() {
     let _ = d.wait_exit();
 }
 
-// `lrctl routes count` — alias for `show routes count`.
+// `lrctl routes count` - alias for `show routes count`.
 // ---------------------------------------------------------------------------
 #[test]
 fn lrctl_routes_count_alias_matches_show_routes_count() {
@@ -1378,7 +1378,7 @@ fn lrctl_routes_count_alias_matches_show_routes_count() {
     let _ = d.wait_exit();
 }
 
-// `lrctl --json status` / `--json sessions` / `--json show status` —
+// `lrctl --json status` / `--json sessions` / `--json show status` -
 // machine-readable JSON output for the line-oriented commands.
 // ---------------------------------------------------------------------------
 #[test]
@@ -1487,7 +1487,7 @@ fn lrctl_json_show_status_includes_by_protocol_and_memory() {
     let _ = d.wait_exit();
 }
 
-/// The `sessions N established M` line splits into two number fields —
+/// The `sessions N established M` line splits into two number fields -
 /// the shape `docs/bindings/lrctl-json.md` documents. The old parse
 /// fell through to the `key value` arm and emitted one string
 /// (`"sessions": "1 established 0"`), losing the `established` field.
@@ -1522,7 +1522,7 @@ fn lrctl_json_show_status_splits_the_sessions_counters() {
     let _ = d.wait_exit();
 }
 
-/// A daemon `error:` reply exits non-zero under the pretty format —
+/// A daemon `error:` reply exits non-zero under the pretty format -
 /// the same contract the plain and JSON paths keep. The default
 /// format on a TTY is pretty, so without this the exit code of a
 /// scripted `--format=pretty` run depended on the output format.
@@ -1580,7 +1580,7 @@ fn lrctl_json_pretty_indents_two_spaces() {
 
 #[test]
 fn lrctl_json_rejects_unknown_format() {
-    // `--json=bogus` should exit 2 with a usage hint — the parser
+    // `--json=bogus` should exit 2 with a usage hint - the parser
     // is strict so a typo is loud.
     let (ok, _stdout, stderr) = lrctl(&["--json=bogus", "status"]);
     assert!(!ok, "lrctl --json=bogus should exit non-zero");
@@ -1590,7 +1590,7 @@ fn lrctl_json_rejects_unknown_format() {
     );
 }
 
-// `lrctl metrics` — scrape the daemon's HTTP /metrics endpoint. The
+// `lrctl metrics` - scrape the daemon's HTTP /metrics endpoint. The
 // daemon needs to be started with `--metrics-addr ADDR` for the test
 // (the default `spawn_show_daemon` helper does not configure it).
 // ---------------------------------------------------------------------------
@@ -1638,7 +1638,7 @@ fn lrctl_metrics_proxies_prometheus_exposition() {
         &format!("127.0.0.1:{metrics_port}"),
     ]);
     assert!(ok, "lrctl metrics should exit 0: stderr={stderr}");
-    // The body is the Prometheus exposition format — at minimum,
+    // The body is the Prometheus exposition format - at minimum,
     // the lr_info gauge and the lr_uptime_seconds gauge must be
     // present.
     assert!(
@@ -1658,7 +1658,7 @@ fn lrctl_metrics_proxies_prometheus_exposition() {
     let _ = d.wait_exit();
 }
 
-// `lrctl roa list` / `lrctl roa count` — ROADMAP "lrctl roa list"
+// `lrctl roa list` / `lrctl roa count` - ROADMAP "lrctl roa list"
 // follow-up. The e2e tests load a `.lr` config with two `roa` blocks
 // so the daemon's ROA store is populated at startup, then exercise the
 // client sub-commands against the running daemon.
@@ -1673,7 +1673,7 @@ fn write_roa_config(dir: &std::path::Path) -> std::path::PathBuf {
         &cfg,
         r#"
         # Minimal test config: two [[roa]] entries, no peers.
-# The daemon does not need a BGP listener to populate the ROA store —
+# The daemon does not need a BGP listener to populate the ROA store -
 # `build_roa_table` runs unconditionally at startup (so the filter DSL's
 # `roa.state` accessor works even when `roa_validate = false`).
 bgp {
@@ -1729,7 +1729,7 @@ fn lrctl_roa_list_dumps_entries() {
         stdout.contains("roa-total 2 static 2 rtr 0"),
         "roa list stdout: {stdout}"
     );
-    // Per-entry lines, sorted (198.x before 203.x — the store's
+    // Per-entry lines, sorted (198.x before 203.x - the store's
     // canonical order, not the config file's order).
     let lines: Vec<&str> = stdout
         .lines()
@@ -1752,11 +1752,11 @@ fn lrctl_roa_list_dumps_entries() {
 
 /// A `show roa` reply larger than the socket's send buffer arrives in
 /// several `write` calls. The client's read ends at EOF (the pipelined
-/// `quit`), so every entry arrives — the old first-silence read
+/// `quit`), so every entry arrives - the old first-silence read
 /// returned the first slice silently, under a zero exit code.
 #[test]
 fn lrctl_roa_list_receives_the_whole_multi_write_reply() {
-    // 6000 entries ≈ 290 KB — past the default 212992-byte Unix-socket
+    // 6000 entries ~ 290 KB - past the default 212992-byte Unix-socket
     // send buffer, so the daemon's reply spans at least two writes.
     const ENTRIES: u32 = 6000;
     let dir = std::env::temp_dir().join(format!("lrctl-test-roa-multi-{}", std::process::id()));
@@ -1780,7 +1780,7 @@ fn lrctl_roa_list_receives_the_whole_multi_write_reply() {
             "--listen",
             // 18124: the ROA family's range (see the ladder above);
             // daemon_collision.rs's listeners own 18321+ and nextest
-            // runs both binaries in parallel — the shared 18321 was a
+            // runs both binaries in parallel - the shared 18321 was a
             // random-red collision.
             "127.0.0.1:18124",
             "--api-socket",
@@ -1802,7 +1802,7 @@ fn lrctl_roa_list_receives_the_whole_multi_write_reply() {
     let entry_lines = stdout.lines().filter(|l| l.contains("max-length")).count();
     assert_eq!(
         entry_lines, ENTRIES as usize,
-        "every entry must arrive — a truncated read returns a prefix slice"
+        "every entry must arrive - a truncated read returns a prefix slice"
     );
 
     lrctl(&["--socket", socket.to_str().unwrap(), "shutdown"]);
@@ -1866,7 +1866,7 @@ fn lrctl_roa_unknown_subcommand_exits_nonzero() {
     );
     d.wait_log("runtime API on", "api socket up");
 
-    // `lrctl roa bogus` — client-side rejection, exit 2.
+    // `lrctl roa bogus` - client-side rejection, exit 2.
     let (ok, _stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "roa", "bogus"]);
     assert!(!ok, "lrctl roa bogus should exit non-zero");
     assert!(
@@ -1874,7 +1874,7 @@ fn lrctl_roa_unknown_subcommand_exits_nonzero() {
         "roa bogus stderr: {stderr}"
     );
 
-    // `lrctl roa` (no sub) — same rejection.
+    // `lrctl roa` (no sub) - same rejection.
     let (ok, _stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "roa"]);
     assert!(!ok, "lrctl roa (no sub) should exit non-zero");
     assert!(
@@ -1887,10 +1887,10 @@ fn lrctl_roa_unknown_subcommand_exits_nonzero() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// `lrctl session <handle> soft-in` / `refresh-in` — issue #52 follow-up:
+// `lrctl session <handle> soft-in` / `refresh-in` - issue #52 follow-up:
 // write-side fine-grained operations on the running daemon. The e2e
 // tests exercise the client surface against a real `lr-daemon` with one
-// Idle BGP session — the session never connects, so `soft-in` reports
+// Idle BGP session - the session never connects, so `soft-in` reports
 // `re-evaluated=0` and `refresh-in` reports an error (RFC 2918 needs
 // an Established session).
 // ---------------------------------------------------------------------------
@@ -1943,7 +1943,7 @@ fn lrctl_session_refresh_in_fails_for_idle_session() {
 #[test]
 fn lrctl_session_refresh_in_with_explicit_family() {
     let (socket, d) = spawn_show_daemon("refresh-in-v6", "18133");
-    // Explicit family — still fails because the session is Idle,
+    // Explicit family - still fails because the session is Idle,
     // but the family parse succeeds (the daemon does not report
     // "unknown family").
     let (ok, stdout, _stderr) = lrctl(&[
@@ -1970,7 +1970,7 @@ fn lrctl_session_refresh_in_with_explicit_family() {
 #[test]
 fn lrctl_session_refresh_in_unknown_family_exits_nonzero() {
     let (socket, d) = spawn_show_daemon("refresh-in-bad", "18134");
-    // Unknown family — the daemon bounces it. `lrctl` exits 1
+    // Unknown family - the daemon bounces it. `lrctl` exits 1
     // because the reply starts with `error:`.
     let (ok, stdout, _stderr) = lrctl(&[
         "--socket",
@@ -1993,7 +1993,7 @@ fn lrctl_session_refresh_in_unknown_family_exits_nonzero() {
 #[test]
 fn lrctl_session_unknown_op_exits_nonzero() {
     let (socket, d) = spawn_show_daemon("bad-op", "18135");
-    // Unknown op — client-side rejection, exit 2.
+    // Unknown op - client-side rejection, exit 2.
     let (ok, _stdout, stderr) = lrctl(&[
         "--socket",
         socket.to_str().unwrap(),
@@ -2036,7 +2036,7 @@ fn lrctl_session_non_numeric_handle_exits_nonzero() {
 #[test]
 fn lrctl_session_missing_op_exits_nonzero() {
     let (socket, d) = spawn_show_daemon("no-op", "18137");
-    // `lrctl session 1` (no op) — client-side rejection, exit 2.
+    // `lrctl session 1` (no op) - client-side rejection, exit 2.
     let (ok, _stdout, stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "session", "1"]);
     assert!(!ok, "lrctl session 1 (no op) should exit non-zero");
     assert!(
@@ -2049,7 +2049,7 @@ fn lrctl_session_missing_op_exits_nonzero() {
 }
 
 // ---------------------------------------------------------------------------
-// `lrctl --format=plain|pretty|json` and `--color=never|always` — the
+// `lrctl --format=plain|pretty|json` and `--color=never|always` - the
 // issue #101 "Enhancing and Enriching Status Output in `lrctl`"
 // surface. The integration tests verify each format end-to-end through
 // the real `lrctl` binary against a running `lr-daemon`. The default
@@ -2060,7 +2060,7 @@ fn lrctl_session_missing_op_exits_nonzero() {
 // ---------------------------------------------------------------------------
 
 /// `lrctl --format=plain status` reproduces the daemon's verbatim
-/// `key value\n` wire body — the legacy shape scripts parse. This is
+/// `key value\n` wire body - the legacy shape scripts parse. This is
 /// the regression guard for the new default: a redirect must keep
 /// seeing the plain form even after the pretty renderer lands.
 #[test]
@@ -2073,7 +2073,7 @@ fn lrctl_format_plain_status_is_verbatim_wire_body() {
         "status",
     ]);
     assert!(ok, "lrctl --format=plain status: stderr={stderr}");
-    // The plain wire shape is `key value` per line — `local-as 64512`
+    // The plain wire shape is `key value` per line - `local-as 64512`
     // with a single space, no alignment padding, no section headings.
     assert!(stdout.contains("version "), "plain status: {stdout}");
     assert!(stdout.contains("local-as 64512"), "plain status: {stdout}");
@@ -2083,7 +2083,7 @@ fn lrctl_format_plain_status_is_verbatim_wire_body() {
     );
     assert!(stdout.contains("uptime-secs "), "plain status: {stdout}");
     // The pretty banner `librouting lr-daemon` must NOT appear in the
-    // plain form — that is the pretty-only header.
+    // plain form - that is the pretty-only header.
     assert!(
         !stdout.contains("librouting lr-daemon"),
         "plain status must not have the pretty banner: {stdout}"
@@ -2117,7 +2117,7 @@ fn lrctl_format_pretty_status_renders_banner_and_aligned_rows() {
         "pretty status banner: {stdout}"
     );
     assert!(
-        stdout.contains("AS 64512 → AS 64513"),
+        stdout.contains("AS 64512 -> AS 64513"),
         "pretty status AS pair: {stdout}"
     );
     assert!(
@@ -2266,7 +2266,7 @@ fn lrctl_format_pretty_routes_show_renders_table() {
     let _ = d.wait_exit();
 }
 
-/// `lrctl --format=pretty ping` renders the ✓ symbol and colour.
+/// `lrctl --format=pretty ping` renders the + symbol and colour.
 /// Under `--color=never` no ANSI escapes appear.
 #[test]
 fn lrctl_format_pretty_ping_renders_check_mark() {
@@ -2279,7 +2279,7 @@ fn lrctl_format_pretty_ping_renders_check_mark() {
         "ping",
     ]);
     assert!(ok, "lrctl --format=pretty ping: stderr={stderr}");
-    assert!(stdout.contains('✓'), "check mark: {stdout}");
+    assert!(stdout.contains('+'), "check mark: {stdout}");
     assert!(stdout.contains("ok"), "ok word: {stdout}");
     assert!(stdout.contains("ms"), "ms unit: {stdout}");
     assert!(
@@ -2419,7 +2419,7 @@ fn lrctl_default_format_under_pipe_is_plain() {
     assert!(ok, "lrctl status: stderr={stderr}");
     // The plain wire form has `local-as 64512` with a single space.
     assert!(stdout.contains("local-as 64512"), "plain default: {stdout}");
-    // The pretty banner must NOT appear — the default under a pipe is
+    // The pretty banner must NOT appear - the default under a pipe is
     // plain, not pretty.
     assert!(
         !stdout.contains("librouting lr-daemon"),

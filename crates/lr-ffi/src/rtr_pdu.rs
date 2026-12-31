@@ -1,36 +1,36 @@
-//! RTR PDU codec FFI — `lr_rtr_pdu_*`.
+//! RTR PDU codec FFI - `lr_rtr_pdu_*`.
 //!
 //! Mirrors the public Rust API of `lr_bgp::rtr::pdu::{RtrPdu, RtrPduType,
 //! RtrErrorCode, encode, decode, encode_vec}` so an embedder can build,
-//! inspect and round-trip RPKI-Router protocol PDUs (RFC 8210 §5)
+//! inspect and round-trip RPKI-Router protocol PDUs (RFC 8210 section 5)
 //! without going through the `RtrClient` state machine.
 //!
 //! # Surface
 //!
-//! - `lr_rtr_pdu_encode` / `lr_rtr_pdu_encode_vec` — RFC 8210 §5 PDU
+//! - `lr_rtr_pdu_encode` / `lr_rtr_pdu_encode_vec` - RFC 8210 section 5 PDU
 //!   encoder (one PDU per call, appends to caller-supplied bytes).
-//! - `lr_rtr_pdu_decode` — framing-aware decode (returns the parsed
+//! - `lr_rtr_pdu_decode` - framing-aware decode (returns the parsed
 //!   PDU + version + bytes consumed, or `NULL` when the buffer is
 //!   incomplete).
-//! - `lr_rtr_pdu_free` — drop a boxed `RtrPdu`.
-//! - `lr_rtr_pdu_type` / `lr_rtr_pdu_min_version` — variant introspection.
+//! - `lr_rtr_pdu_free` - drop a boxed `RtrPdu`.
+//! - `lr_rtr_pdu_type` / `lr_rtr_pdu_min_version` - variant introspection.
 //! - `lr_rtr_pdu_serial_notify` / `_serial_query` / `_reset_query` /
-//!   `_cache_response` / `_cache_reset` — fixed-size PDU constructors.
-//! - `lr_rtr_pdu_ipv4_prefix` / `_ipv6_prefix` — ROA PDU constructors.
-//! - `lr_rtr_pdu_end_of_data` — End-of-Data constructor (timing
-//!   intervals are optional per §5.8 — pass 0 to omit on v0).
-//! - `lr_rtr_pdu_router_key` — Router Key PDU constructor.
-//! - `lr_rtr_pdu_error_report` — Error Report PDU constructor.
-//! - `lr_rtr_pdu_aspa` — ASPA PDU constructor (v2+).
+//!   `_cache_response` / `_cache_reset` - fixed-size PDU constructors.
+//! - `lr_rtr_pdu_ipv4_prefix` / `_ipv6_prefix` - ROA PDU constructors.
+//! - `lr_rtr_pdu_end_of_data` - End-of-Data constructor (timing
+//!   intervals are optional per section 5.8 - pass 0 to omit on v0).
+//! - `lr_rtr_pdu_router_key` - Router Key PDU constructor.
+//! - `lr_rtr_pdu_error_report` - Error Report PDU constructor.
+//! - `lr_rtr_pdu_aspa` - ASPA PDU constructor (v2+).
 //! - `lr_rtr_pdu_*_session_id` / `_serial` / `_announce` / `_prefix`
 //!   / `_max_length` / `_asn` / `_refresh_interval` / `_retry_interval`
 //!   / `_expire_interval` / `_ski` / `_subject_public_key_info` /
 //!   `_error_code` / `_erroneous_pdu` / `_error_text` /
-//!   `_customer_asn` / `_providers` — per-variant accessors.
+//!   `_customer_asn` / `_providers` - per-variant accessors.
 //! - `lr_rtr_pdu_type_name` / `lr_rtr_pdu_type_min_len` /
-//!   `lr_rtr_pdu_type_from_u8` — type-code introspection.
+//!   `lr_rtr_pdu_type_from_u8` - type-code introspection.
 //! - `lr_rtr_error_code_name` / `lr_rtr_error_code_is_fatal` /
-//!   `lr_rtr_error_code_from_u16` — error-code introspection.
+//!   `lr_rtr_error_code_from_u16` - error-code introspection.
 //!
 //! Constants: `LR_RTR_VERSION_0/1/2/MAX`, `LR_RTR_HEADER_LEN`,
 //! `LR_RTR_PDU_MAX_LEN`, `LR_RTR_FLAG_ANNOUNCE` are emitted as
@@ -90,7 +90,7 @@ unsafe fn borrow_pdu(p: lr_rtr_pdu_t) -> Option<&'static RtrPdu> {
 }
 
 /// Encode `pdu` at protocol `version` and write the wire bytes to
-/// `*out`. The version must satisfy `RtrPdu::min_version` — otherwise
+/// `*out`. The version must satisfy `RtrPdu::min_version` - otherwise
 /// the wire form would be a cache-side protocol violation and the
 /// function returns `LR_ERR_OTHER`.
 ///
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn lr_rtr_pdu_encode_vec(
     version: u8,
     out: *mut lr_bytes_t,
 ) -> i32 {
-    // Same body as lr_rtr_pdu_encode — kept as a separate symbol so the
+    // Same body as lr_rtr_pdu_encode - kept as a separate symbol so the
     // C header documents both shapes (the `_vec` form mirrors the Rust
     // `encode_vec` standalone).
     unsafe { lr_rtr_pdu_encode(pdu, version, out) }
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn lr_rtr_pdu_encode_vec(
 /// and the bytes consumed to `*out_consumed`. Returns 0 on success,
 /// `LR_ERR_NULL` on a NULL pointer, `LR_ERR_OTHER` on a decode error
 /// (the last-error string is set), and 1 when the buffer is
-/// incomplete (more bytes needed — the caller should read more and
+/// incomplete (more bytes needed - the caller should read more and
 /// retry).
 ///
 /// # Safety
@@ -185,7 +185,7 @@ pub unsafe extern "C" fn lr_rtr_pdu_decode(
                     0
                 }
                 Ok(None) => {
-                    // Incomplete — caller should read more.
+                    // Incomplete - caller should read more.
                     1
                 }
                 Err(e) => {
@@ -215,7 +215,7 @@ pub unsafe extern "C" fn lr_rtr_pdu_free(pdu: lr_rtr_pdu_t) {
 
 // ---- Variant introspection ----
 
-/// Write the PDU's RFC §5.1.2 type code to `*out`. Returns 0 on
+/// Write the PDU's RFC section 5.1.2 type code to `*out`. Returns 0 on
 /// success, `LR_ERR_NULL` on a NULL handle.
 ///
 /// # Safety
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn lr_rtr_pdu_min_version(pdu: lr_rtr_pdu_t, out: *mut u8)
 
 // ---- Constructors ----
 
-/// Build a Serial Notify PDU (RFC 8210 §5.2).
+/// Build a Serial Notify PDU (RFC 8210 section 5.2).
 #[no_mangle]
 pub extern "C" fn lr_rtr_pdu_serial_notify(session_id: u16, serial: u32) -> lr_rtr_pdu_t {
     guarded(
@@ -269,7 +269,7 @@ pub extern "C" fn lr_rtr_pdu_serial_notify(session_id: u16, serial: u32) -> lr_r
     )
 }
 
-/// Build a Serial Query PDU (RFC 8210 §5.3).
+/// Build a Serial Query PDU (RFC 8210 section 5.3).
 #[no_mangle]
 pub extern "C" fn lr_rtr_pdu_serial_query(session_id: u16, serial: u32) -> lr_rtr_pdu_t {
     guarded(
@@ -278,13 +278,13 @@ pub extern "C" fn lr_rtr_pdu_serial_query(session_id: u16, serial: u32) -> lr_rt
     )
 }
 
-/// Build a Reset Query PDU (RFC 8210 §5.4).
+/// Build a Reset Query PDU (RFC 8210 section 5.4).
 #[no_mangle]
 pub extern "C" fn lr_rtr_pdu_reset_query() -> lr_rtr_pdu_t {
     guarded(|| box_pdu(RtrPdu::ResetQuery), std::ptr::null_mut())
 }
 
-/// Build a Cache Response PDU (RFC 8210 §5.5).
+/// Build a Cache Response PDU (RFC 8210 section 5.5).
 #[no_mangle]
 pub extern "C" fn lr_rtr_pdu_cache_response(session_id: u16) -> lr_rtr_pdu_t {
     guarded(
@@ -293,20 +293,20 @@ pub extern "C" fn lr_rtr_pdu_cache_response(session_id: u16) -> lr_rtr_pdu_t {
     )
 }
 
-/// Build a Cache Reset PDU (RFC 8210 §5.9).
+/// Build a Cache Reset PDU (RFC 8210 section 5.9).
 #[no_mangle]
 pub extern "C" fn lr_rtr_pdu_cache_reset() -> lr_rtr_pdu_t {
     guarded(|| box_pdu(RtrPdu::CacheReset), std::ptr::null_mut())
 }
 
-/// Build an IPv4 Prefix PDU (RFC 8210 §5.6). `prefix_v4` points to 4
+/// Build an IPv4 Prefix PDU (RFC 8210 section 5.6). `prefix_v4` points to 4
 /// readable bytes; `prefix_len` and `max_length` are the prefix and
 /// ROA max lengths. Pass `announce = 1` for an announcement, `0` for
 /// a withdrawal.
 ///
 /// # Safety
 /// `prefix_v4` must point to 4 readable bytes (NULL only when
-/// `prefix_len == 0` is desired — but the codec requires a real
+/// `prefix_len == 0` is desired - but the codec requires a real
 /// prefix, so NULL is rejected).
 #[no_mangle]
 pub unsafe extern "C" fn lr_rtr_pdu_ipv4_prefix(
@@ -338,7 +338,7 @@ pub unsafe extern "C" fn lr_rtr_pdu_ipv4_prefix(
     )
 }
 
-/// Build an IPv6 Prefix PDU (RFC 8210 §5.7). `prefix_v6` points to 16
+/// Build an IPv6 Prefix PDU (RFC 8210 section 5.7). `prefix_v6` points to 16
 /// readable bytes.
 ///
 /// # Safety
@@ -373,8 +373,8 @@ pub unsafe extern "C" fn lr_rtr_pdu_ipv6_prefix(
     )
 }
 
-/// Build an End-of-Data PDU (RFC 8210 §5.8). The timing intervals are
-/// optional per §5.8 — pass 0 to omit (the v0 wire form omits them;
+/// Build an End-of-Data PDU (RFC 8210 section 5.8). The timing intervals are
+/// optional per section 5.8 - pass 0 to omit (the v0 wire form omits them;
 /// v1+ always carries them and 0 means "use the configured default").
 #[no_mangle]
 pub extern "C" fn lr_rtr_pdu_end_of_data(
@@ -408,7 +408,7 @@ pub extern "C" fn lr_rtr_pdu_end_of_data(
     )
 }
 
-/// Build a Router Key PDU (RFC 8210 §5.10, v1+). `ski` points to 20
+/// Build a Router Key PDU (RFC 8210 section 5.10, v1+). `ski` points to 20
 /// readable bytes; `spki` points to `spki_len` readable bytes (the
 /// full DER subjectPublicKeyInfo).
 ///
@@ -449,7 +449,7 @@ pub unsafe extern "C" fn lr_rtr_pdu_router_key(
     )
 }
 
-/// Build an Error Report PDU (RFC 8210 §5.11). `erroneous_pdu` points
+/// Build an Error Report PDU (RFC 8210 section 5.11). `erroneous_pdu` points
 /// to `erroneous_pdu_len` readable bytes (NULL when `len == 0`);
 /// `error_text` is a NUL-terminated UTF-8 string (NULL when absent).
 ///
@@ -870,7 +870,7 @@ pub unsafe extern "C" fn lr_rtr_pdu_router_key_fields(
     )
 }
 
-/// Read the Error Report PDU's error code (RFC 8210 §12).
+/// Read the Error Report PDU's error code (RFC 8210 section 12).
 ///
 /// # Safety
 /// `out` must point to a writable `uint16_t`.
@@ -1194,7 +1194,7 @@ pub unsafe extern "C" fn lr_rtr_error_code_name(
 }
 
 /// Write 1 to `*out` when `code` is a fatal error (everything except
-/// No Data Available per RFC §12), 0 otherwise.
+/// No Data Available per RFC section 12), 0 otherwise.
 ///
 /// # Safety
 /// `out` must point to a writable `uint8_t`.
@@ -1540,7 +1540,7 @@ mod tests {
 
     #[test]
     fn ffi_rtr_pdu_decode_incomplete_returns_one() {
-        // 4 bytes is below the 8-byte header → incomplete.
+        // 4 bytes is below the 8-byte header -> incomplete.
         let bytes = [0u8; 4];
         let mut pdu: lr_rtr_pdu_t = std::ptr::null_mut();
         let mut version = 0u8;
@@ -1554,7 +1554,7 @@ mod tests {
                 &raw mut consumed,
             )
         };
-        assert_eq!(rc, 1); // incomplete — caller should read more.
+        assert_eq!(rc, 1); // incomplete - caller should read more.
         assert!(pdu.is_null());
     }
 }

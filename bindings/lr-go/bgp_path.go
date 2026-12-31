@@ -1,4 +1,4 @@
-// BGP Path Attributes — mirrors `lr_bgp::path::PathAttributes`.
+// BGP Path Attributes - mirrors `lr_bgp::path::PathAttributes`.
 //
 // This file mirrors the public Rust API of `lr_bgp::path::PathAttributes`
 // and the C ABI surface in `lr_ffi.h` (`lr_bgp_path_attrs_*`).
@@ -6,20 +6,21 @@
 // # API hierarchy
 //
 // The Go surface mirrors the Rust module split:
-//   - BgpPathAttrs       — lr_bgp::path::PathAttributes (RFC 4271 §5.1 container)
-//   - BgpLargeCommunity  — lr_bgp::path::LargeCommunity (RFC 8097 — three u32 fields)
-//   - BgpAsPath          — minimal RAII wrapper for the opaque handle returned
+//   - BgpPathAttrs       - lr_bgp::path::PathAttributes (RFC 4271 section 5.1
+//     container)
+//   - BgpLargeCommunity  - lr_bgp::path::LargeCommunity (RFC 8097 - three u32 fields)
+//   - BgpAsPath          - minimal RAII wrapper for the opaque handle returned
 //     by AsPath / AsPathWire / As4Path. The full BgpAsPath surface (decode /
 //     encode / prepend / segment iteration) is a separate follow-up.
-//   - BgpNextHop         — value type for `lr_bgp_next_hop_t`
-//   - PathAttr           — value type for the (flags, type, value) triple
+//   - BgpNextHop         - value type for `lr_bgp_next_hop_t`
+//   - PathAttr           - value type for the (flags, type, value) triple
 //
 // Each owned handle is garbage-collected via runtime.SetFinalizer,
 // matching the rest of this package. Use Free() for explicit teardown.
 //
 // # Constants
 //
-// The IANA BGP path attribute type codes (RFC 4271 §5.1 + extensions)
+// The IANA BGP path attribute type codes (RFC 4271 section 5.1 + extensions)
 // are exported as `BGPAttr*` constants, mirroring `lr_bgp::path::AttrType`
 // so a Go caller can drive Get / Remove / At with the same constants the
 // C ABI and the Rust crate use. The librouting-private tags (OSPF / Babel
@@ -45,10 +46,10 @@ import (
 )
 
 // ----------------------------------------------------------------------
-// Constants — mirror lr_bgp::path::AttrType and lr_bgp_next_hop_t::kind.
+// Constants - mirror lr_bgp::path::AttrType and lr_bgp_next_hop_t::kind.
 // ----------------------------------------------------------------------
 
-// ORIGIN attribute values (RFC 4271 §5.1.1).
+// ORIGIN attribute values (RFC 4271 section 5.1.1).
 const (
 	OriginIGP        = 0
 	OriginEGP        = 1
@@ -64,11 +65,13 @@ const (
 	NextHopV4                = 0
 	NextHopV6                = 1 // RFC 2545 V6Global (16-byte next-hop).
 	NextHopV4OverV6          = 2 // RFC 5549 IPv4-over-IPv6.
-	NextHopV6LinkLocal       = 3 // RFC 2545 §2 link-local only (16 bytes).
-	NextHopV6GlobalLinkLocal = 4 // RFC 2545 §2 global + link-local (32 bytes).
+	NextHopV6LinkLocal       = 3 // RFC 2545 section 2 link-local only (16 bytes).
+	// NextHopV6GlobalLinkLocal is RFC 2545 section 2 global + link-local
+	// (32 bytes).
+	NextHopV6GlobalLinkLocal = 4
 )
 
-// IANA BGP path attribute type codes (RFC 4271 §5.1 + extensions).
+// IANA BGP path attribute type codes (RFC 4271 section 5.1 + extensions).
 // Mirror `lr_bgp::path::AttrType`.
 const (
 	BGPAttrOrigin           uint8 = 1
@@ -91,7 +94,7 @@ const (
 	BGPAttrOtc              uint8 = 35
 )
 
-// librouting-private attribute tags — never transmitted on the wire;
+// librouting-private attribute tags - never transmitted on the wire;
 // used by the Loc-RIB / policy DSL to carry metadata the best-path
 // selector reads.
 const (
@@ -105,11 +108,11 @@ const (
 )
 
 // ----------------------------------------------------------------------
-// BgpNextHop — value type for the lr_bgp_next_hop_t C struct.
+// BgpNextHop - value type for the lr_bgp_next_hop_t C struct.
 // ----------------------------------------------------------------------
 
-// BgpNextHop is one IPv4/IPv6 next-hop value (RFC 4271 §5.1.3 /
-// RFC 4760 §3 / RFC 5549 IPv4-over-IPv6). Addr is always 16 bytes —
+// BgpNextHop is one IPv4/IPv6 next-hop value (RFC 4271 section 5.1.3 /
+// RFC 4760 section 3 / RFC 5549 IPv4-over-IPv6). Addr is always 16 bytes -
 // the first 4 bytes are used for kind == NextHopV4. Present is true
 // when the attribute is set on the underlying PathAttributes.
 type BgpNextHop struct {
@@ -139,7 +142,7 @@ func nextHopFromC(c *C.lr_bgp_next_hop_t) BgpNextHop {
 	out.Kind = uint8(c.kind)
 	out.Present = c.present != 0
 	// c.addr is a fixed uint8_t[16]; cgo surfaces it as a [16]uint8
-	// of type _Ctype_uint8_t — convert each byte explicitly.
+	// of type _Ctype_uint8_t - convert each byte explicitly.
 	for i := 0; i < 16; i++ {
 		out.Addr[i] = byte(c.addr[i])
 	}
@@ -147,7 +150,7 @@ func nextHopFromC(c *C.lr_bgp_next_hop_t) BgpNextHop {
 }
 
 // ----------------------------------------------------------------------
-// BgpLargeCommunity — RFC 8097. Three 32-bit fields.
+// BgpLargeCommunity - RFC 8097. Three 32-bit fields.
 // ----------------------------------------------------------------------
 
 // BgpLargeCommunity is a single RFC 8097 Large Community
@@ -159,7 +162,7 @@ type BgpLargeCommunity struct {
 }
 
 // NewBgpLargeCommunity constructs a Large Community from its three
-// 32-bit fields (RFC 8097 — global administrator + two local data
+// 32-bit fields (RFC 8097 - global administrator + two local data
 // words).
 func NewBgpLargeCommunity(globalAdmin, localData1, localData2 uint32) (*BgpLargeCommunity, error) {
 	p := C.lr_bgp_large_community_new(
@@ -224,7 +227,7 @@ func (c *BgpLargeCommunity) String() string {
 }
 
 // ----------------------------------------------------------------------
-// BgpAsPath — minimal RAII wrapper around the opaque lr_bgp_as_path_t.
+// BgpAsPath - minimal RAII wrapper around the opaque lr_bgp_as_path_t.
 // ----------------------------------------------------------------------
 
 // BgpAsPath is a minimal RAII wrapper around the opaque
@@ -268,10 +271,10 @@ func wrapAsPath(ptr C.lr_bgp_as_path_t) *BgpAsPath {
 }
 
 // ----------------------------------------------------------------------
-// BgpPathAttrs — main RAII class.
+// BgpPathAttrs - main RAII class.
 // ----------------------------------------------------------------------
 
-// BgpPathAttrs is an owned RFC 4271 §5.1 PathAttributes handle. Wraps
+// BgpPathAttrs is an owned RFC 4271 section 5.1 PathAttributes handle. Wraps
 // the boxed lr_bgp_path_attrs_t so a Go embedder can build, populate
 // and read the full well-known + optional attribute set the daemon
 // uses for BGP best-path selection, MPLS labelled unicast, MP-BGP
@@ -326,7 +329,7 @@ func (a *BgpPathAttrs) checkHandle(op string) error {
 // ---- lifecycle / introspection ----
 
 // Len returns the number of typed attribute readers wired on this
-// set (the PathAttributes::len counter — distinct from Count, which
+// set (the PathAttributes::len counter - distinct from Count, which
 // is the raw attribute count including unknown / unparsed entries).
 func (a *BgpPathAttrs) Len() int {
 	if a == nil || a.ptr == nil {
@@ -344,7 +347,7 @@ func (a *BgpPathAttrs) IsEmpty() bool {
 	return C.lr_bgp_path_attrs_is_empty(a.ptr) != 0
 }
 
-// Count returns the raw attribute count — the number of entries in
+// Count returns the raw attribute count - the number of entries in
 // the underlying ordered map, including unknown / unparsed
 // attributes the typed readers do not surface.
 func (a *BgpPathAttrs) Count() int {
@@ -417,9 +420,9 @@ func (a *BgpPathAttrs) InsertRaw(flags, attrType uint8, value []byte) error {
 	return nil
 }
 
-// ---- RFC 4271 §5.1 — well-known mandatory + discretionary ----
+// ---- RFC 4271 section 5.1 - well-known mandatory + discretionary ----
 
-// Origin reads the ORIGIN attribute (RFC 4271 §5.1.1). Returns
+// Origin reads the ORIGIN attribute (RFC 4271 section 5.1.1). Returns
 // (value, true) when present, (0, false) otherwise.
 func (a *BgpPathAttrs) Origin() (uint8, bool) {
 	if a == nil || a.ptr == nil {
@@ -432,7 +435,7 @@ func (a *BgpPathAttrs) Origin() (uint8, bool) {
 	return 0, false
 }
 
-// Med reads the MULTI_EXIT_DISC attribute (RFC 4271 §5.1.4).
+// Med reads the MULTI_EXIT_DISC attribute (RFC 4271 section 5.1.4).
 func (a *BgpPathAttrs) Med() (uint32, bool) {
 	if a == nil || a.ptr == nil {
 		return 0, false
@@ -444,7 +447,7 @@ func (a *BgpPathAttrs) Med() (uint32, bool) {
 	return 0, false
 }
 
-// LocalPref reads the LOCAL_PREF attribute (RFC 4271 §5.1.5).
+// LocalPref reads the LOCAL_PREF attribute (RFC 4271 section 5.1.5).
 func (a *BgpPathAttrs) LocalPref() (uint32, bool) {
 	if a == nil || a.ptr == nil {
 		return 0, false
@@ -456,7 +459,7 @@ func (a *BgpPathAttrs) LocalPref() (uint32, bool) {
 	return 0, false
 }
 
-// SetLocalPref sets the LOCAL_PREF attribute (RFC 4271 §5.1.5).
+// SetLocalPref sets the LOCAL_PREF attribute (RFC 4271 section 5.1.5).
 func (a *BgpPathAttrs) SetLocalPref(value uint32) error {
 	if err := a.checkHandle("BgpPathAttrs.SetLocalPref"); err != nil {
 		return err
@@ -470,7 +473,7 @@ func (a *BgpPathAttrs) SetLocalPref(value uint32) error {
 }
 
 // AtomicAggregate reports whether the ATOMIC_AGGREGATE attribute is
-// present (RFC 4271 §5.1.6).
+// present (RFC 4271 section 5.1.6).
 func (a *BgpPathAttrs) AtomicAggregate() bool {
 	if a == nil || a.ptr == nil {
 		return false
@@ -478,7 +481,7 @@ func (a *BgpPathAttrs) AtomicAggregate() bool {
 	return C.lr_bgp_path_attrs_atomic_aggregate(a.ptr) != 0
 }
 
-// Aggregator reads the AGGREGATOR attribute (RFC 4271 §5.1.7).
+// Aggregator reads the AGGREGATOR attribute (RFC 4271 section 5.1.7).
 // Returns (asn, speaker, true) when present, (0, 0, false) otherwise.
 func (a *BgpPathAttrs) Aggregator() (asn, speaker uint32, ok bool) {
 	if a == nil || a.ptr == nil {
@@ -491,7 +494,7 @@ func (a *BgpPathAttrs) Aggregator() (asn, speaker uint32, ok bool) {
 	return 0, 0, false
 }
 
-// NextHop reads the NEXT_HOP attribute (RFC 4271 §5.1.3). The
+// NextHop reads the NEXT_HOP attribute (RFC 4271 section 5.1.3). The
 // returned BgpNextHop carries Present=false when the attribute is
 // absent.
 func (a *BgpPathAttrs) NextHop() BgpNextHop {
@@ -506,9 +509,9 @@ func (a *BgpPathAttrs) NextHop() BgpNextHop {
 	return out
 }
 
-// ---- RFC 4271 §5.1.2 + RFC 6793 — AS_PATH ----
+// ---- RFC 4271 section 5.1.2 + RFC 6793 - AS_PATH ----
 
-// AsPath reads the AS_PATH attribute (RFC 4271 §5.1.2). Returns a
+// AsPath reads the AS_PATH attribute (RFC 4271 section 5.1.2). Returns a
 // *BgpAsPath handle (caller frees) or nil when absent.
 func (a *BgpPathAttrs) AsPath() *BgpAsPath {
 	if a == nil || a.ptr == nil {
@@ -518,7 +521,7 @@ func (a *BgpPathAttrs) AsPath() *BgpAsPath {
 }
 
 // AsPathWire reads the AS_PATH attribute in the explicit 2-byte or
-// 4-byte AS form (RFC 6793 §4). Returns nil when absent.
+// 4-byte AS form (RFC 6793 section 4). Returns nil when absent.
 func (a *BgpPathAttrs) AsPathWire(asn4 bool) *BgpAsPath {
 	if a == nil || a.ptr == nil {
 		return nil
@@ -530,7 +533,7 @@ func (a *BgpPathAttrs) AsPathWire(asn4 bool) *BgpAsPath {
 	return wrapAsPath(C.lr_bgp_path_attrs_as_path_wire(a.ptr, flag))
 }
 
-// As4Path reads the AS4_PATH attribute (RFC 6793 §3). Returns nil
+// As4Path reads the AS4_PATH attribute (RFC 6793 section 3). Returns nil
 // when absent.
 func (a *BgpPathAttrs) As4Path() *BgpAsPath {
 	if a == nil || a.ptr == nil {
@@ -539,9 +542,9 @@ func (a *BgpPathAttrs) As4Path() *BgpAsPath {
 	return wrapAsPath(C.lr_bgp_path_attrs_as4_path(a.ptr))
 }
 
-// ---- RFC 4456 — Route Reflection ----
+// ---- RFC 4456 - Route Reflection ----
 
-// OriginatorID reads the ORIGINATOR_ID attribute (RFC 4456 §5).
+// OriginatorID reads the ORIGINATOR_ID attribute (RFC 4456 section 5).
 func (a *BgpPathAttrs) OriginatorID() (uint32, bool) {
 	if a == nil || a.ptr == nil {
 		return 0, false
@@ -554,7 +557,7 @@ func (a *BgpPathAttrs) OriginatorID() (uint32, bool) {
 }
 
 // HasClusterList reports whether the CLUSTER_LIST attribute is
-// present (RFC 4456 §8).
+// present (RFC 4456 section 8).
 func (a *BgpPathAttrs) HasClusterList() bool {
 	if a == nil || a.ptr == nil {
 		return false
@@ -562,8 +565,8 @@ func (a *BgpPathAttrs) HasClusterList() bool {
 	return C.lr_bgp_path_attrs_has_cluster_list(a.ptr) != 0
 }
 
-// ClusterList reads the CLUSTER_LIST attribute (RFC 4456 §8) as
-// the raw byte stream — one 4-byte cluster-id per entry, in
+// ClusterList reads the CLUSTER_LIST attribute (RFC 4456 section 8) as
+// the raw byte stream - one 4-byte cluster-id per entry, in
 // network byte order. Returns nil when absent.
 func (a *BgpPathAttrs) ClusterList() []byte {
 	if a == nil || a.ptr == nil {
@@ -575,10 +578,10 @@ func (a *BgpPathAttrs) ClusterList() []byte {
 	return copyBytes(&b)
 }
 
-// ---- RFC 1997 / 4360 / 8097 — Communities ----
+// ---- RFC 1997 / 4360 / 8097 - Communities ----
 
 // Communities reads the COMMUNITIES attribute (RFC 1997) as a list
-// of u32 values — each `asn<<16 | value`. Returns nil when absent.
+// of u32 values - each `asn<<16 | value`. Returns nil when absent.
 func (a *BgpPathAttrs) Communities() []uint32 {
 	if a == nil || a.ptr == nil {
 		return nil
@@ -692,7 +695,7 @@ func (a *BgpPathAttrs) InsertLargeCommunity(c *BgpLargeCommunity) error {
 	return nil
 }
 
-// ---- RFC 7311 / 8124 — AIGP ----
+// ---- RFC 7311 / 8124 - AIGP ----
 
 // HasAigp reports whether the AIGP attribute (RFC 7311) is present.
 func (a *BgpPathAttrs) HasAigp() bool {
@@ -715,7 +718,7 @@ func (a *BgpPathAttrs) Aigp() (uint64, bool) {
 	return 0, false
 }
 
-// ---- RFC 9655 — OTC (Only To Customer) ----
+// ---- RFC 9655 - OTC (Only To Customer) ----
 
 // HasOtc reports whether the OTC attribute (RFC 9655) is present.
 func (a *BgpPathAttrs) HasOtc() bool {
@@ -737,7 +740,7 @@ func (a *BgpPathAttrs) Otc() (uint32, bool) {
 	return 0, false
 }
 
-// ---- RFC 6514 — PMSI Tunnel ----
+// ---- RFC 6514 - PMSI Tunnel ----
 
 // HasPmsiTunnel reports whether the PMSI_TUNNEL attribute (RFC 6514)
 // is present.
@@ -748,9 +751,9 @@ func (a *BgpPathAttrs) HasPmsiTunnel() bool {
 	return C.lr_bgp_path_attrs_has_pmsi_tunnel(a.ptr) != 0
 }
 
-// ---- RFC 8277 — MPLS Label Stack ----
+// ---- RFC 8277 - MPLS Label Stack ----
 
-// LabelStack reads the LrMplsLabelStack attribute (RFC 8277 §3).
+// LabelStack reads the LrMplsLabelStack attribute (RFC 8277 section 3).
 // Returns a *MPLSLabelStack (owned by the caller) or nil when absent.
 func (a *BgpPathAttrs) LabelStack() *MPLSLabelStack {
 	if a == nil || a.ptr == nil {
@@ -765,7 +768,7 @@ func (a *BgpPathAttrs) LabelStack() *MPLSLabelStack {
 	return s
 }
 
-// SetLabelStack sets the LrMplsLabelStack attribute (RFC 8277 §3).
+// SetLabelStack sets the LrMplsLabelStack attribute (RFC 8277 section 3).
 func (a *BgpPathAttrs) SetLabelStack(stack *MPLSLabelStack) error {
 	if err := a.checkHandle("BgpPathAttrs.SetLabelStack"); err != nil {
 		return err
@@ -783,7 +786,7 @@ func (a *BgpPathAttrs) SetLabelStack(stack *MPLSLabelStack) error {
 
 // ---- MP-BGP (RFC 4760) ----
 
-// MpReachResult carries the MP_REACH_NLRI attribute (RFC 4760 §3).
+// MpReachResult carries the MP_REACH_NLRI attribute (RFC 4760 section 3).
 type MpReachResult struct {
 	FamilyAfi  uint16
 	FamilySafi uint8
@@ -791,7 +794,7 @@ type MpReachResult struct {
 	NlriBytes  []byte
 }
 
-// MpReach reads the MP_REACH_NLRI attribute (RFC 4760 §3). Returns
+// MpReach reads the MP_REACH_NLRI attribute (RFC 4760 section 3). Returns
 // (result, true) when present, (zero, false) otherwise.
 func (a *BgpPathAttrs) MpReach() (MpReachResult, bool, error) {
 	if a == nil || a.ptr == nil {
@@ -814,14 +817,14 @@ func (a *BgpPathAttrs) MpReach() (MpReachResult, bool, error) {
 	}, true, nil
 }
 
-// MpUnreachResult carries the MP_UNREACH_NLRI attribute (RFC 4760 §3).
+// MpUnreachResult carries the MP_UNREACH_NLRI attribute (RFC 4760 section 3).
 type MpUnreachResult struct {
 	FamilyAfi  uint16
 	FamilySafi uint8
 	NlriBytes  []byte
 }
 
-// MpUnreach reads the MP_UNREACH_NLRI attribute (RFC 4760 §3).
+// MpUnreach reads the MP_UNREACH_NLRI attribute (RFC 4760 section 3).
 func (a *BgpPathAttrs) MpUnreach() (MpUnreachResult, bool, error) {
 	if a == nil || a.ptr == nil {
 		return MpUnreachResult{}, false, nil
@@ -841,9 +844,9 @@ func (a *BgpPathAttrs) MpUnreach() (MpUnreachResult, bool, error) {
 	}, true, nil
 }
 
-// ---- OSPF redistrib (RFC 4577 §3) ----
+// ---- OSPF redistrib (RFC 4577 section 3) ----
 
-// SetOspfMetric2 sets the OSPF metric2 attribute (RFC 4577 §3).
+// SetOspfMetric2 sets the OSPF metric2 attribute (RFC 4577 section 3).
 func (a *BgpPathAttrs) SetOspfMetric2(metric uint32) error {
 	if err := a.checkHandle("BgpPathAttrs.SetOspfMetric2"); err != nil {
 		return err
@@ -856,7 +859,7 @@ func (a *BgpPathAttrs) SetOspfMetric2(metric uint32) error {
 	return nil
 }
 
-// OspfMetric2 reads the OSPF metric2 attribute (RFC 4577 §3).
+// OspfMetric2 reads the OSPF metric2 attribute (RFC 4577 section 3).
 func (a *BgpPathAttrs) OspfMetric2() (uint32, bool) {
 	if a == nil || a.ptr == nil {
 		return 0, false
@@ -876,7 +879,7 @@ func (a *BgpPathAttrs) HasOspfMetric2() bool {
 	return C.lr_bgp_path_attrs_has_ospf_metric2(a.ptr) != 0
 }
 
-// SetOspfRouterID sets the OSPF router-id attribute (RFC 4577 §3).
+// SetOspfRouterID sets the OSPF router-id attribute (RFC 4577 section 3).
 func (a *BgpPathAttrs) SetOspfRouterID(routerID uint32) error {
 	if err := a.checkHandle("BgpPathAttrs.SetOspfRouterID"); err != nil {
 		return err
@@ -889,7 +892,7 @@ func (a *BgpPathAttrs) SetOspfRouterID(routerID uint32) error {
 	return nil
 }
 
-// OspfRouterID reads the OSPF router-id attribute (RFC 4577 §3).
+// OspfRouterID reads the OSPF router-id attribute (RFC 4577 section 3).
 func (a *BgpPathAttrs) OspfRouterID() (uint32, bool) {
 	if a == nil || a.ptr == nil {
 		return 0, false
@@ -911,7 +914,8 @@ func (a *BgpPathAttrs) HasOspfRouterID() bool {
 
 // ---- Babel redistrib (RFC 7999 + babel-ext) ----
 
-// SetBabelSeqno sets the Babel seqno attribute (RFC 7999 §3 + babel-ext).
+// SetBabelSeqno sets the Babel seqno attribute (RFC 7999 section 3 +
+// babel-ext).
 func (a *BgpPathAttrs) SetBabelSeqno(seqno uint16) error {
 	if err := a.checkHandle("BgpPathAttrs.SetBabelSeqno"); err != nil {
 		return err
@@ -924,7 +928,7 @@ func (a *BgpPathAttrs) SetBabelSeqno(seqno uint16) error {
 	return nil
 }
 
-// BabelSeqno reads the Babel seqno attribute (RFC 7999 §3 + babel-ext).
+// BabelSeqno reads the Babel seqno attribute (RFC 7999 section 3 + babel-ext).
 func (a *BgpPathAttrs) BabelSeqno() (uint16, bool) {
 	if a == nil || a.ptr == nil {
 		return 0, false
@@ -944,8 +948,8 @@ func (a *BgpPathAttrs) HasBabelSeqno() bool {
 	return C.lr_bgp_path_attrs_has_babel_seqno(a.ptr) != 0
 }
 
-// SetBabelRouterID sets the Babel router-id attribute (RFC 7999 §3
-// + babel-ext — the 64-bit Babel router-id).
+// SetBabelRouterID sets the Babel router-id attribute (RFC 7999 section 3
+// + babel-ext - the 64-bit Babel router-id).
 func (a *BgpPathAttrs) SetBabelRouterID(routerID uint64) error {
 	if err := a.checkHandle("BgpPathAttrs.SetBabelRouterID"); err != nil {
 		return err
@@ -958,7 +962,7 @@ func (a *BgpPathAttrs) SetBabelRouterID(routerID uint64) error {
 	return nil
 }
 
-// BabelRouterID reads the Babel router-id attribute (RFC 7999 §3
+// BabelRouterID reads the Babel router-id attribute (RFC 7999 section 3
 // + babel-ext).
 func (a *BgpPathAttrs) BabelRouterID() (uint64, bool) {
 	if a == nil || a.ptr == nil {
@@ -979,9 +983,9 @@ func (a *BgpPathAttrs) HasBabelRouterID() bool {
 	return C.lr_bgp_path_attrs_has_babel_router_id(a.ptr) != 0
 }
 
-// ---- IGP metric (RFC 4271 §9.1.2.2 step (e)) ----
+// ---- IGP metric (RFC 4271 section 9.1.2.2 step (e)) ----
 
-// SetIgpMetric sets the IGP metric attribute (RFC 4271 §9.1.2.2
+// SetIgpMetric sets the IGP metric attribute (RFC 4271 section 9.1.2.2
 // step (e)).
 func (a *BgpPathAttrs) SetIgpMetric(metric uint32) error {
 	if err := a.checkHandle("BgpPathAttrs.SetIgpMetric"); err != nil {
@@ -995,7 +999,7 @@ func (a *BgpPathAttrs) SetIgpMetric(metric uint32) error {
 	return nil
 }
 
-// IgpMetric reads the IGP metric attribute (RFC 4271 §9.1.2.2
+// IgpMetric reads the IGP metric attribute (RFC 4271 section 9.1.2.2
 // step (e)).
 func (a *BgpPathAttrs) IgpMetric() (uint32, bool) {
 	if a == nil || a.ptr == nil {
@@ -1016,10 +1020,10 @@ func (a *BgpPathAttrs) HasIgpMetric() bool {
 	return C.lr_bgp_path_attrs_has_igp_metric(a.ptr) != 0
 }
 
-// ---- Peer source address (RFC 4271 §6.3) ----
+// ---- Peer source address (RFC 4271 section 6.3) ----
 
 // SetPeerSourceAddress sets the peer-source-address attribute
-// (RFC 4271 §6.3 — the IPv4 (4-byte) or IPv6 (16-byte) source
+// (RFC 4271 section 6.3 - the IPv4 (4-byte) or IPv6 (16-byte) source
 // address of the BGP peer that sent the route).
 func (a *BgpPathAttrs) SetPeerSourceAddress(addr []byte, isIPv6 bool) error {
 	if err := a.checkHandle("BgpPathAttrs.SetPeerSourceAddress"); err != nil {
@@ -1049,7 +1053,7 @@ func (a *BgpPathAttrs) SetPeerSourceAddress(addr []byte, isIPv6 bool) error {
 }
 
 // PeerSourceAddress reads the peer-source-address attribute
-// (RFC 4271 §6.3). Returns (addr, isIPv6, true) when present,
+// (RFC 4271 section 6.3). Returns (addr, isIPv6, true) when present,
 // (nil, false, false) otherwise.
 func (a *BgpPathAttrs) PeerSourceAddress() (addr []byte, isIPv6 bool, ok bool) {
 	if a == nil || a.ptr == nil {

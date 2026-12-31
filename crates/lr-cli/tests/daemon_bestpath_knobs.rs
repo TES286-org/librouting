@@ -9,7 +9,7 @@
 //! each flag parses and the daemon starts, the DSL key reaches the
 //! same place the flag does, and the startup posture names every knob
 //! so an operator can audit at a glance. The status needle is the
-//! wiring proof — a knob that never reached the router would print
+//! wiring proof - a knob that never reached the router would print
 //! its default.
 
 #![cfg(unix)]
@@ -90,7 +90,7 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 }
 
 /// The daemon defaults: every FRR-spelled opt-in off, both RFC 4271
-/// §9.1.2.2 steps on, lr's NEXT_HOP tiebreak on. The startup posture
+/// section 9.1.2.2 steps on, lr's NEXT_HOP tiebreak on. The startup posture
 /// names all six so an operator can audit at a glance.
 #[test]
 fn defaults_show_up_in_status_printout() {
@@ -120,7 +120,7 @@ fn defaults_show_up_in_status_printout() {
 }
 
 /// Every flag pair parses and the startup posture carries the moved
-/// values — the flipped flags reach the router (the status line reads
+/// values - the flipped flags reach the router (the status line reads
 /// the configuration the router was built from).
 #[test]
 fn flags_move_the_posture() {
@@ -155,7 +155,7 @@ fn flags_move_the_posture() {
     );
 }
 
-/// The `.lr` DSL keys reach the same posture the flags do — a
+/// The `.lr` DSL keys reach the same posture the flags do - a
 /// file-driven deployment gets the identical surface.
 #[test]
 fn dsl_keys_move_the_posture() {

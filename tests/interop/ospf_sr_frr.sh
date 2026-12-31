@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # OSPF Segment Routing interop (RFC 8665), both directions:
 #
-# Phase 1 — origination (slice 1): lr-daemon originates the area-scoped
+# Phase 1 - origination (slice 1): lr-daemon originates the area-scoped
 # Router Information LSA (SR-Algorithm + SRGB TLVs) and Extended Prefix
 # Opaque LSAs with Prefix-SID sub-TLVs; FRR's ospfd (segment-routing on,
 # with zebra for the label manager) parses them into its SRDB. The
-# decoded label in FRR's SRDB — SRGB base + SID index — is the
+# decoded label in FRR's SRDB - SRGB base + SID index - is the
 # wire-format gate.
 #
-# Phase 2 — reception (slice 2, kernel-MPLS gated): FRR originates its
+# Phase 2 - reception (slice 2, kernel-MPLS gated): FRR originates its
 # own prefix-SID (10.99.3.0/24 index 200, no-php-flag); lr (sr_receive
-# on) resolves it into Loc-RIB label 16200 and — with install_kernel —
+# on) resolves it into Loc-RIB label 16200 and - with install_kernel -
 # installs the RFC 8660 encap route the kernel actually forwards
 # through.
 #
 #   netns r1: lr-daemon 1.1.1.1, SRGB 16000/8000,
 #             prefix-SID 10.99.2.0/24 index 100 (node)
-#        ↑↓ OSPFv2 multicast over the veth pair
+#        <-> OSPFv2 multicast over the veth pair
 #   netns r2: FRR stack (zebra + ospfd), 2.2.2.2, segment-routing on,
 #             loopback 10.99.3.1/24 with prefix-SID index 200
 #
@@ -45,7 +45,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v unshare >/dev/null 2>&1 || { echo "SKIP: unshare (util-linux) not installed"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -72,7 +72,7 @@ export REPO BIN FRRDIR MODDIR
 
 # FRR gates opaque-LSA handling (and SR) behind its opaque capability;
 # the SRGB reservation additionally needs the kernel's MPLS support
-# (the `mpls_router` module — a host-level operation, same gate as
+# (the `mpls_router` module - a host-level operation, same gate as
 # mpls_lsp.sh). Without kernel MPLS the lab still verifies adjacency
 # and the opaque-LSA exchange; the SRDB label mapping phase skips.
 if [ ! -e /proc/sys/net/mpls/platform_labels ]; then
@@ -96,11 +96,11 @@ if [ -e /proc/sys/net/mpls/platform_labels ]; then
 fi
 export MPLS
 # Whether FRR's own zebra can use the kernel MPLS data plane inside the
-# netns — decided after zebra starts (see below); defaults to off so a
+# netns - decided after zebra starts (see below); defaults to off so a
 # crashy `segment-routing on` never slips through.
 SR_READY=0
 # Whether FRR's SR stack itself came up (label manager reachable,
-# SRDB populated) — decided after the SRDB dump; also initialised so
+# SRDB populated) - decided after the SRDB dump; also initialised so
 # `set -u` never trips on the MPLS=1 fast path.
 SR_UP=0
 export SR_READY SR_UP
@@ -361,7 +361,7 @@ echo "== lr-daemon log =="
 cat "$OUT/r1.log"
 
 fail=0
-# Phase 3 (slice 3, RFC 8665 §6): adjacency segments, both directions.
+# Phase 3 (slice 3, RFC 8665 section 6): adjacency segments, both directions.
 # lr originates an Extended Link Opaque LSA (Opaque Type 8) for its
 # configured adjacency SID 24000; FRR's LSDB + SRDB must carry it.
 # With FRR's SR stack up, FRR originates its own Extended Link LSA
@@ -404,7 +404,7 @@ fi
 
 # Phase 2: lr receives FRR's prefix-SID (RFC 8665 reception). The API
 # `routes` dump must map FRR's 10.99.3.0/24 to label 16200 (base + SID
-# 200), and — with install_kernel — the kernel FIB must carry the RFC
+# 200), and - with install_kernel - the kernel FIB must carry the RFC
 # 8660 encap route.
 if [ "$MPLS" -eq 1 ] && [ "$SR_READY" -eq 1 ] && [ "$SR_UP" -eq 1 ]; then
     echo "== lr reception of FRR's prefix-SID (phase 2) =="
@@ -446,7 +446,7 @@ sleep 0.5
 # The LSDB listing shows the opaque LSAs by Opaque-Type/Id: 4.0.0.0 is
 # our Router Information LSA (SRGB), 7.0.0.1 the Extended Prefix LSA
 # (prefix-SID for 10.99.2.0/24) and 8.0.0.<ifindex> the Extended Link
-# LSA (adjacency SID 24000 — slice 3). Opaque flooding needs only the
+# LSA (adjacency SID 24000 - slice 3). Opaque flooding needs only the
 # opaque capability, so the type-8 check runs ungated.
 if ! grep -q "4.0.0.0" "$OUT/lsdb.txt" || ! grep -q "7.0.0.1" "$OUT/lsdb.txt"; then
     echo "FAIL: FRR's LSDB does not hold lr's RI (4.0.0.0) and Extended Prefix (7.0.0.1) LSAs"

@@ -1,21 +1,22 @@
-"""OSPF structured types — Link State Retransmission List, LSDB, LSA
+"""OSPF structured types - Link State Retransmission List, LSDB, LSA
 box, LSA header, External-LSA destination.
 
-Mirrors the ``lr_ospf`` Rust crate's pub modules (RFC 2328 §13 /
-§13.5 / §13.6 / §13.7) and the C ABI surface in ``lr_ffi.h``
+Mirrors the ``lr_ospf`` Rust crate's pub modules (RFC 2328 section 13 /
+section 13.5 / section 13.6 / section 13.7) and the C ABI surface in
+``lr_ffi.h``
 (``lr_ospf_retransmit_*``, ``lr_ospf_lsdb_*``, ``lr_ospf_lsa_*``,
 ``lr_ospf_external_*``). Each class wraps an opaque C ABI handle and
 owns its lifetime through ``__del__`` / ``close()`` /
 context-manager protocols. The class surface mirrors the Rust API
 hierarchy:
 
-* :class:`OspfLsaHeader`       — ``lr_ospf::lsa::LsaHeader``
-* :class:`OspfLsaKey`          — ``lr_ospf::lsa::LsaKey``
-* :class:`OspfLsa`             — ``lr_ospf::lsa::Lsa`` (boxed handle)
-* :class:`OspfLsdb`            — ``lr_ospf::lsdb::Lsdb``
-* :class:`OspfRetransmitList`  — ``lr_ospf::retransmit::LinkStateRetransmissionList``
-* :class:`OspfExternalDest`    — ``lr_ospf::external::ExternalDestination``
-* :class:`OspfLsaArray`        — flat C array returned by ``poll`` /
+* :class:`OspfLsaHeader`       - ``lr_ospf::lsa::LsaHeader``
+* :class:`OspfLsaKey`          - ``lr_ospf::lsa::LsaKey``
+* :class:`OspfLsa`             - ``lr_ospf::lsa::Lsa`` (boxed handle)
+* :class:`OspfLsdb`            - ``lr_ospf::lsdb::Lsdb``
+* :class:`OspfRetransmitList`  - ``lr_ospf::retransmit::LinkStateRetransmissionList``
+* :class:`OspfExternalDest`    - ``lr_ospf::external::ExternalDestination``
+* :class:`OspfLsaArray`        - flat C array returned by ``poll`` /
   ``refresh_due`` / ``age_out`` (the array owns every contained LSA;
   freeing it frees every LSA + the array storage)
 """
@@ -29,9 +30,9 @@ from ._ffi import ffi, get_lib, alloc_bytes, free_bytes, copy_bytes
 from .router import LrError, last_error
 
 
-# OSPF external-LSA metric type — RFC 2328 §2.3.
-EXTERNAL_METRIC_TYPE1 = 0  # LR_OSPF_METRIC_TYPE_1 — added to the internal cost.
-EXTERNAL_METRIC_TYPE2 = 1  # LR_OSPF_METRIC_TYPE_2 — compared only against other Type-2.
+# OSPF external-LSA metric type - RFC 2328 section 2.3.
+EXTERNAL_METRIC_TYPE1 = 0  # LR_OSPF_METRIC_TYPE_1 - added to the internal cost.
+EXTERNAL_METRIC_TYPE2 = 1  # LR_OSPF_METRIC_TYPE_2 - compared only against other Type-2.
 
 
 def _check_rc(rc: int, what: str) -> None:
@@ -40,14 +41,14 @@ def _check_rc(rc: int, what: str) -> None:
 
 
 # ----------------------------------------------------------------------
-# OSPF LSA header + key value types — mirror lr_ospf::lsa.
+# OSPF LSA header + key value types - mirror lr_ospf::lsa.
 # ----------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
 class OspfLsaHeader:
-    """Fixed-layout 20-byte LSA header (RFC 2328 §A.4.1 for v2,
-    RFC 5340 §A.4.2 for v3)."""
+    """Fixed-layout 20-byte LSA header (RFC 2328 section A.4.1 for v2,
+    RFC 5340 section A.4.2 for v3)."""
 
     ls_age: int
     options: int
@@ -98,7 +99,7 @@ def _hdr_from_c(c) -> OspfLsaHeader:
 
 
 # ----------------------------------------------------------------------
-# OspfLsa — owned handle to one lr_ospf::lsa::Lsa instance.
+# OspfLsa - owned handle to one lr_ospf::lsa::Lsa instance.
 # ----------------------------------------------------------------------
 
 
@@ -107,7 +108,7 @@ class OspfLsa:
 
     Construct with :meth:`new`. Read fields via :meth:`header`,
     :meth:`body`, :meth:`to_wire`, :meth:`key`. Finalize the checksum
-    via :meth:`finalize` (RFC 2328 §12.1).
+    via :meth:`finalize` (RFC 2328 section 12.1).
     """
 
     def __init__(self) -> None:
@@ -180,13 +181,13 @@ class OspfLsa:
 
     def finalize(self) -> None:
         """Compute and store the LSA checksum and length in place
-        (RFC 2328 §12.1)."""
+        (RFC 2328 section 12.1)."""
         _check_rc(get_lib().lr_ospf_lsa_finalize(self._ptr),
                   "lr_ospf_lsa_finalize")
 
     def checksum_ok(self) -> bool:
         """True when the LSA's checksum field validates against the body
-        (RFC 2328 §13.1 (1) — verify the LSA checksum)."""
+        (RFC 2328 section 13.1 (1) - verify the LSA checksum)."""
         return bool(get_lib().lr_ospf_lsa_handle_checksum_ok(self._ptr))
 
     def key(self) -> OspfLsaKey:
@@ -199,7 +200,7 @@ class OspfLsa:
 
 
 # ----------------------------------------------------------------------
-# OspfLsaArray — flat C array of LSA handles returned by poll /
+# OspfLsaArray - flat C array of LSA handles returned by poll /
 # refresh_due / age_out. The array owns every contained LSA.
 # ----------------------------------------------------------------------
 
@@ -207,7 +208,7 @@ class OspfLsa:
 class OspfLsaArray:
     """An owned C array of LSA handles. ``close()`` frees the array AND
     every LSA inside it via ``lr_ospf_lsa_array_free``. Use
-    :meth:`at` to borrow an individual LSA — do not call ``close()``
+    :meth:`at` to borrow an individual LSA - do not call ``close()``
     on the borrowed LSA, the array owns it."""
 
     def __init__(self) -> None:
@@ -241,7 +242,7 @@ class OspfLsaArray:
 
     def at(self, i: int) -> Optional[OspfLsa]:
         """Return a *borrowed* LSA handle for index ``i`` (no allocation).
-        The returned LSA aliases the array storage — do not call
+        The returned LSA aliases the array storage - do not call
         ``close()`` on it. Out-of-bounds indices return ``None``."""
         if i < 0 or i >= self._count or self._ptr == ffi.NULL:
             return None
@@ -252,13 +253,13 @@ class OspfLsaArray:
 
 
 # ----------------------------------------------------------------------
-# OspfLsdb — owned handle to one area link-state database.
+# OspfLsdb - owned handle to one area link-state database.
 # ----------------------------------------------------------------------
 
 
 class OspfLsdb:
     """An owned handle to one ``lr_ospf::lsdb::Lsdb`` area link-state
-    database (RFC 2328 §12)."""
+    database (RFC 2328 section 12)."""
 
     def __init__(self) -> None:
         self._ptr = ffi.NULL
@@ -360,16 +361,16 @@ class OspfLsdb:
 
 
 # ----------------------------------------------------------------------
-# OspfRetransmitList — per-neighbor LSA retransmission list
-# (RFC 2328 §13.5/§13.6/§13.7).
+# OspfRetransmitList - per-neighbor LSA retransmission list
+# (RFC 2328 section 13.5/section 13.6/section 13.7).
 # ----------------------------------------------------------------------
 
 
 class OspfRetransmitList:
     """An owned handle to one per-neighbor LSA retransmission list
-    (RFC 2328 §13.5). Every LSA we flood to a neighbor is recorded
-    here; the LS-Acknowledgment handler drains it (§13.7); the poll
-    loop re-floods aged entries (§13.6)."""
+    (RFC 2328 section 13.5). Every LSA we flood to a neighbor is recorded
+    here; the LS-Acknowledgment handler drains it (section 13.7); the poll
+    loop re-floods aged entries (section 13.6)."""
 
     def __init__(self) -> None:
         self._ptr = ffi.NULL
@@ -408,8 +409,8 @@ class OspfRetransmitList:
             self._ptr, key.ls_type, key.link_state_id, key.advertising_router))
 
     def record_flood(self, lsa: OspfLsa, now_ms: int) -> None:
-        """Record `lsa` on the list stamped at `now_ms` (§13.5 step 5).
-        The list takes ownership of the LSA handle — do not close it
+        """Record `lsa` on the list stamped at `now_ms` (section 13.5 step 5).
+        The list takes ownership of the LSA handle - do not close it
         after a successful call."""
         if lsa._ptr == ffi.NULL or not lsa._owns:
             raise LrError("OspfRetransmitList.record_flood: LSA handle is empty or borrowed")
@@ -427,13 +428,13 @@ class OspfRetransmitList:
         get_lib().lr_ospf_retransmit_clear(self._ptr)
 
     def apply_acks(self, acks: List[OspfLsaHeader]) -> int:
-        """Drain `acks` from the list (§13.7). Returns the number of
-        entries actually removed — useful for diagnostics when an ack
+        """Drain `acks` from the list (section 13.7). Returns the number of
+        entries actually removed - useful for diagnostics when an ack
         references an LSA we never flooded (a stray / duplicate ack
-        per §13.7 step 5).
+        per section 13.7 step 5).
 
         Matching is by LSA identity (type / LS-ID / advertising router),
-        NOT by sequence number — §13.7 step 5 allows the receiver to
+        NOT by sequence number - section 13.7 step 5 allows the receiver to
         acknowledge an older instance."""
         if not acks:
             return 0
@@ -452,7 +453,7 @@ class OspfRetransmitList:
 
     def poll(self, now_ms: int, rxmt_interval_ms: int) -> OspfLsaArray:
         """Return the LSAs whose `now_ms - last_sent_ms >=
-        rxmt_interval_ms` (§13.6). The returned LSAs are NOT removed
+        rxmt_interval_ms` (section 13.6). The returned LSAs are NOT removed
         from the list; their `last_sent_ms` is bumped to `now_ms` so
         the next cycle waits another full interval. The returned array
         owns every contained LSA; free it via OspfLsaArray.close()."""
@@ -465,13 +466,13 @@ class OspfRetransmitList:
 
 
 # ----------------------------------------------------------------------
-# OspfExternalDest — owned handle to one AS-external-LSA destination.
+# OspfExternalDest - owned handle to one AS-external-LSA destination.
 # ----------------------------------------------------------------------
 
 
 class OspfExternalDest:
     """An owned handle to one AS-external-LSA destination (RFC 2328
-    §2.3 and §A.4.5)."""
+    section 2.3 and section A.4.5)."""
 
     def __init__(self) -> None:
         self._ptr = ffi.NULL
@@ -510,7 +511,7 @@ class OspfExternalDest:
     def new_v6(cls, prefix_addr: bytes, prefix_len: int, metric: int,
                metric_type: int = EXTERNAL_METRIC_TYPE1) -> "OspfExternalDest":
         """Construct a Type-1 external destination for an IPv6 prefix
-        (RFC 5340 §4.4.1 — AS-external-LSA carries a v6 prefix).
+        (RFC 5340 section 4.4.1 - AS-external-LSA carries a v6 prefix).
         ``prefix_addr`` must be 16 bytes."""
         if len(prefix_addr) != 16:
             raise LrError(f"prefix_addr must be 16 bytes for v6, got {len(prefix_addr)}")
@@ -524,7 +525,7 @@ class OspfExternalDest:
         return out
 
     def set_forwarding_addr_v4(self, addr: int) -> None:
-        """Set the IPv4 forwarding address (RFC 2328 §2.3). When set,
+        """Set the IPv4 forwarding address (RFC 2328 section 2.3). When set,
         traffic for the prefix is forwarded directly to the FA rather
         than to the ASBR. Pass 0 to clear."""
         _check_rc(get_lib().lr_ospf_external_dest_set_forwarding_addr(
@@ -537,7 +538,7 @@ class OspfExternalDest:
             "lr_ospf_external_dest_set_route_tag")
 
     def set_p_bit(self, p: int) -> None:
-        """Set the P-bit (RFC 2328 §A.4.5). When 0, the LSA is not
+        """Set the P-bit (RFC 2328 section A.4.5). When 0, the LSA is not
         translated into a Type-7 by NSSA area border routers."""
         _check_rc(get_lib().lr_ospf_external_dest_set_p_bit(
             self._ptr, int(p)),
@@ -578,7 +579,7 @@ class OspfExternalDest:
 
 class OspfV3ExternalDest:
     """An owned handle to one OSPFv3 AS-external-LSA destination
-    (RFC 5340 §4.4.3.6 / §A.4.7) — the v3 counterpart of
+    (RFC 5340 section 4.4.3.6 / section A.4.7) - the v3 counterpart of
     :class:`OspfExternalDest`. The v3 plane carries IPv6 prefixes
     only and the forwarding address is an IPv6 16-byte array."""
 
@@ -617,8 +618,8 @@ class OspfV3ExternalDest:
         return out
 
     def set_forwarding_addr(self, addr: bytes) -> None:
-        """Set the IPv6 forwarding address (RFC 5340 §A.4.7 ``F``
-        bit). Must be a global IPv6 address — unspecified and
+        """Set the IPv6 forwarding address (RFC 5340 section A.4.7 ``F``
+        bit). Must be a global IPv6 address - unspecified and
         link-local values are illegal and the router rejects the
         redistribute call when set. ``addr`` must be 16 bytes. Pass
         16 zero bytes to clear (or use :meth:`clear_forwarding_addr`
@@ -637,7 +638,7 @@ class OspfV3ExternalDest:
             "lr_ospf_v3_external_dest_clear_forwarding_addr")
 
     def set_route_tag(self, tag: int) -> None:
-        """Set the external route tag (RFC 5340 §A.4.7 ``T`` bit)."""
+        """Set the external route tag (RFC 5340 section A.4.7 ``T`` bit)."""
         _check_rc(get_lib().lr_ospf_v3_external_dest_set_route_tag(
             self._ptr, int(tag)),
             "lr_ospf_v3_external_dest_set_route_tag")
@@ -681,8 +682,8 @@ class OspfV3ExternalDest:
 
 
 # ----------------------------------------------------------------------
-# OSPF area type — value type mirroring lr_router::OspfAreaType
-# (RFC 2328 §3.6 stub areas; RFC 3101 NSSA). The Rust enum is ``Copy``
+# OSPF area type - value type mirroring lr_router::OspfAreaType
+# (RFC 2328 section 3.6 stub areas; RFC 3101 NSSA). The Rust enum is ``Copy``
 # and the C ABI represents it as a small ``#[repr(C)]`` struct passed
 # by value, so the Python wrapper is a plain value class (no opaque
 # handle, no finaliser). Construct via the classmethod factories
@@ -711,7 +712,7 @@ _AREA_KIND_NAMES = {
 
 
 class OspfAreaType:
-    """OSPF area type policy (RFC 2328 §3.6 / RFC 3101) — value type
+    """OSPF area type policy (RFC 2328 section 3.6 / RFC 3101) - value type
     wrapping ``lr_ospf_area_type_t``.
 
     The class is a thin Python value wrapper: every instance holds an
@@ -752,16 +753,16 @@ class OspfAreaType:
 
     @classmethod
     def normal(cls) -> "OspfAreaType":
-        """Regular area — type-3 / type-4 summaries and type-5
-        externals flow freely (RFC 2328 §3.6)."""
+        """Regular area - type-3 / type-4 summaries and type-5
+        externals flow freely (RFC 2328 section 3.6)."""
         return cls._from_c(get_lib().lr_ospf_area_type_normal())
 
     @classmethod
     def stub(cls, default_metric: int) -> "OspfAreaType":
-        """Stub area (RFC 2328 §3.6): no type-5 / type-4 LSAs enter;
+        """Stub area (RFC 2328 section 3.6): no type-5 / type-4 LSAs enter;
         border routers inject a type-3 summary default
         (``0.0.0.0/0``) with ``default_metric``. Summaries are
-        imported — for the "totally stubby" variant use
+        imported - for the "totally stubby" variant use
         :meth:`stub_no_summary`."""
         return cls._from_c(get_lib().lr_ospf_area_type_stub(int(default_metric)))
 
@@ -773,7 +774,7 @@ class OspfAreaType:
 
     @classmethod
     def nssa(cls, default_metric: int) -> "OspfAreaType":
-        """Not-So-Stubby area (RFC 3101 §2.7): like stub, but
+        """Not-So-Stubby area (RFC 3101 section 2.7): like stub, but
         internal ASBRs may redistribute externals as area-scoped
         type-7 LSAs, which the elected border router translates into
         type-5s for the rest of the AS."""
@@ -813,7 +814,7 @@ class OspfAreaType:
 
     @property
     def is_stubby(self) -> bool:
-        """``True`` for stub or NSSA — type-5 / type-4 LSAs are
+        """``True`` for stub or NSSA - type-5 / type-4 LSAs are
         refused."""
         return bool(get_lib().lr_ospf_area_type_is_stubby(self._t[0]))
 
@@ -854,18 +855,18 @@ class OspfAreaType:
 
 @dataclass(frozen=True)
 class OspfRouterLsaFlags:
-    """The Router-LSA body flags (RFC 2328 §A.4.2 V/E/B bits) the
+    """The Router-LSA body flags (RFC 2328 section A.4.2 V/E/B bits) the
     router should advertise for an area, derived from its current
     state. Mirrors ``lr_ospf::origination::RouterLsaFlags`` (and
     ``DefaultRouter::ospf_router_lsa_flags``).
 
-    * :attr:`virtual_link` — the router is an endpoint of a virtual
-      link whose transit area is the queried area (§15: the V-bit
+    * :attr:`virtual_link` - the router is an endpoint of a virtual
+      link whose transit area is the queried area (section 15: the V-bit
       rides the transit area's Router-LSA).
-    * :attr:`asbr` — at least one AS-external redistribution intent
-      exists (the ASBR condition — §12.4.1.1).
-    * :attr:`border` — the router is attached to more than one
-      OSPFv2 area (the ABR condition — §12.4.1).
+    * :attr:`asbr` - at least one AS-external redistribution intent
+      exists (the ASBR condition - section 12.4.1.1).
+    * :attr:`border` - the router is attached to more than one
+      OSPFv2 area (the ABR condition - section 12.4.1).
     """
 
     virtual_link: bool

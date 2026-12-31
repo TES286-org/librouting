@@ -1,20 +1,20 @@
-//! `cargo bench -p lr-policy --bench safety_check` — measure the
+//! `cargo bench -p lr-policy --bench safety_check` - measure the
 //! per-route cost of the safety net (`SafetyNet::check`), the gate
 //! the daemon runs ahead of every imported route.
 //!
-//! The import-pipeline bench measures the DSL eval → RIB pipeline;
-//! this bench isolates the invariant gate that runs before it — the
+//! The import-pipeline bench measures the DSL eval -> RIB pipeline;
+//! this bench isolates the invariant gate that runs before it - the
 //! surface the daemon pays on every UPDATE regardless of policy
 //! shape. The route shape mirrors what the FSM hands the net after
 //! normalization: ORIGIN, a 4-byte AS_PATH, NEXT_HOP, MED,
-//! LOCAL_PREF and COMMUNITIES — the attribute set a typical
+//! LOCAL_PREF and COMMUNITIES - the attribute set a typical
 //! Internet route carries.
 //!
 //! Two shapes:
-//! * `clean` — the happy path every well-formed route takes. All
+//! * `clean` - the happy path every well-formed route takes. All
 //!   gates armed, no violation fires. The dominant cost in the
 //!   daemon: a full-table feed runs it once per learned route.
-//! * `as_loop` — the route's AS_PATH contains the local AS, so the
+//! * `as_loop` - the route's AS_PATH contains the local AS, so the
 //!   loop gates run their counting walk and a violation is built
 //!   (the rejection path formats the key).
 
@@ -83,7 +83,7 @@ fn internet_route(i: u32) -> Route {
     }
 }
 
-/// The same route with the local AS inside the AS_PATH — the loop
+/// The same route with the local AS inside the AS_PATH - the loop
 /// gates fire and the rejection path runs.
 fn looped_route(i: u32) -> Route {
     let mut r = internet_route(i);

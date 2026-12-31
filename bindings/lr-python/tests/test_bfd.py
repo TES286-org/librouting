@@ -1,4 +1,4 @@
-"""BFD Control packet wire codec tests (RFC 5880 §4.1).
+"""BFD Control packet wire codec tests (RFC 5880 section 4.1).
 
 Mirrors the C ABI tests in crates/lr-ffi/src/bfd.rs and the Go tests
 in bindings/lr-go/bfd_test.go.
@@ -96,7 +96,7 @@ def test_decode_rejects_empty():
         raise AssertionError("expected LrError on empty input")
 
 
-# ---- BFD AuthType readers (RFC 5880 §8 IANA codes) ----
+# ---- BFD AuthType readers (RFC 5880 section 8 IANA codes) ----
 
 def test_auth_type_readers_match_rust():
     assert librouting.auth_type_expected_digest_len(librouting.AUTH_TYPE_KEYED_MD5) == 16
@@ -190,7 +190,7 @@ def test_packet_set_auth_simple_password_round_trip():
         p.set_auth(s)
         assert p.auth_present
 
-        # set_auth consumed `s` — its close() / __del__ must be a no-op.
+        # set_auth consumed `s` - its close() / __del__ must be a no-op.
         s.close()
 
         sec = p.auth()
@@ -244,7 +244,7 @@ def test_keyed_auth_auth_section_for_tx():
 
 def test_keyed_auth_end_to_end_sign_and_verify_md5():
     """End-to-end: build a packet + auth section, encode, sign, decode,
-    verify — mirrors the Rust-side `sign_and_verify_round_trip_md5`
+    verify - mirrors the Rust-side `sign_and_verify_round_trip_md5`
     test in `keyed_auth.rs`."""
     secret = b"0123456789abcdef"
     auth = librouting.BfdKeyedAuth.new(librouting.AUTH_ALGO_KEYED_MD5, 7, secret)
@@ -255,26 +255,26 @@ def test_keyed_auth_end_to_end_sign_and_verify_md5():
             p.set_flags(0b0000_0100)
             sec = auth.auth_section_for_tx()
             p.set_auth(sec)  # consumes `sec`
-            # Encode — the auth section's digest field carries the
+            # Encode - the auth section's digest field carries the
             # shared key at this stage.
             wire = p.encode()
         finally:
             p.close()
 
-        # Sign the encoded packet in place — the last 16 bytes
+        # Sign the encoded packet in place - the last 16 bytes
         # (MD5 digest) are replaced with the computed hash.
         buf = bytearray(wire)
         auth.sign_packet(buf)
 
-        # Decode the signed packet — the auth section's `data` field
+        # Decode the signed packet - the auth section's `data` field
         # now carries the received digest.
         dec = librouting.decode_bfd_packet(bytes(buf))
         try:
             sec_out = dec.auth()
             assert sec_out is not None
             try:
-                # Verify the inbound packet — should authenticate
-                # (first packet, AuthSeqKnown=0 → accept any sequence).
+                # Verify the inbound packet - should authenticate
+                # (first packet, AuthSeqKnown=0 -> accept any sequence).
                 assert auth.verify_inbound(bytes(buf), sec_out, 3)
                 assert auth.rcv_auth_seq_known
             finally:

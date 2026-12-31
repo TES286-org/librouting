@@ -10,12 +10,12 @@
 //! These methods live on [`crate::capabilities::Capability`] but are
 //! split into their own file so the core RFC 5492 / 4760 / 4893 / 7911
 //! / 4724 / 9494 surface stays readable. The file is included from
-//! `capabilities.rs` via `mod capabilities_extra;` — the methods are
+//! `capabilities.rs` via `mod capabilities_extra;` - the methods are
 //! `impl Capability` blocks, so callers see one type.
 
 use crate::capabilities::{Capability, CapabilityCode};
 
-/// One RFC 5291 §3 ORF entry: `(afi, safi, list of (orf_type,
+/// One RFC 5291 section 3 ORF entry: `(afi, safi, list of (orf_type,
 /// send_recv_mode))`. The send/recv mode is 1 = RECEIVE (willing to
 /// receive ORF entries from peer), 2 = SEND (wants to send ORF
 /// entries), 3 = BOTH.
@@ -74,12 +74,12 @@ impl core::fmt::Display for SoftwareVersionEncoding {
 }
 
 impl Capability {
-    /// RFC 5291 §3 ORF capability (code 3). The value is a sequence of
+    /// RFC 5291 section 3 ORF capability (code 3). The value is a sequence of
     /// per-address-family entries:
     ///
     /// ```text
     /// +---+---+---+---+---+---+
-    /// | AFI (2) | R | SAFI | N | N × <Type:1, Send/Recv:1>
+    /// | AFI (2) | R | SAFI | N | N x <Type:1, Send/Recv:1>
     /// +---+---+---+---+---+---+
     /// ```
     ///
@@ -139,18 +139,18 @@ impl Capability {
         Some(out)
     }
 
-    /// RFC 8654 §3 Extended Message capability (code 6). The value is
-    /// empty — presence alone signals that the speaker can send and
+    /// RFC 8654 section 3 Extended Message capability (code 6). The value is
+    /// empty - presence alone signals that the speaker can send and
     /// receive BGP messages up to 65535 octets (the per-message length
     /// field is 2 bytes; without this capability the ceiling is 4096
-    /// per RFC 4271 §4.1).
+    /// per RFC 4271 section 4.1).
     pub fn extended_message() -> Self {
         Self::new(CapabilityCode::ExtendedMessage, Vec::new())
     }
 
     /// True when the capability carries an Extended Message
-    /// advertisement. The value field is ignored on reception — RFC
-    /// 8654 §3 defines the capability with `Capability Length 0`; a
+    /// advertisement. The value field is ignored on reception - RFC
+    /// 8654 section 3 defines the capability with `Capability Length 0`; a
     /// peer that ships bytes anyway is in violation but not harmful,
     /// so the negotiation accepts the capability whenever the code
     /// matches (mirrors FRR's `bgp_capability_ext_message` which
@@ -159,7 +159,7 @@ impl Capability {
         self.code == CapabilityCode::ExtendedMessage
     }
 
-    /// RFC 9234 §4.1 BGP Role capability (code 9). The value is
+    /// RFC 9234 section 4.1 BGP Role capability (code 9). The value is
     /// exactly one octet encoding the speaker's role for this
     /// session:
     ///
@@ -172,12 +172,12 @@ impl Capability {
     /// | 4 | Peer (Lateral Peer) |
     ///
     /// The "strict" mode is a local policy, not a wire field: RFC
-    /// 9234 §4.2 says an operator may require receipt of the peer's
+    /// 9234 section 4.2 says an operator may require receipt of the peer's
     /// role capability and reject the session with the Role Mismatch
     /// NOTIFICATION when it is absent. It is carried in
     /// [`crate::peer::PeerConfig::bgp_role`] alongside the role and
-    /// never encoded here. The role octet is stored verbatim —
-    /// RFC 9234 §4.1 defines no mask, and a value with high bits set
+    /// never encoded here. The role octet is stored verbatim -
+    /// RFC 9234 section 4.1 defines no mask, and a value with high bits set
     /// is not a role this speaker may claim on the wire.
     pub fn bgp_role(role: u8) -> Self {
         Self::new(CapabilityCode::BgpRole, vec![role])
@@ -185,11 +185,11 @@ impl Capability {
 
     /// Decode the RFC 9234 BGP Role capability into its one-octet
     /// role value, verbatim. Returns `None` when the value is not
-    /// exactly one octet — RFC 9234 §4.1 fixes the length at 1, and
+    /// exactly one octet - RFC 9234 section 4.1 fixes the length at 1, and
     /// accepting a longer value would make the role ambiguous. The
     /// octet is not masked: the RFC 9234 role table has no spare high
     /// bits to discard, so a value outside the table stays outside
-    /// it and the §4.2 role pairing rejects the session (masking
+    /// it and the section 4.2 role pairing rejects the session (masking
     /// would alias `0x10` onto Provider and smuggle a bogus role past
     /// the Role Mismatch check).
     pub fn as_bgp_role(&self) -> Option<u8> {
@@ -215,7 +215,7 @@ impl Capability {
     /// values whose trailing length byte does not match the
     /// remaining bytes.
     ///
-    /// The capability length is a single octet (RFC 5492 §3), so the
+    /// The capability length is a single octet (RFC 5492 section 3), so the
     /// two strings share 253 octets. Long strings are truncated on a
     /// UTF-8 character boundary; the hostname is kept in full before
     /// the domain is shortened.
@@ -238,7 +238,7 @@ impl Capability {
     /// the capability is refused).
     ///
     /// The strings are peer-supplied, so every character can appear
-    /// in them — including controls and non-ASCII. The daemon escapes
+    /// in them - including controls and non-ASCII. The daemon escapes
     /// both when rendering operator output (see `lr-cli`'s
     /// `display_escape` module), which keeps the information the peer
     /// sent instead of dropping the whole capability.
@@ -264,7 +264,7 @@ impl Capability {
     }
 
     /// draft-ietf-idr-bgp-bfd-strict-mode-19 BFD Strict-Mode capability
-    /// (code 74). The value is empty — presence alone signals that the
+    /// (code 74). The value is empty - presence alone signals that the
     /// speaker does not fall back to the hold timer when BFD is down:
     /// the session stays down until BFD reports Up.
     pub fn bfd_strict_mode() -> Self {
@@ -317,10 +317,10 @@ impl Capability {
     /// Returns `None` for an empty value (the latest draft calls this
     /// an encoding error and says to ignore the capability) or when
     /// the selected slice is not valid UTF-8. The string is
-    /// peer-supplied, so every character can appear in it — the
+    /// peer-supplied, so every character can appear in it - the
     /// daemon escapes it when rendering operator output rather than
-    /// dropping the capability. The ambiguous case — a latest-form
-    /// string whose first octet happens to equal `len - 1` — is
+    /// dropping the capability. The ambiguous case - a latest-form
+    /// string whose first octet happens to equal `len - 1` - is
     /// resolved in favour of the draft-11 form, the same tie-break
     /// FRR uses.
     pub fn as_software_version(&self) -> Option<String> {
@@ -340,7 +340,7 @@ impl Capability {
     /// draft-ietf-idr-addpath-paths-limit-00 PATHS-LIMIT capability
     /// (code 76). The value is a sequence of 5-byte tuples
     /// `<AFI:2, SAFI:1, Paths-Limit:2>`. The draft scopes the
-    /// capability to AddPath-negotiated families — a peer that ships
+    /// capability to AddPath-negotiated families - a peer that ships
     /// the capability without AddPath is ignored (the extension
     /// module enforces that).
     pub fn paths_limit(families: &[(u16, u8, u16)]) -> Self {
@@ -372,7 +372,7 @@ impl Capability {
     }
 
     /// draft-ietf-idr-linklocal-capability-06 Link-Local Next Hop
-    /// capability (code 77). The value is empty — presence alone
+    /// capability (code 77). The value is empty - presence alone
     /// signals that the speaker can accept a link-local IPv6
     /// next-hop in MP_REACH_NLRI for the negotiated families. The
     /// actual next-hop data rides MP_REACH_NLRI's Next Hop field
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn orf_rejects_truncated_header_and_partial_types() {
-        // 3 bytes — header needs 5.
+        // 3 bytes - header needs 5.
         let cap = Capability::new(CapabilityCode::Orf, vec![0, 1, 0]);
         assert!(cap.as_orf().is_none());
 
@@ -478,7 +478,7 @@ mod tests {
         assert_eq!(cap.as_bgp_role(), Some(0));
     }
 
-    /// RFC 9234 §4.1 fixes the value length at 1 octet. A longer
+    /// RFC 9234 section 4.1 fixes the value length at 1 octet. A longer
     /// value is not a valid role capability and is refused rather
     /// than silently truncated.
     #[test]
@@ -491,10 +491,10 @@ mod tests {
         assert!(cap.as_bgp_role().is_none());
     }
 
-    /// The role octet is decoded verbatim: RFC 9234 §4.1 has no mask,
-    /// so a value with high bits set is not a role from the §3 table.
+    /// The role octet is decoded verbatim: RFC 9234 section 4.1 has no mask,
+    /// so a value with high bits set is not a role from the section 3 table.
     /// It is not aliased onto a real role (masking `0x13` to Customer
-    /// would smuggle a bogus role past the §4.2 Role Mismatch check);
+    /// would smuggle a bogus role past the section 4.2 Role Mismatch check);
     /// `OtcRole::from_bgp_role_value` rejects it, and the role
     /// pairing in `extensions::bgp_role::validate` fails the session.
     #[test]
@@ -546,7 +546,7 @@ mod tests {
     }
 
     /// The capability value is `2 + hostname + domain` and the RFC 5492
-    /// §3 length is one octet: 253 octets total for the two strings.
+    /// section 3 length is one octet: 253 octets total for the two strings.
     /// The hostname takes priority and a character boundary is kept.
     #[test]
     fn fqdn_total_value_never_exceeds_255_octets() {
@@ -579,7 +579,7 @@ mod tests {
         // 252 one-byte characters + a two-byte character cannot fit in
         // the 253-octet budget; the two-byte character is dropped whole.
         let mut hostname = "a".repeat(252);
-        hostname.push('é');
+        hostname.push('\u{e9}');
         let cap = Capability::fqdn(&hostname, "");
         assert_eq!(cap.value.len(), 254); // 2 + 252
         let (h, d) = cap.as_fqdn().unwrap();
@@ -589,7 +589,7 @@ mod tests {
 
     #[test]
     fn fqdn_rejects_truncated_length_and_bad_utf8() {
-        // Empty value — at least the hostname length byte is required.
+        // Empty value - at least the hostname length byte is required.
         let cap = Capability::new(CapabilityCode::Fqdn, vec![]);
         assert!(cap.as_fqdn().is_none());
 
@@ -606,10 +606,10 @@ mod tests {
         assert!(cap.as_fqdn().is_none());
     }
 
-    /// A peer-supplied hostname or domain can carry any character —
+    /// A peer-supplied hostname or domain can carry any character -
     /// the strings reach operator output through the daemon's
     /// display escape, which renders controls and non-ASCII as
-    /// `\u{…}` spellings. The decoder keeps the string (and the
+    /// `\u{...}` spellings. The decoder keeps the string (and the
     /// information it carries); only invalid UTF-8 is refused.
     #[test]
     fn fqdn_decodes_control_characters_verbatim() {
@@ -645,13 +645,13 @@ mod tests {
         let value = vec![1, 0x1b, 0];
         let cap = Capability::new(CapabilityCode::Fqdn, value);
         assert_eq!(cap.as_fqdn(), Some(("\u{1b}".to_string(), String::new())));
-        let cap = Capability::fqdn("edge-1", "例え.net");
+        let cap = Capability::fqdn("edge-1", "\u{4f8b}\u{3048}.net");
         assert_eq!(
             cap.as_fqdn(),
-            Some(("edge-1".to_string(), "例え.net".to_string()))
+            Some(("edge-1".to_string(), "\u{4f8b}\u{3048}.net".to_string()))
         );
 
-        // The honest shape — plain ASCII — still decodes.
+        // The honest shape - plain ASCII - still decodes.
         let cap = Capability::fqdn("edge-1", "example.net");
         assert_eq!(
             cap.as_fqdn(),
@@ -713,7 +713,7 @@ mod tests {
         );
     }
 
-    /// draft-18 §3: the length must be greater than zero; a zero
+    /// draft-18 section 3: the length must be greater than zero; a zero
     /// length is an encoding error and the capability is ignored.
     #[test]
     fn software_version_empty_value_is_ignored() {
@@ -736,7 +736,7 @@ mod tests {
         // A 2-byte character straddling the 64-byte limit must be
         // dropped whole, leaving 63 bytes of valid UTF-8.
         let mut s = "a".repeat(63);
-        s.push('é'); // 2 bytes in UTF-8
+        s.push('\u{e9}'); // 2 bytes in UTF-8
         let cap = Capability::software_version(&s);
         assert_eq!(cap.value.len(), 63);
         assert_eq!(cap.as_software_version(), Some("a".repeat(63)));
@@ -755,7 +755,7 @@ mod tests {
 
     /// The version string is rendered into operator output like the
     /// FQDN strings, so it can carry any character: the daemon's
-    /// display escape renders the odd ones as `\u{…}` spellings.
+    /// display escape renders the odd ones as `\u{...}` spellings.
     #[test]
     fn software_version_decodes_control_characters_verbatim() {
         // A forged newline + "error:" line: decodes, and the render
@@ -846,7 +846,7 @@ mod tests {
     }
 
     /// A peer that ships the new capability codes through the
-    /// generic OPEN decoder must round-trip them — the decoder
+    /// generic OPEN decoder must round-trip them - the decoder
     /// stores the raw value, and the typed accessors recover it.
     /// This is the property the daemon's OPEN handler relies on
     /// when it walks the peer's capabilities after `decode_set`.

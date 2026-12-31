@@ -5,7 +5,7 @@
 //! its Adj-RIB-Out, and an IMMEDIATE update must re-advertise the
 //! family so the new filter takes effect. The router also withholds the
 //! initial dump for a family until the peer's ORF (or a plain
-//! ROUTE-REFRESH) arrives, per RFC 5291 §6.
+//! ROUTE-REFRESH) arrives, per RFC 5291 section 6.
 
 use lr_bgp::message::{AddressPrefixOrf, OrfAction, OrfWhenToRefresh};
 use lr_core::addr::{Asn, IpAddr, Prefix, RouterId};
@@ -29,7 +29,7 @@ fn pump(a: &mut DefaultRouter, ha: SessionHandle, b: &mut DefaultRouter, hb: Ses
     panic!("byte pump did not converge");
 }
 
-/// `mode` is the RFC 5291 §5 Send/Receive value: 1 receive, 2 send,
+/// `mode` is the RFC 5291 section 5 Send/Receive value: 1 receive, 2 send,
 /// 3 both.
 fn bgp_cfg(local_as: u32, peer_as: u32, rid: [u8; 4], local: [u8; 4]) -> SessionConfig {
     SessionConfig::bgp(Asn(local_as), Asn(peer_as), RouterId::from_v4(rid))
@@ -53,11 +53,11 @@ fn has(router: &DefaultRouter, prefix: Prefix) -> bool {
 /// B sends a PERMIT ORF for `10.0.0.0/16` and every more-specific
 /// inside it; A must withhold its initial dump until that ORF arrives,
 /// then advertise only the matching route. A route outside the /16
-/// matches no entry and is withheld (RFC 5291 §6).
+/// matches no entry and is withheld (RFC 5291 section 6).
 ///
 /// The Maxlen-32 spelling covers the more-specifics: with both Minlen
-/// and Maxlen unspecified, RFC 5292 §4 Table 1 row 1 pins an entry to
-/// the NLRI of its own length only (`NLRI.length == ORF.length`) — the
+/// and Maxlen unspecified, RFC 5292 section 4 Table 1 row 1 pins an entry to
+/// the NLRI of its own length only (`NLRI.length == ORF.length`) - the
 /// /16 entry would not match `10.0.0.0/24` at all.
 #[test]
 fn orf_permit_filters_the_peers_adj_rib_out() {
@@ -112,7 +112,7 @@ fn orf_permit_filters_the_peers_adj_rib_out() {
 }
 
 /// A DENY entry blocks the matching route; a route matching no entry is
-/// also withheld (RFC 5291 §6).
+/// also withheld (RFC 5291 section 6).
 #[test]
 fn orf_deny_and_no_match_withhold_routes() {
     let denied = Prefix::new_v4([198, 51, 100, 0], 24);
@@ -180,7 +180,7 @@ fn orf_deny_and_no_match_withhold_routes() {
 }
 
 /// `When-to-refresh = DEFER` stores the entries but withholds the refresh
-/// until a plain ROUTE-REFRESH arrives (RFC 5291 §6).
+/// until a plain ROUTE-REFRESH arrives (RFC 5291 section 6).
 #[test]
 fn orf_defer_waits_for_a_plain_refresh() {
     let permitted = Prefix::new_v4([10, 0, 0, 0], 24);

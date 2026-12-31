@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# BGP aggregation interop: lr-daemon `[[aggregate]]` (RFC 4271 §9.2.2.2)
+# BGP aggregation interop: lr-daemon `[[aggregate]]` (RFC 4271 section 9.2.2.2)
 # against BIRD 2 as the receiver and judge.
 #
 #   BIRD 2 (AS64513, passive listener)
 #     - static 198.51.100.0/24 + 198.51.101.0/24 (the specifics)
 #     - exports them to lr, imports whatever lr sends back
-#        ↑↓ BGP on 127.0.0.1
+#        <-> BGP on 127.0.0.1
 #   lr-daemon (AS64512, connector, [[aggregate]] 198.51.100.0/23)
 #
 # Success criteria (all judged inside BIRD, on the wire):
 #   1. BIRD's table holds 198.51.100.0/23 learned from lr.
 #   2. The route carries ATOMIC_AGGREGATE and AGGREGATOR
-#      (AS64512 + lr's router-id 10.0.0.1) — the exact attributes
-#      RFC 4271 §9.2.2.2 requires on an aggregate.
+#      (AS64512 + lr's router-id 10.0.0.1) - the exact attributes
+#      RFC 4271 section 9.2.2.2 requires on an aggregate.
 #   3. The AS_PATH is exactly the lr AS (a locally originated
 #      aggregate: zeroed Loc-RIB path + eBGP prepend).
 #   4. After BIRD withdraws the specifics (soft reconfig of the
@@ -21,7 +21,7 @@
 #      static protocol.
 #
 # The flags bug this test pins: lr used to encode AGGREGATOR as
-# well-known (0x40) instead of optional transitive (0xC0) — BIRD
+# well-known (0x40) instead of optional transitive (0xC0) - BIRD
 # logged "Malformed aggregator attribute - conflicting flags" and
 # dropped the whole route. Unit tests asserted presence, not wire
 # flags; only a real receiver catches that class of error.
@@ -142,7 +142,7 @@ fi
 ok_withdraw=1
 if [ $ok_route -eq 0 ] && [ $ok_attrs -eq 0 ]; then
     # Rewrite the same config path with an unrelated static route and
-    # signal BIRD — SIGHUP re-reads the file (the classic reconfigure;
+    # signal BIRD - SIGHUP re-reads the file (the classic reconfigure;
     # the session stays Established throughout).
     cat >"$OUT/bird.conf" <<EOF
 log "$OUT/bird.log" all;
@@ -212,6 +212,6 @@ if [ $ok_withdraw -ne 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: aggregate interop — RFC 4271 §9.2.2.2 aggregate accepted and retracted with BIRD 2"
+    echo "PASS: aggregate interop - RFC 4271 section 9.2.2.2 aggregate accepted and retracted with BIRD 2"
 fi
 exit $fail

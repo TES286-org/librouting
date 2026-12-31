@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Babel end-to-end: an Update of an AE the receiver does not apply —
-# AE 3 (link-local IPv6) or an unknown AE — cannot seed the v6
+# Babel end-to-end: an Update of an AE the receiver does not apply -
+# AE 3 (link-local IPv6) or an unknown AE - cannot seed the v6
 # prefix-compression state, so a compressed AE 2 Update that follows
-# installs nothing (RFC 8966 §4.5.2 / §4.1.4).
+# installs nothing (RFC 8966 section 4.5.2 / section 4.1.4).
 #
 # Root cause: the receiver parsed and silently dropped the skipped-AE
 # Update, but not before its Prefix flag had saved the Update's octets
 # into the v6 default-prefix slot. A packet pairing [skipped AE,
 # Prefix flag, prefix X] with [AE 2, Omitted > 0] then expanded the
 # second Update against X and installed a route for a prefix the peer
-# never announced — X's leading octets glued onto the compressed
+# never announced - X's leading octets glued onto the compressed
 # Update's in-band octets. BIRD answers PARSE_IGNORE for both shapes
 # and babeld's default-prefix switch has no AE 3 case, so neither
 # reference lets one encoding's state leak into another's.
@@ -25,12 +25,12 @@
 #   1. No route installs for the poisoned expansion fd10:2:8601:1e00::/64
 #      (the seed's leading octets + the compressed Update's octets),
 #      nor for any other prefix, from the poison frame.
-#   2. The control — a genuine AE 2 Update for fd00:286:11e:6::/64 in
-#      full in-band form — installs, proving the daemon's v6 path
+#   2. The control - a genuine AE 2 Update for fd00:286:11e:6::/64 in
+#      full in-band form - installs, proving the daemon's v6 path
 #      works and criterion 1 was the same-encoding gate, not a broken
 #      setup.
 #
-# Loopback + user namespace — no reference daemon.
+# Loopback + user namespace - no reference daemon.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -141,12 +141,12 @@ for _ in $(seq 1 100); do
     sleep 0.1
 done
 if ! grep -q "route installed fd00:286:11e:6::/64" "$OUT/daemon.log"; then
-    echo "FAIL: the control AE 2 Update did not install — the setup is broken"
+    echo "FAIL: the control AE 2 Update did not install - the setup is broken"
     echo "--- daemon log ---"; tail -n 30 "$OUT/daemon.log" || true
     exit 1
 fi
 
 echo "PASS: skipped-AE Updates seeded no compression state; the compressed"
 echo "      AE 2 Update installed nothing, and the genuine control installed"
-echo "      (RFC 8966 §4.5.2: omitted octets come from the same address encoding)"
+echo "      (RFC 8966 section 4.5.2: omitted octets come from the same address encoding)"
 INNER

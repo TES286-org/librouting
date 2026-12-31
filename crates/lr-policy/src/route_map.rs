@@ -30,17 +30,17 @@ impl RouteMap {
     /// `Some(false)` if rejected, `None` if the map fell through.
     ///
     /// Fail-closed: a [`SetAction`] that cannot be applied yields
-    /// [`crate::action::ApplySetError`], and the route is denied —
-    /// `Some(false)` — rather than silently passing through with a
-    /// partial policy applied. (No current action can fail — `lr-bgp`
-    /// is a mandatory dependency — but the posture stays for any
+    /// [`crate::action::ApplySetError`], and the route is denied -
+    /// `Some(false)` - rather than silently passing through with a
+    /// partial policy applied. (No current action can fail - `lr-bgp`
+    /// is a mandatory dependency - but the posture stays for any
     /// future fallible action: an operator who configures one against
     /// a build that cannot execute it sees the route rejected and a
     /// `tracing::warn!` line in the daemon's log stream instead of
     /// slipping past the policy.
     ///
     /// A deny verdict is returned before any set action of the same
-    /// entry runs — FRR's route-map semantics: a deny sequence never
+    /// entry runs - FRR's route-map semantics: a deny sequence never
     /// mutates the route, so a consumer that reuses the route after a
     /// rejection (an Adj-RIB-In snapshot, a BMP export) never observes
     /// a policy's edits on a route the map refused.
@@ -138,7 +138,7 @@ mod tests {
     }
 
     /// FRR route-map semantics: a deny sequence's verdict is decided
-    /// before its set actions — a rejected route never carries the
+    /// before its set actions - a rejected route never carries the
     /// policy's edits. The sets used to run first, so a consumer that
     /// reused the route after the rejection (an Adj-RIB-In snapshot, a
     /// BMP export) observed a mutated route the map had refused.

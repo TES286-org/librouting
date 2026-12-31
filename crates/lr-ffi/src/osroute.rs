@@ -6,22 +6,22 @@
 //!
 //! # Surface
 //!
-//! - `lr_osroute_connect` — open the platform's native route-table backend.
+//! - `lr_osroute_connect` - open the platform's native route-table backend.
 //!   On Linux this opens a `NETLINK_ROUTE` socket; on the BSDs/macOS it
 //!   opens a `route(4)` socket; on Windows it uses IP Helper; everywhere
 //!   else (or when the OS denies the syscall) it returns an
 //!   [`lr_osroute_error_t`].
-//! - `lr_osroute_connect_stub` — open the stub backend (always succeeds;
+//! - `lr_osroute_connect_stub` - open the stub backend (always succeeds;
 //!   all ops return errors). Useful for testing the FFI surface on
 //!   platforms without a kernel route table.
 //! - `lr_osroute_add_route` / `_add_route_tagged` / `_add_blackhole_route` /
-//!   `_delete_route` — install/delete routes.
-//! - `lr_osroute_list_routes` / `_list_routes_count` — read the kernel
+//!   `_delete_route` - install/delete routes.
+//! - `lr_osroute_list_routes` / `_list_routes_count` - read the kernel
 //!   FIB. The count call lets the embedder size its buffer first.
-//! - `lr_osroute_has_route` — convenience predicate.
-//! - `lr_osroute_platform_name` — the human-readable backend name
+//! - `lr_osroute_has_route` - convenience predicate.
+//! - `lr_osroute_platform_name` - the human-readable backend name
 //!   (e.g. `"linux-rtnetlink"`, `"freebsd-route-socket"`, `"stub"`).
-//! - `lr_osroute_destroy` — drop the boxed backend.
+//! - `lr_osroute_destroy` - drop the boxed backend.
 //!
 //! The kernel route projection `lr_kernel_route_t` mirrors
 //! [`lr_osroute::KernelRoute`] field-for-field (prefix, next_hop, if_index,
@@ -32,7 +32,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under the
 // crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -48,9 +48,9 @@ use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::policy::lr_prefix_t;
 
-/// `LR_ERR_NULL` (-1) — null pointer or null handle.
+/// `LR_ERR_NULL` (-1) - null pointer or null handle.
 const LR_ERR_NULL: i32 = LrError::Null as i32;
-/// `LR_ERR_OTHER` (-6) — backend error / malformed argument.
+/// `LR_ERR_OTHER` (-6) - backend error / malformed argument.
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 /// Opaque route-table handle. C side never touches internals.
@@ -61,10 +61,10 @@ pub struct OpaqueOsRouteTable {
 
 pub type lr_osroute_t = *mut OpaqueOsRouteTable;
 
-/// One kernel route entry — mirrors [`KernelRoute`] field-for-field.
+/// One kernel route entry - mirrors [`KernelRoute`] field-for-field.
 ///
 /// The next_hop is flattened into a 16-byte buffer + `is_ipv6` flag +
-/// `next_hop_present` flag (the kernel route may carry no next hop —
+/// `next_hop_present` flag (the kernel route may carry no next hop -
 /// blackhole routes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -252,7 +252,7 @@ unsafe fn borrow_backend_mut(t: lr_osroute_t) -> Option<&'static mut Backend> {
 /// On Linux this opens a `NETLINK_ROUTE` socket; on the BSDs/macOS a
 /// `route(4)` socket; on Windows IP Helper. Everywhere else (or when the
 /// OS denies the syscall) it returns `NULL` and sets the last-error
-/// string — call [`lr_last_error`] for details.
+/// string - call [`lr_last_error`] for details.
 ///
 /// Returns a non-NULL handle on success.
 #[no_mangle]
@@ -269,7 +269,7 @@ pub extern "C" fn lr_osroute_connect() -> lr_osroute_t {
     )
 }
 
-/// Open the stub backend — always succeeds; every operation returns
+/// Open the stub backend - always succeeds; every operation returns
 /// `LR_ERR_OTHER` with the documented stub message. Useful for testing
 /// the FFI surface on platforms without a kernel route table.
 #[no_mangle]
@@ -282,11 +282,11 @@ pub extern "C" fn lr_osroute_connect_stub() -> lr_osroute_t {
 
 /// Returns the human-readable backend name compiled in (e.g.
 /// `"linux-rtnetlink"`, `"freebsd-route-socket"`, `"windows-ip-helper"`,
-/// `"stub"`). The pointer is valid for the lifetime of the process —
+/// `"stub"`). The pointer is valid for the lifetime of the process -
 /// do not free it. Returns `NULL` only on a panic.
 #[no_mangle]
 pub extern "C" fn lr_osroute_platform_name() -> *const std::os::raw::c_char {
-    // lr_osroute::PLATFORM_NAME is a &'static str — copy into a
+    // lr_osroute::PLATFORM_NAME is a &'static str - copy into a
     // thread-local NUL-terminated buffer so the caller sees a stable
     // C string.
     thread_local! {
@@ -356,7 +356,7 @@ pub unsafe extern "C" fn lr_osroute_add_route(
     )
 }
 
-/// Add a route carrying the originating protocol's tag — the `RTPROT_*` /
+/// Add a route carrying the originating protocol's tag - the `RTPROT_*` /
 /// `RouteProtocol*` kernel identifier shown by `ip route` / `route print`
 /// and `lr routes list`. Backends that cannot tag fall back to
 /// [`lr_osroute_add_route`].
@@ -505,7 +505,7 @@ pub unsafe extern "C" fn lr_osroute_list_routes_count(t: lr_osroute_t) -> i64 {
 /// Dump all routes currently in the kernel FIB into `out` (caller-
 /// allocated, at most `cap` entries). Returns the number of entries
 /// written; a return value greater than `cap` means the buffer was too
-/// small — call [`lr_osroute_list_routes_count`] first to size it.
+/// small - call [`lr_osroute_list_routes_count`] first to size it.
 ///
 /// # Safety
 /// `t` must be a valid handle. `out` (when non-null) must point to `cap`
@@ -614,16 +614,16 @@ unsafe fn decode_next_hop(p: *const u8, len: usize) -> Option<IpAddr> {
 }
 
 // ===========================================================================
-// GTSM (RFC 5082) — Generalized TTL Security Mechanism.
+// GTSM (RFC 5082) - Generalized TTL Security Mechanism.
 //
-// Pure data type — the kernel socket operations are platform-specific
+// Pure data type - the kernel socket operations are platform-specific
 // and live behind `arm_listener_gtsm` / `connect_gtsm` re-exports in
 // lr_osroute. The FFI surface below exposes the constructors + readers
 // so an embedder can build a Gtsm value programmatically and pass it
 // to a daemon or another consumer of the lr-osroute API.
 // ===========================================================================
 
-/// `LR_GTSM_MODE_*` constants — discriminant for [`lr_gtsm_mode`].
+/// `LR_GTSM_MODE_*` constants - discriminant for [`lr_gtsm_mode`].
 pub const LR_GTSM_MODE_DISABLED: i32 = 0;
 pub const LR_GTSM_MODE_SINGLE_HOP: i32 = 1;
 pub const LR_GTSM_MODE_MULTIHOP: i32 = 2;
@@ -660,7 +660,7 @@ impl From<lr_gtsm_t> for Gtsm {
     }
 }
 
-/// Construct a single-hop GTSM (RFC 5082 §4.1): TTL=255 both
+/// Construct a single-hop GTSM (RFC 5082 section 4.1): TTL=255 both
 /// directions. This is the standard configuration for directly
 /// connected eBGP.
 #[no_mangle]
@@ -668,16 +668,16 @@ pub extern "C" fn lr_gtsm_single_hop() -> lr_gtsm_t {
     guarded(|| lr_gtsm_t::from(Gtsm::single_hop()), lr_gtsm_t::default())
 }
 
-/// Construct a multihop GTSM (RFC 5082 §4.2). `hops` must be in
+/// Construct a multihop GTSM (RFC 5082 section 4.2). `hops` must be in
 /// `1..=254` (255 is single-hop; 0 is meaningless). Returns the
 /// zero-default struct and sets the last-error string when `hops`
-/// is out of range — callers that want to validate up front should
+/// is out of range - callers that want to validate up front should
 /// check the returned `outbound_ttl` is non-zero.
 #[no_mangle]
 pub extern "C" fn lr_gtsm_multihop(hops: u8) -> lr_gtsm_t {
     guarded(
         || {
-            // Gtsm::multihop panics on out-of-range — clamp here so the
+            // Gtsm::multihop panics on out-of-range - clamp here so the
             // FFI entry point never panics across the C boundary.
             if !(1..=254).contains(&hops) {
                 set_last_error(format!("multihop TTL must be 1..=254 (got {hops})"));
@@ -731,26 +731,26 @@ pub extern "C" fn lr_gtsm_mode(g: lr_gtsm_t) -> i32 {
 // ===========================================================================
 // TCP authentication (RFC 2385 TCP-MD5 / RFC 5925 TCP-AO).
 //
-// Pure data type — the kernel socket operations live behind
+// Pure data type - the kernel socket operations live behind
 // `arm_listener` / `connect_auth` in lr_osroute. The FFI surface
 // exposes the constructors + readers so an embedder can build a
 // TcpAuth value programmatically.
 // ===========================================================================
 
-/// `LR_TCP_AUTH_*` constants — discriminant for [`lr_tcp_auth_kind`].
+/// `LR_TCP_AUTH_*` constants - discriminant for [`lr_tcp_auth_kind`].
 pub const LR_TCP_AUTH_NONE: i32 = 0;
 pub const LR_TCP_AUTH_MD5: i32 = 1;
 pub const LR_TCP_AUTH_AO: i32 = 2;
 
-/// `LR_TCP_AO_ALG_*` constants — mirrors [`TcpAoAlgorithm`].
+/// `LR_TCP_AO_ALG_*` constants - mirrors [`TcpAoAlgorithm`].
 pub const LR_TCP_AO_ALG_HMAC_SHA1: i32 = 0;
 pub const LR_TCP_AO_ALG_CMAC_AES128: i32 = 1;
 
 /// Maximum key length accepted by [`lr_tcp_ao_key_new`] (RFC 5925
-/// §2 / RFC 5926: 80 octets).
+/// section 2 / RFC 5926: 80 octets).
 pub const LR_TCP_AUTH_MAX_KEY_LEN: usize = 80;
 
-/// One TCP-AO Master Key Tuple (RFC 5925 §3.1).
+/// One TCP-AO Master Key Tuple (RFC 5925 section 3.1).
 ///
 /// The kernel consumes the raw key bytes; the FFI surface exposes
 /// `send_id`, `recv_id` and a length-prefixed key buffer so the
@@ -930,7 +930,7 @@ pub unsafe extern "C" fn lr_tcp_ao_key_read(
 }
 
 /// Copy the raw key bytes from an MKT into `out_buf`. Writes at most
-/// `cap` bytes; returns the total key length (>= 0) — a return value
+/// `cap` bytes; returns the total key length (>= 0) - a return value
 /// greater than `cap` means the buffer was too small. A `key_len`
 /// outside the struct's documented range (`0..=80`) fails with
 /// `LR_ERR_OTHER` instead of reading past the 80-byte key array.
@@ -954,7 +954,7 @@ pub unsafe extern "C" fn lr_tcp_ao_key_copy(
                 // The constructors reject this length; a struct
                 // carrying it is caller corruption. The previous
                 // code copied `key_len` bytes out of the 80-byte
-                // `key_buf` — reading past the array.
+                // `key_buf` - reading past the array.
                 set_last_error(format!(
                     "lr_tcp_ao_key_copy: key_len {} exceeds the {}-byte key array",
                     k.key_len, LR_TCP_AUTH_MAX_KEY_LEN
@@ -1092,8 +1092,8 @@ pub unsafe extern "C" fn lr_tcp_auth_new_ao(
             // `keys_count` comes straight from C. The pre-allocation
             // is capped (a TCP-AO key chain holds a handful of keys;
             // 1024 is already generous) so a hostile count cannot
-            // abort inside `Vec::with_capacity` — the capacity
-            // overflow is uncatchable under `panic = "abort"` —
+            // abort inside `Vec::with_capacity` - the capacity
+            // overflow is uncatchable under `panic = "abort"` -
             // while an invalid key at index 0 still answers its
             // error code before any allocation scales with the count.
             let mut key_vec = Vec::with_capacity(keys_count.min(1024));
@@ -1144,7 +1144,7 @@ pub struct OpaqueTcpAuth {
 
 pub type lr_tcp_auth_t = *mut OpaqueTcpAuth;
 
-/// Boxed `TcpAuth` shape — owns the inner `TcpAuth` value.
+/// Boxed `TcpAuth` shape - owns the inner `TcpAuth` value.
 struct lr_tcp_auth_t_inner {
     inner: TcpAuth,
 }
@@ -1400,13 +1400,13 @@ mod tests {
 
     #[test]
     fn ffi_gtsm_multihop_rejects_out_of_range() {
-        // 0 is invalid — returns the disabled struct.
+        // 0 is invalid - returns the disabled struct.
         let g = lr_gtsm_multihop(0);
         assert_eq!(g.outbound_ttl, 0);
         assert_eq!(lr_gtsm_is_disabled(g), 1);
         assert_eq!(lr_gtsm_mode(g), LR_GTSM_MODE_DISABLED);
 
-        // 255 is single-hop, not multihop — also returns disabled.
+        // 255 is single-hop, not multihop - also returns disabled.
         let g = lr_gtsm_multihop(255);
         assert_eq!(g.outbound_ttl, 0);
         assert_eq!(lr_gtsm_is_disabled(g), 1);

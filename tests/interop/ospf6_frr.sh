@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # OSPFv3 interop: lr-daemon (RFC 5340, `[ospf] version = "v3"`) versus
-# FRR 10 ospf6d over a veth pair — the wire-level acceptance gate for
+# FRR 10 ospf6d over a veth pair - the wire-level acceptance gate for
 # the v3 daemon: FRR must parse lr's v3 Hellos/DBDs/LSUs (16-byte
 # header, 24-bit options, 16-bit dead interval), form a Full
 # adjacency, and both sides must exchange the v3 LSAs (Router + Link +
 # Intra-Area-Prefix) into their route tables.
 #
-#   netns r1: lr-daemon 1.1.1.1 — veth0 fd00:10::1/64 + fd00:20::1/64
-#        ↑↓ OSPFv3 multicast (ff02::5), link-local sources, p2p network
-#   netns r2: FRR zebra + ospf6d 2.2.2.2 — veth1 fd00:10::2/64 + fd00:30::1/64
+#   netns r1: lr-daemon 1.1.1.1 - veth0 fd00:10::1/64 + fd00:20::1/64
+#        <-> OSPFv3 multicast (ff02::5), link-local sources, p2p network
+#   netns r2: FRR zebra + ospf6d 2.2.2.2 - veth1 fd00:10::2/64 + fd00:30::1/64
 #
 # Success criteria:
 #   1. Full adjacency: lr's log AND ospf6d's vty agree.
 #   2. lr's Loc-RIB carries FRR's fd00:30::/64 (proto Ospfv3 via a
-#      link-local) — lr's v3 SPF + Link-LSA next-hop resolution working
+#      link-local) - lr's v3 SPF + Link-LSA next-hop resolution working
 #      against a foreign LSA producer.
-#   3. ospf6d's route table carries lr's fd00:20::/64 — FRR parsing
+#   3. ospf6d's route table carries lr's fd00:20::/64 - FRR parsing
 #      lr's Router/Link/Intra-Area-Prefix LSAs.
 #   4. SIGKILL lr: ospf6d drops the neighbor (dead interval).
 #
@@ -35,7 +35,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v unshare >/dev/null 2>&1 || { echo "SKIP: unshare (util-linux) not installed"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 

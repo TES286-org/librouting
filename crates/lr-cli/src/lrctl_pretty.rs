@@ -7,8 +7,8 @@
 //! formatting. The plain wire form stays accessible with
 //! `--format=plain` so a shell pipeline can opt out.
 //!
-//! The pretty renderers take the *raw* daemon reply body — the same
-//! bytes `proxy` would print verbatim — and walk it line by line.
+//! The pretty renderers take the *raw* daemon reply body - the same
+//! bytes `proxy` would print verbatim - and walk it line by line.
 //! This keeps the daemon's wire protocol as the single source of
 //! truth: a new field added to the daemon's `status` reply shows up
 //! in the pretty view through the same parser the JSON view uses,
@@ -23,12 +23,12 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 
 // ---------------------------------------------------------------------------
-// ANSI escape codes — the SGR (Select Graphic Rendition) subset that
+// ANSI escape codes - the SGR (Select Graphic Rendition) subset that
 // every terminal emulator shipped in the last twenty years supports.
 // Kept as `&'static str` constants rather than an enum so a renderer
 // composes them with `format!` the same way it composes literal text.
 // The `color: bool` gate at every call site keeps the no-colour path
-// free of escape bytes — a redirect to a file never sees them.
+// free of escape bytes - a redirect to a file never sees them.
 // ---------------------------------------------------------------------------
 
 pub mod ansi {
@@ -64,12 +64,12 @@ fn paint(color: bool, prefix: &str, s: &str) -> String {
     }
 }
 
-/// Highlight every `\u{…}` escape spelling in `s` with reverse
+/// Highlight every `\u{...}` escape spelling in `s` with reverse
 /// video when `color` is on. The daemon escapes non-printable and
 /// non-ASCII characters before a value reaches the wire, so a
 /// spelling marks exactly where the source carried something
 /// unusual; the emphasis makes that visible at a glance without
-/// hiding it. Without colour the spellings stay as plain text —
+/// hiding it. Without colour the spellings stay as plain text -
 /// the escape itself is the information. The `\\` backslash
 /// spelling is not highlighted: a backslash is a printable
 /// character.
@@ -91,7 +91,7 @@ fn paint_value_escapes(s: &str, color: bool) -> Cow<'_, str> {
 }
 
 // ---------------------------------------------------------------------------
-// Output format and colour mode — resolved once at the top of `main`
+// Output format and colour mode - resolved once at the top of `main`
 // from the parsed flags and stdout's TTY status, then threaded through
 // every command handler as a plain `Output` value.
 // ---------------------------------------------------------------------------
@@ -151,7 +151,7 @@ impl Output {
 /// Pull `--format=plain|pretty|json` / `--format json=pretty` /
 /// `--format plain` (with space) out of the arg list. Returns the
 /// parsed format (when present) and the remaining args in their
-/// original order. The flag may appear anywhere — same rule as
+/// original order. The flag may appear anywhere - same rule as
 /// `--socket`.
 ///
 /// `--format=json` selects compact JSON; `--format=json:pretty`
@@ -265,7 +265,7 @@ fn parse_color_value(v: &str) -> Result<ColorMode, String> {
 
 /// Resolve the final [`Output`] from the parsed flags and stdout's
 /// TTY status. Precedence: `--format` wins over `--json` (so
-/// `--format=plain --json` is plain — the operator asked twice and
+/// `--format=plain --json` is plain - the operator asked twice and
 /// the more specific request wins). When neither flag is given, the
 /// default is `Pretty` when stdout is a TTY (a human at a terminal
 /// gets the readable view) and `Plain` otherwise (a shell pipeline
@@ -307,32 +307,32 @@ pub fn resolve_output(
 }
 
 // ---------------------------------------------------------------------------
-// Pretty renderers — one per daemon command body shape. Each takes
+// Pretty renderers - one per daemon command body shape. Each takes
 // the raw daemon reply and a `color: bool`, returns a String ready
 // for `print!`.
 // ---------------------------------------------------------------------------
 
-/// `status` — the daemon's `key value\n` block. Pretty view lays it
+/// `status` - the daemon's `key value\n` block. Pretty view lays it
 /// out as a header line (banner + AS pair) followed by aligned
 /// `key  value` rows. Protocol-specific extra lines (`ldp-adjacencies
-/// N`, `ospf-sr …`) are kept verbatim under a trailing "More" section
+/// N`, `ospf-sr ...`) are kept verbatim under a trailing "More" section
 /// so the pretty view never drops information the daemon emitted.
 pub fn render_status(body: &str, color: bool) -> String {
     let parsed = parse_kv_block(body);
     render_status_from(&parsed, color)
 }
 
-/// `show status` — extends the plain `status` block with
-/// `sessions N established M`, the per-protocol `kind=… total=…
-/// established=…` breakdown, and the `memory rss-bytes=…
-/// vsize-bytes=…` line. Pretty view adds a Sessions and Memory
+/// `show status` - extends the plain `status` block with
+/// `sessions N established M`, the per-protocol `kind=... total=...
+/// established=...` breakdown, and the `memory rss-bytes=...
+/// vsize-bytes=...` line. Pretty view adds a Sessions and Memory
 /// section.
 pub fn render_show_status(body: &str, color: bool) -> String {
     let parsed = parse_show_status_block(body);
     render_show_status_from(&parsed, color)
 }
 
-/// `sessions` / `show sessions` — one `#N key=value …` line per
+/// `sessions` / `show sessions` - one `#N key=value ...` line per
 /// session. Pretty view lays them out as a table with a header row.
 /// `show sessions` carries the extended fields (transitions, uptime,
 /// last error); `sessions` carries only the legacy fields. The same
@@ -343,7 +343,7 @@ pub fn render_sessions(body: &str, color: bool) -> String {
     render_sessions_table(&rows, color)
 }
 
-/// `show sessions detail` — the table above plus a per-session
+/// `show sessions detail` - the table above plus a per-session
 /// multi-line detail block (the `stats:` / `last-error:` /
 /// `messages:` lines). Pretty view appends the detail block under
 /// each table row, indented.
@@ -351,13 +351,13 @@ pub fn render_sessions_detail(body: &str, color: bool) -> String {
     render_sessions_detail_block(body, color)
 }
 
-/// `show session <handle>` — the deep dive for one session. Pretty
+/// `show session <handle>` - the deep dive for one session. Pretty
 /// view renders it as a key-value block plus a detail block.
 pub fn render_show_session(body: &str, color: bool) -> String {
     render_show_session_block(body, color)
 }
 
-/// `show routes count` / `routes count` — `total N` plus
+/// `show routes count` / `routes count` - `total N` plus
 /// `proto=P routes=M` lines. Pretty view renders it as a small
 /// table.
 pub fn render_routes_count(body: &str, color: bool) -> String {
@@ -365,33 +365,33 @@ pub fn render_routes_count(body: &str, color: bool) -> String {
     render_routes_count_from(&parsed, color)
 }
 
-/// `show memory` — `uptime-secs N`, `rss-bytes N`, `vsize-bytes N`.
+/// `show memory` - `uptime-secs N`, `rss-bytes N`, `vsize-bytes N`.
 /// Pretty view formats uptime and bytes human-friendly.
 pub fn render_show_memory(body: &str, color: bool) -> String {
     let parsed = parse_kv_block(body);
     render_show_memory_from(&parsed, color)
 }
 
-/// `routes` / `routes show` — one route per line. Pretty view lays
+/// `routes` / `routes show` - one route per line. Pretty view lays
 /// them out as a table.
 pub fn render_routes(body: &str, color: bool) -> String {
     render_routes_table(body, color)
 }
 
-/// `show roa` — `roa-total N static S rtr R` header plus
+/// `show roa` - `roa-total N static S rtr R` header plus
 /// `prefix max-len origin-as source` per-entry lines. Pretty view
 /// renders the header and the per-entry table.
 pub fn render_show_roa(body: &str, color: bool) -> String {
     render_roa_block(body, color)
 }
 
-/// `shutdown status` — `state=X remaining=N` line. Pretty view
+/// `shutdown status` - `state=X remaining=N` line. Pretty view
 /// formats it as a small block.
 pub fn render_shutdown_status(body: &str, color: bool) -> String {
     render_shutdown_status_block(body, color)
 }
 
-/// `ping` — `ok Nms` / `fail Nms: <reason>`. Pretty view adds
+/// `ping` - `ok Nms` / `fail Nms: <reason>`. Pretty view adds
 /// colour and a symbol.
 pub fn render_ping(ok: bool, ms: u128, detail: Option<&str>, color: bool) -> String {
     render_ping_result(ok, ms, detail, color)
@@ -416,7 +416,7 @@ pub fn render_verbatim(body: &str, color: bool) -> String {
 
 /// Render a daemon `error:` reply under the pretty view. The plain
 /// and JSON paths handle errors their own way; this is for pretty
-/// mode only — bold-red `Error:` prefix plus the reason, with the
+/// mode only - bold-red `Error:` prefix plus the reason, with the
 /// escape spellings the reason carries emphasised in colour mode.
 pub fn render_error(body: &str, color: bool) -> String {
     let mut out = String::with_capacity(body.len() + 16);
@@ -479,8 +479,8 @@ fn parse_kv_block(body: &str) -> KvBlock {
 
 /// A parsed `show status` block: the plain `key value` lines plus
 /// the structured `sessions N established M`, per-protocol
-/// `kind=… total=… established=…` entries and the
-/// `memory rss-bytes=… vsize-bytes=…` line.
+/// `kind=... total=... established=...` entries and the
+/// `memory rss-bytes=... vsize-bytes=...` line.
 struct ShowStatusBlock {
     base: KvBlock,
     sessions_total: Option<u64>,
@@ -533,7 +533,7 @@ fn parse_show_status_block(body: &str) -> ShowStatusBlock {
             }
             continue;
         }
-        // `sessions N established M` — a single line where two
+        // `sessions N established M` - a single line where two
         // counters are jammed into one `key value` shape. Pull them
         // apart so the pretty view can show them aligned.
         if let Some(rest) = line.strip_prefix("sessions ") {
@@ -567,7 +567,7 @@ fn parse_show_status_block(body: &str) -> ShowStatusBlock {
     }
 }
 
-/// A parsed session line — the `#N key=value key=value …` shape. The
+/// A parsed session line - the `#N key=value key=value ...` shape. The
 /// handle is the first token; the rest is collected into an ordered
 /// map so the renderer can pick columns by name without re-parsing.
 struct SessionLine {
@@ -593,7 +593,7 @@ fn parse_session_lines(body: &str) -> Vec<SessionLine> {
         }
         // A session line starts with `#N ` where N is the numeric
         // handle. The leading `#` is NOT a comment marker (the
-        // daemon's `# route installed …` lines are routing-log lines,
+        // daemon's `# route installed ...` lines are routing-log lines,
         // not sessions). `#` followed by a digit is a session line.
         let Some(rest) = line
             .strip_prefix('#')
@@ -651,7 +651,7 @@ fn parse_routes_count_body(body: &str) -> RoutesCountBlock {
 }
 
 // ---------------------------------------------------------------------------
-// Renderers — the pretty-format builders. Each consumes the parsed
+// Renderers - the pretty-format builders. Each consumes the parsed
 // block above and emits the human-readable string.
 // ---------------------------------------------------------------------------
 
@@ -668,7 +668,7 @@ fn render_status_from(block: &KvBlock, color: bool) -> String {
     let version_field = paint(color, ansi::CYAN, version);
     let _ = writeln!(
         out,
-        "{banner}  {version_field}    AS {local_as} → AS {peer_as}"
+        "{banner}  {version_field}    AS {local_as} -> AS {peer_as}"
     );
     let _ = writeln!(out);
 
@@ -711,7 +711,7 @@ fn render_status_from(block: &KvBlock, color: bool) -> String {
 
 fn render_show_status_from(block: &ShowStatusBlock, color: bool) -> String {
     let mut out = String::with_capacity(768);
-    // Identity half — same shape as `status`.
+    // Identity half - same shape as `status`.
     let banner = paint(color, ansi::BOLD, "librouting lr-daemon");
     let version = block.base.get("version").unwrap_or("?");
     let local_as = block.base.get("local-as").unwrap_or("?");
@@ -719,7 +719,7 @@ fn render_show_status_from(block: &ShowStatusBlock, color: bool) -> String {
     let version_field = paint(color, ansi::CYAN, version);
     let _ = writeln!(
         out,
-        "{banner}  {version_field}    AS {local_as} → AS {peer_as}"
+        "{banner}  {version_field}    AS {local_as} -> AS {peer_as}"
     );
     let _ = writeln!(out);
 
@@ -823,7 +823,7 @@ fn render_show_memory_from(block: &KvBlock, color: bool) -> String {
 }
 
 /// Render a sessions table. Columns are picked from the first session
-/// line — `sessions` carries the legacy fields, `show sessions` adds
+/// line - `sessions` carries the legacy fields, `show sessions` adds
 /// the extended stats. Both flow through the same renderer.
 fn render_sessions_table(rows: &[SessionLine], color: bool) -> String {
     if rows.is_empty() {
@@ -836,7 +836,7 @@ fn render_sessions_table(rows: &[SessionLine], color: bool) -> String {
     // is included iff at least one session line carries it. The
     // handle column is always present (it is the row's first token,
     // stored separately from the `key=value` fields). NAME and
-    // DIRECTION lead — the configured neighbour name is the stable
+    // DIRECTION lead - the configured neighbour name is the stable
     // identity the row is read by; the numeric handle is the
     // machine pointer behind it.
     let preferred: &[&str] = &[
@@ -909,9 +909,9 @@ fn render_sessions_table(rows: &[SessionLine], color: bool) -> String {
                 // A direction row of the neighbour above: draw the
                 // tree continuation, not the name again.
                 let marker = if r.get("direction").is_some_and(|d| d == "in") {
-                    "└ in"
+                    "+ in"
                 } else {
-                    "└"
+                    "+"
                 };
                 paint(color, ansi::DIM, marker)
             } else {
@@ -925,19 +925,19 @@ fn render_sessions_table(rows: &[SessionLine], color: bool) -> String {
     out
 }
 
-/// `show sessions detail` — the table plus per-session detail blocks.
+/// `show sessions detail` - the table plus per-session detail blocks.
 /// The daemon's wire shape interleaves a one-line summary with a
-/// multi-line `  stats: …` / `  last-error: …` / `  messages: …`
+/// multi-line `  stats: ...` / `  last-error: ...` / `  messages: ...`
 /// block; the pretty view regroups them as one block per session.
 fn render_sessions_detail_block(body: &str, color: bool) -> String {
     // The body is a sequence of:
-    //   #N kind=… …
-    //     stats: established-at-ms=… last-transition-at-ms=… state-transitions=…
-    //     last-error: kind=… at-ms=…
-    //     last-keepalive-rx-ms=…
-    //     [peer-fqdn …]
-    //     [peer-software-version …]
-    //     messages: open rx=… tx=… …
+    //   #N kind=... ...
+    //     stats: established-at-ms=... last-transition-at-ms=... state-transitions=...
+    //     last-error: kind=... at-ms=...
+    //     last-keepalive-rx-ms=...
+    //     [peer-fqdn ...]
+    //     [peer-software-version ...]
+    //     messages: open rx=... tx=... ...
     //
     // We split on the leading `#N ` line: each session's block runs
     // from one such line to the next.
@@ -966,7 +966,7 @@ fn render_sessions_detail_block(body: &str, color: bool) -> String {
         );
         for line in lines {
             // Render the leading key label dim and the value bright
-            // for the `key: …` and `key …` shapes; everything else
+            // for the `key: ...` and `key ...` shapes; everything else
             // verbatim. The value's escape spellings are emphasised
             // in colour mode.
             if let Some((k, v)) = line.split_once(':') {
@@ -992,7 +992,7 @@ fn render_sessions_detail_block(body: &str, color: bool) -> String {
     out
 }
 
-/// `show session <handle>` — a single session's deep dive. Pretty
+/// `show session <handle>` - a single session's deep dive. Pretty
 /// view lays it out as a key-value block with a trailing detail.
 fn render_show_session_block(body: &str, color: bool) -> String {
     let mut out = String::with_capacity(384);
@@ -1046,7 +1046,7 @@ fn render_show_session_block(body: &str, color: bool) -> String {
     out
 }
 
-/// `show routes count` — total plus per-protocol table.
+/// `show routes count` - total plus per-protocol table.
 fn render_routes_count_from(block: &RoutesCountBlock, color: bool) -> String {
     let mut out = String::with_capacity(128);
     let total = block.total.unwrap_or(0);
@@ -1095,7 +1095,7 @@ pub(super) struct RouteRow<'a> {
     pub(super) label: Option<&'a str>,
     /// The trailing `key=value` tokens the daemon appends for BGP
     /// rows (as-path, origin, local-pref, med, communities,
-    /// large-communities) — every value a single token, so each
+    /// large-communities) - every value a single token, so each
     /// field splits on whitespace without breaking the tail apart.
     /// Empty for rows without attributes (OSPF, Babel, static).
     pub(super) attrs: Vec<&'a str>,
@@ -1114,7 +1114,7 @@ impl<'a> RouteRow<'a> {
         let path_id = fields.next()?.strip_prefix("path-id=")?;
         // The token after path-id is either `label=<n>` (a labelled
         // route) or the first tail token (an attribute field on an
-        // unlabelled row) — or nothing on a bare row.
+        // unlabelled row) - or nothing on a bare row.
         let after_path_id: Option<&'a str> = fields.next();
         let label = match after_path_id {
             Some(f) => f.strip_prefix("label="),
@@ -1184,7 +1184,7 @@ fn render_routes_table(body: &str, color: bool) -> String {
         // the RIB holds no routes.
         if skipped > 0 {
             return format!(
-                "{}\n  ({skipped} line(s) in an unexpected format — daemon and \
+                "{}\n  ({skipped} line(s) in an unexpected format - daemon and \
                  lrctl versions may differ)\n",
                 paint(color, ansi::BOLD, "RIB")
             );
@@ -1270,7 +1270,7 @@ fn render_routes_table(body: &str, color: bool) -> String {
     out
 }
 
-/// `show roa` — the daemon's `roa_view` renderer already produces a
+/// `show roa` - the daemon's `roa_view` renderer already produces a
 /// summary line + per-entry table; the pretty view surfaces the
 /// summary in colour and keeps the per-entry rows aligned.
 fn render_roa_block(body: &str, color: bool) -> String {
@@ -1288,7 +1288,7 @@ fn render_roa_block(body: &str, color: bool) -> String {
                 paint(color, ansi::BOLD, rest)
             );
         } else if trimmed.starts_with("prefix ") {
-            // Header row of the per-entry table — keep verbatim.
+            // Header row of the per-entry table - keep verbatim.
             let _ = writeln!(out, "{}", paint(color, ansi::DIM, trimmed));
         } else {
             let _ = writeln!(out, "{}", paint_value_escapes(trimmed, color));
@@ -1297,7 +1297,7 @@ fn render_roa_block(body: &str, color: bool) -> String {
     out
 }
 
-/// `shutdown status` — `state=X remaining=N`.
+/// `shutdown status` - `state=X remaining=N`.
 fn render_shutdown_status_block(body: &str, color: bool) -> String {
     let mut state = "?";
     let mut remaining = "?";
@@ -1322,15 +1322,15 @@ fn render_shutdown_status_block(body: &str, color: bool) -> String {
     )
 }
 
-/// `ping` — `ok Nms` / `fail Nms: <reason>`.
+/// `ping` - `ok Nms` / `fail Nms: <reason>`.
 fn render_ping_result(ok: bool, ms: u128, detail: Option<&str>, color: bool) -> String {
-    let symbol = if ok { "✓" } else { "✗" };
+    let symbol = if ok { "+" } else { "x" };
     let symbol_color = if ok { ansi::BOLD_GREEN } else { ansi::BOLD_RED };
     let word = if ok { "ok" } else { "fail" };
     let word_color = if ok { ansi::GREEN } else { ansi::RED };
     match detail {
         Some(d) => format!(
-            "{} {} {}ms — {}\n",
+            "{} {} {}ms - {}\n",
             paint(color, symbol_color, symbol),
             paint(color, word_color, word),
             ms,
@@ -1363,7 +1363,7 @@ fn render_label(key: &str) -> String {
 /// Render a single field value with field-specific formatting: AS
 /// numbers, uptime, memory, deprecation notices, dialect names. The
 /// escape spellings a daemon-supplied value carries (the display
-/// escape's `\u{…}` forms) are emphasised in colour mode.
+/// escape's `\u{...}` forms) are emphasised in colour mode.
 fn render_value(key: &str, value: &str, color: bool) -> String {
     let emphasized = paint_value_escapes(value, color);
     match key {
@@ -1382,8 +1382,8 @@ fn render_value(key: &str, value: &str, color: bool) -> String {
 }
 
 /// Render a session-table field with state-aware colour. The escape
-/// spellings a value carries (the display escape's `\u{…}` forms)
-/// are emphasised in colour mode — a peer name with odd bytes reads
+/// spellings a value carries (the display escape's `\u{...}` forms)
+/// are emphasised in colour mode - a peer name with odd bytes reads
 /// at a glance.
 fn render_field(name: &str, value: &str, color: bool) -> String {
     let emphasized = paint_value_escapes(value, color);
@@ -1418,7 +1418,7 @@ fn render_field(name: &str, value: &str, color: bool) -> String {
     }
     if name == "direction" {
         // The side of the pair this row's state belongs to; the
-        // inbound challenger that lost the RFC 4271 §6.8 collision
+        // inbound challenger that lost the RFC 4271 section 6.8 collision
         // reads as a dim `out`, the live side stands out.
         return match value {
             "in" => paint(color, ansi::CYAN, "in"),
@@ -1431,7 +1431,7 @@ fn render_field(name: &str, value: &str, color: bool) -> String {
 
 /// Pad a string with spaces on the right to `width`. ANSI escape
 /// bytes are NOT counted towards the width (they are zero-width on
-/// the terminal) — see `render_visible_len`.
+/// the terminal) - see `render_visible_len`.
 fn pad_right(s: &str, width: usize) -> String {
     let visible = render_visible_len(s);
     if visible >= width {
@@ -1511,7 +1511,7 @@ fn fmt_uptime(secs: u64) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// Unit tests — exercise the pretty renderers without spawning the
+// Unit tests - exercise the pretty renderers without spawning the
 // daemon. The assertions check both the colourless path (the
 // canonical shape a redirect sees) and the colour path (the bytes a
 // TTY sees, including the escape codes).
@@ -1530,7 +1530,7 @@ mod tests {
         let body = "version 1.0.0\nlocal-as 64512\npeer-as 64513\nrouter-id 10.0.0.1\nconfig /etc/lr/daemon.lr\nuptime-secs 3661\nsessions 1\nrib-entries 42\n";
         let out = render_status(body, false);
         assert!(out.contains("librouting lr-daemon  1.0.0"), "out: {out}");
-        assert!(out.contains("AS 64512 → AS 64513"), "out: {out}");
+        assert!(out.contains("AS 64512 -> AS 64513"), "out: {out}");
         assert!(out.contains("Router-id   10.0.0.1"), "out: {out}");
         // Uptime human-form.
         assert!(out.contains("1h 1m 1s"), "out: {out}");
@@ -1612,10 +1612,10 @@ mod tests {
             "the first row prints the name: {out}"
         );
         assert!(
-            out.contains("└ in"),
+            out.contains("+ in"),
             "the sibling row continues the group: {out}"
         );
-        // The name prints once: the marker line carries `└ in` in the
+        // The name prints once: the marker line carries `+ in` in the
         // NAME column, not `transit-a`.
         let name_uses = out.matches("transit-a").count();
         assert_eq!(name_uses, 1, "one neighbour, one printed name: {out}");
@@ -1662,7 +1662,7 @@ mod tests {
     /// A row carrying the BGP path-attribute tail renders it as the
     /// ATTRS column (the tail is one token per field, so the row's
     /// column layout survives), and a row without a tail stays
-    /// untouched — no empty column on a tail-less dump.
+    /// untouched - no empty column on a tail-less dump.
     #[test]
     fn routes_pretty_renders_the_attribute_tail() {
         let with_tail = "203.0.113.0/24 via 192.0.2.1 proto=Bgp metric=0 path-id=0 \
@@ -1723,7 +1723,7 @@ mod tests {
     #[test]
     fn ping_ok_colored_has_check_mark() {
         let out = render_ping(true, 5, None, true);
-        assert!(out.contains("✓"), "out: {out}");
+        assert!(out.contains("+"), "out: {out}");
         assert!(out.contains("\x1b[1;32m"), "out: {out:?}");
     }
 
@@ -1731,7 +1731,7 @@ mod tests {
     #[test]
     fn ping_fail_colored_has_x_and_reason() {
         let out = render_ping(false, 5, Some("connection refused"), true);
-        assert!(out.contains("✗"), "out: {out}");
+        assert!(out.contains("x"), "out: {out}");
         assert!(out.contains("connection refused"), "out: {out}");
     }
 
@@ -1816,17 +1816,17 @@ mod tests {
     /// (Auto and TTY)).
     #[test]
     fn resolve_color_only_for_pretty() {
-        // Pretty + Always → on, even when not a TTY.
+        // Pretty + Always -> on, even when not a TTY.
         assert!(resolve_output(Some(Format::Pretty), None, Some(ColorMode::Always), false).color);
-        // Pretty + Auto + TTY → on.
+        // Pretty + Auto + TTY -> on.
         assert!(resolve_output(Some(Format::Pretty), None, Some(ColorMode::Auto), true).color);
-        // Pretty + Auto + not TTY → off.
+        // Pretty + Auto + not TTY -> off.
         assert!(!resolve_output(Some(Format::Pretty), None, Some(ColorMode::Auto), false).color);
-        // Pretty + Never → off, even on a TTY.
+        // Pretty + Never -> off, even on a TTY.
         assert!(!resolve_output(Some(Format::Pretty), None, Some(ColorMode::Never), true).color);
-        // Plain → never colour.
+        // Plain -> never colour.
         assert!(!resolve_output(Some(Format::Plain), None, Some(ColorMode::Always), true).color);
-        // JSON → never colour.
+        // JSON -> never colour.
         assert!(
             !resolve_output(
                 Some(Format::Json(JsonFormat::Compact)),
@@ -1859,7 +1859,7 @@ mod tests {
     }
 
     /// `pad_right` does not count ANSI escape bytes towards the
-    /// width — a coloured value aligns the same as its colourless
+    /// width - a coloured value aligns the same as its colourless
     /// counterpart.
     #[test]
     fn pad_right_ignores_ansi_escapes() {
@@ -1909,7 +1909,7 @@ mod tests {
 
     /// A session name carrying the display escape's spellings (the
     /// daemon escaped a newline and a non-ASCII glyph) renders
-    /// colourless as the plain spellings — a redirect never sees an
+    /// colourless as the plain spellings - a redirect never sees an
     /// ANSI byte or a raw control character.
     #[test]
     fn sessions_table_keeps_escape_spellings_colourless() {

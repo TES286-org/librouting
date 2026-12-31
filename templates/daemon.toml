@@ -1,4 +1,4 @@
-# lr-daemon configuration (TOML subset) — migration input.
+# lr-daemon configuration (TOML subset) - migration input.
 #
 # NOTE: the TOML dialect no longer loads. Startup, reload and
 # `config check` refuse it with a one-line error; this file stays as
@@ -55,7 +55,7 @@ local_address = "192.0.2.1"
 # Hold time in seconds (default 90; 0 disables keepalives).
 hold_time = 90
 
-# RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval in
+# RFC 4271 section 9.2.1.1 Minimum Route Advertisement Interval in
 # milliseconds. Unset keeps the default 0 (no pacing - the posture
 # FRR ships and BIRD's only option; the RFC's 30s eBGP / 5s iBGP are
 # suggestions neither implements). An explicit value turns the pacing
@@ -66,23 +66,23 @@ hold_time = 90
 # Install best routes into the kernel FIB (root + Linux; the CLI flag
 # is --install-kernel-routes). A SIGHUP that changes it (or the export
 # filter, or the preferred source) reports the key as requiring a
-# restart — the mirror's lifetime is the process's.
+# restart - the mirror's lifetime is the process's.
 # install_kernel = false
 
 # RFC 8212 default eBGP route behavior for peers without an explicit
 # import/export route-map:
-#   "rfc8212"    (default) deny-in/deny-out — external peers without an
+#   "rfc8212"    (default) deny-in/deny-out - external peers without an
 #                import route-map have their received routes discarded,
 #                peers without an export route-map are announced nothing.
 #   "accept-all" the legacy RFC 4271 default-accept the RFC permits as a
 #                deviation (Appendix A "insecure-mode"). iBGP peers are
-#                never affected — RFC 8212 scopes to EBGP sessions.
+#                never affected - RFC 8212 scopes to EBGP sessions.
 # ebgp_policy = "rfc8212"
 
 # FRR `bgp enforce-first-as` (W2.2): when on, an eBGP UPDATE whose
 # leftmost AS_PATH sequence segment's first AS is not the peer's AS
-# is rejected before Adj-RIB-In. Off by default — matches FRR
-# `no bgp enforce-first-as` and the RFC 4271 §6.3 "MAY reject" latitude.
+# is rejected before Adj-RIB-In. Off by default - matches FRR
+# `no bgp enforce-first-as` and the RFC 4271 section 6.3 "MAY reject" latitude.
 # iBGP and confederation-internal sessions are exempt, mirroring FRR.
 # CLI: --enforce-first-as / --no-enforce-first-as
 # enforce_first_as = false
@@ -95,19 +95,19 @@ hold_time = 90
 # bestpath_compare_routerid = true
 
 # The remaining best-path selection steps, each named after the step
-# of RFC 4271 §9.1.2.2 it controls (or the FRR command that exposes
+# of RFC 4271 section 9.1.2.2 it controls (or the FRR command that exposes
 # it). The native-DSL reference (daemon.lr) documents each in full.
-#   always_compare_med — FRR `bgp always-compare-med`. Off by default.
-#   missing_med_as_infinity — FRR `bgp bestpath med missing-as-worst`.
+#   always_compare_med - FRR `bgp always-compare-med`. Off by default.
+#   missing_med_as_infinity - FRR `bgp bestpath med missing-as-worst`.
 #       Off by default (a missing MED reads as 0).
-#   count_confed_in_path_len — FRR `bgp bestpath as-path confed`
-#       (RFC 5065 §5.3(3) SHOULD NOT). Off by default.
-#   prefer_externals — RFC 4271 §9.1.2.2 (e), eBGP over iBGP. On by
+#   count_confed_in_path_len - FRR `bgp bestpath as-path confed`
+#       (RFC 5065 section 5.3(3) SHOULD NOT). Off by default.
+#   prefer_externals - RFC 4271 section 9.1.2.2 (e), eBGP over iBGP. On by
 #       default; no FRR/BIRD command disables the step.
-#   compare_igp_metric — RFC 4271 §9.1.2.2 (f), interior cost to
+#   compare_igp_metric - RFC 4271 section 9.1.2.2 (f), interior cost to
 #       NEXT_HOP. On by default.
-#   prefer_next_hop_self — lr's own NEXT_HOP tiebreak (see
-#       docs/PARITY.md §19). On by default; the off switch is the
+#   prefer_next_hop_self - lr's own NEXT_HOP tiebreak (see
+#       docs/PARITY.md section 19). On by default; the off switch is the
 #       only way to reproduce an FRR tie result.
 # always_compare_med = false
 # missing_med_as_infinity = false
@@ -116,7 +116,7 @@ hold_time = 90
 # compare_igp_metric = true
 # prefer_next_hop_self = true
 
-# FRR `bgp default ipv4-unicast` (W2.1): when on (the default — matches
+# FRR `bgp default ipv4-unicast` (W2.1): when on (the default - matches
 # FRR and BIRD's MP-BGP capability requirement), IPv4 unicast is
 # implicitly active for every BGP peer even when its `mp_families`
 # does not list it. When off, IPv4 unicast must be added explicitly to
@@ -128,7 +128,7 @@ hold_time = 90
 
 # FRR `bgp allow-local-as [N]` / BIRD `allow local as` (W2.3): admit
 # a route whose AS_PATH contains the local AS up to N times. `0` (the
-# default) rejects any occurrence (RFC 4271 §9.1.2.15 AS_PATH loop
+# default) rejects any occurrence (RFC 4271 section 9.1.2.15 AS_PATH loop
 # check). `N > 0` admits up to N occurrences (FRR `allowas-in N`,
 # default N=1). `any` admits any number (FRR `allowas-any`). iBGP
 # sessions are exempt (FRR/BIRD scope the relaxation to eBGP).
@@ -137,8 +137,8 @@ hold_time = 90
 # allow_local_as = 0
 
 # FRR `bgp soft-reconfiguration inbound` (W2.4): retain the pre-policy
-# Adj-RIB-In for every BGP peer — the raw received routes before the
-# import hook chain runs — so a policy reconfiguration can be applied
+# Adj-RIB-In for every BGP peer - the raw received routes before the
+# import hook chain runs - so a policy reconfiguration can be applied
 # without re-fetching from the peer (`clear ip bgp * soft in`). Off by
 # default (FRR's default; the cost is duplicate RIB memory per peer).
 # Per-peer override: `[peer.X] soft_reconfig_inbound = true`.
@@ -149,16 +149,16 @@ hold_time = 90
 # Experimental: the wire format rides IANA experimental code points
 # (capability + path-attribute 251) pending an RFC 7120 early
 # allocation, and the plane only activates between two lr speakers
-# that both opt in with a shared key id — non-lr peers (BIRD, FRR)
-# are completely unaffected (RFC 5492 §3 inert capability). Requires
+# that both opt in with a shared key id - non-lr peers (BIRD, FRR)
+# are completely unaffected (RFC 5492 section 3 inert capability). Requires
 # a binary built with `--features exchange-plane`; enabling it on a
 # feature-less build is a startup error.
 # exchange_plane = true
 # exchange_plane_keys = ["1:first-secret", "2:second-secret"]
-# RFC 9234 §3.1 role the local speaker claims for every exchange-plane
+# RFC 9234 section 3.1 role the local speaker claims for every exchange-plane
 # session (rides the policy-intent record so the peer's import policy
 # can drive off it). One of: provider | customer | rs | rs-client |
-# peer | unset (the default — leaves the role unspecified). Per-peer
+# peer | unset (the default - leaves the role unspecified). Per-peer
 # override: [[peer]] exchange_plane_policy_role.
 # exchange_plane_policy_role = "unset"
 # Per-peer override: `[peer.X] exchange_plane = false`.
@@ -170,7 +170,7 @@ hold_time = 90
 # window after a session loss.
 graceful_restart_time = 120
 
-# RFC 4724 §4.1 restart state: set on the recovery run only — the
+# RFC 4724 section 4.1 restart state: set on the recovery run only - the
 # daemon resumed with the kernel FIB intact, so the OPEN carries the
 # R bit until each family's End-of-RIB re-advertisement finished. A
 # plain start leaves it off.
@@ -210,10 +210,10 @@ graceful_restart_time = 120
 # IPv4 unicast only. Set both to enable a dual-stack MP-BGP session
 # (a single TCP transport carrying IPv4 + IPv6 NLRI).
 # Recognised values:
-#   "ipv4-unicast"            — AFI=1, SAFI=1 (default)
-#   "ipv6-unicast"            — AFI=2, SAFI=1
-#   "ipv4-labeled-unicast"    — AFI=1, SAFI=4 (RFC 8277 BGP-LU)
-#   "ipv6-labeled-unicast"    — AFI=2, SAFI=4 (RFC 8277 BGP-LU)
+#   "ipv4-unicast"            - AFI=1, SAFI=1 (default)
+#   "ipv6-unicast"            - AFI=2, SAFI=1
+#   "ipv4-labeled-unicast"    - AFI=1, SAFI=4 (RFC 8277 BGP-LU)
+#   "ipv6-labeled-unicast"    - AFI=2, SAFI=4 (RFC 8277 BGP-LU)
 # mp_families = ["ipv4-unicast", "ipv6-unicast", "ipv4-labeled-unicast"]
 
 # RFC 5549 Extended Next-Hop: advertise the (1,1,2) tuple so IPv4 NLRI
@@ -230,7 +230,7 @@ graceful_restart_time = 120
 # `reload` command: added prefixes are originated, removed ones withdrawn.
 networks = ["203.0.113.0/24"]
 
-# RFC 8277 labelled networks — each entry is "<prefix> <labels>" where
+# RFC 8277 labelled networks - each entry is "<prefix> <labels>" where
 # <labels> is a comma-separated list of 20-bit MPLS label values (top of
 # stack first). Originated as IPv4 labelled-unicast (AFI=1, SAFI=4) for
 # IPv4 prefixes and IPv6 labelled-unicast (AFI=2, SAFI=4) for IPv6
@@ -246,7 +246,7 @@ networks = ["203.0.113.0/24"]
 # Drop privileges to this user (name or numeric uid) after the listener is
 # bound and session auth armed. Default group: the user's login group.
 # Unix only; without it the daemon keeps its startup identity. Privileges
-# drop once at boot — a SIGHUP that changes the user or group reports as
+# drop once at boot - a SIGHUP that changes the user or group reports as
 # requiring a restart.
 # user = "lr"
 
@@ -258,7 +258,7 @@ networks = ["203.0.113.0/24"]
 # line, e.g. `echo status | socat - UNIX-CONNECT:/run/lr-daemon.api`).
 # SIGTERM/SIGINT shut the daemon down gracefully (sessions are closed with
 # a NOTIFICATION); SIGHUP is equivalent to `reload`. The listener is
-# spawned at boot — a SIGHUP that changes the path reports as requiring
+# spawned at boot - a SIGHUP that changes the path reports as requiring
 # a restart.
 # api_socket = "/run/lr-daemon.api"
 
@@ -270,11 +270,11 @@ networks = ["203.0.113.0/24"]
 #   lr_rib_entries, lr_roa_entries (when a ROA store is configured),
 #   lr_bgp_updates_total{session,peer,direction} (per-peer UPDATE
 #   counters) and lr_filter_eval_duration_seconds{direction,filter}
-#   (import/export filter latency histograms — recorded only while
+#   (import/export filter latency histograms - recorded only while
 #   this endpoint is configured).
-# Bind to a loopback address for scrape security — Prometheus basic
+# Bind to a loopback address for scrape security - Prometheus basic
 # auth / mTLS is out of scope (use a reverse proxy for that). The
-# listener is spawned at boot — a SIGHUP that changes the address
+# listener is spawned at boot - a SIGHUP that changes the address
 # reports as requiring a restart.
 # metrics_addr = "127.0.0.1:9119"
 
@@ -293,12 +293,12 @@ networks = ["203.0.113.0/24"]
 # Multi-peer configuration.
 #
 # Each [[peer]] table configures one BGP session. Keys left unset inherit
-# the [bgp] globals above. A peer is either outbound (`remote` — the
+# the [bgp] globals above. A peer is either outbound (`remote` - the
 # daemon dials it, with its own reconnect thread and backoff) or inbound
-# (`address` — the expected source IP of connections the listener matches
+# (`address` - the expected source IP of connections the listener matches
 # to this peer). Combining both on one peer makes it bidirectional: the
 # daemon runs the two transports on separate sessions and resolves a
-# connection collision per RFC 4271 §6.8 — the connection initiated by
+# connection collision per RFC 4271 section 6.8 - the connection initiated by
 # the speaker with the higher BGP Identifier survives, the loser gets a
 # Cease / Connection Collision Resolution NOTIFICATION (RFC 4486
 # subcode 7).
@@ -335,7 +335,7 @@ networks = ["203.0.113.0/24"]
 # Available tables and keys:
 #
 #   [[prefix-list]]    name, prefix, ge (default: prefix len),
-#                      le (default: prefix len — exact match; family
+#                      le (default: prefix len - exact match; family
 #                      max when ge is set), permit (default: true)
 #   [[as-path-list]]   name, pattern, permit (default: true)
 #                      pattern tokens: ^ start, $ end, _ any separator;
@@ -349,7 +349,7 @@ networks = ["203.0.113.0/24"]
 #                      ("65001 65001"), add_community ("64512:100"), permit
 #
 # Peers attach policy with import = "<route-map>" / export = "<route-map>"
-# (see [[peer]] keys above). Unknown references fail at startup —
+# (see [[peer]] keys above). Unknown references fail at startup -
 # policy never silently passes traffic.
 #
 # Under the default ebgp_policy = "rfc8212" (see [bgp] above) an
@@ -367,11 +367,11 @@ networks = ["203.0.113.0/24"]
 # Consulted only with [bgp] install_kernel = true. Name a [[filter]];
 # an explicit reject keeps the route in the Loc-RIB for BGP/Babel export
 # while leaving the FIB untouched. The classic use rejects static
-# aggregates and blackhole anchors — on Linux a blackhole that covers a
+# aggregates and blackhole anchors - on Linux a blackhole that covers a
 # peer's transport address makes connect() fail with EINVAL. The filter
 # is compiled once at startup; a SIGHUP that changes the named filter
 # reports as requiring a restart (the filter body itself re-compiles and
-# re-applies — see the reload table in docs/lr-daemon.md).
+# re-applies - see the reload table in docs/lr-daemon.md).
 #
 # [kernel]
 # export_filter = "kernel-out"
@@ -410,13 +410,13 @@ permit = false
 #
 # Raw OSPF sockets (IP protocol 89, multicast 224.0.0.5) need root or a
 # user/network namespace: `unshare -Urn lr-daemon --protocol ospf ...`.
-# The raw-socket transport is Linux only — the BSD and Windows builds
+# The raw-socket transport is Linux only - the BSD and Windows builds
 # fail closed with Unsupported (see docs/OS-INTEGRATION.md).
 # The daemon sends Hellos per hello_interval, discovers neighbors
 # dynamically, originates a Router-LSA per area (stub links from the
 # interface addresses + p2p links per Full adjacency) and runs the dead
 # timer per interface. OSPFv2 defaults to point-to-point segments; set
-# `network_type = "broadcast"` per interface to run the RFC 2328 §9.4
+# `network_type = "broadcast"` per interface to run the RFC 2328 section 9.4
 # DR election.
 
 # [ospf]
@@ -496,7 +496,7 @@ permit = false
 # no_php = true               # NP flag on the range's Prefix-SID
                               # (default PHP)
 
-# A non-backbone area may appear anywhere in the file — the daemon
+# A non-backbone area may appear anywhere in the file - the daemon
 # collects every area before it resolves interface references; the
 # backbone (area 0) is implicit and always "normal".
 # [[ospf.area]]
@@ -521,23 +521,23 @@ permit = false
                               # Full, withdrawn (MaxAge) when it drops.
 
 # [ospf.auth]
-# RFC 2328 §D authentication for the OSPFv2 daemon. Defaults to `null`
-# (AuType 0, no authentication) — the daemon signs every outgoing
+# RFC 2328 section D authentication for the OSPFv2 daemon. Defaults to `null`
+# (AuType 0, no authentication) - the daemon signs every outgoing
 # packet and verifies every received packet against the configured
 # strategy; a mismatch drops the packet before the LSDB sees it.
 # type = "simple"             # null (default) | simple | crypto
 #                              # (crypto aliases md5, message-digest)
-# password = "secret12"        # required for `simple`; RFC 2328 §D.2
+# password = "secret12"        # required for `simple`; RFC 2328 section D.2
 #                              # truncates to 8 bytes. Ignored for
 #                              # `crypto` (use `key` instead).
 #
-# # Crypto-auth example (RFC 2328 §D.3 + RFC 5709):
+# # Crypto-auth example (RFC 2328 section D.3 + RFC 5709):
 # [ospf.auth]
 # type = "crypto"              # required for crypto
 # key = "shared-secret"        # required for crypto; the HMAC secret
-# key_id = 1                   # required for crypto; 0..=255 (§D.3.1)
-# algorithm = "hmac-sha256"    # hmac-sha256 (default, RFC 5709 §2.2)
-#                              # | hmac-sha1 (§2.1)
+# key_id = 1                   # required for crypto; 0..=255 (section D.3.1)
+# algorithm = "hmac-sha256"    # hmac-sha256 (default, RFC 5709 section 2.2)
+#                              # | hmac-sha1 (section 2.1)
 
 # ---------------------------------------------------------------------------
 # LDP daemon mode (run with --protocol ldp; BGP/OSPF tables above are ignored)
@@ -551,35 +551,35 @@ permit = false
 # the port with --ldp-port / [ldp] port for shared-host labs.
 # Scope: RFC 7552 IPv6 discovery, kernel MPLS installation of
 # learned bindings ([ldp] install_kernel), automatic label allocation
-# from a range ([ldp] label_min/label_max) and RFC 5036 §2.8 loop
+# from a range ([ldp] label_min/label_max) and RFC 5036 section 2.8 loop
 # detection ([ldp] loop_detection).
 # Linux only (see docs/OS-INTEGRATION.md): [ldp] install_kernel rides
 # netlink, and link discovery enumerates interface addresses through
-# the raw-transport helpers — both fail closed off Linux. Targeted
+# the raw-transport helpers - both fail closed off Linux. Targeted
 # discovery (unicast Hellos) and the TCP sessions run wherever
 # UDP/TCP do.
 
 # [ldp]
 # transport = "10.0.0.1"      # advertised transport address (default:
 #                             # first [[ldp.interface]] address)
-# md5_key = "shared-secret"   # RFC 5036 §2.9.2 session auth: one
+# md5_key = "shared-secret"   # RFC 5036 section 2.9.2 session auth: one
 #                             # RFC 2385 TCP MD5 password for every
 #                             # session this speaker opens or accepts
 #                             # (unset = plain TCP)
-# port = 646                  # LDP UDP/TCP port (RFC 5036 §3.10.1)
-# keepalive_time = 15         # session KeepAlive Time (§3.5.3, non-zero)
-# link_hold_time = 15         # link Hello hold time (§3.5.2.1)
+# port = 646                  # LDP UDP/TCP port (RFC 5036 section 3.10.1)
+# keepalive_time = 15         # session KeepAlive Time (section 3.5.3, non-zero)
+# link_hold_time = 15         # link Hello hold time (section 3.5.2.1)
 # targeted_hold_time = 45     # targeted Hello hold time
-# loop_detection = false      # RFC 5036 §2.8 (a per-domain option:
+# loop_detection = false      # RFC 5036 section 2.8 (a per-domain option:
 #                             # enable on all LSRs or none)
 # loop_hop_count_limit = 32   # max accepted Hop Count (0 = unknown)
 # loop_path_vector_limit = 32 # max Path Vector length (PVLim)
 
-# Basic (link) discovery interfaces — multicast Hellos to 224.0.0.2.
+# Basic (link) discovery interfaces - multicast Hellos to 224.0.0.2.
 # [[ldp.interface]]
 # name = "eth0"               # kernel interface (required)
 
-# Extended (targeted) discovery peers — unicast Hellos; ADDR:PORT
+# Extended (targeted) discovery peers - unicast Hellos; ADDR:PORT
 # selects a peer whose LDP transport runs on a different port.
 # [[ldp.targeted]]
 # address = "192.0.2.5"
@@ -591,11 +591,11 @@ permit = false
 # label = 24000
 
 # ---------------------------------------------------------------------------
-# ROA — Route Origin Authorization (RFC 6482 / RFC 6811)
+# ROA - Route Origin Authorization (RFC 6482 / RFC 6811)
 # ---------------------------------------------------------------------------
 # Load ROA entries at startup into the router-wide RoaTable. When
 # [bgp] roa_validate = true, every received BGP UPDATE is validated
-# per RFC 6811 §2: routes whose (prefix, origin_as) is not authorized
+# per RFC 6811 section 2: routes whose (prefix, origin_as) is not authorized
 # are rejected at import time (before the user-supplied import hook
 # chain runs). The filter DSL's roa.state accessor reads the same
 # table regardless of roa_validate so an explicit
@@ -608,14 +608,14 @@ permit = false
 # [[roa]]
 # prefix = "203.0.113.0/24"     # authorized prefix (required, CIDR)
 #                               # a [[roa]] block that omits `prefix` is
-#                               # rejected at parse time (RFC 6482 §3.1)
+#                               # rejected at parse time (RFC 6482 section 3.1)
 #                               # rather than defaulting to 0.0.0.0/0,
 #                               # which would silently authorise the
 #                               # entire IPv4 unicast space for the ASN.
 # asn = 64512                   # authorized origin AS (required, u32)
 # max_length = 24               # default: prefix length (exact match)
 #                               # must be >= prefix length and <= 32 (v4)
-#                               # or 128 (v6) — fail-closed on violation
+#                               # or 128 (v6) - fail-closed on violation
 #
 # [[roa]]
 # prefix = "2001:db8::/32"
@@ -623,9 +623,9 @@ permit = false
 # asn = 64512
 
 # ---------------------------------------------------------------------------
-# Advanced ROA loading — [[bgp.roa_source]]
+# Advanced ROA loading - [[bgp.roa_source]]
 # ---------------------------------------------------------------------------
-# NOTE: the TOML form below no longer loads — this file survives as
+# NOTE: the TOML form below no longer loads - this file survives as
 # the input the `lr-daemon config to-dsl` converter reads (the DSL
 # form, templates/daemon.lr's `bgp.roa_source { }` block, is the only
 # loadable spelling).
@@ -647,7 +647,7 @@ permit = false
 # keeps the previous snapshot too. The fetch timeout is 30 s and the
 # response body is capped at 256 MiB (the global RPKI VRP set crossed
 # 1 million entries in late 2024; a Routinator JSON dump is ~100 MB
-# and a BIRD-format dump ~50 MB — 256 MiB covers both with headroom).
+# and a BIRD-format dump ~50 MB - 256 MiB covers both with headroom).
 #
 # The `jq` / `awk` transform subprocess runs in its own process group
 # with a 60 s wall-clock deadline; a hung program is killed (along
@@ -664,7 +664,7 @@ permit = false
 #           (`roa PREFIX max N as N;`). `program` (inline string)
 #           or `program_file` (path to a file the daemon reads at
 #           every load attempt; the file's own mtime is not
-#           watched — SIGHUP forces a re-read) is required.
+#           watched - SIGHUP forces a re-read) is required.
 #   awk     operator-supplied awk program: the daemon pipes the
 #           fetched bytes into `awk -- '<program>'`, whose stdout
 #           must be BIRD-format lines (same shape as `jq`).
@@ -705,7 +705,7 @@ permit = false
 # # the file's content is re-read on every load (URL fetch or file
 # # mtime change) so the operator can update the program without a
 # # daemon restart, but a program-file-only change does not trigger
-# # a reload — SIGHUP forces one.
+# # a reload - SIGHUP forces one.
 # program_file = "/etc/lr/roas.awk"
 #
 # Reload: SIGHUP re-applies the inline [[roa]] tables and re-points
@@ -717,7 +717,7 @@ permit = false
 # ---------------------------------------------------------------------------
 # BIRD-like filter DSL ([[filter]] tables)
 # ---------------------------------------------------------------------------
-# A real expression language for import/export policy — targeting a
+# A real expression language for import/export policy - targeting a
 # subset of BIRD's filter grammar. Compile a filter body (a string
 # carrying the DSL source) and attach it to peers via
 # import_filter = "name" / export_filter = "name".
@@ -750,7 +750,7 @@ permit = false
 # ---------------------------------------------------------------------------
 # Babel multi-NIC with glob patterns ([[babel.interface]] tables)
 # ---------------------------------------------------------------------------
-# Per-interface Babel parameters (RFC 8966 §A.2). name accepts
+# Per-interface Babel parameters (RFC 8966 section A.2). name accepts
 # shell-like glob patterns (*, ?, \) so the same parameters can
 # apply to a fleet of similar interfaces (eth*). The daemon
 # enumerates the system interfaces (getifaddrs), matches each
@@ -759,7 +759,7 @@ permit = false
 # matching pattern wins (BIRD interface directive parity).
 #
 # When [[babel.interface]] blocks exist, --local-address is
-# optional — the daemon picks the first matched interface's
+# optional - the daemon picks the first matched interface's
 # primary address as the bind source.
 #
 # [[babel.interface]]

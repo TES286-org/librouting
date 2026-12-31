@@ -101,9 +101,9 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 ///
 /// ```text
 ///   B (AS64513, listens :PB, originates 198.51.100.0/24)
-///        ▲          A (AS64512, two outbound [[peer]]s,
-///        │              originates 203.0.113.0/24)
-///   C (AS64514, listens :PC) ◄──┘
+///        ^          A (AS64512, two outbound [[peer]]s,
+///        |              originates 203.0.113.0/24)
+///   C (AS64514, listens :PC) <--+
 /// ```
 ///
 /// A's multi-peer fan-out must deliver its own prefix to both B and C,
@@ -114,7 +114,7 @@ fn multi_peer_fanout_and_transit() {
     std::fs::create_dir_all(&dir).unwrap();
     // 18411/18412: this binary's own ladder, disjoint from the ranges
     // the other e2e binaries own (lrctl.rs's show family runs on
-    // 18101+ under nextest's parallel binaries — the shared range was
+    // 18101+ under nextest's parallel binaries - the shared range was
     // a random-red collision: both tests bind fail-closed listeners).
     let port_b = 18411u16;
     let port_c = 18412u16;
@@ -159,7 +159,7 @@ fn multi_peer_fanout_and_transit() {
     );
     wait_log_all(&c.log, &["listening on"]);
 
-    // A: two [[peer]] entries with distinct ASNs — impossible to express
+    // A: two [[peer]] entries with distinct ASNs - impossible to express
     // with the legacy single-peer flags. `networks` must precede the
     // [[peer]] tables (TOML: keys after an array-of-tables header belong
     // to that table).
@@ -190,7 +190,7 @@ fn multi_peer_fanout_and_transit() {
     // Both of A's sessions establish and both peers see A's prefix.
     wait_log_all(
         &a.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
     wait_log_all(&c.log, &["route installed 203.0.113.0/24"]);
@@ -253,7 +253,7 @@ fn inbound_peer_matching_by_source_address() {
 
     // A accepts B's connection on the matched peer session and B sees
     // A's originated prefix.
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -268,14 +268,14 @@ fn unmatched_inbound_connection_is_rejected() {
     std::fs::create_dir_all(&dir).unwrap();
     // 18601: this test's own port. It previously shared 18301 with the
     // `bidirectional_collision_converges_to_one_session` daemon in
-    // daemon_collision.rs — nextest runs the two test binaries in
+    // daemon_collision.rs - nextest runs the two test binaries in
     // parallel, and on a slow runner (the native RISC-V CI job) the
     // collision test's daemons still held the listener when this
     // test's daemon spawned, so the bind failed with EADDRINUSE and
     // the "listening on" line never appeared.
     let port_a = 18601u16;
 
-    // The configured peer expects connections from 127.0.0.99 — the
+    // The configured peer expects connections from 127.0.0.99 - the
     // connector below dials from 127.0.0.1 and must be rejected.
     let conf = dir.join("daemon.lr");
     std::fs::write(
@@ -330,7 +330,7 @@ fn unmatched_inbound_connection_is_rejected() {
 /// The legacy single-peer form is gated by source address too once the
 /// peer's address is a known IP literal: a daemon configured with one
 /// `--peer <ip>` plus `--listen` must refuse a connection from any
-/// other source — pre-fix the historical accept-any bound the
+/// other source - pre-fix the historical accept-any bound the
 /// arbitrary connection to the peer's session (resetting a live one)
 /// before the OPEN's AS and router-id checks could run.
 #[test]
@@ -341,7 +341,7 @@ fn legacy_single_peer_rejects_unmatched_source() {
     // explicit-mode test above).
     let port_a = 18602u16;
 
-    // Legacy flags only — no [[peer]] table: the single peer's remote
+    // Legacy flags only - no [[peer]] table: the single peer's remote
     // names 127.0.0.99 as the expected source, and the connector below
     // dials from 127.0.0.1.
     let a = Daemon::spawn(
@@ -473,7 +473,7 @@ fn per_peer_hold_time_reaches_the_session() {
     );
     wait_log_all(
         &a.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
 
     let mut conn = std::os::unix::net::UnixStream::connect(&socket).expect("connect api");
@@ -485,7 +485,7 @@ fn per_peer_hold_time_reaches_the_session() {
     conn.set_nonblocking(true).unwrap();
     let _ = conn.read_to_end(&mut buf);
     let sessions = String::from_utf8_lossy(&buf).into_owned();
-    // Negotiated hold time: min of the two sides' offers — 90 with B,
+    // Negotiated hold time: min of the two sides' offers - 90 with B,
     // 30 with C (C offers 30 via its own --hold-time flag).
     assert!(sessions.contains("hold-time=90"), "sessions: {sessions}");
     assert!(sessions.contains("hold-time=30"), "sessions: {sessions}");
@@ -500,7 +500,7 @@ fn per_peer_hold_time_reaches_the_session() {
 /// regression this guards against: one receive-only peer (a
 /// FlapAlerted-style collector with `reject;`) used to install its
 /// filter on the router-wide import chain, so every other peer's
-/// routes were silently discarded — the Loc-RIB stayed empty and
+/// routes were silently discarded - the Loc-RIB stayed empty and
 /// nothing was re-advertised.
 #[test]
 fn per_peer_import_filter_does_not_affect_other_peers() {
@@ -577,7 +577,7 @@ fn per_peer_import_filter_does_not_affect_other_peers() {
     let a = Daemon::spawn(&["--config", conf.to_str().unwrap()], "filter-scope-a");
     wait_log_all(
         &a.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
 
     // B's route enters A's Loc-RIB despite C's reject-all filter, and

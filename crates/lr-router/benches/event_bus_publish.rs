@@ -1,14 +1,14 @@
-//! `cargo bench -p lr-router --bench event_bus_publish` — measure
-//! the publish-path throughput of the event bus (issue #101 — the
+//! `cargo bench -p lr-router --bench event_bus_publish` - measure
+//! the publish-path throughput of the event bus (issue #101 - the
 //! daemon-refactoring block's lock-free event bus).
 //!
 //! The benchmark covers the two shapes the daemon's publish hot path
 //! takes:
 //!
-//! * **single subscriber, full drain** — the kernel mirror's shape:
+//! * **single subscriber, full drain** - the kernel mirror's shape:
 //!   one subscriber keeps up, so every published event is accepted
 //!   and popped before the next publish.
-//! * **four subscribers, no drain** — the stress shape: every
+//! * **four subscribers, no drain** - the stress shape: every
 //!   subscriber's queue fills, so every publish after the first
 //!   `capacity` events drops on every subscriber. The benchmark
 //!   measures the drop path, which is the worst-case the daemon
@@ -27,7 +27,7 @@ use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion, Through
 use lr_core::addr::Prefix;
 use lr_router::{EventBus, RouterEvent};
 
-/// Build a `RouterEvent::PrefixAdvertised` — the cheapest variant to
+/// Build a `RouterEvent::PrefixAdvertised` - the cheapest variant to
 /// construct (no session handle, no route clone).
 fn ev(i: u8) -> RouterEvent {
     RouterEvent::PrefixAdvertised(Prefix::new_v4([10, 0, 0, i], 32))
@@ -35,7 +35,7 @@ fn ev(i: u8) -> RouterEvent {
 
 /// One subscriber that keeps up: the publisher pushes, the
 /// subscriber pops. Measures the uncontended push-then-pop round
-/// trip — the kernel-mirror shape.
+/// trip - the kernel-mirror shape.
 fn single_subscriber_full_drain(c: &mut Criterion) {
     let mut group = c.benchmark_group("event_bus/single_subscriber_full_drain");
     group.throughput(Throughput::Elements(1));

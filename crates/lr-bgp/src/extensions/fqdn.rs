@@ -6,9 +6,9 @@
 //! computes what a session should advertise and what the daemon
 //! may surface after the OPEN exchange:
 //!
-//! - [`advertised`] — whether the local config sets a hostname or
+//! - [`advertised`] - whether the local config sets a hostname or
 //!   domain for this session.
-//! - [`peer_fqdn`] — the `(hostname, domain)` pair the peer
+//! - [`peer_fqdn`] - the `(hostname, domain)` pair the peer
 //!   advertised, decoded from its OPEN. The daemon's `lrctl show
 //!   sessions` and the metrics endpoint surface this so an operator
 //!   can identify a peer by name rather than by transport address.
@@ -38,7 +38,7 @@ pub fn peer_offered(peer_caps: &[Capability]) -> bool {
 /// advertise the capability or its value is malformed (length
 /// fields do not add up, or either string is not valid UTF-8).
 /// The strings can carry any character; the daemon's display
-/// escape renders the odd ones as `\u{…}` spellings in operator
+/// escape renders the odd ones as `\u{...}` spellings in operator
 /// output.
 pub fn peer_fqdn(peer_caps: &[Capability]) -> Option<(String, String)> {
     peer_caps

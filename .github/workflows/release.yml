@@ -1,6 +1,6 @@
 name: Release
 
-# Release workflow — produces one archive per desktop platform on every
+# Release workflow - produces one archive per desktop platform on every
 # `v*` tag push, then assembles them into a single GitHub Release
 # (draft, with release notes auto-generated from commits). See
 # docs/RELEASE-PLAN.md for the semver policy and the freeze criteria
@@ -36,7 +36,7 @@ jobs:
           # Linux ARM64 (aarch64): native build on GitHub's first-party
           # ARM64 runner (ubuntu-24.04-arm). A native build is preferred
           # over cross-compiling from x86_64 for release artifacts, the
-          # same reasoning as the RISC-V entry below — the arm-native CI
+          # same reasoning as the RISC-V entry below - the arm-native CI
           # job proves the native build works end-to-end on every push,
           # and GitHub hosts the runner label for public repositories
           # with no App to install, so the entry is always available
@@ -92,7 +92,7 @@ jobs:
           # https://riscv-runners.riseproject.dev/). A native build is
           # preferred over a cross-build for release artifacts because the
           # RISC-V target has no cross-validated release-link path in this
-          # repo yet — the riscv-native CI job proves the native build
+          # repo yet - the riscv-native CI job proves the native build
           # works end-to-end on every push. If the RISE GitHub App is not
           # installed on the repository, this matrix entry fails the
           # release workflow with "no runner found"; install the App
@@ -106,7 +106,7 @@ jobs:
             lrctl_bin: lrctl
     runs-on: ${{ matrix.os }}
     # 120 min ceiling: the RISC-V native release build (LTO +
-    # codegen-units=1 + opt-level=3) is the slowest entry — RISC-V
+    # codegen-units=1 + opt-level=3) is the slowest entry - RISC-V
     # hardware is roughly 3-5x slower than x86_64 for compute-heavy
     # compilation, and the existing x86_64/macOS/Windows entries
     # finish in ~15-20 min each. 120 min gives the RISC-V entry ~6x
@@ -141,9 +141,9 @@ jobs:
           # uses a .lib import library instead); copy when present.
           [ -f target/${{ matrix.target }}/release/liblr_ffi.a ] && \
             cp target/${{ matrix.target }}/release/liblr_ffi.a stage/ || true
-          # CLI binaries: `lr` (the inspection CLI — decode, routes,
+          # CLI binaries: `lr` (the inspection CLI - decode, routes,
           # mrt, parity-replay), `lr-daemon` (the reference daemon)
-          # and `lrctl` (the operational CLI — status / sessions /
+          # and `lrctl` (the operational CLI - status / sessions /
           # routes / reload / shutdown, plus client-side `filter
           # compile`). See docs/lr-cli.md for the full flag reference.
           cp target/${{ matrix.target }}/release/${{ matrix.lr_bin }} stage/
@@ -172,7 +172,7 @@ jobs:
           path: ${{ matrix.archive }}
           retention-days: 7
 
-  # CycloneDX SBOM generation — ROADMAP "Supply-chain follow-ups".
+  # CycloneDX SBOM generation - ROADMAP "Supply-chain follow-ups".
   #
   # One SBOM per top-level binary target the release ships: `lr`,
   # `lr-daemon`, `lrctl` (the three CLI binaries under `lr-cli`) and
@@ -260,7 +260,7 @@ jobs:
             sbom/*.cdx.json
           retention-days: 7
 
-  # Cosign keyless signing — ROADMAP "Supply-chain follow-ups".
+  # Cosign keyless signing - ROADMAP "Supply-chain follow-ups".
   #
   # Every release artifact (platform archives, SBOMs, standalone
   # headers) is signed with cosign keyless signing via GitHub
@@ -284,7 +284,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # `id-token: write` is required for keyless signing — cosign
+      # `id-token: write` is required for keyless signing - cosign
       # requests an OIDC token from GitHub Actions and exchanges
       # it for a Fulcio short-lived certificate. Without this
       # permission the sign-blob step fails with "no OIDC token
@@ -310,7 +310,7 @@ jobs:
         # cosign bundle, then immediately verify each signature
         # against the workflow's own OIDC identity. The inline
         # verify catches any signing or transparency-log issue
-        # before the bundle is uploaded — a broken bundle never
+        # before the bundle is uploaded - a broken bundle never
         # reaches the GitHub Release.
         run: |
           set -euo pipefail
@@ -389,20 +389,20 @@ jobs:
             signature bundle per artifact.
 
             Each platform archive contains:
-            - `liblr_ffi.{so,dylib,dll}` — the C ABI shared library
-            - `liblr_ffi.a` (where emitted) — the static archive
-            - `lr` / `lr-daemon` / `lrctl` (or `.exe` on Windows) — the CLI tools
-            - `include/lr_ffi.h` + `include/librouting.hpp` — the headers
+            - `liblr_ffi.{so,dylib,dll}` - the C ABI shared library
+            - `liblr_ffi.a` (where emitted) - the static archive
+            - `lr` / `lr-daemon` / `lrctl` (or `.exe` on Windows) - the CLI tools
+            - `include/lr_ffi.h` + `include/librouting.hpp` - the headers
 
             SBOMs (CycloneDX 1.5, JSON, one per binary target):
-            - `librouting-lr-${{ github.ref_name }}.cdx.json` — the `lr` inspection CLI
-            - `librouting-lr-daemon-${{ github.ref_name }}.cdx.json` — the `lr-daemon` reference daemon
-            - `librouting-lrctl-${{ github.ref_name }}.cdx.json` — the `lrctl` operational CLI
-            - `librouting-lr-ffi-${{ github.ref_name }}.cdx.json` — the `lr-ffi` C ABI library
-            - `librouting-sbom-${{ github.ref_name }}.tar.gz` — every per-binary SBOM in one archive
+            - `librouting-lr-${{ github.ref_name }}.cdx.json` - the `lr` inspection CLI
+            - `librouting-lr-daemon-${{ github.ref_name }}.cdx.json` - the `lr-daemon` reference daemon
+            - `librouting-lrctl-${{ github.ref_name }}.cdx.json` - the `lrctl` operational CLI
+            - `librouting-lr-ffi-${{ github.ref_name }}.cdx.json` - the `lr-ffi` C ABI library
+            - `librouting-sbom-${{ github.ref_name }}.tar.gz` - every per-binary SBOM in one archive
 
             Signatures (cosign keyless, one `.bundle` per artifact):
-            - `librouting-<file>.bundle` — DSSE bundle (signature +
+            - `librouting-<file>.bundle` - DSSE bundle (signature +
               Fulcio certificate + Rekor transparency log entry)
             - The bundle lives next to the artifact it signs; pair
               `<artifact>` with `<artifact>.bundle` to verify.

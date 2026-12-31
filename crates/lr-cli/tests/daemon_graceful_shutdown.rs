@@ -3,16 +3,16 @@
 //!
 //! Three behaviours, all over real TCP on loopback:
 //!
-//! 1. `tagged_route_loses_to_untagged_candidate` — the §4 best-path
+//! 1. `tagged_route_loses_to_untagged_candidate` - the section 4 best-path
 //!    step: an export carrying `GRACEFUL_SHUTDOWN` (`0xFFFF:0000`) is
 //!    de-preferenced at the receiver in favour of an untagged
 //!    candidate, even when the tagged one would win the plain RFC 4271
 //!    comparison (here: the lower originator-id tiebreak).
-//! 2. `knob_off_restores_plain_rfc4271_selection` — `[bgp]
+//! 2. `knob_off_restores_plain_rfc4271_selection` - `[bgp]
 //!    graceful_shutdown = false` turns the receiver step off; the
 //!    tagged route wins again on the plain comparison.
-//! 3. `per_peer_override_skips_sender_side_lp_zeroing` (two variants) —
-//!    the §3.1 sender-side exemption observed through a receiver with
+//! 3. `per_peer_override_skips_sender_side_lp_zeroing` (two variants) -
+//!    the section 3.1 sender-side exemption observed through a receiver with
 //!    graceful shutdown disabled (a pure RFC 4271 speaker): the iBGP
 //!    route competes with an eBGP alternative purely on LOCAL_PREF.
 //!    Without the override the export hook zeroes LOCAL_PREF and the
@@ -119,7 +119,7 @@ fn last_installed_hop(text: &str, prefix: &str) -> Option<String> {
 }
 
 /// Wait until the last installed route for `prefix` is `next_hop` AND
-/// the log has stopped growing for 1s (convergence) — earlier
+/// the log has stopped growing for 1s (convergence) - earlier
 /// installations of the same prefix (before all candidates arrived)
 /// must not mask the final state.
 fn wait_installed_hop(path: &std::path::Path, prefix: &str, next_hop: &str) -> String {
@@ -155,20 +155,20 @@ fn free_port() -> u16 {
     panic!("could not bind a free port after 5 attempts");
 }
 
-/// Shared topology for the §4 receiver tests:
+/// Shared topology for the section 4 receiver tests:
 ///
 /// ```text
 ///   A (AS64512, 10.0.0.1, 192.0.2.1, listens, originates 198.51.100.0/24,
 ///      export to B tagged GRACEFUL_SHUTDOWN via the filter DSL)
 ///   C (AS64514, 10.0.0.3, 192.0.2.3, listens, originates 198.51.100.0/24,
 ///      export to B untagged)
-///        └────────────┬────────────────┘
+///        +------------+----------------+
 ///                B (AS64513, connects out to both)
 /// ```
 ///
 /// Both candidates have a single-AS path and IGP origin, so the plain
 /// RFC 4271 process reaches the originator-id tiebreak, which A wins
-/// (10.0.0.1 < 10.0.0.3). The §4 step runs before that: the tagged
+/// (10.0.0.1 < 10.0.0.3). The section 4 step runs before that: the tagged
 /// route loses to C's untagged one while the knob is on.
 fn spawn_receiver_topology(tag: &str, b_graceful_shutdown: bool) -> (Daemon, Daemon, Daemon) {
     let port_a = free_port();
@@ -260,16 +260,16 @@ export "pass-all";
     let c = Daemon::spawn(&["--config", cfg_c.to_str().unwrap()], &format!("{tag}-c"));
     let b = Daemon::spawn(&["--config", cfg_b.to_str().unwrap()], &format!("{tag}-b"));
 
-    // Both sessions must come up — the test filters routes, not transport.
+    // Both sessions must come up - the test filters routes, not transport.
     wait_log_all(
         &b.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
 
     (a, c, b)
 }
 
-/// §4 receiver behaviour with the knob on (the default): B must install
+/// section 4 receiver behaviour with the knob on (the default): B must install
 /// C's untagged route even though A's tagged one wins the plain
 /// originator-id tiebreak.
 #[test]
@@ -286,20 +286,20 @@ fn knob_off_restores_plain_rfc4271_selection() {
     wait_installed_hop(&b.log, "198.51.100.0/24", "192.0.2.1");
 }
 
-/// Topology for the §3.1 sender-side exemption test:
+/// Topology for the section 3.1 sender-side exemption test:
 ///
 /// ```text
 ///   R (AS64512, 10.0.0.1, 192.0.2.1)  iBGP   Q (AS64515, 10.0.0.3, 192.0.2.3)
-///     │ originates 198.51.100.0/24;    │ eBGP    │ originates 198.51.100.0/24
-///     │ export to P tagged GS           │         │
-///     └───────────────┬────────────────┴─────────┘
+///     | originates 198.51.100.0/24;    | eBGP    | originates 198.51.100.0/24
+///     | export to P tagged GS           |         |
+///     +---------------+----------------+---------+
 ///                P (AS64512, listens, graceful_shutdown = false)
 /// ```
 ///
 /// P is a pure RFC 4271 speaker (its own knob is off), so it decides
 /// between R's iBGP route and Q's eBGP route on LOCAL_PREF alone: the
 /// iBGP route carries whatever survived R's export hook, the eBGP
-/// route is pinned at the default 100. With the §3.1 zeroing in effect
+/// route is pinned at the default 100. With the section 3.1 zeroing in effect
 /// the iBGP route arrives at LOCAL_PREF 0 and Q wins; with the
 /// per-peer override the LOCAL_PREF is untouched (absent), the
 /// comparison ties at 100, and the empty AS path of R's locally
@@ -397,7 +397,7 @@ export "pass-all";
 
     wait_log_all(
         &p.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
 
     (r, q, p)
@@ -413,7 +413,7 @@ fn sender_zeroes_lp_for_gs_tagged_exports() {
 }
 
 /// The per-peer `graceful_shutdown = false` override on R's peer entry
-/// exempts P's session from the §3.1 zeroing: the export copy keeps
+/// exempts P's session from the section 3.1 zeroing: the export copy keeps
 /// its LOCAL_PREF, the comparison ties at 100, and R's locally
 /// originated route wins on the shorter (empty) AS path.
 #[test]

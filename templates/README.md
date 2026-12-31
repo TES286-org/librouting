@@ -38,7 +38,7 @@ lr-daemon config check templates/daemon.lr   # validate, do not start
 lr-daemon config to-dsl templates/daemon.toml > converted.lr
 ```
 
-The TOML file no longer loads — startup, reload and `config check`
+The TOML file no longer loads - startup, reload and `config check`
 refuse the dialect with a one-line error naming the converter. It
 stays in the tree as the standing input for `config to-dsl` (and for
 `shipped_templates_match_across_frontends` in

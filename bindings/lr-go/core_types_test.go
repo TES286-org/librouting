@@ -1,4 +1,4 @@
-// Foundational lr-core types tests — BoxedIpAddr, NlriFamily,
+// Foundational lr-core types tests - BoxedIpAddr, NlriFamily,
 // RawRouteKey, Preference, ReadBuf, WriteBuf, TimerQueue, MemoryConn,
 // CRC/Fletcher/OSPF LSA checksum, Instant/Duration helpers.
 //

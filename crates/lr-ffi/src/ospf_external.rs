@@ -1,11 +1,12 @@
-//! OSPF AS-external-LSA origination + external route calculation
-//! (RFC 2328 §12.4.3, §16.4, §16.5; RFC 5340 §4.8.5; RFC 8362 §6.1).
+//! OSPF AS-external-LSA origination + external route calculation (RFC 2328
+//! section 12.4.3, section 16.4, section 16.5; RFC 5340 section 4.8.5; RFC 8362
+//! section 6.1).
 //!
 //! Mirrors the public Rust API of `lr_ospf::external`:
 //! - `ExternalMetricType` (Type1 / Type2)
 //! - `ExternalDestination` (type-5 origination input)
 //! - `AsbrDestination` (type-4 summary-ASBR-LSA origination input)
-//! - `ExternalRoute` / `ExternalRouteV3` (the §16.4 calculation
+//! - `ExternalRoute` / `ExternalRouteV3` (the section 16.4 calculation
 //!   output)
 //! - `originate_external_lsa` / `flush_external_lsa` /
 //!   `originate_summary_asbr_lsa`
@@ -31,7 +32,7 @@ use crate::guarded;
 const LR_ERR_NULL: i32 = LrError::Null as i32;
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
-/// Metric type constants — mirror `ExternalMetricType::*`.
+/// Metric type constants - mirror `ExternalMetricType::*`.
 pub const LR_OSPF_METRIC_TYPE_1: i32 = 0;
 pub const LR_OSPF_METRIC_TYPE_2: i32 = 1;
 
@@ -75,21 +76,21 @@ pub struct OpaqueOspfAsbrDest {
 }
 pub type lr_ospf_asbr_dest_t = *mut OpaqueOspfAsbrDest;
 
-/// Opaque `ExternalRoute` handle (one §16.4 candidate).
+/// Opaque `ExternalRoute` handle (one section 16.4 candidate).
 #[repr(C)]
 pub struct OpaqueOspfExternalRoute {
     _private: [u8; 0],
 }
 pub type lr_ospf_external_route_t = *mut OpaqueOspfExternalRoute;
 
-/// Opaque `ExternalRouteV3` handle (one v3 §4.8.5 candidate).
+/// Opaque `ExternalRouteV3` handle (one v3 section 4.8.5 candidate).
 #[repr(C)]
 pub struct OpaqueOspfExternalRouteV3 {
     _private: [u8; 0],
 }
 pub type lr_ospf_external_route_v3_t = *mut OpaqueOspfExternalRouteV3;
 
-/// Opaque `Vec<ExternalRoute>` handle (the §16.4 calculation output).
+/// Opaque `Vec<ExternalRoute>` handle (the section 16.4 calculation output).
 #[repr(C)]
 pub struct OpaqueOspfExternalRouteVec {
     _private: [u8; 0],
@@ -107,7 +108,7 @@ pub type lr_ospf_external_route_v3_vec_t = *mut OpaqueOspfExternalRouteV3Vec;
 // module owns the LSDB handle type `lr_ospf_lsdb_t`; we borrow it as
 // a raw pointer (read-only). The ospf_spf FFI module owns
 // `lr_ospf_spf_result_t` / `lr_ospf_spf_v3_result_t`. We do not
-// re-declare them here — the borrow is via `as *const Lsdb` /
+// re-declare them here - the borrow is via `as *const Lsdb` /
 // `as *const SpfResult`.
 
 fn box_dest(d: ExternalDestination) -> lr_ospf_external_dest_t {
@@ -169,7 +170,7 @@ unsafe fn borrow_route_v3(r: lr_ospf_external_route_v3_t) -> Option<&'static Ext
 // ---- ExternalDestination ----
 
 /// Construct an `ExternalDestination` for type-5 / type-7 origination
-/// (RFC 2328 §12.4.3). The `prefix_v4` / `prefix_v6` slots follow the
+/// (RFC 2328 section 12.4.3). The `prefix_v4` / `prefix_v6` slots follow the
 /// same convention as the rest of the FFI: pass exactly one of them,
 /// the other NULL.
 ///
@@ -219,7 +220,7 @@ pub unsafe extern "C" fn lr_ospf_external_dest_new(
     )
 }
 
-/// Set the forwarding address (RFC 2328 §A.4.5 bullet f). `0` means
+/// Set the forwarding address (RFC 2328 section A.4.5 bullet f). `0` means
 /// "forward to the ASBR" (the default).
 ///
 /// # Safety
@@ -234,7 +235,7 @@ pub unsafe extern "C" fn lr_ospf_external_dest_set_forwarding_addr(
             if d.is_null() {
                 return LR_ERR_NULL;
             }
-            // SAFETY: the caller guarantees no concurrent access —
+            // SAFETY: the caller guarantees no concurrent access -
             // same no-race contract as the rest of the FFI.
             (*(d as *mut ExternalDestination)).forwarding_addr = forwarding_addr;
             0
@@ -243,7 +244,7 @@ pub unsafe extern "C" fn lr_ospf_external_dest_set_forwarding_addr(
     )
 }
 
-/// Set the external route tag (RFC 2328 §A.4.5 bullet h). `0` is
+/// Set the external route tag (RFC 2328 section A.4.5 bullet h). `0` is
 /// well-formed.
 ///
 /// # Safety
@@ -265,7 +266,7 @@ pub unsafe extern "C" fn lr_ospf_external_dest_set_route_tag(
     )
 }
 
-/// Set the P-bit (RFC 3101 §2.4): ask NSSA border routers to translate
+/// Set the P-bit (RFC 3101 section 2.4): ask NSSA border routers to translate
 /// the type-7 into a type-5. Default is true.
 ///
 /// # Safety
@@ -378,7 +379,7 @@ pub unsafe extern "C" fn lr_ospf_external_dest_route_tag(d: lr_ospf_external_des
     )
 }
 
-/// Read the P-bit (RFC 3101 §2.4). Returns 1 when set, 0 otherwise.
+/// Read the P-bit (RFC 3101 section 2.4). Returns 1 when set, 0 otherwise.
 ///
 /// # Safety
 /// `d` must be a valid handle.
@@ -408,7 +409,7 @@ pub unsafe extern "C" fn lr_ospf_external_dest_free(d: lr_ospf_external_dest_t) 
 // ---- AsbrDestination ----
 
 /// Construct an `AsbrDestination` for type-4 summary-ASBR-LSA
-/// origination (RFC 2328 §12.4.3). `asbr` is the ASBR's router ID;
+/// origination (RFC 2328 section 12.4.3). `asbr` is the ASBR's router ID;
 /// `metric` is the cost to reach it.
 #[no_mangle]
 pub extern "C" fn lr_ospf_asbr_dest_new(asbr: u32, metric: u32) -> lr_ospf_asbr_dest_t {
@@ -459,7 +460,7 @@ pub unsafe extern "C" fn lr_ospf_asbr_dest_free(d: lr_ospf_asbr_dest_t) {
 
 // ---- LSA origination ----
 
-/// Originate a type-5 AS-external-LSA for `dest` (RFC 2328 §12.4.3).
+/// Originate a type-5 AS-external-LSA for `dest` (RFC 2328 section 12.4.3).
 /// `prev_seq` carries the previous instance's sequence number (`NULL`
 /// to start fresh); the new LSA continues the sequence space.
 ///
@@ -513,7 +514,7 @@ pub unsafe extern "C" fn lr_ospf_originate_external_lsa(
 }
 
 /// Flush (MaxAge) an existing type-5 / type-7 LSA instance (RFC 2328
-/// §14.1). `prev_seq` is the previous instance's sequence number
+/// section 14.1). `prev_seq` is the previous instance's sequence number
 /// (`NULL` to start fresh).
 ///
 /// # Safety
@@ -549,7 +550,7 @@ pub unsafe extern "C" fn lr_ospf_flush_external_lsa(
     )
 }
 
-/// Originate a type-4 summary-ASBR-LSA (RFC 2328 §12.4.3) for the
+/// Originate a type-4 summary-ASBR-LSA (RFC 2328 section 12.4.3) for the
 /// given `asbr_dest`.
 ///
 /// # Safety
@@ -592,10 +593,10 @@ pub unsafe extern "C" fn lr_ospf_originate_summary_asbr_lsa(
     )
 }
 
-// ---- external_routes (§16.4) ----
+// ---- external_routes (section 16.4) ----
 
-/// Compute the §16.4 external route candidates for one area (RFC 2328
-/// §16.4). The LSDB and SPF result are borrowed (read-only) — the
+/// Compute the section 16.4 external route candidates for one area (RFC 2328
+/// section 16.4). The LSDB and SPF result are borrowed (read-only) - the
 /// caller retains ownership. Returns a freshly-allocated
 /// `lr_ospf_external_route_vec_t` on success, NULL on a NULL input.
 ///
@@ -752,7 +753,7 @@ pub unsafe extern "C" fn lr_ospf_external_route_metric_type(r: lr_ospf_external_
 }
 
 /// Read the cost of the internal path to the ASBR (or forwarding
-/// address). Used as the type-2 tie-breaker (§16.4 (6)).
+/// address). Used as the type-2 tie-breaker (section 16.4 (6)).
 ///
 /// # Safety
 /// `r` must be a valid handle.
@@ -777,7 +778,7 @@ pub unsafe extern "C" fn lr_ospf_external_route_asbr(r: lr_ospf_external_route_t
 }
 
 /// Read the border router when the ASBR was reached inter-area
-/// (§16.4 (b)); writes 1 to `*present` and the router ID to
+/// (section 16.4 (b)); writes 1 to `*present` and the router ID to
 /// `*border_router`, or 0 to `*present` when the path is intra-area.
 ///
 /// # Safety
@@ -828,12 +829,12 @@ pub unsafe extern "C" fn lr_ospf_external_route_forwarding_addr(
 }
 
 /// Read the resolved next hop toward the route's internal leg as
-/// `(octets_out[16], present_out)` — the same shape the v3 twin
+/// `(octets_out[16], present_out)` - the same shape the v3 twin
 /// [`lr_ospf_external_route_v3_next_hop`] uses. Writes 1 to
-/// `*present_out` when the §16.4 resolution produced a first hop —
+/// `*present_out` when the section 16.4 resolution produced a first hop -
 /// the ASBR's (or the type-4 border router's) with no forwarding
 /// address, the covering route's gateway toward the forwarding
-/// address with one — and 0 otherwise (16 zero bytes in that case;
+/// address with one - and 0 otherwise (16 zero bytes in that case;
 /// the route installs blackhole-style). The v2 calculation produces
 /// IPv4 first hops, so the address lands in the low 4 octets.
 ///
@@ -890,9 +891,10 @@ pub unsafe extern "C" fn lr_ospf_external_route_tag(r: lr_ospf_external_route_t)
     )
 }
 
-// ---- external_routes_v3 (§4.8.5) ----
+// ---- external_routes_v3 (section 4.8.5) ----
 
-/// Compute the v3 §4.8.5 external route candidates (RFC 5340 §4.8.5).
+/// Compute the v3 section 4.8.5 external route candidates (RFC 5340 section
+/// 4.8.5).
 ///
 /// # Safety
 /// `lsdb` and `spf_result` must be valid handles.
@@ -916,8 +918,8 @@ pub unsafe extern "C" fn lr_ospf_external_routes_v3(
     )
 }
 
-/// Compute the v3 §4.8.5 external route candidates in Extended-LSA
-/// mode (RFC 8362 §6.1): E-AS-External-LSAs (0xC025) contribute
+/// Compute the v3 section 4.8.5 external route candidates in Extended-LSA
+/// mode (RFC 8362 section 6.1): E-AS-External-LSAs (0xC025) contribute
 /// alongside the legacy 0x4005s.
 ///
 /// # Safety
@@ -1183,7 +1185,7 @@ pub unsafe extern "C" fn lr_ospf_external_route_v3_next_hop(
 
 /// Read the external route tag. Writes 1 to `*present` and the tag
 /// to `*tag`, or 0 to `*present` when the LSA carries no tag (RFC 5340
-/// §A.4.7 T bit clear / RFC 8362 §3.6 External-Prefix sub-TLV 3
+/// section A.4.7 T bit clear / RFC 8362 section 3.6 External-Prefix sub-TLV 3
 /// absent).
 ///
 /// # Safety
@@ -1350,7 +1352,7 @@ mod tests {
 
     #[test]
     fn ffi_external_dest_null_inputs() {
-        // Both prefix pointers NULL → error.
+        // Both prefix pointers NULL -> error.
         let d = unsafe {
             lr_ospf_external_dest_new(
                 std::ptr::null(),
@@ -1362,7 +1364,7 @@ mod tests {
         };
         assert!(d.is_null());
 
-        // Unknown metric_type → error.
+        // Unknown metric_type -> error.
         let prefix_v4 = [10u8, 0, 0, 0];
         let d =
             unsafe { lr_ospf_external_dest_new(prefix_v4.as_ptr(), std::ptr::null(), 24, 100, 99) };

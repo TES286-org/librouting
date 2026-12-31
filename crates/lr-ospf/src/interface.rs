@@ -1,10 +1,10 @@
-//! OSPF interface FSM (RFC 2328 §9) — DR/BDR election happens here.
+//! OSPF interface FSM (RFC 2328 section 9) - DR/BDR election happens here.
 
 use core::fmt;
 
 use lr_core::fsm::{Action, StateId, StateMachine};
 
-/// Interface states (RFC 2328 §9.4).
+/// Interface states (RFC 2328 section 9.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum IfState {
@@ -50,10 +50,10 @@ pub enum IfEvent {
     NeighborChange { elector: Vec<Elector> },
 }
 
-/// One entry in DR/BDR election input (RFC 2328 §9.4.1).
+/// One entry in DR/BDR election input (RFC 2328 section 9.4.1).
 ///
 /// On broadcast and NBMA networks a router is identified on the
-/// segment by its **IP interface address** (RFC 2328 §A.3.2 — the
+/// segment by its **IP interface address** (RFC 2328 section A.3.2 - the
 /// Hello's DR/BDR fields carry addresses, not router-ids), so `ip` is
 /// the election identity while `router_id` only breaks priority ties
 /// (BIRD `elect_bdr`/`elect_dr` and FRR's `ospf_dr_election_sub` both
@@ -70,7 +70,7 @@ pub struct Elector {
 }
 
 /// Pick the highest-priority elector, ties broken by the highest
-/// router-id (RFC 2328 §9.4 steps 2/3; BIRD `max` in `elect_bdr` and
+/// router-id (RFC 2328 section 9.4 steps 2/3; BIRD `max` in `elect_bdr` and
 /// `elect_dr`, FRR `ospf_dr_election_sub`).
 fn pick(candidates: &[&Elector]) -> Option<u32> {
     candidates
@@ -84,21 +84,21 @@ fn pick(candidates: &[&Elector]) -> Option<u32> {
         .map(|e| e.ip)
 }
 
-/// Run the DR/BDR election algorithm (RFC 2328 §9.4). Returns
-/// `(dr_ip, bdr_ip)` — the IP interface addresses of the elected
+/// Run the DR/BDR election algorithm (RFC 2328 section 9.4). Returns
+/// `(dr_ip, bdr_ip)` - the IP interface addresses of the elected
 /// Designated Router and Backup Designated Router (0.0.0.0 when no
 /// router is elected).
 ///
-/// `electors` must contain every bidirectional neighbor (state ≥
+/// `electors` must contain every bidirectional neighbor (state >=
 /// 2-Way) plus this router itself; routers with priority 0 are
-/// ineligible (§9.4 step 1: "Discard all routers from the list that
+/// ineligible (section 9.4 step 1: "Discard all routers from the list that
 /// are ineligible"). `self_ip` is this router's own identity on the
-/// segment and drives the §9.4 step-4 re-election: when the result
+/// segment and drives the section 9.4 step-4 re-election: when the result
 /// newly makes (or un-makes) this router DR or BDR, the algorithm
-/// repeats with the router claiming the round-1 result — this
+/// repeats with the router claiming the round-1 result - this
 /// guarantees no router ends up declaring itself both DR and BDR.
 pub fn elect(electors: &[Elector], self_ip: u32) -> (u32, u32) {
-    // §9.4 step 1: drop ineligible (priority 0) routers. The caller
+    // section 9.4 step 1: drop ineligible (priority 0) routers. The caller
     // supplies only bidirectional neighbors; bidirectionality itself is
     // not re-checked here.
     let eligible: Vec<Elector> = electors
@@ -107,7 +107,7 @@ pub fn elect(electors: &[Elector], self_ip: u32) -> (u32, u32) {
         .cloned()
         .collect();
 
-    // One election round (§9.4 steps 2-3): BDR first, then DR. Split
+    // One election round (section 9.4 steps 2-3): BDR first, then DR. Split
     // out so the step-4 repeat can re-run it with updated claims.
     fn round(eligible: &[Elector]) -> (u32, u32) {
         // Step 2: BDR. "Only those routers on the list that have not
@@ -143,7 +143,7 @@ pub fn elect(electors: &[Elector], self_ip: u32) -> (u32, u32) {
     // Step 4: "If Router X is now newly the Designated Router or newly
     // the Backup Designated Router, or is now no longer the Designated
     // Router or no longer the Backup Designated Router, repeat steps 2
-    // and 3" — with X claiming the round-1 result (BIRD updates the
+    // and 3" - with X claiming the round-1 result (BIRD updates the
     // `me` entry's dr/bdr before re-running the election).
     let newly = |cur: u32, got: u32| (cur == self_ip) != (got == self_ip);
     if self_ip != 0 {
@@ -173,15 +173,15 @@ pub fn elect(electors: &[Elector], self_ip: u32) -> (u32, u32) {
     (dr, bdr)
 }
 
-/// One entry in the OSPFv3 DR/BDR election input (RFC 5340 §4.1.2).
+/// One entry in the OSPFv3 DR/BDR election input (RFC 5340 section 4.1.2).
 ///
-/// The v3 interface state machine and the §9.4 election algorithm are
-/// the IPv4 ones "remain unchanged" — but the segment identity is the
+/// The v3 interface state machine and the section 9.4 election algorithm are
+/// the IPv4 ones "remain unchanged" - but the segment identity is the
 /// **Router ID**: an OSPFv3 Hello carries Router IDs in its DR/BDR
-/// fields (§A.3.2), unlike the v2 wire form's IP interface addresses.
+/// fields (section A.3.2), unlike the v2 wire form's IP interface addresses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct V3Elector {
-    /// The elector's Router ID — the OSPFv3 segment identity.
+    /// The elector's Router ID - the OSPFv3 segment identity.
     pub router_id: u32,
     pub priority: u8,
     /// The Router ID the elector currently claims as DR in its Hellos.
@@ -190,18 +190,18 @@ pub struct V3Elector {
     pub stated_bdr: u32,
 }
 
-/// Run the DR/BDR election algorithm on an OSPFv3 broadcast segment —
-/// the RFC 2328 §9.4 algorithm of [`elect`], keyed by Router IDs
-/// (RFC 5340 §4.1.2, §A.3.2; FRR ospf6d `dr_election` parity).
-/// Returns `(dr_rid, bdr_rid)` — the elected Designated Router and
+/// Run the DR/BDR election algorithm on an OSPFv3 broadcast segment -
+/// the RFC 2328 section 9.4 algorithm of [`elect`], keyed by Router IDs
+/// (RFC 5340 section 4.1.2, section A.3.2; FRR ospf6d `dr_election` parity).
+/// Returns `(dr_rid, bdr_rid)` - the elected Designated Router and
 /// Backup Designated Router as Router IDs (0 = none elected).
 ///
-/// `electors` must contain every bidirectional neighbor (state ≥
-/// 2-Way) plus this router itself; routers with priority 0 are
-/// ineligible (§9.4 step 1). `self_router_id` drives the §9.4 step-4
-/// re-election exactly like the v2 form.
+/// `electors` must contain every bidirectional neighbor (state >= 2-Way) plus
+/// this router itself; routers with priority 0 are ineligible (section 9.4 step
+/// 1). `self_router_id` drives the section 9.4 step-4 re-election exactly like
+/// the v2 form.
 pub fn elect_v3(electors: &[V3Elector], self_router_id: u32) -> (u32, u32) {
-    // The §9.4 core is identity-agnostic: present the v3 electors in
+    // The section 9.4 core is identity-agnostic: present the v3 electors in
     // the shared shape with the Router ID as the identity.
     let inner: Vec<Elector> = electors
         .iter()
@@ -216,14 +216,14 @@ pub fn elect_v3(electors: &[V3Elector], self_router_id: u32) -> (u32, u32) {
     elect(&inner, self_router_id)
 }
 
-/// Per-interface FSM. Stays minimal — full interface FSM lives in `lr-router`.
+/// Per-interface FSM. Stays minimal - full interface FSM lives in `lr-router`.
 pub struct OspfInterface {
     pub state: IfState,
     pub priority: u8,
     pub hello_interval: u16,
     pub dead_interval: u32,
-    /// Elected Designated Router — its IP interface address on the
-    /// segment (§9.1 identity; 0.0.0.0 = none elected yet).
+    /// Elected Designated Router - its IP interface address on the
+    /// segment (section 9.1 identity; 0.0.0.0 = none elected yet).
     pub dr: u32,
     /// Elected Backup Designated Router (IP interface address).
     pub bdr: u32,
@@ -280,7 +280,7 @@ impl StateMachine for OspfInterface {
                 let (dr, bdr) = elect(&all, self.ip);
                 self.dr = dr;
                 self.bdr = bdr;
-                // Role follows the IP identity (§9.1: on broadcast
+                // Role follows the IP identity (section 9.1: on broadcast
                 // networks the DR is identified by its interface
                 // address, not the router-id).
                 if self.ip != 0 && self.ip == dr {

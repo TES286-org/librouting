@@ -1,7 +1,7 @@
-//! Tests for the BGP-LS Attribute TLV codec (RFC 7752 §3.3 +
-//! RFC 9514 §7-§8).
+//! Tests for the BGP-LS Attribute TLV codec (RFC 7752 section 3.3 +
+//! RFC 9514 sections 7-8).
 //!
-//! The vectors are derived from the RFC text directly — each test
+//! The vectors are derived from the RFC text directly - each test
 //! pins the wire bytes for one TLV variant and asserts the codec
 //! round-trips byte-for-byte. The "wrong length" tests verify the
 //! fall-through to [`BgpLsAttrTlv::Unknown`] so a malformed well-known
@@ -28,7 +28,7 @@ fn decode_tlv(b: &[u8]) -> BgpLsAttrTlv {
 
 #[test]
 fn attr_type_29_is_bgp_ls_attribute() {
-    // RFC 7752 §13: IANA has assigned value 29 (BGP-LS Attribute) in
+    // RFC 7752 section 13: IANA has assigned value 29 (BGP-LS Attribute) in
     // the "BGP Path Attributes" sub-registry.
     assert_eq!(AttrType::BgpLsAttribute.to_u8(), 29);
     assert_eq!(AttrType::from_u8(29), AttrType::BgpLsAttribute);
@@ -36,7 +36,7 @@ fn attr_type_29_is_bgp_ls_attribute() {
 
 #[test]
 fn srv6_endpoint_behavior_round_trip() {
-    // RFC 9514 §7.1: type 1250, length 4, value =
+    // RFC 9514 section 7.1: type 1250, length 4, value =
     // 2-byte endpoint behavior + 1-byte flags + 1-byte algorithm.
     let t = BgpLsAttrTlv::Srv6EndpointBehavior {
         behavior: Srv6EndpointBehavior::EndX,
@@ -78,7 +78,7 @@ fn srv6_endpoint_behavior_unknown_value_preserved() {
 
 #[test]
 fn srv6_sid_structure_round_trip() {
-    // RFC 9514 §8: type 1252, length 4, value =
+    // RFC 9514 section 8: type 1252, length 4, value =
     // 1-byte LB Length + 1-byte LN Length + 1-byte Fun. Length + 1-byte
     // Arg. Length.
     let s = Srv6SidStructure {
@@ -104,8 +104,8 @@ fn srv6_sid_structure_round_trip() {
 
 #[test]
 fn srv6_sid_structure_overflow_rejected() {
-    // RFC 9514 §8: sum of lengths MUST be <= 128. A structure that
-    // overflows the 128-bit SID space is malformed — the codec
+    // RFC 9514 section 8: sum of lengths MUST be <= 128. A structure that
+    // overflows the 128-bit SID space is malformed - the codec
     // preserves it as Unknown so the stream still round-trips.
     let raw = Tlv {
         ty: tlv_type::SRV6_SID_STRUCTURE,
@@ -117,7 +117,7 @@ fn srv6_sid_structure_overflow_rejected() {
 
 #[test]
 fn srv6_bgp_peer_node_sid_round_trip() {
-    // RFC 9514 §7.2: type 1251, length 12, value =
+    // RFC 9514 section 7.2: type 1251, length 12, value =
     // 1-byte flags + 1-byte weight + 2-byte reserved + 4-byte peer AS
     // + 4-byte peer BGP identifier.
     let t = BgpLsAttrTlv::Srv6BgpPeerNodeSid {
@@ -149,7 +149,7 @@ fn srv6_bgp_peer_node_sid_round_trip() {
 
 #[test]
 fn srv6_capabilities_round_trip() {
-    // RFC 9514 §3.1: type 1038, length 4, value =
+    // RFC 9514 section 3.1: type 1038, length 4, value =
     // 2-byte flags + 2-byte reserved.
     let t = BgpLsAttrTlv::Srv6Capabilities {
         flags: 0x0001,
@@ -168,7 +168,7 @@ fn srv6_capabilities_round_trip() {
 
 #[test]
 fn srv6_locator_round_trip() {
-    // RFC 9514 §5.1: type 1162, length variable, value =
+    // RFC 9514 section 5.1: type 1162, length variable, value =
     // 1-byte flags + 1-byte algorithm + 2-byte reserved + 4-byte metric
     // + sub-TLVs.
     let t = BgpLsAttrTlv::Srv6Locator {
@@ -195,7 +195,7 @@ fn srv6_locator_round_trip() {
 
 #[test]
 fn srv6_end_x_sid_round_trip() {
-    // RFC 9514 §4.1: type 1106, length variable, value =
+    // RFC 9514 section 4.1: type 1106, length variable, value =
     // 2-byte endpoint behavior + 1-byte flags + 1-byte algorithm +
     // 1-byte weight + 1-byte reserved + 16-byte SID + sub-TLVs.
     let sid = [
@@ -253,13 +253,13 @@ fn srv6_end_x_sid_with_subtlvs_round_trip() {
     let decoded = decode_tlv(&wire);
     assert_eq!(decoded, t);
     // The sub-TLV bytes inside the End.X SID TLV round-trip
-    // verbatim — the codec does not interpret them (a follow-up
+    // verbatim - the codec does not interpret them (a follow-up
     // that walks the sub-TLV stream lives in the projection layer).
 }
 
 #[test]
 fn srv6_lan_end_x_sid_isis_round_trip() {
-    // RFC 9514 §4.2: type 1107 (IS-IS), value =
+    // RFC 9514 section 4.2: type 1107 (IS-IS), value =
     // 2 + 1 + 1 + 1 + 1 (reserved) + 6 (IS-IS neighbor System-ID) + 16
     // + sub-TLVs.
     let neighbor_id = vec![0x01, 0x02, 0x03, 0x04, 0x05, 0x06];
@@ -294,7 +294,7 @@ fn srv6_lan_end_x_sid_isis_round_trip() {
 
 #[test]
 fn srv6_lan_end_x_sid_ospfv3_round_trip() {
-    // RFC 9514 §4.2: type 1108 (OSPFv3), value =
+    // RFC 9514 section 4.2: type 1108 (OSPFv3), value =
     // 2 + 1 + 1 + 1 + 1 (reserved) + 4 (OSPFv3 Router-ID) + 16 + sub-TLVs.
     let neighbor_id = vec![0xc0, 0xa8, 0x01, 0x01];
     let sid = [0xbbu8; 16];
@@ -328,7 +328,7 @@ fn srv6_lan_end_x_sid_ospfv3_round_trip() {
 
 #[test]
 fn node_flag_bits_round_trip() {
-    // RFC 7752 §3.3.1.1: type 1024, length 1.
+    // RFC 7752 section 3.3.1.1: type 1024, length 1.
     let t = BgpLsAttrTlv::NodeFlagBits(0x07);
     assert_eq!(t.ty(), 1024);
     assert_eq!(t.value_len(), 1);
@@ -339,7 +339,7 @@ fn node_flag_bits_round_trip() {
 
 #[test]
 fn node_name_round_trip() {
-    // RFC 7752 §3.3.1.3: type 1026, variable-length value (UTF-8
+    // RFC 7752 section 3.3.1.3: type 1026, variable-length value (UTF-8
     // symbolic name).
     let name = b"lr-router-1".to_vec();
     let t = BgpLsAttrTlv::NodeName(name.clone());
@@ -353,7 +353,7 @@ fn node_name_round_trip() {
 
 #[test]
 fn ipv4_router_id_local_round_trip() {
-    // RFC 5305 §4.3 via RFC 7752 §3.3.1.4: type 1028, length 4.
+    // RFC 5305 section 4.3 via RFC 7752 section 3.3.1.4: type 1028, length 4.
     let t = BgpLsAttrTlv::Ipv4RouterIdLocal([192, 0, 2, 1]);
     let wire = encode_tlv(&t);
     assert_eq!(wire.len(), 8);
@@ -365,7 +365,7 @@ fn ipv4_router_id_local_round_trip() {
 
 #[test]
 fn ipv6_router_id_local_round_trip() {
-    // RFC 6119 §4.1 via RFC 7752 §3.3.1.4: type 1029, length 16.
+    // RFC 6119 section 4.1 via RFC 7752 section 3.3.1.4: type 1029, length 16.
     let addr = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
     let t = BgpLsAttrTlv::Ipv6RouterIdLocal(addr);
     let wire = encode_tlv(&t);
@@ -378,7 +378,7 @@ fn ipv6_router_id_local_round_trip() {
 
 #[test]
 fn admin_group_round_trip() {
-    // RFC 7752 §3.3.2.1: type 1088, length 4 (color / admin group).
+    // RFC 7752 section 3.3.2.1: type 1088, length 4 (color / admin group).
     let t = BgpLsAttrTlv::AdminGroup(0x0000_0001);
     let wire = encode_tlv(&t);
     assert_eq!(wire.len(), 8);
@@ -393,7 +393,7 @@ fn admin_group_round_trip() {
 
 #[test]
 fn te_default_metric_round_trip() {
-    // RFC 7752 §3.3.2.3: type 1092, length 4.
+    // RFC 7752 section 3.3.2.3: type 1092, length 4.
     let t = BgpLsAttrTlv::TeDefaultMetric(0x0000_2710);
     let wire = encode_tlv(&t);
     assert_eq!(wire.len(), 8);
@@ -408,7 +408,7 @@ fn te_default_metric_round_trip() {
 
 #[test]
 fn unreserved_bandwidth_round_trip() {
-    // RFC 7752 §3.3.2.2: type 1091, length 32 (8 × 4-byte IEEE floats).
+    // RFC 7752 section 3.3.2.2: type 1091, length 32 (8 x 4-byte IEEE floats).
     let mut bytes = [0u8; 32];
     for (i, b) in bytes.iter_mut().enumerate() {
         *b = i as u8;
@@ -424,7 +424,8 @@ fn unreserved_bandwidth_round_trip() {
 
 #[test]
 fn igp_metric_round_trip() {
-    // RFC 7752 §3.3.2: type 1095, length 1-3 (1 for OSPF default metric).
+    // RFC 7752 section 3.3.2: type 1095, length 1-3 (1 for OSPF default
+    // metric).
     let t = BgpLsAttrTlv::IgpMetric(vec![42]);
     let wire = encode_tlv(&t);
     assert_eq!(wire.len(), 5);
@@ -436,7 +437,7 @@ fn igp_metric_round_trip() {
 
 #[test]
 fn prefix_metric_round_trip() {
-    // RFC 7752 §3.3.3: type 1155, length 4.
+    // RFC 7752 section 3.3.3: type 1155, length 4.
     let t = BgpLsAttrTlv::PrefixMetric(0x0000_1388);
     let wire = encode_tlv(&t);
     assert_eq!(wire.len(), 8);
@@ -451,7 +452,7 @@ fn prefix_metric_round_trip() {
 
 #[test]
 fn prefix_attribute_flags_round_trip() {
-    // RFC 9085 §2.3.2: type 1170, length 1.
+    // RFC 9085 section 2.3.2: type 1170, length 1.
     let t = BgpLsAttrTlv::PrefixAttributeFlags(0x01);
     let wire = encode_tlv(&t);
     assert_eq!(wire, vec![0x04, 0x92, 0x00, 0x01, 0x01]);
@@ -461,7 +462,7 @@ fn prefix_attribute_flags_round_trip() {
 #[test]
 fn unknown_tlv_preserved_verbatim() {
     // A TLV whose type the codec does not model is preserved verbatim
-    // — a re-encode round-trips byte-for-byte, matching the contract
+    // - a re-encode round-trips byte-for-byte, matching the contract
     // the NLRI codec enforces in `bgp_ls_tests.rs`.
     let raw = Tlv {
         ty: 0x6789,
@@ -478,13 +479,13 @@ fn unknown_tlv_preserved_verbatim() {
 #[test]
 fn well_known_tlv_wrong_length_falls_through_to_unknown() {
     // A well-known TLV with the wrong length is preserved verbatim
-    // (rather than silently dropping bytes) — the codec returns the
-    // `Unknown` variant so a re-encode round-trips. RFC 9514 §7.1
+    // (rather than silently dropping bytes) - the codec returns the
+    // `Unknown` variant so a re-encode round-trips. RFC 9514 section 7.1
     // fixes the length of the SRv6 Endpoint Behavior TLV at 4; a TLV
     // 1250 with any other length is malformed.
     let raw = Tlv {
         ty: tlv_type::SRV6_ENDPOINT_BEHAVIOR,
-        value: vec![0, 5, 0, 0, 0], // length 5 — too long
+        value: vec![0, 5, 0, 0, 0], // length 5 - too long
     };
     let decoded = BgpLsAttrTlv::decode(raw.clone());
     assert_eq!(decoded, BgpLsAttrTlv::Unknown(raw));
@@ -538,7 +539,7 @@ fn attribute_truncated_tlv_rejected() {
 #[test]
 fn attribute_find_and_iter_ty() {
     // Helper: find the first TLV of a given type, and iterate over
-    // every TLV of a given type. RFC 7752 §3.3 permits multiple
+    // every TLV of a given type. RFC 7752 section 3.3 permits multiple
     // instances of some TLVs (IS-IS Area Identifier, SRv6 End.X
     // SID).
     let attr = BgpLsAttr::new(vec![
@@ -562,7 +563,7 @@ fn attribute_find_and_iter_ty() {
 
 #[test]
 fn endpoint_behavior_iana_code_points() {
-    // IANA "SRv6 Endpoint Behaviors" registry (RFC 8986 §10.2.2
+    // IANA "SRv6 Endpoint Behaviors" registry (RFC 8986 section 10.2.2
     // carries the initial assignments): 1=End, 5=End.X, 9=End.T,
     // 13=End.B6.Insert (draft-filsfils-spring-srv6-net-pgm-insertion),
     // 16=End.DX6, 17=End.DX4, 18=End.DT6, 19=End.DT4.
@@ -590,7 +591,7 @@ fn endpoint_behavior_iana_code_points() {
 
 #[test]
 fn sid_structure_is_valid_boundary() {
-    // Sum exactly 128 is valid; sum > 128 is not (RFC 9514 §8).
+    // Sum exactly 128 is valid; sum > 128 is not (RFC 9514 section 8).
     assert!(Srv6SidStructure {
         locator_block_len: 32,
         locator_node_len: 16,
@@ -609,7 +610,7 @@ fn sid_structure_is_valid_boundary() {
 
 #[test]
 fn opaque_node_attribute_passthrough() {
-    // RFC 7752 §3.3.1.5: type 1025, variable-length opaque. The
+    // RFC 7752 section 3.3.1.5: type 1025, variable-length opaque. The
     // codec does not interpret the bytes.
     let v = vec![0x01, 0x02, 0x03, 0x04];
     let t = BgpLsAttrTlv::OpaqueNodeAttribute(v.clone());
@@ -622,7 +623,7 @@ fn opaque_node_attribute_passthrough() {
 
 #[test]
 fn link_protection_type_passthrough() {
-    // RFC 7752 §3.3.2.5: type 1093, variable-length. Stored raw.
+    // RFC 7752 section 3.3.2.5: type 1093, variable-length. Stored raw.
     let v = vec![0x00, 0x01];
     let t = BgpLsAttrTlv::LinkProtectionType(v.clone());
     let wire = encode_tlv(&t);
@@ -631,10 +632,10 @@ fn link_protection_type_passthrough() {
     assert_eq!(decode_tlv(&wire), t);
 }
 
-// ===== Egress Peer Engineering Attribute TLV tests (RFC 9086 §5) =====
+// ===== Egress Peer Engineering Attribute TLV tests (RFC 9086 section 5) =====
 //
-// RFC 9086 §5 defines three BGP-LS Attribute TLVs that share a single
-// wire shape — PeerNode SID (1101), PeerAdj SID (1102) and PeerSet SID
+// RFC 9086 section 5 defines three BGP-LS Attribute TLVs that share a single
+// wire shape - PeerNode SID (1101), PeerAdj SID (1102) and PeerSet SID
 // (1103). The shape is:
 //
 //   1 byte  Flags    (V | L | B | P | 4 reserved bits)
@@ -650,7 +651,7 @@ fn link_protection_type_passthrough() {
 
 #[test]
 fn peering_sid_flags_bit_layout() {
-    // RFC 9086 §5: V (bit 7), L (bit 6), B (bit 5), P (bit 4).
+    // RFC 9086 section 5: V (bit 7), L (bit 6), B (bit 5), P (bit 4).
     // High four bits are reserved.
     let f = BgpPeeringSidFlags::from_raw(BgpPeeringSidFlags::V | BgpPeeringSidFlags::B);
     assert!(f.v());
@@ -669,7 +670,7 @@ fn peering_sid_flags_bit_layout() {
 
 #[test]
 fn peer_node_sid_label_form_round_trip() {
-    // RFC 9086 §5: label form — V flag set, length 7. The 20 right-
+    // RFC 9086 section 5: label form - V flag set, length 7. The 20 right-
     // most bits of the 24-bit label field carry the MPLS label
     // value; the high 4 bits MUST be zero on originate.
     let sid = BgpPeeringSid {
@@ -697,7 +698,7 @@ fn peer_node_sid_label_form_round_trip() {
 
 #[test]
 fn peer_adj_sid_index_form_round_trip() {
-    // RFC 9086 §5: index form — V flag clear, length 8. The 4-byte
+    // RFC 9086 section 5: index form - V flag clear, length 8. The 4-byte
     // index defines an offset into the SRGB advertised by the
     // originating router.
     let sid = BgpPeeringSid {
@@ -714,7 +715,7 @@ fn peer_adj_sid_index_form_round_trip() {
     assert_eq!(wire.len(), 12);
     assert_eq!(u16::from_be_bytes([wire[0], wire[1]]), 1102);
     assert_eq!(u16::from_be_bytes([wire[2], wire[3]]), 8);
-    assert_eq!(wire[4], 0); // flags — V flag clear
+    assert_eq!(wire[4], 0); // flags - V flag clear
     assert_eq!(wire[5], 0); // weight
     assert_eq!(u16::from_be_bytes([wire[6], wire[7]]), 0); // reserved
     assert_eq!(
@@ -726,8 +727,8 @@ fn peer_adj_sid_index_form_round_trip() {
 
 #[test]
 fn peer_set_sid_label_form_round_trip() {
-    // RFC 9086 §5.3: PeerSet SID, label form. Same shape as
-    // PeerNode SID — the only difference is the TLV type code.
+    // RFC 9086 section 5.3: PeerSet SID, label form. Same shape as
+    // PeerNode SID - the only difference is the TLV type code.
     let sid = BgpPeeringSid {
         flags: BgpPeeringSidFlags::from_raw(
             BgpPeeringSidFlags::V | BgpPeeringSidFlags::L | BgpPeeringSidFlags::P,
@@ -753,10 +754,10 @@ fn peer_set_sid_label_form_round_trip() {
 
 #[test]
 fn peering_sid_preserves_non_zero_reserved() {
-    // RFC 9086 §5: the 2-byte reserved field MUST be zero on
+    // RFC 9086 section 5: the 2-byte reserved field MUST be zero on
     // originate, ignored on receive. The codec preserves the raw
     // bytes so a re-encode round-trips byte-for-byte even when an
-    // originator violates that constraint — the fuzz target's
+    // originator violates that constraint - the fuzz target's
     // round-trip assertion would otherwise panic on a non-zero
     // reserved value.
     let sid = BgpPeeringSid {
@@ -773,7 +774,7 @@ fn peering_sid_preserves_non_zero_reserved() {
 
 #[test]
 fn peering_sid_wrong_length_falls_through_to_unknown() {
-    // RFC 9086 §5: valid value lengths are 7 (label form) and 8
+    // RFC 9086 section 5: valid value lengths are 7 (label form) and 8
     // (index form). Any other length must fall through to Unknown
     // so the stream still round-trips byte-for-byte.
     for len in [0usize, 1, 2, 3, 4, 5, 6, 9, 10, 16].iter() {
@@ -792,11 +793,11 @@ fn peering_sid_wrong_length_falls_through_to_unknown() {
 
 #[test]
 fn peering_sid_inconsistent_v_flag_falls_through_to_unknown() {
-    // RFC 9086 §5: length 7 requires V flag set (label form); length
+    // RFC 9086 section 5: length 7 requires V flag set (label form); length
     // 8 requires V flag clear (index form). An inconsistent
-    // combination is malformed — preserve bytes verbatim.
-    let mut label_form = vec![0u8; 7]; // length 7 → label form expected
-    label_form[0] = 0; // V flag clear, length 7 → inconsistent
+    // combination is malformed - preserve bytes verbatim.
+    let mut label_form = vec![0u8; 7]; // length 7 -> label form expected
+    label_form[0] = 0; // V flag clear, length 7 -> inconsistent
     let raw = Tlv {
         ty: tlv_type::PEER_NODE_SID,
         value: label_form.clone(),
@@ -806,8 +807,8 @@ fn peering_sid_inconsistent_v_flag_falls_through_to_unknown() {
         BgpLsAttrTlv::Unknown(raw)
     );
 
-    let mut index_form = vec![0u8; 8]; // length 8 → index form expected
-    index_form[0] = BgpPeeringSidFlags::V; // V flag set, length 8 → inconsistent
+    let mut index_form = vec![0u8; 8]; // length 8 -> index form expected
+    index_form[0] = BgpPeeringSidFlags::V; // V flag set, length 8 -> inconsistent
     let raw = Tlv {
         ty: tlv_type::PEER_ADJ_SID,
         value: index_form.clone(),
@@ -820,7 +821,7 @@ fn peering_sid_inconsistent_v_flag_falls_through_to_unknown() {
 
 #[test]
 fn attribute_with_peer_node_and_peer_adj_round_trips() {
-    // Both EPE TLVs in the same BGP-LS Attribute — common in EPE
+    // Both EPE TLVs in the same BGP-LS Attribute - common in EPE
     // deployments where one Link NLRI carries a PeerNode SID and a
     // PeerAdj SID alongside each other.
     let attr = BgpLsAttr::new(vec![

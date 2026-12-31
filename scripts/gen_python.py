@@ -5,7 +5,7 @@ Reads ``scripts/abi.json`` (produced by ``abi_parse.py``), inspects the
 existing ``bindings/lr-python/src/librouting/_ffi.py`` cdef text, and emits:
 
 * a single cdef block containing every missing opaque typedef, value
-  struct, and function declaration — appended to ``_HEADER`` inside
+  struct, and function declaration - appended to ``_HEADER`` inside
   ``_ffi.py``;
 * a new module ``bindings/lr-python/src/librouting/generated.py`` with
   thin low-level wrapper classes for every opaque handle that does not
@@ -13,7 +13,7 @@ existing ``bindings/lr-python/src/librouting/_ffi.py`` cdef text, and emits:
 
 The generated layer is intentionally mechanical: each method is a
 thin pass-through to ``get_lib().lr_<name>(...)``. Idiomatic Python
-wrappers (``BgpPathAttrs``, ``Router``, …) sit on top.
+wrappers (``BgpPathAttrs``, ``Router``, ...) sit on top.
 
 The script is idempotent: re-running it produces the same output.
 """
@@ -34,7 +34,7 @@ GEN_BEGIN = "/* GENERATED ADDITIONS - do not edit by hand."
 GEN_END = "   Re-run: python3 scripts/gen_python.py */"
 
 # Functions whose first handle parameter is consumed (freed or moved)
-# by the C call — the same table gen_cpp.py carries (see the ownership
+# by the C call - the same table gen_cpp.py carries (see the ownership
 # prose next to each declaration in include/lr_ffi.h). The generated
 # wrapper must detach `self._ptr` right after the call: the RAII
 # `close()` / `__del__` would otherwise free the C-side handle a
@@ -58,7 +58,7 @@ CONSUMED_LATER_PARAMS: dict[str, set[str]] = {
     "lr_bfd_session_set_keyed_auth": {"auth"},
 }
 
-# Functions whose RETURN value is a borrowed pointer — the C side
+# Functions whose RETURN value is a borrowed pointer - the C side
 # keeps ownership (see the ownership prose next to each declaration
 # in include/lr_ffi.h). The value names the handle that outlives the
 # return. The generated wrapper must wrap the return WITHOUT taking
@@ -78,7 +78,7 @@ BORROWED_RETURNS: dict[str, str] = {
     # place and return the SAME handle ("Returns the same handle" in
     # include/lr_ffi.h). An owning wrapper around the return would
     # free the receiver's handle a second time once the receiver is
-    # collected — the receiver's own ``__del__`` stays the only owner.
+    # collected - the receiver's own ``__del__`` stays the only owner.
     "lr_session_config_with_add_path": "the receiver",
     "lr_session_config_with_extended_next_hop": "the receiver",
     "lr_session_config_with_extended_next_hop_tuple": "the receiver",
@@ -115,7 +115,7 @@ def existing_python_opaques(cdef: str) -> set[str]:
     for m in re.finditer(r"typedef struct (Opaque\w+) \*(lr_\w+);", cdef):
         out.add(m.group(2))
     # Alias typedefs (`typedef <alias> lr_x_t;` / `typedef struct <alias>
-    # lr_x_t;` — what `render_opaque` emits for an `alias_of` entry).
+    # lr_x_t;` - what `render_opaque` emits for an `alias_of` entry).
     # Without this arm the emitted form is never recognized on the
     # next run, the alias is re-added every time, and the file grows.
     out |= set(re.findall(r"^\s*typedef\s+(?:struct\s+)?\w+\s+(lr_\w+_t)\s*;", cdef, re.MULTILINE))
@@ -128,7 +128,7 @@ def existing_python_structs(cdef: str) -> set[str]:
         out.add(m.group(1))
     for m in re.finditer(r"^\s*struct\s+(lr_\w+_t)\s*\{", cdef, re.MULTILINE):
         out.add(m.group(1))
-    # Alias typedefs (`typedef struct <alias> lr_x_t;` — what
+    # Alias typedefs (`typedef struct <alias> lr_x_t;` - what
     # `render_struct` emits for an `alias_of` entry). Same rationale
     # as in `existing_python_opaques`.
     out |= set(re.findall(r"^\s*typedef\s+(?:struct\s+)?\w+\s+(lr_\w+_t)\s*;", cdef, re.MULTILINE))
@@ -157,7 +157,7 @@ def hand_written_class_modules() -> dict[str, str]:
 
     A generated wrapper whose return handle has a hand-written class
     (e.g. ``lr_route_t`` -> ``Route`` in ``policy.py``) references that
-    class by name, so the generated module must import it — the name
+    class by name, so the generated module must import it - the name
     would otherwise be undefined at call time. No hand-written module
     imports ``generated.py``, so the added import cannot cycle.
     """
@@ -304,7 +304,7 @@ def render_method(f: dict, class_handle: str | None) -> str:
             consumed_prelude.append(f"    _{pname}_ptr = getattr({pname}, \"_ptr\", {pname})")
             consumed_detach.append(f"    if hasattr({pname}, \"_ptr\"):")
             consumed_detach.append(f"        {pname}._ptr = ffi.NULL")
-            consumed_doc = (f" The ``{pname}`` handle is consumed on success —"
+            consumed_doc = (f" The ``{pname}`` handle is consumed on success -"
                            f" a wrapper object passed here is detached, do not"
                            f" close or reuse it.")
         else:
@@ -325,7 +325,7 @@ def render_method(f: dict, class_handle: str | None) -> str:
     borrowed_ret = BORROWED_RETURNS.get(name)
     if borrowed_ret:
         borrowed_doc = (f" The returned handle is borrowed from"
-                        f" {borrowed_ret} — ``__del__`` does not free it")
+                        f" {borrowed_ret} - ``__del__`` does not free it")
     if ret == "void":
         body_lines.append(f"    {call_expr}")
     elif is_handle_ret:
@@ -404,7 +404,7 @@ def render_class(handle: str, info: dict, methods: list[dict],
     lines.append(f"    @classmethod")
     lines.append(f"    def __wrap_borrowed__(cls, ptr):")
     lines.append(f"        \"\"\"Wrap a borrowed handle WITHOUT taking ownership:")
-    lines.append(f"        ``__del__`` does not free it — the C side still owns the")
+    lines.append(f"        ``__del__`` does not free it - the C side still owns the")
     lines.append(f"        handle (see the ownership prose next to the entry point in")
     lines.append(f"        ``include/lr_ffi.h``).\"\"\"")
     lines.append(f"        return cls(ptr, owns=False)")
@@ -431,7 +431,7 @@ def render_class(handle: str, info: dict, methods: list[dict],
                 free_sym = f["name"]
                 break
     # Fallback: a destructor spelled `_destroy` (the
-    # `lr_osroute_destroy` shape) — same contract as `_free`.
+    # `lr_osroute_destroy` shape) - same contract as `_free`.
     if free_sym is None:
         for f in methods:
             if (f["return_type"] == "void"
@@ -443,7 +443,7 @@ def render_class(handle: str, info: dict, methods: list[dict],
     # Fallback: an alias handle (a C typedef of another handle type,
     # e.g. `lr_ospf_nssa_route_vec_t` is
     # `lr_ospf_external_route_vec_t`) frees through the aliased type's
-    # destructor — the producer allocates the aliased type, so the
+    # destructor - the producer allocates the aliased type, so the
     # alias's own method list carries no free and the no-op fallback
     # would leak every allocation.
     if free_sym is None and info.get("alias_of") and alias_methods:
@@ -458,7 +458,7 @@ def render_class(handle: str, info: dict, methods: list[dict],
     if free_sym is not None:
         lines.append("    def free(self) -> None:")
         lines.append(f"        \"\"\"Release the underlying ``{handle}`` handle. A no-op on a")
-        lines.append(f"        borrowed wrapper — the owner frees the handle.\"\"\"")
+        lines.append(f"        borrowed wrapper - the owner frees the handle.\"\"\"")
         lines.append("        if not getattr(self, \"_owns\", True):")
         lines.append("            return")
         lines.append("        if getattr(self, \"_ptr\", None) is not None and self._ptr != ffi.NULL:")
@@ -572,12 +572,12 @@ def render_generated_module(abi: dict, existing_classes: set[str]) -> str:
     n_free = 0
     # Skip C ABI functions that the generated module already imports by
     # a friendlier Python name. Emitting a thin `_lib.lr_X()` wrapper for
-    # them would shadow the imported helper — `last_error` in particular
+    # them would shadow the imported helper - `last_error` in particular
     # must remain the string-decoding helper from `_ffi.py`, otherwise
     # `LrError(last_error())` ends up wrapping a raw `char *` cdata and
     # the exception's `str()` is a useless `<cdata 'char *' 0x...>` repr.
     SKIP_FREE_FUNCS: set[str] = {
-        "lr_last_error",   # imported as last_error() — decodes to str
+        "lr_last_error",   # imported as last_error() - decodes to str
         "lr_abi_version",  # exposed via librouting.__init__ as abi_version()
     }
     for handle, info in sorted(abi["opaque_types"].items()):
@@ -632,7 +632,7 @@ def patch_ffi(abi: dict) -> None:
     # The generated block is always the tail of the cdef (it is
     # appended after the hand-written part below), so strip from the
     # marker to the end of the string. The previous pattern ended at
-    # GEN_END — a line that occurs inside the marker header itself —
+    # GEN_END - a line that occurs inside the marker header itself -
     # so it stripped only the 4 header lines and left the generated
     # declarations in `cdef_clean` as if they were hand-written: the
     # next run re-appended the marker after them and the file grew
@@ -667,9 +667,9 @@ def last_error() -> str:
 
 def main() -> int:
     abi = json.loads(ABI.read_text(encoding="utf-8"))
-    print("Patching _ffi.py …")
+    print("Patching _ffi.py ...")
     patch_ffi(abi)
-    print("Rendering generated.py …")
+    print("Rendering generated.py ...")
     existing_classes = existing_python_classes()
     body = render_generated_module(abi, existing_classes)
     GENERATED.write_text(body, encoding="utf-8")

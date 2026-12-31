@@ -1,8 +1,8 @@
-//! Babel message TLV bodies (RFC 8966 §4.6).
+//! Babel message TLV bodies (RFC 8966 section 4.6).
 //!
 //! Mirrors the public Rust API of `lr_babel::message::{Hello, Ihu,
 //! RouterId, NextHop, Update, RouteRequest, SeqnoRequest, AckReq,
-//! Ack}`. Each message is a typed view over the raw TLV body bytes —
+//! Ack}`. Each message is a typed view over the raw TLV body bytes -
 //! the codec lives in `lr_babel::tlv::{Tlv, TlvType}` and is already
 //! exposed via the `lr_babel_frame_*` FFI; this module adds the
 //! structured per-message-type constructors, readers and encoders so
@@ -27,7 +27,7 @@ const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 // ---- Hello ----
 
-/// Opaque `Hello` handle (RFC 8966 §4.6.5).
+/// Opaque `Hello` handle (RFC 8966 section 4.6.5).
 #[repr(C)]
 pub struct OpaqueBabelHello {
     _private: [u8; 0],
@@ -44,7 +44,7 @@ unsafe fn borrow_hello(h: lr_babel_hello_t) -> Option<&'static Hello> {
     Some(unsafe { &*(h as *const Hello) })
 }
 
-/// Construct a `Hello` (RFC 8966 §4.6.5).
+/// Construct a `Hello` (RFC 8966 section 4.6.5).
 #[no_mangle]
 pub extern "C" fn lr_babel_hello_new(seqno: u16, interval_cs: u16) -> lr_babel_hello_t {
     guarded(
@@ -53,7 +53,7 @@ pub extern "C" fn lr_babel_hello_new(seqno: u16, interval_cs: u16) -> lr_babel_h
     )
 }
 
-/// Set the Unicast flag (RFC 8966 §4.6.5 — `Hello::UNICAST`).
+/// Set the Unicast flag (RFC 8966 section 4.6.5 - `Hello::UNICAST`).
 ///
 /// # Safety
 /// `h` must be a valid handle.
@@ -148,7 +148,7 @@ pub unsafe extern "C" fn lr_babel_hello_timestamp(
     )
 }
 
-/// Encode the Hello body (RFC 8966 §4.6.5). The caller frees `*out`
+/// Encode the Hello body (RFC 8966 section 4.6.5). The caller frees `*out`
 /// with [`crate::bytes::lr_bytes_free`].
 ///
 /// # Safety
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn lr_babel_hello_free(h: lr_babel_hello_t) {
 
 // ---- Ihu ----
 
-/// Opaque `Ihu` handle (RFC 8966 §4.6.6).
+/// Opaque `Ihu` handle (RFC 8966 section 4.6.6).
 #[repr(C)]
 pub struct OpaqueBabelIhu {
     _private: [u8; 0],
@@ -209,7 +209,7 @@ unsafe fn borrow_ihu(h: lr_babel_ihu_t) -> Option<&'static Ihu> {
     Some(unsafe { &*(h as *const Ihu) })
 }
 
-/// Construct an `Ihu` (RFC 8966 §4.6.6).
+/// Construct an `Ihu` (RFC 8966 section 4.6.6).
 #[no_mangle]
 pub extern "C" fn lr_babel_ihu_new(rxcost: u16, interval_cs: u16) -> lr_babel_ihu_t {
     guarded(
@@ -302,7 +302,7 @@ pub unsafe extern "C" fn lr_babel_ihu_address(
     )
 }
 
-/// Encode the Ihu body (RFC 8966 §4.6.6).
+/// Encode the Ihu body (RFC 8966 section 4.6.6).
 ///
 /// # Safety
 /// `h` must be a valid handle; `out` must point to writable
@@ -345,14 +345,14 @@ pub unsafe extern "C" fn lr_babel_ihu_free(h: lr_babel_ihu_t) {
 
 // ---- RouterId ----
 
-/// Opaque `RouterId` handle (RFC 8966 §4.6.7).
+/// Opaque `RouterId` handle (RFC 8966 section 4.6.7).
 #[repr(C)]
 pub struct OpaqueBabelRouterId {
     _private: [u8; 0],
 }
 pub type lr_babel_router_id_t = *mut OpaqueBabelRouterId;
 
-/// Construct a `RouterId` (RFC 8966 §4.6.7) from the 8-octet value.
+/// Construct a `RouterId` (RFC 8966 section 4.6.7) from the 8-octet value.
 ///
 /// # Safety
 /// `bytes` must point to 8 readable bytes.
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn lr_babel_router_id_new(bytes: *const u8) -> lr_babel_ro
 }
 
 /// Read the 8-octet Router-ID into `*out` (must point to 8 writable
-/// bytes). The two reserved octets of the RFC 8966 §4.6.7 wire form
+/// bytes). The two reserved octets of the RFC 8966 section 4.6.7 wire form
 /// are not part of the id and are not written.
 ///
 /// # Safety
@@ -386,7 +386,7 @@ pub unsafe extern "C" fn lr_babel_router_id_bytes(r: lr_babel_router_id_t, out: 
             }
             let rid: &RouterId = unsafe { &*(r as *const RouterId) };
             // `encode()` is `Reserved(2) | Router-Id(8)`; the contract
-            // (and the frozen header) promise 8 bytes — the id proper.
+            // (and the frozen header) promise 8 bytes - the id proper.
             // Writing the full 10-octet wire form used to overflow the
             // caller's 8-byte buffer by two bytes.
             let bytes = rid.encode();
@@ -419,14 +419,14 @@ pub unsafe extern "C" fn lr_babel_router_id_free(r: lr_babel_router_id_t) {
 
 // ---- AckReq / Ack ----
 
-/// Opaque `AckReq` handle (RFC 8966 §4.6.3).
+/// Opaque `AckReq` handle (RFC 8966 section 4.6.3).
 #[repr(C)]
 pub struct OpaqueBabelAckReq {
     _private: [u8; 0],
 }
 pub type lr_babel_ack_req_t = *mut OpaqueBabelAckReq;
 
-/// Construct an `AckReq` (RFC 8966 §4.6.3).
+/// Construct an `AckReq` (RFC 8966 section 4.6.3).
 #[no_mangle]
 pub extern "C" fn lr_babel_ack_req_new(nonce: u16, interval_cs: u16) -> lr_babel_ack_req_t {
     guarded(
@@ -496,14 +496,14 @@ pub unsafe extern "C" fn lr_babel_ack_req_free(a: lr_babel_ack_req_t) {
 
 // ---- RouteRequest / SeqnoRequest ----
 
-/// Opaque `RouteRequest` handle (RFC 8966 §4.6.10).
+/// Opaque `RouteRequest` handle (RFC 8966 section 4.6.10).
 #[repr(C)]
 pub struct OpaqueBabelRouteRequest {
     _private: [u8; 0],
 }
 pub type lr_babel_route_request_t = *mut OpaqueBabelRouteRequest;
 
-/// Construct a wildcard `RouteRequest` (RFC 8966 §4.6.10 — AE=0
+/// Construct a wildcard `RouteRequest` (RFC 8966 section 4.6.10 - AE=0
 /// requests the whole routing table).
 #[no_mangle]
 pub extern "C" fn lr_babel_route_request_new_wildcard() -> lr_babel_route_request_t {
@@ -539,14 +539,14 @@ pub unsafe extern "C" fn lr_babel_route_request_free(r: lr_babel_route_request_t
     )
 }
 
-/// Opaque `SeqnoRequest` handle (RFC 8966 §4.6.11).
+/// Opaque `SeqnoRequest` handle (RFC 8966 section 4.6.11).
 #[repr(C)]
 pub struct OpaqueBabelSeqnoRequest {
     _private: [u8; 0],
 }
 pub type lr_babel_seqno_request_t = *mut OpaqueBabelSeqnoRequest;
 
-/// Construct a `SeqnoRequest` (RFC 8966 §4.6.11).
+/// Construct a `SeqnoRequest` (RFC 8966 section 4.6.11).
 ///
 /// # Safety
 /// `router_id` must point to 8 readable bytes.
@@ -585,7 +585,7 @@ pub unsafe extern "C" fn lr_babel_seqno_request_new(
                 lr_core::addr::IpAddr::V6(_) => 2u8,
             };
             // Pack prefix octets (truncated to plen bits, RFC 8966
-            // §4.6.9 — the prefix's body form is ceil(plen/8) bytes).
+            // section 4.6.9 - the prefix's body form is ceil(plen/8) bytes).
             let n = (prefix_len as usize).div_ceil(8);
             let mut prefix = vec![0u8; n];
             match addr {
@@ -630,7 +630,7 @@ pub unsafe extern "C" fn lr_babel_seqno_request_free(r: lr_babel_seqno_request_t
     )
 }
 
-// ---- TLV type constants (RFC 8966 §4.6) ----
+// ---- TLV type constants (RFC 8966 section 4.6) ----
 //
 // Single definition in [`crate::babel`]; re-used here. A duplicate
 // definition (even with identical values) makes cbindgen's header
@@ -650,11 +650,11 @@ pub const LR_BABEL_HELLO_UNICAST: u16 = 0x8000;
 pub const LR_BABEL_SOURCE_PREFIX_SUBTLV: u8 = 128;
 pub const LR_BABEL_TIMESTAMP_SUBTLV: u8 = 3;
 
-// ---- TlvType enum helpers (RFC 8966 §4.6) ----
+// ---- TlvType enum helpers (RFC 8966 section 4.6) ----
 
 use lr_babel::tlv::TlvType;
 
-/// Convert a wire TLV type byte (RFC 8966 §4.6 IANA registry) to its
+/// Convert a wire TLV type byte (RFC 8966 section 4.6 IANA registry) to its
 /// `LR_BABEL_TLV_*` constant. Unknown values are passed through as-is
 /// (matching `TlvType::from_u8` -> `TlvType::Other(v)`).
 #[no_mangle]
@@ -662,7 +662,7 @@ pub extern "C" fn lr_babel_tlv_type_from_u8(wire: u8) -> u8 {
     guarded(|| TlvType::from_u8(wire).to_u8(), 0)
 }
 
-/// Convert a `LR_BABEL_TLV_*` constant to its wire value. Identity —
+/// Convert a `LR_BABEL_TLV_*` constant to its wire value. Identity -
 /// kept for ABI symmetry with `from_u8`.
 #[no_mangle]
 pub extern "C" fn lr_babel_tlv_type_to_u8(value: u8) -> u8 {
@@ -711,7 +711,7 @@ pub extern "C" fn lr_babel_tlv_type_name(value: u8) -> *const std::os::raw::c_ch
     )
 }
 
-// ---- Update TLV body (RFC 8966 §4.6.9) ----
+// ---- Update TLV body (RFC 8966 section 4.6.9) ----
 
 /// Opaque `Update` handle.
 #[repr(C)]
@@ -746,7 +746,7 @@ unsafe fn borrow_update_mut(u: lr_babel_update_t) -> Option<&'static mut Update>
     Some(unsafe { &mut *(u as *mut Update) })
 }
 
-/// Construct a Babel Update TLV (RFC 8966 §4.6.9) with AE=1 (IPv4),
+/// Construct a Babel Update TLV (RFC 8966 section 4.6.9) with AE=1 (IPv4),
 /// Flags=0, Omitted=0, Interval=0. The caller sets additional fields
 /// via the `lr_babel_update_set_*` accessors.
 ///
@@ -779,13 +779,13 @@ pub unsafe extern "C" fn lr_babel_update_new(
     )
 }
 
-/// Read the Address Encoding (AE) field (RFC 8966 §4.6.9).
+/// Read the Address Encoding (AE) field (RFC 8966 section 4.6.9).
 #[no_mangle]
 pub unsafe extern "C" fn lr_babel_update_ae(u: lr_babel_update_t) -> u8 {
     guarded(|| unsafe { borrow_update(u).map(|u| u.ae).unwrap_or(0) }, 0)
 }
 
-/// Read the Flags field (RFC 8966 §4.6.9).
+/// Read the Flags field (RFC 8966 section 4.6.9).
 #[no_mangle]
 pub unsafe extern "C" fn lr_babel_update_flags(u: lr_babel_update_t) -> u8 {
     guarded(
@@ -803,7 +803,7 @@ pub unsafe extern "C" fn lr_babel_update_prefix_len(u: lr_babel_update_t) -> u8 
     )
 }
 
-/// Read the Omitted octets count (RFC 8966 §4.6.9 — taken from the
+/// Read the Omitted octets count (RFC 8966 section 4.6.9 - taken from the
 /// previous Prefix-flagged Update).
 #[no_mangle]
 pub unsafe extern "C" fn lr_babel_update_omitted(u: lr_babel_update_t) -> u8 {
@@ -936,7 +936,7 @@ pub unsafe extern "C" fn lr_babel_update_set_ae(u: lr_babel_update_t, ae: u8) ->
     )
 }
 
-/// Set the Flags field (RFC 8966 §4.6.9 — FLAG_PREFIX=0x80,
+/// Set the Flags field (RFC 8966 section 4.6.9 - FLAG_PREFIX=0x80,
 /// FLAG_ROUTER_ID=0x40).
 #[no_mangle]
 pub unsafe extern "C" fn lr_babel_update_set_flags(u: lr_babel_update_t, flags: u8) -> i32 {
@@ -952,7 +952,7 @@ pub unsafe extern "C" fn lr_babel_update_set_flags(u: lr_babel_update_t, flags: 
     )
 }
 
-/// Set the omitted-octets count (RFC 8966 §4.6.9).
+/// Set the omitted-octets count (RFC 8966 section 4.6.9).
 #[no_mangle]
 pub unsafe extern "C" fn lr_babel_update_set_omitted(u: lr_babel_update_t, omitted: u8) -> i32 {
     guarded(
@@ -985,9 +985,9 @@ pub unsafe extern "C" fn lr_babel_update_set_interval_cs(
     )
 }
 
-/// Encode the Update TLV body to its wire form (RFC 8966 §4.6.9) and
+/// Encode the Update TLV body to its wire form (RFC 8966 section 4.6.9) and
 /// write a freshly-allocated `lr_bytes_t` to `*out`. The body does NOT
-/// include the TLV header (`(type:1, length:1)`) — wrap it yourself if
+/// include the TLV header (`(type:1, length:1)`) - wrap it yourself if
 /// needed.
 ///
 /// # Safety
@@ -1025,7 +1025,7 @@ pub unsafe extern "C" fn lr_babel_update_free(u: lr_babel_update_t) {
     )
 }
 
-// ---- NextHop TLV body (RFC 8966 §4.6.8) ----
+// ---- NextHop TLV body (RFC 8966 section 4.6.8) ----
 
 /// Opaque `NextHop` handle.
 #[repr(C)]
@@ -1049,7 +1049,7 @@ unsafe fn borrow_next_hop(n: lr_babel_next_hop_t) -> Option<&'static NextHop> {
     Some(unsafe { &*(n as *const NextHop) })
 }
 
-/// Construct a `NextHop` (RFC 8966 §4.6.8) from an IPv4 address.
+/// Construct a `NextHop` (RFC 8966 section 4.6.8) from an IPv4 address.
 /// `addr` must point to 4 readable bytes. AE is set to 1 (IPv4).
 ///
 /// # Safety
@@ -1072,7 +1072,7 @@ pub unsafe extern "C" fn lr_babel_next_hop_new_v4(addr: *const u8) -> lr_babel_n
     )
 }
 
-/// Construct a `NextHop` (RFC 8966 §4.6.8) from an IPv6 address.
+/// Construct a `NextHop` (RFC 8966 section 4.6.8) from an IPv6 address.
 /// `addr` must point to 16 readable bytes. AE is set to 2 (IPv6).
 ///
 /// # Safety
@@ -1138,7 +1138,7 @@ pub unsafe extern "C" fn lr_babel_next_hop_address(
     )
 }
 
-/// Encode the NextHop TLV body to its wire form (RFC 8966 §4.6.8)
+/// Encode the NextHop TLV body to its wire form (RFC 8966 section 4.6.8)
 /// and write a freshly-allocated `lr_bytes_t` to `*out`.
 ///
 /// # Safety
@@ -1179,7 +1179,7 @@ pub unsafe extern "C" fn lr_babel_next_hop_free(n: lr_babel_next_hop_t) {
     )
 }
 
-// ---- Ack TLV body (RFC 8966 §4.6.4) ----
+// ---- Ack TLV body (RFC 8966 section 4.6.4) ----
 
 /// Opaque `Ack` handle.
 #[repr(C)]
@@ -1188,7 +1188,7 @@ pub struct OpaqueBabelAck {
 }
 pub type lr_babel_ack_t = *mut OpaqueBabelAck;
 
-/// Construct an `Ack` (RFC 8966 §4.6.4) with the given opaque nonce.
+/// Construct an `Ack` (RFC 8966 section 4.6.4) with the given opaque nonce.
 #[no_mangle]
 pub extern "C" fn lr_babel_ack_new(opaque: u16) -> lr_babel_ack_t {
     guarded(
@@ -1215,7 +1215,7 @@ pub unsafe extern "C" fn lr_babel_ack_opaque(a: lr_babel_ack_t) -> u16 {
     )
 }
 
-/// Encode the Ack TLV body to its wire form (RFC 8966 §4.6.4 —
+/// Encode the Ack TLV body to its wire form (RFC 8966 section 4.6.4 -
 /// `Opaque(2)`) and write a freshly-allocated `lr_bytes_t` to `*out`.
 ///
 /// # Safety
@@ -1324,12 +1324,12 @@ mod tests {
     #[test]
     fn ffi_ihu_address_writes_the_mapped_v4_layout() {
         // An IPv4 address lands in the LAST 4 bytes of the 16-byte
-        // buffer — the same v4-mapped layout the route-key and
+        // buffer - the same v4-mapped layout the route-key and
         // next-hop accessors of this family use. Reading the first 4
         // bytes (the old layout) would interoperate with none of
         // them.
         let mut m = lr_babel::message::Ihu::new(96, 200);
-        // AE 1 = IPv4 (RFC 8966 §4.1.2 Table 2).
+        // AE 1 = IPv4 (RFC 8966 section 4.1.2 Table 2).
         m.ae = 1;
         m.address = Some(lr_core::addr::IpAddr::V4([192, 0, 2, 1]));
         let h = box_ihu(m);
@@ -1346,7 +1346,7 @@ mod tests {
     #[test]
     fn ffi_ihu_address_writes_v6_verbatim() {
         let mut m = lr_babel::message::Ihu::new(96, 200);
-        // AE 2 = IPv6 (RFC 8966 §4.1.2 Table 2).
+        // AE 2 = IPv6 (RFC 8966 section 4.1.2 Table 2).
         m.ae = 2;
         m.address = Some(lr_core::addr::IpAddr::V6([
             0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
@@ -1384,8 +1384,8 @@ mod tests {
         let bytes_in = [1u8, 2, 3, 4, 5, 6, 7, 8];
         let r = unsafe { lr_babel_router_id_new(bytes_in.as_ptr()) };
         assert!(!r.is_null());
-        // The header contract is 8 writable bytes holding the id —
-        // exactly what RFC 8966 §4.6.7 puts in the Router-ID TLV body
+        // The header contract is 8 writable bytes holding the id -
+        // exactly what RFC 8966 section 4.6.7 puts in the Router-ID TLV body
         // after the two reserved octets. A caller following the
         // contract must not be overflowed.
         let mut bytes_out = [0u8; 8];

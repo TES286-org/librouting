@@ -1,4 +1,4 @@
-//! `lr-daemon --protocol bgp,ospf,babel` — the rc.3 multi-protocol
+//! `lr-daemon --protocol bgp,ospf,babel` - the rc.3 multi-protocol
 //! supervisor.
 //!
 //! One process runs a *combination* of routing protocols: the BGP,
@@ -6,39 +6,39 @@
 //! I/O loop on a dedicated thread, but they share the process-wide
 //! plumbing exactly once:
 //!
-//! - **one [`DefaultRouter`]** — the shared Loc-RIB. Every engine adds
+//! - **one [`DefaultRouter`]** - the shared Loc-RIB. Every engine adds
 //!   its sessions to the same router instance, so routes learned by
 //!   any protocol are visible to all of them (per preference) and to
 //!   the runtime API. Cross-protocol *advertisement* stays opt-in via
-//!   the router's redistribution pipes — sharing the RIB does not leak
+//!   the router's redistribution pipes - sharing the RIB does not leak
 //!   OSPF internals into BGP (FRR `redistribute` / BIRD `pipe`
 //!   semantics).
-//! - **one running flag** — SIGTERM/SIGINT stop every engine at once.
-//! - **one ticker** — a single `tick()` clock drives BGP FSM timers,
+//! - **one running flag** - SIGTERM/SIGINT stop every engine at once.
+//! - **one ticker** - a single `tick()` clock drives BGP FSM timers,
 //!   OSPF LSA refresh/aging and Babel expiry for the whole router.
-//! - **one runtime API socket** — status/sessions/routes/reload cover
+//! - **one runtime API socket** - status/sessions/routes/reload cover
 //!   every engine's sessions; protocol-specific status lines are
 //!   contributed through the [`MultiStatus`] registry.
 //!
 //! ```text
-//!   ┌──────────────────────────────────────────────────────────────┐
-//!   │ lr-daemon --protocol bgp,ospf,babel                            │
-//!   │                                                                │
-//!   │  supervisor thread                                             │
-//!   │  ┌─────────── signals ── dispatch ──┐  ┌────────────────────┐ │
-//!   │  │  spawn engines → wait Started    │  │ ticker (shared)    │ │
-//!   │  │  privdrop → API socket → release │  │ tick + poll events │ │
-//!   │  │  supervise → join all            │  └─────────▲──────────┘ │
-//!   │  └──────────────────────────────────┘            │            │
-//!   │     ┌──────────────┬───────────────┬─────────────┴──────────┐ │
-//!   │     │ engine: bgp  │ engine: ospf  │ engine: babel          │ │
-//!   │     │ TCP :179     │ raw :89       │ UDP :6696              │ │
-//!   │     │ connectors + │ per-(area,rid)│ hello/announce + recv  │ │
-//!   │     │ accept loop  │ sessions      │ loop                   │ │
-//!   │     └──────┬───────┴───────┬───────┴────────────┬───────────┘ │
-//!   │            └───────────────┴────────────────────┘             │
-//!   │                        one shared DefaultRouter               │
-//!   └──────────────────────────────────────────────────────────────┘
+//!   +---------------------------------------------------------------+
+//!   | lr-daemon --protocol bgp,ospf,babel                           |
+//!   |                                                               |
+//!   |  supervisor thread                                            |
+//!   |  +----------- signals -- dispatch --+  +--------------------+ |
+//!   |  |  spawn engines > wait Started    |  | ticker (shared)    | |
+//!   |  |  privdrop > API socket > release |  | tick + poll events | |
+//!   |  |  supervise > join all            |  +---------^----------+ |
+//!   |  +----------------------------------+            |            |
+//!   |     +--------------+---------------+-------------+----------+ |
+//!   |     | engine: bgp  | engine: ospf  | engine: babel          | |
+//!   |     | TCP :179     | raw :89       | UDP :6696              | |
+//!   |     | connectors + | per-(area,rid)| hello/announce + recv  | |
+//!   |     | accept loop  | sessions      | loop                   | |
+//!   |     +------+-------+-------+-------+------------+-----------+ |
+//!   |            +---------------+--------------------+             |
+//!   |                        one shared DefaultRouter               |
+//!   +---------------------------------------------------------------+
 //! ```
 //!
 //! Startup is gated: every engine binds its sockets *first* (OSPF raw
@@ -48,7 +48,7 @@
 //! the management socket as the reduced user, releases the gates and
 //! enters its supervision loop. A startup failure in any engine aborts
 //! the whole combination (the supervisor aborts the gates, stops the
-//! running flag and returns the failing engine's exit code) — a
+//! running flag and returns the failing engine's exit code) - a
 //! half-configured daemon never serves traffic.
 
 use crate::Component;
@@ -67,7 +67,7 @@ use crate::daemon_config::DaemonConfig;
 
 /// Shared state one embedded engine receives from the supervisor.
 ///
-/// Engines are the *same* code paths as the standalone daemons —
+/// Engines are the *same* code paths as the standalone daemons -
 /// `run_bgp_daemon` and friends take `Option<EngineHost>`; `None` is
 /// the classic single-protocol daemon (own router, own running flag,
 /// own ticker/API/signals), `Some(host)` plugs the engine into this
@@ -214,12 +214,12 @@ struct Engine {
 /// (via [`EngineKind::name`]) and for the daemon entry point
 /// (`run_bgp_daemon` / `run_ospf_daemon` / `run_ospf3_daemon` /
 /// `run_babel_daemon`). Keeping both matches exhaustive on the same
-/// enum replaces the previous two-stage `&'static str` match — the
+/// enum replaces the previous two-stage `&'static str` match - the
 /// second stage was `_ => unreachable!()` and the first stage was
 /// `other => unreachable!("multi-protocol dispatcher let '{}' through",
 /// other)`, and the two had to be kept in sync by hand. The upstream
 /// `[[protocols]]` parser validates the set, so the
-/// `unreachable!()` arms are still defensive — but a future
+/// `unreachable!()` arms are still defensive - but a future
 /// variant added to [`EngineKind`] now surfaces as a compile error
 /// on both call sites instead of silently slipping through the `_`
 /// arm of the second match.
@@ -273,7 +273,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
     // (still empty) Loc-RIB and fire on every later selection; the
     // embedded engines must not re-apply on the shared router.
     // `babel` in the protocol set makes the connected-route import
-    // opt-in ([`crate::import_connected_routes_enabled`]) — without
+    // opt-in ([`crate::import_connected_routes_enabled`]) - without
     // `[babel] import_kernel_routes` the Babel engine must not
     // re-announce the system's routes.
     let import_connected =
@@ -317,7 +317,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
             // The daemon-owned surfaces no reload re-applies (the API
             // socket, the metrics endpoint, the kernel mirror, the
             // privilege drop, startup-only protocol config; the BMP
-            // sender only where a BGP engine runs — it is the engine
+            // sender only where a BGP engine runs - it is the engine
             // that spawns it): the startup file's own snapshot, so a
             // SIGHUP that edits one of those keys answers with a
             // restart-required line instead of applying nothing in
@@ -334,7 +334,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
             // Multi-protocol supervisor: the damping controller, the
             // ROA layer registry, the `[[bgp.roa_source]]` loader
             // handles, the RTR client handle and the peer-health
-            // table are owned by the embedded BGP engine — they live
+            // table are owned by the embedded BGP engine - they live
             // in `run_bgp_daemon` and are never surfaced to this
             // closure. When the BGP engine is in the protocol set its
             // registered reload closure applies those surfaces to the
@@ -343,7 +343,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
             // arguments), so the supervisor passes `None` for them:
             // the daemon-level sections must not apply what the
             // engine already applied. Peer-health ownership follows
-            // the same line — `EngineOwned` when a BGP engine is
+            // the same line - `EngineOwned` when a BGP engine is
             // registered (its closure re-syncs the table and reports),
             // the inert `Table(None)` otherwise (`[bgp.peer_health]`
             // without a BGP engine can never run).
@@ -511,7 +511,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
     // ---- Wait for every engine to finish binding its sockets. ----
     // An engine that fails startup never reports Started; its thread
     // finishes instead, so a report channel going away (or a finished
-    // handle) is the failure signal — with the engine's exit code.
+    // handle) is the failure signal - with the engine's exit code.
     let mut failure: Option<ExitCode> = None;
     loop {
         let mut all_started = true;
@@ -529,7 +529,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
                     continue;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    // Still running and not reporting yet — unless the
+                    // Still running and not reporting yet - unless the
                     // thread finished, which means startup failed.
                     engine.handle.is_finished()
                 }
@@ -600,7 +600,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
     log_info!(Component::Daemon, "{} engine(s) running", engines.len());
 
     // ---- Supervise: dispatch signals, watch for engine deaths. ----
-    // Any engine exiting while the daemon should be running is fatal —
+    // Any engine exiting while the daemon should be running is fatal -
     // a combination that silently lost one protocol is not a running
     // combination. The supervisor stops the others gracefully and
     // returns the dead engine's code.
@@ -614,7 +614,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
                 let code = join_engine(engine.handle);
                 log_error!(
                     Component::Daemon,
-                    "{} engine exited — stopping the remaining engines",
+                    "{} engine exited - stopping the remaining engines",
                     engine.name
                 );
                 engine_failure = Some(if code == ExitCode::SUCCESS {
@@ -667,7 +667,7 @@ fn abort_all(runtime: &crate::Runtime, engines: Vec<Engine>, ticker: JoinHandle<
 /// Stop the world after an engine spawn failure (used before the
 /// engines vector is complete): clear the running flag and join
 /// whatever already spawned. The gates are still unreleased, so the
-/// joined engines abort themselves once they reach the gate — or
+/// joined engines abort themselves once they reach the gate - or
 /// return early because the flag is already clear.
 fn shutdown_after_failure(runtime: &crate::Runtime, engines: Vec<Engine>, ticker: JoinHandle<()>) {
     runtime.running.store(false, Ordering::Relaxed);
@@ -696,7 +696,7 @@ fn join_engine(handle: JoinHandle<ExitCode>) -> ExitCode {
 /// guarantees its final drain (the shutdown withdrawals) was
 /// published; the handshake closes the bus and waits for the
 /// kernel-mirror thread to apply every accepted event before the
-/// supervisor returns — the last engine's exit publishes happen
+/// supervisor returns - the last engine's exit publishes happen
 /// before this call (engines join first).
 fn join_ticker(runtime: &crate::Runtime, handle: JoinHandle<()>) {
     if handle.join().is_err() {

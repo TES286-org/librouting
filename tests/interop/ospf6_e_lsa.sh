@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # OSPFv3 Extended-LSA mode (RFC 8362): two lr-daemons over a veth pair,
-# both running `[ospf] version = "v3"` + `extended_lsas = true` — the
+# both running `[ospf] version = "v3"` + `extended_lsas = true` - the
 # `ExtendedLSASupport` knob of Appendix A. This is the ROADMAP-v3 D13
 # slice-2 acceptance gate: the daemons originate ONLY the Extended LSA
 # forms (E-Router 0xA021, E-Link 0x8028, E-Intra-Area-Prefix 0xA029),
 # so any route convergence at all proves the E-LSA exchange and the
 # extended-mode SPF end to end.
 #
-#   netns r1: lr-daemon 1.1.1.1 — veth0 fd00:10::1/64, lo 2001:db8:1::1/64
-#        ↑↓ OSPFv3 multicast (ff02::5) over the veth pair, link-local src
-#   netns r2: lr-daemon 2.2.2.2 — veth1 fd00:10::2/64, lo 2001:db8:2::1/64
+#   netns r1: lr-daemon 1.1.1.1 - veth0 fd00:10::1/64, lo 2001:db8:1::1/64
+#        <-> OSPFv3 multicast (ff02::5) over the veth pair, link-local src
+#   netns r2: lr-daemon 2.2.2.2 - veth1 fd00:10::2/64, lo 2001:db8:2::1/64
 #
 # Success criteria:
 #   1. Full adjacency on both sides over the same Hello/DBD/LSR
-#      machinery (E-LSAs change no packet format — only LSA bodies).
+#      machinery (E-LSAs change no packet format - only LSA bodies).
 #   2. r1's Loc-RIB carries 2001:db8:2::/64 proto=Ospfv3 via r2's
 #      link-local (the E-Link-LSA resolution) learned through r2's
 #      E-Router-LSA + E-Intra-Area-Prefix-LSA; r2 symmetrically.
@@ -36,7 +36,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed (API queries)"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 

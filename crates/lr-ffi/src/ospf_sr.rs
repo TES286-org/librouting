@@ -1,8 +1,8 @@
-//! OSPF Segment Routing stateless helpers FFI (RFC 8665 §3/§5).
+//! OSPF Segment Routing stateless helpers FFI (RFC 8665 section 3/section 5).
 //!
-//! Stateless. Mirrors the public Rust API of `lr_ospf::lsa::sr` —
+//! Stateless. Mirrors the public Rust API of `lr_ospf::lsa::sr` -
 //! the SRGB index-to-label mapping (`remote_label`) and the RI-SR LSA
-//! body codec — plus the RFC 5250 §3.1 opaque-type extraction from an
+//! body codec - plus the RFC 5250 section 3.1 opaque-type extraction from an
 //! Opaque LSA's Link State ID. The SR/SRv6 *database* surfaces live in
 //! [`crate::ospf_sr_srv6_db`].
 //!
@@ -23,16 +23,16 @@ const LR_ERR_INVALID_HANDLE: i32 = -2;
 const LR_ERR_OTHER: i32 = -6;
 
 /// Compute the MPLS label a remote node's SRGB maps a SID index to
-/// (RFC 8665 §5 / RFC 8402 §3.1.1). Returns the label, or 0 with
+/// (RFC 8665 section 5 / RFC 8402 section 3.1.1). Returns the label, or 0 with
 /// `*out_present = 0` when the index falls outside the originator's
 /// advertised range, the SID carries the V/L flags (absolute/local
-/// — the global mapping does not apply), or the base + index sum is
-/// not a representable label (an SRGB outside the MPLS label space —
+/// -- the global mapping does not apply), or the base + index sum is
+/// not a representable label (an SRGB outside the MPLS label space -
 /// refused, never wrapped).
 ///
 /// `srgb_base` and `srgb_range` are the originator's SRGB; `sid` is
 /// the SID index; `flags` are the Prefix-SID flags (bit 0 = V, bit 1
-/// = L, per RFC 8665 §5).
+/// = L, per RFC 8665 section 5).
 ///
 /// # Safety
 /// `out` and `out_present` must point to writable `uint32_t` / `uint8_t`.
@@ -51,7 +51,7 @@ pub unsafe extern "C" fn lr_ospf_sr_remote_label(
                 return LR_ERR_NULL;
             }
             // Reconstruct the Rust types so we can call the real
-            // remote_label function — it validates the V/L flags and
+            // remote_label function - it validates the V/L flags and
             // the index-range check in one place.
             let srgb = lr_ospf::lsa::sr::RiSrBlock {
                 srgb_base,
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn lr_ospf_sr_remote_label(
     )
 }
 
-/// Encode an RI-SR LSA body (RFC 8665 §3: the SRGB descriptor TLV).
+/// Encode an RI-SR LSA body (RFC 8665 section 3: the SRGB descriptor TLV).
 /// Returns the wire bytes through `*out`. Returns `LR_ERR_OTHER`
 /// when the SRGB range is zero (no SRGB to advertise).
 ///
@@ -108,7 +108,7 @@ pub unsafe extern "C" fn lr_ospf_sr_encode_ri_lsa_body(
     )
 }
 
-/// Decode an RI-SR LSA body (RFC 8665 §3). Writes the SRGB base to
+/// Decode an RI-SR LSA body (RFC 8665 section 3). Writes the SRGB base to
 /// `*out_srgb_base`, the SRGB range to `*out_srgb_range`, and `1`
 /// to `*out_present` when the body carries a valid SRGB; `0` to
 /// `*out_present` when the body is well-formed but carries no SRGB
@@ -154,7 +154,7 @@ pub unsafe extern "C" fn lr_ospf_sr_decode_ri_lsa_body(
 }
 
 /// Extract the Opaque Type from an Opaque LSA's Link State ID (RFC
-/// 5250 §3.1: the high 8 bits of the LS-ID). Takes the raw 32-bit
+/// 5250 section 3.1: the high 8 bits of the LS-ID). Takes the raw 32-bit
 /// `link_state_id` field (not a full LSA handle).
 #[no_mangle]
 pub extern "C" fn lr_ospf_sr_opaque_type_from_lsid(link_state_id: u32) -> u8 {
@@ -199,14 +199,14 @@ mod tests {
             )
         };
         assert_eq!(rc, 0);
-        assert_eq!(present, 0, "index outside range → None");
+        assert_eq!(present, 0, "index outside range -> None");
     }
 
     #[test]
     fn ffi_ospf_sr_remote_label_v_flag_rejects() {
         let mut label = 0u32;
         let mut present = 0u8;
-        // V flag (0x08) set → absolute label, not a global mapping.
+        // V flag (0x08) set -> absolute label, not a global mapping.
         let rc = unsafe {
             lr_ospf_sr_remote_label(
                 16000,
@@ -218,7 +218,7 @@ mod tests {
             )
         };
         assert_eq!(rc, 0);
-        assert_eq!(present, 0, "V flag set → None");
+        assert_eq!(present, 0, "V flag set -> None");
     }
 
     #[test]
@@ -272,6 +272,6 @@ mod tests {
             cap: 0,
         };
         let rc = unsafe { lr_ospf_sr_encode_ri_lsa_body(16000, 0, &raw mut out) };
-        assert_eq!(rc, LR_ERR_OTHER, "zero SRGB range → LR_ERR_OTHER");
+        assert_eq!(rc, LR_ERR_OTHER, "zero SRGB range -> LR_ERR_OTHER");
     }
 }

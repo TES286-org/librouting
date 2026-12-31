@@ -2,7 +2,7 @@
 # BIRD interop test: pure IPv6 BGP session (IPv6 transport + IPv6 NLRI).
 #
 #   lr-daemon (AS64512, originates 2001:db8:1::/64 over IPv6 transport)
-#        ↑↓ TCP on [::1]
+#        <-> TCP on [::1]
 #   BIRD 2     (AS64513, exports 2001:db8:2::/64, passive listener)
 #
 # Success criteria:
@@ -126,6 +126,6 @@ if [ $ok_lr -ne 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: BIRD IPv6 interop — pure IPv6 BGP session"
+    echo "PASS: BIRD IPv6 interop - pure IPv6 BGP session"
 fi
 exit $fail

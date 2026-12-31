@@ -6,9 +6,9 @@
 //! This module computes what a session should advertise and what
 //! the daemon may surface after the OPEN exchange:
 //!
-//! - [`advertised`] — whether the local config sets a non-empty
+//! - [`advertised`] - whether the local config sets a non-empty
 //!   version string for this session.
-//! - [`peer_software_version`] — the version string the peer
+//! - [`peer_software_version`] - the version string the peer
 //!   advertised, decoded from its OPEN. The daemon's `lrctl show
 //!   sessions` surfaces this so an operator can audit the software
 //!   mix of the peer set.
@@ -59,7 +59,7 @@ pub fn peer_offered(peer_caps: &[Capability]) -> bool {
 /// capability or its value is malformed (empty, or not valid UTF-8
 /// after the detected draft encoding is stripped). The string can
 /// carry any character; the daemon's display escape renders the
-/// odd ones as `\u{…}` spellings in operator output.
+/// odd ones as `\u{...}` spellings in operator output.
 pub fn peer_software_version(peer_caps: &[Capability]) -> Option<String> {
     peer_caps
         .iter()

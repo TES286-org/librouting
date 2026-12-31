@@ -6,7 +6,7 @@ Surfaces:
 - C++ wrapper:  include/librouting.hpp     (every `lr_*` symbol name)
 - Python cdef:  bindings/lr-python/src/librouting/_ffi.py
 - Go cgo:       bindings/lr-go/*.go        (every `lr_*` symbol name)
-- Rust pub API: crates/lr-ffi/src/*.rs     (extern "C" fn names — same as C ABI)
+- Rust pub API: crates/lr-ffi/src/*.rs     (extern "C" fn names - same as C ABI)
 
 Goal: surface the *missing* symbols in each binding layer.
 """
@@ -51,7 +51,7 @@ def collect_c_abi() -> set[str]:
 def _collect_decl_or_call(path: Path) -> set[str]:
     """Collect every `lr_*` token used as a *call* or *declaration* in
     `path`. We take the union of (a) declarations (`... lr_xxx(`) and
-    (b) calls (`lr_xxx(`) — the same surface, but exclude bare type
+    (b) calls (`lr_xxx(`) - the same surface, but exclude bare type
     references (`lr_xxx_t var;`) and bare struct-member references."""
     if not path.exists():
         return set()
@@ -78,7 +78,7 @@ def collect_go() -> set[str]:
     if not GO_DIR.exists():
         return out
     for path in sorted(GO_DIR.glob("*.go")):
-        # Skip test files — they exercise the API but the coverage
+        # Skip test files - they exercise the API but the coverage
         # audit is about the binding's *exports*.
         if path.name.endswith("_test.go"):
             continue

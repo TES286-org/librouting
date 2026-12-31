@@ -13,8 +13,8 @@
 # regenerate the `.expected.lr` files after an intentional converter
 # change (the unit test honours the same env var).
 #
-# No reference daemon (BIRD/FRR) is needed — this is a pure converter
-# gate — so it runs on every CI runner that has a Rust toolchain.
+# No reference daemon (BIRD/FRR) is needed - this is a pure converter
+# gate - so it runs on every CI runner that has a Rust toolchain.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -41,11 +41,11 @@ run_case() {
         return
     fi
     if [ ! -f "$expected" ]; then
-        echo "FAIL: $conf — missing $expected (run with LR_CORPUS_UPDATE=1)"
+        echo "FAIL: $conf - missing $expected (run with LR_CORPUS_UPDATE=1)"
         fail=1
         return
     fi
-    # Normalise CRLF → LF on both sides: the converter emits LF, but a
+    # Normalise CRLF -> LF on both sides: the converter emits LF, but a
     # Windows checkout (or a Git Bash invocation) may hand us CRLF from
     # the golden file. `tr -d '\r'` strips the carriage returns so the
     # byte compare is line-ending-agnostic.
@@ -54,7 +54,7 @@ run_case() {
     local act
     act=$(printf '%s\n' "$actual" | tr -d '\r')
     if [ "$act" != "$exp" ]; then
-        echo "FAIL: $conf — converter output differs from $expected"
+        echo "FAIL: $conf - converter output differs from $expected"
         diff -u "$expected" <(printf '%s\n' "$actual") || true
         fail=1
         return

@@ -89,7 +89,7 @@ fn challenge_body(ty: u8, nonce: &[u8]) -> Vec<u8> {
     b
 }
 
-/// Craft a datagram with an explicit PC/Index — for receiver-state
+/// Craft a datagram with an explicit PC/Index - for receiver-state
 /// scenarios that need exact PC values (RFC 9467 window tests).
 fn raw_authenticated(
     key: &BabelMacKey,
@@ -270,7 +270,7 @@ fn legacy_rejects_tampering_and_replay() {
 
 #[test]
 fn legacy_strips_a_mac_tlv_from_the_body() {
-    // RFC 8967 §6.1: "a MAC TLV in the packet body MUST be ignored".
+    // RFC 8967 section 6.1: "a MAC TLV in the packet body MUST be ignored".
     // The stateful path drops it from the plain output; the stateless
     // path must answer the same body, not hand the caller a MAC TLV
     // the protocol says to ignore.
@@ -302,9 +302,9 @@ fn legacy_strips_a_mac_tlv_from_the_body() {
 
 #[test]
 fn legacy_rejects_an_oversized_index() {
-    // RFC 8967 §6.2 caps the Index at 32 octets; the stateful path
+    // RFC 8967 section 6.2 caps the Index at 32 octets; the stateful path
     // refuses a longer one with InvalidIndex. The wire framing allows
-    // more, so the stateless path must refuse it too — unbounded, it
+    // more, so the stateless path must refuse it too - unbounded, it
     // would key the replay map with attacker-chosen bytes of any
     // length. The sender-side constructor refuses to build this
     // shape, so the packet is hand-rolled the way
@@ -334,7 +334,7 @@ fn legacy_rejects_an_oversized_index() {
     );
 }
 
-// ---- the RFC 8967 §4.3 challenge handshake ----
+// ---- the RFC 8967 section 4.3 challenge handshake ----
 
 #[test]
 fn full_challenge_handshake_synchronizes_peers() {
@@ -352,7 +352,7 @@ fn full_challenge_handshake_synchronizes_peers() {
     assert_eq!(b.iface.neighbour_count(), 1);
 
     // B unicasts its Challenge Request; A drops it (B unknown) but
-    // schedules the Challenge Reply — and its own Challenge Request.
+    // schedules the Challenge Reply - and its own Challenge Request.
     let wire = b.send(&challenge_body(18, &nonce1), a.addr);
     let out = a.receive(&wire, b.addr, a.addr, 110);
     assert_eq!(out.reason, Some(BabelAuthError::IndexMismatch));
@@ -428,7 +428,7 @@ fn replay_rejected_without_challenge() {
 
     let wire = a.send(&hello_body(), mc);
     assert!(b.receive(&wire, a.addr, mc, 100).accepted.is_some());
-    // Replaying the exact same datagram: no challenge (§4.3), no accept.
+    // Replaying the exact same datagram: no challenge (section 4.3), no accept.
     let out = b.receive(&wire, a.addr, mc, 110);
     assert_eq!(out.reason, Some(BabelAuthError::Replay));
     assert!(out.actions.is_empty());
@@ -455,7 +455,7 @@ fn unauthenticated_packets_dropped_by_default() {
     let out = b.receive(&plain, a.addr, mc, 100);
     assert_eq!(out.reason, Some(BabelAuthError::MissingMac));
 
-    // RFC 8967 §5 incremental deployment mode accepts them.
+    // RFC 8967 section 5 incremental deployment mode accepts them.
     let mut cfg = BabelAuthConfig::new(key);
     cfg.accept_unauthenticated = true;
     cfg.challenge_interval_ms = 0;
@@ -510,7 +510,7 @@ fn key_rotation_multiple_macs_per_packet() {
     cfg.reply_interval_ms = 0;
     let mut a = Peer::with_config(cfg, [10, 0, 0, 1]);
 
-    // B knows only the new key: still accepts (§5).
+    // B knows only the new key: still accepts (section 5).
     let mut b = Peer::new([10, 0, 0, 2], k2.clone());
     let mc = v4(MC_V4);
     handshake(&mut a, &mut b);
@@ -563,7 +563,7 @@ fn oversized_nonce_and_multicast_requests_ignored() {
     let mut b = Peer::new([10, 0, 0, 2], key.clone());
     let mc = v4(MC_V4);
 
-    // §4.3.1.2: a Challenge Request sent to a multicast address is
+    // section 4.3.1.2: a Challenge Request sent to a multicast address is
     // silently ignored (no reply scheduled).
     let nonce = vec![7u8; 8];
     let body = challenge_body(18, &nonce);
@@ -578,7 +578,7 @@ fn oversized_nonce_and_multicast_requests_ignored() {
         "no reply for multicast requests"
     );
 
-    // §6.3: nonces larger than 192 octets MAY be ignored.
+    // section 6.3: nonces larger than 192 octets MAY be ignored.
     let huge = vec![7u8; 193];
     let body = challenge_body(18, &huge);
     let wire = req.send(&body, b.addr);
@@ -605,8 +605,8 @@ fn oversized_pc_index_is_ignored() {
     let mut b = Peer::with_config(BabelAuthConfig::new(key), [10, 0, 0, 2]);
     let sender = v4([10, 0, 0, 1]);
 
-    // Hand-craft a body whose PC TLV carries a 33-octet index (§6.2
-    // allows a node to ignore it — the packet then has no usable PC).
+    // Hand-craft a body whose PC TLV carries a 33-octet index (section 6.2
+    // allows a node to ignore it - the packet then has no usable PC).
     let mut body = hello_body();
     body.push(17);
     body.push((4 + 33) as u8);
@@ -618,7 +618,7 @@ fn oversized_pc_index_is_ignored() {
     assert_eq!(out.reason, Some(BabelAuthError::InvalidIndex));
 }
 
-// ---- rate limits (§4.3.1.1 / §4.3.1.2) ----
+// ---- rate limits (section 4.3.1.1 / section 4.3.1.2) ----
 
 #[test]
 fn challenge_requests_are_rate_limited() {
@@ -633,7 +633,7 @@ fn challenge_requests_are_rate_limited() {
     let out = b.receive(&wire, a.addr, mc, 100);
     assert_one_challenge_request(&out.actions);
 
-    // 200 ms later: still inside the rate window — silent drop.
+    // 200 ms later: still inside the rate window - silent drop.
     let wire = a.send(&hello_body(), mc);
     let out = b.receive(&wire, a.addr, mc, 300);
     assert_eq!(out.reason, Some(BabelAuthError::IndexMismatch));
@@ -688,7 +688,7 @@ fn challenge_expires_after_thirty_seconds() {
     let nonce = assert_one_challenge_request(&out.actions);
 
     // The reply arrives late: the challenge expired, so the packet is
-    // dropped and a fresh challenge is scheduled (§4.3.1.3).
+    // dropped and a fresh challenge is scheduled (section 4.3.1.3).
     let wire = a.send(&challenge_body(19, &nonce), b.addr);
     let out = b.receive(&wire, a.addr, b.addr, 30_200);
     assert_eq!(out.reason, Some(BabelAuthError::IndexMismatch));
@@ -697,7 +697,7 @@ fn challenge_expires_after_thirty_seconds() {
     assert_ne!(fresh, nonce, "a new nonce was issued");
 }
 
-// ---- RFC 9467 §3.1: unicast / multicast PC split ----
+// ---- RFC 9467 section 3.1: unicast / multicast PC split ----
 
 #[test]
 fn split_unicast_multicast_tracking() {
@@ -714,7 +714,7 @@ fn split_unicast_multicast_tracking() {
     let (_, idx) = a.iface.send_state();
     let idx = idx.to_vec();
     let pc_now = {
-        // The next crafted packet carries the current PC + 1 — mirror
+        // The next crafted packet carries the current PC + 1 - mirror
         // what `a.send` would emit next.
         let (pc, _) = a.iface.send_state();
         pc
@@ -729,7 +729,7 @@ fn split_unicast_multicast_tracking() {
     let out = b.receive(&w_uc, a.addr, b.addr, 110);
     assert!(
         out.accepted.is_some(),
-        "RFC 9467 §3.1: unicast state is separate"
+        "RFC 9467 section 3.1: unicast state is separate"
     );
 }
 
@@ -760,7 +760,7 @@ fn no_split_treats_both_classes_as_one() {
     assert_eq!(out.reason, Some(BabelAuthError::Replay));
 }
 
-// ---- RFC 9467 §3.2: window-based verification ----
+// ---- RFC 9467 section 3.2: window-based verification ----
 
 /// A window-mode pair already synchronized via the challenge handshake.
 fn window_pair() -> (Peer, Peer, IpAddr) {
@@ -788,28 +788,28 @@ fn window_accepts_bounded_reordering() {
     let w4 = raw_authenticated(&key, &idx, 4, &hello_body(), pseudo(a.addr, mc));
     assert!(b.receive(&w4, a.addr, mc, 100).accepted.is_some());
 
-    // pc=3 arrives late (reordered): inside the window, unseen → accept.
+    // pc=3 arrives late (reordered): inside the window, unseen -> accept.
     let w3 = raw_authenticated(&key, &idx, 3, &hello_body(), pseudo(a.addr, mc));
     assert!(b.receive(&w3, a.addr, mc, 110).accepted.is_some());
-    // pc=3 again: now a replay → reject.
+    // pc=3 again: now a replay -> reject.
     let out = b.receive(&w3, a.addr, mc, 120);
     assert_eq!(out.reason, Some(BabelAuthError::Replay));
 
-    // pc=0 is below the window's left edge → too old, reject.
+    // pc=0 is below the window's left edge -> too old, reject.
     let w0 = raw_authenticated(&key, &idx, 0, &hello_body(), pseudo(a.addr, mc));
     assert_eq!(
         b.receive(&w0, a.addr, mc, 130).reason,
         Some(BabelAuthError::Replay)
     );
 
-    // pc=100: far past the edge → window resets, accept.
+    // pc=100: far past the edge -> window resets, accept.
     let w100 = raw_authenticated(&key, &idx, 100, &hello_body(), pseudo(a.addr, mc));
     assert!(b.receive(&w100, a.addr, mc, 140).accepted.is_some());
 }
 
 #[test]
 fn combined_split_and_two_windows() {
-    // §3.3: two independent windows, one per traffic class.
+    // section 3.3: two independent windows, one per traffic class.
     let key = BabelMacKey::new(b"link-key");
     let mut cfg = BabelAuthConfig::new(key.clone());
     cfg.pc_window = Some(4);
@@ -835,7 +835,7 @@ fn combined_split_and_two_windows() {
     );
 }
 
-// ---- state expiry (§4.4) ----
+// ---- state expiry (section 4.4) ----
 
 #[test]
 fn neighbour_state_expires() {
@@ -850,7 +850,7 @@ fn neighbour_state_expires() {
 
     // Eager gc after the expiry window.
     // The handshake ends well past t=100; any time beyond the last
-    // activity plus the expiry window discards the state (§4.4).
+    // activity plus the expiry window discards the state (section 4.4).
     assert_eq!(b.iface.gc(1_000_000), 1);
     assert_eq!(b.iface.neighbour_count(), 0);
 
@@ -875,7 +875,7 @@ fn pc_overflow_rotates_the_index() {
     assert_eq!(pc_before, u32::MAX);
     let wire = a.authenticate_packet(&packet, ph).unwrap();
     let (pc_after, idx_after) = (a.send_state().0, a.send_state().1.to_vec());
-    // §4.2: overflow forces a fresh index and the PC restarts at 0.
+    // section 4.2: overflow forces a fresh index and the PC restarts at 0.
     assert_eq!(pc_after, 0);
     assert_ne!(idx_before, idx_after, "fresh index generated on overflow");
     assert_eq!(wire[2..4].len(), 2);
@@ -897,7 +897,7 @@ fn trailer_tlv_robustness() {
     let ph = pseudo(a.addr, mc);
 
     // Valid packet, then splice extra trailer content: Pad1, PadN and an
-    // unknown TLV type must all be skipped (RFC 8966 §4.2) while the
+    // unknown TLV type must all be skipped (RFC 8966 section 4.2) while the
     // MAC TLV is still honoured.
     let wire = raw_authenticated(&key, &idx, pc + 1, &hello_body(), ph);
     let body_len = u16::from_be_bytes([wire[2], wire[3]]) as usize;
@@ -924,7 +924,7 @@ fn mac_tlv_in_body_is_ignored_and_stripped() {
     let sender = v4([10, 0, 0, 1]);
     let mc = v4(MC_V4);
 
-    // §6.1: a MAC TLV found in the packet body MUST be ignored. Build a
+    // section 6.1: a MAC TLV found in the packet body MUST be ignored. Build a
     // body that embeds one, authenticate normally, and check both the
     // drop-without-trailer-MAC behaviour and the strip on accept.
     let mut body = hello_body();
@@ -939,7 +939,7 @@ fn mac_tlv_in_body_is_ignored_and_stripped() {
     assert_eq!(out.reason, Some(BabelAuthError::MissingMac));
 
     // With the real trailer the packet is verified; b has no state for
-    // the sender yet, so it challenges (§4.3). Complete the handshake
+    // the sender yet, so it challenges (section 4.3). Complete the handshake
     // with a fresh sender that reuses the same crafted body shape, then
     // confirm the stray body MAC TLV does not leak into the plain output.
     let out = b.receive(&wire, sender, mc, 110);
@@ -978,7 +978,7 @@ fn first_pc_tlv_wins_and_auth_tlvs_are_stripped() {
     let wire = raw_authenticated(&key, b"idx-16", 9, &body, ph);
 
     let out = b.receive(&wire, sender, v4(MC_V4), 100);
-    // No successful challenge here (B never challenged this index) —
+    // No successful challenge here (B never challenged this index) -
     // the packet is dropped with a new challenge, but the plain body
     // would contain ONLY the Hello TLV.
     assert_eq!(out.reason, Some(BabelAuthError::IndexMismatch));
@@ -998,10 +998,10 @@ fn first_pc_tlv_wins_and_auth_tlvs_are_stripped() {
 
 // ---- shared handshake helper (kept last: used above) ----
 
-/// Drive two peers through the initial RFC 8967 §4.3 challenge until
-/// both hold the other's (Index, PC) state. Each peer's actions are
-/// emitted by that peer, unicast to the other (§4.3.1.1/§4.3.1.2).
-/// Both peers must use zero rate limits and the same key.
+/// Drive two peers through the initial RFC 8967 section 4.3 challenge until
+/// both hold the other's (Index, PC) state. Each peer's actions are emitted by
+/// that peer, unicast to the other (section 4.3.1.1/section 4.3.1.2). Both
+/// peers must use zero rate limits and the same key.
 fn handshake(a: &mut Peer, b: &mut Peer) {
     let mc = v4(MC_V4);
     let mut now = 100u64;

@@ -3,13 +3,13 @@
 //! BGP-LS shares the BGP transport: any input bytes may arrive on a
 //! session that negotiates the BGP-LS AFI/SAFI pair. The codec must
 //! either return `Some((nlri, consumed))`, `None` (framing error), or
-//! never panic — a panic here is a remote denial-of-service. The
+//! never panic - a panic here is a remote denial-of-service. The
 //! contract mirrors [`bgp_decode`]: no panics, no aborts, no undefined
 //! behaviour on arbitrary input.
 //!
 //! The fuzz target also covers both the plain (SAFI=71) and VPN
 //! (SAFI=72) decode paths by toggling the `is_vpn` flag from the
-//! first byte of the corpus input — this doubles the corpus coverage
+//! first byte of the corpus input - this doubles the corpus coverage
 //! on a single target rather than running two near-identical targets.
 //!
 //! Run locally:

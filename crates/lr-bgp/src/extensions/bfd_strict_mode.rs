@@ -7,15 +7,15 @@
 //! advertise, what the peer offered, and how the FSM consumes the
 //! BFD liveness events the embedder feeds:
 //!
-//! - [`advertised`] — whether the local config has both BFD and
+//! - [`advertised`] - whether the local config has both BFD and
 //!   strict-mode enabled for the session (the draft's `BfdEnabled`
 //!   and `BfdStrictEnabled` attributes; strict-mode has no effect
 //!   without BFD).
-//! - [`peer_offered`] — whether the peer advertised the capability.
-//! - [`negotiated`] — whether both speakers advertised it, so the
+//! - [`peer_offered`] - whether the peer advertised the capability.
+//! - [`negotiated`] - whether both speakers advertised it, so the
 //!   session establishment is gated on BFD Up (the draft's
 //!   `BfdStrictNegotiated` attribute).
-//! - [`BfdState`] — the BFD liveness the embedder reports to the
+//! - [`BfdState`] - the BFD liveness the embedder reports to the
 //!   FSM through [`crate::BgpEvent::Bfd`].
 //!
 //! # Negotiation posture
@@ -26,7 +26,7 @@
 //! session tears down *and* the hold timer still bounds how long
 //! the peer's routes stay in the Adj-RIB-In. With strict-mode
 //! negotiated, the session establishment itself is gated on BFD
-//! Up — the BGP FSM does not send its KEEPALIVE or transition to
+//! Up - the BGP FSM does not send its KEEPALIVE or transition to
 //! OpenConfirm until BFD reports Up (or AdminDown, which the draft
 //! treats as an acceptable non-Down state for the gate).
 
@@ -35,7 +35,7 @@ use crate::peer::PeerConfig;
 
 /// BFD session liveness as reported to the BGP FSM.
 ///
-/// The draft's event set (draft-ietf-idr-bgp-bfd-strict-mode-19 §4)
+/// The draft's event set (draft-ietf-idr-bgp-bfd-strict-mode-19 section 4)
 /// also carries a `BfdStrict_ConfigChanged` event; configuration
 /// changes are applied by starting a fresh session, so the FSM only
 /// consumes the liveness states below.
@@ -43,7 +43,7 @@ use crate::peer::PeerConfig;
 pub enum BfdState {
     /// The BFD session is Up.
     Up,
-    /// The BFD session is Down (including Init — not yet Up).
+    /// The BFD session is Down (including Init - not yet Up).
     Down,
     /// The BFD session is administratively down. The strict-mode gate
     /// treats AdminDown like Up (the draft's OpenSent/Connect/Active

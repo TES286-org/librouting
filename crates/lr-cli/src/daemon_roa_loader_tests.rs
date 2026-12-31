@@ -1,7 +1,7 @@
 //! Integration tests for the daemon ROA loader.
 //!
 //! The format parsers in `lr-bgp::roa_loader_tests` cover the
-//! text→entries conversion. These tests cover the daemon-side
+//! text->entries conversion. These tests cover the daemon-side
 //! concerns: mtime-based file watching, URL fetching, the
 //! layer-registry union semantics and the SIGHUP-driven
 //! repoint / shutdown control plane.
@@ -89,7 +89,7 @@ fn registry_deduplicates_overlapping_entries() {
     let e = entry(p4([203, 0, 113, 0], 24), 24, 64512);
     reg.replace("src-a".to_string(), vec![e], &store);
     reg.replace("src-b".to_string(), vec![e], &store);
-    // Same entry in two layers — counts once.
+    // Same entry in two layers - counts once.
     assert_eq!(store.len(), 1);
 }
 
@@ -229,7 +229,7 @@ fn resolve_interval_defaults_to_one_hour() {
 
 #[test]
 fn resolve_interval_clamped_to_one_minute() {
-    // RFC 8210 §6 SHOULD: do not poll more often than the cache's
+    // RFC 8210 section 6 SHOULD: do not poll more often than the cache's
     // refresh interval. Clamp the operator's `interval = 1` so a
     // typo does not hammer the origin.
     let spec = RoaSourceSpec {
@@ -378,7 +378,7 @@ fn loader_thread_preserves_previous_snapshot_on_bad_file() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(store.len(), 1);
-    // Corrupt the file — a typo'd prefix must not weaken the live
+    // Corrupt the file - a typo'd prefix must not weaken the live
     // table.
     std::thread::sleep(Duration::from_millis(20));
     let mut f = std::fs::File::create(&path).unwrap();
@@ -660,7 +660,7 @@ fn loader_thread_url_fetch_failure_keeps_previous_snapshot() {
         r#"{"roas":[{"asn":"AS64512","prefix":"203.0.113.0/24","maxLength":24}]}"#.to_string();
     let server = std::thread::spawn(move || {
         // Serve exactly one request, then exit (the next fetch
-        // will fail to connect — that is the test's intent).
+        // will fail to connect - that is the test's intent).
         let mut s = listener.accept().unwrap().0;
         let mut buf = [0u8; 1024];
         let _ = std::io::Read::read(&mut s, &mut buf);
@@ -774,7 +774,7 @@ fn status_line_omits_program_for_pure_formats() {
 }
 
 // ============================================================
-// Transform failure modes — missing binary, non-zero exit, timeout
+// Transform failure modes - missing binary, non-zero exit, timeout
 // ============================================================
 //
 // The transform subprocess (`jq` / `awk`) is an external program the
@@ -808,7 +808,7 @@ fn run_transform_nonzero_exit_surfaces_stderr() {
     // snapshot is preserved.
     let err = run_transform(
         "jq",
-        &["-r", "--", ".["], // unterminated bracket — jq exits 3.
+        &["-r", "--", ".["], // unterminated bracket - jq exits 3.
         "[]",
     )
     .unwrap_err();
@@ -884,7 +884,7 @@ fn run_transform_drains_large_stderr_while_stdout_held_open() {
     // stderr), so a child writing a large error report to stderr
     // while its stdout stayed open filled the stderr pipe (64 KiB
     // on Linux), blocked the child and surfaced as the timeout kill
-    // — the transform's answer reported as a hang. The fixture
+    // - the transform's answer reported as a hang. The fixture
     // writes 256 KiB to stderr (four pipe capacities) while stdout
     // is held open, then echoes the answer: with one reader per
     // pipe the call returns the answer long before the deadline.
@@ -899,7 +899,7 @@ fn run_transform_drains_large_stderr_while_stdout_held_open() {
 }
 
 // ============================================================
-// URL fetch — large body (regression for MAX_BODY_BYTES bump)
+// URL fetch - large body (regression for MAX_BODY_BYTES bump)
 // ============================================================
 
 #[test]
@@ -907,8 +907,8 @@ fn loader_thread_url_fetch_accepts_body_above_old_16_mib_limit() {
     // Regression for issue #100 review: the previous `MAX_BODY_BYTES`
     // was 16 MiB, which is too small for a real-world Routinator
     // JSON dump (~100 MB for 1M VRPs). The limit is now 256 MiB.
-    // This test serves a 17 MiB body — above the old limit, well
-    // below the new one — and verifies the loader accepts it.
+    // This test serves a 17 MiB body - above the old limit, well
+    // below the new one - and verifies the loader accepts it.
     //
     // The body is a BIRD-format dump (no `jq` transform needed) so
     // the test does not depend on `jq` being installed (every Unix
@@ -917,9 +917,9 @@ fn loader_thread_url_fetch_accepts_body_above_old_16_mib_limit() {
     use std::net::TcpListener;
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
-    // 17 MiB of BIRD-format lines: ~32 bytes each → ~557k entries.
+    // 17 MiB of BIRD-format lines: ~32 bytes each -> ~557k entries.
     // We don't validate the count (the parser would build 557k
-    // entries — that's fine); the test only checks the body is
+    // entries - that's fine); the test only checks the body is
     // accepted, not the parsed entry count.
     let line = b"roa 203.0.113.0/24 max 24 as 64512;\n";
     let lines_per_mib = 1024 * 1024 / line.len();

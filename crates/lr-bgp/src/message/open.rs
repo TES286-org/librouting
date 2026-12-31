@@ -1,4 +1,4 @@
-//! OPEN message (RFC 4271 §4.2).
+//! OPEN message (RFC 4271 section 4.2).
 
 use lr_core::addr::{Asn, RouterId};
 
@@ -29,13 +29,13 @@ impl Open {
     }
 
     /// True if AS_TRANS (23456) is set, indicating the actual ASN is in the
-    /// 4-byte AS capability (RFC 4893 §7).
+    /// 4-byte AS capability (RFC 4893 section 7).
     pub fn uses_as_trans(&self) -> bool {
         self.my_as.is_as23456()
     }
 }
 
-/// One OPEN optional parameter (RFC 4271 §4.2). Parameter type 2 is
+/// One OPEN optional parameter (RFC 4271 section 4.2). Parameter type 2 is
 /// capabilities (RFC 5492).
 ///
 /// RFC 9072 reserves type code 255 as the marker that switches the
@@ -50,7 +50,7 @@ pub struct OpenParam {
 
 impl OpenParam {
     pub const PARAM_TYPE_CAPABILITY: u8 = 2;
-    /// RFC 9072 §2: "Extended Length" type code that introduces the
+    /// RFC 9072 section 2: "Extended Length" type code that introduces the
     /// two-octet Optional Parameters Length and the two-octet
     /// per-parameter lengths.
     pub const PARAM_TYPE_EXTENDED_LENGTH: u8 = 255;

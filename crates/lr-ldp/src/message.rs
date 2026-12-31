@@ -1,4 +1,4 @@
-//! LDP messages and PDU framing (RFC 5036 §3.5).
+//! LDP messages and PDU framing (RFC 5036 section 3.5).
 //!
 //! Every message starts with a header word (U-bit + 15-bit type), a
 //! 16-bit length covering the Message ID and all TLVs, and a 32-bit
@@ -10,7 +10,7 @@
 //! traits for [`LdpPdu`]: `decode` returns `Ok(None)` when the buffer
 //! does not yet hold a complete PDU (the buffer is left untouched), and
 //! parses one PDU at a time. Unknown TLVs are preserved in each
-//! message's `unknown_tlvs` so the receiver can apply the §3.3 U-bit
+//! message's `unknown_tlvs` so the receiver can apply the section 3.3 U-bit
 //! rules; unknown messages decode into [`LdpMessage::Unknown`].
 
 use crate::pdu::{
@@ -33,7 +33,7 @@ use lr_core::error::{EncodeError, ErrorKind, ParseError};
 // Message payloads
 // ---------------------------------------------------------------------------
 
-/// Notification (0x0001): carries a mandatory Status TLV (§3.5.1).
+/// Notification (0x0001): carries a mandatory Status TLV (section 3.5.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotificationMsg {
     pub message_id: u32,
@@ -41,13 +41,13 @@ pub struct NotificationMsg {
     pub unknown_tlvs: Vec<RawTlv>,
 }
 
-/// Hello (0x0100): discovery, sent over UDP (§3.5.2).
+/// Hello (0x0100): discovery, sent over UDP (section 3.5.2).
 ///
-/// RFC 7552 §6.1: a Hello MUST carry at most one Transport Address
+/// RFC 7552 section 6.1: a Hello MUST carry at most one Transport Address
 /// optional object, and only the one whose address family matches the
 /// carrying IP packet. The codec keeps the two families apart so a
 /// (noncompliant) Hello carrying both can still be accepted with the
-/// same-AF one honoured — see [`HelloMsg::transport_addr_for`].
+/// same-AF one honoured - see [`HelloMsg::transport_addr_for`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HelloMsg {
     pub message_id: u32,
@@ -59,17 +59,17 @@ pub struct HelloMsg {
     pub transport_addr_v6: Option<TransportAddress>,
     /// Optional Configuration Sequence Number TLV.
     pub config_seq: Option<ConfigSequenceNumber>,
-    /// RFC 7552 §6.1.1 Dual-Stack capability (U=1, F=0), when present.
+    /// RFC 7552 section 6.1.1 Dual-Stack capability (U=1, F=0), when present.
     pub dual_stack: Option<DualStackCapability>,
     pub unknown_tlvs: Vec<RawTlv>,
 }
 
 impl HelloMsg {
-    /// The transport address whose family matches `carrying_af` —
-    /// RFC 7552 §6.1 rule 2: from a (possibly noncompliant) Hello
+    /// The transport address whose family matches `carrying_af` -
+    /// RFC 7552 section 6.1 rule 2: from a (possibly noncompliant) Hello
     /// carrying both families, only the same-AF one is ever used.
     /// `None` means "no same-AF TLV was carried": the discovery layer
-    /// falls back to the Hello source per RFC 5036 §3.5.2.1.
+    /// falls back to the Hello source per RFC 5036 section 3.5.2.1.
     pub fn transport_addr_for(
         &self,
         carrying_af: &lr_core::addr::IpAddr,
@@ -81,25 +81,25 @@ impl HelloMsg {
     }
 }
 
-/// Initialization (0x0200): session parameter negotiation (§3.5.3).
+/// Initialization (0x0200): session parameter negotiation (section 3.5.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InitMsg {
     pub message_id: u32,
     pub params: SessionParams,
-    /// FT Session TLV (RFC 3478 §2 / RFC 3479 §8.2) — graceful-restart
-    /// advertisement, when the session is configured for it.
+    /// FT Session TLV (RFC 3478 section 2 / RFC 3479 section 8.2) -
+    /// graceful-restart advertisement, when the session is configured for it.
     pub ft_session: Option<FtSessionParams>,
     /// Optional parameters (e.g. RFC 5561 LDP Capability TLVs).
     pub unknown_tlvs: Vec<RawTlv>,
 }
 
-/// KeepAlive (0x0201): session liveness (§3.5.4).
+/// KeepAlive (0x0201): session liveness (section 3.5.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeepAliveMsg {
     pub message_id: u32,
 }
 
-/// Address (0x0300): interface address advertisement (§3.5.5).
+/// Address (0x0300): interface address advertisement (section 3.5.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddressMsg {
     pub message_id: u32,
@@ -107,7 +107,7 @@ pub struct AddressMsg {
     pub unknown_tlvs: Vec<RawTlv>,
 }
 
-/// Address Withdraw (0x0301): withdraw advertised addresses (§3.5.6).
+/// Address Withdraw (0x0301): withdraw advertised addresses (section 3.5.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AddressWithdrawMsg {
     pub message_id: u32,
@@ -115,7 +115,7 @@ pub struct AddressWithdrawMsg {
     pub unknown_tlvs: Vec<RawTlv>,
 }
 
-/// Label Mapping (0x0400): advertise a FEC-label binding (§3.5.7).
+/// Label Mapping (0x0400): advertise a FEC-label binding (section 3.5.7).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelMappingMsg {
     pub message_id: u32,
@@ -128,7 +128,7 @@ pub struct LabelMappingMsg {
     pub unknown_tlvs: Vec<RawTlv>,
 }
 
-/// Label Request (0x0401): request a binding for a FEC (§3.5.8).
+/// Label Request (0x0401): request a binding for a FEC (section 3.5.8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelRequestMsg {
     pub message_id: u32,
@@ -139,7 +139,7 @@ pub struct LabelRequestMsg {
 }
 
 /// Label Withdraw (0x0402): retract a previously advertised mapping
-/// (§3.5.10). The receiver MUST respond with Label Release.
+/// (section 3.5.10). The receiver MUST respond with Label Release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelWithdrawMsg {
     pub message_id: u32,
@@ -149,10 +149,10 @@ pub struct LabelWithdrawMsg {
     pub unknown_tlvs: Vec<RawTlv>,
 }
 
-/// Label Release (0x0403): the peer no longer needs mappings (§3.5.11).
+/// Label Release (0x0403): the peer no longer needs mappings (section 3.5.11).
 ///
-/// `status` carries the optional Status TLV of §3.5.11.2 — the Loop
-/// Detected release of §3.4.5.1.2 (a receiver of a looping Label
+/// `status` carries the optional Status TLV of section 3.5.11.2 - the Loop
+/// Detected release of section 3.4.5.1.2 (a receiver of a looping Label
 /// Mapping rejects it by releasing the label with the status code).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelReleaseMsg {
@@ -164,7 +164,7 @@ pub struct LabelReleaseMsg {
 }
 
 /// Label Abort Request (0x0404): abort an outstanding Label Request
-/// (§3.5.9).
+/// (section 3.5.9).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LabelAbortMsg {
     pub message_id: u32,
@@ -175,7 +175,7 @@ pub struct LabelAbortMsg {
 }
 
 /// An unrecognized message preserved verbatim (U-bit handling is the
-/// receiver's job, §3.5).
+/// receiver's job, section 3.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawMessage {
     pub u_bit: bool,
@@ -248,7 +248,7 @@ impl LdpMessage {
     }
 
     /// The TLVs the decoder did not recognize, carried verbatim so the
-    /// receiver can apply the §3.3 U-bit rule: a U=0 unknown TLV is
+    /// receiver can apply the section 3.3 U-bit rule: a U=0 unknown TLV is
     /// answered with an Unknown TLV notification and the containing
     /// message is ignored; a U=1 one is silently ignored.
     pub fn unknown_tlvs(&self) -> &[RawTlv] {
@@ -256,7 +256,7 @@ impl LdpMessage {
             Self::Notification(m) => &m.unknown_tlvs,
             Self::Hello(m) => &m.unknown_tlvs,
             Self::Initialization(m) => &m.unknown_tlvs,
-            // `KeepAliveMsg` carries no unknown TLVs: §3.5.4 defines
+            // `KeepAliveMsg` carries no unknown TLVs: section 3.5.4 defines
             // no optional TLVs for it, so the decoder discards any
             // trailing TLVs it carries rather than buffering them.
             Self::KeepAlive(_) => &[],
@@ -310,8 +310,8 @@ pub struct LdpPdu {
     pub sender: LdpId,
     pub messages: Vec<LdpMessage>,
     /// Messages the codec dropped instead of decoding: a message
-    /// missing a mandatory parameter (§3.5.1.2.1) is skipped by its
-    /// own — boundary-checked — length so the following messages of
+    /// missing a mandatory parameter (section 3.5.1.2.1) is skipped by its
+    /// own - boundary-checked - length so the following messages of
     /// the PDU still decode, and the receiver answers each with a
     /// Missing Message Parameters notification instead of taking the
     /// session down. Empty on the encode side.
@@ -319,7 +319,7 @@ pub struct LdpPdu {
 }
 
 /// One message the decoder skipped: enough of its header to answer
-/// with a notification naming it (§3.5.1.2.1).
+/// with a notification naming it (section 3.5.1.2.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DefectiveMessage {
     /// The 15-bit message type word (U-bit stripped).
@@ -417,7 +417,7 @@ fn encode_message_body(msg: &LdpMessage, out: &mut WriteBuf<'_>) -> Result<(), E
                 })?;
             }
             if let Some(c) = &m.dual_stack {
-                // RFC 7552 §6.1.1: U=1, F=0.
+                // RFC 7552 section 6.1.1: U=1, F=0.
                 write_tlv(
                     out,
                     true,
@@ -449,7 +449,7 @@ fn encode_message_body(msg: &LdpMessage, out: &mut WriteBuf<'_>) -> Result<(), E
                 |out| wire::session_params(out, &m.params),
             )?;
             if let Some(ft) = &m.ft_session {
-                // RFC 3479 §8.2: U=1, F=0.
+                // RFC 3479 section 8.2: U=1, F=0.
                 write_tlv(out, true, false, TlvType::FtSession as u16, |out| {
                     wire::ft_session(out, ft)
                 })?;
@@ -706,7 +706,7 @@ fn parse_tlv_stream(body: &[u8]) -> Result<Vec<ParsedTlv>, ParseError> {
 }
 
 /// Collect the unrecognized TLVs of a parsed stream, applying the
-/// §3.3 U-bit rule: U=0 TLVs are a notification-worthy error the
+/// section 3.3 U-bit rule: U=0 TLVs are a notification-worthy error the
 /// caller surfaces; here they are simply kept so the receiver can
 /// decide (the session layer emits Unknown TLV notifications for them).
 fn unknown_of(parsed: &[ParsedTlv]) -> Vec<RawTlv> {
@@ -780,7 +780,7 @@ fn parse_message(body: &[u8]) -> Result<LdpMessage, ParseError> {
                         "Hello without Common Hello Parameters TLV",
                     )
                 })?;
-            // RFC 7552 §6.1 rule 2: accept (noncompliant) Hellos
+            // RFC 7552 section 6.1 rule 2: accept (noncompliant) Hellos
             // carrying both families but keep only the first transport
             // address per family; the same-AF one is honoured at use
             // time.
@@ -1039,7 +1039,7 @@ fn parse_fec_label(
 // Codec
 // ---------------------------------------------------------------------------
 
-/// The LDP PDU codec (RFC 5036 §3.1 framing).
+/// The LDP PDU codec (RFC 5036 section 3.1 framing).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct LdpCodec;
 
@@ -1119,8 +1119,8 @@ impl Decoder<LdpPdu> for LdpCodec {
                 ));
             }
             // The message header word (U-bit + 15-bit type) is parsed
-            // by `parse_message`; an unknown — or zero — type lands in
-            // `LdpMessage::Unknown` and follows the §3.3 U-bit rules
+            // by `parse_message`; an unknown - or zero - type lands in
+            // `LdpMessage::Unknown` and follows the section 3.3 U-bit rules
             // there instead of failing the framing. The header word is
             // kept for the defect path below, which answers a skipped
             // message by naming its type and Message ID.
@@ -1144,7 +1144,7 @@ impl Decoder<LdpPdu> for LdpCodec {
             match parse_message(&whole[off..msg_end]) {
                 Ok(msg) => messages.push(msg),
                 Err(e) if is_missing_parameter(&e) => {
-                    // §3.5.1.2.1: a message missing a mandatory
+                    // section 3.5.1.2.1: a message missing a mandatory
                     // parameter is a *non-fatal* error. The message
                     // length was boundary-checked above, so the codec
                     // can step over this message and keep decoding the
@@ -1185,7 +1185,7 @@ pub fn encode_message(msg: &LdpMessage, out: &mut WriteBuf<'_>) -> Result<usize,
     Ok(out.written().len() - start)
 }
 
-/// Whether a `parse_message` failure is the §3.5.1.2.1 "message is
+/// Whether a `parse_message` failure is the section 3.5.1.2.1 "message is
 /// missing one or more Mandatory Parameters" case: a well-framed
 /// message whose required TLV is absent. The RFC calls this a
 /// non-fatal error answered with the Missing Message Parameters
@@ -1210,15 +1210,14 @@ pub(crate) fn is_missing_parameter(err: &ParseError) -> bool {
     )
 }
 
-/// The RFC 5036 §3.5.1.2 status code a PDU or message framing failure
-/// answers with before the transport connection closes: the codec's
-/// version and PDU-length failures map to Bad Protocol Version and Bad
-/// PDU Length, the message-length failures to Bad Message Length, the
-/// TLV-length failures to Bad TLV Length, and a value that a decoded
-/// TLV could not accept to Malformed TLV Value — the five fatal codes
-/// §3.5.1.2.1 and §3.5.1.2.2 name. Framing failures in the Discovery
-/// mechanism are silently discarded instead (§3.5.1.2.1) and never
-/// reach this classifier.
+/// The RFC 5036 section 3.5.1.2 status code a PDU or message framing failure
+/// answers with before the transport connection closes: the codec's version and
+/// PDU-length failures map to Bad Protocol Version and Bad PDU Length, the
+/// message-length failures to Bad Message Length, the TLV-length failures to
+/// Bad TLV Length, and a value that a decoded TLV could not accept to Malformed
+/// TLV Value - the five fatal codes section 3.5.1.2.1 and section 3.5.1.2.2
+/// name. Framing failures in the Discovery mechanism are silently discarded
+/// instead (section 3.5.1.2.1) and never reach this classifier.
 pub(crate) fn framing_status_code(err: &ParseError) -> StatusCode {
     match err.context {
         "unsupported LDP protocol version" => StatusCode::BAD_PROTOCOL_VERSION,
@@ -1230,10 +1229,10 @@ pub(crate) fn framing_status_code(err: &ParseError) -> StatusCode {
         | "truncated message header"
         | "truncated message body" => StatusCode::BAD_MESSAGE_LENGTH,
         "truncated TLV header" | "truncated TLV value" => StatusCode::BAD_TLV_LENGTH,
-        // A TLV whose value failed its own decode: §3.5.1.2.2's
+        // A TLV whose value failed its own decode: section 3.5.1.2.2's
         // Malformed TLV Value. (A message missing a mandatory TLV no
-        // longer reaches this classifier — `is_missing_parameter`
-        // routes it to the non-fatal §3.5.1.2.1 path in the decode
+        // longer reaches this classifier - `is_missing_parameter`
+        // routes it to the non-fatal section 3.5.1.2.1 path in the decode
         // loop, answered in-flow with Missing Message Parameters.)
         _ => StatusCode::MALFORMED_TLV_VALUE,
     }

@@ -5,10 +5,10 @@
 # monitored routes.
 #
 #   lr-daemon B (AS64513, originates 203.0.113.0/24)
-#        ↑ TCP :$BGPPORT
+#        ^ TCP :$BGPPORT
 #   lr-daemon A (AS64512, learns the route, --bmp-target 127.0.0.1:$PORT)
-#        └── BMP stream (Peer Up + Route Monitoring) ──┐
-#                                                       ↓
+#        +-- BMP stream (Peer Up + Route Monitoring) --+
+#                                                       v
 #   lr-daemon C --protocol bmp --listen 127.0.0.1:$PORT (collector)
 #
 # Success criteria:
@@ -22,7 +22,7 @@
 # the BMP protocol (verified on 2.17.5); revisit when a BMP-enabled
 # BIRD is packaged or built from source (see docs/INTEROP.md).
 #
-# NOTE: log matching uses POSIX `grep -qF`, not ripgrep — CI images do
+# NOTE: log matching uses POSIX `grep -qF`, not ripgrep - CI images do
 # not guarantee `rg` on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -107,7 +107,7 @@ wait_log "$OUT/collector.log" "station connected"
 wait_log "$OUT/collector.log" "peer up"
 
 echo "== verifying the per-peer header carries the peer's address =="
-# RFC 7854 §3.3: the per-peer header's Peer Address is the monitored
+# RFC 7854 section 3.3: the per-peer header's Peer Address is the monitored
 # peer's transport address (B connects from 127.0.0.1), spelled in the
 # low 4 bytes with a zero V flag.
 wait_log "$OUT/collector.log" "addr=127.0.0.1"

@@ -1,28 +1,28 @@
 //! Windows route-table backend tests (kernel-gated: Administrator,
-//! Windows) — the Windows sibling of `route_kernel.rs`.
+//! Windows) - the Windows sibling of `route_kernel.rs`.
 //!
 //! Production (v1.0.0-rc.4) reported two Windows route-table defects
 //! that no mock can adjudicate because they live in netio's own row
 //! validation and forwarding behaviour:
 //!
-//! 1. **Blackhole idiom** — `CreateIpForwardEntry2` with a loopback
+//! 1. **Blackhole idiom** - `CreateIpForwardEntry2` with a loopback
 //!    *gateway* (127.0.0.1 / ::1, the `route add ... 127.0.0.1` idiom)
 //!    fails with `ERROR_INVALID_PARAMETER` (87). The backend now
 //!    installs the on-link form on a real egress interface; the
 //!    regression test asserts the install succeeds **and** that a
 //!    connect to a covered non-local address is discarded rather than
 //!    locally accepted (the weak-host trap that turned lr's previous
-//!    on-link-loopback form into a live loopback service — its own
+//!    on-link-loopback form into a live loopback service - its own
 //!    0.0.0.0:179 listener answered SYNs for the blackholed space and
 //!    produced "peer closed connection" storms).
-//! 2. **Egress interface resolution** — `GetBestRoute2` resolves a v4
+//! 2. **Egress interface resolution** - `GetBestRoute2` resolves a v4
 //!    next hop by longest-prefix over the *current* FIB, so a next hop
 //!    inside a 169.254.0.0/16 APIPA connected route (present on the
 //!    reporter's box via an unrelated adapter) resolves to that adapter
-//!    — not to the tunnel the route was learned on. The regression test
+//!    -- not to the tunnel the route was learned on. The regression test
 //!    reproduces the shape with a staged 169.254.188.0/24 (same
-//!    longest-prefix steal, but it leaves 169.254.169.254 — the cloud
-//!    metadata service — off-link, which is what killed the first probe
+//!    longest-prefix steal, but it leaves 169.254.169.254 - the cloud
+//!    metadata service - off-link, which is what killed the first probe
 //!    dispatches on Azure runners) and proves the explicit-ifindex
 //!    install path lands the row on the requested interface.
 //!
@@ -32,7 +32,7 @@
 //! The `fib_semantics_probe_matrix` test is the research transcript the
 //! two regressions were distilled from: it installs every plausible row
 //! form across the modern and legacy IP Helper APIs and prints how the
-//! stack actually treats each (`PROBE|` lines, no assertions — run it
+//! stack actually treats each (`PROBE|` lines, no assertions - run it
 //! with `-- --ignored --nocapture fib_semantics` when auditing a new
 //! Windows build).
 //!
@@ -41,45 +41,45 @@
 //! This suite historically wedged whole CI jobs: the step stayed
 //! `in_progress` past its own `timeout-minutes` until the job ceiling
 //! cancelled everything, on sixteen consecutive runs
-//! (36125163593 … 36217837148) — across every harness revision,
+//! (36125163593 ... 36217837148) - across every harness revision,
 //! including a final pure-PowerShell step with detached launches and
 //! bounded `WaitForExit` budgets whose script provably finished while
 //! the runner still could not finalise the step. The mechanism that
 //! fits every observation: a process stuck in an UNINTERRUPTIBLE
 //! kernel call is marked for death by `TerminateProcess` but never
-//! actually reaped, and everything that waits on its death — bash's
-//! `wait`, the runner's step timeout, the step finalisation itself —
+//! actually reaped, and everything that waits on its death - bash's
+//! `wait`, the runner's step timeout, the step finalisation itself -
 //! hangs with it. Nothing at the workflow layer can fix that.
 //!
 //! The per-test probe matrix (windows-fib-probe.yml, run 36228391549)
 //! finally split the suite by call site and isolated the trigger:
 //! exactly the two tests that staged their APIPA environment through
-//! PowerShell's `New-NetIPAddress` — the WMI/NDIS provider path, a
-//! child process tree the runner's step finalisation waits on —
+//! PowerShell's `New-NetIPAddress` - the WMI/NDIS provider path, a
+//! child process tree the runner's step finalisation waits on -
 //! wedged, while the two talking to netio directly
 //! (`CreateIpForwardEntry2`, `GetIpForwardTable2`, `GetBestRoute2`,
-//! `GetAdaptersAddresses` — the same call set as the always-green
+//! `GetAdaptersAddresses` - the same call set as the always-green
 //! windows-interop job) completed in seconds. The staging now rides
-//! netio's own unicast-address API ([`stage_apipa_address`]) —
-//! in-process, no child, no WMI — so the trigger is gone rather than
+//! netio's own unicast-address API ([`stage_apipa_address`]) -
+//! in-process, no child, no WMI - so the trigger is gone rather than
 //! contained, and the suite is back on the every-push CI job. The
 //! residual defenses:
 //!
-//! 1. **The binary kills itself** — every test arms
+//! 1. **The binary kills itself** - every test arms
 //!    [`arm_watchdog`] before its first netio call; at the budget the
 //!    watchdog thread terminates the process from kernel mode
-//!    (`TerminateProcess(GetCurrentProcess(), 70)` — immune to the
+//!    (`TerminateProcess(GetCurrentProcess(), 70)` - immune to the
 //!    user-mode stdio locks that can deadlock `process::exit`'s
 //!    flush). Exit 70 is distinct from libtest's failure codes.
-//! 2. **Timestamped transcripts** — every `PROBE|` line carries the
+//! 2. **Timestamped transcripts** - every `PROBE|` line carries the
 //!    elapsed seconds since the process started, so a killed run's
 //!    transcript names the exact call site that hung (the line after
 //!    the last timestamp).
-//! 3. **Console-less, bounded children** — every process this binary
+//! 3. **Console-less, bounded children** - every process this binary
 //!    still spawns (`ping.exe`, `route.exe`) rides
 //!    `CREATE_NO_WINDOW` with file stdio, and a child that outlives
 //!    its budget kill is reaped only within a bounded grace window
-//!    before it is abandoned — never waited on indefinitely.
+//!    before it is abandoned - never waited on indefinitely.
 
 #![cfg(windows)]
 
@@ -121,7 +121,7 @@ fn lr4(a: Ipv4Addr) -> LrIpAddr {
     LrIpAddr::V4(a.octets())
 }
 
-/// Test-process start — every `PROBE|` line is stamped with the
+/// Test-process start - every `PROBE|` line is stamped with the
 /// elapsed seconds since the first log call, so a wedged run's
 /// transcript shows exactly WHERE it stopped (the last timestamp is
 /// the hang site; the next line names the API that never returned).
@@ -133,25 +133,25 @@ fn log(line: String) {
 }
 
 // ---------------------------------------------------------------------
-// Self-watchdog — the harness's own guarantee that THIS process
+// Self-watchdog - the harness's own guarantee that THIS process
 // cannot be the thing a CI job waits on forever.
 // ---------------------------------------------------------------------
 
 /// Arm a hard wall-clock watchdog for this test process.
 ///
 /// Why this exists: every prior CI shape for this suite (runs
-/// 36125163593 … 362) ended with the step `in_progress` past its own
+/// 36125163593 ... 362) ended with the step `in_progress` past its own
 /// `timeout-minutes` until the JOB ceiling cancelled everything. Run
 /// 362 isolated the root cause of the infinite wait: MSYS/Git-Bash
-/// `timeout` cannot kill a native Windows child — its SIGTERM is
-/// undeliverable to cargo.exe — so an external wrapper is no
+/// `timeout` cannot kill a native Windows child - its SIGTERM is
+/// undeliverable to cargo.exe - so an external wrapper is no
 /// terminator at all, and the runner can neither reap the tree nor
 /// enforce the step timeout on that shape. The watchdog closes the
 /// hole from the inside: whatever hangs, the process kills ITSELF at
 /// the budget, unconditionally.
 ///
 /// Why `TerminateProcess` and not `std::process::exit`: exit() runs
-/// libc's at-exit handlers, which flush every stdio stream — if the
+/// libc's at-exit handlers, which flush every stdio stream - if the
 /// wedged code died holding the stdout lock (a `println!` mid-write
 /// against a full/broken pipe), the flush deadlocks and the process
 /// STILL never exits. `TerminateProcess(GetCurrentProcess(), ..)` is
@@ -424,7 +424,7 @@ fn delete_all_for(prefix: &Prefix) -> u32 {
     last
 }
 
-/// `GetBestRoute2` interface resolution — the daemon's fallback when a
+/// `GetBestRoute2` interface resolution - the daemon's fallback when a
 /// route carries no explicit egress interface.
 fn best_route_if(dest: IpAddr) -> Option<u32> {
     let sa = match dest {
@@ -451,7 +451,7 @@ fn best_route_if(dest: IpAddr) -> Option<u32> {
         .filter(|i| *i != 0)
 }
 
-/// Wait until the FIB genuinely resolves `dest` — bounded polling of
+/// Wait until the FIB genuinely resolves `dest` - bounded polling of
 /// the daemon's own resolution call, not a blind sleep.
 ///
 /// `CreateUnicastIpAddressEntry` returns as soon as the stack accepts
@@ -463,7 +463,7 @@ fn best_route_if(dest: IpAddr) -> Option<u32> {
 /// observable itself (the same call the daemon's oif-0 fallback makes)
 /// until it answers keeps the transcript faithful whatever the DAD
 /// timing is; the budget only bounds the wait, and a `None` return
-/// degrades the baseline log — the tests' own assertions never depend
+/// degrades the baseline log - the tests' own assertions never depend
 /// on the steal being visible.
 fn wait_for_staged_route(dest: IpAddr, budget: Duration) -> Option<u32> {
     let start = Instant::now();
@@ -477,7 +477,7 @@ fn wait_for_staged_route(dest: IpAddr, budget: Duration) -> Option<u32> {
         }
         if start.elapsed() >= budget {
             log(format!(
-                "env staged route NOT visible within {}s — the steal baseline below is degraded",
+                "env staged route NOT visible within {}s - the steal baseline below is degraded",
                 budget.as_secs()
             ));
             return None;
@@ -491,15 +491,15 @@ fn wait_for_staged_route(dest: IpAddr, budget: Duration) -> Option<u32> {
 // ---------------------------------------------------------------------
 
 /// Classify what the local stack does with a connect() to `dest`:
-/// `accept:<peer>` (a 0.0.0.0 listener answered — local-accept),
-/// `timeout` (packet discarded — true blackhole), `refused` (RST),
+/// `accept:<peer>` (a 0.0.0.0 listener answered - local-accept),
+/// `timeout` (packet discarded - true blackhole), `refused` (RST),
 /// or `err:<e>` (fast path error, e.g. host unreachable).
 ///
 /// Every wait here is bounded and every resource is released before
 /// returning: the accept thread polls a non-blocking listener and
 /// stops on a shared flag, so the listener is dropped within
 /// milliseconds of the measurement ending. The earlier shape moved
-/// the listener into a thread blocked forever in `accept()` — the
+/// the listener into a thread blocked forever in `accept()` - the
 /// port then stayed bound for the process's lifetime and every later
 /// call in the same probe run returned `listener-error`, silently
 /// degrading the whole measurement series.
@@ -589,7 +589,7 @@ fn ping_behaviour(dest: IpAddr) -> String {
     if text.contains("Request timed out") || text.contains("timed out") {
         "timeout".into()
     } else if text.contains("Reply from") || text.contains("reply from") {
-        // "Reply from X:" — X is normally the probed destination itself
+        // "Reply from X:" - X is normally the probed destination itself
         // when the stack answered locally.
         let from = text
             .lines()
@@ -612,7 +612,7 @@ fn ping_behaviour(dest: IpAddr) -> String {
 // Environment helpers
 // ---------------------------------------------------------------------
 
-/// First up adapter with a global IPv4 — the probe's "real" interface.
+/// First up adapter with a global IPv4 - the probe's "real" interface.
 fn primary_interface() -> Option<(String, u32, Ipv4Addr)> {
     let ifaces = ospf_transport::list_interfaces().ok()?;
     for i in ifaces {
@@ -631,38 +631,38 @@ fn primary_interface() -> Option<(String, u32, Ipv4Addr)> {
 }
 
 /// Stage a manual unicast address (`addr/on_link_prefix_len`) on
-/// interface `if_index` through netio's own unicast-address API —
+/// interface `if_index` through netio's own unicast-address API -
 /// the root-cause fix for this suite's sixteen-run CI wedge (issue
 /// #29).
 ///
-/// The previous staging rode PowerShell's `New-NetIPAddress` — the
+/// The previous staging rode PowerShell's `New-NetIPAddress` - the
 /// WMI/NDIS provider path. That path is the wedge trigger the
 /// per-test probe matrix isolated (run 36228391549): a WMI provider
 /// process wedged in an uninterruptible kernel call is marked for
 /// death by `TerminateProcess` but never reaped, and the runner's
-/// step finalisation — which waits on the whole step process tree —
+/// step finalisation - which waits on the whole step process tree -
 /// hangs with it; no workflow shape can contain that. The two tests
 /// that staged through WMI are exactly the two that wedged, while
 /// the two talking to netio directly (`CreateIpForwardEntry2` and
-/// friends — this same API family) completed in seconds.
+/// friends - this same API family) completed in seconds.
 ///
 /// `CreateUnicastIpAddressEntry` replicates the staging contract
-/// exactly — a non-persistent manual address (the `ActiveStore`
+/// exactly - a non-persistent manual address (the `ActiveStore`
 /// semantics) excluded from source selection (the `-SkipAsSource
-/// $true` semantics) — with no child process at all: the call is
+/// $true` semantics) - with no child process at all: the call is
 /// in-process, through the same netio stack the daemon itself
 /// installs routes with.
 fn stage_apipa_address(if_index: u32, addr: Ipv4Addr, on_link_prefix_len: u8) -> u32 {
     let mut row: MIB_UNICASTIPADDRESS_ROW = unsafe { core::mem::zeroed() };
     // SAFETY: out-parameter; the initializer applies the documented
-    // defaults (infinite valid/preferred lifetimes — a manual address
+    // defaults (infinite valid/preferred lifetimes - a manual address
     // that never expires on its own).
     unsafe { InitializeUnicastIpAddressEntry(&mut row) };
     row.Address = sockaddr4(addr);
     row.InterfaceIndex = if_index;
     // The connected-route prefix the staging creates (169.254.188.0/24
     // for the resolution-steal shape): the on-link length of the
-    // address — exactly the `New-NetIPAddress -PrefixLength` argument.
+    // address - exactly the `New-NetIPAddress -PrefixLength` argument.
     row.OnLinkPrefixLength = on_link_prefix_len;
     row.SkipAsSource = 1;
     // SAFETY: `row` is a fully initialised stack value; the API only
@@ -672,7 +672,7 @@ fn stage_apipa_address(if_index: u32, addr: Ipv4Addr, on_link_prefix_len: u8) ->
 
 /// Remove an address staged by [`stage_apipa_address`]. The row is
 /// read back through `GetUnicastIpAddressEntry` first so the delete
-/// carries the stack's own row identity — the same belt-and-braces
+/// carries the stack's own row identity - the same belt-and-braces
 /// shape the FIB helpers above use for `DeleteIpForwardEntry2`.
 /// `ERROR_NOT_FOUND` means the address is already gone; the caller
 /// decides whether that counts as success (teardown idempotence).
@@ -695,11 +695,11 @@ fn unstage_apipa_address(if_index: u32, addr: Ipv4Addr) -> u32 {
 /// Run `program args` under a hard wall-clock budget, returning its
 /// combined output. The children are plain user-mode console binaries
 /// (`ping.exe`, `route.exe`); the WMI-staging shape this helper used
-/// to carry (`powershell.exe` + `New-NetIPAddress`) is gone — that
+/// to carry (`powershell.exe` + `New-NetIPAddress`) is gone - that
 /// call path was the suite's kernel-level wedge trigger (see
 /// [`stage_apipa_address`]). A child that outlives its budget is
 /// killed and reaped only within a bounded grace window, then
-/// abandoned — see the kill path below.
+/// abandoned - see the kill path below.
 ///
 /// Output goes to temp FILES, never pipes: a grandchild that inherits
 /// the write end of a pipe (the WMI provider host, `conhost`, anything
@@ -711,7 +711,7 @@ fn unstage_apipa_address(if_index: u32, addr: Ipv4Addr) -> u32 {
 ///
 /// The child is spawned with `CREATE_NO_WINDOW`: console-subsystem
 /// children otherwise ATTACH to this process's console, and `conhost`
-/// is owned by the OS, not by any process tree — `taskkill /T` from
+/// is owned by the OS, not by any process tree - `taskkill /T` from
 /// the CI harness cannot reach it. A wedged console-attached
 /// descendant keeping `conhost` alive after the test binary and the
 /// step's bash have both exited is the surviving explanation for the
@@ -725,7 +725,7 @@ fn run_bounded(
     budget: Duration,
 ) -> Result<(String, Option<bool>), String> {
     use std::os::windows::process::CommandExt;
-    // CREATE_NO_WINDOW — the child gets no console (and does not
+    // CREATE_NO_WINDOW - the child gets no console (and does not
     // attach the parent's). 0x08000000, winbase.h.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let tag = program
@@ -763,7 +763,7 @@ fn run_bounded(
                     // child stuck in an uninterruptible kernel call is
                     // marked for death by the kill above but its
                     // process handle never signals, so `wait()` would
-                    // hang this process with it — the amplifier half
+                    // hang this process with it - the amplifier half
                     // of the issue-#29 mechanism. Poll a short grace
                     // window, then abandon the survivor: its stdio is
                     // file-redirected and it holds no console, so
@@ -802,7 +802,7 @@ fn run_bounded(
 // ---------------------------------------------------------------------
 
 #[test]
-#[ignore = "research probe — mutates the real FIB; run as Administrator"]
+#[ignore = "research probe - mutates the real FIB; run as Administrator"]
 fn fib_semantics_probe_matrix() {
     // Armed before any netio call: the watchdog guarantees this
     // process exits within the budget no matter what hangs, so a
@@ -890,7 +890,7 @@ fn fib_semantics_probe_matrix() {
         }
     }
 
-    // Legacy API v4 (route.exe's path) — both forward types.
+    // Legacy API v4 (route.exe's path) - both forward types.
     for (name, gw, fwd_type) in [
         ("legacy-127-gw-if1-type4", Ipv4Addr::new(127, 0, 0, 1), 4u32),
         ("legacy-127-gw-if1-type3", Ipv4Addr::new(127, 0, 0, 1), 3),
@@ -915,7 +915,7 @@ fn fib_semantics_probe_matrix() {
         }
     }
 
-    // route.exe itself (what the classic advice installs) — through
+    // route.exe itself (what the classic advice installs) - through
     // the same bounded runner so it cannot wedge the probe either.
     delete_all_for(&V4_PREFIX);
     let (rcout, _) = match run_bounded(
@@ -1008,7 +1008,7 @@ fn fib_semantics_probe_matrix() {
 }
 
 #[test]
-#[ignore = "research probe — mutates the real FIB; run as Administrator"]
+#[ignore = "research probe - mutates the real FIB; run as Administrator"]
 fn probe_next_hop_interface_resolution() {
     let _watchdog = arm_watchdog(Duration::from_secs(300));
     let Some((ifname, ifidx, primary_v4)) = primary_interface() else {
@@ -1026,11 +1026,11 @@ fn probe_next_hop_interface_resolution() {
     // mechanism is identical, but 169.254.169.254 (the cloud metadata
     // service) stays off-link. Staging the real /16 on a cloud runner
     // makes IMDS unreachable and the runner agent loses its health
-    // check — the run-36125163593/36128494485 cancellations.
+    // check - the run-36125163593/36128494485 cancellations.
     let apipa = Ipv4Addr::new(169, 254, 188, 1);
     let rc = stage_apipa_address(ifidx, apipa, 24);
     // ERROR_OBJECT_ALREADY_EXISTS: a leftover staging from a
-    // cancelled prior run — idempotent success.
+    // cancelled prior run - idempotent success.
     assert!(
         rc == NO_ERROR || rc == ERROR_OBJECT_ALREADY_EXISTS,
         "cannot stage the APIPA shape: CreateUnicastIpAddressEntry rc={rc}"
@@ -1050,7 +1050,7 @@ fn probe_next_hop_interface_resolution() {
     // The fix path: an explicit egress interface must win. Install a
     // route on the LOOPBACK interface (stands in for the "other"
     // interface) with the ghost next hop, and verify the row's
-    // InterfaceIndex — not the FIB's idea of where the next hop lives.
+    // InterfaceIndex - not the FIB's idea of where the next hop lives.
     let mut table = lr_osroute::windows::IpHelper::connect().expect("IpHelper::connect");
     let prefix = Prefix::new_v4([203, 0, 113, 0], 24);
     match table.add_route(prefix, lr4(ghost_nexthop), LOOPBACK_IF) {
@@ -1092,7 +1092,7 @@ fn probe_next_hop_interface_resolution() {
 }
 
 // ---------------------------------------------------------------------
-// Regression tests (assertive) — these are the CI-gated Windows
+// Regression tests (assertive) - these are the CI-gated Windows
 // siblings of route_kernel.rs: they drive the production
 // `lr_osroute::windows::IpHelper` backend and assert the behaviour
 // the rc.4 production fixes promised.
@@ -1103,11 +1103,11 @@ fn probe_next_hop_interface_resolution() {
 /// non-local address fail WITHOUT the 0.0.0.0 listener answering, and
 /// (d) withdraw cleanly. The pre-fix loopback-gateway form failed (a)
 /// with `ERROR_INVALID_PARAMETER` (87); the on-link-loopback form
-/// before it satisfied (a) but failed (c) — the weak-host local-accept
+/// before it satisfied (a) but failed (c) - the weak-host local-accept
 /// trap that made lr's own BGP listener answer SYNs for the blackholed
 /// space.
 #[test]
-#[ignore = "mutates the real FIB — run as Administrator on Windows"]
+#[ignore = "mutates the real FIB - run as Administrator on Windows"]
 fn blackhole_route_discards_not_accepts() {
     let _watchdog = arm_watchdog(Duration::from_secs(300));
     let Some((_ifname, ifidx, _)) = primary_interface() else {
@@ -1140,11 +1140,11 @@ fn blackhole_route_discards_not_accepts() {
     if row_if != ifidx {
         println!(
             "note: blackhole egress {row_if} differs from the primary adapter {ifidx} \
-             (the default-route owner won — expected on multihomed runners)"
+             (the default-route owner won - expected on multihomed runners)"
         );
     }
 
-    // (c): a connect into the covered space is discarded — the listener
+    // (c): a connect into the covered space is discarded - the listener
     // must NOT see the connection. Both a timeout (silent discard) and
     // a fast unreachable are acceptable blackhole outcomes; an accept
     // or an RST from the local stack is the local-accept regression.
@@ -1174,12 +1174,12 @@ fn blackhole_route_discards_not_accepts() {
 /// An explicit egress interface must win over the FIB's own
 /// next-hop resolution: reproduce the production shape (a 169.254.x.y
 /// connected route on one adapter claiming the tunnel peer's next
-/// hop) and verify the install lands on the *requested* interface —
+/// hop) and verify the install lands on the *requested* interface -
 /// the rc.4 defect had every Babel route egress the APIPA adapter
 /// instead of the tunnel. The staged shape is a /24 (see the ifidx
 /// probe above): same steal mechanism, cloud-runner-safe.
 #[test]
-#[ignore = "mutates the real FIB — run as Administrator on Windows"]
+#[ignore = "mutates the real FIB - run as Administrator on Windows"]
 fn explicit_oif_beats_fib_resolution() {
     let _watchdog = arm_watchdog(Duration::from_secs(300));
     let Some((_ifname, ifidx, _)) = primary_interface() else {
@@ -1192,7 +1192,7 @@ fn explicit_oif_beats_fib_resolution() {
     let apipa = Ipv4Addr::new(169, 254, 188, 1);
     let rc = stage_apipa_address(ifidx, apipa, 24);
     // ERROR_OBJECT_ALREADY_EXISTS: a leftover staging from a
-    // cancelled prior run — idempotent success.
+    // cancelled prior run - idempotent success.
     assert!(
         rc == NO_ERROR || rc == ERROR_OBJECT_ALREADY_EXISTS,
         "cannot stage the 169.254.188.0/24 shape: CreateUnicastIpAddressEntry rc={rc}"
@@ -1205,7 +1205,7 @@ fn explicit_oif_beats_fib_resolution() {
 
     // Baseline (the bug): with no explicit egress the daemon's
     // GetBestRoute2 fallback resolves the ghost next hop through the
-    // APIPA /16 — to the adapter that owns it, not the "tunnel".
+    // APIPA /16 - to the adapter that owns it, not the "tunnel".
     let resolved = wait_for_staged_route(
         IpAddr::V4(Ipv4Addr::new(169, 254, 188, 9)),
         Duration::from_secs(10),

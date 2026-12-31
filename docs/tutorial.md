@@ -1,7 +1,7 @@
 # Tutorial: from bytes to a working router
 
 This tutorial builds a working BGP speaker in four steps, using only the
-public library API. The Chapter 1–3 snippets are the same code
+public library API. The Chapter 1-3 snippets are the same code
 `crates/lr-tests/tests/tutorial_snippets.rs` runs, so those chapters
 cannot drift from the API without breaking CI. The Chapter 4 snippets
 are illustrative fragments that build on the router from Chapter 2.
@@ -39,7 +39,7 @@ own the bytes, the clock and the kernel; the library owns protocol
 state. That split is what makes the same code run in a unit test, in a
 daemon and behind a C ABI.
 
-## Chapter 1 — the wire
+## Chapter 1 - the wire
 
 `BgpCodec` turns a byte stream into `BgpMessage`s and back. Decoding is
 incremental: hand it whatever the transport produced and it returns the
@@ -102,13 +102,13 @@ Add-Path (RFC 7911) prefixes a path identifier onto each NLRI entry.
 One thing is yours to configure rather than the codec's: Add-Path
 framing is not inferred. After OPEN negotiates it, call
 `BgpCodec::set_add_path(tx, rx)` on the session's codec. Four-byte ASNs
-are the opposite case — the `asn4` feature is on by default and the
+are the opposite case - the `asn4` feature is on by default and the
 codec handles the encoding.
 
 Errors are typed: `EncodeError` and `ParseError` tell you whether the
 frame was malformed or merely incomplete.
 
-## Chapter 2 — two peers
+## Chapter 2 - two peers
 
 `BgpPeer` is one session's RFC 4271 state machine, its timers and its
 output buffer. You drive it with events and drain the bytes it wants
@@ -130,7 +130,7 @@ let open = peer.drain_outgoing();   // send these bytes to the peer
 
 Two peers reach Established by exchanging each other's bytes. This is
 the whole establishment sequence, with the sockets replaced by two
-variables — `crates/lr-tests/tests/tcp_smoke.rs` runs the same loop over
+variables - `crates/lr-tests/tests/tcp_smoke.rs` runs the same loop over
 a real socket pair:
 
 ```rust
@@ -169,10 +169,10 @@ assert!(a.is_established() && b.is_established());
 ```
 
 Capabilities are negotiated in the OPEN exchange. Most are `PeerConfig`
-fields — MP-BGP families, graceful restart, Add-Path, and so on — and
+fields - MP-BGP families, graceful restart, Add-Path, and so on - and
 the FSM advertises a capability only when the corresponding field is
 set. Four-byte ASN support is a crate feature rather than a field. A
-peer that does not understand a capability ignores it (RFC 5492 §3),
+peer that does not understand a capability ignores it (RFC 5492 section 3),
 which is why any RFC 4271 speaker can peer with you.
 
 Once Established, inbound UPDATEs go in through `feed_bytes` and come
@@ -185,9 +185,9 @@ schedule them by returning `BgpAction::SetTimer` and `CancelTimer`, and
 expects them back as events: `BgpEvent::TimerHoldExpired`,
 `TimerKeepalive`, `TimerConnectRetry` or `TimerIdleHold`. A peer with no
 clock never notices a dead session. At Layer 3 the router does this for
-you — see [Driving time](#driving-time) below.
+you - see [Driving time](#driving-time) below.
 
-## Chapter 3 — the router pipeline
+## Chapter 3 - the router pipeline
 
 `DefaultRouter` is the Layer 3 orchestrator. It owns the sessions, the
 Adj-RIB-In and Adj-RIB-Out, the Loc-RIB, best-path selection and the
@@ -212,7 +212,7 @@ a.start_session(ha).unwrap();
 ```
 
 `SessionHandle`s address a session for byte I/O and events. Here is the
-complete two-router harness — both routers, both sessions, and the pump
+complete two-router harness - both routers, both sessions, and the pump
 that moves bytes between them:
 
 ```rust
@@ -262,8 +262,8 @@ Against real peers the same `drain_output` / `feed_input` pair wraps a
 `TcpStream`; the contract is raw bytes in, raw bytes out.
 
 With the session Established, originate a prefix. The router builds the
-UPDATE — AS_PATH, a NEXT_HOP taken from the configured local address,
-and the other attributes — and returns a `RouteKey` you use to withdraw
+UPDATE - AS_PATH, a NEXT_HOP taken from the configured local address,
+and the other attributes - and returns a `RouteKey` you use to withdraw
 it later:
 
 ```rust
@@ -277,7 +277,7 @@ pump(&mut a, ha, &mut b, hb);
 ```
 
 On `b`, the route travels the full inbound pipeline: Adj-RIB-In, the
-safety net (AS-loop rejection, RFC 4271 §9.1.2), the import hooks,
+safety net (AS-loop rejection, RFC 4271 section 9.1.2), the import hooks,
 best-path selection, then the Loc-RIB. Two mirrors let you watch it:
 the RIB snapshot and the event stream.
 
@@ -314,8 +314,8 @@ That is the whole pipeline: originate, propagate, install, withdraw.
 ### Driving time
 
 Nothing above advances a clock, which is fine for a test and wrong for a
-daemon. Timers — hold time, keepalive, MRAI, OSPF hello and dead
-intervals, Babel hello and IHU — fire from `RouterInstance::tick`:
+daemon. Timers - hold time, keepalive, MRAI, OSPF hello and dead
+intervals, Babel hello and IHU - fire from `RouterInstance::tick`:
 
 ```rust
 // Illustrative: call this from your event loop at least as often as
@@ -325,7 +325,7 @@ a.tick(lr_core::time::Instant::from_millis(now_ms));
 ```
 
 For protocols with sub-millisecond timestamps (Babel RTT, RFC 8966
-§A.2.4), use `feed_input_at(handle, bytes, now_ms, now_us)` so the
+section A.2.4), use `feed_input_at(handle, bytes, now_ms, now_us)` so the
 datagram arrives with the same clock the outgoing hellos were stamped
 from.
 
@@ -338,10 +338,10 @@ rejects bytes that are not a valid frame for that session, and
 it is. Treat a `feed_input` error as a transport fault and close the
 session; do not retry the same bytes.
 
-## Chapter 4 — policy
+## Chapter 4 - policy
 
-Policy is expressed as hooks. `HookChain` holds three lists — import,
-selection and export — and the router runs them at the matching stage of
+Policy is expressed as hooks. `HookChain` holds three lists - import,
+selection and export - and the router runs them at the matching stage of
 the pipeline.
 
 An import hook sees the decoded route before it reaches Adj-RIB-In, and
@@ -375,8 +375,8 @@ The same shape works for `SelectionHook` (return `None` to fall back to
 the built-in comparator) and `ExportHook` (fire once per destination
 session with `on_export_to`).
 
-For anything you would write in BIRD — prefix sets, community lists,
-arithmetic, `case` — use the filter DSL instead of a Rust hook. It
+For anything you would write in BIRD - prefix sets, community lists,
+arithmetic, `case` - use the filter DSL instead of a Rust hook. It
 compiles to bytecode and runs in the router's import and export stages:
 
 ```rust
@@ -396,7 +396,7 @@ The full grammar, the built-in functions and the route fields are in
 
 Two safety features are on by default and worth knowing about:
 
-- **The safety net** rejects AS-loop routes and other RFC 4271 §9.1.2
+- **The safety net** rejects AS-loop routes and other RFC 4271 section 9.1.2
   violations before your hooks ever see them.
 - **RFC 8212** means an eBGP session imports and exports nothing until
   you attach policy. `DefaultRouter::set_ebgp_requires_policy(false)`

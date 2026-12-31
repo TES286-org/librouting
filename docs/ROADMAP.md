@@ -26,7 +26,7 @@ daemon, and withdrawal removes both the route and the kernel entry.
 
 **OSPF flexible algorithms (RFC 9350).** Not started. The SRv6
 locator intake installs algorithm-0 locators only
-(`DefaultRouter::ospf_srv6_algorithm_supported`; RFC 9513 §5 says a
+(`DefaultRouter::ospf_srv6_algorithm_supported`; RFC 9513 section 5 says a
 receiver skips a locator whose algorithm it does not support, so the
 behaviour is correct). The work is the Flexible Algorithm Definition
 LSA, the per-algorithm SPF and algorithm-scoped prefix SIDs. Done
@@ -44,8 +44,8 @@ a controller learns those segments from lr, the data plane can push
 traffic onto them, and a controller-mode lr daemon can ingest the same
 NLRIs another daemon advertises.
 
-**Egress Peer Engineering SID configuration (RFC 9086 §5).** The
-projection emits PeerNode-SID as `Index(session handle)` — a stable
+**Egress Peer Engineering SID configuration (RFC 9086 section 5).** The
+projection emits PeerNode-SID as `Index(session handle)` - a stable
 per-session placeholder the code comments call out, with no operator
 key to replace it. A controller resolving that index against the
 local SRGB gets a label that was never allocated, so steering onto
@@ -95,7 +95,7 @@ extract the equal-cost set the `multipath` / `multipath_relax`
 knobs describe, and the RFC 7911 ranked set already installs the
 top-N paths per prefix into the Loc-RIB. What is missing is the
 daemon surface around it: the `[bgp] maximum_paths` key (FRR
-`maximum-paths`, BIRD `merge paths`) and the kernel half — the
+`maximum-paths`, BIRD `merge paths`) and the kernel half - the
 Linux netlink writer in `lr-osroute` installs one gateway per
 route and has no `RTA_MULTIPATH` encoding, the Windows/BSD
 backends install one next hop, and `RouterEvent::RouteInstalled`
@@ -109,7 +109,7 @@ Linux FIB and `lrctl` shows every member path.
 
 **Filter DSL syntax sugar.** The filter grammar spells every clause as
 `if <expr> then <action>;`. BIRD and route-map configurations offer
-shorthand that operators expect to type — set literals, membership
+shorthand that operators expect to type - set literals, membership
 operators and block actions among them. The work is parser-level
 desugaring into the existing AST, so the bytecode VM and the safety net
 keep their semantics. Done when the grammar reference lists each
@@ -140,8 +140,8 @@ architectures in two ways: the `cross` matrix job cross-builds
 every push, and the nightly `ibm-pz-native` job runs `cargo nextest`,
 doctests and per-arch clippy on the IBM Power-Z GitHub App runners
 (<https://github.com/marketplace/power-z-gha-runner>, labels
-`ubuntu-26.04-s390x` and `ubuntu-26.04-ppc64le-p10` — the images the
-service approved for this repository) — one daily pass covering the
+`ubuntu-26.04-s390x` and `ubuntu-26.04-ppc64le-p10` - the images the
+service approved for this repository) - one daily pass covering the
 day's commits, per the Power-Z service's capacity arrangement. The
 follow-up is tracked on the issue tracker.
 
@@ -164,7 +164,7 @@ matrix covers the ARM64 architecture in two ways: the `cross` matrix
 job cross-builds `aarch64-unknown-linux-gnu` on every push, and the
 `arm-native` and `windows-arm-native` jobs run `cargo nextest`,
 doctests and per-arch clippy natively on GitHub's first-party
-`ubuntu-24.04-arm` and `windows-11-arm` runners (no third-party App —
+`ubuntu-24.04-arm` and `windows-11-arm` runners (no third-party App -
 unlike the RISE and Power-Z runners, both labels are always
 available, so the jobs are merge gates). The release workflow builds
 the `librouting-linux-aarch64` and `librouting-windows-aarch64`
@@ -204,5 +204,5 @@ a decision, not an oversight.
 
 BGPsec, NBMA and point-to-multipoint OSPF interface types, and OSPFv3
 virtual links stay out of scope. They are recorded in
-[`RELEASE-PLAN.md`](RELEASE-PLAN.md) §4.4. Reopening one needs a
+[`RELEASE-PLAN.md`](RELEASE-PLAN.md) section 4.4. Reopening one needs a
 concrete deployment scenario first.

@@ -49,13 +49,13 @@ fn main() {
 
 `RouteServerConfig::new_client` sets `client = true`. With `client` set,
 `BgpPeer::advertise` skips the AS_PATH prepend and the NEXT_HOP rewrite
-for that session (RFC 7947 §2.3.4), so a client sees the originator's own
+for that session (RFC 7947 section 2.3.4), so a client sees the originator's own
 path and next hop rather than one through the route server.
 
 `client` is the only field the live code path reads today. The optional
 `inbound_policy`, `outbound_policy`, `strip_communities` and
 `add_communities` fields are reserved API surface for per-client filter
-chain wiring (RFC 7947 §2.3.4 community rewriting and per-client
+chain wiring (RFC 7947 section 2.3.4 community rewriting and per-client
 route-maps): they ship on the struct so a downstream embedder can populate
 them now and the daemon's egress path can pick them up later without a
 semver break. The fields are intentionally kept `pub` rather than tagged
@@ -110,7 +110,7 @@ lrctl --socket /run/lr-daemon.api routes show 203.0.113.0/24
 
 ## Reference
 
-- RFC 7947 — Internet Exchange BGP Route Server
-- RFC 1997 — BGP Communities Attribute
-- [`bgp_route_reflector.md`](bgp_route_reflector.md) — iBGP instead of a
+- RFC 7947 - Internet Exchange BGP Route Server
+- RFC 1997 - BGP Communities Attribute
+- [`bgp_route_reflector.md`](bgp_route_reflector.md) - iBGP instead of a
   shared segment

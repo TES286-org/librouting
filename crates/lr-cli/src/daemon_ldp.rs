@@ -1,64 +1,64 @@
-//! `lr-daemon --protocol ldp` — LDP daemon mode (RFC 5036).
+//! `lr-daemon --protocol ldp` - LDP daemon mode (RFC 5036).
 //!
-//! The LDP counterpart of the BGP/Babel/OSPF daemon modes: the
-//! [`LdpEngine`] owns the protocol logic (§3.5.2 discovery, §2.5.4
-//! session FSM, label bookkeeping), and this module owns everything the
-//! engine leaves to the embedder:
+//! The LDP counterpart of the BGP/Babel/OSPF daemon modes: the [`LdpEngine`]
+//! owns the protocol logic (section 3.5.2 discovery, section 2.5.4 session FSM,
+//! label bookkeeping), and this module owns everything the engine leaves to the
+//! embedder:
 //!
-//! - **UDP discovery transport** — one socket per address family on
-//!   the LDP port (§3.10.1: 646), joined to the all-routers multicast
+//! - **UDP discovery transport** - one socket per address family on
+//!   the LDP port (section 3.10.1: 646), joined to the all-routers multicast
 //!   group of that family (224.0.0.2 / ff02::2) on every configured
 //!   interface. Link Hellos are originated per interface every
-//!   hold-time third (§3.5.2.1) with multicast TTL/hop-limit 1 and the
+//!   hold-time third (section 3.5.2.1) with multicast TTL/hop-limit 1 and the
 //!   interface's primary address as the source; targeted Hellos ride
-//!   the same socket as ordinary unicast. RFC 7552 §5.1 applies to the
+//!   the same socket as ordinary unicast. RFC 7552 section 5.1 applies to the
 //!   IPv6 side: link Hellos go to ff02::2 from a link-local source with
 //!   hop limit 255, and received ones are checked for it (GTSM).
-//! - **TCP session transport** — a listener on the LDP port (passive
+//! - **TCP session transport** - a listener on the LDP port (passive
 //!   role) plus active connections driven by the engine's
-//!   `EstablishTransport` events (§2.5.2 transport-address comparison
-//!   within the RFC 7552 §6.1.1 chosen family). The listener is a
+//!   `EstablishTransport` events (section 2.5.2 transport-address comparison
+//!   within the RFC 7552 section 6.1.1 chosen family). The listener is a
 //!   dual-stack IPv6 socket (IPV6_V6ONLY = 0) when the speaker has an
 //!   IPv6 transport address, so one socket serves both families.
-//!   RFC 7552 §9 GTSM is enforced on the receive side for native
+//!   RFC 7552 section 9 GTSM is enforced on the receive side for native
 //!   IPv6 sessions: the listener's `IPV6_MINHOPCOUNT = 255` filter
 //!   drops any inbound native IPv6 SYN that arrives with a hop limit
 //!   below 255, matching FRR ldpd's default for AF_INET6 sessions
 //!   (`nbr_gtsm_enabled`). v4-mapped sessions on the dual-stack
 //!   socket are routed through the v4 stack and bypass the v6
-//!   filter, so they are not subject to GTSM (RFC 7552 §9 does not
+//!   filter, so they are not subject to GTSM (RFC 7552 section 9 does not
 //!   mandate GTSM for LDPoIPv4). On kernels without `IPV6_MINHOPCOUNT`
 //!   support the daemon logs a warning and falls back to the
 //!   historical fail-open receive-side behaviour; the outbound hop
 //!   limit 255 is still set on every IPv6 session socket.
 //!   Outbound PDUs go through a per-session queue ([`Conn`]): a write
 //!   that stops at a full send buffer keeps its unsent tail parked
-//!   under WRITABLE interest, because RFC 5036 §1.2 requires reliable,
-//!   in-order delivery and the §3.1 framing cannot resynchronise
+//!   under WRITABLE interest, because RFC 5036 section 1.2 requires reliable,
+//!   in-order delivery and the section 3.1 framing cannot resynchronise
 //!   after a torn PDU.
-//! - **Local bindings** — the configured `[[ldp.bind]]` FEC-label
+//! - **Local bindings** - the configured `[[ldp.bind]]` FEC-label
 //!   pairs are advertised downstream-unsolicited to every peer that
 //!   becomes operational (and re-advertised on each new session, since
 //!   the engine sends mappings only to peers that were operational at
 //!   advertise time).
 //!
 //! ```text
-//!   ┌─────────────────────────────────────────────────────┐
-//!   │ lr-daemon --protocol ldp                             │
-//!   │                                                      │
-//!   │  UDP :646                        TCP :646            │
-//!   │ ┌───────────────────────┐   ┌────────────────────┐  │
-//!   │ │ link Hellos 224.0.0.2 │   │ listener (passive) │  │
-//!   │ │ TTL 1, per interface  │   │ + active connects  │  │
-//!   │ │ targeted Hellos       │   │ (EstablishTransport)│ │
-//!   │ └──────────┬────────────┘   └─────────┬──────────┘  │
-//!   │            │ feed_udp                 │ feed_tcp    │
-//!   │        ┌───┴──────────────────────────┴───┐         │
-//!   │        │            LdpEngine             │         │
-//!   │        │  discovery + sessions + LIB      │         │
-//!   │        └──────────────────────────────────┘         │
-//!   │   events → log (+ API status counters)              │
-//!   └─────────────────────────────────────────────────────┘
+//!   +-----------------------------------------------------+
+//!   | lr-daemon --protocol ldp                            |
+//!   |                                                     |
+//!   |  UDP :646                        TCP :646           |
+//!   | +-----------------------+   +--------------------+  |
+//!   | | link Hellos 224.0.0.2 |   | listener (passive) |  |
+//!   | | TTL 1, per interface  |   | + active connects  |  |
+//!   | | targeted Hellos       |   | EstablishTransport |  |
+//!   | +----------+------------+   +---------+----------+  |
+//!   |            | feed_udp                 | feed_tcp    |
+//!   |        +---+--------------------------+---+         |
+//!   |        |            LdpEngine             |         |
+//!   |        |  discovery + sessions + LIB      |         |
+//!   |        +----------------------------------+         |
+//!   |   events -> log (+ API status counters)             |
+//!   +-----------------------------------------------------+
 //! ```
 //!
 //! Kernel MPLS installation of learned bindings is wired under
@@ -103,7 +103,7 @@ use lr_router::DefaultRouter;
 use crate::daemon_config::{DaemonConfig, LdpIfSpec, LdpTargetedSpec};
 
 /// Cap on a single event-loop sleep. LDP timers are seconds-scale, so
-/// the cap never clips a real deadline — it is the wall-clock guard
+/// the cap never clips a real deadline - it is the wall-clock guard
 /// against a quiet daemon sleeping through a bug (and the cadence the
 /// signal watcher below peeks at pending signals at).
 const POLL_CAP_MS: u64 = 1_000;
@@ -123,17 +123,17 @@ const LISTENER_TOKEN: usize = 2;
 
 /// Session-stream tokens start here; the token is the index into the
 /// daemon's slot table (`LdpDaemon::conn_slots`). Freed slots keep
-/// their token retired — a new connection always appends — so an
+/// their token retired - a new connection always appends - so an
 /// in-flight event for a torn-down connection can never be mistaken
 /// for the new one that reused its index.
 const CONN_TOKEN_BASE: usize = 3;
 
-/// IPv4 all-routers multicast group — the link Hello destination
-/// (RFC 5036 §3.5.2).
+/// IPv4 all-routers multicast group - the link Hello destination
+/// (RFC 5036 section 3.5.2).
 const ALL_ROUTERS_V4: [u8; 4] = [224, 0, 0, 2];
 
-/// IPv6 link-local all-routers multicast group — the IPv6 link Hello
-/// destination (RFC 7552 §5.1: ff02::2, hop limit 255, link-local
+/// IPv6 link-local all-routers multicast group - the IPv6 link Hello
+/// destination (RFC 7552 section 5.1: ff02::2, hop limit 255, link-local
 /// source).
 const ALL_ROUTERS_V6: [u8; 16] = [0xff, 0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x02];
 
@@ -149,7 +149,7 @@ const FINAL_FLUSH_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 /// Parse an address literal (`A.B.C.D`, `2001:db8::1`, `[::1]`). The
 /// result is canonical: an IPv4-mapped IPv6 spelling yields the plain
 /// IPv4 address, so configured addresses live in the same space as
-/// the kernel-reported addresses [`normalize_v6`] canonicalizes —
+/// the kernel-reported addresses [`normalize_v6`] canonicalizes -
 /// a `::ffff:`-spelled transport or targeted peer matches the plain
 /// IPv4 endpoint the socket layer reports for it.
 fn parse_addr(s: &str) -> Option<IpAddr> {
@@ -158,7 +158,7 @@ fn parse_addr(s: &str) -> Option<IpAddr> {
     IpAddr::from_str(trimmed).ok().map(|ip| ip.canonical())
 }
 
-/// Map a v4-mapped IPv6 address (`::ffff:a.b.c.d` — what a dual-stack
+/// Map a v4-mapped IPv6 address (`::ffff:a.b.c.d` - what a dual-stack
 /// socket reports for IPv4 endpoints) back to plain IPv4.
 fn normalize_v6(v6: std::net::Ipv6Addr) -> IpAddr {
     match v6.octets() {
@@ -179,10 +179,10 @@ fn normalize_v6(v6: std::net::Ipv6Addr) -> IpAddr {
 /// [`RebindOp`] per change onto the [`LdpDaemon::pending_rebinds`]
 /// queue. [`LdpDaemon::pump`] drains the queue right after
 /// `dispatch_signals` returns, before the next packet pump iteration
-/// — so a SIGHUP that lands between two iterations applies
+/// -- so a SIGHUP that lands between two iterations applies
 /// atomically on the next.
 ///
-/// RFC 5036 §3.5.7: a label change for an existing FEC is a withdraw
+/// RFC 5036 section 3.5.7: a label change for an existing FEC is a withdraw
 /// of the old label followed by an advertise of the new one. The
 /// [`compute_rebind_diff`] helper emits one [`RebindOp::Withdraw`]
 /// then one [`RebindOp::Advertise`] for that case, in that order;
@@ -192,10 +192,10 @@ fn normalize_v6(v6: std::net::Ipv6Addr) -> IpAddr {
 enum RebindOp {
     /// Advertise (or re-advertise with a different label) the
     /// FEC-label binding to every operational peer (RFC 5036
-    /// §3.5.7.1, downstream-unsolicited independent control).
+    /// section 3.5.7.1, downstream-unsolicited independent control).
     Advertise { prefix: Prefix, label: GenericLabel },
     /// Withdraw the FEC-label binding from every operational peer
-    /// (RFC 5036 §3.5.10). Carries the previously-advertised label so
+    /// (RFC 5036 section 3.5.10). Carries the previously-advertised label so
     /// the kernel-mirror uninstall (`uninstall_tail` on Linux)
     /// matches the original install.
     Withdraw { prefix: Prefix, label: GenericLabel },
@@ -227,10 +227,10 @@ fn parse_ldp_binds(cfg: &DaemonConfig) -> Result<BTreeMap<Prefix, GenericLabel>,
 }
 
 /// Compute the smallest set of [`RebindOp`]s that brings `current`
-/// to match `target`. Pure function — the reload closure and the
+/// to match `target`. Pure function - the reload closure and the
 /// unit tests both call it.
 ///
-/// Ordering (RFC 5036 §3.5.7): all withdraws come before all
+/// Ordering (RFC 5036 section 3.5.7): all withdraws come before all
 /// advertises so a label change for an existing FEC reaches the
 /// engine as a withdraw of the old label followed by an advertise
 /// of the new one (a receiver that updates its received-bindings
@@ -239,7 +239,7 @@ fn parse_ldp_binds(cfg: &DaemonConfig) -> Result<BTreeMap<Prefix, GenericLabel>,
 /// what you have for this FEC" first).
 ///
 /// Within each phase the order is the `BTreeMap`'s key-ascending
-/// iteration order — `Prefix` is `Ord` by `(address, prefix_len)` —
+/// iteration order - `Prefix` is `Ord` by `(address, prefix_len)` -
 /// so the diff is deterministic for a given `(current, target)` pair.
 fn compute_rebind_diff(
     current: &BTreeMap<Prefix, GenericLabel>,
@@ -296,7 +296,7 @@ fn compute_rebind_diff(
 /// The keys the bind reload does not apply are reported, not
 /// silently ignored: `static_surface` carries the startup file's own
 /// LDP surface (see [`LdpStaticSurface`]), and every group whose file
-/// value moved answers with a restart-required line — the same
+/// value moved answers with a restart-required line - the same
 /// honesty contract the OSPF and BGP reload reports follow.
 ///
 /// The closure that captures `pending_rebinds` / `current_binds`
@@ -304,7 +304,7 @@ fn compute_rebind_diff(
 /// here so the unit tests can exercise the diff + queue + log-line
 /// shape without spinning up a full daemon.
 /// The speaker identity a reload starts from: the protocol, router-id
-/// and local AS the daemon was started with (CLI flags included —
+/// and local AS the daemon was started with (CLI flags included -
 /// the file never re-applies the flags). The LDP bind reload does
 /// not apply identity changes, but `finalize` validates the whole
 /// config, so the fresh parse must carry the running identity
@@ -314,7 +314,7 @@ pub(crate) type LdpReloadIdentity = crate::daemon_config::ReloadIdentity;
 
 /// The LDP configuration the bind reload does not apply: every
 /// `[ldp]` key outside the `[[ldp.bind]]` table. The daemon
-/// snapshots this surface from the startup config file — a file-only
+/// snapshots this surface from the startup config file - a file-only
 /// parse, so a CLI flag that set a key never enters the comparison
 /// and cannot raise a false "requires a restart" against a file that
 /// does not mention the key. Every reload diffs the fresh parse
@@ -323,8 +323,8 @@ pub(crate) type LdpReloadIdentity = crate::daemon_config::ReloadIdentity;
 /// restart-required line instead of applying nothing in silence.
 ///
 /// The bind table itself is absent on purpose: the reload applies
-/// it as a diff (see [`compute_rebind_diff`]), and the router-id —
-/// identity, not an `[ldp]` key — is compared separately against
+/// it as a diff (see [`compute_rebind_diff`]), and the router-id -
+/// identity, not an `[ldp]` key - is compared separately against
 /// the running speaker identity.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LdpStaticSurface {
@@ -380,8 +380,8 @@ impl LdpStaticSurface {
 /// Snapshot the startup file's LDP surface: parse the config file
 /// the daemon booted from into a defaults-only config seeded with
 /// the running identity (the same parse shape [`reload_ldp_binds`]
-/// uses), then read the static surface off it. `None` — reporting
-/// disabled — when the daemon carries no file or the re-parse fails
+/// uses), then read the static surface off it. `None` - reporting
+/// disabled - when the daemon carries no file or the re-parse fails
 /// (the file parsed at startup through the same loader, so a
 /// failure here is an I/O race, not a config problem; the binds
 /// reload keeps working and merely skips the restart-required
@@ -482,7 +482,7 @@ fn ldp_static_surface_lines(fresh: &LdpStaticSurface, base: &LdpStaticSurface) -
 
 // Eight positional parameters (the same allowance `daemon.rs`'s
 // `reload_config` carries): each names one capture the unit tests
-// want to stub independently — the bind queue's pair and the
+// want to stub independently - the bind queue's pair and the
 // daemon-level re-apply targets arrive as `None`s there.
 #[allow(clippy::too_many_arguments)]
 fn reload_ldp_binds(
@@ -492,11 +492,11 @@ fn reload_ldp_binds(
     static_surface: Option<&LdpStaticSurface>,
     pending_rebinds: &Arc<Mutex<Vec<RebindOp>>>,
     current_binds: &Arc<Mutex<BTreeMap<Prefix, GenericLabel>>>,
-    // The daemon's router — the `[[static.route]]` table re-applies
+    // The daemon's router - the `[[static.route]]` table re-applies
     // against it on reload. `None` in the unit-test harness, which
     // exercises the bind diff alone.
     statics_router: Option<&Arc<std::sync::RwLock<lr_router::DefaultRouter>>>,
-    // The `[shutdown]` block the daemon booted with — the receipt
+    // The `[shutdown]` block the daemon booted with - the receipt
     // base. `None` in the unit-test harness.
     shutdown_base: Option<&crate::daemon_static_surface::ShutdownSurface>,
 ) -> Vec<String> {
@@ -516,7 +516,7 @@ fn reload_ldp_binds(
     // same `Dialect::from_flag` parser the BGP daemon's reload path
     // uses, so a `--config-dialect bird` daemon re-parses through
     // the BIRD path. No stamped dialect means detection, exactly
-    // like a startup without `--config-dialect` — the same contract
+    // like a startup without `--config-dialect` - the same contract
     // the BGP/Babel and supervisor reloads follow. (This arm once
     // forced the TOML dialect; with TOML removed it would answer
     // every unstamped reload with the migration error instead of
@@ -586,7 +586,7 @@ fn reload_ldp_binds(
     // reload that arrives between the diff computation and the
     // `current_binds` update (the SIGHUP path coalesces into a
     // running reload, but the runtime API `reload` command runs the
-    // same closure concurrently — the explicit lock pairing makes the
+    // same closure concurrently - the explicit lock pairing makes the
     // invariant self-documenting) sees a consistent view.
     let ops = {
         let mut live = current_binds.lock().expect("current_binds poisoned");
@@ -600,13 +600,13 @@ fn reload_ldp_binds(
         queue.extend(ops);
     }
     lines.push(format!(
-        "ldp: reloaded the ldp bind table ({} op(s) queued — apply on next pump iteration)",
+        "ldp: reloaded the ldp bind table ({} op(s) queued - apply on next pump iteration)",
         n_ops
     ));
     // Restart-required reporting: the keys the bind reload does not
     // apply must not change silently. The startup snapshot came from
     // the same file-only parse, so a diff here means the operator
-    // edited the file between the startup and this SIGHUP — report
+    // edited the file between the startup and this SIGHUP - report
     // each moved group instead of letting the SIGHUP look like it
     // applied them.
     if let Some(base) = static_surface {
@@ -621,13 +621,13 @@ fn reload_ldp_binds(
         lines.extend(crate::apply_static_routes_reload(router, &fresh));
     }
     // The `[shutdown]` block: the drain controller is a startup-only
-    // install, and the receipt the reload contract owes the block —
+    // install, and the receipt the reload contract owes the block -
     // the same comparison the shared reload path runs. `None` in the
     // unit-test harness.
     if let Some(base) = shutdown_base {
         lines.extend(base.moved_lines(&crate::daemon_static_surface::ShutdownSurface::of(&fresh)));
     }
-    // The router-id is the LDP speaker identity (RFC 5036 §2.2.1): a
+    // The router-id is the LDP speaker identity (RFC 5036 section 2.2.1): a
     // file that changes it re-sessions every adjacency, which the
     // reload cannot do in place. The identity seed makes an
     // unchanged file compare equal, so this line only appears when
@@ -650,7 +650,7 @@ struct LdpInterface {
     last_hello_ms: u64,
     /// Kernel interface index (IPV6_MULTICAST_IF scoping).
     ifindex: u32,
-    /// IPv6 addresses (RFC 7552 §6.1 rule 5: global unicast first).
+    /// IPv6 addresses (RFC 7552 section 6.1 rule 5: global unicast first).
     v6_addrs: Vec<InterfaceV6Addr>,
     /// Last IPv6 link Hello on this interface (ms since daemon start).
     last_v6_hello_ms: u64,
@@ -679,15 +679,15 @@ impl LdpCounters {
 
 /// One session transport plus the bytes it has not accepted yet.
 ///
-/// LDP runs over TCP and RFC 5036 §1.2 requires reliable, in-order
-/// delivery of every PDU; the PDU framing of §3.1 has no resynchronisation
-/// point, so a torn PDU is unrecoverable — the peer either sees a bad
-/// PDU Length or misparses the next header and resets the session.
-/// `write_all` on a non-blocking socket returns `WouldBlock` at the first
-/// full send buffer and reports how many bytes it wrote, so writing the
-/// engine's drain straight into the socket drops the tail of a PDU
-/// whenever the peer's receive window closes mid-message (a large LIB
-/// announcement against a slow peer).
+/// LDP runs over TCP and RFC 5036 section 1.2 requires reliable, in-order
+/// delivery of every PDU; the PDU framing of section 3.1 has no
+/// resynchronisation point, so a torn PDU is unrecoverable - the peer either
+/// sees a bad PDU Length or misparses the next header and resets the session.
+/// `write_all` on a non-blocking socket returns `WouldBlock` at the first full
+/// send buffer and reports how many bytes it wrote, so writing the engine's
+/// drain straight into the socket drops the tail of a PDU whenever the peer's
+/// receive window closes mid-message (a large LIB announcement against a slow
+/// peer).
 ///
 /// The queue keeps the tail and [`Conn::flush`] retries it when the
 /// socket reports writable, so the byte stream stays exactly the
@@ -733,13 +733,13 @@ impl<S: Write> Conn<S> {
 
     /// Push queued bytes into the socket. `Ok(true)` means the queue
     /// drained, `Ok(false)` means bytes remain parked (the send buffer
-    /// is full — retry on the next pump), `Err` is a hard write error
+    /// is full - retry on the next pump), `Err` is a hard write error
     /// (the session is gone).
     fn flush(&mut self) -> std::io::Result<bool> {
         while self.off < self.pending.len() {
             match self.stream.write(&self.pending[self.off..]) {
                 // A zero-byte write on a non-blocking socket is a
-                // stall, not progress — keep the bytes parked.
+                // stall, not progress - keep the bytes parked.
                 Ok(0) => return Ok(false),
                 Ok(n) => self.off += n,
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Ok(false),
@@ -751,10 +751,10 @@ impl<S: Write> Conn<S> {
         Ok(true)
     }
 
-    /// Drain the queue through a blocking stream with a bounded write
-    /// timeout. The shutdown path runs this after switching the socket
-    /// back to blocking so the Shutdown Notification (RFC 5036 §3.5.1.2.4)
-    /// reaches the peer instead of being dropped with the socket.
+    /// Drain the queue through a blocking stream with a bounded write timeout.
+    /// The shutdown path runs this after switching the socket back to blocking
+    /// so the Shutdown Notification (RFC 5036 section 3.5.1.2.4) reaches the
+    /// peer instead of being dropped with the socket.
     fn flush_blocking(&mut self) -> std::io::Result<()> {
         while self.off < self.pending.len() {
             match self.stream.write(&self.pending[self.off..]) {
@@ -800,7 +800,7 @@ fn final_flush_blocking(c: Conn<MioTcpStream>) {
         log_warn!(Component::Ldp, "ldp final flush: write timeout: {}", e);
     }
     // The blocking twin of the queued flush, on the std socket the
-    // timeout arms — the same `Conn` code path the unit tests pin.
+    // timeout arms - the same `Conn` code path the unit tests pin.
     let mut blocking = Conn {
         stream,
         pending,
@@ -834,10 +834,10 @@ struct LdpDaemon {
     /// a full send buffer parks the tail in the queue and adds
     /// WRITABLE interest).
     conns: HashMap<u64, Conn<MioTcpStream>>,
-    /// Engine connection id → mio token index. The reverse map is
+    /// Engine connection id -> mio token index. The reverse map is
     /// [`Self::conn_slots`] (a retired slot carries `None`).
     conn_tokens: HashMap<u64, usize>,
-    /// Token index → engine connection id; `None` for a retired
+    /// Token index -> engine connection id; `None` for a retired
     /// slot. Indices are append-only (see [`CONN_TOKEN_BASE`]).
     conn_slots: Vec<Option<u64>>,
     next_conn: u64,
@@ -848,9 +848,9 @@ struct LdpDaemon {
     /// operational when `advertise_mapping` ran).
     ///
     /// Mutated by:
-    /// - startup (`run_ldp_daemon`) — initial install from the parsed
+    /// - startup (`run_ldp_daemon`) - initial install from the parsed
     ///   `[[ldp.bind]]` table;
-    /// - [`LdpDaemon::drain_rebinds`] — applied [`RebindOp`]s from the
+    /// - [`LdpDaemon::drain_rebinds`] - applied [`RebindOp`]s from the
     ///   SIGHUP-driven reload closure keep this in sync with the
     ///   engine + kernel mirror.
     binds: BTreeMap<Prefix, GenericLabel>,
@@ -861,31 +861,31 @@ struct LdpDaemon {
     ///
     /// Shared with the closure via `Arc<Mutex<...>` because the
     /// closure runs on the `lr-reload` helper thread (SIGHUP) or an
-    /// API connection thread (`reload` command) — never the engine
-    /// loop — and the engine is exclusively borrowed by `pump` for
-    /// the iteration's duration — the closure cannot call
+    /// API connection thread (`reload` command) - never the engine
+    /// loop - and the engine is exclusively borrowed by `pump` for
+    /// the iteration's duration - the closure cannot call
     /// `engine.advertise_mapping` directly.
     pending_rebinds: Arc<Mutex<Vec<RebindOp>>>,
-    /// Peers that reached Operational — iterated on graceful shutdown.
+    /// Peers that reached Operational - iterated on graceful shutdown.
     peers_up: BTreeSet<LdpId>,
     /// Per-targeted-peer UDP/TCP port overrides (`ADDR:PORT` form);
     /// destinations absent from the map use the local LDP port.
     peer_ports: HashMap<IpAddr, u16>,
     counters: Arc<LdpCounters>,
     port: u16,
-    /// RFC 5036 §2.9.2 session authentication built from
+    /// RFC 5036 section 2.9.2 session authentication built from
     /// `[ldp] md5_key` at startup: `TcpAuth::Md5` when the key is
     /// set, `TcpAuth::None` otherwise. The listener is armed once
     /// (a wildcard `TCP_MD5SIG` key authenticates every inbound
-    /// peer — one password serves each potential peer, the RFC
-    /// §2.9.2 model) and every dial connects through
+    /// peer - one password serves each potential peer, the RFC
+    /// section 2.9.2 model) and every dial connects through
     /// `tcp_auth::connect_auth` so the outbound SYN carries the
     /// MAC. Accepted sockets inherit the key: the kernel matched it
     /// at SYN time and signs the replies with it.
     auth: lr_osroute::tcp_auth::TcpAuth,
     /// Kernel MPLS mirror (`[ldp] install_kernel`, Linux only): a pop
     /// route per local binding label (tail) and an encap route per
-    /// learned binding (head) — the LDP counterpart of the BGP-LU
+    /// learned binding (head) - the LDP counterpart of the BGP-LU
     /// dataplane mirror.
     #[cfg(target_os = "linux")]
     mpls: Option<lr_osroute::mpls_route::MplsNetlink>,
@@ -902,7 +902,7 @@ struct LdpDaemon {
     /// deletes it.
     #[cfg(target_os = "linux")]
     swaps: HashMap<Prefix, (GenericLabel, IpAddr)>,
-    /// FIB-lookup cache for swap next hops (address → resolved
+    /// FIB-lookup cache for swap next hops (address -> resolved
     /// output interface + gateway; `None` = unroutable, logged once).
     #[cfg(target_os = "linux")]
     nh_resolved: HashMap<IpAddr, Option<(u32, Option<IpAddr>)>>,
@@ -911,14 +911,14 @@ struct LdpDaemon {
     /// Peer data-plane addresses (Link adjacency Hello sources), keyed
     /// by peer id. Cached on AdjacencyUp so the session-down teardown
     /// can still resolve the address after the adjacency itself has
-    /// expired — the session and adjacency hold timers fire on the
+    /// expired - the session and adjacency hold timers fire on the
     /// same silence, and the backstop must not race them.
     peers_dataplane: HashMap<LdpId, IpAddr>,
-    /// Peers with an active-open dial (RFC 5036 §2.5.2) still in
+    /// Peers with an active-open dial (RFC 5036 section 2.5.2) still in
     /// flight. The blocking `TcpStream::connect_timeout` runs on a
     /// helper thread so the engine loop keeps serving Hellos,
     /// keepalives and inbound sessions while a dial waits out its
-    /// 5 s connect timeout — a synchronous dial stalled every LDP
+    /// 5 s connect timeout - a synchronous dial stalled every LDP
     /// session on the speaker, not just the one it targeted. A
     /// second `EstablishTransport` for a peer already dialing is
     /// ignored: the in-flight dial's result drives the next state
@@ -941,7 +941,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     let port = cfg.ldp_port;
     let local_id = LdpId::new(rid.to_v4_bytes(), 0);
 
-    // ---- RFC 5036 §2.9.2 session authentication: one RFC 2385
+    // ---- RFC 5036 section 2.9.2 session authentication: one RFC 2385
     // password for every session the speaker opens or accepts.
     // `finalize` already refused the empty and over-length spellings;
     // the build here fails closed anyway so a config that reached the
@@ -978,7 +978,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         let v6_globals = v6_addrs.iter().filter(|a| a.is_global_unicast()).count();
         log_info!(
             Component::Ldp,
-            "ldp interface {} — discovery on {} ({} address(es), IPv6: {} global, {} link-local)",
+            "ldp interface {} - discovery on {} ({} address(es), IPv6: {} global, {} link-local)",
             name,
             std::net::Ipv4Addr::from(ALL_ROUTERS_V4),
             addrs.len(),
@@ -1072,14 +1072,14 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
                     Ok(()) => match s.listen(128) {
                         Ok(()) => {
                             let listener = TcpListener::from(s);
-                            // RFC 7552 §9: arm the receive-side GTSM
+                            // RFC 7552 section 9: arm the receive-side GTSM
                             // filter on the listener so inbound native
                             // IPv6 SYNs that arrive with a hop limit
                             // below 255 are dropped by the kernel
                             // (matching FRR ldpd's default
                             // `nbr_gtsm_enabled` for AF_INET6). On a
                             // dual-stack listener `IPV6_MINHOPCOUNT`
-                            // filters only native v6 packets — v4-mapped
+                            // filters only native v6 packets - v4-mapped
                             // sessions are routed through the v4 stack
                             // and bypass this filter. Accepted sockets
                             // inherit the policy. On kernels without
@@ -1145,13 +1145,13 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
         log_error!(Component::Daemon, "ldp listener nonblocking: {}", e);
         return ExitCode::from(1);
     }
-    // RFC 5036 §2.9.2 / RFC 2385: arm the wildcard TCP MD5 key so the
+    // RFC 5036 section 2.9.2 / RFC 2385: arm the wildcard TCP MD5 key so the
     // kernel authenticates inbound sessions (a SYN with no or a wrong
-    // MAC is dropped with no response — the RFC §2.9.2 behaviour) and
+    // MAC is dropped with no response - the RFC section 2.9.2 behaviour) and
     // signs the SYN-ACKs. One key authenticates every peer; accepted
     // sockets inherit it. A kernel without `TCP_MD5SIG` fails the
     // startup instead of running the configured authentication
-    // fail-open — the same posture the BGP listener arming takes.
+    // fail-open - the same posture the BGP listener arming takes.
     if let Err(e) = lr_osroute::tcp_auth::arm_listener(&listener, &auth) {
         log_error!(Component::Daemon, "ldp session-auth arming failed: {e}");
         return ExitCode::from(1);
@@ -1192,13 +1192,13 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     engine_cfg.keepalive_time = cfg.ldp_keepalive_time;
     engine_cfg.link_hello_hold = cfg.ldp_link_hold;
     engine_cfg.targeted_hello_hold = cfg.ldp_targeted_hold;
-    // RFC 5036 §2.8: Loop Detection is a per-domain option — the Init
+    // RFC 5036 section 2.8: Loop Detection is a per-domain option - the Init
     // proposes the D bit and received attributes are checked per
-    // §3.4.4.1/A.2.6 when it is on.
+    // section 3.4.4.1/A.2.6 when it is on.
     engine_cfg.loop_detection = cfg.ldp_loop_detection;
     engine_cfg.hop_count_limit = cfg.ldp_loop_hc_limit;
     engine_cfg.path_vector_limit = cfg.ldp_loop_pv_limit;
-    // RFC 5036 §3.5.7.1.1 transit-LSR allocation: one local label per
+    // RFC 5036 section 3.5.7.1.1 transit-LSR allocation: one local label per
     // learned FEC, re-advertised upstream; the explicitly configured
     // binding labels are reserved out of the allocation range.
     engine_cfg.transit_allocation = cfg.ldp_transit_allocation;
@@ -1206,14 +1206,14 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     engine_cfg.label_max = cfg.ldp_label_max;
     engine_cfg.reserved_labels = binds.values().map(|l| l.0).collect();
     // RFC 3478 graceful restart: advertise the FT Session TLV and
-    // retain a failed peer's bindings (§3.3) when enabled.
+    // retain a failed peer's bindings (section 3.3) when enabled.
     engine_cfg.graceful_restart = cfg.ldp_graceful_restart;
     engine_cfg.gr_reconnect_ms = cfg.ldp_gr_reconnect_ms;
     engine_cfg.gr_recovery_ms = cfg.ldp_gr_recovery_ms;
     // Targeted peers: `ADDR`, `ADDR:PORT` or `[V6]:PORT`. The engine
     // deals in addresses; a port override means that peer runs its LDP
     // transport on a different port (asymmetric deployments on shared
-    // hosts) — Hellos and the TCP connect go there instead of the
+    // hosts) - Hellos and the TCP connect go there instead of the
     // local port.
     let mut targeted_addrs: Vec<IpAddr> = Vec::new();
     let mut peer_ports: HashMap<IpAddr, u16> = HashMap::new();
@@ -1234,8 +1234,8 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     }
     engine_cfg.targeted_peers = targeted_addrs;
 
-    // RFC 7552 §6.1 rule 5: the IPv6 transport address is a global
-    // unicast address — explicit, else the first interface GUA.
+    // RFC 7552 section 6.1 rule 5: the IPv6 transport address is a global
+    // unicast address - explicit, else the first interface GUA.
     let v6_transport: Option<IpAddr> = match cfg.ldp_transport_v6.as_deref() {
         Some(t) => match parse_addr(t) {
             Some(a) => Some(a),
@@ -1256,8 +1256,8 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     engine_cfg.transport_addr_v6 = v6_transport;
     engine_cfg.prefer_ipv6 = cfg.ldp_prefer_ipv6;
 
-    // Address-message contents (§3.5.5.1 + RFC 7552 §7.1): interface
-    // addresses of both families; the engine scopes per peer.
+    // Address-message contents (section 3.5.5.1 + RFC 7552 section 7.1):
+    // interface addresses of both families; the engine scopes per peer.
     let mut interface_ips: Vec<IpAddr> = interfaces
         .iter()
         .flat_map(|i| i.addrs.iter())
@@ -1278,7 +1278,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
 
     // Register the local bindings in the LIB before any session comes
     // up: the transit allocator consults the advertised half to keep
-    // its hands off egress FECs, and §3.5.7.1.1 #1 advertises a
+    // its hands off egress FECs, and section 3.5.7.1.1 #1 advertises a
     // recognized FEC once a session is operational (the SessionUp
     // handler re-pushes below).
     for (prefix, label) in &binds {
@@ -1295,8 +1295,8 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     // ---- Runtime API + signals. ----
     let router = Arc::new(RwLock::new(DefaultRouter::new()));
     // The `[[static.route]]` table installs into the daemon's Loc-RIB
-    // at startup (BIRD `protocol static`, FRR `ip route`) — the queue
-    // the drain comment names — so a static route reaches the kernel
+    // at startup (BIRD `protocol static`, FRR `ip route`) - the queue
+    // the drain comment names - so a static route reaches the kernel
     // mirror an `install_kernel` daemon runs, and a reload re-applies
     // the table through the same diff every other daemon runs. The
     // `[[redistribute]]` and `[[aggregate]]` tables stay with the
@@ -1348,7 +1348,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     // the daemon's log stream and the API `reload` reply.
     //
     // The session table, transit bookkeeping and interface set are
-    // out of scope for this slice — those need a real diff/apply pass
+    // out of scope for this slice - those need a real diff/apply pass
     // (a session-up handler has to re-evaluate the targeted-peer list
     // against the new config, etc.) and are tracked as a separate
     // follow-up. The `[[ldp.bind]]` slice is the operator's
@@ -1356,7 +1356,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     // removed FEC all flow through here.
     //
     // Every key outside the bind table is therefore restart-required
-    // — and the reload says so instead of ignoring the edit: the
+    // - and the reload says so instead of ignoring the edit: the
     // daemon snapshots the file's own LDP surface at startup (see
     // [`LdpStaticSurface`]) and each SIGHUP reports the groups whose
     // file values moved, so an operator who edits `keepalive_time`
@@ -1376,15 +1376,15 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             let config_path = cfg.config_path.clone();
             let config_dialect = cfg.config_dialect.clone();
             let reload_router = Arc::clone(&router);
-            // The `[shutdown]` block the daemon booted with — the
+            // The `[shutdown]` block the daemon booted with - the
             // drain controller is a startup-only install, and the
             // receipt the reload contract owes the block.
             let shutdown_surface = crate::daemon_static_surface::ShutdownSurface::of(cfg);
             // The reload seeds the fresh parse with the identity this
-            // daemon booted with — protocol `ldp`, the startup
+            // daemon booted with - protocol `ldp`, the startup
             // router-id and local AS (flags included).
             let identity = crate::daemon_config::ReloadIdentity::from_config(cfg);
-            // The startup file's own LDP surface (file-only — flags
+            // The startup file's own LDP surface (file-only - flags
             // never enter it), captured with the same parse shape the
             // reload uses so an unedited file compares equal and never
             // raises a restart-required line.
@@ -1410,7 +1410,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             // startup file's own snapshot, so a SIGHUP that edits one
             // of those keys answers with a restart-required line
             // instead of applying nothing in silence. The BMP sender
-            // is a BGP engine construct — never on an LDP daemon.
+            // is a BGP engine construct - never on an LDP daemon.
             let surface_engines =
                 crate::daemon_static_surface::SurfaceEngines::from_protocols(&["ldp"]);
             let daemon_surface_base = config_path.as_deref().and_then(|path| {
@@ -1516,7 +1516,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
             Ok(t) => {
                 log_info!(
                     Component::Osroute,
-                    "mpls route table connected — installing LDP LSPs"
+                    "mpls route table connected - installing LDP LSPs"
                 );
                 Some(t)
             }
@@ -1542,8 +1542,8 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     // One `mio::Poll` drives every transport surface: both UDP
     // discovery sockets, the TCP listener and every session stream
     // registered readable (writable only while a partial write is
-    // parked). The poll timeout is the earliest timer deadline — the
-    // engine's own timers plus the per-interface link-Hello cadence —
+    // parked). The poll timeout is the earliest timer deadline - the
+    // engine's own timers plus the per-interface link-Hello cadence -
     // so an idle daemon sleeps in one `poll` until a datagram, a
     // connection or a timer is due instead of waking ten times a
     // second on the old 100 ms cadence. Created here so the daemon
@@ -1619,7 +1619,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
 
     // Readiness registration runs on clones of the receive endpoints;
     // the send paths keep their socket2 sockets untouched (the Babel
-    // loop's arrangement — an event on the clone is an event on the
+    // loop's arrangement - an event on the clone is an event on the
     // socket the loop drains).
     if let Ok(dup) = daemon.udp_rx.try_clone() {
         let mut mio_udp = mio::net::UdpSocket::from_std(dup);
@@ -1649,7 +1649,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     //
     // Signal latency: the loop sleeps until a deadline, so the signal
     // handler's flag needs a prod. This watcher thread peeks (never
-    // takes — `dispatch_signals` owns the consume) at the cadence
+    // takes - `dispatch_signals` owns the consume) at the cadence
     // every other daemon surface offers and wakes the poll, which
     // dispatches and acts at its head.
     {
@@ -1755,7 +1755,7 @@ pub(super) fn run_ldp_daemon(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
 /// is disabled so a speaker never feeds its own Hellos back into the
 /// engine (the engine keys adjacencies by UDP source address, and a
 /// looped-back Hello would masquerade as a foreign peer). Returns the
-/// sending endpoint (socket2 — per-send multicast egress selection)
+/// sending endpoint (socket2 - per-send multicast egress selection)
 /// and a duplicated receiving endpoint (std I/O surface).
 fn bind_ldp_udp(port: u16, interfaces: &[LdpInterface]) -> std::io::Result<(Socket, UdpSocket)> {
     let sock = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
@@ -1786,8 +1786,8 @@ fn bind_ldp_udp(port: u16, interfaces: &[LdpInterface]) -> std::io::Result<(Sock
     Ok((sock, rx))
 }
 
-/// RFC 7552 §9 (with RFC 6720): GTSM on the LDPoIPv6 session transport
-/// is recommended — FRR ldpd enforces it by default on IPv6 sessions
+/// RFC 7552 section 9 (with RFC 6720): GTSM on the LDPoIPv6 session transport
+/// is recommended - FRR ldpd enforces it by default on IPv6 sessions
 /// (`nbr_gtsm_enabled` returns true for AF_INET6), dropping session
 /// TCP packets that arrive with a hop limit below 255. Every TCP
 /// socket riding an IPv6 LDP session therefore sends with hop limit
@@ -1798,7 +1798,7 @@ fn bind_ldp_udp(port: u16, interfaces: &[LdpInterface]) -> std::io::Result<(Sock
 ///
 /// The receive-side min-TTL filter (`IPV6_MINHOPCOUNT = 255`) is the
 /// listener's job and is armed separately by `arm_listener_gtsm`
-/// after the listener is created — see the dual-stack listener
+/// after the listener is created - see the dual-stack listener
 /// setup in [`run_ldp_daemon`]. Accepted sockets inherit the
 /// filter; this function only re-arms the outbound hop limit on
 /// accepted sockets and active connectors, which the kernel does
@@ -1852,22 +1852,22 @@ fn bind_ldp_udp_v6(
     }
     let _ = sock.set_multicast_loop_v6(false);
     let _ = sock.set_multicast_if_v6(0);
-    // RFC 7552 §5.1: "LDP Link Hello packets MUST have their IPv6 Hop
-    // Limit set to 255" — the GTSM posture of RFC 5082 §3, the same
+    // RFC 7552 section 5.1: "LDP Link Hello packets MUST have their IPv6 Hop
+    // Limit set to 255" - the GTSM posture of RFC 5082 section 3, the same
     // rule the receive path below enforces on incoming link Hellos.
     // The socket default covers every multicast (link) Hello this
     // socket sends; a targeted Hello rides the unicast path with the
-    // host default, which §5.2 leaves unconstrained.
+    // host default, which section 5.2 leaves unconstrained.
     if let Err(e) = sock.set_multicast_hops_v6(255) {
         log_warn!(
             Component::Ldp,
-            "ldp IPv6 multicast hop limit 255 rejected: {e} — RFC 7552 §5.1 \
+            "ldp IPv6 multicast hop limit 255 rejected: {e} - RFC 7552 section 5.1 \
              receivers will drop our link Hellos"
         );
     }
     let rx: UdpSocket = sock.try_clone()?.into();
     rx.set_nonblocking(true)?;
-    // §5.1: check the hop limit of received link Hellos — the kernel
+    // section 5.1: check the hop limit of received link Hellos - the kernel
     // attaches it as an ancillary message (Linux; elsewhere the check
     // degrades to the source-address rules).
     let _ = arm_ttl_rx(&rx, true);
@@ -1875,7 +1875,7 @@ fn bind_ldp_udp_v6(
 }
 
 /// Pick the discovery socket a targeted-Hello datagram egresses: an
-/// IPv6 destination needs the IPv6 discovery socket (RFC 7552 §5.2 —
+/// IPv6 destination needs the IPv6 discovery socket (RFC 7552 section 5.2 -
 /// the v4 socket answers `EAFNOSUPPORT` for it), an IPv4 destination
 /// the v4 one. An IPv6 destination on a host whose IPv6 bind failed
 /// is an error the caller surfaces, never a silent drop.
@@ -1899,7 +1899,7 @@ fn targeted_discovery_socket<'a>(
 /// one-second cap, the engine's next timer (reported as milliseconds
 /// from `now_ms`) and every interface's next link-Hello due time
 /// (v4 always; v6 on the interfaces the daemon originates v6 Hellos
-/// on). A deadline already elapsed yields 0 — the loop polls again
+/// on). A deadline already elapsed yields 0 - the loop polls again
 /// immediately and services it at the head.
 fn ldp_poll_timeout(
     engine_next_ms: Option<u64>,
@@ -1925,7 +1925,7 @@ impl LdpDaemon {
     /// One head-of-loop pass: apply what arrived since the last pass
     /// (reload ops, dial completions), originate the due link Hellos,
     /// service the engine's timers, surface its events and push every
-    /// queued byte out. The receive side is event-driven — the loop's
+    /// queued byte out. The receive side is event-driven - the loop's
     /// poll burst drains the sockets that reported readiness and then
     /// returns here, so the timers the input armed and the output it
     /// produced are serviced without a sleep in between.
@@ -1934,7 +1934,7 @@ impl LdpDaemon {
         // reload closure (which pushed [`RebindOp`]s to the queue)
         // before pump() was called. Drain the queue first so the
         // engine + kernel mirror reflect the freshly-reloaded binds
-        // before any packet processing sees them — a session that
+        // before any packet processing sees them - a session that
         // comes up in `handle_events` below sees the new binds, not
         // the stale ones, and a withdrawal that fires against an old
         // label matches the engine's current state.
@@ -1951,7 +1951,7 @@ impl LdpDaemon {
     /// the engine's own timer set plus the per-interface link-Hello
     /// cadence the daemon originates (the engine schedules only the
     /// targeted Hellos). Capped at [`POLL_CAP_MS`] so a quiet daemon
-    /// still re-checks the world once a second — the wall-clock guard
+    /// still re-checks the world once a second - the wall-clock guard
     /// against a lost deadline.
     fn poll_timeout(&self, now_ms: u64) -> Duration {
         let hold_secs = match self.engine.config().link_hello_hold {
@@ -1982,7 +1982,7 @@ impl LdpDaemon {
     /// Each [`RebindOp`] is applied atomically: the engine call
     /// (`advertise_mapping` / `withdraw_mapping`), the kernel-mirror
     /// install/uninstall (Linux only) and the `binds` map update all
-    /// happen together — a failure in one (e.g. kernel mirror
+    /// happen together - a failure in one (e.g. kernel mirror
     /// install) leaves the engine state advanced but the kernel
     /// mirror behind, which is the same shape as the startup path
     /// (the daemon's contract is "best-effort install"; the engine
@@ -2003,7 +2003,7 @@ impl LdpDaemon {
             match op {
                 RebindOp::Advertise { prefix, label } => {
                     // RFC 5036 label-space discipline: the binding's
-                    // label leaves the transit allocator's pool — the
+                    // label leaves the transit allocator's pool - the
                     // reload twin of the startup seeding
                     // (`reserved_labels` in `run_ldp`). Without it a
                     // label added mid-run (explicit or auto-picked
@@ -2011,7 +2011,7 @@ impl LdpDaemon {
                     // handed to a transit FEC: one incoming label, two
                     // FECs. A transit FEC that already holds the value
                     // is displaced onto a fresh label (or withdrawn
-                    // when the range is exhausted) — the engine's
+                    // when the range is exhausted) - the engine's
                     // event pair moves the kernel mirror with it.
                     if let Some(displaced) = self.engine.reserve_binding_label(label) {
                         log_warn!(
@@ -2060,7 +2060,7 @@ impl LdpDaemon {
         // `current_binds` is the closure's source of truth and is
         // updated by the closure before pushing ops; the pump's
         // `binds` field is now in sync with it. No explicit sync
-        // here — the closure already wrote the target state to
+        // here - the closure already wrote the target state to
         // `current_binds` and we applied the diff.
     }
 
@@ -2088,8 +2088,8 @@ impl LdpDaemon {
         }
     }
 
-    /// The IPv6 twin, with the RFC 7552 §5.1 GTSM check: a link Hello
-    /// (link-local source — §5.2 reserves link-local for link
+    /// The IPv6 twin, with the RFC 7552 section 5.1 GTSM check: a link Hello
+    /// (link-local source - section 5.2 reserves link-local for link
     /// discovery) MUST carry hop limit 255 and is dropped otherwise.
     /// The hop limit is only known where the kernel exposes it
     /// (Linux); the portable fallback reports `None` and the check
@@ -2106,9 +2106,9 @@ impl LdpDaemon {
                         std::net::IpAddr::V4(v4) => IpAddr::V4(v4.octets()),
                         std::net::IpAddr::V6(v6) => normalize_v6(v6),
                     };
-                    // §5.2: link-local sources only ever carry link
-                    // Hellos, and §5.1 requires hop limit 255 on them.
-                    // Only reject on a KNOWN bad hop limit — the
+                    // section 5.2: link-local sources only ever carry link
+                    // Hellos, and section 5.1 requires hop limit 255 on them.
+                    // Only reject on a KNOWN bad hop limit - the
                     // portable fallback reports `None` and leaves the
                     // verdict to the source-address rules.
                     let link_local = match from.ip() {
@@ -2118,7 +2118,7 @@ impl LdpDaemon {
                     if link_local && hop_limit.is_some_and(|h| h != 255) {
                         log_warn!(
                             Component::Ldp,
-                            "ldp dropped IPv6 Hello from {} (hop limit {:?} != 255, RFC 7552 §5.1)",
+                            "ldp dropped IPv6 Hello from {} (hop limit {:?} != 255, RFC 7552 section 5.1)",
                             from.ip(),
                             hop_limit
                         );
@@ -2145,7 +2145,7 @@ impl LdpDaemon {
         while let Ok((stream, peer)) = self.listener.accept() {
             log_info!(Component::Ldp, "accepted connection from {}", peer);
             let _ = stream.set_nonblocking(true);
-            // RFC 7552 §9: session TCPs over IPv6 send with the GTSM
+            // RFC 7552 section 9: session TCPs over IPv6 send with the GTSM
             // hop limit (accepted sockets do not inherit the
             // listener's hop-limit option). v4-mapped endpoints are
             // IPv4 sessions, not IPv6 ones.
@@ -2174,7 +2174,7 @@ impl LdpDaemon {
                 continue;
             }
             // The accepted socket's local address fixes the session's
-            // address family (RFC 7552 §7.1); normalize v4-mapped
+            // address family (RFC 7552 section 7.1); normalize v4-mapped
             // endpoints back to IPv4.
             let local = stream
                 .local_addr()
@@ -2196,7 +2196,7 @@ impl LdpDaemon {
     /// drains the receive queue into the engine (EOF and a hard read
     /// error end the connection); a writable event pushes the parked
     /// queue of a previously stalled send. A hard write error ends
-    /// the connection the same way — the FSM and the kernel mirror
+    /// the connection the same way - the FSM and the kernel mirror
     /// unwind through the normal `SessionDown` path.
     fn conn_ready(
         &mut self,
@@ -2250,7 +2250,7 @@ impl LdpDaemon {
     }
 
     /// Register a fresh connection's stream readable under a new
-    /// token (append-only slot table — see [`CONN_TOKEN_BASE`]).
+    /// token (append-only slot table - see [`CONN_TOKEN_BASE`]).
     fn register_conn(&mut self, conn: u64, registry: &Registry) {
         let idx = self.conn_slots.len();
         self.conn_slots.push(Some(conn));
@@ -2267,7 +2267,7 @@ impl LdpDaemon {
     /// Re-arm a connection's interest after a flush pass: a parked
     /// queue needs WRITABLE (the send event flushes it); a drained
     /// queue drops it. Reregistering with the same interest is a
-    /// no-op at the epoll level, so the call is unconditional — the
+    /// no-op at the epoll level, so the call is unconditional - the
     /// same posture the BGP reactor's flush path takes.
     fn arm_conn(&mut self, conn: u64, registry: &Registry) {
         let Some(idx) = self.conn_tokens.get(&conn).copied() else {
@@ -2285,7 +2285,7 @@ impl LdpDaemon {
     }
 
     /// Tear a connection's socket down: retire its token, deregister
-    /// the stream, shut it down and drop it. No engine call — the
+    /// the stream, shut it down and drop it. No engine call - the
     /// callers decide whether the engine learns (`close_conn`) or
     /// already knows (the `CloseConnection` event it emitted itself).
     fn drop_conn_socket(&mut self, conn: u64, registry: &Registry) {
@@ -2309,15 +2309,15 @@ impl LdpDaemon {
     }
 
     /// Originate link Hellos on every interface whose hold-time third
-    /// has elapsed (§3.5.2.1). Each interface's Hello is transmitted
+    /// has elapsed (section 3.5.2.1). Each interface's Hello is transmitted
     /// with the interface as the multicast egress so the source address
     /// (and thus the adjacency) is per-link; TTL 1 keeps the discovery
     /// datagram link-local. A dual-stack interface originates both
-    /// families (RFC 7552 §5: "the LSR MUST periodically transmit both
+    /// families (RFC 7552 section 5: "the LSR MUST periodically transmit both
     /// IPv6 and IPv4 LDP Link Hellos ... using the same LDP
     /// Identifier").
     fn pump_link_hellos(&mut self, now_ms: u64) {
-        // §3.5.2: a 0 hold-time proposal selects the 15 s link
+        // section 3.5.2: a 0 hold-time proposal selects the 15 s link
         // default; the cadence follows the effective hold time, not
         // the raw 0 (which would schedule a Hello every millisecond).
         // The daemon config validation rejects 0 hold times, so this
@@ -2347,7 +2347,7 @@ impl LdpDaemon {
                 self.interfaces[idx].ifindex,
             );
             self.interfaces[idx].last_hello_ms = now_ms;
-            // The IPv6 link Hello of the same cadence (§5: transmit
+            // The IPv6 link Hello of the same cadence (section 5: transmit
             // both families on a dual-stack interface).
             if has_v6 && !v6_empty && ifindex != 0 {
                 self.engine.send_link_hello(IpAddr::V6(ALL_ROUTERS_V6));
@@ -2381,8 +2381,8 @@ impl LdpDaemon {
     /// IPv6 twin of [`transmit`](Self::transmit): multicast egress is
     /// selected per interface with IPV6_MULTICAST_IF. The hop limit of
     /// a link Hello is the socket's 255 default set at bind time
-    /// (RFC 7552 §5.1); a unicast targeted Hello keeps the host
-    /// default, which §5.2 leaves unconstrained.
+    /// (RFC 7552 section 5.1); a unicast targeted Hello keeps the host
+    /// default, which section 5.2 leaves unconstrained.
     fn transmit_v6(&self, iface: &LdpInterface, dest: &IpAddr, bytes: &[u8]) {
         let Some(tx) = self.udp_tx_v6.as_ref() else {
             return;
@@ -2433,7 +2433,7 @@ impl LdpDaemon {
                 EngineEvent::TargetedHelloRequested { source, .. } => {
                     log_info!(
                         Component::Ldp,
-                        "targeted hello requested from {} — responding",
+                        "targeted hello requested from {} - responding",
                         source
                     );
                 }
@@ -2471,7 +2471,7 @@ impl LdpDaemon {
                     self.spawn_dial(peer_id, transport_addr);
                 }
                 EngineEvent::EstablishmentBackoff { peer_id, retry_ms } => {
-                    // RFC 5036 §2.5.3: the peer rejected the
+                    // RFC 5036 section 2.5.3: the peer rejected the
                     // Initialization, so the next dial is held back.
                     log_info!(
                         Component::Ldp,
@@ -2494,7 +2494,7 @@ impl LdpDaemon {
                     self.counters
                         .sessions
                         .store(self.peers_up.len(), Ordering::Relaxed);
-                    // §3.5.9 (DU): push the local LIB to the freshly
+                    // section 3.5.9 (DU): push the local LIB to the freshly
                     // operational peer (existing peers receive a
                     // harmless re-announcement).
                     for (prefix, label) in self.binds.clone() {
@@ -2512,7 +2512,7 @@ impl LdpDaemon {
                         peer_id,
                         down_reason_label(reason),
                         if graceful {
-                            " — RFC 3478 bindings retained (stale)"
+                            " - RFC 3478 bindings retained (stale)"
                         } else {
                             ""
                         }
@@ -2524,7 +2524,7 @@ impl LdpDaemon {
                     // The learned bindings died with the session: undo
                     // the head half of the kernel mirror for this peer.
                     // With RFC 3478 graceful retention the LSPs stay
-                    // programmed — they are reverted only when the
+                    // programmed - they are reverted only when the
                     // stale bindings are actually withdrawn
                     // (MappingWithdrawn / TransitSwapRemoved).
                     #[cfg(target_os = "linux")]
@@ -2532,7 +2532,7 @@ impl LdpDaemon {
                         // The heads routed through this peer: match on
                         // its data-plane address (the same rule the
                         // installs used), not on the session transport.
-                        // Cached at AdjacencyUp — the adjacency may
+                        // Cached at AdjacencyUp - the adjacency may
                         // have expired by the time the session down
                         // event is processed.
                         let reach = self.peers_dataplane.get(&peer_id).copied();
@@ -2551,9 +2551,9 @@ impl LdpDaemon {
                 }
                 EngineEvent::CloseConnection(conn) => {
                     // Deliver any queued bytes (a fatal Notification,
-                    // RFC 5036 §3.5.1.2.7) before the FIN. The queue may
+                    // RFC 5036 section 3.5.1.2.7) before the FIN. The queue may
                     // be parked behind a full send buffer, so the final
-                    // step drains it blocking with a bounded timeout —
+                    // step drains it blocking with a bounded timeout -
                     // on the drainer thread, detached: the loop moves on
                     // and the write timeout bounds the drain.
                     self.flush_tcp(now, registry);
@@ -2619,7 +2619,7 @@ impl LdpDaemon {
                         addresses.addresses.iter().map(|a| a.to_string()).collect();
                     log_info!(
                         Component::Ldp,
-                        "address withdraw from {}: {} (RFC 5036 §3.5.6)",
+                        "address withdraw from {}: {} (RFC 5036 section 3.5.6)",
                         peer_id,
                         addrs.join(",")
                     );
@@ -2634,7 +2634,7 @@ impl LdpDaemon {
                     log_info!(
                         Component::Ldp,
                         "label abort from {} (msg-id {} request-id {}): {} \
-                         (RFC 5036 §3.5.9 — outstanding request cancel is the \
+                         (RFC 5036 section 3.5.9 - outstanding request cancel is the \
                          daemon's job)",
                         peer_id,
                         message_id,
@@ -2727,7 +2727,7 @@ impl LdpDaemon {
                 EngineEvent::TransitLabelExhausted { prefix } => {
                     log_error!(
                         Component::Ldp,
-                        "transit label range exhausted — {} gets no LSP \
+                        "transit label range exhausted - {} gets no LSP \
                          (widen [ldp] label_min/label_max)",
                         prefix
                     );
@@ -2740,7 +2740,7 @@ impl LdpDaemon {
                         peer_id
                     );
                 }
-                // `EngineEvent` is `#[non_exhaustive]` — future
+                // `EngineEvent` is `#[non_exhaustive]` - future
                 // variants land without a daemon-side handler and
                 // surface as a generic log line. The daemon does not
                 // need to act on every engine event; the embedder is
@@ -2754,8 +2754,8 @@ impl LdpDaemon {
     }
 
     /// Active role: open the TCP session transport to the peer's
-    /// advertised transport address (§2.5.2). The blocking connect
-    /// runs on a helper thread (`lr-ldp-dial`) — the 5 s connect
+    /// advertised transport address (section 2.5.2). The blocking connect
+    /// runs on a helper thread (`lr-ldp-dial`) - the 5 s connect
     /// timeout must not stall the event loop, which serves every
     /// other peer's Hellos and keepalives on the same poll. The
     /// helper wakes the poll once the result is queued, so the
@@ -2782,7 +2782,7 @@ impl LdpDaemon {
             .spawn(move || {
                 // RFC 2385: the outbound SYN must already carry the
                 // MAC, so the key rides the socket before connect(2)
-                // — `connect_auth` builds, arms and connects in one.
+                // - `connect_auth` builds, arms and connects in one.
                 // The unauthenticated posture keeps the plain
                 // `connect_timeout` the historical path used.
                 let result = if auth.is_none() {
@@ -2806,7 +2806,7 @@ impl LdpDaemon {
                 // fresh connection, which is the only correct end.
                 let _ = tx.send((peer_id, addr, result));
                 // Hand the loop the result without waiting out its
-                // poll timeout — the session bring-up (or the retry)
+                // poll timeout - the session bring-up (or the retry)
                 // continues at the next head.
                 let _ = waker.wake();
             })
@@ -2835,7 +2835,7 @@ impl LdpDaemon {
         registry: &Registry,
     ) {
         let _ = stream.set_nonblocking(true);
-        // RFC 7552 §9: an active IPv6 session connect sends with the
+        // RFC 7552 section 9: an active IPv6 session connect sends with the
         // GTSM hop limit (the SYN must pass the peer's receive-side
         // check, and FRR's listener is min-hop-count 255 by default
         // over IPv6).
@@ -2892,7 +2892,7 @@ impl LdpDaemon {
     /// under WRITABLE interest, and the socket's send event flushes it.
     /// Writing the drain straight to the socket (`write_all` on a
     /// non-blocking stream) tore a PDU at the would-block point and
-    /// discarded the rest, which RFC 5036 §1.2 forbids — the peer
+    /// discarded the rest, which RFC 5036 section 1.2 forbids - the peer
     /// cannot resynchronise a torn PDU.
     ///
     /// A hard write error means the transport is gone; the connection is
@@ -2924,7 +2924,7 @@ impl LdpDaemon {
     /// The steady-state flush is non-blocking, so at shutdown a queue
     /// that the peer's window kept parked would be dropped with the
     /// socket and the peer would never see the Shutdown Notification
-    /// (RFC 5036 §3.5.1.2.4) that tells it the sessions are going away
+    /// (RFC 5036 section 3.5.1.2.4) that tells it the sessions are going away
     /// deliberately rather than by failure. Switching each socket to
     /// blocking with a bounded write timeout delivers the queue, and a
     /// peer that stopped reading cannot stall exit past that bound.
@@ -2935,7 +2935,7 @@ impl LdpDaemon {
             .filter_map(|conn| self.flush_conn_blocking(conn, registry))
             .collect();
         // Shutdown joins the drainers: exit waits for the last
-        // Notification, bounded per connection by the write timeout —
+        // Notification, bounded per connection by the write timeout -
         // and the drains run in parallel, not one timeout each in
         // series.
         for drainer in drainers {
@@ -2946,7 +2946,7 @@ impl LdpDaemon {
     /// Blocking drain of one connection's queue, bounded by
     /// [`FINAL_FLUSH_WRITE_TIMEOUT`], off the event loop. A connection
     /// with nothing parked keeps its registration (the caller decides
-    /// its fate); one with bytes to deliver is taken out whole — the
+    /// its fate); one with bytes to deliver is taken out whole - the
     /// std socket the blocking flush needs and the mio registration
     /// are the same fd, and only one side may own it.
     ///
@@ -2957,12 +2957,12 @@ impl LdpDaemon {
     /// `lr-bgp-final-flush` pattern). The drainer receives the
     /// connection over a channel because `Builder::spawn` consumes
     /// its closure: a failed spawn would otherwise drop the
-    /// connection — and the queued Notification with it — before the
+    /// connection - and the queued Notification with it - before the
     /// loop could fall back to the inline flush.
     ///
     /// Returns the drainer's join handle when the flush was
     /// offloaded: the loop drops the handle (the thread runs
-    /// detached — the write timeout bounds its life), while the
+    /// detached - the write timeout bounds its life), while the
     /// shutdown path joins every handle before exit.
     fn flush_conn_blocking(
         &mut self,
@@ -2991,14 +2991,14 @@ impl LdpDaemon {
             });
         match drainer {
             Ok(handle) => {
-                // The send cannot fail — the receiver lives inside
+                // The send cannot fail - the receiver lives inside
                 // the thread.
                 let _ = drain_tx.send(c);
                 Some(handle)
             }
             Err(e) => {
                 // No thread could be created: degrade to the inline
-                // bounded flush rather than dropping the queue — the
+                // bounded flush rather than dropping the queue - the
                 // same single-session stall the write timeout has
                 // always bounded, just paid inline, and logged so the
                 // degradation is observable.
@@ -3037,7 +3037,7 @@ impl LdpDaemon {
     }
 
     /// Graceful shutdown: targeted Shutdown to every operational peer
-    /// (§3.5.1.2.1.4), deliver the notifications, close the sockets,
+    /// (section 3.5.1.2.1.4), deliver the notifications, close the sockets,
     /// and undo the kernel mirror (the operator restarts into a clean
     /// dataplane instead of inheriting stale LSPs).
     fn shutdown(&mut self, now: Instant, registry: &Registry) {
@@ -3051,7 +3051,7 @@ impl LdpDaemon {
         self.flush_tcp(now, registry);
         self.flush_tcp_blocking(registry);
         // Deregister what is left (the drained, parked-nothing
-        // connections) before the drop closes the fds — the same exit
+        // connections) before the drop closes the fds - the same exit
         // hygiene the BGP reactor's teardown runs.
         let conns: Vec<u64> = self.conns.keys().copied().collect();
         for conn in conns {
@@ -3115,8 +3115,8 @@ impl LdpDaemon {
 
     /// Head half: encap route pushing the peer's label toward the
     /// prefix. The gateway is the peer's *data-plane* address (see
-    /// [`Self::peer_reach`]): for a Link adjacency the Hello source —
-    /// the directly connected neighbor — not the TCP transport
+    /// [`Self::peer_reach`]): for a Link adjacency the Hello source -
+    /// the directly connected neighbor - not the TCP transport
     /// address, which is frequently a loopback (the FRR `mpls ldp
     /// router-id lo` convention) and is rejected by the kernel as an
     /// IPv4 encap gateway when it is not on-link.
@@ -3129,8 +3129,8 @@ impl LdpDaemon {
     }
 
     /// The LSP next hop toward `peer`: a Link adjacency's Hello source
-    /// (the directly connected neighbor — label mappings follow the
-    /// hop-by-hop route, RFC 5036 §2.6.1.2), else a Targeted
+    /// (the directly connected neighbor - label mappings follow the
+    /// hop-by-hop route, RFC 5036 section 2.6.1.2), else a Targeted
     /// adjacency's transport address (resolved via the FIB), else the
     /// cached data-plane address from AdjacencyUp, else the session
     /// transport bookkeeping. Mirrors `lr_ldp::LdpEngine`'s
@@ -3212,14 +3212,14 @@ impl LdpDaemon {
             return;
         };
         // Directly connected next hop: the via carries the peer's own
-        // address. A gateway means the peer is behind a router — the
+        // address. A gateway means the peer is behind a router - the
         // label was allocated for the peer's link, so routing the
         // labeled frame elsewhere would blackhole it.
         if let Some(gw) = gateway {
             if gw != nh {
                 log_warn!(
                     Component::Ldp,
-                    "transit swap for {} via routed peer {} (gateway {}) — \
+                    "transit swap for {} via routed peer {} (gateway {}) - \
                      no install (an LDP binding is only valid toward the \
                      advertising LSR)",
                     prefix,
@@ -3309,7 +3309,7 @@ fn mirror_teardown_order(
 }
 
 /// Readable label for a session-down reason (log + operator parity
-/// with the engine's §2.5.4 teardown causes).
+/// with the engine's section 2.5.4 teardown causes).
 fn down_reason_label(reason: SessionDownReason) -> &'static str {
     match reason {
         SessionDownReason::PeerNotification(_) => "notification from peer",

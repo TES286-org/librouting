@@ -27,7 +27,7 @@ pub struct OspfIfaceView {
     pub state: String,
     /// Network type name (`broadcast` / `point-to-point`).
     pub network_type: String,
-    /// Interface cost (RFC 2328 §A.2).
+    /// Interface cost (RFC 2328 section A.2).
     pub cost: u16,
     /// Router priority.
     pub priority: u8,

@@ -10,7 +10,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -262,7 +262,7 @@ pub unsafe extern "C" fn lr_ospf_packet_area_id(packet: lr_ospf_packet_t) -> u32
     )
 }
 
-/// Read the body variant tag — one of the `LR_OSPF_BODY_*` constants.
+/// Read the body variant tag - one of the `LR_OSPF_BODY_*` constants.
 /// Returns 0 on a NULL handle.
 ///
 /// # Safety
@@ -309,20 +309,21 @@ pub unsafe extern "C" fn lr_ospf_packet_free(packet: lr_ospf_packet_t) {
     )
 }
 
-// ---- OSPF packet finalize / checksum (RFC 2328 §A.1, RFC 5340 §A.1) ----
+// ---- OSPF packet finalize / checksum (RFC 2328 section A.1, RFC 5340 section
+// A.1) ----
 //
 // `lr_ospf::origination` exposes the v2 / v3 packet-finalize helpers
 // (compute + write the OSPF checksum into a pre-encoded packet) and
 // the v2 checksum verifier. These are essential for an embedder that
-// builds OSPF packets by hand — without them the packet the codec
+// builds OSPF packets by hand - without them the packet the codec
 // produces is checksum-zero, and a conformant peer rejects it.
 
-/// Finalize an OSPFv2 packet's checksum in place (RFC 2328 §A.1).
+/// Finalize an OSPFv2 packet's checksum in place (RFC 2328 section A.1).
 /// Writes the 16-bit checksum into the OSPF header (offset 12) of
 /// `bytes` and returns 1 on success, 0 on a too-short buffer (the
 /// OSPFv2 header is 24 bytes; `bytes.len()` must be at least that).
 /// A packet marked for cryptographic authentication (AuType 2) gets
-/// the checksum field written as 0 instead — RFC 2328 §D.4.3(2) —
+/// the checksum field written as 0 instead - RFC 2328 section D.4.3(2) -
 /// and the appended digest, not the checksum, carries the integrity.
 ///
 /// # Safety
@@ -363,7 +364,7 @@ pub unsafe extern "C" fn lr_ospf_finalize_v2_stream(bytes: *mut u8, len: usize) 
     )
 }
 
-/// Verify an OSPFv2 packet's checksum (RFC 2328 §A.1). Returns 1 when
+/// Verify an OSPFv2 packet's checksum (RFC 2328 section A.1). Returns 1 when
 /// the checksum is correct, 0 on a bad checksum or a too-short buffer.
 ///
 /// # Safety
@@ -382,17 +383,16 @@ pub unsafe extern "C" fn lr_ospf_v2_packet_checksum_ok(bytes: *const u8, len: us
     )
 }
 
-/// Verify an OSPFv3 packet's IPv6 upper-layer checksum (RFC 5340
-/// §A.3.1 / RFC 2460 §8.1) against the IPv6 pseudo-header observed on
-/// the wire. Returns 1 when the checksum is correct, 0 on a bad
-/// checksum, a too-short buffer (OSPFv3 header is 16 bytes), or a NULL
-/// pointer. The v3 surface mirrors [`lr_ospf_v2_packet_checksum_ok`]:
-/// embedders driving the daemon-equivalent receive path from C / C++
-/// / Go / Python call this on every received v3 packet the kernel
-/// handed them, with the IPv6 source and destination the kernel
-/// reported for the datagram, and discard frames that return 0 — the
-/// receive-side gate the codec's `decode_slice` cannot perform itself
-/// (it never sees the IPv6 header).
+/// Verify an OSPFv3 packet's IPv6 upper-layer checksum (RFC 5340 section A.3.1
+/// / RFC 2460 section 8.1) against the IPv6 pseudo-header observed on the wire.
+/// Returns 1 when the checksum is correct, 0 on a bad checksum, a too-short
+/// buffer (OSPFv3 header is 16 bytes), or a NULL pointer. The v3 surface
+/// mirrors [`lr_ospf_v2_packet_checksum_ok`]: embedders driving the
+/// daemon-equivalent receive path from C / C++ / Go / Python call this on every
+/// received v3 packet the kernel handed them, with the IPv6 source and
+/// destination the kernel reported for the datagram, and discard frames that
+/// return 0 - the receive-side gate the codec's `decode_slice` cannot perform
+/// itself (it never sees the IPv6 header).
 ///
 /// # Safety
 /// `bytes` must point to `len` readable bytes. `src` / `dst` must each
@@ -422,7 +422,7 @@ pub unsafe extern "C" fn lr_ospf_v3_packet_checksum_ok(
     )
 }
 
-/// Finalize an OSPFv3 packet's checksum in place (RFC 5340 §A.1 —
+/// Finalize an OSPFv3 packet's checksum in place (RFC 5340 section A.1 -
 /// uses the IPv6 pseudo-header carrying `src` + `dst`). Writes the
 /// 16-bit checksum into the OSPFv3 header (offset 12) and returns 1
 /// on success, 0 on a too-short buffer (OSPFv3 header is 16 bytes).
@@ -624,7 +624,8 @@ mod tests {
         assert_eq!(LR_OSPF_PACKET_LS_ACK, 5);
     }
 
-    // ---- OSPF packet finalize / checksum (RFC 2328 §A.1, RFC 5340 §A.1) ----
+    // ---- OSPF packet finalize / checksum (RFC 2328 section A.1, RFC 5340
+    // section A.1) ----
 
     #[test]
     fn ffi_finalize_v2_packet_writes_checksum() {
@@ -655,7 +656,7 @@ mod tests {
             }),
         };
         let mut bytes = OspfCodec::v2().encode_vec(&pkt).expect("encode");
-        // The header.length field is set during encode — patch it
+        // The header.length field is set during encode - patch it
         // first if needed (the codec sets it for us).
         let len = bytes.len() as u16;
         bytes[2..4].copy_from_slice(&len.to_be_bytes());
@@ -672,11 +673,11 @@ mod tests {
 
     #[test]
     fn ffi_finalize_v2_packet_rejects_too_short() {
-        // 23 bytes < 24-byte header → returns 0.
+        // 23 bytes < 24-byte header -> returns 0.
         let mut bytes = [0u8; 23];
         let rc = unsafe { lr_ospf_finalize_v2_packet(bytes.as_mut_ptr(), 23) };
         assert_eq!(rc, 0);
-        // NULL pointer → 0.
+        // NULL pointer -> 0.
         let rc = unsafe { lr_ospf_finalize_v2_packet(std::ptr::null_mut(), 24) };
         assert_eq!(rc, 0);
     }
@@ -687,7 +688,7 @@ mod tests {
         let bytes = [0u8; 23];
         let rc = unsafe { lr_ospf_v2_packet_checksum_ok(bytes.as_ptr(), 23) };
         assert_eq!(rc, 0);
-        // NULL pointer → 0.
+        // NULL pointer -> 0.
         let rc = unsafe { lr_ospf_v2_packet_checksum_ok(std::ptr::null(), 24) };
         assert_eq!(rc, 0);
     }
@@ -711,7 +712,7 @@ mod tests {
             lr_ospf_finalize_v3_packet(pkt.as_mut_ptr(), pkt.len(), src.as_ptr(), dst.as_ptr())
         };
         assert_eq!(rc, 1, "finalize must succeed on a 16-byte+ buffer");
-        // Verify against the same pseudo-header → 1.
+        // Verify against the same pseudo-header -> 1.
         let rc = unsafe {
             lr_ospf_v3_packet_checksum_ok(pkt.as_ptr(), pkt.len(), src.as_ptr(), dst.as_ptr())
         };
@@ -719,13 +720,13 @@ mod tests {
             rc, 1,
             "finalized packet must verify against its own pseudo-header"
         );
-        // A different destination → 0 (the sum no longer folds to 0).
+        // A different destination -> 0 (the sum no longer folds to 0).
         let dst2 = [0xff_u8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6];
         let rc = unsafe {
             lr_ospf_v3_packet_checksum_ok(pkt.as_ptr(), pkt.len(), src.as_ptr(), dst2.as_ptr())
         };
         assert_eq!(rc, 0, "wrong pseudo-header must fail verification");
-        // A flipped body byte → 0.
+        // A flipped body byte -> 0.
         let mut bad = pkt.clone();
         let last = bad.len() - 1;
         bad[last] ^= 0x01;
@@ -740,23 +741,23 @@ mod tests {
         let src = [0u8; 16];
         let dst = [0u8; 16];
         let bytes = [0u8; 15];
-        // Too-short buffer → 0 (v3 header is 16 bytes).
+        // Too-short buffer -> 0 (v3 header is 16 bytes).
         let rc = unsafe {
             lr_ospf_v3_packet_checksum_ok(bytes.as_ptr(), 15, src.as_ptr(), dst.as_ptr())
         };
         assert_eq!(rc, 0);
-        // NULL bytes → 0.
+        // NULL bytes -> 0.
         let rc = unsafe {
             lr_ospf_v3_packet_checksum_ok(std::ptr::null(), 16, src.as_ptr(), dst.as_ptr())
         };
         assert_eq!(rc, 0);
-        // NULL src → 0.
+        // NULL src -> 0.
         let bytes16 = [0u8; 16];
         let rc = unsafe {
             lr_ospf_v3_packet_checksum_ok(bytes16.as_ptr(), 16, std::ptr::null(), dst.as_ptr())
         };
         assert_eq!(rc, 0);
-        // NULL dst → 0.
+        // NULL dst -> 0.
         let rc = unsafe {
             lr_ospf_v3_packet_checksum_ok(bytes16.as_ptr(), 16, src.as_ptr(), std::ptr::null())
         };
@@ -798,7 +799,7 @@ mod tests {
         // stream that is 1.
         let consumed = unsafe { lr_ospf_finalize_v2_stream(bytes.as_mut_ptr(), bytes.len()) };
         assert_eq!(consumed, 1);
-        // NULL pointer → 0.
+        // NULL pointer -> 0.
         let consumed = unsafe { lr_ospf_finalize_v2_stream(std::ptr::null_mut(), 24) };
         assert_eq!(consumed, 0);
     }
@@ -808,23 +809,23 @@ mod tests {
         let mut bytes = [0u8; 16];
         let src = [0xfe_u8, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
         let dst = [0xff_u8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5];
-        // NULL bytes → 0.
+        // NULL bytes -> 0.
         let rc = unsafe {
             lr_ospf_finalize_v3_packet(std::ptr::null_mut(), 16, src.as_ptr(), dst.as_ptr())
         };
         assert_eq!(rc, 0);
-        // Too-short buffer (15 < 16) → 0.
+        // Too-short buffer (15 < 16) -> 0.
         let mut short = [0u8; 15];
         let rc = unsafe {
             lr_ospf_finalize_v3_packet(short.as_mut_ptr(), 15, src.as_ptr(), dst.as_ptr())
         };
         assert_eq!(rc, 0);
-        // NULL src → 0.
+        // NULL src -> 0.
         let rc = unsafe {
             lr_ospf_finalize_v3_packet(bytes.as_mut_ptr(), 16, std::ptr::null(), dst.as_ptr())
         };
         assert_eq!(rc, 0);
-        // NULL dst → 0.
+        // NULL dst -> 0.
         let rc = unsafe {
             lr_ospf_finalize_v3_packet(bytes.as_mut_ptr(), 16, src.as_ptr(), std::ptr::null())
         };
@@ -835,12 +836,12 @@ mod tests {
     fn ffi_finalize_v3_stream_handles_null_safely() {
         let src = [0xfe_u8, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1];
         let dst = [0xff_u8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5];
-        // NULL bytes → 0.
+        // NULL bytes -> 0.
         let consumed = unsafe {
             lr_ospf_finalize_v3_stream(std::ptr::null_mut(), 16, src.as_ptr(), dst.as_ptr())
         };
         assert_eq!(consumed, 0);
-        // NULL src → 0.
+        // NULL src -> 0.
         let mut bytes = [0u8; 16];
         let consumed = unsafe {
             lr_ospf_finalize_v3_stream(bytes.as_mut_ptr(), 16, std::ptr::null(), dst.as_ptr())

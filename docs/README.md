@@ -5,7 +5,7 @@ row that matches what you are doing right now.
 
 The workspace version lives in `[workspace.package] version` in
 `../Cargo.toml`; that file is the source of truth. The public Rust API
-and the C ABI are frozen for the 1.0 cut —
+and the C ABI are frozen for the 1.0 cut -
 [`RELEASE-PLAN.md`](RELEASE-PLAN.md) has the policy. If you are
 contributing code or documents, read [`../CONTRIBUTING.md`](../CONTRIBUTING.md)
 and [`STYLE.md`](STYLE.md) first.

@@ -1,4 +1,4 @@
-// harness.cpp — minimal C++ test that exercises the librouting.hpp RAII
+// harness.cpp - minimal C++ test that exercises the librouting.hpp RAII
 // wrapper. Mirrors the assertions in tests/ffi/harness.c but uses the C++
 // API surface so the wrapper itself is covered in CI.
 //
@@ -31,14 +31,14 @@ int main() {
     using namespace librouting;
 
     // ABI version: the header's constant and the library's runtime
-    // value must agree — the header/library skew check an embedder
+    // value must agree - the header/library skew check an embedder
     // runs at startup (LR_ABI_VERSION is generated from
     // lr_core::ABI_VERSION).
     std::uint32_t v = lr_abi_version();
     check(v != 0, "abi_version > 0");
     check(v == LR_ABI_VERSION, "header LR_ABI_VERSION matches the library");
 
-    // D5.4 encoder surface (stateless — before the router lifecycle).
+    // D5.4 encoder surface (stateless - before the router lifecycle).
     {
         auto ka = encode_keepalive();
         check(lr_bytes_len(ka.get()) == 19, "encode_keepalive is 19 bytes");
@@ -143,7 +143,7 @@ int main() {
         Bytes b_ka = drain_output(peer, ph);
         feed_input(r, h2, to_vec(b_ka).data(), to_vec(b_ka).size());
         feed_input(peer, ph, to_vec(a_ka).data(), to_vec(a_ka).size());
-        // peer goes out of scope here — its destructor must run cleanly
+        // peer goes out of scope here - its destructor must run cleanly
         // (no double-free, no leak).
     }
 
@@ -169,7 +169,7 @@ int main() {
         check(false, "set_extended_next_hop accepts canonical {1,1,2}");
     }
 
-    // MP-BGP family setter — IPv4 + IPv6 unicast.
+    // MP-BGP family setter - IPv4 + IPv6 unicast.
     try {
         set_mp_families(r, h, {{1, 1}, {2, 1}});
         check(true, "set_mp_families accepts IPv4 + IPv6 unicast");
@@ -178,7 +178,7 @@ int main() {
         check(false, "set_mp_families accepts IPv4 + IPv6 unicast");
     }
 
-    // Local address setter — IPv4 form.
+    // Local address setter - IPv4 form.
     try {
         set_local_address(r, h, {192, 0, 2, 1});
         check(true, "set_local_address accepts IPv4");
@@ -187,7 +187,7 @@ int main() {
         check(false, "set_local_address accepts IPv4");
     }
 
-    // Local address setter — IPv6 form.
+    // Local address setter - IPv6 form.
     try {
         set_local_address(r, h, {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1});
         check(true, "set_local_address accepts IPv6");
@@ -307,9 +307,9 @@ int main() {
                                         true, 0x0a000102u);
         check(ohx != 0, "add_ospf_session_ext (RAII) totally-NSSA + broadcast");
 
-        // RFC 5340 §A.3.1: the v3 Instance ID rides the ext entry
+        // RFC 5340 section A.3.1: the v3 Instance ID rides the ext entry
         // point's trailing knob (header byte 14 of every packet the
-        // session emits; 0 keeps the §4.2.2 default).
+        // session emits; 0 keeps the section 4.2.2 default).
         auto ohx3 = add_ospf_session_ext(r, OspfVersion::V3, 0x0a000001u, 4,
                                          OspfAreaKind::Normal, 0, 1500,
                                          OspfNetType::Ptp, false, 0, false, 0, 9);
@@ -349,7 +349,7 @@ int main() {
     }
 
     // ---- Policy objects RAII wrapper (ROADMAP-v3 D5.3): route
-    // handle, prefix-list, resolver + route-map — the FRR flow. ----
+    // handle, prefix-list, resolver + route-map - the FRR flow. ----
     {
         auto rt = make_route_v4({203, 0, 113, 0}, 24, Protocol::Bgp);
         check(rt != nullptr, "make_route_v4 (RAII)");
@@ -371,8 +371,8 @@ int main() {
               "ext_communities (RAII)");
         check(std::equal(ecs[0].value, ecs[0].value + 6,
                          std::array<std::uint8_t, 6>{0, 0, 0xFC, 0x00, 0, 5}.begin()),
-              "ext_communities (RAII) raw value octets (RFC 5668 §2)");
-        // The two-octet-AS form keeps the RFC 4360 §3.1 wire layout:
+              "ext_communities (RAII) raw value octets (RFC 5668 section 2)");
+        // The two-octet-AS form keeps the RFC 4360 section 3.1 wire layout:
         // rt 65000:100 encodes as 00 02 FD E8 00 00 00 64.
         auto rt2 = ext_community_two_octet_as(0x00, 0x02, 65000, 100);
         check(std::equal(rt2.value, rt2.value + 6,
@@ -476,7 +476,7 @@ int main() {
 
     // ---- ROA store RAII wrapper (RFC 6482 / RFC 6811 / RFC 8210;
     // ROADMAP-v3 D2.3): static layer replace, RTR delta batch, the
-    // three RFC 6811 §2 outcomes. ----
+    // three RFC 6811 section 2 outcomes. ----
     {
         auto store = make_roa_store();
         check(lr_roa_store_len(store.get()) == 0, "roa store starts empty");
@@ -500,7 +500,7 @@ int main() {
         // Error path: a malformed entry throws and identifies the call.
         bool threw = false;
         try {
-            e.max_length = 4; /* < prefix_len (RFC 6482 §3.3) */
+            e.max_length = 4; /* < prefix_len (RFC 6482 section 3.3) */
             roa_store_replace_static(store, {e});
         } catch (const Error& err) {
             threw = std::string(err.what()).find("replace_static") != std::string::npos;
@@ -514,13 +514,13 @@ int main() {
     // OPEN and read the variant fields; decode a NOTIFICATION and
     // read code/subcode/data; decode an UPDATE and walk NLRI. ----
     {
-        // Encode then decode a 4-byte-AS OPEN — the FFI reader must
-        // surface the real 32-bit AS (RFC 6793 §7 unwraps AS_TRANS).
+        // Encode then decode a 4-byte-AS OPEN - the FFI reader must
+        // surface the real 32-bit AS (RFC 6793 section 7 unwraps AS_TRANS).
         auto bytes = to_vec(encode_open(4'200'000'000, 180, {10, 0, 0, 1}, true));
         auto m = decode_bgp_message(bytes);
         check(message_kind(m) == BgpMessageKind::Open, "OPEN message kind");
         check(open_version(m) == 4, "OPEN version 4");
-        check(open_my_as(m) == 4'200'000'000, "OPEN my_as unwraps AS_TRANS → 4-byte AS");
+        check(open_my_as(m) == 4'200'000'000, "OPEN my_as unwraps AS_TRANS -> 4-byte AS");
         check(open_hold_time(m) == 180, "OPEN hold time");
         auto id = open_bgp_id(m);
         check(id == std::array<std::uint8_t, 4>{10, 0, 0, 1}, "OPEN bgp_id");
@@ -577,14 +577,14 @@ int main() {
         check(std::memcmp(w1.addr, prefixes[1].addr, 4) == 0 && w1.prefix_len == 25,
               "UPDATE withdrawn[1] = 198.51.100.0/25");
 
-        // KEEPALIVE — variant tag only, no fields to read.
+        // KEEPALIVE - variant tag only, no fields to read.
         auto km = decode_bgp_message(to_vec(encode_keepalive()));
         check(message_kind(km) == BgpMessageKind::Keepalive, "KEEPALIVE message kind");
 
         // RAII cleanup runs when each BgpMessage leaves scope.
     }
 
-    // ===== MP-BGP typed readers (RFC 4760) — issue #92 =====
+    // ===== MP-BGP typed readers (RFC 4760) - issue #92 =====
     //
     // The C ABI has no `lr_bgp_encode_update_mp_reach_v6` helper, so the
     // MP_REACH/MP_UNREACH UPDATEs are exercised from a hard-coded byte
@@ -653,7 +653,7 @@ int main() {
         check(threw, "MP_REACH NLRI[2] out of range throws");
     }
     {
-        // MP_UNREACH_NLRI UPDATE (RFC 4760 §4): two IPv6 NLRI entries
+        // MP_UNREACH_NLRI UPDATE (RFC 4760 section 4): two IPv6 NLRI entries
         // to withdraw (2001:db8::/64 + 2001:db8:0:1::/64).
         static const std::uint8_t mp_unreach_update[] = {
             0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
@@ -748,7 +748,7 @@ int main() {
         check(threw, "ospf_area_lsa: unknown LSA throws Error");
 
         // drain_ospf_grace_events returns an empty vector on a fresh
-        // router — no events pending.
+        // router - no events pending.
         auto gr_events = drain_ospf_grace_events(r);
         check(gr_events.empty(), "drain_ospf_grace_events: empty on fresh router");
     }
@@ -785,7 +785,7 @@ int main() {
         }
         check(threw, "rib_path_at: throws on out-of-range index");
 
-        // Originate one route — the Add-Path view should report 1
+        // Originate one route - the Add-Path view should report 1
         // path, and rib_path_at(0) should return a non-null Route.
         std::array<std::uint8_t, 4> pfx{10, 0, 0, 1};
         check(0 == lr_router_originate_v4(r.get(), pfx.data(), 24, nullptr),
@@ -794,7 +794,7 @@ int main() {
         auto route = rib_path_at(r, 0);
         check(route != nullptr, "rib_path_at(0): non-null Route");
 
-        // Flush the Loc-RIB — the shutdown hook RFC 4271 leaves to
+        // Flush the Loc-RIB - the shutdown hook RFC 4271 leaves to
         // the implementor. Idempotent: a second call sees an empty
         // Loc-RIB and queues nothing.
         flush_rib_for_shutdown(r);
@@ -825,9 +825,9 @@ int main() {
         // babel_egress_nexthops returns a non-nullopt pair for a
         // Babel session. The session was constructed with a v6 local
         // address (fe80::1), and the BabelNeighbor initial address
-        // is the local address — so before any peer is noted, the
+        // is the local address - so before any peer is noted, the
         // v6 next hop is the local v6 (peer-address fallback per
-        // RFC 8966 §3.5.3) and the v4 next hop is None.
+        // RFC 8966 section 3.5.3) and the v4 next hop is None.
         auto nexthops = babel_egress_nexthops(r, hb);
         check(nexthops.has_value(),
               "babel_egress_nexthops: Babel session returns a value");
@@ -879,7 +879,8 @@ int main() {
         check(threw, "babel_note_peer: throws on bad address length");
     }
 
-    // ---- MPLS Label / LabelStack (RFC 3032 §2.1, RFC 8277 §2.2/§2.3) ----
+    // ---- MPLS Label / LabelStack (RFC 3032 section 2.1, RFC 8277 section
+    // 2.2/section 2.3) ----
     {
         auto l = make_label(100);
         check(label_value(l) == 100, "label_value(100)");
@@ -922,7 +923,7 @@ int main() {
         check(e4[0] == 0x00 && e4[1] == 0x06 && e4[2] == 0x41 && e4[3] == 0x40,
               "label_encode_4octet(100, bottom) = 00 06 41 40");
 
-        // Stack from values — round-trip through 4-octet wire form.
+        // Stack from values - round-trip through 4-octet wire form.
         auto s = make_label_stack_from_values({16, 240, 1048575});
         check(label_stack_len(s) == 3, "label_stack_len = 3");
         check(!label_stack_is_empty(s), "label_stack not empty");
@@ -937,7 +938,7 @@ int main() {
         auto last = label_stack_at(dec, 2);
         check(last.value == 1048575, "decoded At(2).value = 1048575");
 
-        // Stack from labels — round-trip through 3-octet NLRI form.
+        // Stack from labels - round-trip through 3-octet NLRI form.
         std::vector<MplsLabelSpec> specs = {
             {16, 0, 0},
             {240, 0, 0},
@@ -990,7 +991,7 @@ int main() {
         check(all[2].value == 1048575, "label_stack_labels[2].value = 1048575");
     }
 
-    // ---- BFD Control packet (RFC 5880 §4.1) ----
+    // ---- BFD Control packet (RFC 5880 section 4.1) ----
     {
         auto p = make_bfd_packet();
         check(bfd_packet_version(p) == 1, "bfd_packet_version = 1");
@@ -1034,7 +1035,7 @@ int main() {
         check(bfd_packet_your_discriminator(dec) == 0xCAFEBABE, "decoded your_disc");
     }
 
-    // ---- BFD AuthType readers (RFC 5880 §8 IANA codes) ----
+    // ---- BFD AuthType readers (RFC 5880 section 8 IANA codes) ----
     {
         check(bfd_auth_type_expected_digest_len(bfd_auth_type::kKeyedMd5) == 16,
               "MD5 expected digest length = 16");
@@ -1178,7 +1179,7 @@ int main() {
         // Sid parse + render roundtrip.
         auto sid = parse_srv6_sid("fcbb:bb00:0:0:0:0:0:1");
         check(srv6_sid_to_string(sid) == "fcbb:bb00::1",
-              "Sid::from_str renders canonical RFC 5952 §4 form");
+              "Sid::from_str renders canonical RFC 5952 section 4 form");
         // Sid::from_octets roundtrip.
         std::array<std::uint8_t, 16> oct{};
         for (std::size_t i = 0; i < 16; ++i) oct[i] = static_cast<std::uint8_t>(i);
@@ -1278,7 +1279,7 @@ int main() {
         if (sid5) {
             auto sid5_octets = srv6_sid_octets(sid5);
             // Locator block_bytes = 6 for /48, so function index (4 BE
-            // bytes) lands at octets[6..10]. 42 = 0x2A → byte 9.
+            // bytes) lands at octets[6..10]. 42 = 0x2A -> byte 9.
             check(sid5_octets[6] == 0 && sid5_octets[9] == 42,
                   "sid_with_index places the function index in big-endian bytes 6..10");
         }
@@ -1327,11 +1328,11 @@ int main() {
 
         // first_segment / current_destination. The builder takes the
         // segments in visit order (index 0 = first visited); the wire
-        // order is the reverse (RFC 8754 §2 — Segment List[0] carries
+        // order is the reverse (RFC 8754 section 2 - Segment List[0] carries
         // the last segment of the SR Policy). `current_destination` is
-        // the WIRE Segment List[Segments Left] (RFC 8754 §4.3.1 S16);
+        // the WIRE Segment List[Segments Left] (RFC 8754 section 4.3.1 S16);
         // at the source (SL = Last Entry) that is the first segment
-        // visited — the outer DA at the sender (§4.1) — so it matches
+        // visited - the outer DA at the sender (section 4.1) - so it matches
         // first_segment here, and seg2 is what it becomes at the final
         // hop (SL = 0 names wire Segment List[0] = the last segment).
         check(srv6_srh_first_segment(srh) == seg1_octets,
@@ -1371,7 +1372,7 @@ int main() {
 
     // ===== lr-ospf: retransmit list / LSDB / LSA / external dest =====
     {
-        // Retransmit list — empty, record, contains, remove, clear,
+        // Retransmit list - empty, record, contains, remove, clear,
         // apply-acks (incl. stray-ack silent acceptance), poll timing.
         OspfRetransmitList rtx;
         check(rtx.empty(), "OspfRetransmitList starts empty");
@@ -1396,9 +1397,9 @@ int main() {
         rtx.clear();
         check(rtx.empty(), "after Clear empty = true");
 
-        // Apply-acks instance-match drain (RFC 2328 §13.7): an ack
-        // clears an entry when it names the same instance — sequence
-        // number, checksum and MaxAge class — not merely the same
+        // Apply-acks instance-match drain (RFC 2328 section 13.7): an ack
+        // clears an entry when it names the same instance - sequence
+        // number, checksum and MaxAge class - not merely the same
         // LSA identity.
         rtx.record_flood(OspfLsaHandle::make(OspfLsaHeader{
             0, 0, 1, 0xa, 0xa, 0x80000001, 0, 20}), 0);
@@ -1412,14 +1413,14 @@ int main() {
         check(rtx.contains({1, 0xb, 0xa}),
               "ApplyAcks(0xa) leaves 0xb intact");
 
-        // Stray ack — §13.7 step 5 silent acceptance.
+        // Stray ack - section 13.7 step 5 silent acceptance.
         std::vector<OspfLsaHeader> stray = {
             {0, 0, 1, 0xdead, 0xbeef, 1, 0, 20},
         };
         check(rtx.apply_acks(stray) == 0, "stray ack removes 0 entries");
         check(rtx.size() == 1, "after stray ack size = 1");
 
-        // Poll timing — at RxmtInterval the LSA retransmits.
+        // Poll timing - at RxmtInterval the LSA retransmits.
         rtx.clear();
         rtx.record_flood(OspfLsaHandle::make(OspfLsaHeader{
             0, 0, 1, 0xa, 0xa, 0x80000001, 0, 20}), 1000);
@@ -1436,7 +1437,7 @@ int main() {
         check(after.empty(),
               "Poll at 10.999s returns empty (last_sent_ms was bumped)");
 
-        // LSDB — install, get, headers, remove.
+        // LSDB - install, get, headers, remove.
         OspfLsdb db;
         check(db.empty(), "OspfLsdb starts empty");
         auto lsa2 = OspfLsaHandle::make(OspfLsaHeader{
@@ -1456,7 +1457,7 @@ int main() {
         check(db.remove({1, 0xa, 0xa}), "LSDB Remove returns true");
         check(db.empty(), "LSDB empty after Remove");
 
-        // External dest — v4 construction + setters.
+        // External dest - v4 construction + setters.
         unsigned char v4[4] = {203, 0, 113, 0};
         auto ext = OspfExternalDest::v4(v4, 24, 100,
                                         OspfExternalMetricType::Type1);
@@ -1469,7 +1470,7 @@ int main() {
         check(ext.route_tag() == 42, "ExternalDest route_tag = 42");
         check(ext.p_bit() == 1, "ExternalDest p_bit = 1");
 
-        // ExternalDest v3 — RFC 5340 §4.4.3.6.
+        // ExternalDest v3 - RFC 5340 section 4.4.3.6.
         std::array<std::uint8_t, 16> v3_pfx = {
             0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 0, 0x01};
@@ -1493,8 +1494,8 @@ int main() {
         check(pfx_out.prefix_len == 48, "V3ExternalDest prefix_len = 48");
         check(lr_core_prefix_is_ipv6(pfx_out) == 1, "V3ExternalDest prefix is IPv6");
 
-        // OSPF virtual link + redistribute lifecycle (RFC 2328 §15 +
-        // §12.4.3). Use a fresh Router so the OSPF area map is the
+        // OSPF virtual link + redistribute lifecycle (RFC 2328 section 15 +
+        // section 12.4.3). Use a fresh Router so the OSPF area map is the
         // only state. Build an OSPFv2 session through the C ABI so
         // `ospf_router_id` is set.
         {
@@ -1670,11 +1671,11 @@ int main() {
         }
 
         // ---- OSPF DR/BDR election reporting + Router-LSA flags reader ----
-        // Mirrors `DefaultRouter::set_ospf_dr_state` (RFC 2328 §9.4 step 7)
-        // and `DefaultRouter::ospf_router_lsa_flags` (RFC 2328 §A.4.2
-        // V/E/B bits). The router-LSA flags reader must report the empty
-        // (V=0, E=0, B=0) shape before any redistribution / vlink
-        // activity, and the E-bit must flip on after one v2 redistribution.
+        // Mirrors `DefaultRouter::set_ospf_dr_state` (RFC 2328 section 9.4 step
+        // 7) and `DefaultRouter::ospf_router_lsa_flags` (RFC 2328 section A.4.2
+        // V/E/B bits). The router-LSA flags reader must report the empty (V=0,
+        // E=0, B=0) shape before any redistribution / vlink activity, and the
+        // E-bit must flip on after one v2 redistribution.
         {
             auto r = make_router();
             std::uint64_t session_h = 0;
@@ -1735,23 +1736,23 @@ int main() {
             // enforce_first_as: default off.
             check(!enforce_first_as(r), "enforce_first_as default = false");
             lr_router_set_enforce_first_as(r.get(), 1);
-            check(enforce_first_as(r), "enforce_first_as(1) → true");
+            check(enforce_first_as(r), "enforce_first_as(1) -> true");
             lr_router_set_enforce_first_as(r.get(), 0);
-            check(!enforce_first_as(r), "enforce_first_as(0) → false");
+            check(!enforce_first_as(r), "enforce_first_as(0) -> false");
 
             // add_path_max_paths: default 1.
             check(add_path_max_paths(r) == 1, "add_path_max_paths default = 1");
             lr_router_set_add_path_max_paths(r.get(), 4);
-            check(add_path_max_paths(r) == 4, "set(4) → 4");
+            check(add_path_max_paths(r) == 4, "set(4) -> 4");
             lr_router_set_add_path_max_paths(r.get(), 0);
             check(add_path_max_paths(r) == 1, "set(0) clamped to 1");
 
             // roa_validate_enabled: default off.
             check(!roa_validate_enabled(r), "roa_validate default = false");
             lr_router_set_roa_validate(r.get(), 1);
-            check(roa_validate_enabled(r), "set_roa_validate(1) → true");
+            check(roa_validate_enabled(r), "set_roa_validate(1) -> true");
             lr_router_set_roa_validate(r.get(), 0);
-            check(!roa_validate_enabled(r), "set_roa_validate(0) → false");
+            check(!roa_validate_enabled(r), "set_roa_validate(0) -> false");
         }
 
         // ---- Seg6Route / Seg6LocalRoute / Seg6Netlink (issue #92) ----
@@ -1795,7 +1796,7 @@ int main() {
             check(true, "make_seg6_route(IPv4) throws");
         }
 
-        // Seg6LocalRoute — End behavior (IANA wire value 1).
+        // Seg6LocalRoute - End behavior (IANA wire value 1).
         auto local_route = make_seg6_local_route(sid.get(), 1);
         check(static_cast<bool>(local_route), "make_seg6_local_route returned non-null");
         seg6_local_route_set_if_index(local_route, 1);
@@ -1819,7 +1820,7 @@ int main() {
             check(true, "make_seg6_local_route(unknown behavior) throws");
         }
 
-        // Seg6Netlink::connect — on a kernel without SRv6 (typical
+        // Seg6Netlink::connect - on a kernel without SRv6 (typical
         // CI runner) it throws Seg6RouteErrorException with code
         // NotEnabled or Unsupported. Either is acceptable.
         try {
@@ -1848,7 +1849,7 @@ int main() {
         }
     }
 
-    // ---- RTR client RAII wrapper (RFC 8210 §6-§8): construct,
+    // ---- RTR client RAII wrapper (RFC 8210 sections 6-8): construct,
     // readers, intervals, on_connect, on_pdu_raw, step accessor for
     // roa_deltas/logs. Mirrors the FFI test in
     // crates/lr-ffi/src/rtr_client.rs. ----
@@ -1862,13 +1863,13 @@ int main() {
 
         auto [refresh, retry, expire] = c.intervals();
         check(refresh == 3600 && retry == 600 && expire == 7200,
-              "RtrClient default intervals (RFC 8210 §6)");
+              "RtrClient default intervals (RFC 8210 section 6)");
 
         c.set_intervals(100, 60, 600);
         auto [r2, re2, e2] = c.intervals();
         check(r2 == 100 && re2 == 60 && e2 == 600, "RtrClient set_intervals round-trips");
 
-        // on_connect emits a Reset Query (8 bytes, RFC 8210 §5.3).
+        // on_connect emits a Reset Query (8 bytes, RFC 8210 section 5.3).
         auto bytes = c.on_connect();
         check(bytes.size() == 8, "RtrClient on_connect emits 8-byte Reset Query");
         check(bytes[1] == 2, "RtrClient Reset Query type byte == 2");
@@ -1893,8 +1894,8 @@ int main() {
         check(snap.empty(), "RtrClient snapshot empty on fresh client");
 
         // The fresh-poll step exposes zero counts for the new
-        // attestation surfaces (RFC 8210 §5.10 Router Key and
-        // §5.11 ASPA) — the full-wire test lives in the Rust FFI
+        // attestation surfaces (RFC 8210 section 5.10 Router Key and
+        // section 5.11 ASPA) - the full-wire test lives in the Rust FFI
         // suite (`ffi_rtr_client_step_router_key_and_aspa_deltas_after_v2_sync`),
         // the C++ harness pins the empty-step shape so a regression
         // that drops a method breaks at the wrapper layer too.
@@ -2088,7 +2089,7 @@ int main() {
         out.clear_for(origin);
         check(out.empty(), "AdjRibOut empty after clear_for");
 
-        // AdjRibOut::paths_for — walk (tx_path_id, route) pairs.
+        // AdjRibOut::paths_for - walk (tx_path_id, route) pairs.
         {
             auto pr = make_route_v4({203, 0, 113, 1}, 24, Protocol::Bgp);
             out.advertise(origin, pr, 1);
@@ -2119,7 +2120,7 @@ int main() {
             out.clear_for(origin);
         }
 
-        // AdjRibOut::advertised_keys — filter by (dest, family).
+        // AdjRibOut::advertised_keys - filter by (dest, family).
         {
             auto rv4 = make_route_v4({203, 0, 113, 1}, 24, Protocol::Bgp);
             out.advertise(origin, rv4, 1);
@@ -2161,9 +2162,9 @@ int main() {
         check(mux.empty(), "RibMux empty after uninstall");
         check(!mux.uninstall(k), "RibMux uninstall (no-op)");
 
-        // RibMux::iter — walk every merged route.
+        // RibMux::iter - walk every merged route.
         {
-            check(mux.empty(), "RibMux iter — empty pre-condition");
+            check(mux.empty(), "RibMux iter - empty pre-condition");
             std::size_t n_empty = mux.iter([&](lr_route_t) {});
             check(n_empty == 0, "RibMux iter (empty) count == 0");
 
@@ -2171,7 +2172,7 @@ int main() {
             mux.install(std::move(m1));
             auto m2 = make_route_v4({10, 0, 1, 1}, 24, Protocol::Bgp);
             mux.install(std::move(m2));
-            check(mux.size() == 2, "RibMux iter — size == 2 after two installs");
+            check(mux.size() == 2, "RibMux iter - size == 2 after two installs");
 
             std::size_t n_iter = mux.iter([&](lr_route_t) {});
             check(n_iter == 2, "RibMux iter count == 2");
@@ -2188,7 +2189,7 @@ int main() {
         auto empty = std::vector<lr_route_t>{};
         check(RouteSelector::select(empty) == -1, "RouteSelector::select empty == -1");
 
-        // RouteSelector::compare — anti-symmetric comparator.
+        // RouteSelector::compare - anti-symmetric comparator.
         {
             auto cmp = RouteSelector::compare(s1.get(), s2.get());
             check(cmp == 0, "RouteSelector::compare identical routes tie");
@@ -2200,7 +2201,7 @@ int main() {
         }
 
         // ----------------------------------------------------------------
-        // Babel — RFC 8966 + RFC 8967. Mirrors the Python and Go
+        // Babel - RFC 8966 + RFC 8967. Mirrors the Python and Go
         // binding coverage of the same surface.
         // ----------------------------------------------------------------
 
@@ -2475,7 +2476,7 @@ int main() {
     }
 
     // =================================================================
-    // BgpPathAttrs — RFC 4271 §5.1 PathAttributes RAII surface.
+    // BgpPathAttrs - RFC 4271 section 5.1 PathAttributes RAII surface.
     // Mirrors the FFI tests in crates/lr-ffi/src/bgp_path.rs.
     // =================================================================
     {
@@ -2519,7 +2520,7 @@ int main() {
         check(!bgp_path_attrs_remove(a, BgpAttrType::LocalPref),
               "remove(LocalPref) twice returns false");
 
-        // insert_raw round-trip — LOCAL_PREF, flags 0x40, value 250 BE.
+        // insert_raw round-trip - LOCAL_PREF, flags 0x40, value 250 BE.
         bgp_path_attrs_insert_raw(a, 0x40, BgpAttrType::LocalPref,
                                   {0, 0, 0, 250});
         auto lp2 = bgp_path_attrs_local_pref(a);
@@ -2527,7 +2528,7 @@ int main() {
               "insert_raw LOCAL_PREF round-trip 250");
     }
 
-    // BgpPathAttrs — well-known readers absent on fresh attrs.
+    // BgpPathAttrs - well-known readers absent on fresh attrs.
     {
         auto a = make_bgp_path_attrs();
         check(!bgp_path_attrs_med(a).has_value(), "med absent");
@@ -2569,7 +2570,7 @@ int main() {
         check(!bgp_path_attrs_has_peer_source_address(a), "has_peer_source_address absent");
     }
 
-    // BgpPathAttrs — communities round-trip.
+    // BgpPathAttrs - communities round-trip.
     {
         auto a = make_bgp_path_attrs();
         std::uint32_t c = (64512u << 16) | 100u;
@@ -2592,7 +2593,7 @@ int main() {
               large[0].local_data2 == 2, "large_communities[0] == 65001:1:2");
     }
 
-    // BgpPathAttrs — OSPF / Babel / IGP / peer source address round-trips.
+    // BgpPathAttrs - OSPF / Babel / IGP / peer source address round-trips.
     {
         auto a = make_bgp_path_attrs();
         bgp_path_attrs_set_ospf_metric2(a, 123);
@@ -2651,7 +2652,7 @@ int main() {
         check(threw, "set_peer_source_address(v4 with 2 bytes) throws");
     }
 
-    // BgpPathAttrs — RFC 8277 label stack round-trip via the existing
+    // BgpPathAttrs - RFC 8277 label stack round-trip via the existing
     // MplsLabelStack RAII.
     {
         auto a = make_bgp_path_attrs();
@@ -2666,7 +2667,7 @@ int main() {
     // memory conn (issue #92). Mirrors the new sections in
     // include/librouting.hpp. ----
 
-    // IpAddress — v4 round-trip.
+    // IpAddress - v4 round-trip.
     {
         IpAddress a = IpAddress::v4({10, 0, 0, 1});
         check(a.is_ipv4(), "IpAddress v4 is_ipv4");
@@ -2678,14 +2679,14 @@ int main() {
         check(o4[0] == 10 && o4[3] == 1, "IpAddress v4 octets4");
     }
 
-    // IpAddress — v6 unspecified.
+    // IpAddress - v6 unspecified.
     {
         IpAddress a = IpAddress::v6({});
         check(a.is_ipv6(), "IpAddress v6 is_ipv6");
         check(a.is_unspecified(), "IpAddress v6 zero is_unspecified");
     }
 
-    // IpAddress — multicast detection.
+    // IpAddress - multicast detection.
     {
         IpAddress v4 = IpAddress::v4({224, 0, 0, 1});
         check(v4.is_multicast(), "IpAddress v4 224.0.0.1 is_multicast");
@@ -2696,7 +2697,7 @@ int main() {
         check(v6.is_multicast(), "IpAddress v6 ff02:: is_multicast");
     }
 
-    // IpAddress — equality.
+    // IpAddress - equality.
     {
         IpAddress a = IpAddress::v4({10, 0, 0, 1});
         IpAddress b = IpAddress::v4({10, 0, 0, 1});
@@ -2705,7 +2706,7 @@ int main() {
         check(!(a == c), "IpAddress equality (different)");
     }
 
-    // BoxedIpAddr — IPv4-mapped IPv6 round-trip.
+    // BoxedIpAddr - IPv4-mapped IPv6 round-trip.
     {
         auto a = make_boxed_ipv4({10, 0, 0, 1});
         check(static_cast<bool>(a), "make_boxed_ipv4 returns non-null");
@@ -2716,7 +2717,7 @@ int main() {
               "mapped is IPv4-mapped IPv6");
     }
 
-    // BoxedIpAddr — V6 input returns null from to_ipv4_mapped.
+    // BoxedIpAddr - V6 input returns null from to_ipv4_mapped.
     {
         std::array<std::uint8_t, 16> buf{};
         buf[0] = 0xfe;
@@ -2726,7 +2727,7 @@ int main() {
         check(!static_cast<bool>(mapped), "to_ipv4_mapped returns null for V6 input");
     }
 
-    // BoxedIpAddr — to_ipv4_unmapped inverts to_ipv4_mapped, and only
+    // BoxedIpAddr - to_ipv4_unmapped inverts to_ipv4_mapped, and only
     // the mapped form converts (the deprecated IPv4-compatible form
     // and plain V4 return an empty handle).
     {
@@ -2749,7 +2750,7 @@ int main() {
               "to_ipv4_unmapped returns null for the IPv4-compatible form");
     }
 
-    // BoxedIpAddr — make_boxed_ip_from_bytes dispatch.
+    // BoxedIpAddr - make_boxed_ip_from_bytes dispatch.
     {
         auto a = make_boxed_ip_from_bytes({10, 0, 0, 1});
         check(static_cast<bool>(a), "make_boxed_ip_from_bytes(v4)");
@@ -2762,7 +2763,7 @@ int main() {
         check(threw, "make_boxed_ip_from_bytes(bad length) throws");
     }
 
-    // CorePrefix — v4 network + contains bit-level.
+    // CorePrefix - v4 network + contains bit-level.
     {
         CorePrefix p = CorePrefix::v4({10, 0, 0, 5}, 24);
         check(p.is_ipv4(), "CorePrefix v4 is_ipv4");
@@ -2776,7 +2777,7 @@ int main() {
               "CorePrefix /24 NOT contains 10.0.1.1");
     }
 
-    // CorePrefix — contains_prefix.
+    // CorePrefix - contains_prefix.
     {
         CorePrefix outer = CorePrefix::v4({10, 0, 0, 0}, 16);
         CorePrefix inner = CorePrefix::v4({10, 0, 5, 0}, 24);
@@ -2785,7 +2786,7 @@ int main() {
         check(!outer.contains_prefix(notInner), "outer NOT contains notInner");
     }
 
-    // Asn — private + AS_TRANS + as_u16.
+    // Asn - private + AS_TRANS + as_u16.
     {
         Asn a(65001);
         check(a.value() == 65001, "Asn value");
@@ -2798,7 +2799,7 @@ int main() {
         check(big.as_u32() == 70000, "Asn 70000 as_u32 == 70000");
     }
 
-    // RouterId — round-trip.
+    // RouterId - round-trip.
     {
         RouterId r = RouterId::from_v4({10, 0, 0, 1});
         auto o = r.to_v4_bytes();
@@ -2807,7 +2808,7 @@ int main() {
         check(r.value() == r2.value(), "RouterId value equality");
     }
 
-    // Protocol helpers — bird_name + admin distance.
+    // Protocol helpers - bird_name + admin distance.
     {
         check(protocol_bird_name(protocol::bgp) == "bgp",
               "protocol_bird_name(bgp) == bgp");
@@ -2825,7 +2826,7 @@ int main() {
               "OSPF admin distance == 110");
     }
 
-    // Instant / Duration — round-trip + checked_sub.
+    // Instant / Duration - round-trip + checked_sub.
     {
         std::uint64_t i = instant_from_secs(5);
         check(instant_as_secs(i) == 5, "instant_from_secs -> instant_as_secs");
@@ -2843,7 +2844,7 @@ int main() {
         check(duration_as_millis(d) == 5000, "duration_as_millis == 5000");
     }
 
-    // RawRouteKey — with + without source.
+    // RawRouteKey - with + without source.
     {
         CorePrefix p = CorePrefix::v4({10, 0, 0, 0}, 24);
         auto k = RawRouteKey::make(p, 0x0101);
@@ -2855,14 +2856,14 @@ int main() {
         check(ks.source_prefix().is_ipv4(), "RawRouteKey source is_ipv4");
     }
 
-    // Preference — round-trip.
+    // Preference - round-trip.
     {
         Preference p(20, 100);
         check(p.admin_distance() == 20, "Preference admin_distance");
         check(p.metric() == 100, "Preference metric");
     }
 
-    // NlriFamily — all 9 constructors.
+    // NlriFamily - all 9 constructors.
     {
         check(nlri_family_ipv4_unicast().afi() == 1 &&
               nlri_family_ipv4_unicast().safi() == 1,
@@ -2885,7 +2886,7 @@ int main() {
               "bgp_ls_vpn is_bgp_ls_vpn");
     }
 
-    // NlriFamily — from_addr.
+    // NlriFamily - from_addr.
     {
         auto a = make_boxed_ipv4({10, 0, 0, 1});
         auto f = nlri_family_from_addr(a);
@@ -2918,13 +2919,13 @@ int main() {
         lsa[16] = static_cast<std::uint8_t>((cs >> 8) & 0xFF);
         lsa[17] = static_cast<std::uint8_t>(cs & 0xFF);
         check(ospf_lsa_checksum_ok(lsa), "ospf_lsa_checksum round-trip");
-        // Short LSA — checksum 0, ok false.
+        // Short LSA - checksum 0, ok false.
         std::vector<std::uint8_t> short_lsa(19, 0);
         check(ospf_lsa_checksum(short_lsa) == 0, "ospf_lsa_checksum(short) == 0");
         check(!ospf_lsa_checksum_ok(short_lsa), "ospf_lsa_checksum_ok(short) false");
     }
 
-    // ReadBuf — get_u8 / get_u16_be / chunk.
+    // ReadBuf - get_u8 / get_u16_be / chunk.
     {
         std::vector<std::uint8_t> data = {1, 2, 3, 4};
         auto rb = make_read_buf(data);
@@ -2940,7 +2941,7 @@ int main() {
         check(!empty.has_value(), "read_buf_get_u8 exhausted -> nullopt");
     }
 
-    // ReadBuf — chunk does not advance.
+    // ReadBuf - chunk does not advance.
     {
         std::vector<std::uint8_t> data = {'h', 'e', 'l', 'l', 'o'};
         auto rb = make_read_buf(data);
@@ -2950,7 +2951,7 @@ int main() {
         check(read_buf_position(rb) == 0, "read_buf_chunk does not advance");
     }
 
-    // WriteBuf — put / patch / take_bytes.
+    // WriteBuf - put / patch / take_bytes.
     {
         auto wb = make_write_buf(64);
         write_buf_put_u16_be(wb, 0);  // placeholder length
@@ -2965,7 +2966,7 @@ int main() {
         check(write_buf_position(wb) == 0, "write_buf_position reset after take");
     }
 
-    // WriteBuf — u32 / u64 BE.
+    // WriteBuf - u32 / u64 BE.
     {
         auto wb = make_write_buf(16);
         write_buf_put_u32_be(wb, 0x12345678);
@@ -2979,7 +2980,7 @@ int main() {
               "write_buf_put_u64_be == 1..8");
     }
 
-    // TimerQueue — arm + tick + cancel.
+    // TimerQueue - arm + tick + cancel.
     {
         auto tq = make_timer_queue();
         check(timer_queue_is_empty(tq), "timer_queue_is_empty");
@@ -3002,7 +3003,7 @@ int main() {
         check(timer_queue_is_empty(tq), "timer_queue_is_empty after cancel_all");
     }
 
-    // TimerQueue — periodic refires.
+    // TimerQueue - periodic refires.
     {
         auto tq = make_timer_queue();
         timer_queue_arm(tq, 0, 1, TimerSpec::periodic(100, 50));
@@ -3012,7 +3013,7 @@ int main() {
         check(f2.size() == 1 && f2[0] == 1, "periodic tick(150) fires [1]");
     }
 
-    // MemoryConn — push_input + take_input + put_output + drain_output.
+    // MemoryConn - push_input + take_input + put_output + drain_output.
     {
         auto c = make_memory_conn();
         memory_conn_push_input(c, {'h', 'e', 'l', 'l', 'o'});
@@ -3027,7 +3028,7 @@ int main() {
               "memory_conn_drain_output == 'world'");
     }
 
-    // MemoryConn — pair returns two independent conns.
+    // MemoryConn - pair returns two independent conns.
     {
         auto pr = make_memory_conn_pair();
         memory_conn_push_input(pr.first, {'f', 'o', 'o'});
@@ -3039,7 +3040,7 @@ int main() {
     }
 
     // -----------------------------------------------------------------
-    // namespace gen — auto-generated C++ RAII wrappers (issue #92).
+    // namespace gen - auto-generated C++ RAII wrappers (issue #92).
     // Every handle in the C ABI gets a `XHandle = unique_ptr<OpaqueX, XDeleter>`
     // typedef + a `make_X_new(...)` factory function. These tests exercise
     // a representative sample to confirm the generated block compiles and
@@ -3048,15 +3049,15 @@ int main() {
     {
         using namespace librouting::gen;
 
-        // BgpCommunity — value-typed constructor + readers (RFC 1997).
+        // BgpCommunity - value-typed constructor + readers (RFC 1997).
         auto c = make_bgpcommunity_new(64512, 100);
         check(static_cast<bool>(c), "gen::make_bgpcommunity_new returns non-null");
         check(asn(c) == 64512, "gen::BgpCommunity.asn() == 64512");
         check(value(c) == 100, "gen::BgpCommunity.value() == 100");
 
-        // BabelHello — value-typed constructor (RFC 8967 §2.3). The
+        // BabelHello - value-typed constructor (RFC 8967 section 2.3). The
         // per-handle readers (`lr_babel_hello_seqno` etc.) are NOT
-        // emitted as wrapper methods in the gen namespace — the C++
+        // emitted as wrapper methods in the gen namespace - the C++
         // generator emits only constructors and free functions for
         // non-handle-attached functions. Direct C ABI calls still
         // work via the handle's `.get()` accessor.
@@ -3065,18 +3066,18 @@ int main() {
         check(lr_babel_hello_seqno(h.get()) == 0xABCD,
               "lr_babel_hello_seqno(BabelHelloHandle) == 0xABCD");
 
-        // BgpCodec — no-arg constructor; handle is freed by RAII on scope exit.
+        // BgpCodec - no-arg constructor; handle is freed by RAII on scope exit.
         auto codec = make_bgpcodec_new();
         check(static_cast<bool>(codec), "gen::make_bgpcodec_new returns non-null");
 
-        // LdpLabel — value-typed constructor + reader (called via the
+        // LdpLabel - value-typed constructor + reader (called via the
         // raw C ABI; gen namespace doesn't emit handle-attached methods).
         auto lbl = make_ldplabel_new(100);
         check(static_cast<bool>(lbl), "gen::make_ldplabel_new returns non-null");
         check(lr_ldp_label_value(lbl.get()) == 100,
               "lr_ldp_label_value(LdpLabelHandle) == 100");
 
-        // Srv6Sid — uses the struct OpaqueSrv6Sid * -> lr_srv6_sid_t
+        // Srv6Sid - uses the struct OpaqueSrv6Sid * -> lr_srv6_sid_t
         // return-type normalization in abi_parse.py. Without that
         // normalization, gen_cpp would not emit the constructor and
         // this line would not compile.
@@ -3084,8 +3085,8 @@ int main() {
         auto sid = make_srv6sid_new(sid_bytes);
         check(static_cast<bool>(sid), "gen::make_srv6sid_new returns non-null");
 
-        // Router — `lr_router_new` has no parent object, so the generated
-        // deleter must call `lr_router_destroy`. A "no free — owned by
+        // Router - `lr_router_new` has no parent object, so the generated
+        // deleter must call `lr_router_destroy`. A "no free - owned by
         // parent" deleter (the pre-fix state) leaks the router and every
         // session it holds.
         {
@@ -3146,7 +3147,7 @@ int main() {
               "RouteField::RoaState is read-only");
     }
 
-    // Router goes out of scope — RAII cleanup runs.
+    // Router goes out of scope - RAII cleanup runs.
     if (failures == 0) {
         std::printf("ALL PASS\n");
         return 0;

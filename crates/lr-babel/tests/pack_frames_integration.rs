@@ -1,5 +1,5 @@
 //! Integration test: a realistic daemon-shaped announcement that
-//! exceeds RFC 8966 §4's 1496-octet body cap is split by
+//! exceeds RFC 8966 section 4's 1496-octet body cap is split by
 //! [`BabelCodec::pack_frames`] into multiple datagrams, each
 //! decodable and each preserving the protocol invariants the
 //! receiver depends on (Hello in the first, Router-Id + NextHop
@@ -40,7 +40,7 @@ fn announcement_with_routes(n_routes: u16) -> BabelFrame {
         }
         .encode(),
     ));
-    // One Router-Id group with all the routes under it — the worst
+    // One Router-Id group with all the routes under it - the worst
     // case for splitting, since every trailing frame must re-emit
     // the Router-Id.
     frame.body.push(Tlv::new(
@@ -82,10 +82,10 @@ fn large_announcement_splits_into_packet_sized_datagrams() {
             .unwrap_or_else(|e| panic!("frame {idx} failed to encode: {e:?}"));
         assert!(
             encoded.len() <= 1500,
-            "frame {idx} is {} bytes; RFC 8966 §4 caps a datagram at 1500",
+            "frame {idx} is {} bytes; RFC 8966 section 4 caps a datagram at 1500",
             encoded.len()
         );
-        // Every frame is decodable — no empty bodies, no truncations.
+        // Every frame is decodable - no empty bodies, no truncations.
         let decoded = BabelCodec::new()
             .decode_slice(&encoded)
             .expect("decode must succeed")
@@ -111,8 +111,8 @@ fn first_frame_carries_hello_and_ihu() {
         first.body.iter().any(|t| t.kind == TlvType::Ihu),
         "the first datagram of an announcement burst carries the IHU"
     );
-    // Hello/IHU do NOT appear in trailing frames — RFC 8966 §3.4/§3.5
-    // tie their cadence to the Hello interval, not to per-datagram
+    // Hello/IHU do NOT appear in trailing frames - RFC 8966 section 3.4/section
+    // 3.5 tie their cadence to the Hello interval, not to per-datagram
     // presence.
     for (idx, f) in packed.iter().enumerate().skip(1) {
         assert!(
@@ -155,7 +155,7 @@ fn trailing_update_frames_re_emit_the_next_hop() {
     let codec = BabelCodec::new();
     let packed = codec.pack_frames(&frame, MAX_BODY_LENGTH);
     // Every trailing frame that carries an Update must also carry a
-    // NextHop (AE 2 for v6) — the receiver applies a Update's next
+    // NextHop (AE 2 for v6) - the receiver applies a Update's next
     // hop from the most recent NextHop TLV *in the same packet*.
     for (idx, f) in packed.iter().enumerate().skip(1) {
         let has_update = f.body.iter().any(|t| t.kind == TlvType::Update);
@@ -176,7 +176,7 @@ fn trailing_update_frames_re_emit_the_next_hop() {
 /// The daemon groups foreign claims by origin Router-Id, so a split
 /// can land exactly before a Router-Id TLV. With the 1496-byte body
 /// budget the preamble (48 bytes) plus 80 v6 /48 Updates (18 bytes
-/// each) fills 1488 bytes and leaves 8 — the next 12-byte Router-Id
+/// each) fills 1488 bytes and leaves 8 - the next 12-byte Router-Id
 /// opens the trailing frame. That frame must still carry the NextHop
 /// for the Updates behind the Router-Id. The old packer only
 /// re-emitted it when the frame's first TLV was an Update, so BIRD
@@ -280,7 +280,7 @@ fn router_id_led_trailing_frame_still_carries_next_hop() {
 
 #[test]
 fn no_packet_is_an_empty_udp_payload() {
-    // The production bug's tcpdump signature was 'babel [|babel]' —
+    // The production bug's tcpdump signature was 'babel [|babel]' -
     // a zero-byte UDP payload on port 6696. After the split, every
     // datagram carries at least the babel header (4 bytes) plus a
     // Router-Id (or the Hello/IHU preamble in the first frame).
@@ -325,7 +325,7 @@ fn split_preserves_all_routes() {
 
 #[test]
 fn small_announcement_does_not_split() {
-    // A daemon with one route to announce must not split — the
+    // A daemon with one route to announce must not split - the
     // preamble + one Update is well under the 1496 budget.
     let frame = announcement_with_routes(1);
     let codec = BabelCodec::new();

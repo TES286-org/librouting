@@ -53,7 +53,7 @@ fn active_cfg() -> SessionConfig {
         local_id: id(1),
         role: SessionRole::Active,
         // The active role knows the passive peer up front from its
-        // Hello adjacency (§2.5.2 / §3.5.3).
+        // Hello adjacency (section 2.5.2 / section 3.5.3).
         peer: Some(id(2)),
         ..SessionConfig::default()
     }
@@ -71,7 +71,7 @@ fn passive_handshake_reaches_operational() {
     assert_eq!(s.state(), SessionState::OpenRec);
     assert!(events.is_empty());
     let out = s.drain_outgoing();
-    // Init + KeepAlive per §2.5.4 passive transition.
+    // Init + KeepAlive per section 2.5.4 passive transition.
     assert_eq!(out.len(), 2);
     assert!(matches!(out[0], LdpMessage::Initialization(_)));
     assert!(matches!(out[1], LdpMessage::KeepAlive(_)));
@@ -99,14 +99,14 @@ fn active_handshake_reaches_operational() {
     match &out[0] {
         LdpMessage::Initialization(i) => {
             // The Init's Receiver LDP Identifier identifies the
-            // passive peer's label space (RFC 5036 §3.5.3).
+            // passive peer's label space (RFC 5036 section 3.5.3).
             assert_eq!(i.params.receiver, id(2));
             assert_eq!(i.params.keepalive_time, DEFAULT_KEEPALIVE_TIME);
         }
         other => panic!("wrong message {other:?}"),
     }
 
-    // Peer's Init arrives (peer proposes keepalive 30 → min 15).
+    // Peer's Init arrives (peer proposes keepalive 30 -> min 15).
     let events = s.feed_pdu(&init_pdu(id(2), id(1), 30), now);
     assert_eq!(s.state(), SessionState::OpenRec);
     assert!(events.is_empty());
@@ -140,9 +140,9 @@ fn non_init_message_in_initialized_is_naked() {
     }
     let out = s.drain_outgoing();
     match &out[0] {
-        // The §2.5.4 NAK carries no dedicated status code; a fatal
+        // The section 2.5.4 NAK carries no dedicated status code; a fatal
         // Shutdown answers an out-of-state message (FRR ldpd's
-        // `session_shutdown(S_SHUTDOWN, …)` arms in `packet.c`), not a
+        // `session_shutdown(S_SHUTDOWN, ...)` arms in `packet.c`), not a
         // Bad Message Length that blames a length field nothing
         // validated.
         LdpMessage::Notification(n) => assert_eq!(n.status.code, StatusCode::SHUTDOWN),
@@ -152,10 +152,10 @@ fn non_init_message_in_initialized_is_naked() {
 
 #[test]
 fn fatal_notification_during_handshake_is_a_reject_not_a_nak() {
-    // RFC 5036 §3.5.1.1 / §2.5.3 step 2a: an Error Notification while
-    // the handshake is open means the peer rejected the session — the
-    // local side closes without inventing a protocol error of its own,
-    // and the down reason carries the peer's status code.
+    // RFC 5036 section 3.5.1.1 / section 2.5.3 step 2a: an Error Notification
+    // while the handshake is open means the peer rejected the session - the
+    // local side closes without inventing a protocol error of its own, and the
+    // down reason carries the peer's status code.
     let now = Instant::from_secs(0);
     let mut s = LdpSession::new(active_cfg());
     s.start(now);
@@ -199,13 +199,13 @@ fn fatal_notification_during_handshake_is_a_reject_not_a_nak() {
         }
         other => panic!("wrong down reason {other:?}"),
     }
-    // No echo of our own: §3.5.1.1 orders the echo only for a Shutdown.
+    // No echo of our own: section 3.5.1.1 orders the echo only for a Shutdown.
     assert!(s.drain_outgoing().is_empty());
 }
 
 #[test]
 fn shutdown_during_handshake_is_echoed_before_the_close() {
-    // RFC 5036 §3.5.1.1: "When an LSR receives a Shutdown message during
+    // RFC 5036 section 3.5.1.1: "When an LSR receives a Shutdown message during
     // session initialization, it SHOULD transmit a Shutdown message and
     // then close the transport connection."
     let now = Instant::from_secs(0);
@@ -243,7 +243,7 @@ fn shutdown_during_handshake_is_echoed_before_the_close() {
 
 #[test]
 fn non_fatal_notification_during_handshake_is_advisory() {
-    // §3.5.1.2.2 classifies non-fatal Notifications as advisory
+    // section 3.5.1.2.2 classifies non-fatal Notifications as advisory
     // information; the handshake stands and no answer is owed.
     let now = Instant::from_secs(0);
     let mut s = LdpSession::new(passive_cfg());
@@ -367,8 +367,8 @@ fn dod_only_speaker_rejects_du_resolution() {
     };
     let mut s = LdpSession::new(cfg);
     s.start(now);
-    // Peer proposes DU, we propose DoD → DU wins → we cannot support
-    // it → Session Rejected/Parameters Advertisement Mode.
+    // Peer proposes DU, we propose DoD -> DU wins -> we cannot support
+    // it -> Session Rejected/Parameters Advertisement Mode.
     let events = s.feed_pdu(&init_pdu(id(2), id(1), 15), now);
     assert_eq!(s.state(), SessionState::NonExistent);
     let out = s.drain_outgoing();
@@ -398,7 +398,7 @@ fn keepalive_expiry_tears_down() {
     assert!(s.is_operational());
     assert!(s.drain_outgoing().is_empty());
 
-    // Nothing received for 15s → KeepAlive Timer Expired.
+    // Nothing received for 15s -> KeepAlive Timer Expired.
     let events = s.tick(Instant::from_secs(15));
     match &events[0] {
         SessionEvent::SessionDown(SessionDownReason::KeepAliveExpired) => {}
@@ -571,7 +571,7 @@ fn established_session() -> LdpSession {
     s
 }
 
-/// §3.4.1: a message carrying a U=0 unknown TLV is answered with an
+/// section 3.4.1: a message carrying a U=0 unknown TLV is answered with an
 /// Unknown TLV notification and the entire message is ignored.
 #[test]
 fn u0_unknown_tlv_notifies_and_ignores_the_message() {
@@ -611,12 +611,12 @@ fn u0_unknown_tlv_notifies_and_ignores_the_message() {
         }
         other => panic!("wrong message {other:?}"),
     }
-    // §3.4.1: only the message is ignored; the session stays up.
+    // section 3.4.1: only the message is ignored; the session stays up.
     assert_eq!(s.state(), SessionState::Operational);
 }
 
-/// §3.4.1: a U=1 unknown TLV is silently ignored and the message
-/// processes as if the TLV did not exist — no notification.
+/// section 3.4.1: a U=1 unknown TLV is silently ignored and the message
+/// processes as if the TLV did not exist - no notification.
 #[test]
 fn u1_unknown_tlv_processes_the_message_normally() {
     let now = Instant::from_secs(0);

@@ -1,9 +1,9 @@
-//! lr-policy chain FFI — the `Policy` and `PolicyChain` opaque
+//! lr-policy chain FFI - the `Policy` and `PolicyChain` opaque
 //! handles: a C embedder pushes route-maps onto the chain and
 //! evaluates the whole sequence in one call, matching the Rust
 //! `lr_policy::{Policy, PolicyChain}` surface.
 //!
-//! Also exposes the `ApplySetError` enum (RFC 4271 §5.1.3 —
+//! Also exposes the `ApplySetError` enum (RFC 4271 section 5.1.3 -
 //! well-known attribute validation failures) so a C embedder can
 //! switch on named discriminants instead of integer return codes.
 
@@ -69,11 +69,11 @@ unsafe fn borrow_policy(p: lr_policy_t) -> Option<&'static Policy> {
 pub const LR_POLICY_VERDICT_ACCEPT: u8 = 0;
 /// The route-map chain rejected the route.
 pub const LR_POLICY_VERDICT_REJECT: u8 = 1;
-/// The route-map chain fell through with no match — the caller
+/// The route-map chain fell through with no match - the caller
 /// should consult the next policy in line.
 pub const LR_POLICY_VERDICT_CONTINUE: u8 = 2;
 
-// ---- ApplySetError enum constants (RFC 4271 §5.1.3) ----
+// ---- ApplySetError enum constants (RFC 4271 section 5.1.3) ----
 
 /// The SetAction was applied successfully.
 pub const LR_APPLY_SET_ERROR_OK: u8 = 0;
@@ -113,7 +113,7 @@ pub extern "C" fn lr_policy_chain_new() -> lr_policy_chain_t {
 }
 
 /// Push a route-map onto the chain. The route-map handle is
-/// borrowed — the caller retains ownership. Returns 0 on success,
+/// borrowed - the caller retains ownership. Returns 0 on success,
 /// `LR_ERR_NULL` (-1) on a NULL chain or NULL map handle.
 ///
 /// # Safety
@@ -141,7 +141,7 @@ pub unsafe extern "C" fn lr_policy_chain_push(
 }
 
 /// Evaluate the chain against a route. The route handle is borrowed
-/// — mutations from `SetAction` entries persist on the route. The
+/// -- mutations from `SetAction` entries persist on the route. The
 /// resolver handle is also borrowed (use `lr_resolver_new` to build
 /// one). Returns one of `LR_POLICY_VERDICT_*`, or
 /// `LR_POLICY_VERDICT_CONTINUE` (2) when the chain fell through.
@@ -264,7 +264,7 @@ pub unsafe extern "C" fn lr_policy_name(p: lr_policy_t) -> *const std::os::raw::
 }
 
 /// Borrow the policy's chain for evaluation. The returned handle is
-/// NOT owned — do not free it. Returns NULL on a NULL policy.
+/// NOT owned - do not free it. Returns NULL on a NULL policy.
 ///
 /// # Safety
 /// `p` must be a valid handle.
@@ -308,7 +308,7 @@ pub unsafe extern "C" fn lr_policy_free(p: lr_policy_t) {
 
 /// Look up the discriminant of an `ApplySetError` produced by
 /// `apply_set_checked`. Returns one of `LR_APPLY_SET_ERROR_*`. The
-/// caller passes the `SetAction` kind + the route handle — the FFI
+/// caller passes the `SetAction` kind + the route handle - the FFI
 /// applies the action via `apply_set_checked` and returns the
 /// resulting error code (or `LR_APPLY_SET_ERROR_OK` = 0 when the
 /// action succeeded).
@@ -316,15 +316,15 @@ pub unsafe extern "C" fn lr_policy_free(p: lr_policy_t) {
 /// `set_kind` is one of `LR_SET_*` (e.g. `LR_SET_LOCAL_PREF`,
 /// `LR_SET_MED`, `LR_SET_PREPEND_AS`, `LR_SET_ADD_COMMUNITY`,
 /// `LR_SET_METRIC`, `LR_SET_TAG`). The per-action arguments are
-/// passed via the `arg1` / `arg2` / `arg3` triple — see each
+/// passed via the `arg1` / `arg2` / `arg3` triple - see each
 /// `LR_SET_*` for the per-kind argument shape:
 ///
-/// - `LR_SET_LOCAL_PREF` — `arg1 = value` (u32)
-/// - `LR_SET_MED` — `arg1 = value` (u32)
-/// - `LR_SET_PREPEND_AS` — `arg1 = asn` (u32)
-/// - `LR_SET_ADD_COMMUNITY` — `arg1 = asn` (u32), `arg2 = local` (u16)
-/// - `LR_SET_METRIC` — `arg1 = value` (u32)
-/// - `LR_SET_TAG` — `arg1 = tag` (u32)
+/// - `LR_SET_LOCAL_PREF` - `arg1 = value` (u32)
+/// - `LR_SET_MED` - `arg1 = value` (u32)
+/// - `LR_SET_PREPEND_AS` - `arg1 = asn` (u32)
+/// - `LR_SET_ADD_COMMUNITY` - `arg1 = asn` (u32), `arg2 = local` (u16)
+/// - `LR_SET_METRIC` - `arg1 = value` (u32)
+/// - `LR_SET_TAG` - `arg1 = tag` (u32)
 ///
 /// `LR_SET_NEXT_HOP` is not handled here because the variant takes
 /// an `IpAddr` (16 bytes for IPv6) that does not fit into the three
@@ -431,7 +431,7 @@ mod tests {
     #[test]
     fn ffi_policy_chain_evaluate_on_empty_returns_continue() {
         let c = lr_policy_chain_new();
-        // Use a NULL route + NULL resolver — the call must return
+        // Use a NULL route + NULL resolver - the call must return
         // Continue (the safe default for "no match") rather than
         // panicking.
         let v = unsafe { lr_policy_chain_evaluate(c, std::ptr::null_mut(), std::ptr::null_mut()) };
@@ -455,7 +455,7 @@ mod tests {
             .to_str()
             .unwrap();
         assert_eq!(s, "test-policy");
-        // Borrow the chain — should be non-NULL but not owned.
+        // Borrow the chain - should be non-NULL but not owned.
         let chain = unsafe { lr_policy_chain(p) };
         assert!(!chain.is_null());
         assert_eq!(unsafe { lr_policy_chain_len(chain) }, 0);
@@ -508,7 +508,7 @@ mod tests {
 
     #[test]
     fn ffi_apply_set_checked_rejects_unknown_kind() {
-        // Use a NULL route — the function should return UNKNOWN
+        // Use a NULL route - the function should return UNKNOWN
         // before touching the route.
         let code = unsafe { lr_apply_set_checked(std::ptr::null_mut(), 99, 0, 0, 0) };
         assert_eq!(code, LR_APPLY_SET_ERROR_UNKNOWN);
@@ -516,7 +516,7 @@ mod tests {
 
     #[test]
     fn ffi_apply_set_checked_set_metric_round_trips() {
-        // SetMetric is cross-protocol and never fails — pin the new
+        // SetMetric is cross-protocol and never fails - pin the new
         // wiring so a regression that drops it returns UNKNOWN.
         let route = unsafe {
             crate::policy_objects::lr_route_new_v4(

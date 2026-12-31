@@ -37,13 +37,13 @@ pub struct OspfNeighborInfo {
     /// Neighbour Router-ID.
     pub router_id: u32,
     /// Neighbour identity on the segment (v2 interface address / v3
-    /// Router-ID, RFC 2328 §A.3.2 and RFC 5340 §4.1.2).
+    /// Router-ID, RFC 2328 section A.3.2 and RFC 5340 section 4.1.2).
     pub neighbor_ip: u32,
     /// This router's identity on the segment.
     pub our_ip: u32,
-    /// Neighbour FSM state (RFC 2328 §10.1).
+    /// Neighbour FSM state (RFC 2328 section 10.1).
     pub state: NeighborState,
-    /// Neighbour Router Priority (RFC 2328 §A.3.2).
+    /// Neighbour Router Priority (RFC 2328 section A.3.2).
     pub priority: u8,
     /// Designated Router elected on the segment.
     pub dr: u32,
@@ -58,7 +58,8 @@ pub struct BabelNeighborInfo {
     pub session: SessionHandle,
     /// Neighbour source address.
     pub address: IpAddr,
-    /// Babel Router-ID ([RFC 8966 §4.3](https://www.rfc-editor.org/rfc/rfc8966#section-4.3)).
+    /// Babel Router-ID
+    /// ([RFC 8966 section 4.3](https://www.rfc-editor.org/rfc/rfc8966#section-4.3)).
     pub router_id: [u8; 8],
     /// 16-bit Hello history (recent first).
     pub hello_map: u16,
@@ -130,7 +131,7 @@ impl DefaultRouter {
     }
 
     /// Snapshot one area's LSDB. The returned LSAs are owned clones, so
-    /// the caller can walk them after the router lock is released —
+    /// the caller can walk them after the router lock is released -
     /// the `show ospf lsadb` / `topology` / `state` renderers run SPF
     /// on the snapshot.
     pub fn ospf_area_lsas(&self, area_id: u32) -> Vec<lr_ospf::lsa::Lsa> {
@@ -228,7 +229,7 @@ impl DefaultRouter {
     }
 
     /// The best feasible route per destination on every Babel
-    /// interface — the set the runtime publishes to the Loc-RIB.
+    /// interface - the set the runtime publishes to the Loc-RIB.
     pub fn babel_best_routes(&self) -> Vec<BabelRouteInfo> {
         let mut out = Vec::new();
         for (handle, state) in &self.sessions {

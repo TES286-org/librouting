@@ -2,29 +2,28 @@
 # RFC 8212 interop test: lr-daemon's default eBGP route-exchange
 # policy against BIRD 2 (ROADMAP-v3 D10.6).
 #
-# RFC 8212 §3 (updating RFC 4271 §9.1/§9.1.3): routes from an
-# external peer without an explicit Import Policy are not eligible
-# for the decision process, and routes must not enter the Adj-RIB-Out
-# of an external peer without an explicit Export Policy. The daemon
-# enables the mode by default (`[bgp] ebgp_policy = "rfc8212"`);
-# `accept-all` restores the legacy default-accept the RFC permits as
-# a deviation (Appendix A "insecure-mode").
+# RFC 8212 section 3 (updating RFC 4271 section 9.1/section 9.1.3): routes from
+# an external peer without an explicit Import Policy are not eligible for the
+# decision process, and routes must not enter the Adj-RIB-Out of an external
+# peer without an explicit Export Policy. The daemon enables the mode by default
+# (`[bgp] ebgp_policy = "rfc8212"`); `accept-all` restores the legacy
+# default-accept the RFC permits as a deviation (Appendix A "insecure-mode").
 #
 # Topology:
 #   lr-daemon (AS64512, originates 203.0.113.0/24, connector)
-#        ↑↓ TCP on 127.0.0.1
+#        <-> TCP on 127.0.0.1
 #   BIRD 2     (AS64513, exports static 198.51.100.0/24, listener)
 #
 # BIRD's side always carries explicit policy (`import all;
-# export filter …`) so it is the RFC-compliant peer. The test
+# export filter ...`) so it is the RFC-compliant peer. The test
 # exercises lr-daemon's two modes:
 #
-#   Phase 1 — default (RFC 8212): lr-daemon has NO explicit policy.
+#   Phase 1 - default (RFC 8212): lr-daemon has NO explicit policy.
 #     BIRD must NOT learn 203.0.113.0/24 (lr-daemon's export is
 #     denied) and lr-daemon must NOT install 198.51.100.0/24
 #     (lr-daemon's import is denied).
 #
-#   Phase 2 — explicit permit-all: lr-daemon attaches permit-all
+#   Phase 2 - explicit permit-all: lr-daemon attaches permit-all
 #     route-maps on both sides. BIRD learns 203.0.113.0/24 and
 #     lr-daemon installs 198.51.100.0/24.
 #
@@ -63,8 +62,8 @@ PORT=${PORT:-$(bash tests/interop/_pick_port.sh)}
 OUT=/tmp/lr_rfc8212_bird
 rm -rf "$OUT"; mkdir -p "$OUT"
 
-# ---- BIRD config — the RFC-compliant peer. ------------------------------
-# BIRD always carries explicit policy (`import all; export filter …`)
+# ---- BIRD config - the RFC-compliant peer. ------------------------------
+# BIRD always carries explicit policy (`import all; export filter ...`)
 # so it is the side that adheres to RFC 8212 unconditionally. The
 # test exercises lr-daemon's two modes against this fixed peer.
 cat >"$OUT/bird.conf" <<EOF
@@ -102,12 +101,12 @@ BIRD_PID=$(cat "$OUT/bird.pid" 2>/dev/null || echo "")
 trap 'kill $LR_PID $BIRD_PID 2>/dev/null || true' EXIT
 sleep 1
 
-# ---- Phase 1: default (RFC 8212) — no explicit policy on lr-daemon. ------
+# ---- Phase 1: default (RFC 8212) - no explicit policy on lr-daemon. ------
 # lr-daemon starts with the default `ebgp_policy = rfc8212` and NO
 # route-maps. The startup log must carry the RFC 8212 warnings
 # ("no export route-map; announcing nothing" and "no import
 # route-map; discarding received routes").
-echo "== Phase 1: lr-daemon default (RFC 8212) — no explicit policy =="
+echo "== Phase 1: lr-daemon default (RFC 8212) - no explicit policy =="
 "$BIN" --log-target rib=debug --log-target osroute=debug --local-as 64512 --peer-as 64513 --router-id 10.0.0.1 \
     --peer "127.0.0.1:$PORT" --local-address 192.0.2.1 \
     --network 203.0.113.0/24 \
@@ -121,7 +120,7 @@ ok_warn_export=1
 ok_warn_import=1
 for i in $(seq 1 120); do
     sleep 0.25
-    if [ $ok_session -ne 0 ] && grep -qF "session #1 → Established" "$OUT/lr-phase1.log" 2>/dev/null; then
+    if [ $ok_session -ne 0 ] && grep -qF "session #1 -> Established" "$OUT/lr-phase1.log" 2>/dev/null; then
         ok_session=0
     fi
     if [ $ok_warn_export -ne 0 ] && grep -qF "no export route-map or filter; announcing nothing (RFC 8212)" "$OUT/lr-phase1.log" 2>/dev/null; then
@@ -223,41 +222,41 @@ wait 2>/dev/null || true
 # ---- Verdict. -----------------------------------------------------------
 fail=0
 
-# Phase 1 — session must have established.
+# Phase 1 - session must have established.
 if [ $ok_session -ne 0 ]; then
-    echo "FAIL: Phase 1 — BGP session did not reach Established (RFC 8212 filters routes, not transport)"
+    echo "FAIL: Phase 1 - BGP session did not reach Established (RFC 8212 filters routes, not transport)"
     fail=1
 fi
-# Phase 1 — startup warnings must have fired.
+# Phase 1 - startup warnings must have fired.
 if [ $ok_warn_export -ne 0 ]; then
-    echo "FAIL: Phase 1 — lr-daemon did not log 'no export route-map or filter; announcing nothing (RFC 8212)'"
+    echo "FAIL: Phase 1 - lr-daemon did not log 'no export route-map or filter; announcing nothing (RFC 8212)'"
     fail=1
 fi
 if [ $ok_warn_import -ne 0 ]; then
-    echo "FAIL: Phase 1 — lr-daemon did not log 'no import route-map or filter; discarding received routes (RFC 8212)'"
+    echo "FAIL: Phase 1 - lr-daemon did not log 'no import route-map or filter; discarding received routes (RFC 8212)'"
     fail=1
 fi
-# Phase 1 — BIRD must NOT have learned the route.
+# Phase 1 - BIRD must NOT have learned the route.
 if [ $phase1_bird_has_route -eq 0 ]; then
-    echo "FAIL: Phase 1 — BIRD learned 203.0.113.0/24 from a policy-less lr-daemon (RFC 8212 export deny violated)"
+    echo "FAIL: Phase 1 - BIRD learned 203.0.113.0/24 from a policy-less lr-daemon (RFC 8212 export deny violated)"
     fail=1
 fi
-# Phase 1 — lr-daemon must NOT have installed BIRD's route.
+# Phase 1 - lr-daemon must NOT have installed BIRD's route.
 if [ $phase1_lr_has_route -eq 0 ]; then
-    echo "FAIL: Phase 1 — lr-daemon installed 198.51.100.0/24 from BIRD without an import policy (RFC 8212 import deny violated)"
+    echo "FAIL: Phase 1 - lr-daemon installed 198.51.100.0/24 from BIRD without an import policy (RFC 8212 import deny violated)"
     fail=1
 fi
-# Phase 2 — explicit policy must have restored the flow.
+# Phase 2 - explicit policy must have restored the flow.
 if [ $ok_bird -ne 0 ]; then
-    echo "FAIL: Phase 2 — BIRD did not learn 203.0.113.0/24 from lr-daemon with explicit export policy"
+    echo "FAIL: Phase 2 - BIRD did not learn 203.0.113.0/24 from lr-daemon with explicit export policy"
     fail=1
 fi
 if [ $ok_lr -ne 0 ]; then
-    echo "FAIL: Phase 2 — lr-daemon did not learn 198.51.100.0/24 from BIRD with explicit import policy"
+    echo "FAIL: Phase 2 - lr-daemon did not learn 198.51.100.0/24 from BIRD with explicit import policy"
     fail=1
 fi
 
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: RFC 8212 interop — default deny (Phase 1) + explicit policy restores flow (Phase 2) against BIRD 2"
+    echo "PASS: RFC 8212 interop - default deny (Phase 1) + explicit policy restores flow (Phase 2) against BIRD 2"
 fi
 exit $fail

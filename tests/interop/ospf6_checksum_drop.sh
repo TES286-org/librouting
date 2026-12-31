@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# OSPFv3 receive-side checksum gate (RFC 5340 §A.4.3.3) e2e: one
+# OSPFv3 receive-side checksum gate (RFC 5340 section A.4.3.3) e2e: one
 # lr-daemon speaker plus a packet injector over a veth pair inside one
 # rootless user/network namespace, exercising:
 #
-#   phase 1 — a Hello whose IPv6 upper-layer checksum does not
+#   phase 1 - a Hello whose IPv6 upper-layer checksum does not
 #             verify is dropped at the receive boundary with the
 #             operator-visible warning naming the peer, and no
 #             neighbor session is created: the corrupted packet never
 #             reaches the Hello tracking (DR/BDR election bookkeeping)
 #             or the router session FSM;
-#   phase 2 — the byte-identical Hello with a correct checksum (the
+#   phase 2 - the byte-identical Hello with a correct checksum (the
 #             same pseudo-header: same source, same ff02::5
 #             destination) is processed and the neighbor session is
 #             discovered, proving the phase-1 drop was checksum-
@@ -17,7 +17,7 @@
 #
 # The stimulus cannot come from the daemon itself (its egress always
 # finalizes a correct checksum), so the injector crafts the wire bytes
-# directly — the same approach babel_send.py takes for the Babel labs.
+# directly - the same approach babel_send.py takes for the Babel labs.
 #
 # Rootless: runs inside `unshare -Urn` (CAP_NET_RAW for the v6 raw
 # sockets); skips gracefully without user namespaces or iproute2.
@@ -39,7 +39,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 not installed"; exit 0; 
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -83,9 +83,9 @@ cleanup() {
 trap cleanup EXIT
 
 # The injector: an OSPFv3 Hello from router 9.9.9.9, area 0, hello 1s
-# / dead 4s — parameter-matched to the daemon so the checksum is the
+# / dead 4s - parameter-matched to the daemon so the checksum is the
 # only difference between the two phases. `corrupt` sends it with a
-# garbage checksum field; `valid` computes the RFC 5340 §A.4.3.3
+# garbage checksum field; `valid` computes the RFC 5340 section A.4.3.3
 # checksum over the observed pseudo-header (fe80::42 -> ff02::5).
 inject() { # <corrupt|valid> <count>
     nsenter -t "$R2" -n python3 - "$1" "$2" <<'PY'
@@ -98,7 +98,7 @@ DST = socket.inet_pton(socket.AF_INET6, "ff02::5")
 
 # RFC 5340 A.3.2.1 Hello body: Interface ID(4) | Rtr Pri(1) |
 # Options(3) | HelloInterval(2) | RouterDeadInterval(2) | DR(4) |
-# BDR(4) — DR/BDR are mandatory fields, and a Hello without them is
+# BDR(4) - DR/BDR are mandatory fields, and a Hello without them is
 # malformed: the receive boundary's Hello tracking (which feeds the
 # neighbor-table gate) parses the body, so a truncated body never
 # introduces the speaker.

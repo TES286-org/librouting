@@ -8,19 +8,19 @@
 //!
 //! # Surface
 //!
-//! - `lr_mrt_decode` — decode one MRT record, return an opaque handle.
-//! - `lr_mrt_encode_peer_index_table` / `lr_mrt_encode_rib_table` —
+//! - `lr_mrt_decode` - decode one MRT record, return an opaque handle.
+//! - `lr_mrt_encode_peer_index_table` / `lr_mrt_encode_rib_table` -
 //!   encode a complete record to wire bytes.
 //! - `lr_mrt_record_*` readers: type, subtype, is_rib.
 //! - `lr_mrt_record_peer_index_table_*` / `lr_mrt_record_rib_*` / etc.
-//! - `lr_mrt_record_free` — drop the boxed record.
+//! - `lr_mrt_record_free` - drop the boxed record.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -44,7 +44,7 @@ const LR_ERR_OTHER: i32 = LrError::Other as i32;
 /// hostile count cannot abort the process inside the allocation
 /// (`panic = "abort"` makes the capacity overflow uncatchable). Each
 /// entry's `attr_len` is checked against the u16 Attribute Length
-/// field it must fit on the wire (RFC 6396 §4.3.4) — a larger value
+/// field it must fit on the wire (RFC 6396 section 4.3.4) - a larger value
 /// can never be encoded, and a hostile length would otherwise abort
 /// inside `to_vec()` on the capacity overflow.
 ///
@@ -132,7 +132,7 @@ pub const LR_MRT_RECORD_UNKNOWN: u8 = 5;
 /// allocated `lr_mrt_record_t` to `*out`. The decoder is stateful
 /// (carryover survives across calls when bytes are partial); this FFI
 /// entry creates a fresh `MrtReader` per call, so partial records
-/// return `LR_ERR_OTHER` — embedders should feed one complete record
+/// return `LR_ERR_OTHER` - embedders should feed one complete record
 /// at a time. A NULL argument returns `LR_ERR_NULL` (-1); a decode
 /// failure returns `LR_ERR_CODEC` (-5).
 ///
@@ -171,7 +171,7 @@ pub unsafe extern "C" fn lr_mrt_decode(
     )
 }
 
-/// Encode a Peer Index Table record to wire bytes (RFC 6396 §4.3 +
+/// Encode a Peer Index Table record to wire bytes (RFC 6396 section 4.3 +
 /// RFC 8050). The peer list is a flat array of `lr_mrt_peer_entry_t`
 /// passed through `peers` / `peer_count`.
 ///
@@ -207,8 +207,8 @@ pub unsafe extern "C" fn lr_mrt_encode_peer_index_table(
             } else {
                 // `peer_count` comes straight from C. The MRT Peer
                 // Index Table carries a u16 PeerCount (RFC 6396
-                // §4.3.2), and the encoder rejects a longer list
-                // after the fact — a hostile count used to reach the
+                // section 4.3.2), and the encoder rejects a longer list
+                // after the fact - a hostile count used to reach the
                 // collect() pre-allocation first and abort the
                 // process (uncatchable under `panic = "abort"`).
                 // The bound is enforced up front; the pre-allocation
@@ -250,7 +250,7 @@ pub unsafe extern "C" fn lr_mrt_encode_peer_index_table(
     )
 }
 
-/// Encode a RIB table record (RFC 6396 §4.3 + RFC 8050 subtype 2).
+/// Encode a RIB table record (RFC 6396 section 4.3 + RFC 8050 subtype 2).
 /// The entries are a flat array of `lr_mrt_rib_entry_t`.
 ///
 /// Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL argument or
@@ -625,9 +625,9 @@ pub unsafe extern "C" fn lr_mrt_rib_dump_add_peer(
     )
 }
 
-/// Add a RIB table record to the dump (RFC 6396 §4.3). The table is
+/// Add a RIB table record to the dump (RFC 6396 section 4.3). The table is
 /// built from the raw parameters the same way
-/// [`lr_mrt_encode_rib_table`] builds the wire bytes — but here the
+/// [`lr_mrt_encode_rib_table`] builds the wire bytes - but here the
 /// table is appended to the dump's in-memory list, encoded only when
 /// [`lr_mrt_rib_dump_encode`] runs.
 ///
@@ -744,8 +744,8 @@ pub unsafe extern "C" fn lr_mrt_rib_dump_free(dump: lr_mrt_rib_dump_t) {
 /// BGP4MP_MESSAGE_AS4). The result is ready for encode via the dump
 /// machinery or as a standalone record.
 ///
-/// `af` carries the MRT AFI of the addresses (RFC 6396 §4.4: `1` =
-/// IPv4, `2` = IPv6) and each address buffer must match it — 4 bytes
+/// `af` carries the MRT AFI of the addresses (RFC 6396 section 4.4: `1` =
+/// IPv4, `2` = IPv6) and each address buffer must match it - 4 bytes
 /// (or NULL/0, defaulted to the IPv4 zero address) for AFI 1, 16 bytes
 /// for AFI 2. Any other combination returns NULL and sets the
 /// last-error message, because the record's address width is derived
@@ -798,8 +798,8 @@ pub unsafe extern "C" fn lr_mrt_record_bgp4mp_message(
 /// Construct a `Bgp4MpStateChange` record (subtype
 /// BGP4MP_STATE_CHANGE_AS4). Returns an opaque handle.
 ///
-/// `af` carries the MRT AFI of the addresses (RFC 6396 §4.4: `1` =
-/// IPv4, `2` = IPv6) and each address buffer must match it — 4 bytes
+/// `af` carries the MRT AFI of the addresses (RFC 6396 section 4.4: `1` =
+/// IPv4, `2` = IPv6) and each address buffer must match it - 4 bytes
 /// (or NULL/0, defaulted to the IPv4 zero address) for AFI 1, 16 bytes
 /// for AFI 2. Any other combination returns NULL and sets the
 /// last-error message, because the record's address width is derived
@@ -856,21 +856,21 @@ unsafe fn build_bgp4mp_common(
     local_addr: *const u8,
     local_addr_len: usize,
 ) -> Option<Bgp4MpCommon> {
-    // RFC 6396 §4.4: the BGP4MP common header carries an AFI value —
-    // 1 = IPv4, 2 = IPv6 — and the reader derives each address's
+    // RFC 6396 section 4.4: the BGP4MP common header carries an AFI value -
+    // 1 = IPv4, 2 = IPv6 - and the reader derives each address's
     // width from it, so a record whose declared AFI contradicts its
     // address buffers can never round-trip. Reject the mismatch here
     // instead of storing both halves of a contradiction.
     if af != 1 && af != 2 {
         set_last_error(format!(
-            "lr_mrt_record_bgp4mp: af {af} is not an AFI value (1 = IPv4, 2 = IPv6, RFC 6396 §4.4)"
+            "lr_mrt_record_bgp4mp: af {af} is not an AFI value (1 = IPv4, 2 = IPv6, RFC 6396 section 4.4)"
         ));
         return None;
     }
     // Read one address of the family `af` names. `NULL`/length 0
     // means "no address" and keeps the IPv4 zero default the
     // constructors have always produced for it (an IPv4 record may
-    // legitimately omit addresses); an IPv6 record cannot — the zero
+    // legitimately omit addresses); an IPv6 record cannot - the zero
     // default would be an IPv4 address inside an AFI-2 record.
     unsafe fn read_addr(af: u16, addr: *const u8, len: usize, which: &str) -> Option<IpAddr> {
         if addr.is_null() || len == 0 {
@@ -1002,7 +1002,7 @@ pub unsafe extern "C" fn lr_mrt_record_peer_index_table_view_name(
 /// The `ip_addr` field of the existing `lr_mrt_peer_entry_t` struct
 /// is a borrowed `*const u8` pointing at internal storage of the
 /// decoded record. The pointer is valid until the record handle is
-/// freed — do NOT free it.
+/// freed - do NOT free it.
 ///
 /// # Safety
 /// `record` must be a valid PeerIndexTable handle. `out` must point
@@ -1115,7 +1115,7 @@ pub unsafe extern "C" fn lr_mrt_record_rib_table_summary(
 ///
 /// # Safety
 /// `record` must be a valid RibTable handle. `out` must point to a
-/// writable `lr_mrt_rib_entry_t` (the FFI struct shape — see
+/// writable `lr_mrt_rib_entry_t` (the FFI struct shape - see
 /// `lr_mrt_walk_attributes`).
 #[no_mangle]
 pub unsafe extern "C" fn lr_mrt_record_rib_table_entry_at(
@@ -1174,7 +1174,7 @@ pub unsafe extern "C" fn lr_mrt_encode_attributes(
             let Some(a) = crate::attributes::borrow_attrs(attrs) else {
                 return LR_ERR_NULL;
             };
-            // The MRT encoder borrows the Attributes immutably — no
+            // The MRT encoder borrows the Attributes immutably - no
             // cloning needed.
             let bytes = lr_mrt::encode_attributes(a);
             unsafe { *out = lr_bytes_t::from_vec(bytes) }
@@ -1252,7 +1252,7 @@ mod tests {
     /// `peer_count`, `entry_count` and each entry's `attr_len` come
     /// straight from C. The MRT Peer Index Table carries a u16
     /// PeerCount and each RIB entry a u16 Attribute Length (RFC 6396
-    /// §4.3), so a larger value can never be encoded — the collect()
+    /// section 4.3), so a larger value can never be encoded - the collect()
     /// pre-allocation used to abort on the capacity overflow
     /// (uncatchable under `panic = "abort"`) before the encoder's own
     /// bounds check could fire. The FFI gate answers the codec error
@@ -1429,7 +1429,7 @@ mod tests {
                 64513,
                 64512,
                 1,
-                1, // AFI 1 = IPv4 (RFC 6396 §4.4)
+                1, // AFI 1 = IPv4 (RFC 6396 section 4.4)
                 peer_ip.as_ptr(),
                 peer_ip.len(),
                 local_ip.as_ptr(),
@@ -1456,7 +1456,7 @@ mod tests {
                 64513,
                 64512,
                 1,
-                1, // AFI 1 = IPv4 (RFC 6396 §4.4)
+                1, // AFI 1 = IPv4 (RFC 6396 section 4.4)
                 peer_ip.as_ptr(),
                 peer_ip.len(),
                 local_ip.as_ptr(),
@@ -1476,7 +1476,7 @@ mod tests {
     #[test]
     fn ffi_bgp4mp_rejects_family_mismatch_and_short_buffers() {
         // AFI 2 (IPv6) over 4-byte buffers produced a record that
-        // claimed IPv6 on the wire but carried IPv4 addresses — the
+        // claimed IPv6 on the wire but carried IPv4 addresses - the
         // reader derives the address width from the AFI, so such a
         // record could never round-trip. The constructor rejects it.
         let v4 = [10u8, 0, 0, 2];
@@ -1515,7 +1515,7 @@ mod tests {
         assert!(r.is_null());
 
         // A buffer length that matches neither family previously
-        // fell through to the 4-byte read — for a shorter buffer that
+        // fell through to the 4-byte read - for a shorter buffer that
         // read past the caller's allocation.
         let short = [192u8, 0, 2];
         let r = unsafe {

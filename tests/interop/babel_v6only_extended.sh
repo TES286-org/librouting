@@ -11,13 +11,13 @@
 # Topology (single shared netns, two loopback pseudo-interfaces):
 #
 #   lr (router-id 172.23.10.102)
-#     ├── int6-1 (v6-only tunnel): fd00:286:11e:6::1/64, fe80::1
-#     │   ↳ static route 172.23.10.102/32 blackhole metric 10
-#     │   ↳ static route 10.127.32.0/24  blackhole metric 10
-#     │   ↳ static route fd00:286:11e:6::/64 blackhole metric 10
-#     │   ↳ static route 172.23.10.96/27 blackhole metric 10
-#     │
-#     └── BGP peers rr-hk01 (172.23.10.98), rr-de01 (172.23.10.101)
+#     +-- int6-1 (v6-only tunnel): fd00:286:11e:6::1/64, fe80::1
+#     |   -> static route 172.23.10.102/32 blackhole metric 10
+#     |   -> static route 10.127.32.0/24  blackhole metric 10
+#     |   -> static route fd00:286:11e:6::/64 blackhole metric 10
+#     |   -> static route 172.23.10.96/27 blackhole metric 10
+#     |
+#     +-- BGP peers rr-hk01 (172.23.10.98), rr-de01 (172.23.10.101)
 #         reachable only via Babel-learned routes from int6-1
 #
 # The reference side is a BIRD daemon with a Babel protocol on a peer
@@ -59,13 +59,13 @@ OUT=/tmp/lr_babel_v6only_extended
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 # Create the v6-only link: veth0a (lr side) <-> veth0b (BIRD side).
-# Only IPv6 addresses assigned — this is what makes lr's interface
+# Only IPv6 addresses assigned - this is what makes lr's interface
 # v6-only and triggers the auto-enable path.
 ip link add veth0a type veth peer name veth0b
 ip link set veth0a up
 ip link set veth0b up
 # Disable DAD on the veth pair so the link-local addresses are
-# immediately usable — otherwise the kernel marks them tentative
+# immediately usable - otherwise the kernel marks them tentative
 # for ~1 s and bind(2) returns EADDRNOTAVAIL (os error 99), which
 # is the exact failure the CI interop job saw. BIRD and babeld
 # test scripts do the same (`accept_dad=0`, `dad_transmits=0`).
@@ -86,19 +86,19 @@ ip -6 addr add fe80::1/64 dev veth0a nodad 2>/dev/null || ip -6 addr add fe80::1
 ip -6 addr add fd00:286:11e:6::1/64 dev veth0a nodad 2>/dev/null || ip -6 addr add fd00:286:11e:6::1/64 dev veth0a
 ip -6 addr add fe80::2/64 dev veth0b nodad 2>/dev/null || ip -6 addr add fe80::2/64 dev veth0b
 ip -6 addr add fd00:286:11e:6::2/64 dev veth0b nodad 2>/dev/null || ip -6 addr add fd00:286:11e:6::2/64 dev veth0b
-# Assign a dummy IPv4 address to veth0b (BIRD's side) ONLY — not to
+# Assign a dummy IPv4 address to veth0b (BIRD's side) ONLY - not to
 # veth0a (lr's side). lr's interface stays v6-only (triggering the
 # extended_next_hop auto-enable), but BIRD 2.0.x requires an IPv4
 # address on the receiving interface to accept v4-over-v6 routes
 # (RFC 5549). Without it BIRD logs 'Missing IPv4 next hop address'
 # and silently drops every IPv4 Update TLV. This is a BIRD-side
-# requirement, not a lr bug — lr correctly emits AE=1 Updates
+# requirement, not a lr bug - lr correctly emits AE=1 Updates
 # preceded by an AE=2 NextHop TLV.
 ip addr add 10.0.0.2/32 dev veth0b
 # Brief settle so the kernel finishes configuring the addresses.
 sleep 0.5
 # Add a static blackhole route to lr's own /32 (mirrors the user's
-# static-route stanza) — both v4 and v6 forms.
+# static-route stanza) - both v4 and v6 forms.
 ip route add blackhole 172.23.10.102/32 metric 10
 ip route add blackhole 10.127.32.0/24 metric 10
 ip route add blackhole fd00:286:11e:6::/64 metric 10
@@ -108,9 +108,9 @@ ip route add blackhole 172.23.10.96/27 metric 10
 # tcpdump cannot run here: inside an unprivileged user+net namespace
 # its mandatory privilege drop calls initgroups()/setgroups(), which
 # the kernel denies ("Couldn't change to 'root' ... Operation not
-# permitted") — it dies before capturing anything. pcap_sniff.py uses
-# a plain AF_PACKET raw socket, which needs only CAP_NET_RAW — a
-# capability every fresh user namespace grants — and writes the same
+# permitted") - it dies before capturing anything. pcap_sniff.py uses
+# a plain AF_PACKET raw socket, which needs only CAP_NET_RAW - a
+# capability every fresh user namespace grants - and writes the same
 # classic-pcap output babel_decode.py parses.
 python3 "$REPO/tests/interop/pcap_sniff.py" veth0a "$OUT/babel.pcap" 6696 2>"$OUT/sniff.log" &
 SNIFF_PID=$!
@@ -118,7 +118,7 @@ trap "kill $SNIFF_PID 2>/dev/null || true" EXIT
 
 # Start the reference BIRD daemon. Minimal config: Babel on veth0b,
 # listening for lr's announcements. We accept all routes.
-# Use <<EOF (not <<'EOF') so $OUT is expanded by the shell — BIRD
+# Use <<EOF (not <<'EOF') so $OUT is expanded by the shell - BIRD
 # needs the absolute path, not a shell variable.
 cat > "$OUT/bird.conf" <<EOF
 log "$OUT/bird.log" all;
@@ -150,20 +150,20 @@ for i in $(seq 1 30); do
     if [ -S "$OUT/bird.ctl" ]; then break; fi
     # Check if BIRD died early (e.g. config error).
     if ! kill -0 "$BIRD_PID" 2>/dev/null; then
-        echo "FAIL: BIRD exited early — log:"
+        echo "FAIL: BIRD exited early - log:"
         cat "$OUT/bird.log" 2>/dev/null || echo "(no log file)"
         exit 1
     fi
     sleep 0.5
 done
 if [ ! -S "$OUT/bird.ctl" ]; then
-    echo "FAIL: BIRD control socket did not appear — log:"
+    echo "FAIL: BIRD control socket did not appear - log:"
     cat "$OUT/bird.log" 2>/dev/null || echo "(no log file)"
     exit 1
 fi
 
 # Start lr-daemon. The babel interface pattern matches 'veth0a' (or any
-# 'veth*' — we use 'veth*' to also exercise the glob path).
+# 'veth*' - we use 'veth*' to also exercise the glob path).
 cat > "$OUT/lr.lr" <<'EOF'
 protocol "babel";
 bgp {
@@ -250,9 +250,9 @@ done
 
 # Phase 3: wait for Babel convergence.
 echo "=== Waiting for Babel convergence (max 30s) ==="
-# BIRD 2.x uses 'show babel routes', BIRD 3.x uses 'show babel entries' —
+# BIRD 2.x uses 'show babel routes', BIRD 3.x uses 'show babel entries' -
 # try both. The adjacency and the v6 routes are HARD requirements; the
-# v4-over-v6 (RFC 9229 AE 4) routes are asserted on BIRD >= 3 — BIRD 2.x
+# v4-over-v6 (RFC 9229 AE 4) routes are asserted on BIRD >= 3 - BIRD 2.x
 # has no AE 4 support (silently ignored, no datagram abort) so there the
 # emission is pcap-verified instead.
 BIRD_VERSION=$(birdc -s "$OUT/bird.ctl" show status 2>/dev/null | grep -oE "BIRD [0-9]+\.[0-9]+" | head -1 || true)
@@ -301,7 +301,7 @@ if [ "$BIRD_MAJOR" -ge 3 ] 2>/dev/null; then
     done
     echo "PASS: BIRD learned the v4-over-v6 routes (AE 4, RFC 9229)"
 else
-    echo "NOTE: BIRD 2 has no AE 4 support — the v4-over-v6 emission is pcap-verified below"
+    echo "NOTE: BIRD 2 has no AE 4 support - the v4-over-v6 emission is pcap-verified below"
 fi
 
 # Phase 4: stop the daemons and analyse the pcap.
@@ -325,7 +325,7 @@ echo "$DECODED" | grep -q "fe80:0000:0000:0000:0000:0000:0000:0001:6696" \
 echo "PASS: lr emitted Babel packets on the v6-only link"
 
 # HARD: the v4 routes ride the AE 4 (IPv4-via-IPv6, RFC 9229 2.4)
-# encoding — the form BIRD 3 and babeld accept. The previous
+# encoding - the form BIRD 3 and babeld accept. The previous
 # AE 1 + AE 2-NextHop pairing made BIRD abort the whole datagram
 # ("Update must have next hop"), which is what the old soft-SKIP hid.
 LR_AE4=$(echo "$DECODED" | grep "fe80:0000:0000:0000:0000:0000:0000:0001:6696" | grep "Update(ae=v4via6 172.23.10.102/32" || true)

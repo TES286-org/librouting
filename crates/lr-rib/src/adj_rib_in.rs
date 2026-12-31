@@ -1,4 +1,4 @@
-//! Adj-RIB-In — pre-policy routes received from peers.
+//! Adj-RIB-In - pre-policy routes received from peers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
@@ -17,28 +17,28 @@ type IndexEntry = (RouteKey, RouteOrigin, u32);
 /// negotiated Add-Path may advertise several paths to the same prefix,
 /// distinguished by their path identifiers. For single-path operation
 /// every identifier is 0, so the map degenerates to one entry per
-/// `(origin, key)` — exactly the pre-Add-Path behaviour.
+/// `(origin, key)` - exactly the pre-Add-Path behaviour.
 ///
 /// The primary ordering answers session-scoped questions in one
-/// `range` walk — every path of one origin is contiguous
+/// `range` walk - every path of one origin is contiguous
 /// ([`iter_origin`], [`mutate_origin`], [`clear_for`]). The
 /// secondary index answers the prefix-scoped questions the primary
 /// ordering cannot: the paths of one prefix are scattered across the
 /// origin-ordered map, so re-selecting one prefix
-/// ([`iter_key`]) would otherwise scan the whole table — and a
+/// ([`iter_key`]) would otherwise scan the whole table - and a
 /// full-table convergence re-selects every prefix, which made the
-/// whole convergence O(R²). One index entry per path
-/// (`size_of::<IndexEntry>()` bytes — RouteKey 40 + RouteOrigin 16 +
+/// whole convergence O(R^2). One index entry per path
+/// (`size_of::<IndexEntry>()` bytes - RouteKey 40 + RouteOrigin 16 +
 /// path id 4, padded to 64; the test module pins the number so the
 /// comment cannot rot again) plus the set node's share, no per-key
-/// allocation — keeps both orders without duplicating a route.
+/// allocation - keeps both orders without duplicating a route.
 #[derive(Default)]
 pub struct AdjRibIn {
     inner: BTreeMap<(RouteOrigin, RouteKey, u32), Route>,
     by_key: BTreeSet<IndexEntry>,
     /// Live path count per origin, maintained by every mutation path so
     /// [`AdjRibIn::len_for_origin`] answers a session's Adj-RIB-In size
-    /// without walking the origin's whole slice — a metrics poll that
+    /// without walking the origin's whole slice - a metrics poll that
     /// counted the range visited every path of every session once per
     /// scrape.
     origin_counts: BTreeMap<RouteOrigin, usize>,
@@ -118,7 +118,7 @@ impl AdjRibIn {
     /// derived `(prefix, family, source)` ordering, in which every IPv6
     /// prefix sorts above every IPv4 one. A range bounded at an
     /// IPv4-unicast ceiling would therefore hide a peer's IPv6,
-    /// labelled-unicast and source-specific routes — breaking session
+    /// labelled-unicast and source-specific routes - breaking session
     /// teardown, soft reconfiguration and GR/LLGR retention for
     /// multi-family peers. Bounding with the absolute RouteKey extremes
     /// instead covers every key of the origin.
@@ -136,13 +136,13 @@ impl AdjRibIn {
     }
 
     /// Every route for one route key, across every origin, in
-    /// `(origin, path_id)` order — the candidate set the decision
+    /// `(origin, path_id)` order - the candidate set the decision
     /// process re-selects a prefix from. Index-backed: one `range`
     /// walk over the key's slot plus a primary-map descent per path,
-    /// not the whole Adj-RIB-In. The previous shape — a full
-    /// `iter_all().filter(key)` scan — visited every route of every
+    /// not the whole Adj-RIB-In. The previous shape - a full
+    /// `iter_all().filter(key)` scan - visited every route of every
     /// peer to re-select one prefix, which made a full-table
-    /// convergence O(R²).
+    /// convergence O(R^2).
     pub fn iter_key<'a>(&'a self, key: &'a RouteKey) -> impl Iterator<Item = &'a Route> + 'a {
         self.by_key
             .range(index_slot(key))
@@ -151,7 +151,7 @@ impl AdjRibIn {
             })
     }
 
-    /// Whether any origin contributed a path for `key` — a presence
+    /// Whether any origin contributed a path for `key` - a presence
     /// check for callers that only branch: one descent to the key's
     /// slot instead of driving [`iter_key`] to exhaustion.
     pub fn contains_key(&self, key: &RouteKey) -> bool {
@@ -163,7 +163,7 @@ impl AdjRibIn {
     /// `(origin, key, path_id)` ordering, so the cost is the paths
     /// of that prefix rather than the whole Adj-RIB-In. Used by the
     /// PATHS-LIMIT ingress cap
-    /// (draft-ietf-idr-addpath-paths-limit-00 §3).
+    /// (draft-ietf-idr-addpath-paths-limit-00 section 3).
     pub fn paths_len_for(&self, origin: RouteOrigin, key: &RouteKey) -> usize {
         self.inner
             .range((origin, key.clone(), u32::MIN)..=(origin, key.clone(), u32::MAX))
@@ -171,24 +171,24 @@ impl AdjRibIn {
     }
 
     /// Mutate every route contributed by `origin`. The closure returns the
-    /// replacement route, or `None` to remove it. Used by the graceful
-    /// restart / LLGR retention logic to mark or purge retained routes in
-    /// place (RFC 4724 §4, RFC 9494 §4.2). Returns the number of routes
+    /// replacement route, or `None` to remove it. Used by the graceful restart
+    /// / LLGR retention logic to mark or purge retained routes in place (RFC
+    /// 4724 section 4, RFC 9494 section 4.2). Returns the number of routes
     /// removed.
     ///
     /// The closure is contractually expected to preserve the route's
-    /// `(origin, key, path_id)` identity — only the route content (its
+    /// `(origin, key, path_id)` identity - only the route content (its
     /// attributes, metric, age) may change. The map key tuple is rebuilt
     /// from the original `origin` parameter and the route's own
     /// `key` / `path_id`, so a closure that mutates those fields would
     /// drop the route under its old identity and re-insert it under a
-    /// new one — but no current caller does that.
+    /// new one - but no current caller does that.
     ///
     /// Performance: the (origin, key, path_id) ordering keeps every
     /// key for one origin contiguous in the BTreeMap, so a single
     /// `range` walk collects exactly the matching keys. The previous
     /// `keys().filter()` implementation was O(N) over the *whole*
-    /// Adj-RIB-In on every GR / LLGR pass — a full-table peer
+    /// Adj-RIB-In on every GR / LLGR pass - a full-table peer
     /// restart paid 800k iterations to find ~10k matching keys.
     pub fn mutate_origin<F>(&mut self, origin: RouteOrigin, mut f: F) -> usize
     where
@@ -222,7 +222,7 @@ impl AdjRibIn {
     }
 
     /// Iterate each origin that contributed to a key once, in origin
-    /// order. Reads the secondary index — the previous shape scanned
+    /// order. Reads the secondary index - the previous shape scanned
     /// the whole primary map (`keys().filter()`) to answer a
     /// prefix-scoped question, the same class of walk the index
     /// exists to avoid.
@@ -255,7 +255,7 @@ impl AdjRibIn {
         self.origin_counts.clear();
     }
     /// Drop every route `origin` contributed. Range-bounded to the
-    /// origin's slot in the (origin, key, path_id) ordering — the old
+    /// origin's slot in the (origin, key, path_id) ordering - the old
     /// `keys().filter()` shape scanned the whole Adj-RIB-In to clear
     /// one peer's slice of it.
     pub fn clear_for(&mut self, origin: RouteOrigin) {
@@ -330,8 +330,8 @@ mod tests {
     }
 
     /// `iter_key` must return exactly the paths `iter_all().filter()`
-    /// returned — the same routes, in the same `(origin, path_id)`
-    /// order — across Add-Path identifiers and multiple origins.
+    /// returned - the same routes, in the same `(origin, path_id)`
+    /// order - across Add-Path identifiers and multiple origins.
     #[test]
     fn iter_key_matches_the_flat_map_view() {
         let mut rib = AdjRibIn::new();
@@ -387,7 +387,7 @@ mod tests {
         assert!(rib.contains_key(&k));
         rib.withdraw(a, &k, 0);
         assert!(rib.contains_key(&k), "b still contributes");
-        // The last contributor leaves — the key's bucket goes too.
+        // The last contributor leaves - the key's bucket goes too.
         rib.withdraw(b, &k, 0);
         assert!(!rib.contains_key(&k));
         assert_eq!(rib.iter_key(&k).count(), 0);
@@ -405,8 +405,8 @@ mod tests {
         assert!(!rib.contains_key(&k));
     }
 
-    /// `mutate_origin` removing routes must keep the index exact —
-    /// the GR / LLGR retention pass (RFC 4724 §4, RFC 9494 §4.2)
+    /// `mutate_origin` removing routes must keep the index exact -
+    /// the GR / LLGR retention pass (RFC 4724 section 4, RFC 9494 section 4.2)
     /// purges one origin's stale paths through it.
     #[test]
     fn mutate_origin_removal_keeps_the_index_exact() {
@@ -564,7 +564,7 @@ mod tests {
         assert_eq!(rib.origins_for(&key).collect::<Vec<_>>(), [second]);
     }
 
-    /// `paths_len_for` counts exactly one origin's paths for one key —
+    /// `paths_len_for` counts exactly one origin's paths for one key -
     /// the PATHS-LIMIT ingress cap reads it per prefix.
     #[test]
     fn paths_len_for_counts_only_the_requested_key() {
@@ -609,7 +609,7 @@ mod tests {
         let o = RouteOrigin { proto: 0, peer: 1 };
         // IPv4 unicast.
         rib.feed_pre_policy(o, route([203, 0, 113, 0], 24, o, 0));
-        // IPv6 unicast — sorts above every IPv4 key.
+        // IPv6 unicast - sorts above every IPv4 key.
         rib.feed_pre_policy(
             o,
             route_in(
@@ -662,9 +662,9 @@ mod tests {
     }
 
     /// `mutate_origin` must touch only the routes of one origin across
-    /// every family — the (origin, key, path_id) range bounds cover v4,
+    /// every family - the (origin, key, path_id) range bounds cover v4,
     /// v6 and labelled-unicast keys alike. Exercises the GR / LLGR
-    /// retention path (RFC 4724 §4, RFC 9494 §4.2).
+    /// retention path (RFC 4724 section 4, RFC 9494 section 4.2).
     #[test]
     fn mutate_origin_only_touches_one_origin_across_families() {
         let mut rib = AdjRibIn::new();

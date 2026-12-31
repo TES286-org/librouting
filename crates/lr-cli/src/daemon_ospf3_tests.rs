@@ -121,7 +121,7 @@ fn srv6_origination_full_attributes() {
 
 #[test]
 fn lan_end_x_base_masks_host_bits() {
-    // /96: the low 32 bits clear — the Router-ID argument slot.
+    // /96: the low 32 bits clear - the Router-ID argument slot.
     assert_eq!(
         mask_lan_base("2001:db8:a:1:ffff:ffff:ffff:ffff/96", &[])
             .unwrap()
@@ -167,10 +167,10 @@ fn lan_end_x_base_masks_host_bits() {
 
 #[test]
 fn e_router_links_broadcast_carries_9_1_and_9_2() {
-    // A BDR's transit link (§A.4.3 type 2): Full with the DR
-    // 3.3.3.3 and the DR-Others 4.4.4.4 + 5.5.5.5. RFC 9513 §9:
-    // the plain End.X (§9.1) covers the DR adjacency, one LAN
-    // End.X (§9.2) per DR-Other, all riding the same link.
+    // A BDR's transit link (section A.4.3 type 2): Full with the DR
+    // 3.3.3.3 and the DR-Others 4.4.4.4 + 5.5.5.5. RFC 9513 section 9:
+    // the plain End.X (section 9.1) covers the DR adjacency, one LAN
+    // End.X (section 9.2) per DR-Other, all riding the same link.
     let links = vec![lr_ospf::lsa::v3::V3RouterLink {
         link_type: LINK_TYPE_TRANSIT,
         metric: 10,
@@ -191,14 +191,14 @@ fn e_router_links_broadcast_carries_9_1_and_9_2() {
     let out = e_router_links(&links, &end_x_by_if, &lan_end_x_by_if);
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].link_type, LINK_TYPE_TRANSIT);
-    // §9.1: one plain End.X, the configured SID verbatim.
+    // section 9.1: one plain End.X, the configured SID verbatim.
     let plain = lr_ospf::lsa::srv6::walk_end_x_sub_tlvs(&out[0].sub_tlvs);
     assert_eq!(plain.len(), 1);
     assert_eq!(plain[0].sid, v6_octets("2001:db8:a:1::100"));
     assert_eq!(plain[0].behavior, 5); // End.X (RFC 8986)
     assert_eq!(plain[0].algorithm, 0);
     assert_eq!(plain[0].flags, 0);
-    // §9.2: one LAN End.X per neighbor, the SID derived as
+    // section 9.2: one LAN End.X per neighbor, the SID derived as
     // base | Router-ID (the RID fills the low 32 bits).
     let lan = lr_ospf::lsa::srv6::walk_lan_end_x_sub_tlvs(&out[0].sub_tlvs);
     assert_eq!(lan.len(), 2);
@@ -207,8 +207,8 @@ fn e_router_links_broadcast_carries_9_1_and_9_2() {
     assert_eq!(lan[0].behavior, 5);
     assert_eq!(lan[1].neighbor_router_id, 0x0505_0505);
     assert_eq!(lan[1].sid, v6_octets("2001:db8:a:1:ffff::505:505"));
-    // The §9.1 sub-TLV precedes the §9.2 instances on the wire
-    // (type 31 before 32 in emission order; the §9.1 instance is
+    // The section 9.1 sub-TLV precedes the section 9.2 instances on the wire
+    // (type 31 before 32 in emission order; the section 9.1 instance is
     // 4 + 24 = 28 octets, 4-aligned, so the LAN form starts at
     // 28).
     let t = u16::from_be_bytes([out[0].sub_tlvs[0], out[0].sub_tlvs[1]]);
@@ -219,9 +219,9 @@ fn e_router_links_broadcast_carries_9_1_and_9_2() {
 
 #[test]
 fn e_router_links_dr_has_no_9_1_dr_adjacency() {
-    // The DR describes itself (§A.4.3 self-referential shape): it
-    // has no adjacency to a DR, so no §9.1 sub-TLV — only the
-    // §9.2 LAN End.X per Full neighbor (BDR + DR-Others).
+    // The DR describes itself (section A.4.3 self-referential shape): it
+    // has no adjacency to a DR, so no section 9.1 sub-TLV - only the
+    // section 9.2 LAN End.X per Full neighbor (BDR + DR-Others).
     let links = vec![lr_ospf::lsa::v3::V3RouterLink {
         link_type: LINK_TYPE_TRANSIT,
         metric: 10,
@@ -249,7 +249,7 @@ fn e_router_links_dr_has_no_9_1_dr_adjacency() {
 
 #[test]
 fn e_router_links_p2p_keeps_the_plain_form() {
-    // A p2p link (§A.4.3 type 1) with the §9.1 SID configured:
+    // A p2p link (section A.4.3 type 1) with the section 9.1 SID configured:
     // exactly one plain End.X, no LAN forms.
     let links = vec![lr_ospf::lsa::v3::V3RouterLink {
         link_type: LINK_TYPE_POINTTOPOINT,
@@ -268,12 +268,12 @@ fn e_router_links_p2p_keeps_the_plain_form() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 7166 OSPFv3 authentication trailer — daemon wiring
+// RFC 7166 OSPFv3 authentication trailer - daemon wiring
 // ---------------------------------------------------------------------------
 
 /// Build a minimal OSPFv3 packet (16-byte header + 4-byte Hello body
 /// tail to round it up to the v3 header length). The body shape itself
-/// does not matter for the auth tests — the MAC is computed over the
+/// does not matter for the auth tests - the MAC is computed over the
 /// packet bytes verbatim (with the checksum field zeroed), so any
 /// 16+ byte v3-shaped buffer round-trips.
 fn minimal_v3_packet() -> Vec<u8> {
@@ -289,7 +289,7 @@ fn minimal_v3_packet() -> Vec<u8> {
     h
 }
 
-/// `OspfV3AuthState::None` is the default — `is_active()` returns
+/// `OspfV3AuthState::None` is the default - `is_active()` returns
 /// false, and both `apply_ospf_v3_auth` and `authenticated_ospf_v3_packet` are
 /// no-ops (apply returns false so the caller falls through to the
 /// finalize path; verify returns true so the caller accepts the
@@ -297,7 +297,7 @@ fn minimal_v3_packet() -> Vec<u8> {
 #[test]
 fn ospf_v3_auth_state_default_is_null() {
     let mut state = OspfV3AuthState::default();
-    assert!(!state.is_active(), "default is NullAuth — not active");
+    assert!(!state.is_active(), "default is NullAuth - not active");
     let mut bytes = minimal_v3_packet();
     let applied = apply_ospf_v3_auth(&mut state, &mut bytes, [0u8; 16]);
     assert!(!applied, "NullAuth apply is a no-op (returns false)");
@@ -319,7 +319,7 @@ fn build_ospf_v3_auth_maps_config_to_state() {
     let mut cfg = DaemonConfig::with_defaults();
     cfg.protocol = "ospf".to_string();
     cfg.ospf_version = "v3".to_string();
-    // Default: no `[ospf.auth]` block → None.
+    // Default: no `[ospf.auth]` block -> None.
     let state = build_ospf_v3_auth(&cfg);
     assert!(matches!(state, OspfV3AuthState::None));
 
@@ -359,7 +359,7 @@ fn build_ospf_v3_auth_maps_config_to_state() {
 /// (16-octet fixed header + 32-byte SHA-256 digest = 48 octets) and
 /// zeroes the OSPFv3 header checksum (offset 12..14). The OSPF
 /// length at offset 2..4 stays at the body length (the trailer is
-/// NOT counted — RFC 7166 §4.2).
+/// NOT counted - RFC 7166 section 4.2).
 #[test]
 fn apply_ospf_v3_auth_appends_trailer_and_zeros_checksum() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -379,15 +379,15 @@ fn apply_ospf_v3_auth_appends_trailer_and_zeros_checksum() {
     assert_eq!(
         bytes.len(),
         body_len + 48,
-        "trailer appended (RFC 7166 §4.1)"
+        "trailer appended (RFC 7166 section 4.1)"
     );
     // Checksum field zeroed (offset 12..14).
-    assert_eq!(&bytes[12..14], &[0u8, 0u8], "checksum zeroed (§4.2)");
+    assert_eq!(&bytes[12..14], &[0u8, 0u8], "checksum zeroed (section 4.2)");
     // OSPF length stays at the body length.
     let ospf_len = u16::from_be_bytes([bytes[2], bytes[3]]) as usize;
     assert_eq!(
         ospf_len, body_len,
-        "OSPF length excludes the trailer (§4.2)"
+        "OSPF length excludes the trailer (section 4.2)"
     );
     // The trailer's Auth Type = 1 (HMAC), Auth Data Len = 48 (entire
     // trailer), SA ID = 7 (from key_id).
@@ -407,7 +407,7 @@ fn apply_ospf_v3_auth_appends_trailer_and_zeros_checksum() {
 
 /// `apply_ospf_v3_auth` advances the crypto_seq on every call so
 /// successive packets carry strictly larger sequence numbers
-/// (RFC 7166 §4.6 anti-replay).
+/// (RFC 7166 section 4.6 anti-replay).
 #[test]
 fn apply_ospf_v3_auth_advances_seq_monotonically() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -451,7 +451,7 @@ fn apply_ospf_v3_auth_advances_seq_monotonically() {
 /// and source IPv6 address are configured. The round-trip mirrors
 /// what two daemons on a link would see: the sender signs with its
 /// link-local, the receiver verifies with the peer's link-local
-/// (the same address — the packet's source).
+/// (the same address - the packet's source).
 #[test]
 fn apply_ospf_v3_auth_then_verify_roundtrip() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -473,8 +473,8 @@ fn apply_ospf_v3_auth_then_verify_roundtrip() {
 }
 
 /// A packet signed with one key fails verification when the verifier
-/// is configured with a different key — the MAC mismatch is the
-/// security boundary (RFC 7166 §4.5).
+/// is configured with a different key - the MAC mismatch is the
+/// security boundary (RFC 7166 section 4.5).
 #[test]
 fn apply_ospf_v3_auth_wrong_key_rejected() {
     let mut cfg_sign = DaemonConfig::with_defaults();
@@ -503,7 +503,7 @@ fn apply_ospf_v3_auth_wrong_key_rejected() {
 }
 
 /// A packet signed with one source fails verification when the
-/// verifier passes a different source — Apad (RFC 7166 §2.3/§4.5)
+/// verifier passes a different source - Apad (RFC 7166 section 2.3/section 4.5)
 /// embeds the source in the MAC input.
 #[test]
 fn apply_ospf_v3_auth_wrong_source_rejected() {
@@ -526,7 +526,7 @@ fn apply_ospf_v3_auth_wrong_source_rejected() {
         authenticated_ospf_v3_packet(&mut verifier, &bytes, src_a).is_some(),
         "matching source verifies"
     );
-    // Re-create the verifier — verify mutates last_peer_seq, so a
+    // Re-create the verifier - verify mutates last_peer_seq, so a
     // second verify call against the same packet would fail the
     // anti-replay check (the correct behaviour, but not what this
     // test asserts).
@@ -538,8 +538,8 @@ fn apply_ospf_v3_auth_wrong_source_rejected() {
 }
 
 /// A replayed packet (the same bytes verified twice) is rejected on
-/// the second call — the anti-replay check (RFC 7166 §4.6) keeps the
-/// last seen `crypto_seq` and rejects any sequence ≤ it.
+/// the second call - the anti-replay check (RFC 7166 section 4.6) keeps the
+/// last seen `crypto_seq` and rejects any sequence <= it.
 #[test]
 fn apply_ospf_v3_auth_replay_rejected() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -560,12 +560,12 @@ fn apply_ospf_v3_auth_replay_rejected() {
     );
     assert!(
         authenticated_ospf_v3_packet(&mut verifier, &bytes, src).is_none(),
-        "replay must be rejected (anti-replay, RFC 7166 §4.6)"
+        "replay must be rejected (anti-replay, RFC 7166 section 4.6)"
     );
 }
 
 /// `authenticated_ospf_v3_packet` under `None` (NullAuth) accepts a packet
-/// that has no trailer — a sender without auth configured sends a
+/// that has no trailer - a sender without auth configured sends a
 /// bare OSPFv3 packet, and the receiver without auth accepts it.
 /// The OSPF length at offset 2..4 matches the datagram length (no
 /// trailer is appended).
@@ -581,7 +581,7 @@ fn authenticated_ospf_v3_packet_null_accepts_no_trailer() {
 
 /// `authenticated_ospf_v3_packet` under `Crypto` rejects a packet that has
 /// no trailer (the OSPF length matches the datagram length, so the
-/// split leaves an empty trailer slice — V3Auth::verify rejects
+/// split leaves an empty trailer slice - V3Auth::verify rejects
 /// that as a malformed trailer).
 #[test]
 fn authenticated_ospf_v3_packet_crypto_rejects_no_trailer() {
@@ -601,7 +601,7 @@ fn authenticated_ospf_v3_packet_crypto_rejects_no_trailer() {
 }
 
 /// HMAC-SHA-1 produces a 20-byte digest (vs SHA-256's 32), so the
-/// trailer is 16 + 20 = 36 bytes — pin the algorithm dispatch so a
+/// trailer is 16 + 20 = 36 bytes - pin the algorithm dispatch so a
 /// regression that flips the SHA-256/SHA-1 wire length is caught.
 #[test]
 fn apply_ospf_v3_auth_hmac_sha1_trailer_length() {
@@ -625,7 +625,7 @@ fn apply_ospf_v3_auth_hmac_sha1_trailer_length() {
 }
 
 /// `[ospf.auth] type = "simple"` is rejected at finalize time when
-/// `[ospf] version = "v3"` — RFC 5340 §A.3.1 removed the auth_data
+/// `[ospf] version = "v3"` - RFC 5340 section A.3.1 removed the auth_data
 /// field from the header, so SimplePassword is not a v3 strategy.
 /// The error message names RFC 7166 as the v3 alternative. The
 /// finalize_ospf path only fires when OSPF is configured (at least
@@ -670,7 +670,7 @@ fn finalize_ospf_accepts_simple_under_v2() {
     cfg.finalize().expect("v2 simple is valid");
 }
 
-/// A minimal `Ospf3Daemon` for the graceful-restart status tests —
+/// A minimal `Ospf3Daemon` for the graceful-restart status tests -
 /// only the fields `refresh_gr_status` reads are populated, every
 /// other field is the empty/default shape. The v3 daemon has more
 /// LSA-sequence floors than the v2 daemon; the empty maps mirror a
@@ -716,7 +716,7 @@ fn gr_status_test_daemon_v3(
 }
 
 /// Build a v3 `Neighbor` whose helper is active with `grace_deadline_ms`.
-/// Mirrors the v2 helper: the `on_grace_lsa` check passes the §3.1
+/// Mirrors the v2 helper: the `on_grace_lsa` check passes the section 3.1
 /// validation, the helper enters active mode, the deadline is the
 /// caller's `deadline_ms`. The v3 neighbour's `handle` and `ifindex`
 /// are irrelevant to `refresh_gr_status`.
@@ -752,12 +752,12 @@ fn gr_status_test_neighbor_v3(deadline_ms: u64) -> Neighbor {
 
 /// `refresh_gr_status` reports the *remaining* grace for each
 /// helper, not the configured period. The pre-fix shape printed
-/// `n.helper.last_period_secs()` — the advertised period — so a
+/// `n.helper.last_period_secs()` - the advertised period - so a
 /// helper that started at daemon t=0 with a 60 s grace period read
 /// "60s grace left" forever, even when only 1 s remained.
 #[test]
 fn refresh_gr_status_reports_remaining_grace_for_helpers() {
-    // Tracker: started at t=0 with a 60 s grace period → deadline
+    // Tracker: started at t=0 with a 60 s grace period -> deadline
     // 60_000 ms on the daemon clock.
     let tracker = lr_ospf::gr::RestartTracker::new(60, 0);
     assert_eq!(tracker.grace_deadline_ms(), 60_000);
@@ -777,7 +777,7 @@ fn refresh_gr_status_reports_remaining_grace_for_helpers() {
         "10 s remaining (50 s into a 60 s window), got: {helper_line}"
     );
     // The recovery line carries the absolute deadline in
-    // milliseconds — the operator's `+Xms` correlation view.
+    // milliseconds - the operator's `+Xms` correlation view.
     let recovery_line = lines
         .iter()
         .find(|l| l.contains("recovering"))
@@ -813,7 +813,7 @@ fn refresh_gr_status_reports_remaining_grace_for_helpers() {
 }
 
 /// A helper that became inactive does not appear in the status lines
-/// at all — `refresh_gr_status` filters via `is_active()` before
+/// at all - `refresh_gr_status` filters via `is_active()` before
 /// formatting, so an inactive entry contributes nothing.
 #[test]
 fn refresh_gr_status_omits_inactive_helpers_v3() {
@@ -856,7 +856,7 @@ fn refresh_gr_status_omits_inactive_helpers_v3() {
 }
 
 // ---------------------------------------------------------------------
-// Configuration reload — the interface set as units (issue #101, the
+// Configuration reload - the interface set as units (issue #101, the
 // v3 mirror). Planner-level tests: the pure diff surface (retunes,
 // removals, rejection, the RFC 7166 auth swap, the restart-required
 // report, the chaining contract). The kernel-touching paths (the Add
@@ -909,7 +909,7 @@ fn reload_plan_v3_retunes_a_kept_interface() {
     assert!(plans[0].auth.is_none() && plans[0].gr_helper.is_none());
 }
 
-/// The v3 reload plan re-arms the SPF throttle in place — the v2
+/// The v3 reload plan re-arms the SPF throttle in place - the v2
 /// twin's contract: one report line naming both triples, applied to
 /// the router, no interface op queued, quiet on a steady-state pass.
 #[test]
@@ -937,8 +937,8 @@ fn reload_plan_v3_rearms_the_spf_throttle_in_place() {
 }
 
 /// A SIGHUP that flips the SRv6 O-flag or re-tunes a Node MSD value
-/// cannot re-originate the Router-LSA in place — the origination
-/// state is folded once at startup — so the plan answers with the
+/// cannot re-originate the Router-LSA in place - the origination
+/// state is folded once at startup - so the plan answers with the
 /// restart-required receipt instead of a silent no-op, and an
 /// unchanged knob set stays quiet.
 #[test]
@@ -1024,7 +1024,7 @@ fn reload_plan_v3_rejects_duplicate_interface_names() {
 }
 
 /// An `[ospf.auth]` change swaps the RFC 7166 trailer strategy in
-/// place — the plan carries the fresh state (the v3 finalize pass
+/// place - the plan carries the fresh state (the v3 finalize pass
 /// rejects `simple`, so the wire shape here is `crypto`).
 #[test]
 fn reload_plan_v3_swaps_the_auth_strategy_in_place() {
@@ -1052,9 +1052,9 @@ fn reload_plan_v3_swaps_the_auth_strategy_in_place() {
 /// Daemon-wide identity surfaces (router-id, SRv6 locators, extended
 /// mode, area types, GR role) are reported as requiring a restart.
 /// A crypto-to-crypto trailer swap carries the runtime sequence state
-/// across (RFC 7166 §4.6: the replay records are keyed by neighbour
+/// across (RFC 7166 section 4.6: the replay records are keyed by neighbour
 /// and packet type, not by the Security Association). The pre-fix
-/// swap replaced the whole instance, restarting the counter at zero —
+/// swap replaced the whole instance, restarting the counter at zero -
 /// every peer kept its records and discarded the session's next
 /// packets.
 #[test]
@@ -1083,7 +1083,7 @@ fn reload_auth_swap_v3_carries_the_sequence_state() {
     );
     assert_eq!(
         active.crypto_seq, 2,
-        "the sending sequence survives the swap (RFC 7166 §4.6)"
+        "the sending sequence survives the swap (RFC 7166 section 4.6)"
     );
 }
 
@@ -1118,7 +1118,7 @@ fn reload_plan_v3_reports_restart_required_surfaces() {
     assert!(coord.take_plans().is_empty());
 }
 
-/// The RFC 9513 §5 reception switch and the graceful-restart state
+/// The RFC 9513 section 5 reception switch and the graceful-restart state
 /// file are startup-armed surfaces: a SIGHUP that flips either
 /// reports the restart rather than half-applying (the locator walk
 /// would miss every Locator LSA already in the LSDB; the state file
@@ -1173,7 +1173,7 @@ fn reload_plan_v3_chains_targets_so_a_repeat_is_a_noop() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 5340 Appendix C.3 — HelloInterval / RouterDeadInterval agreement
+// RFC 5340 Appendix C.3 - HelloInterval / RouterDeadInterval agreement
 // ---------------------------------------------------------------------------
 
 /// `v3_hello_intervals_match` accepts a Hello whose intervals equal the
@@ -1218,12 +1218,12 @@ fn v3_hello_intervals_match_accepts_and_rejects() {
     );
 }
 
-// ----- RFC 5340 §A.4.3.3: the receive-side packet checksum gate -----
+// ----- RFC 5340 section A.4.3.3: the receive-side packet checksum gate -----
 
 const GATE_SRC: &str = "fe80::1:2:3:4"; // the peer's link-local
 const GATE_DST: &str = "ff02::5"; // AllSPFRouters
 
-/// One finalized v3 Hello — the exact wire bytes the daemon's egress
+/// One finalized v3 Hello - the exact wire bytes the daemon's egress
 /// produces (codec output + `finalize_v3_packet` patch over the
 /// pseudo-header).
 fn checksummed_v3_packet() -> Vec<u8> {
@@ -1249,7 +1249,7 @@ fn v3_checksum_gate_passes_a_finalized_packet() {
 
 #[test]
 fn v3_checksum_gate_drops_a_corrupted_packet() {
-    // A single flipped body byte — the wire form a bit error or an
+    // A single flipped body byte - the wire form a bit error or an
     // injection produces. The checksum must not verify.
     let mut bytes = checksummed_v3_packet();
     let last = bytes.len() - 1;
@@ -1264,9 +1264,9 @@ fn v3_checksum_gate_drops_a_corrupted_packet() {
 
 #[test]
 fn v3_checksum_gate_drops_a_wrong_pseudo_header() {
-    // The packet verifies against (fe80::1:2:3:4 → ff02::5); reading
+    // The packet verifies against (fe80::1:2:3:4 -> ff02::5); reading
     // it as sent to a different destination (the neighbor's unicast
-    // link-local) must fail — the destination is part of the
+    // link-local) must fail - the destination is part of the
     // pseudo-header, and treating any destination as valid would
     // void the check.
     let bytes = checksummed_v3_packet();
@@ -1280,8 +1280,8 @@ fn v3_checksum_gate_drops_a_wrong_pseudo_header() {
 
 #[test]
 fn v3_checksum_gate_skips_crypto_auth() {
-    // RFC 7166 §4.2: an authenticated packet carries checksum 0 — the
-    // digest carries its integrity — so the gate does not apply (FRR
+    // RFC 7166 section 4.2: an authenticated packet carries checksum 0 - the
+    // digest carries its integrity - so the gate does not apply (FRR
     // ospf6d gates on `oi->at_data.flags == 0` the same way).
     let bytes = minimal_v3_packet(); // checksum field zero, never finalized
     let mut cfg = DaemonConfig::with_defaults();
@@ -1303,7 +1303,7 @@ fn v3_checksum_gate_skips_crypto_auth() {
 fn v3_checksum_gate_without_a_reported_dst_degrades_open() {
     // A transport that reports no IPV6_PKTINFO destination cannot
     // reconstruct the pseudo-header; the packet keeps the remaining
-    // receive gates (auth, hello agreement, source identity) — the
+    // receive gates (auth, hello agreement, source identity) - the
     // same degradation the LDP hop-limit check takes.
     let mut bytes = minimal_v3_packet(); // checksum zero: unverifiable bytes
     let last = bytes.len() - 1;
@@ -1335,8 +1335,8 @@ fn v3_checksum_gate_rejects_malformed_framing() {
 /// `v3_area_hello_options` derives the Hello Options word from the
 /// area's `[[ospf.area]]` table: a normal (or undeclared) area carries
 /// V6|E|R, a stub area clears the E-bit, an NSSA swaps it for the
-/// N-bit (RFC 2328 §10.5 carried over by RFC 5340 §A.2; RFC 3101
-/// §2.1).
+/// N-bit (RFC 2328 section 10.5 carried over by RFC 5340 section A.2; RFC 3101
+/// section 2.1).
 #[test]
 fn v3_area_hello_options_follow_area_type() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -1353,7 +1353,7 @@ fn v3_area_hello_options_follow_area_type() {
         },
     ];
     let v6r = OSPF_V3_OPT_V6 | OSPF_V3_OPT_R;
-    // Undclared area: a normal area — E-bit set.
+    // Undclared area: a normal area - E-bit set.
     assert_eq!(v3_area_hello_options(&cfg, 0), v6r | OSPF_V3_OPT_E);
     assert_eq!(v3_area_hello_options(&cfg, 9), v6r | OSPF_V3_OPT_E);
     // Stub: E clear, N clear.
@@ -1363,7 +1363,7 @@ fn v3_area_hello_options_follow_area_type() {
 }
 
 /// The receive-side Hello gate drops a Hello whose E/N bits disagree
-/// with the receiving interface's area type (RFC 2328 §10.5 on the v3
+/// with the receiving interface's area type (RFC 2328 section 10.5 on the v3
 /// Options word): a stub-area interface rejects a normal-area peer's
 /// Hello and an NSSA interface rejects a stub-area peer's, while the
 /// agreeing pairs pass. Intervals still gate first.
@@ -1439,7 +1439,7 @@ fn v3_hello_gate_drops_area_type_mismatch() {
 /// configured kind (`with_ospf_area_type`), not Normal, so a stub
 /// area added at reload never comes up advertising the E-bit. The
 /// identity diff reports the `[[ospf.area]]` change as restart
-/// required — the report is honest, the anchor still applies the
+/// required - the report is honest, the anchor still applies the
 /// fresh kind for the area it creates.
 #[test]
 fn reload_plan_v3_carries_fresh_area_kinds() {
@@ -1475,8 +1475,8 @@ fn reload_plan_v3_carries_fresh_area_kinds() {
 
 #[test]
 fn v3_demux_header_reads_the_instance_id() {
-    // RFC 5340 §A.3.1: byte 14 of the v3 header is the Instance ID —
-    // the receive boundary's §4.2.2 match key. The demux now surfaces
+    // RFC 5340 section A.3.1: byte 14 of the v3 header is the Instance ID -
+    // the receive boundary's section 4.2.2 match key. The demux now surfaces
     // it so the pump can discard foreign-community packets.
     let mut pkt = minimal_v3_packet();
     pkt[14] = 9;
@@ -1493,7 +1493,7 @@ fn v3_demux_header_reads_the_instance_id() {
 #[test]
 fn v3_interface_resolves_the_instance_id() {
     // The resolve path carries the configured Instance ID onto the
-    // live interface — 0 (RFC 5340 §4.2.2 default) when unset.
+    // live interface - 0 (RFC 5340 section 4.2.2 default) when unset.
     let spec = crate::daemon_config::OspfIfSpec {
         name: Some("lo".into()),
         instance_id: Some(4),
@@ -1503,8 +1503,8 @@ fn v3_interface_resolves_the_instance_id() {
     cfg.ospf_version = "v3".to_string();
     // resolve_interface touches the kernel for the transport; the
     // effective half is the pure resolution the reload path uses, so
-    // the test drives Ospf3IfEffective::resolve — the same
-    // spec.instance_id → instance_id mapping resolve_interface runs.
+    // the test drives Ospf3IfEffective::resolve - the same
+    // spec.instance_id -> instance_id mapping resolve_interface runs.
     let eff = Ospf3IfEffective::resolve(&cfg, &spec).expect("resolves");
     assert_eq!(eff.instance_id, 4);
     let spec_default = crate::daemon_config::OspfIfSpec {
@@ -1515,11 +1515,11 @@ fn v3_interface_resolves_the_instance_id() {
     assert_eq!(eff_default.instance_id, 0);
 }
 
-/// An Instance ID change is an identity change (RFC 5340 §A.3.1): the
+/// An Instance ID change is an identity change (RFC 5340 section A.3.1): the
 /// adjacency must re-form on the new community, so the plan restarts
 /// the unit instead of retuning parameters in place. The restart's
 /// Add op re-resolves the interface, which binds the v6 raw transport
-/// — without CAP_NET_RAW the plan cannot complete, so the test skips
+/// -- without CAP_NET_RAW the plan cannot complete, so the test skips
 /// the same way the kernel-gated suites do (run as root or in a
 /// rootless netns to exercise it).
 #[test]

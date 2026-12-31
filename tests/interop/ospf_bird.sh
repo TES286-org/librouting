@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # OSPF interop with BIRD 2: real Database Description / LS-Request
-# exchange (RFC 2328 §7.2) over a veth pair, one network namespace per
+# exchange (RFC 2328 section 7.2) over a veth pair, one network namespace per
 # router.
 #
 #   netns r1: lr-daemon router-id 1.1.1.1
 #             veth0: 10.99.1.1/24 (transit) + 10.99.2.1/24 (stub net A)
-#        ↑↓ OSPFv2 multicast 224.0.0.5 — Hello / DBD / LSR / LSU / LSAck
+#        <-> OSPFv2 multicast 224.0.0.5 - Hello / DBD / LSR / LSU / LSAck
 #   netns r2: BIRD 2 router-id 2.2.2.2 (ospf v2, interface type ptp)
 #             veth1: 10.99.1.2/24 (transit) + 10.99.3.1/24 (stub net B)
 #
@@ -49,7 +49,7 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
     fi
 fi
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -71,7 +71,7 @@ R2=$!
 cleanup() {
     kill "${LR_PID:-}" 2>/dev/null || true
     # Never `kill 0` when the pid file is missing: pid 0 signals the
-    # whole process group — the script kills itself mid-trap.
+    # whole process group - the script kills itself mid-trap.
     bird_pid=$(cat "$OUT/bird.pid" 2>/dev/null || true)
     [ -n "$bird_pid" ] && kill "$bird_pid" 2>/dev/null || true
     kill "$R1" "$R2" 2>/dev/null || true

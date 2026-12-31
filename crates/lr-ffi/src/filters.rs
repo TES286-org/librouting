@@ -1,7 +1,7 @@
 //! Filter DSL over the C ABI.
 //!
 //! `lr_filter_compile` parses a BIRD-like filter body and compiles it
-//! to the D3.7 stack VM — the same hot path the daemon executes on
+//! to the D3.7 stack VM - the same hot path the daemon executes on
 //! every import/export. `lr_filter_evaluate` runs the compiled filter
 //! against a route handle ([`lr_route_t`], D5.3) and reports the
 //! verdict; an optional reject reason comes back as an owned byte
@@ -17,7 +17,7 @@
 //!   `ctx` is NULL): attribute reads and writes go through the same
 //!   `lr_policy::bgp` accessors the daemon's context uses, i.e. they
 //!   operate directly on the route handle's path attributes.
-//!   `roa.state` is `not-found` by default — the route handle carries
+//!   `roa.state` is `not-found` by default - the route handle carries
 //!   no RPKI data.
 //! * A **C callback table** ([`lr_filter_context_t`]): every field may
 //!   be NULL, which keeps the built-in behaviour; a non-NULL callback
@@ -27,11 +27,11 @@
 //!
 //! Runtime evaluation errors (type mismatches, unknown functions,
 //! runaway recursion, ...) abort the filter and surface as
-//! `LR_FILTER_REJECT` with the error text as the reason payload — the
+//! `LR_FILTER_REJECT` with the error text as the reason payload - the
 //! daemon takes the same fail-closed verdict, and a broken filter never
 //! reports accept. A body that ends without a terminal statement
 //! reports `LR_FILTER_FALLTHROUGH` verbatim: the library does not grade
-//! it, the embedder does (the daemon rejects — BIRD's implicit
+//! it, the embedder does (the daemon rejects - BIRD's implicit
 //! verdict). Configuration mistakes are caught by `lr_filter_compile`
 //! instead.
 //!
@@ -41,7 +41,7 @@
 //! null checks, documented error codes. Callback pointers must stay
 //! valid for the duration of the `lr_filter_evaluate` call only.
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn lr_filter_name(filter: lr_filter_t, out: *mut u8, cap: 
 /// as a NUL-terminated byte buffer the caller frees with
 /// `lr_bytes_free`; pass NULL to ignore it. A runtime error (undefined
 /// variable, type error, overflow, call-depth bound) evaluates to
-/// `LR_FILTER_REJECT` with the error text as the reason payload —
+/// `LR_FILTER_REJECT` with the error text as the reason payload -
 /// a broken filter fails closed, it never reports accept.
 ///
 /// Returns 0 on a completed evaluation, -1 on null arguments, -2 on
@@ -399,7 +399,7 @@ pub unsafe extern "C" fn lr_filter_evaluate(
 use lr_policy::filter::EvalResult;
 
 /// The built-in route-backed context: reads and writes the route
-/// handle's own path attributes through `lr_policy::bgp` — the same
+/// handle's own path attributes through `lr_policy::bgp` - the same
 /// accessors the daemon's context uses. `roa.state` is
 /// [`RoaStateLit::NotFound`] (the route handle carries no RPKI data;
 /// override it via the callback table).
@@ -823,7 +823,7 @@ unsafe fn collect_cb_u64(
 
 // `Value` kinds for `lr_policy_value_truthy`. The enum carries
 // payloads (an `Int` holds its integer, a `Str` its text), so the C
-// side cannot pass a whole `Value` — the constants name the KIND,
+// side cannot pass a whole `Value` - the constants name the KIND,
 // and the entry point answers the kind-level question.
 pub const LR_VALUE_INT: i32 = 0;
 pub const LR_VALUE_BOOL: i32 = 1;
@@ -840,10 +840,10 @@ pub const LR_VALUE_SET: i32 = 11;
 pub const LR_VALUE_PROTOCOL: i32 = 12;
 pub const LR_VALUE_ROA_STATE: i32 = 13;
 
-// `BinaryOp` ids for `lr_policy_binary_op_precedence`. 1–13 keep the
+// `BinaryOp` ids for `lr_policy_binary_op_precedence`. 1-13 keep the
 // ids this entry point has answered since it landed (a C consumer
-// cannot have obtained them anywhere else — no constant was
-// published — but keeping them costs nothing); 14–20 publish ids for
+// cannot have obtained them anywhere else - no constant was
+// published - but keeping them costs nothing); 14-20 publish ids for
 // the seven operators the original mapping silently left out.
 pub const LR_BINARY_OP_AND: i32 = 1;
 pub const LR_BINARY_OP_OR: i32 = 2;
@@ -988,8 +988,8 @@ fn binary_op_from_const(op: i32) -> Option<BinaryOp> {
 /// `Vec<Instr>` inside `lr-policy`), so this entry point cannot
 /// honour its historical name. It always fails with
 /// [`crate::error::LR_ERR_OTHER`] and a message naming the working
-/// surface: `lr_filter_compile` runs the full pipeline — parse,
-/// compile to `Vec<Instr>` and the `peephole::optimize` passes — and
+/// surface: `lr_filter_compile` runs the full pipeline - parse,
+/// compile to `Vec<Instr>` and the `peephole::optimize` passes - and
 /// returns the compiled filter handle. The peephole itself is
 /// `lr_policy::filter::peephole::optimize`, embedder-side.
 ///
@@ -1007,7 +1007,7 @@ pub unsafe extern "C" fn lr_policy_peephole_optimize(
             if data.is_null() || out.is_null() {
                 return LR_ERR_NULL;
             }
-            let _ = (data, len); // No byte codec for `Instr` exists —
+            let _ = (data, len); // No byte codec for `Instr` exists -
                                  // see the function docs. The entry
                                  // point refuses the call rather than
                                  // pretend to optimize bytes.
@@ -1025,7 +1025,7 @@ optimizer in one step"
 
 /// Lex one filter source string into a sequence of tokens. The output
 /// is a flat byte buffer carrying the token count as a u64 little-endian
-/// (8 bytes) — full token payloads (identifiers, ints, prefixes) stay
+/// (8 bytes) - full token payloads (identifiers, ints, prefixes) stay
 /// on the Rust side. Returns 0 on success, negative on error.
 ///
 /// # Safety
@@ -1127,7 +1127,7 @@ pub unsafe extern "C" fn lr_policy_parse_filter(
 /// kinds are `ip`, `prefix`, `asn`, `community-pattern`, `protocol`
 /// and `roa-state`; for `int` (`0` is falsy), `bool`, `string` (empty
 /// is falsy) and the sequence kinds (`as-path`, `community-set`,
-/// `large-community-set`, `ext-community-set`, `set` — empty is
+/// `large-community-set`, `ext-community-set`, `set` - empty is
 /// falsy) the answer depends on the value a filter actually holds,
 /// which this kind-only entry point cannot see. `value_kind` is one
 /// of the `LR_VALUE_*` constants.
@@ -1153,10 +1153,10 @@ pub extern "C" fn lr_policy_value_truthy(value_kind: i32) -> u8 {
     )
 }
 
-/// Read the precedence of a `BinaryOp` — higher binds tighter
+/// Read the precedence of a `BinaryOp` - higher binds tighter
 /// (BIRD's filter-grammar layering: `||` 1, `&&` 2, `==`/`!=` 3,
 /// comparisons and `~`/`!~` 4, `|` 5, `^` 6, `&` 7, shifts 8,
-/// `+`/`-` 9, `*`/`/`/`%` 10). Stateless — given one of the
+/// `+`/`-` 9, `*`/`/`/`%` 10). Stateless - given one of the
 /// `LR_BINARY_OP_*` constants, returns its precedence, or 0 for an
 /// unknown id.
 #[no_mangle]
@@ -1165,7 +1165,7 @@ pub extern "C" fn lr_policy_binary_op_precedence(op: i32) -> u8 {
         || {
             // Reconstruct the BinaryOp from its LR_BINARY_OP_*
             // constant; every variant of the Rust enum is reachable
-            // (the original mapping covered thirteen of twenty — the
+            // (the original mapping covered thirteen of twenty - the
             // seven it missed answered 0, "unknown").
             match binary_op_from_const(op) {
                 Some(op) => op.precedence(),
@@ -1177,14 +1177,14 @@ pub extern "C" fn lr_policy_binary_op_precedence(op: i32) -> u8 {
 }
 
 /// True (1) when `kind` names a route field the filter DSL can
-/// assign (`bgp.local_pref = 100;`) — the exact predicate the parser
+/// assign (`bgp.local_pref = 100;`) - the exact predicate the parser
 /// enforces on assignment targets. `kind` is one of the
 /// `LR_ROUTE_FIELD_*` constants; an unknown id answers 0.
 #[no_mangle]
 pub extern "C" fn lr_policy_route_field_is_settable(kind: i32) -> u8 {
     guarded(
         || {
-            // Mirrors `RouteFieldKind::is_settable` — the same predicate
+            // Mirrors `RouteFieldKind::is_settable` - the same predicate
             // `lr_policy::filter::parser` applies to assignment targets,
             // so a binding building a filter UI shows exactly the fields
             // the parser would accept.
@@ -1489,7 +1489,7 @@ mod tests {
                 "kind {kind} is always truthy"
             );
         }
-        // Kinds whose truthiness depends on the payload answer 0 —
+        // Kinds whose truthiness depends on the payload answer 0 -
         // the documented kind-level contract.
         for kind in [
             LR_VALUE_INT,

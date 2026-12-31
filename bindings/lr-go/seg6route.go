@@ -1,17 +1,19 @@
-// SRv6 netlink route-table — `seg6` (encap) and `seg6local` (endpoint)
-// route installation. Mirrors the `lr_osroute::seg6_route` Rust crate
-// (RFC 8754 §2 + RFC 8986 §4 + the Linux `seg6` / `seg6local` lwtunnel
+// SRv6 netlink route-table - `seg6` (encap) and `seg6local` (endpoint) route
+// installation. Mirrors the `lr_osroute::seg6_route` Rust crate (RFC 8754
+// section 2 + RFC 8986 section 4 + the Linux `seg6` / `seg6local` lwtunnel
 // netlink surface) and the C ABI in `lr_ffi.h` (`lr_seg6_route_*` /
 // `lr_seg6_local_route_*` / `lr_seg6_netlink_*`).
 //
 // # API hierarchy
 //
 // The Go surface mirrors the Rust crate's module split:
-//   - Seg6Route       — lr_osroute::seg6_route::Seg6Route       (RFC 8754 §2)
-//   - Seg6LocalRoute  — lr_osroute::seg6_route::Seg6LocalRoute  (RFC 8986 §4)
-//   - Seg6Netlink     — lr_osroute::seg6_route::Seg6Netlink     (NETLINK_ROUTE)
-//   - Seg6EncapMode   — lr_osroute::seg6_route::Seg6EncapMode   (Inline / Encap)
-//   - Seg6RouteError  — lr_osroute::seg6_route::Seg6RouteError
+//   - Seg6Route       - lr_osroute::seg6_route::Seg6Route       (RFC 8754
+//     section 2)
+//   - Seg6LocalRoute  - lr_osroute::seg6_route::Seg6LocalRoute  (RFC 8986
+//     section 4)
+//   - Seg6Netlink     - lr_osroute::seg6_route::Seg6Netlink     (NETLINK_ROUTE)
+//   - Seg6EncapMode   - lr_osroute::seg6_route::Seg6EncapMode   (Inline / Encap)
+//   - Seg6RouteError  - lr_osroute::seg6_route::Seg6RouteError
 //
 // Each handle-owning type (Seg6Route / Seg6LocalRoute / Seg6Netlink)
 // frees its C ABI handle via a finalizer when the Go value leaves
@@ -43,7 +45,7 @@ import (
 )
 
 // ----------------------------------------------------------------------
-// Constants — mirror lr_osroute::seg6_route pub consts and the
+// Constants - mirror lr_osroute::seg6_route pub consts and the
 // LR_SEG6_* defines in include/lr_ffi.h.
 // ----------------------------------------------------------------------
 
@@ -57,14 +59,14 @@ const (
 	Seg6EncapEncap = uint32(C.LR_SEG6_ENCAP_ENCAP)
 )
 
-// Seg6RouteError discriminants — mirror lr_osroute::Seg6RouteError
+// Seg6RouteError discriminants - mirror lr_osroute::Seg6RouteError
 // variants. Positive integers; the global LR_ERR_* codes remain
 // negative.
 const (
 	// Seg6ErrUnsupported: the platform has no SRv6 (non-Linux
 	// builds).
 	Seg6ErrUnsupported = int32(C.LR_SEG6_ERR_UNSUPPORTED)
-	// Seg6ErrNotEnabled: the kernel's `seg6_enabled` sysctl is 0 —
+	// Seg6ErrNotEnabled: the kernel's `seg6_enabled` sysctl is 0 -
 	// the embedder must `sysctl -w net.ipv6.conf.all.seg6_enabled=1`
 	// first.
 	Seg6ErrNotEnabled = int32(C.LR_SEG6_ERR_NOT_ENABLED)
@@ -74,7 +76,7 @@ const (
 	// Seg6ErrKernel: the kernel rejected the request (e.g. EEXIST
 	// on a duplicate SID, ENODEV on a device-less IPv6 route).
 	Seg6ErrKernel = int32(C.LR_SEG6_ERR_KERNEL)
-	// Seg6ErrBadSrh: the SRH encode failed (RFC 8754 §2 validation:
+	// Seg6ErrBadSrh: the SRH encode failed (RFC 8754 section 2 validation:
 	// empty segment list, reserved flag bits, out-of-range
 	// segments_left, etc.).
 	Seg6ErrBadSrh = int32(C.LR_SEG6_ERR_BAD_SRH)
@@ -115,7 +117,7 @@ func (e *Seg6RouteErr) Error() string {
 // string + the discriminant.
 func newSeg6RouteErr(code int32) *Seg6RouteErr {
 	if code <= 0 {
-		// Not a seg6-specific error — fall back to a generic
+		// Not a seg6-specific error - fall back to a generic
 		// wrapper.
 		return &Seg6RouteErr{Code: Seg6ErrUnknown, Message: LastError()}
 	}
@@ -140,10 +142,10 @@ func Seg6RouteErrCode() int32 {
 }
 
 // ----------------------------------------------------------------------
-// Seg6Route (RFC 8754 §2 — seg6 lwtunnel encap route)
+// Seg6Route (RFC 8754 section 2 - seg6 lwtunnel encap route)
 // ----------------------------------------------------------------------
 
-// Seg6Route is an owned handle to a `seg6` encap route (RFC 8754 §2 —
+// Seg6Route is an owned handle to a `seg6` encap route (RFC 8754 section 2 -
 // the LSP head-end: push an SRH on packets matching `prefix`). The
 // handle is garbage-collected via a finalizer that calls
 // lr_seg6_route_free.
@@ -153,7 +155,7 @@ type Seg6Route struct {
 
 // NewSeg6Route builds a Seg6Route from an IPv6 prefix and an SRH
 // handle. The default encap mode is Encap (mirrors `ip route add ...
-// encap seg6 mode encap ...`). The SRH handle is borrowed — the
+// encap seg6 mode encap ...`). The SRH handle is borrowed - the
 // constructor clones the inner SRH.
 func NewSeg6Route(prefix PrefixSpec, srh *SRv6Srh) (*Seg6Route, error) {
 	if srh == nil || srh.ptr == nil {
@@ -188,7 +190,7 @@ func (r *Seg6Route) Free() {
 	r.destroy()
 }
 
-// WithMode sets the encap mode (RFC 8754 §2 — Inline inserts the SRH
+// WithMode sets the encap mode (RFC 8754 section 2 - Inline inserts the SRH
 // into the existing IPv6 packet; Encap wraps it in an outer IPv6
 // header carrying the SRH). Builder-style.
 func (r *Seg6Route) WithMode(mode uint32) (*Seg6Route, error) {
@@ -212,11 +214,11 @@ func (r *Seg6Route) WithIfIndex(ifIndex uint32) (*Seg6Route, error) {
 }
 
 // ----------------------------------------------------------------------
-// Seg6LocalRoute (RFC 8986 §4 — seg6local endpoint route)
+// Seg6LocalRoute (RFC 8986 section 4 - seg6local endpoint route)
 // ----------------------------------------------------------------------
 
 // Seg6LocalRoute is an owned handle to a `seg6local` endpoint route
-// (RFC 8986 §4 — the LSP tail-end: run `behavior` when a packet
+// (RFC 8986 section 4 - the LSP tail-end: run `behavior` when a packet
 // arrives addressed to `sid`). The handle is garbage-collected via a
 // finalizer that calls lr_seg6_local_route_free.
 type Seg6LocalRoute struct {
@@ -225,7 +227,7 @@ type Seg6LocalRoute struct {
 
 // NewSeg6LocalRoute builds a Seg6LocalRoute from a SID handle and an
 // IANA behavior wire value (one of the lr_srv6::Behavior wire codes
-// — End=1, End.X=5, End.T=9, …). The behavior is resolved via
+// - End=1, End.X=5, End.T=9, ...). The behavior is resolved via
 // Behavior::from_wire; an unknown wire value is rejected with an
 // error.
 func NewSeg6LocalRoute(sid *SRv6Sid, behaviorWire uint16) (*Seg6LocalRoute, error) {
@@ -266,7 +268,7 @@ func (r *Seg6LocalRoute) WithIfIndex(ifIndex uint32) (*Seg6LocalRoute, error) {
 	return r, nil
 }
 
-// WithNh4 sets the IPv4 next-hop (SEG6_LOCAL_NH4 — the End.DX4
+// WithNh4 sets the IPv4 next-hop (SEG6_LOCAL_NH4 - the End.DX4
 // parameter). `nh4` is a 4-byte buffer in network byte order.
 // Builder-style.
 func (r *Seg6LocalRoute) WithNh4(nh4 [4]byte) (*Seg6LocalRoute, error) {
@@ -277,7 +279,7 @@ func (r *Seg6LocalRoute) WithNh4(nh4 [4]byte) (*Seg6LocalRoute, error) {
 	return r, nil
 }
 
-// WithNh6 sets the IPv6 next-hop (SEG6_LOCAL_NH6 — the End.X / End.DX6
+// WithNh6 sets the IPv6 next-hop (SEG6_LOCAL_NH6 - the End.X / End.DX6
 // parameter). `nh6` is a 16-byte buffer in network byte order.
 // Builder-style.
 func (r *Seg6LocalRoute) WithNh6(nh6 [16]byte) (*Seg6LocalRoute, error) {
@@ -290,7 +292,7 @@ func (r *Seg6LocalRoute) WithNh6(nh6 [16]byte) (*Seg6LocalRoute, error) {
 
 // WithIif sets the input interface index (SEG6_LOCAL_IIF). Note: no
 // mainline kernel `seg6local` action consumes the IIF parameter
-// today — the install will fail with a descriptive error until a
+// today - the install will fail with a descriptive error until a
 // kernel action adopts it. Builder-style.
 func (r *Seg6LocalRoute) WithIif(iif uint32) (*Seg6LocalRoute, error) {
 	rc := C.lr_seg6_local_route_set_iif(r.ptr, C.uint32_t(iif))
@@ -300,7 +302,7 @@ func (r *Seg6LocalRoute) WithIif(iif uint32) (*Seg6LocalRoute, error) {
 	return r, nil
 }
 
-// WithOif sets the output interface index (SEG6_LOCAL_OIF — the
+// WithOif sets the output interface index (SEG6_LOCAL_OIF - the
 // End.DX2 parameter; an optional End.X steering parameter).
 // Builder-style.
 func (r *Seg6LocalRoute) WithOif(oif uint32) (*Seg6LocalRoute, error) {
@@ -311,10 +313,10 @@ func (r *Seg6LocalRoute) WithOif(oif uint32) (*Seg6LocalRoute, error) {
 	return r, nil
 }
 
-// WithTable sets the routing table ID (SEG6_LOCAL_TABLE — the End.T
+// WithTable sets the routing table ID (SEG6_LOCAL_TABLE - the End.T
 // parameter; also tolerated by the legacy End.DT6 path on a
 // non-L3-master kernel). Mutually exclusive with WithVrfTable in
-// practice — every kernel action descriptor accepts at most one of
+// practice - every kernel action descriptor accepts at most one of
 // the two, and the encoder's parameter contract check rejects a
 // route that sets both. Builder-style.
 func (r *Seg6LocalRoute) WithTable(table uint32) (*Seg6LocalRoute, error) {
@@ -325,7 +327,7 @@ func (r *Seg6LocalRoute) WithTable(table uint32) (*Seg6LocalRoute, error) {
 	return r, nil
 }
 
-// WithVrfTable sets the VRF table ID (SEG6_LOCAL_VRFTABLE — the
+// WithVrfTable sets the VRF table ID (SEG6_LOCAL_VRFTABLE - the
 // End.DT4 / End.DT46 parameter; also accepted by the L3-master-dev
 // form of End.DT6). Mutually exclusive with WithTable. Builder-style.
 func (r *Seg6LocalRoute) WithVrfTable(vrfTable uint32) (*Seg6LocalRoute, error) {
@@ -336,11 +338,11 @@ func (r *Seg6LocalRoute) WithVrfTable(vrfTable uint32) (*Seg6LocalRoute, error) 
 	return r, nil
 }
 
-// WithSrh sets the SRv6 Routing Header (SEG6_LOCAL_SRH — the
+// WithSrh sets the SRv6 Routing Header (SEG6_LOCAL_SRH - the
 // End.B6.Insert / End.B6.Encaps parameter). The SRH is the same wire
-// form a `seg6` encap route pushes (RFC 8754 §2); the endpoint
+// form a `seg6` encap route pushes (RFC 8754 section 2); the endpoint
 // inserts (End.B6.Insert) or wraps (End.B6.Encaps) it onto the
-// packet at the binding-SID endpoint. The SRH handle is borrowed —
+// packet at the binding-SID endpoint. The SRH handle is borrowed -
 // the setter clones the inner SRH. Builder-style.
 func (r *Seg6LocalRoute) WithSrh(srh *SRv6Srh) (*Seg6LocalRoute, error) {
 	if srh == nil || srh.ptr == nil {
@@ -392,7 +394,7 @@ func (n *Seg6Netlink) Free() {
 	n.destroy()
 }
 
-// AddSeg6Route installs a `seg6` encap route (RFC 8754 §2 — the LSP
+// AddSeg6Route installs a `seg6` encap route (RFC 8754 section 2 - the LSP
 // head-end: push an SRH on packets matching `prefix`). The kernel's
 // fib6_nh_init rejects a route that names neither an egress device
 // nor a gateway, so the caller usually sets `if_index` via
@@ -424,7 +426,7 @@ func (n *Seg6Netlink) DeleteSeg6Route(prefix PrefixSpec) error {
 }
 
 // AddSeg6LocalRoute installs a `seg6local` endpoint route (RFC 8986
-// §4 — the LSP tail-end: run `behavior` when a packet arrives
+// section 4 - the LSP tail-end: run `behavior` when a packet arrives
 // addressed to `sid`). The kernel's `seg6_action_table` requires a
 // per-behavior parameter set; the encoder fails fast with
 // Seg6ErrUnsupportedAction for behaviors or parameter sets the
@@ -442,7 +444,7 @@ func (n *Seg6Netlink) AddSeg6LocalRoute(route *Seg6LocalRoute) error {
 
 // DeleteSeg6LocalRoute deletes a `seg6local` endpoint route by SID
 // (the same minimal prefix-shaped delete as DeleteSeg6Route, against
-// the local table — seg6local rows are /128 SIDs).
+// the local table - seg6local rows are /128 SIDs).
 func (n *Seg6Netlink) DeleteSeg6LocalRoute(sid *SRv6Sid) error {
 	if sid == nil || sid.ptr == nil {
 		return errors.New("Seg6Netlink.DeleteSeg6LocalRoute: sid is nil")
@@ -456,7 +458,7 @@ func (n *Seg6Netlink) DeleteSeg6LocalRoute(sid *SRv6Sid) error {
 
 // LastRequestBytes returns the most recent request bytes (the
 // diagnostic for "the kernel rejected this and I need to see what
-// \"this\" was" — hex-dump it on failure and compare against a
+// \"this\" was" - hex-dump it on failure and compare against a
 // reference implementation's bytes). Returns nil when no request has
 // been sent yet.
 func (n *Seg6Netlink) LastRequestBytes() ([]byte, error) {

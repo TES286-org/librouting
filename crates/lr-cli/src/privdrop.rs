@@ -4,7 +4,7 @@
 //! authenticated listeners) and then discard root. The reference order:
 //!
 //! 1. bind + arm auth (needs privilege)
-//! 2. [`drop_privileges`] — clear supplementary groups, `setgid`, `setuid`
+//! 2. [`drop_privileges`] - clear supplementary groups, `setgid`, `setuid`
 //! 3. run the I/O loop unprivileged
 //!
 //! Everything is declared with direct `extern "C"` symbols, matching the
@@ -104,7 +104,7 @@ mod imp {
     ///   current identity (dropping to yourself is a no-op; anything else
     ///   fails cleanly instead of pretending).
     /// * When privileged, supplementary groups are cleared and the
-    ///   setgid/setuid pair is applied in that order, then verified —
+    ///   setgid/setuid pair is applied in that order, then verified -
     ///   a failed drop is fatal, never a warning.
     pub fn drop_privileges(user: &str, group: Option<&str>) -> Result<(), String> {
         let target_uid = resolve_uid(user)?;
@@ -127,7 +127,7 @@ mod imp {
             ));
         }
 
-        // Root: supplementary groups first, then gid, then uid — each
+        // Root: supplementary groups first, then gid, then uid - each
         // irreversible, so a partial failure leaves the process strictly
         // less privileged than before.
         unsafe {

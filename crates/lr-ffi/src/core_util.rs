@@ -1,4 +1,4 @@
-//! Foundational utilities FFI — `lr_core_*` exposes the smaller helpers
+//! Foundational utilities FFI - `lr_core_*` exposes the smaller helpers
 //! in `lr_core::addr`, `lr_core::nlri`, `lr_core::util` that round out
 //! the C ABI coverage of `lr_core`'s public Rust API.
 
@@ -101,7 +101,7 @@ pub unsafe extern "C" fn lr_ip_addr_free(a: *mut lr_core::addr::IpAddr) {
     )
 }
 
-/// True when `a` is an IPv4-mapped IPv6 address (RFC 4291 §2.5.5.2):
+/// True when `a` is an IPv4-mapped IPv6 address (RFC 4291 section 2.5.5.2):
 /// `::ffff:a.b.c.d`. Returns 0 on a NULL handle.
 ///
 /// # Safety
@@ -121,8 +121,8 @@ pub unsafe extern "C" fn lr_ip_addr_is_ipv4_mapped_ipv6(a: *const lr_core::addr:
 }
 
 /// Convert an IPv4 address to its IPv4-mapped IPv6 form
-/// (RFC 4291 §2.5.5.2: `::ffff:a.b.c.d`). The Rust API is named
-/// `IpAddr::to_ipv4_mapped` and only converts V4 → V6-mapped.
+/// (RFC 4291 section 2.5.5.2: `::ffff:a.b.c.d`). The Rust API is named
+/// `IpAddr::to_ipv4_mapped` and only converts V4 -> V6-mapped.
 ///
 /// Returns a freshly-allocated `IpAddr` (V6 form) when the input is
 /// V4; returns NULL when the input is already V6 (the conversion is
@@ -151,8 +151,8 @@ pub unsafe extern "C" fn lr_ip_addr_to_ipv4_mapped(
     )
 }
 
-/// Convert an IPv4-mapped IPv6 address (RFC 4291 §2.5.5.2:
-/// `::ffff:a.b.c.d`) back to the plain IPv4 address it carries — the
+/// Convert an IPv4-mapped IPv6 address (RFC 4291 section 2.5.5.2:
+/// `::ffff:a.b.c.d`) back to the plain IPv4 address it carries - the
 /// inverse of [`lr_ip_addr_to_ipv4_mapped`]. The Rust API is named
 /// `IpAddr::to_ipv4_unmapped`. Only the mapped form converts: the
 /// deprecated IPv4-compatible form (`::a.b.c.d`) and every other
@@ -196,7 +196,7 @@ pub extern "C" fn lr_asn_as_u16(asn: u32) -> u16 {
 
 // ---- NlriFamily ----
 
-/// `lr_afi_safi_t` alias — the FFI view of `lr_core::nlri::NlriFamily`.
+/// `lr_afi_safi_t` alias - the FFI view of `lr_core::nlri::NlriFamily`.
 pub use crate::bgp_codec::lr_afi_safi_t as lr_nlri_family_t;
 
 /// `NlriFamily::IPV4_UNICAST` = (afi=1, safi=1).
@@ -250,7 +250,7 @@ pub extern "C" fn lr_nlri_family_bgp_ls() -> lr_nlri_family_t {
     }
 }
 
-/// `NlriFamily::BGP_LS_VPN` = (afi=16388, safi=72) (RFC 7752 §3).
+/// `NlriFamily::BGP_LS_VPN` = (afi=16388, safi=72) (RFC 7752 section 3).
 #[no_mangle]
 pub extern "C" fn lr_nlri_family_bgp_ls_vpn() -> lr_nlri_family_t {
     lr_nlri_family_t {
@@ -319,7 +319,7 @@ pub extern "C" fn lr_nlri_family_is_bgp_ls(f: lr_nlri_family_t) -> u8 {
     )
 }
 
-/// True when the family is BGP-LS VPN (RFC 7752 §3).
+/// True when the family is BGP-LS VPN (RFC 7752 section 3).
 #[no_mangle]
 pub extern "C" fn lr_nlri_family_is_bgp_ls_vpn(f: lr_nlri_family_t) -> u8 {
     guarded(
@@ -334,7 +334,7 @@ pub extern "C" fn lr_nlri_family_is_bgp_ls_vpn(f: lr_nlri_family_t) -> u8 {
     )
 }
 
-/// Derive the `NlriFamily` for an `IpAddr` — V4 → (1, 1), V6 → (2, 1).
+/// Derive the `NlriFamily` for an `IpAddr` - V4 -> (1, 1), V6 -> (2, 1).
 ///
 /// # Safety
 /// `addr` must be a valid `*mut IpAddr`. `out` must be writable.
@@ -401,7 +401,7 @@ pub unsafe extern "C" fn lr_crc32c(bytes: *const u8, len: usize) -> u32 {
     )
 }
 
-/// RFC 2328 §C.4 LSA checksum (Fletcher-16 over the LSA body, with
+/// RFC 2328 section C.4 LSA checksum (Fletcher-16 over the LSA body, with
 /// the two checksum bytes at offsets 16-17 of the LSA zeroed during
 /// computation). Returns the 16-bit checksum value that would be
 /// stored at offset 16-17.
@@ -442,7 +442,8 @@ pub unsafe extern "C" fn lr_ospf_lsa_checksum_ok(lsa: *const u8, len: usize) -> 
     )
 }
 
-/// Generic Fletcher-32 over `bytes` (RFC 2328 §C.4 / RFC 905 §A.3).
+/// Generic Fletcher-32 over `bytes` (RFC 2328 section C.4 / RFC 905 section
+/// A.3).
 ///
 /// # Safety
 /// See [`lr_crc16_arc`].
@@ -467,7 +468,7 @@ pub unsafe extern "C" fn lr_fletcher32(bytes: *const u8, len: usize) -> u32 {
 /// Take the inner `Prefix` out of an `IpNet`, copying it to `*out`.
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL pointer.
 ///
-/// The C ABI does not expose `IpNet` as a separate opaque type — the
+/// The C ABI does not expose `IpNet` as a separate opaque type - the
 /// embedder always has the inner `Prefix` already (it is what
 /// `lr_prefix_t` carries), so this function exists only as a parity
 /// stub for the Rust `IpNet::into_inner` method. It is the identity
@@ -496,7 +497,7 @@ pub extern "C" fn lr_ip_net_into_inner(
 /// True (1) when the ASN is the AS_TRANS placeholder 23456 (RFC 4893).
 ///
 /// Takes the ASN by value (`lr_asn_t`) rather than by pointer so the
-/// C ABI does not have to expose `Asn` as an opaque-handle type — the
+/// C ABI does not have to expose `Asn` as an opaque-handle type - the
 /// repr-C `lr_asn_t` is the canonical C view of an ASN.
 #[no_mangle]
 pub extern "C" fn lr_asn_is_as23456(asn: crate::core::lr_asn_t) -> u8 {

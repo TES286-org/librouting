@@ -16,7 +16,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -263,7 +263,7 @@ pub extern "C" fn lr_core_prefix_is_ipv6(prefix: lr_core_prefix_t) -> u8 {
     guarded(|| lr_ip_addr_is_ipv6(prefix.addr), 0)
 }
 
-/// 1 when `addr` falls within `prefix` (RFC 4632 §3.1 — bit-level
+/// 1 when `addr` falls within `prefix` (RFC 4632 section 3.1 - bit-level
 /// containment, not byte-level).
 #[no_mangle]
 pub extern "C" fn lr_core_prefix_contains(prefix: lr_core_prefix_t, addr: lr_ip_addr_t) -> u8 {
@@ -356,7 +356,7 @@ pub extern "C" fn lr_asn_is_private(asn: lr_asn_t) -> u8 {
     )
 }
 
-/// 1 when the ASN is AS_TRANS (23456, RFC 6793 §4.2.3 — the
+/// 1 when the ASN is AS_TRANS (23456, RFC 6793 section 4.2.3 - the
 /// placeholder for 4-byte ASes on a 2-byte session).
 #[no_mangle]
 pub extern "C" fn lr_asn_is_as_trans(asn: lr_asn_t) -> u8 {
@@ -535,8 +535,8 @@ pub extern "C" fn lr_protocol_default_admin_distance(proto: u8) -> u32 {
 pub struct lr_route_key_t {
     pub prefix: lr_core_prefix_t,
     /// AFI/SAFI packed as `afi << 8 | safi`. See lr_core::nlri::NlriFamily.
-    /// The 16-bit field caps the expressible AFI at 255 — an AFI
-    /// above that (BGP-LS's 16388, RFC 7752 §3.1) would wrap to a
+    /// The 16-bit field caps the expressible AFI at 255 - an AFI
+    /// above that (BGP-LS's 16388, RFC 7752 section 3.1) would wrap to a
     /// silently wrong family, so key-surfacing entry points refuse it.
     /// Address such families through the entry points that take
     /// `afi` / `safi` as separate arguments.
@@ -596,7 +596,7 @@ pub(crate) fn route_key_from_c(c: &lr_route_key_t) -> RouteKey {
 /// contract answers `LR_ERR_OTHER` on a malformed key: a prefix length
 /// above the address family's width (32 for IPv4, 128 for IPv6) on
 /// either the key prefix or the source prefix never reaches the
-/// Loc-RIB — the unchecked `From` conversions pass the value through,
+/// Loc-RIB - the unchecked `From` conversions pass the value through,
 /// so a v4 key built with `prefix_len = 200` would otherwise install
 /// under a prefix no encoder can render.
 pub(crate) fn try_route_key_from_c(c: &lr_route_key_t) -> Result<RouteKey, String> {
@@ -633,7 +633,7 @@ pub(crate) fn route_key_to_c(k: &RouteKey) -> lr_route_key_t {
     }
 }
 
-// ---- Instant / Duration (RFC 5905 §3.2 logical millisecond clock) ----
+// ---- Instant / Duration (RFC 5905 section 3.2 logical millisecond clock) ----
 
 #[no_mangle]
 pub extern "C" fn lr_instant_from_millis(millis: u64) -> u64 {
@@ -919,7 +919,7 @@ pub extern "C" fn lr_timer_spec_periodic(after_ms: u64, periodic_ms: u64) -> lr_
 
 // ---- RouteKey / Preference constructors ----
 
-/// AFI/SAFI unpack helper — `afi << 8 | safi` matches the
+/// AFI/SAFI unpack helper - `afi << 8 | safi` matches the
 /// `lr_route_key_t::afi_safi` field's documented layout.
 fn unpack_afi_safi(packed: u16) -> NlriFamily {
     NlriFamily {
@@ -956,7 +956,7 @@ pub unsafe extern "C" fn lr_route_key_new(
 }
 
 /// Construct a `RouteKey` with an explicit source prefix (RFC 8966
-/// §3.1 source-specific routing). Writes the result to `*out`.
+/// section 3.1 source-specific routing). Writes the result to `*out`.
 ///
 /// # Safety
 /// `out` must point to a writable `lr_route_key_t`.
@@ -985,7 +985,7 @@ pub unsafe extern "C" fn lr_route_key_with_source(
 }
 
 /// Construct a `Preference` (admin_distance + metric). Returns the
-/// value by value (a 64-bit repr-C struct — small enough to return in
+/// value by value (a 64-bit repr-C struct - small enough to return in
 /// registers on most ABIs).
 #[no_mangle]
 pub extern "C" fn lr_preference_new(admin_distance: u32, metric: u32) -> lr_preference_t {
@@ -1108,7 +1108,7 @@ mod tests {
 
     #[test]
     fn ffi_prefix_network() {
-        // 10.0.0.5/24 — network address is 10.0.0.0/24.
+        // 10.0.0.5/24 - network address is 10.0.0.0/24.
         let bytes = [10u8, 0, 0, 5];
         let p = unsafe { lr_core_prefix_v4(bytes.as_ptr(), 24) };
         let mut out = lr_ip_addr_t::default();
@@ -1180,7 +1180,7 @@ mod tests {
 
     #[test]
     fn ffi_protocol_default_admin_distance() {
-        // BGP's default admin distance is 20 (eBGP) per RFC 4271 §9.
+        // BGP's default admin distance is 20 (eBGP) per RFC 4271 section 9.
         assert_eq!(lr_protocol_default_admin_distance(LR_PROTOCOL_BGP), 20);
     }
 

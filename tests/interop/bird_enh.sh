@@ -2,20 +2,19 @@
 # BIRD interop test: RFC 5549 Extended Next-Hop over a single IPv6 session.
 #
 #   lr-daemon (AS64512, originates 203.0.113.0/24 over IPv6 transport)
-#        ↑↓ TCP on [::1]
+#        <-> TCP on [::1]
 #   BIRD 2     (AS64513, exports 198.51.100.0/24, passive listener)
 #
 # Both speakers advertise RFC 5549 (1,1,2) so IPv4 NLRI is carried over
-# an IPv6 next-hop — no IPv4 transport or IPv4 next-hop is needed.
+# an IPv6 next-hop - no IPv4 transport or IPv4 next-hop is needed.
 #
-# History: this test used to SKIP by default. The skip reason claimed the
-# 5-byte ENH tuple (AFI:2, SAFI:1, NH-AFI:2) was the RFC 5549 standard
-# form and that only BIRD used 6-byte tuples. That was backwards: RFC 5549
-# §4 and its successor RFC 8950 §4 both define the capability value as
-# 6-byte tuples (AFI:2, SAFI:2, NH-AFI:2), and both BIRD 2.x and FRR
-# encode exactly that while rejecting any length that is not a multiple
-# of 6 with an OPEN error. librouting now sends the standard 6-byte form,
-# so the test runs for real.
+# History: this test used to SKIP by default. The skip reason claimed the 5-byte
+# ENH tuple (AFI:2, SAFI:1, NH-AFI:2) was the RFC 5549 standard form and that
+# only BIRD used 6-byte tuples. That was backwards: RFC 5549 section 4 and its
+# successor RFC 8950 section 4 both define the capability value as 6-byte tuples
+# (AFI:2, SAFI:2, NH-AFI:2), and both BIRD 2.x and FRR encode exactly that while
+# rejecting any length that is not a multiple of 6 with an OPEN error.
+# librouting now sends the standard 6-byte form, so the test runs for real.
 #
 # Env overrides:
 #   BIRD / BIRDC   paths to the bird / birdc binaries (default: from $PATH)
@@ -75,7 +74,7 @@ protocol bgp lr {
         import all;
         export filter export_to_lr;
         next hop address 2001:db8::2;
-        extended next hop;     # RFC 5549 — accept IPv4 NLRI over IPv6 next-hop
+        extended next hop;     # RFC 5549 - accept IPv4 NLRI over IPv6 next-hop
     };
 }
 EOF
@@ -135,6 +134,6 @@ if [ $ok_lr -ne 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: BIRD ENH interop — IPv4 NLRI exchanged over IPv6 next-hop"
+    echo "PASS: BIRD ENH interop - IPv4 NLRI exchanged over IPv6 next-hop"
 fi
 exit $fail

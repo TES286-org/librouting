@@ -11,11 +11,11 @@ a daemon configuration, and `tests/interop/yang.sh` checks it with libyang's
 | `ietf-babel@2024-10-10.yang` | `ietf-babel` | 9647 |
 | `ietf-key-chain@2017-06-15.yang` | `ietf-key-chain` | 8177 |
 
-The mapping is configuration → instance data only. `lr` implements no YANG
+The mapping is configuration -> instance data only. `lr` implements no YANG
 validator and no NETCONF/RESTCONF management plane; an embedder that needs
 one feeds the rendered data into its own stack.
 
-## `--model babel` — `ietf-babel` (RFC 9647)
+## `--model babel` - `ietf-babel` (RFC 9647)
 
 The `babel` container augments the RFC 8349 (NMDA) `control-plane-protocol`
 node instead of standing alone, so the renderer emits the full envelope.
@@ -43,12 +43,12 @@ node instead of standing alone, so the renderer emits the full envelope.
 | `use-send` / `use-verify` | always `true` |
 
 The `value` leaf is the base64 of the raw secret bytes, the same bytes the
-daemon signs with. `[babel] accept_unauthenticated` relaxes the RFC 8967 §5
-unauthenticated-absence case. `metric-algorithm`, the `dtls` subtree, every
-`config false` state object and the `interfaces` list are not rendered: lr
-names no interface in the config to key a `reference` leaf with.
+daemon signs with. `[babel] accept_unauthenticated` relaxes the RFC 8967 section
+5 unauthenticated-absence case. `metric-algorithm`, the `dtls` subtree, every
+`config false` state object and the `interfaces` list are not rendered: lr names
+no interface in the config to key a `reference` leaf with.
 
-## `--model keychain` — `ietf-key-chain` (RFC 8177)
+## `--model keychain` - `ietf-key-chain` (RFC 8177)
 
 The same `[[babel.key]]` tables as one key chain named `lr-babel`:
 

@@ -5,7 +5,7 @@ librouting workspace) holding the sanitizer-driven fuzz targets. They
 complement the property tests in `crates/lr-policy/tests/proptest.rs`: those
 run inside `cargo test` and assert structural invariants, while these run
 under `cargo +nightly fuzz` with AddressSanitizer and LibFuzzer's
-coverage-guided input generation and assert one contract — the codec or
+coverage-guided input generation and assert one contract - the codec or
 parser under test must not panic or exhibit undefined behaviour on arbitrary
 input.
 
@@ -13,19 +13,19 @@ Read this page to run a target or to add one.
 
 The targets are:
 
-- `bgp_decode` (`BgpCodec::decode_slice`) — BGP message framing +
+- `bgp_decode` (`BgpCodec::decode_slice`) - BGP message framing +
   OPEN/UPDATE/KEEPALIVE/NOTIFICATION codec.
-- `bgp_ls_decode` (RFC 7752 / RFC 9514 BGP-LS NLRI codec) —
+- `bgp_ls_decode` (RFC 7752 / RFC 9514 BGP-LS NLRI codec) -
   Node/Link/Prefix/SRv6 SID NLRI parsing under arbitrary wire input.
-- `bgp_ls_attr_decode` (BGP-LS Attribute TLV codec,
-  RFC 7752 §3.3 + RFC 9514 §7-§8) — Node/Link/Prefix Attribute TLVs,
-  SRv6 Endpoint Behavior / BGP PeerNode SID / SID Structure TLVs.
-- `filter_parser` (`lr_policy::filter::compile`) — the `.lr` filter
+- `bgp_ls_attr_decode` (BGP-LS Attribute TLV codec, RFC 7752 section 3.3 + RFC
+  9514 sections 7-8) - Node/Link/Prefix Attribute TLVs, SRv6 Endpoint Behavior /
+  BGP PeerNode SID / SID Structure TLVs.
+- `filter_parser` (`lr_policy::filter::compile`) - the `.lr` filter
   DSL parser.
-- `roa_validate` (`RoaTableBuilder::add` + `RoaTable::validate`) —
-  RFC 6811 §2 prefix-origin validation.
+- `roa_validate` (`RoaTableBuilder::add` + `RoaTable::validate`) -
+  RFC 6811 section 2 prefix-origin validation.
 - `bfd_auth` (`BfdKeyedAuth::verify_inbound` + the BFD Control packet
-  codec) — RFC 5880 keyed-MD5/SHA1 authentication.
+  codec) - RFC 5880 keyed-MD5/SHA1 authentication.
 
 ## Layout
 

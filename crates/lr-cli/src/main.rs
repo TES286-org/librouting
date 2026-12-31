@@ -1,27 +1,27 @@
-//! `lr` — the librouting CLI tool.
+//! `lr` - the librouting CLI tool.
 //!
 //! Subcommands:
 //!
-//! - `lr decode <kind> <hex>` — decode a wire message and print its fields.
+//! - `lr decode <kind> <hex>` - decode a wire message and print its fields.
 //!   `<kind>` is one of `bgp-open`, `bgp-keepalive`, `bfd`.
-//! - `lr version` — print the library version + feature flags.
-//! - `lr routes list` — dump the kernel routing table (Linux only).
-//! - `lr routes add <prefix> <gw> <if_index>` — add a route to the kernel.
-//! - `lr routes del <prefix>` — delete a route from the kernel.
-//! - `lr mrt parse <file>` — decode an MRT dump file (RFC 6396) record
+//! - `lr version` - print the library version + feature flags.
+//! - `lr routes list` - dump the kernel routing table (Linux only).
+//! - `lr routes add <prefix> <gw> <if_index>` - add a route to the kernel.
+//! - `lr routes del <prefix>` - delete a route from the kernel.
+//! - `lr mrt parse <file>` - decode an MRT dump file (RFC 6396) record
 //!   by record: TABLE_DUMP_V2 peer tables / RIB records and BGP4MP
 //!   state changes / messages.
-//! - `lr mrt rib <file>` — print the routing table an MRT RIB dump
+//! - `lr mrt rib <file>` - print the routing table an MRT RIB dump
 //!   carries (prefix, peer, AS path, next hop).
-//! - `lr mrt diff <a> <b>` — compare two MRT RIB dumps on route
+//! - `lr mrt diff <a> <b>` - compare two MRT RIB dumps on route
 //!   content (per prefix: AS path, next hop, local-pref, MED,
 //!   communities); exit 1 when they differ.
-//! - `lr parity-replay …` — wire-level parity harness: replay a
+//! - `lr parity-replay ...` - wire-level parity harness: replay a
 //!   captured BGP message stream into an offline router and dump the
 //!   resulting Loc-RIB as MRT, ready to diff against the reference
 //!   implementation's own dump.
 //!
-//! This is a *demonstration* CLI — it intentionally has no dependencies on
+//! This is a *demonstration* CLI - it intentionally has no dependencies on
 //! argument-parsing libraries (clap, structopt) to keep the build fast.
 //! Operators looking for a production BGP daemon should look at FRR / BIRD /
 //! OpenBGPD; this CLI is for inspecting the librouting library itself.
@@ -79,7 +79,7 @@ fn main() -> ExitCode {
 /// `crate::usage`.
 fn usage() -> crate::usage::UsageDoc {
     usage_doc! {
-        title: ["librouting", VERSION, "— CLI tool"],
+        title: ["librouting", VERSION, "- CLI tool"],
         synopsis: ["lr <command> [args]"],
         section "COMMANDS" {
             "version" => "Print library version + crate list",
@@ -295,7 +295,7 @@ fn routes(args: &[String]) -> ExitCode {
     }
 }
 
-/// `lr mrt <parse|rib> <file>` — MRT dump tooling on top of `lr-mrt`.
+/// `lr mrt <parse|rib> <file>` - MRT dump tooling on top of `lr-mrt`.
 fn mrt(args: &[String]) -> ExitCode {
     if args.is_empty() {
         eprintln!(
@@ -312,7 +312,7 @@ fn mrt(args: &[String]) -> ExitCode {
     }
     let sub = args[0].as_str();
     if sub == "diff" {
-        // `diff --prefixes A B` compares the prefix sets only — the
+        // `diff --prefixes A B` compares the prefix sets only - the
         // mode the reverse bench leg uses, where the source's
         // locally-originated routes carry no fingerprints.
         if args.get(1).map(String::as_str) == Some("--prefixes") {
@@ -349,8 +349,8 @@ fn mrt(args: &[String]) -> ExitCode {
         }
         return parity::cmd_frr_diff(&args[1], &args[2..]);
     }
-    // `parse` and `rib` take exactly one file; anything else — an
-    // unknown subcommand, `--help`, a missing operand — answers with
+    // `parse` and `rib` take exactly one file; anything else - an
+    // unknown subcommand, `--help`, a missing operand - answers with
     // the usage line instead of indexing past the argument list.
     if sub != "parse" && sub != "rib" {
         eprintln!("error: unknown mrt subcommand '{}'", sub);

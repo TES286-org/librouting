@@ -3,7 +3,7 @@
 The interop scripts below need kernel features or privileges a host may not
 provide. CI runs them in the QEMU VM described here; a workstation, container
 or restricted sandbox without the right kernel, or without root, can do the
-same. `bgp_kernel_install.sh` is not kernel-gated — it is in the VM list so
+same. `bgp_kernel_install.sh` is not kernel-gated - it is in the VM list so
 one boot covers the whole set.
 
 | Script | Needs | Skip signal |
@@ -35,15 +35,15 @@ Two properties of the host decide whether the guest boots at all:
   userland is copied from the host, and distros increasingly build for
   x86-64-v3 (Ubuntu's `amd64v3` variants carry AVX2 unconditionally). QEMU's
   default CPU model for TCG, `qemu64`, has no AVX, so such a userland faults
-  on its first AVX instruction — the guest panics with
+  on its first AVX instruction - the guest panics with
   `Attempted to kill init! exitcode=0x00000004` (SIGILL) before the first
   `/init` echo. The harness therefore passes `-cpu max` by default: every
   feature the accelerator can emulate (AVX2 needs QEMU 7.2 or newer under
   TCG; with KVM it degenerates to the host CPU). `LR_VM_CPU` overrides the
   model for special cases.
 - **Identical files are packed once.** A single-binary-coreutils distro
-  (Ubuntu ships `/usr/bin/cat`, `ls`, … as links to one ~11 MiB multi-call
-  binary) makes the naive copy — one full file per name — a ~400 MiB
+  (Ubuntu ships `/usr/bin/cat`, `ls`, ... as links to one ~11 MiB multi-call
+  binary) makes the naive copy - one full file per name - a ~400 MiB
   initramfs a 1 GiB guest cannot unpack
   (`Initramfs unpacking failed: write error`). `pack_cpio.py` groups regular
   files by content and emits newc hardlink entries, so the duplicates cost

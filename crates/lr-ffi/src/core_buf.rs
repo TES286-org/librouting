@@ -1,4 +1,4 @@
-//! `lr_core::buf::{ReadBuf, WriteBuf}` FFI — `lr_read_buf_*` / `lr_write_buf_*`.
+//! `lr_core::buf::{ReadBuf, WriteBuf}` FFI - `lr_read_buf_*` / `lr_write_buf_*`.
 //!
 //! Mirrors the public Rust API of `lr_core::buf::{ReadBuf, WriteBuf}` so
 //! an embedder can build / parse wire forms using the same primitives
@@ -106,7 +106,7 @@ impl WriteBufStorage {
         // pre-allocation is capped at 1 MiB (every wire buffer the
         // daemon builds fits far below it, including an
         // RFC 8654 extended message) so a hostile capacity cannot
-        // abort inside `Vec::with_capacity` — the capacity overflow
+        // abort inside `Vec::with_capacity` - the capacity overflow
         // is uncatchable under `panic = "abort"`. Larger buffers
         // still work: the writes grow the Vec geometrically.
         Self {
@@ -647,7 +647,7 @@ pub unsafe extern "C" fn lr_write_buf_take_bytes(w: lr_write_buf_t, out: *mut lr
 
 /// Back-patch `len` bytes at offset `at` with `data`. The WriteBuf
 /// must already contain at least `at + len` bytes (write ahead, patch
-/// behind — the standard pattern for back-filling a length field after
+/// behind - the standard pattern for back-filling a length field after
 /// the body is encoded). Returns 0 on success, `LR_ERR_NULL` on a
 /// NULL handle / pointer, `LR_ERR_OTHER` when `at + len` overflows the
 /// written-so-far range.
@@ -693,7 +693,7 @@ pub unsafe extern "C" fn lr_write_buf_patch(
 /// growable FFI buffer this is a no-op when capacity already exceeds
 /// the request; otherwise it triggers a Vec reallocation. Returns 0 on
 /// success, `LR_ERR_NULL` on a NULL handle, `LR_ERR_OTHER` when the
-/// reservation fails — `additional` comes straight from C, and a
+/// reservation fails - `additional` comes straight from C, and a
 /// request whose capacity overflows (or cannot be allocated) must
 /// answer its error code instead of aborting the process.
 ///
@@ -707,7 +707,7 @@ pub unsafe extern "C" fn lr_write_buf_reserve(w: lr_write_buf_t, additional: usi
                 return LR_ERR_NULL;
             };
             // `try_reserve` reports the capacity overflow (or the
-            // allocation failure) instead of aborting — `reserve`
+            // allocation failure) instead of aborting - `reserve`
             // cannot be caught under `panic = "abort"`.
             if s.buf.try_reserve(additional).is_err() {
                 set_last_error(format!("WriteBuf reserve of {additional} bytes failed"));
@@ -869,7 +869,7 @@ mod tests {
         assert_eq!(bytes, vec![1, 2]);
         assert_eq!(unsafe { lr_read_buf_position(r) }, 2);
 
-        // Try to read 5 bytes — only 2 remain.
+        // Try to read 5 bytes - only 2 remain.
         let rc = unsafe { lr_read_buf_get_bytes(r, 5, &raw mut out) };
         assert_eq!(rc, 1);
         unsafe { lr_read_buf_free(r) };
@@ -887,7 +887,7 @@ mod tests {
         let r = unsafe { lr_read_buf_new(data.as_ptr(), data.len()) };
 
         // `pos=0, n=usize::MAX`: the sum wraps to `usize::MAX - 0` on
-        // 64-bit and stays above len — but `pos=1, n=usize::MAX`
+        // 64-bit and stays above len - but `pos=1, n=usize::MAX`
         // wraps to 0 and is the shape that slipped through.
         assert_eq!(unsafe { lr_read_buf_advance(r, usize::MAX) }, LR_ERR_OTHER);
         assert_eq!(unsafe { lr_read_buf_advance(r, 1) }, 0);
@@ -1117,7 +1117,7 @@ mod tests {
         let bytes = unsafe { bytes_to_vec(&mut out) };
         assert_eq!(bytes, vec![0xAB, 0xCD]);
 
-        // Position is unchanged — buffer still writable.
+        // Position is unchanged - buffer still writable.
         assert_eq!(unsafe { lr_write_buf_position(w) }, 2);
         unsafe { lr_write_buf_put_u8(w, 0xEF) };
         assert_eq!(unsafe { lr_write_buf_position(w) }, 3);

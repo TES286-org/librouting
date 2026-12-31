@@ -1,13 +1,13 @@
 //! End-to-end tests for the BGP-LS daemon wiring (issue #60 work
-//! breakdown item 3 — `--bgp-ls` flag + `[bgp_ls]` config block).
+//! breakdown item 3 - `--bgp-ls` flag + `[bgp_ls]` config block).
 //!
 //! These tests spawn two `lr-daemon` processes on loopback, each with
 //! `--bgp-ls`, and verify:
 //!
-//!   1. The startup banner names the new knob: `bgp-ls: on (AS=…
-//!      BGP-LS-ID=… areas=…)`.
+//!   1. The startup banner names the new knob: `bgp-ls: on (AS=...
+//!      BGP-LS-ID=... areas=...)`.
 //!   2. The MP-BGP OPEN capability exchange advertises the BGP-LS
-//!      family (AFI=16388, SAFI=71) — visible in the daemon log
+//!      family (AFI=16388, SAFI=71) - visible in the daemon log
 //!      where the negotiated family set is printed.
 //!   3. Both daemons reach Established despite the BGP-LS family
 //!      riding alongside IPv4 unicast (regression: a misformed
@@ -15,7 +15,7 @@
 //!
 //! The interop lab `tests/interop/bgpls_bird.sh` covers the full
 //! projection path (an OSPF-only `lr-daemon` feeding a BIRD BGP-LS
-//! peer). These daemon tests cover the config and OPEN side only —
+//! peer). These daemon tests cover the config and OPEN side only -
 //! the projection driver is exercised in
 //! `crates/lr-router/src/instance/tests.rs::bgpls_republish_*`.
 
@@ -179,16 +179,16 @@ fn bgp_ls_flag_negotiates_family_alongside_ipv4_unicast() {
         &b.log,
         &["bgp-ls:       on (AS=64513 BGP-LS-ID=1 areas=(all))"],
     );
-    // Both sessions reach Established — the BGP-LS MP-BGP capability
+    // Both sessions reach Established - the BGP-LS MP-BGP capability
     // did not break IPv4 unicast negotiation.
-    wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
     // IPv4 unicast still works: B installs the originated prefix.
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
 }
 
 /// A daemon with `--no-bgp-ls` (the default) reports `bgp-ls: off`
-/// in the startup banner — a regression check that the master switch
+/// in the startup banner - a regression check that the master switch
 /// is off by default and the banner renders the off state.
 #[test]
 fn no_bgp_ls_flag_reports_off_in_banner() {
@@ -287,9 +287,9 @@ fn bgp_ls_area_dotted_quad_parses() {
 /// `--bgp-ls-instance-id 42` surfaces in the startup banner's
 /// `bgp-ls:` line as `Instance-ID=42`. The default (no
 /// `--bgp-ls-instance-id` flag) keeps the previous banner form
-/// (without the `Instance-ID=` segment) — regression-gated by
+/// (without the `Instance-ID=` segment) - regression-gated by
 /// `bgp_ls_flag_negotiates_family_alongside_ipv4_unicast` above.
-/// A non-zero Instance-ID is the RFC 9552 §3.2 way to segregate
+/// A non-zero Instance-ID is the RFC 9552 section 3.2 way to segregate
 /// NLRIs from different IGP routing domains on the consumer side.
 #[test]
 fn bgp_ls_instance_id_cli_flag_shows_in_banner() {
@@ -341,7 +341,7 @@ fn bgp_ls_instance_id_cli_flag_shows_in_banner() {
 }
 
 /// `--bgp-ls-instance-id bad` (non-numeric) is rejected with exit
-/// code 2 — the same fail-closed posture `--bgp-ls-id` and
+/// code 2 - the same fail-closed posture `--bgp-ls-id` and
 /// `--bgp-ls-as` already use for a non-integer argument. The
 /// process exits before any BGP work, so no log file is needed.
 #[test]
@@ -387,7 +387,7 @@ fn bgp_ls_instance_id_cli_flag_rejects_non_numeric() {
 /// `[bgp_ls] instance_id = 7` (TOML) is parsed by `config check`
 /// and shows up in the banner's `bgp-ls:` line as `Instance-ID=7`.
 /// Covers the config-file surface the CLI flag's test above does
-/// not — the operator's other configuration channel.
+/// not - the operator's other configuration channel.
 #[test]
 fn bgp_ls_instance_id_config_key_shows_in_banner() {
     let port_b = free_port();

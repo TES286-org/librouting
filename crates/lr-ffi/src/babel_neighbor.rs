@@ -1,27 +1,28 @@
-//! Babel neighbor + route-table FFI (RFC 8966 §3.3, §3.4, §3.5).
+//! Babel neighbor + route-table FFI (RFC 8966 section 3.3, section 3.4, section
+//! 3.5).
 //!
 //! Mirrors the public Rust API of `lr_babel::neighbor::BabelNeighbor`
 //! and `lr_babel::route::BabelRouteTable` so an embedder can drive a
 //! Babel neighbor FSM and route table without going through the
 //! daemon's `DefaultRouter`. The neighbor FSM and route table were
-//! previously invisible across the C ABI — only the stateless codec
+//! previously invisible across the C ABI - only the stateless codec
 //! (`lr_babel_decode_frame` / `lr_babel_encode_frame`) was exposed.
 //!
 //! # Surface
 //!
-//! - `lr_babel_neighbor_new` — construct a `BabelNeighbor` for a
+//! - `lr_babel_neighbor_new` - construct a `BabelNeighbor` for a
 //!   given remote address (v4 or v6).
-//! - `lr_babel_neighbor_free` — drop the handle (safe on NULL).
-//! - `lr_babel_neighbor_hello` — feed one Hello TLV (RFC 8966 §3.4.1).
-//! - `lr_babel_neighbor_ihu` — feed one IHU TLV (RFC 8966 §3.4.2).
-//! - `lr_babel_neighbor_rtt_us` — read the current RTT estimate (or
+//! - `lr_babel_neighbor_free` - drop the handle (safe on NULL).
+//! - `lr_babel_neighbor_hello` - feed one Hello TLV (RFC 8966 section 3.4.1).
+//! - `lr_babel_neighbor_ihu` - feed one IHU TLV (RFC 8966 section 3.4.2).
+//! - `lr_babel_neighbor_rtt_us` - read the current RTT estimate (or
 //!   0 when no valid RTT sample is available).
-//! - `lr_babel_neighbor_rtt_valid` — 1 when the RTT estimate is
+//! - `lr_babel_neighbor_rtt_valid` - 1 when the RTT estimate is
 //!   within the validity window.
 //!
-//! - `lr_babel_route_table_new` / `_free` — `BabelRouteTable`
-//!   lifecycle (RFC 8966 §3.5).
-//! - `lr_babel_route_table_len` / `_is_empty` — readers.
+//! - `lr_babel_route_table_new` / `_free` - `BabelRouteTable`
+//!   lifecycle (RFC 8966 section 3.5).
+//! - `lr_babel_route_table_len` / `_is_empty` - readers.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the
@@ -77,7 +78,7 @@ unsafe fn unbox_neighbor(r: lr_babel_neighbor_t) -> Option<Box<BabelNeighbor>> {
 }
 
 // ---- BabelRouteTable box / unbox helpers ----
-// `pub(crate)` so `babel_route_table.rs` can use the same helpers — the
+// `pub(crate)` so `babel_route_table.rs` can use the same helpers - the
 // mutator surface (insert / withdraw / expire / iter) lives there.
 
 pub(crate) fn box_route_table(t: BabelRouteTable) -> lr_babel_route_table_t {
@@ -109,7 +110,7 @@ pub(crate) unsafe fn unbox_route_table(r: lr_babel_route_table_t) -> Option<Box<
 // ---- BabelNeighbor surface ----
 
 /// Construct a `BabelNeighbor` for the given remote address (RFC
-/// 8966 §3.4.1). `addr_v4` is the 4-byte IPv4 address (NULL when
+/// 8966 section 3.4.1). `addr_v4` is the 4-byte IPv4 address (NULL when
 /// IPv6); `addr_v6` is the 16-byte IPv6 address (NULL when IPv4).
 /// `now_ms` is the wall-clock millisecond timestamp of construction.
 ///
@@ -158,7 +159,7 @@ pub unsafe extern "C" fn lr_babel_neighbor_free(r: lr_babel_neighbor_t) {
     )
 }
 
-/// Feed one Hello TLV into the neighbor (RFC 8966 §3.4.1). Updates
+/// Feed one Hello TLV into the neighbor (RFC 8966 section 3.4.1). Updates
 /// the neighbor's hello history and rxcost.
 ///
 /// # Safety
@@ -182,7 +183,7 @@ pub unsafe extern "C" fn lr_babel_neighbor_hello(
     )
 }
 
-/// Feed one IHU TLV into the neighbor (RFC 8966 §3.4.2). Updates the
+/// Feed one IHU TLV into the neighbor (RFC 8966 section 3.4.2). Updates the
 /// neighbor's rxcost.
 ///
 /// # Safety
@@ -207,7 +208,7 @@ pub unsafe extern "C" fn lr_babel_neighbor_ihu(
 }
 
 /// Read the current RTT estimate in microseconds, or 0 when no
-/// valid RTT sample is available (RFC 8966 §3.4.3 — the RTT is
+/// valid RTT sample is available (RFC 8966 section 3.4.3 - the RTT is
 /// valid for `RTT_VALIDITY_MS` after the last sample).
 ///
 /// # Safety
@@ -225,7 +226,7 @@ pub unsafe extern "C" fn lr_babel_neighbor_rtt_us(r: lr_babel_neighbor_t, now_ms
 }
 
 /// 1 when the RTT estimate is within the validity window (RFC 8966
-/// §3.4.3 — `RTT_VALIDITY_MS` after the last sample), 0 otherwise.
+/// section 3.4.3 - `RTT_VALIDITY_MS` after the last sample), 0 otherwise.
 ///
 /// # Safety
 /// See [`lr_babel_neighbor_rtt_us`].
@@ -243,7 +244,7 @@ pub unsafe extern "C" fn lr_babel_neighbor_rtt_valid(r: lr_babel_neighbor_t, now
 
 // ---- BabelRouteTable surface ----
 
-/// Construct an empty `BabelRouteTable` (RFC 8966 §3.5).
+/// Construct an empty `BabelRouteTable` (RFC 8966 section 3.5).
 #[no_mangle]
 pub extern "C" fn lr_babel_route_table_new() -> lr_babel_route_table_t {
     guarded(
@@ -305,7 +306,7 @@ mod tests {
         let n = unsafe { lr_babel_neighbor_new(v4.as_ptr(), std::ptr::null(), 1_000) };
         assert!(!n.is_null());
 
-        // Feed a Hello — should not error.
+        // Feed a Hello - should not error.
         let rc = unsafe { lr_babel_neighbor_hello(n, 1, 100, 1_100) };
         assert_eq!(rc, 0);
 

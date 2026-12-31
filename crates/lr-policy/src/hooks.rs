@@ -2,11 +2,12 @@
 //!
 //! The router ships a default policy pipeline:
 //!
-//! 1. Inbound decode → 2. Safety net (loop check, NEXT_HOP sanity) → 3. Import
-//!    filter chain → 4. Adj-RIB-In → 5. Best-path selection → 6. Loc-RIB →
-//! 7. Export filter chain → 8. Adj-RIB-Out → 9. Outbound encode.
+//! 1. Inbound decode -> 2. Safety net (loop check, NEXT_HOP sanity) -> 3.
+//!    Import filter chain -> 4. Adj-RIB-In -> 5. Best-path selection -> 6.
+//!    Loc-RIB ->
+//! 7. Export filter chain -> 8. Adj-RIB-Out -> 9. Outbound encode.
 //!
-//! Each of steps 2, 3, 5, 7 is a **hook point** — an embedder can supply a
+//! Each of steps 2, 3, 5, 7 is a **hook point** - an embedder can supply a
 //! trait object that runs in addition to (or instead of) the default
 //! implementation. This lets operators implement non-standard behavior
 //! (e.g. prefer routes from a specific peer regardless of attributes) without
@@ -14,27 +15,27 @@
 //!
 //! Hook contracts:
 //!
-//! - **[`ImportHook`]** — invoked after decode, before the route enters
+//! - **[`ImportHook`]** - invoked after decode, before the route enters
 //!   Adj-RIB-In. May modify or drop the route.
-//! - **[`SelectionHook`]** — invoked during best-path selection; may
+//! - **[`SelectionHook`]** - invoked during best-path selection; may
 //!   override the comparator (returns `Some(Ordering)` instead of `None` to
 //!   force a result).
-//! - **[`ExportHook`]** — invoked after the route is selected for the
+//! - **[`ExportHook`]** - invoked after the route is selected for the
 //!   Adj-RIB-Out, before encode. May modify or drop the route.
 //!
 //! Built-in hooks:
 //!
-//! - **[`GracefulShutdownExportHook`]** — RFC 8326 §3.1 sender side: when a
-//!   route carries the `GRACEFUL_SHUTDOWN` community, zero its LOCAL_PREF
-//!   on the export copy so receivers prefer alternatives before the session
-//!   actually goes down. The community itself is preserved so downstream
-//!   peers see the signal.
-//! - **[`GracefulShutdownImportHook`]** — RFC 8326 §4.1 receiver side: an
-//!   imported route carrying the `GRACEFUL_SHUTDOWN` community has its
-//!   LOCAL_PREF rewritten to a low value (RECOMMENDED 0), which is the
-//!   RFC's inbound-policy formulation of the receiver procedure and also
-//!   propagates the de-preference to downstream iBGP speakers that do not
-//!   implement §4 themselves.
+//! - **[`GracefulShutdownExportHook`]** - RFC 8326 section 3.1 sender side:
+//!   when a route carries the `GRACEFUL_SHUTDOWN` community, zero its
+//!   LOCAL_PREF on the export copy so receivers prefer alternatives before the
+//!   session actually goes down. The community itself is preserved so
+//!   downstream peers see the signal.
+//! - **[`GracefulShutdownImportHook`]** - RFC 8326 section 4.1 receiver side:
+//!   an imported route carrying the `GRACEFUL_SHUTDOWN` community has its
+//!   LOCAL_PREF rewritten to a low value (RECOMMENDED 0), which is the RFC's
+//!   inbound-policy formulation of the receiver procedure and also propagates
+//!   the de-preference to downstream iBGP speakers that do not implement
+//!   section 4 themselves.
 //!
 //! All hooks are non-blocking and synchronous. Long-running work should be
 //! deferred to a background task and surfaced as a flag attribute on the
@@ -44,7 +45,7 @@ use core::cmp::Ordering;
 
 // `Prefix` is only referenced by the `DampingImportHook` surface
 // (the held-routes cache), so a default-feature build (no
-// `damping`) would flag the import as unused — the templates job
+// `damping`) would flag the import as unused - the templates job
 // builds the workspace crates with default features and `-D
 // warnings`, so the gate is part of the fix, not a style choice.
 #[cfg(feature = "damping")]
@@ -89,7 +90,7 @@ pub trait ImportHook: Send + Sync {
     /// Notification that a route has been withdrawn from a peer.
     ///
     /// Fires inside the router's withdraw path, after the route has
-    /// been removed from Adj-RIB-In. The hook is **informational** —
+    /// been removed from Adj-RIB-In. The hook is **informational** -
     /// the return value is ignored (a withdraw cannot be "dropped";
     /// the route is already gone). Implementations use this to
     /// update cross-route state such as the RFC 2439 figure-of-merit
@@ -100,12 +101,12 @@ pub trait ImportHook: Send + Sync {
     ///
     /// This is the legacy 2-parameter form preserved for semver
     /// stability. Implementations that need
-    /// the `(peer, AFI/SAFI)` origin — issue #99's per-peer flap
-    /// suppression — should override [`Self::on_withdraw_with_origin`]
+    /// the `(peer, AFI/SAFI)` origin - issue #99's per-peer flap
+    /// suppression - should override [`Self::on_withdraw_with_origin`]
     /// instead; its default implementation delegates here so older
     /// hooks keep working unchanged.
     fn on_withdraw(&self, _key: &RouteKey, _now_s: u64) {
-        // default no-op — most hooks do not care about withdrawals
+        // default no-op - most hooks do not care about withdrawals
     }
 
     /// Per-origin withdraw notification.
@@ -157,19 +158,19 @@ pub trait ExportHook: Send + Sync {
     }
 }
 
-/// RFC 8326 §3.1 sender-side graceful shutdown hook.
+/// RFC 8326 section 3.1 sender-side graceful shutdown hook.
 ///
 /// When a route carries the `GRACEFUL_SHUTDOWN` community
 /// (`0xFFFF:0000`, [`Community::GRACEFUL_SHUTDOWN`]), the export
 /// copy has its `LOCAL_PREF` set to zero so receiving speakers
 /// prefer alternative paths. The community itself is preserved so
-/// downstream peers see the signal (RFC 8326 §3.1: "the
+/// downstream peers see the signal (RFC 8326 section 3.1: "the
 /// GRACEFUL_SHUTDOWN community ... SHOULD be retained").
 ///
 /// The hook is idempotent: re-running it on a route that already
 /// has `LOCAL_PREF == 0` is a no-op.
 ///
-/// By default the hook is destination-agnostic — RFC 8326 makes no
+/// By default the hook is destination-agnostic - RFC 8326 makes no
 /// exception for the recipient. [`Self::with_exempt_sessions`]
 /// scopes the rewrite: routes exported to an exempt session keep
 /// their LOCAL_PREF (the daemon fills it from the per-peer
@@ -184,15 +185,15 @@ pub trait ExportHook: Send + Sync {
 /// [`Community::GRACEFUL_SHUTDOWN`]: lr_bgp::path::Community::GRACEFUL_SHUTDOWN
 #[derive(Debug, Default, Clone)]
 pub struct GracefulShutdownExportHook {
-    /// Session ids exempt from the §3.1 LOCAL_PREF zeroing.
+    /// Session ids exempt from the section 3.1 LOCAL_PREF zeroing.
     /// `None` (the [`Default`] / [`Self::new`] shape) means no
-    /// exemptions and skips the per-destination lookup entirely —
+    /// exemptions and skips the per-destination lookup entirely -
     /// the rc.3 destination-agnostic behaviour with zero added
     /// cost on the export hot path. The set is shared so a
     /// configuration reload can replace its contents without
     /// rebuilding the hook chain.
     exempt: Option<Arc<RwLock<std::collections::BTreeSet<u64>>>>,
-    /// Shared kill switch — the damping hook's pattern: the daemon
+    /// Shared kill switch - the damping hook's pattern: the daemon
     /// installs this hook unconditionally and flips the flag when
     /// the configuration reload turns `graceful_shutdown` off or
     /// back on, instead of rebuilding the chain. `None` means the
@@ -209,7 +210,7 @@ impl GracefulShutdownExportHook {
     }
 
     /// Destination-scoped variant: routes exported to any of
-    /// `sessions` are left untouched by the §3.1 rewrite. An empty
+    /// `sessions` are left untouched by the section 3.1 rewrite. An empty
     /// set degrades to [`Self::new`]. The set is frozen at
     /// construction; embedders that need to swap it at runtime
     /// (a configuration reload) use [`Self::with_shared_exempt_sessions`].
@@ -221,7 +222,7 @@ impl GracefulShutdownExportHook {
     /// a handle to: swapping the contents replaces the exemption
     /// list in place, without reinstalling the hook. An empty set is
     /// stored (not collapsed to `None`) so a later swap can add
-    /// exemptions through the same handle — the per-route cost is one
+    /// exemptions through the same handle - the per-route cost is one
     /// uncontended read-lock acquisition only when the handle is
     /// present.
     pub fn with_shared_exempt_sessions(
@@ -234,7 +235,7 @@ impl GracefulShutdownExportHook {
     }
 
     /// [`Self::new`] plus a shared enabled flag: `false` leaves the
-    /// §3.1 rewrite inert (the hook keeps its position on the chain
+    /// section 3.1 rewrite inert (the hook keeps its position on the chain
     /// and answers `Keep` for every route) until the flag flips back.
     /// Consumed as a builder: `with_shared_exempt_sessions(...)
     ///     .with_shared_enabled(flag)`.
@@ -248,7 +249,7 @@ impl GracefulShutdownExportHook {
         self.exempt.as_ref().map(|s| s.read().unwrap().clone())
     }
 
-    /// True when the §3.1 rewrite is currently armed: a shared flag
+    /// True when the section 3.1 rewrite is currently armed: a shared flag
     /// answers its own state; the embedder-built (no-flag) shape is
     /// always armed.
     fn enabled(&self) -> bool {
@@ -257,7 +258,7 @@ impl GracefulShutdownExportHook {
             .is_none_or(|f| f.load(std::sync::atomic::Ordering::Relaxed))
     }
 
-    /// The §3.1 rewrite itself, shared by `on_export` and
+    /// The section 3.1 rewrite itself, shared by `on_export` and
     /// `on_export_to`.
     fn apply(&self, route: &mut Route) -> HookVerdict {
         if !self.enabled() {
@@ -271,7 +272,7 @@ impl GracefulShutdownExportHook {
         let mut attrs: PathAttributes = core::mem::take(&mut route.attributes).into();
 
         if attrs.has_community(Community::GRACEFUL_SHUTDOWN) {
-            // RFC 8326 §3.1: "the BGP speaker ... SHOULD set the
+            // RFC 8326 section 3.1: "the BGP speaker ... SHOULD set the
             // LOCAL_PREF value to 0 for the routes ... being
             // advertised". We preserve the community so downstream
             // peers can also act on it.
@@ -307,9 +308,9 @@ impl ExportHook for GracefulShutdownExportHook {
     }
 }
 
-/// RFC 8326 §4.1 receiver-side graceful shutdown hook.
+/// RFC 8326 section 4.1 receiver-side graceful shutdown hook.
 ///
-/// RFC 8326 §4.1 pre-configures every graceful-shutdown-capable ASBR
+/// RFC 8326 section 4.1 pre-configures every graceful-shutdown-capable ASBR
 /// with an inbound policy that "matches the GRACEFUL_SHUTDOWN
 /// community" and "sets the LOCAL_PREF attribute of the paths tagged
 /// with the GRACEFUL_SHUTDOWN community to a low value". This hook is
@@ -317,8 +318,8 @@ impl ExportHook for GracefulShutdownExportHook {
 /// [`Community::GRACEFUL_SHUTDOWN`] has its LOCAL_PREF rewritten to
 /// [`Self::low_local_pref`] (the RECOMMENDED value 0, mirroring FRR's
 /// `BGP_GSHUT_LOCAL_PREF`), while the community itself is preserved
-/// (§3.1: "the GRACEFUL_SHUTDOWN community ... SHOULD be retained") so
-/// the best-path comparator's RFC 8326 §4 step
+/// (section 3.1: "the GRACEFUL_SHUTDOWN community ... SHOULD be retained") so
+/// the best-path comparator's RFC 8326 section 4 step
 /// (`BestPathConfig::graceful_shutdown_least_preferred`) and
 /// downstream peers can still see the signal.
 ///
@@ -327,27 +328,27 @@ impl ExportHook for GracefulShutdownExportHook {
 /// a route whose LOCAL_PREF is already at the low value is a no-op).
 /// The rewrite also propagates: when the receiving speaker
 /// re-advertises the route over iBGP, downstream speakers that do not
-/// implement the §4 de-preference still honour the low LOCAL_PREF
+/// implement the section 4 de-preference still honour the low LOCAL_PREF
 /// through the plain RFC 4271 decision process.
 ///
-/// Install alongside [`GracefulShutdownExportHook`] — the two are the
-/// independent halves of the RFC 8326 receiver procedure (§4.1) and
-/// sender procedure (§3.1).
+/// Install alongside [`GracefulShutdownExportHook`] - the two are the
+/// independent halves of the RFC 8326 receiver procedure (section 4.1) and
+/// sender procedure (section 3.1).
 ///
 /// [`Community::GRACEFUL_SHUTDOWN`]: lr_bgp::path::Community::GRACEFUL_SHUTDOWN
 #[derive(Debug, Clone)]
 pub struct GracefulShutdownImportHook {
     low_local_pref: u32,
-    /// Shared kill switch — [`GracefulShutdownExportHook`]'s pattern:
+    /// Shared kill switch - [`GracefulShutdownExportHook`]'s pattern:
     /// the daemon installs this hook unconditionally and flips the
     /// flag when a configuration reload toggles `graceful_shutdown`.
-    /// `None` means the §4.1 rewrite is always on (the
+    /// `None` means the section 4.1 rewrite is always on (the
     /// embedder-built shape).
     enabled: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 impl GracefulShutdownImportHook {
-    /// The RECOMMENDED low LOCAL_PREF (RFC 8326 §4: "The RECOMMENDED
+    /// The RECOMMENDED low LOCAL_PREF (RFC 8326 section 4: "The RECOMMENDED
     /// value is 0"; FRR `BGP_GSHUT_LOCAL_PREF`).
     pub fn new() -> Self {
         Self {
@@ -365,7 +366,7 @@ impl GracefulShutdownImportHook {
     }
 
     /// [`Self::new`] plus a shared enabled flag: `false` leaves the
-    /// §4.1 rewrite inert until the flag flips back.
+    /// section 4.1 rewrite inert until the flag flips back.
     pub fn with_shared_enabled(mut self, enabled: Arc<std::sync::atomic::AtomicBool>) -> Self {
         self.enabled = Some(enabled);
         self
@@ -376,7 +377,7 @@ impl GracefulShutdownImportHook {
         self.low_local_pref
     }
 
-    /// True when the §4.1 rewrite is currently armed: a shared flag
+    /// True when the section 4.1 rewrite is currently armed: a shared flag
     /// answers its own state; the embedder-built (no-flag) shape is
     /// always armed.
     fn enabled(&self) -> bool {
@@ -406,7 +407,7 @@ impl ImportHook for GracefulShutdownImportHook {
         // way.
         let mut attrs: PathAttributes = core::mem::take(&mut route.attributes).into();
         if attrs.has_community(Community::GRACEFUL_SHUTDOWN) {
-            // RFC 8326 §4.1: "sets the LOCAL_PREF attribute of the
+            // RFC 8326 section 4.1: "sets the LOCAL_PREF attribute of the
             // paths tagged with the GRACEFUL_SHUTDOWN community to a
             // low value".
             attrs.set_local_pref(self.low_local_pref);
@@ -422,22 +423,22 @@ impl ImportHook for GracefulShutdownImportHook {
 /// across all sessions on the router. The hook implements both sides
 /// of the damping algorithm:
 ///
-/// * **`on_import`** — processes the advertisement via
-///   [`DampingTable::on_announce`] (RFC 2439 §4.8.3: decay, no
-///   penalty — §5 — and the reuse transition); when the prefix is
+/// * **`on_import`** - processes the advertisement via
+///   [`DampingTable::on_announce`] (RFC 2439 section 4.8.3: decay, no
+///   penalty - section 5 - and the reuse transition); when the prefix is
 ///   (still) suppressed it returns [`HookVerdict::Drop`] and keeps
 ///   the newest announcement in a held-routes cache, so the decay
 ///   ticker can re-inject the route once the FoM decays below the
-///   reuse threshold (§4.8.7): a BGP peer does not re-advertise a
+///   reuse threshold (section 4.8.7): a BGP peer does not re-advertise a
 ///   stable route, so without the cache a suppressed prefix whose
 ///   FoM later decays would stay out of the Loc-RIB forever.
-/// * **`on_withdraw_with_origin`** — calls
+/// * **`on_withdraw_with_origin`** - calls
 ///   [`DampingTable::on_withdraw`] to apply the flap penalty
-///   (§4.8.2) and drops the same peer's held announcements for the
-///   prefix — a withdrawn route must not come back at reuse time.
+///   (section 4.8.2) and drops the same peer's held announcements for the
+///   prefix - a withdrawn route must not come back at reuse time.
 ///
 /// The hook is shared across the import path and the withdraw
-/// notification path — both must see the same table for the
+/// notification path - both must see the same table for the
 /// figure-of-merit to be accurate. The daemon installs one hook
 /// instance per router; embedders wiring damping by hand should do
 /// the same.
@@ -448,7 +449,7 @@ impl ImportHook for GracefulShutdownImportHook {
 /// its own.
 ///
 /// **Note on RFC 7196.** Route flap damping with the RFC 2439
-/// defaults is documented as harmful by RFC 7196 — most operators
+/// defaults is documented as harmful by RFC 7196 - most operators
 /// turn RFD off on Internet-facing eBGP. The daemon ships damping
 /// disabled by default; the operator opts in via `[damping]
 /// enabled = true`.
@@ -458,7 +459,7 @@ impl ImportHook for GracefulShutdownImportHook {
 /// damping on or off from a SIGHUP / runtime-API reload without
 /// removing the hook from the import chain. When the flag is
 /// `false`, [`ImportHook::on_import`] returns [`HookVerdict::Keep`]
-/// and [`ImportHook::on_withdraw`] is a no-op — every route flows
+/// and [`ImportHook::on_withdraw`] is a no-op - every route flows
 /// through unchanged, no FoM is recorded, no prefix is suppressed.
 /// The daemon pairs the flag flip with starting / stopping the
 /// decay ticker thread so a disabled hook does not accumulate
@@ -471,14 +472,14 @@ pub struct DampingImportHook {
     /// re-injection when the figure of merit decays below the reuse
     /// threshold. BGP peers do not re-advertise stable routes, so
     /// without this cache a suppressed prefix whose FoM later
-    /// decays stays out of the Loc-RIB forever (RFC 2439 §4.8.7's
+    /// decays stays out of the Loc-RIB forever (RFC 2439 section 4.8.7's
     /// reuse step exists precisely for this). Keyed by prefix; each
     /// entry holds the newest announcement per (peer, key, path id).
     held: Arc<Mutex<std::collections::BTreeMap<Prefix, Vec<Route>>>>,
     /// Shared on/off flag. The daemon flips this from another
     /// thread (the SIGHUP reload path); the hook reads it on every
     /// `on_import` / `on_withdraw` invocation with a relaxed
-    /// load — the read is essentially free and a torn read is
+    /// load - the read is essentially free and a torn read is
     /// harmless because the daemon sets the flag once and then
     /// joins the writer side with a release on the router lock.
     enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -546,7 +547,7 @@ impl ImportHook for DampingImportHook {
 
     fn on_import(&self, route: &mut Route) -> HookVerdict {
         // The daemon flips this flag from the SIGHUP reload path. A
-        // disabled hook pass-throughs so routes flow unchanged — the
+        // disabled hook pass-throughs so routes flow unchanged - the
         // FoM table is left untouched (no decay, no increments), so
         // re-enabling later resumes from whatever state the table
         // was in when damping was last active. Relaxed load is safe:
@@ -568,8 +569,8 @@ impl ImportHook for DampingImportHook {
             // importing an unsuppressed prefix.
             Err(_) => return HookVerdict::Drop,
         };
-        // RFC 2439 §4.8.3: process the advertisement — decay the FoM
-        // to now (no penalty lands on advertisement, §5), perform
+        // RFC 2439 section 4.8.3: process the advertisement - decay the FoM
+        // to now (no penalty lands on advertisement, section 5), perform
         // the reuse transition, and keep the route only when the
         // prefix is not (or no longer) suppressed.
         let _ = table.on_announce(&route.key.prefix, now_s);
@@ -579,7 +580,7 @@ impl ImportHook for DampingImportHook {
             // Hold the newest announcement for re-injection at
             // reuse: a BGP peer does not re-advertise a stable
             // route, so the router would never see it again on its
-            // own (the §4.8.7 reuse step).
+            // own (the section 4.8.7 reuse step).
             if let Ok(mut held) = self.held.lock() {
                 let entry = held.entry(route.key.prefix).or_default();
                 entry.retain(|r| {
@@ -595,7 +596,7 @@ impl ImportHook for DampingImportHook {
             // Stamp the prefix's current FoM onto the kept route
             // under the private `LrDampFom` tag so the exchange
             // plane's egress path can report it in the feasibility
-            // hint (design §5.1, advisory only) without holding
+            // hint (design section 5.1, advisory only) without holding
             // this table. A zero FoM skips the stamp: the hint's
             // documented "off" value is 0, and skipping keeps the
             // attribute identity of a stable route unchanged.
@@ -610,7 +611,7 @@ impl ImportHook for DampingImportHook {
     }
 
     /// Withdraw bookkeeping: record the flap and drop any held
-    /// announcement from the same (peer, key, path id) — the route
+    /// announcement from the same (peer, key, path id) - the route
     /// must not come back at reuse time once the peer withdrew it.
     fn on_withdraw_with_origin(&self, origin: RouteOrigin, key: &RouteKey, now_s: u64) {
         if !self.enabled.load(std::sync::atomic::Ordering::Relaxed) {
@@ -621,10 +622,10 @@ impl ImportHook for DampingImportHook {
                 Ok(g) => g,
                 Err(_) => return,
             };
-            // RFC 2439 §4.8.2: on the unreachable transition, decay
+            // RFC 2439 section 4.8.2: on the unreachable transition, decay
             // the FoM to now and add `additive_incr`. If the new FoM
             // crosses the suppress threshold, mark the prefix as
-            // suppressed — future imports will be dropped until FoM
+            // suppressed - future imports will be dropped until FoM
             // decays back below the reuse threshold.
             let _ = table.on_withdraw(&key.prefix, now_s);
         }
@@ -632,7 +633,7 @@ impl ImportHook for DampingImportHook {
             if let Some(entry) = held.get_mut(&key.prefix) {
                 // The withdraw notification carries (origin, key) but
                 // not the path id, so every held announcement of this
-                // peer for the prefix goes — for an Add-Path peer the
+                // peer for the prefix goes - for an Add-Path peer the
                 // next announcement of the surviving paths re-populates
                 // the entry.
                 entry.retain(|r| !(r.origin.peer == origin.peer && r.key == *key));
@@ -652,12 +653,12 @@ impl ImportHook for DampingImportHook {
 /// (`limited` / `full`), stamps the `LrPeerHealthTier` attribute on
 /// the route so `BestPath::rank_tiered` can prefer non-degraded
 /// paths. Stale markings (`LrPeerHealthStale`) are applied **only
-/// when a peer transitions into a degraded tier** — the
+/// when a peer transitions into a degraded tier** - the
 /// `PeerHealthTable::escalate_and_mark_stale` path records every
 /// prefix the peer advertises as stale so ECMP can exclude it.
 ///
 /// A fresh UPDATE from a degraded peer **re-admits** its prefix
-/// (clears the stale marker) per issue #99 §Recovery: "re-admit
+/// (clears the stale marker) per issue #99 section Recovery: "re-admit
 /// them on a valid UPDATE or via a rate-limited sweep." The hook
 /// therefore calls `readmit` before stamping; it does **not** re-mark
 /// stale on a fresh advertisement (a fresh UPDATE is the valid
@@ -717,14 +718,14 @@ impl ImportHook for PeerHealthImportHook {
         // Account the UPDATE; the table runs its state machine and
         // may escalate the peer's tier. If escalation fires, the
         // table marks every prefix previously seen from this peer
-        // stale (issue #99 §Recovery: "Mark affected prefixes
+        // stale (issue #99 section Recovery: "Mark affected prefixes
         // stale"). The returned tier is the effective tier after
         // any caps (e.g. `limited` mode caps at L1).
         let tier = table.account_update(peer_id, family, now_ms);
         // Record this prefix in the peer's advertisement set so a
         // future escalation marks it stale. This must happen AFTER
         // `account_update` so the current escalation (if any) sees
-        // the prefix as already observed — but the escalation path
+        // the prefix as already observed - but the escalation path
         // inside `apply_transition` iterates the set as it stood at
         // the moment of escalation, so a prefix that arrives in the
         // same UPDATE that trips escalation is recorded but not
@@ -738,8 +739,8 @@ impl ImportHook for PeerHealthImportHook {
         let stamps_tier = table.config().rollout.stamps_tier();
 
         // A fresh UPDATE is a re-admission signal (issue #99
-        // §Recovery: "re-admit them on a valid UPDATE"). Clear the
-        // stale marker for this prefix unconditionally — the
+        // section Recovery: "re-admit them on a valid UPDATE"). Clear the
+        // stale marker for this prefix unconditionally - the
         // escalation path above may have re-marked the peer's
         // *other* prefixes stale, but this specific prefix just got
         // a fresh advertisement and is no longer stale.
@@ -766,9 +767,9 @@ impl ImportHook for PeerHealthImportHook {
             Err(_) => return,
         };
         let now_ms = now_s.saturating_mul(1000);
-        // Account the withdraw at the correct (peer, family) — the
+        // Account the withdraw at the correct (peer, family) - the
         // trait's `origin` parameter carries the peer id (issue #99
-        // §Hooks: "per peer + AFI/SAFI update rate and RIB churn
+        // section Hooks: "per peer + AFI/SAFI update rate and RIB churn
         // rate"). Withdrawals are churn; counting them at peer 0
         // would corrupt every session's baseline.
         let _ = table.account_withdraw(origin.peer, key.family, now_ms);
@@ -841,12 +842,12 @@ impl SelectionHook for PeerHealthShadowSelectionHook {
             return None;
         };
         // Use the INTERNAL tier (what the state machine computed,
-        // before the rollout-mode mask) — `tier()` returns L0 in
+        // before the rollout-mode mask) - `tier()` returns L0 in
         // shadow modes, which would hide every divergence.
         let tier_a = table.internal_tier(a.origin.peer, a.key.family);
         let tier_b = table.internal_tier(b.origin.peer, b.key.family);
         // If both peers are at L0, the tiered ordering cannot
-        // differ from the standard ordering — skip the comparison.
+        // differ from the standard ordering - skip the comparison.
         if tier_a == lr_peer_health::PeerHealthTier::L0
             && tier_b == lr_peer_health::PeerHealthTier::L0
         {
@@ -859,7 +860,7 @@ impl SelectionHook for PeerHealthShadowSelectionHook {
             Ordering::Equal => return None,
             ord => ord,
         };
-        // Compute the standard ordering (without invoking hooks —
+        // Compute the standard ordering (without invoking hooks -
         // `BestPath::compare` is a pure function).
         let standard = lr_bgp::best_path::BestPath::compare(
             a,
@@ -870,7 +871,7 @@ impl SelectionHook for PeerHealthShadowSelectionHook {
             self.divergences
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
-        // Always defer so the default comparator runs unchanged —
+        // Always defer so the default comparator runs unchanged -
         // shadow-best-path never affects routing.
         None
     }
@@ -878,8 +879,8 @@ impl SelectionHook for PeerHealthShadowSelectionHook {
 
 /// Daemon-wide graceful drain.
 ///
-/// When the daemon is draining — stopping acceptance of new routes
-/// while it gradually withdraws the routes it originated — every
+/// When the daemon is draining - stopping acceptance of new routes
+/// while it gradually withdraws the routes it originated - every
 /// inbound UPDATE must be dropped before it reaches Adj-RIB-In. The
 /// hook is a thin wrapper around a shared `Arc<AtomicBool>` so the
 /// shutdown controller (in `lr-cli`) can flip the gate on entry and
@@ -888,14 +889,14 @@ impl SelectionHook for PeerHealthShadowSelectionHook {
 ///
 /// The hook is *informational* in the pipeline sense (it does not
 /// inspect or mutate the route) but *blocking* in the verdict sense
-/// (`Drop` short-circuits the rest of the import chain — a route
+/// (`Drop` short-circuits the rest of the import chain - a route
 /// dropped here never enters Adj-RIB-In, never reaches the safety
 /// net, never participates in selection). This is intentional: the
 /// drain posture is "this router is going away, do not let it pick
 /// up new state", and the cheapest correct way to express that is
 /// to fail-closed at the front of the chain.
 ///
-/// Unlike [`GracefulShutdownImportHook`] (RFC 8326 §4.1), which
+/// Unlike [`GracefulShutdownImportHook`] (RFC 8326 section 4.1), which
 /// *de-preferences* tagged routes, this hook *drops all routes*
 /// unconditionally while the gate is set. The two are orthogonal:
 /// RFC 8326 governs per-peer LOCAL_PREF zeroing for a session in
@@ -934,7 +935,7 @@ impl ImportHook for DrainModeImportHook {
     }
 }
 
-/// RFC 6811 §2 prefix-origin validation hook.
+/// RFC 6811 section 2 prefix-origin validation hook.
 ///
 /// When installed on the import hook chain, every BGP UPDATE is
 /// validated against the supplied [`RoaStore`] *before* it enters
@@ -945,10 +946,10 @@ impl ImportHook for DrainModeImportHook {
 ///
 /// Routes without an origin AS (locally originated, or routes whose
 /// AS_PATH is empty / a confed-only sequence) are `NotFound` per
-/// RFC 6811 §2 and pass through.
+/// RFC 6811 section 2 and pass through.
 ///
 /// The hook consults the *current* [`RoaStore`] snapshot per route
-/// — the same atomic-swap snapshot the RTR cache refreshes and the
+/// -- the same atomic-swap snapshot the RTR cache refreshes and the
 /// `[[roa]]` config reload path replaces. Validation therefore
 /// tracks the live cache without recompilation, exactly like the
 /// filter DSL's `roa.state` accessor.
@@ -986,10 +987,10 @@ impl ImportHook for RoaValidationImportHook {
     }
 
     fn on_import(&self, route: &mut Route) -> HookVerdict {
-        // RFC 6811 §2: Validity is a function of (prefix, origin AS).
+        // RFC 6811 section 2: Validity is a function of (prefix, origin AS).
         // A route with no single origin AS (empty AS_PATH, or an
-        // AS_PATH ending in an AS_SET — an aggregate's origin is the
-        // set, not a member) is `NotFound` and stays admissible —
+        // AS_PATH ending in an AS_SET - an aggregate's origin is the
+        // set, not a member) is `NotFound` and stays admissible -
         // the daemon's filter surface treats it the same way (see
         // DaemonFilterContext).
         let origin = crate::bgp::origin_as(route);
@@ -1036,7 +1037,7 @@ impl HookChain {
     }
 
     /// Notify all import hooks that a route was withdrawn. The return
-    /// value is intentionally `()` — a withdraw cannot be "dropped"
+    /// value is intentionally `()` - a withdraw cannot be "dropped"
     /// (the route is already gone from Adj-RIB-In). Implementations
     /// use this notification to update cross-route state such as the
     /// RFC 2439 damping figure-of-merit table.
@@ -1191,7 +1192,7 @@ mod tests {
         };
         let a = route([10, 0, 0, 0], 8, 1);
         let b = route([10, 0, 0, 0], 8, 2);
-        // Prefer peer 1 (a) — should return Less.
+        // Prefer peer 1 (a) - should return Less.
         assert_eq!(chain.run_selection(&a, &b), Some(Ordering::Less));
     }
 
@@ -1240,7 +1241,7 @@ mod tests {
 
     #[test]
     fn graceful_shutdown_zeroes_local_pref_when_community_present() {
-        // RFC 8326 §3.1: a route carrying the GRACEFUL_SHUTDOWN
+        // RFC 8326 section 3.1: a route carrying the GRACEFUL_SHUTDOWN
         // community on export must have LOCAL_PREF set to zero so
         // receivers prefer alternatives.
         let mut r = route_with_local_pref([203, 0, 113, 0], 24, 1, 100);
@@ -1260,7 +1261,7 @@ mod tests {
 
     #[test]
     fn graceful_shutdown_is_noop_when_community_absent() {
-        // Routes without the community pass through unchanged — the
+        // Routes without the community pass through unchanged - the
         // hook is opt-in via the community marker, never global.
         let mut r = route_with_local_pref([203, 0, 113, 0], 24, 1, 100);
         let hook = GracefulShutdownExportHook::new();
@@ -1274,7 +1275,7 @@ mod tests {
 
     #[test]
     fn graceful_shutdown_inserts_local_pref_when_absent() {
-        // RFC 8326 §3.1 does not require LOCAL_PREF to pre-exist on
+        // RFC 8326 section 3.1 does not require LOCAL_PREF to pre-exist on
         // the route. If the attribute is absent (e.g. eBGP-learned
         // route), the hook still injects LOCAL_PREF=0 so the
         // receiver's import path sees the explicit "least preferred"
@@ -1294,7 +1295,7 @@ mod tests {
     #[test]
     fn graceful_shutdown_is_idempotent() {
         // Running the hook twice must not produce a different
-        // result — the second pass finds LOCAL_PREF already at 0
+        // result - the second pass finds LOCAL_PREF already at 0
         // and is a no-op.
         let mut r = route_with_local_pref([203, 0, 113, 0], 24, 1, 100);
         attach_community(&mut r, Community::GRACEFUL_SHUTDOWN);
@@ -1333,13 +1334,13 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(0));
     }
 
-    // ==== GracefulShutdownImportHook (RFC 8326 §4.1) tests ====
+    // ==== GracefulShutdownImportHook (RFC 8326 section 4.1) tests ====
 
     #[test]
     fn gs_receive_hook_lowers_local_pref_when_community_present() {
-        // RFC 8326 §4.1: the inbound policy "sets the LOCAL_PREF
+        // RFC 8326 section 4.1: the inbound policy "sets the LOCAL_PREF
         // attribute of the paths tagged with the GRACEFUL_SHUTDOWN
-        // community to a low value" — the RECOMMENDED value 0 (FRR
+        // community to a low value" - the RECOMMENDED value 0 (FRR
         // BGP_GSHUT_LOCAL_PREF).
         let mut r = route_with_local_pref([203, 0, 113, 0], 24, 1, 100);
         attach_community(&mut r, Community::GRACEFUL_SHUTDOWN);
@@ -1349,13 +1350,13 @@ mod tests {
         assert_eq!(local_pref_of(&r), Some(0), "LOCAL_PREF must drop to 0");
         assert!(
             has_community(&r, Community::GRACEFUL_SHUTDOWN),
-            "the community itself must be retained (§3.1)"
+            "the community itself must be retained (section 3.1)"
         );
     }
 
     #[test]
     fn gs_receive_hook_is_noop_when_community_absent() {
-        // Untagged imports pass through byte-identical — the RFC
+        // Untagged imports pass through byte-identical - the RFC
         // inbound policy matches *on* the community, nothing else.
         let mut r = route_with_local_pref([203, 0, 113, 0], 24, 1, 100);
         let hook = GracefulShutdownImportHook::new();
@@ -1390,7 +1391,7 @@ mod tests {
 
     #[test]
     fn gs_receive_hook_is_idempotent() {
-        // Running the hook twice must not change the outcome — the
+        // Running the hook twice must not change the outcome - the
         // second pass finds LOCAL_PREF already at the low value.
         let mut r = route_with_local_pref([203, 0, 113, 0], 24, 1, 100);
         attach_community(&mut r, Community::GRACEFUL_SHUTDOWN);
@@ -1421,7 +1422,7 @@ mod tests {
         // The per-peer `graceful_shutdown = false` override materialises
         // as an exempt-session set on the export hook: the exempt
         // destination receives the route untouched, every other
-        // destination still sees the §3.1 zeroing.
+        // destination still sees the section 3.1 zeroing.
         let hook = GracefulShutdownExportHook::with_exempt_sessions([7].into_iter().collect());
         assert_eq!(
             hook.exempt_sessions().map(|s| s.len()),
@@ -1448,7 +1449,7 @@ mod tests {
         );
 
         // The destination-agnostic path (`run_export`) is unaffected by
-        // an exempt set — it has no destination to check.
+        // an exempt set - it has no destination to check.
         let mut plain = route_with_local_pref([203, 0, 113, 0], 24, 1, 100);
         attach_community(&mut plain, Community::GRACEFUL_SHUTDOWN);
         let _ = hook.on_export(&mut plain);
@@ -1535,7 +1536,7 @@ mod tests {
     #[test]
     fn damping_lets_first_route_through() {
         // A prefix with no history should not be suppressed on its
-        // first import — the FoM is 0, below the suppress threshold.
+        // first import - the FoM is 0, below the suppress threshold.
         let (hook, _table) = damping_hook(lr_damping::DampingConfig::default());
         let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
         assert!(matches!(hook.on_import(&mut r), HookVerdict::Keep));
@@ -1552,13 +1553,13 @@ mod tests {
             "203.0.113.0/24".parse().unwrap(),
             lr_core::nlri::NlriFamily::IPV4_UNICAST,
         );
-        // Simulate three flaps — each withdraw is a reachable →
+        // Simulate three flaps - each withdraw is a reachable ->
         // unreachable transition, so each needs the re-announce
         // (an import pass) before it. The router dispatches
         // withdraws through the per-origin variant; the damping
         // hook's default delegation routes them to its 2-parameter
         // `on_withdraw` override, and the import pass runs the
-        // §4.8.3 announce bookkeeping.
+        // section 4.8.3 announce bookkeeping.
         let origin = RouteOrigin { proto: 0, peer: 1 };
         hook.on_withdraw_with_origin(origin, &key, 0);
         let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
@@ -1566,7 +1567,7 @@ mod tests {
         hook.on_withdraw_with_origin(origin, &key, 0);
         let _ = hook.on_import(&mut r);
         hook.on_withdraw_with_origin(origin, &key, 0);
-        // The third withdraw crosses the threshold — the prefix
+        // The third withdraw crosses the threshold - the prefix
         // is now suppressed.
         assert!(table.lock().unwrap().is_suppressed(&key.prefix));
         // The next import must be dropped.
@@ -1591,7 +1592,7 @@ mod tests {
             "203.0.113.0/24".parse().unwrap(),
             lr_core::nlri::NlriFamily::IPV4_UNICAST,
         );
-        // Three flaps through the chain — each withdraw paired
+        // Three flaps through the chain - each withdraw paired
         // with the re-announce import pass between them. The
         // per-origin variant dispatches to `on_withdraw_with_origin`,
         // whose default impl delegates to the damping hook's 2-param
@@ -1610,7 +1611,7 @@ mod tests {
     #[test]
     fn damping_shared_table_visible_to_hook_and_caller() {
         // The hook's shared_table() returns the same Arc the caller
-        // built — used by the daemon decay ticker to drive
+        // built - used by the daemon decay ticker to drive
         // decay_all on the same table the hook mutates.
         let (hook, table) = damping_hook(lr_damping::DampingConfig::default());
         assert!(
@@ -1627,7 +1628,7 @@ mod tests {
     }
 
     /// The shared `enabled` flag the daemon flips at SIGHUP time must
-    /// gate both `on_import` and `on_withdraw` — when the flag is
+    /// gate both `on_import` and `on_withdraw` - when the flag is
     /// `false`, the hook is a pass-through (every import keeps; no
     /// withdraw mutates the FoM table). Mirrors the
     /// `drain_mode_hook_reflects_runtime_gate_flips` shape.
@@ -1642,7 +1643,7 @@ mod tests {
             std::sync::Arc::clone(&table),
             std::sync::Arc::clone(&enabled),
         );
-        // enabled_handle() returns the same Arc the caller built —
+        // enabled_handle() returns the same Arc the caller built -
         // the daemon flips it from the SIGHUP path without holding
         // the router lock.
         assert!(
@@ -1651,7 +1652,7 @@ mod tests {
         );
 
         // Initially enabled: import is gated by the FoM table (empty
-        // → first route passes through).
+        // -> first route passes through).
         let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
         assert!(matches!(hook.on_import(&mut r), HookVerdict::Keep));
 
@@ -1665,9 +1666,9 @@ mod tests {
             lr_core::nlri::NlriFamily::IPV4_UNICAST,
         );
         let origin = RouteOrigin { proto: 0, peer: 1 };
-        // Three flaps — each withdraw paired with the re-announce
-        // import pass (a flap is the reachable → unreachable
-        // transition, RFC 2439 §5).
+        // Three flaps - each withdraw paired with the re-announce
+        // import pass (a flap is the reachable -> unreachable
+        // transition, RFC 2439 section 5).
         hook.on_withdraw_with_origin(origin, &key, 0);
         let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
         let _ = hook.on_import(&mut r);
@@ -1683,15 +1684,15 @@ mod tests {
             "disabled hook must pass suppressed routes through"
         );
 
-        // A withdraw on a disabled hook must not bump the FoM — the
+        // A withdraw on a disabled hook must not bump the FoM - the
         // table state is frozen until the daemon re-enables. We
         // snapshot the entry count, withdraw, and assert the FoM
         // did not move (the prefix is still suppressed at the same
         // figure-of-merit; `on_withdraw` would otherwise add another
         // `additive_incr`).
         // The disabled hook's import pass-through does not run the
-        // §4.8.3 announce bookkeeping, so restore reachability on the
-        // shared table directly — the withdraw below is then a real
+        // section 4.8.3 announce bookkeeping, so restore reachability on the
+        // shared table directly - the withdraw below is then a real
         // transition that would bump the FoM if the (disabled) hook
         // forwarded it.
         let _ = table.lock().unwrap().on_announce(&key.prefix, 0);
@@ -1725,7 +1726,7 @@ mod tests {
         );
     }
 
-    /// The default-constructed hook (`new`) is enabled — preserves
+    /// The default-constructed hook (`new`) is enabled - preserves
     /// backward compatibility for embedders that do not wire a
     /// shared flag.
     #[cfg(feature = "damping")]
@@ -1741,20 +1742,20 @@ mod tests {
             "DampingImportHook::new must start enabled"
         );
         // A first import with an empty table passes through (FoM 0
-        // is below the suppress threshold) — the hook behaves the
+        // is below the suppress threshold) - the hook behaves the
         // same as before the enabled flag was added.
         let mut r = route_at([203, 0, 113, 0], 24, 1, 1_000);
         assert!(matches!(hook.on_import(&mut r), HookVerdict::Keep));
     }
 
-    // ==== DampingImportHook held-routes (RFC 2439 §4.8.7 reuse) ====
+    // ==== DampingImportHook held-routes (RFC 2439 section 4.8.7 reuse) ====
 
     #[cfg(feature = "damping")]
     #[test]
     fn damping_import_stamps_the_fom_under_the_private_tag() {
         // A kept route whose prefix carries flap history gets the
         // FoM stamped under `LrDampFom` (the exchange plane's
-        // egress hint reads it); a fresh prefix — FoM 0 — keeps its
+        // egress hint reads it); a fresh prefix - FoM 0 - keeps its
         // attribute identity unstamped (0 is the documented "off"
         // value, and stamping it would churn route identity on
         // every import).
@@ -1882,8 +1883,8 @@ mod tests {
     #[cfg(feature = "damping")]
     #[test]
     fn damping_reuse_transition_admits_on_announce() {
-        // RFC 2439 §4.8.3 step 3: after the FoM decays below the
-        // reuse threshold, the next advertisement is admitted — no
+        // RFC 2439 section 4.8.3 step 3: after the FoM decays below the
+        // reuse threshold, the next advertisement is admitted - no
         // new flap, no held-route round trip needed.
         let (hook, table) = damping_hook(lr_damping::DampingConfig {
             decay_factor_active: 0.5,
@@ -1915,7 +1916,7 @@ mod tests {
 
     #[test]
     fn drain_mode_hook_passes_when_gate_is_clear() {
-        // Default state: gate false → accept every import.
+        // Default state: gate false -> accept every import.
         let gate = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let hook = DrainModeImportHook::new(std::sync::Arc::clone(&gate));
         let mut r = route([203, 0, 113, 0], 24, 1);
@@ -1928,8 +1929,8 @@ mod tests {
 
     #[test]
     fn drain_mode_hook_drops_when_gate_is_set() {
-        // Drain in progress: gate true → drop every import, regardless
-        // of the route's attributes. The route is not mutated — there
+        // Drain in progress: gate true -> drop every import, regardless
+        // of the route's attributes. The route is not mutated - there
         // is nothing to mutate, the gate is purely informational on
         // the route itself.
         let gate = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
@@ -1940,7 +1941,7 @@ mod tests {
             "set gate must drop every import"
         );
         // The hook's gate() accessor returns the same Arc the caller
-        // built — used by the shutdown controller to flip the gate
+        // built - used by the shutdown controller to flip the gate
         // from another thread without holding the router lock.
         assert!(
             std::sync::Arc::ptr_eq(hook.gate(), &gate),
@@ -1964,7 +1965,7 @@ mod tests {
 
     // ---- PeerHealthImportHook unit tests. ----
     //
-    // The hook's contract per issue #99 §Rollout + §Recovery:
+    // The hook's contract per issue #99 section Rollout + section Recovery:
     //   - off: no accounting, no stamping.
     //   - observe: accounting only; counters recorded; no stamping.
     //   - shadow: state machine runs (tiers computed); no stamping.
@@ -1977,8 +1978,8 @@ mod tests {
     //
     // Stale semantics: a peer's prefixes are marked stale ONLY when
     // the peer escalates into a degraded tier. A fresh UPDATE
-    // re-admits (clears stale) — the hook does NOT re-mark stale on
-    // a fresh advertisement (issue #99 §Recovery: "re-admit them on
+    // re-admits (clears stale) - the hook does NOT re-mark stale on
+    // a fresh advertisement (issue #99 section Recovery: "re-admit them on
     // a valid UPDATE").
 
     /// Build a PeerHealthConfig tuned for fast, deterministic
@@ -2083,7 +2084,7 @@ mod tests {
             .unwrap();
         assert!(snap.counters.updates >= 200);
         // Observe mode: the PUBLIC tier (what the hook would stamp)
-        // is L0 — observe never stamps. The snapshot's internal tier
+        // is L0 - observe never stamps. The snapshot's internal tier
         // may be escalated (that's the point of observe: you see
         // what the state machine is computing without affecting
         // routing).
@@ -2125,10 +2126,10 @@ mod tests {
     #[cfg(feature = "peer-health")]
     #[test]
     fn peer_health_shadow_best_path_mode_does_not_stamp() {
-        // §Rollout phase 3: shadow-best-path must NOT
+        // section Rollout phase 3: shadow-best-path must NOT
         // affect routing. The previous implementation stamped the
         // tier attribute in this mode, which made rank_tiered run
-        // and actually changed selection — contradicting the
+        // and actually changed selection - contradicting the
         // "shadow" semantics. This test guards against that
         // regression.
         let table =
@@ -2231,7 +2232,7 @@ mod tests {
             );
         }
         // A fresh UPDATE for one of the prefixes re-admits it
-        // (clears stale) — the hook does NOT re-mark stale.
+        // (clears stale) - the hook does NOT re-mark stale.
         let mut r = route_at([203, 0, 113, 0], 24, 1, now);
         let _ = hook.on_import(&mut r);
         let attrs: PathAttributes = r.attributes.clone().into();
@@ -2262,7 +2263,7 @@ mod tests {
     #[cfg(feature = "peer-health")]
     #[test]
     fn peer_health_on_withdraw_accounts_at_correct_peer() {
-        // §Hooks: "per peer + AFI/SAFI update rate and
+        // section Hooks: "per peer + AFI/SAFI update rate and
         // RIB churn rate". The previous implementation attributed
         // every withdraw to peer 0 because the ImportHook trait
         // did not carry the peer id. This test guards against that
@@ -2334,7 +2335,7 @@ mod tests {
         // Two routes from peer 1 and peer 2: identical attributes,
         // so the standard comparator picks by peer-id (peer 1 wins).
         // Under tiering, peer 1 is degraded and peer 2 is L0, so
-        // the tiered ordering would prefer peer 2 — a divergence.
+        // the tiered ordering would prefer peer 2 - a divergence.
         let a = Route {
             key: lr_core::rib::RouteKey::new(
                 "203.0.113.0/24".parse().unwrap(),
@@ -2398,10 +2399,10 @@ mod tests {
 
     #[test]
     fn roa_hook_aggregate_ending_in_a_set_is_notfound() {
-        // RFC 6811 §2: an AS_PATH ending in an AS_SET carries no
+        // RFC 6811 section 2: an AS_PATH ending in an AS_SET carries no
         // single origin AS. The aggregate must not validate against a
         // member's ROA (a false Valid) nor invalidate against one (a
-        // false Invalid — both verdicts a `.last()` on the sequence
+        // false Invalid - both verdicts a `.last()` on the sequence
         // view produced before); it stays admissible as NotFound,
         // matching FRR `bgp_rpki.c`.
         let mut builder = lr_bgp::RoaTableBuilder::new();

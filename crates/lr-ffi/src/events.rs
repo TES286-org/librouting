@@ -3,7 +3,7 @@
 //! Serializes [`RouterEvent`] batches into a fixed-layout C struct
 //! array. Transport-oriented events never appear here: `SendBytes`
 //! rides the drain-output data plane and `TimerFired` is internal
-//! machinery — both are consumed silently during the drain. Events
+//! machinery - both are consumed silently during the drain. Events
 //! that do not fit the caller's buffer are requeued (front of the
 //! queue, order preserved), so polling with a too-small buffer loses
 //! nothing.
@@ -224,7 +224,7 @@ fn max_prefix_action_id(action: lr_bgp::MaxPrefixAction) -> i32 {
 /// peer-state changes, route installs/withdrawals, advertisements and
 /// retractions, logs, protocol errors and the maximum-prefix signals.
 /// Returns the number of events written; 0 means the queue is empty
-/// for now. Events beyond the buffer are requeued — nothing is lost,
+/// for now. Events beyond the buffer are requeued - nothing is lost,
 /// the next call delivers them first. Negative on error.
 ///
 /// Transport-plane events (`SendBytes`, `TimerFired`) are consumed

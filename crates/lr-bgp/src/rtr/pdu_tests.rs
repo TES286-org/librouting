@@ -4,10 +4,10 @@ fn u32b(v: u32) -> [u8; 4] {
     v.to_be_bytes()
 }
 
-/// Byte-exact vectors against the RFC 8210 §5 figures.
+/// Byte-exact vectors against the RFC 8210 section 5 figures.
 #[test]
 fn serial_notify_wire_form() {
-    // §5.2: ver=1, type=0, session=0x1234, len=12, serial=5.
+    // section 5.2: ver=1, type=0, session=0x1234, len=12, serial=5.
     let expected = [
         &[1u8, 0u8][..],
         &0x1234u16.to_be_bytes(),
@@ -27,7 +27,7 @@ fn serial_notify_wire_form() {
 
 #[test]
 fn serial_query_wire_form() {
-    // §5.3: ver=1, type=1, session=0x2345, len=12, serial=7.
+    // section 5.3: ver=1, type=1, session=0x2345, len=12, serial=7.
     let expected = [
         &[1u8, 1u8][..],
         &0x2345u16.to_be_bytes(),
@@ -47,7 +47,7 @@ fn serial_query_wire_form() {
 
 #[test]
 fn reset_query_wire_form() {
-    // §5.4: ver=1, type=2, zero, len=8.
+    // section 5.4: ver=1, type=2, zero, len=8.
     let expected = [&[1u8, 2u8, 0, 0][..], &u32b(8)].concat();
     assert_eq!(encode_vec(&RtrPdu::ResetQuery, RTR_VERSION_1), expected);
     let (_ver, dec, used) = decode(&expected).unwrap().unwrap();
@@ -57,7 +57,7 @@ fn reset_query_wire_form() {
 
 #[test]
 fn cache_response_wire_form() {
-    // §5.5: ver=1, type=3, session=0x00ff, len=8.
+    // section 5.5: ver=1, type=3, session=0x00ff, len=8.
     let expected = [&[1u8, 3u8][..], &0x00ffu16.to_be_bytes(), &u32b(8)].concat();
     let pdu = RtrPdu::CacheResponse { session_id: 0x00ff };
     assert_eq!(encode_vec(&pdu, RTR_VERSION_1), expected);
@@ -66,7 +66,7 @@ fn cache_response_wire_form() {
 
 #[test]
 fn ipv4_prefix_wire_form() {
-    // §5.6: ver=1, type=4, zero, len=20, flags=1 (announce),
+    // section 5.6: ver=1, type=4, zero, len=20, flags=1 (announce),
     // prefix_len=24, max_len=24, zero, 192.0.2.0, ASN 64512.
     let expected = [
         &[1u8, 4u8, 0, 0][..],
@@ -89,7 +89,7 @@ fn ipv4_prefix_wire_form() {
 
 #[test]
 fn ipv6_prefix_wire_form() {
-    // §5.7: ver=1, type=6, zero, len=32, flags=1, prefix_len=48,
+    // section 5.7: ver=1, type=6, zero, len=32, flags=1, prefix_len=48,
     // max_len=64, zero, 2001:db8::, ASN 64512.
     let addr: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
     let expected = [
@@ -113,7 +113,7 @@ fn ipv6_prefix_wire_form() {
 
 #[test]
 fn end_of_data_v1_wire_form() {
-    // §5.8: ver=1, type=7, session=0xabcd, len=24, serial=9,
+    // section 5.8: ver=1, type=7, session=0xabcd, len=24, serial=9,
     // refresh=3600, retry=600, expire=7200.
     let expected = [
         &[1u8, 7u8][..],
@@ -158,15 +158,15 @@ fn end_of_data_v0_form_omits_intervals() {
     let (_ver, dec, used) = decode(&expected).unwrap().unwrap();
     assert_eq!(used, 12);
     assert_eq!(dec, pdu);
-    // The v1 defaults fill in the RFC 8210 §6 recommended values
+    // The v1 defaults fill in the RFC 8210 section 6 recommended values
     // when re-encoded at v1.
     let v1 = encode_vec(&pdu, RTR_VERSION_1);
     assert_eq!(v1.len(), 24);
     assert_eq!(&v1[12..16], &u32b(3600));
 }
 
-/// §5.8: the declared length is validated before any field read. A
-/// short End-of-Data (8..11 bytes — session/serial cut short) must
+/// section 5.8: the declared length is validated before any field read. A
+/// short End-of-Data (8..11 bytes - session/serial cut short) must
 /// surface as `InvalidLength`, not read past the buffer. Both the v0
 /// and the v1+ form are guarded.
 #[test]
@@ -210,7 +210,7 @@ fn end_of_data_short_length_is_rejected_not_panicked() {
 
 #[test]
 fn cache_reset_wire_form() {
-    // §5.9: ver=1, type=8, zero, len=8.
+    // section 5.9: ver=1, type=8, zero, len=8.
     let expected = [&[1u8, 8u8, 0, 0][..], &u32b(8)].concat();
     assert_eq!(encode_vec(&RtrPdu::CacheReset, RTR_VERSION_1), expected);
     assert_eq!(decode(&expected).unwrap().unwrap().1, RtrPdu::CacheReset);
@@ -218,7 +218,7 @@ fn cache_reset_wire_form() {
 
 #[test]
 fn router_key_wire_form() {
-    // §5.10: ver=1, type=9, flags=1, zero, len, SKI (20), ASN,
+    // section 5.10: ver=1, type=9, flags=1, zero, len, SKI (20), ASN,
     // SPKI (variable).
     let ski: [u8; 20] = core::array::from_fn(|i| i as u8);
     let spki = vec![0x30, 0x59, 0x30, 0x13, 0x06, 0x07];
@@ -243,7 +243,7 @@ fn router_key_wire_form() {
 
 #[test]
 fn error_report_wire_form() {
-    // §5.11: ver=1, type=10, code=4 (Unsupported Protocol
+    // section 5.11: ver=1, type=10, code=4 (Unsupported Protocol
     // Version), len, enc_len=0, [no encapsulated PDU], text_len,
     // text.
     let text = b"speaking version 2".to_vec();
@@ -269,7 +269,7 @@ fn error_report_wire_form() {
 
 #[test]
 fn error_report_with_encapsulated_pdu() {
-    // An Error Report echoing the PDU that caused it (§5.11).
+    // An Error Report echoing the PDU that caused it (section 5.11).
     let erroneous = encode_vec(&RtrPdu::ResetQuery, RTR_VERSION_1);
     let text = b"bad request".to_vec();
     let len = 8 + 4 + erroneous.len() + 4 + text.len();
@@ -457,7 +457,7 @@ fn rejects_bad_lengths() {
 
 #[test]
 fn rejects_bad_prefix_invariants() {
-    // max_length < prefix_len (RFC 6811 §5.1: "MUST NOT be less").
+    // max_length < prefix_len (RFC 6811 section 5.1: "MUST NOT be less").
     let bad = [
         &[1u8, 4u8, 0, 0][..],
         &u32b(20),
@@ -510,7 +510,7 @@ fn rejects_bad_prefix_invariants() {
 
 #[test]
 fn masks_host_bits_on_decode() {
-    // The cache sends 192.0.2.128/24 — host bits set inside a
+    // The cache sends 192.0.2.128/24 - host bits set inside a
     // /24. BIRD normalizes with ipa_and(mask); so does the codec,
     // keeping the ROA table canonical.
     let wire = [
@@ -532,7 +532,7 @@ fn masks_host_bits_on_decode() {
 
 #[test]
 fn normalizes_reserved_flag_bits() {
-    // §5.1: reserved flag bits MUST be ignored on receipt. Set
+    // section 5.1: reserved flag bits MUST be ignored on receipt. Set
     // bit 7 together with the announce bit.
     let wire = [
         &[1u8, 4u8, 0, 0][..],
@@ -569,7 +569,7 @@ fn withdrawal_prefix_decodes() {
 
 #[test]
 fn rejects_aspa_partial_provider() {
-    // Body has 5 bytes after the customer ASN — not a whole
+    // Body has 5 bytes after the customer ASN - not a whole
     // number of providers.
     let wire = [
         &[2u8, 11u8, 1, 0][..],

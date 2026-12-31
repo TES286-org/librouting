@@ -28,7 +28,7 @@ def record(subtype, body):
     return pack("!IHHI", 0, 13, subtype, len(body)) + body
 
 
-# RFC 6396 §4.3.1–2. One four-octet-AS peer and two IPv4 RIB records.
+# RFC 6396 section 4.3.1-2. One four-octet-AS peer and two IPv4 RIB records.
 peer_ip = IPv4Address("192.0.2.30").packed
 peer_table = peer_ip + pack("!HHB", 0, 1, 2) + peer_ip * 2 + pack("!I", 64496)
 attrs = (
@@ -130,7 +130,7 @@ grep -Fq 'bird soft reload: routes did not settle after a live refresh; source r
 echo "PASS: the benchmark detected a reload acknowledgment without a BGP request"
 
 # The multi-collector scenario with fixture-size feeds: the same
-# mechanics the nightly multi-feed job runs at full scale — three
+# mechanics the nightly multi-feed job runs at full scale - three
 # sources in three ASes, one target importing every feed, the settle
 # detection and the per-session bounds.
 LR_MULTI_FEED_MRTS="$smoke/fixture.mrt $smoke/fixture.mrt $smoke/fixture.mrt" \

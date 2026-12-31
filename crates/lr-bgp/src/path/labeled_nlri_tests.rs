@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn ipv4_single_label_roundtrip() {
-    // 3-octet NLRI form does not carry TTL — decode produces TTL=0.
+    // 3-octet NLRI form does not carry TTL - decode produces TTL=0.
     let entry = LabeledNlri::new(
         LabelStack::from_labels([Label::new_value(100)]),
         Prefix::new_v4([203, 0, 113, 0], 24),
@@ -20,13 +20,13 @@ fn ipv4_single_label_roundtrip() {
     assert_eq!(consumed, enc.len());
 }
 
-/// RFC 8277 §2.2: the 3-bit Rsrv field SHOULD be zero on transmission
+/// RFC 8277 section 2.2: the 3-bit Rsrv field SHOULD be zero on transmission
 /// and MUST be ignored on reception. A peer that sets it must not have
 /// those bits interpreted as an RFC 3032 Traffic Class.
 #[test]
 fn decode_ignores_the_rsrv_bits() {
     // Length 48, label value 100 with Rsrv=0b111 and S=1:
-    // 100 = 0x00064 → 0x00, 0x06, 0x40 | (7 << 1) | 1 = 0x4f.
+    // 100 = 0x00064 -> 0x00, 0x06, 0x40 | (7 << 1) | 1 = 0x4f.
     let bytes = vec![48u8, 0x00, 0x06, 0x4f, 203, 0, 113];
     let (dec, consumed) =
         LabeledNlri::decode(NlriFamily::IPV4_LABELED_UNICAST, &bytes, false).unwrap();
@@ -40,7 +40,7 @@ fn decode_ignores_the_rsrv_bits() {
 
 #[test]
 fn ipv4_two_label_roundtrip() {
-    // 3-octet NLRI form does not carry TTL — decode produces TTL=0.
+    // 3-octet NLRI form does not carry TTL - decode produces TTL=0.
     let entry = LabeledNlri::new(
         LabelStack::from_labels([Label::new_value(100), Label::new_value(200)]),
         Prefix::new_v4([203, 0, 113, 0], 24),
@@ -59,7 +59,7 @@ fn ipv4_two_label_roundtrip() {
 
 #[test]
 fn ipv6_single_label_roundtrip() {
-    // 3-octet NLRI form does not carry TTL — decode produces TTL=0.
+    // 3-octet NLRI form does not carry TTL - decode produces TTL=0.
     let entry = LabeledNlri::new(
         LabelStack::from_labels([Label::new_value(240)]),
         Prefix::new_v6(
@@ -78,7 +78,7 @@ fn ipv6_single_label_roundtrip() {
 
 #[test]
 fn add_path_roundtrip() {
-    // 3-octet NLRI form does not carry TTL — decode produces TTL=0.
+    // 3-octet NLRI form does not carry TTL - decode produces TTL=0.
     let entry = LabeledNlri::with_path_id(
         0xdeadbeef,
         LabelStack::from_labels([Label::new_value(16)]),
@@ -97,7 +97,7 @@ fn add_path_roundtrip() {
 
 #[test]
 fn list_roundtrip() {
-    // 3-octet NLRI form does not carry TTL — decode produces TTL=0.
+    // 3-octet NLRI form does not carry TTL - decode produces TTL=0.
     let entries = vec![
         LabeledNlri::new(
             LabelStack::from_labels([Label::new_value(16)]),
@@ -130,7 +130,7 @@ fn decode_rejects_missing_s_bit() {
 
 #[test]
 fn decode_rejects_short_input() {
-    // 0 length octet but no body — fine if length is 0; but length > 0
+    // 0 length octet but no body - fine if length is 0; but length > 0
     // with insufficient body bytes must be rejected.
     let bytes = vec![48u8, 0, 1]; // claims 6 bytes of body, only 2 present
     assert!(LabeledNlri::decode(NlriFamily::IPV4_LABELED_UNICAST, &bytes, false).is_none());
@@ -138,9 +138,9 @@ fn decode_rejects_short_input() {
 
 #[test]
 fn default_route_ipv4() {
-    // RFC 8277 §3.2: the default route (0.0.0.0/0) with one label has
+    // RFC 8277 section 3.2: the default route (0.0.0.0/0) with one label has
     // Length = 24 (24 label bits + 0 prefix bits = 24).
-    // 3-octet NLRI form does not carry TTL — decode produces TTL=0.
+    // 3-octet NLRI form does not carry TTL - decode produces TTL=0.
     let entry = LabeledNlri::new(
         LabelStack::from_labels([Label::new_value(100)]),
         Prefix::new_v4([0, 0, 0, 0], 0),
@@ -155,7 +155,7 @@ fn default_route_ipv4() {
 
 #[test]
 fn implicit_null_round_trips() {
-    // 3-octet NLRI form does not carry TTL — decode produces TTL=0,
+    // 3-octet NLRI form does not carry TTL - decode produces TTL=0,
     // and ipv4_implicit_null uses new_value semantics already.
     let entry = ipv4_implicit_null(Prefix::new_v4([10, 0, 0, 0], 8));
     let enc = entry.encode(false).unwrap();
@@ -185,7 +185,7 @@ fn mp_reach_ipv4_labelled_roundtrip() {
 
 #[test]
 fn mp_unreach_ipv4_labelled_roundtrip() {
-    // RFC 8277 §2.4: Length | Compatibility (3 octets) | Prefix. The
+    // RFC 8277 section 2.4: Length | Compatibility (3 octets) | Prefix. The
     // withdrawal identifies the binding by prefix; no label stack is
     // present, and the Compatibility field is ignored on reception.
     let family = NlriFamily::IPV4_LABELED_UNICAST;
@@ -210,7 +210,7 @@ fn mp_unreach_ipv4_labelled_roundtrip() {
 
 #[test]
 fn mp_unreach_ignores_compatibility_field() {
-    // RFC 8277 §2.4: the receiver MUST ignore the Compatibility value.
+    // RFC 8277 section 2.4: the receiver MUST ignore the Compatibility value.
     // Both the RFC 3107 `0x000000` form and an arbitrary legacy label
     // are accepted.
     let family = NlriFamily::IPV4_LABELED_UNICAST;
@@ -277,9 +277,9 @@ fn mp_reach_rejects_non_labelled_family() {
     assert!(decode_mp_reach(&enc, false).is_none());
 }
 
-/// RFC 8277 §3 builds the prefix on the RFC 4271 NLRI framing, whose
-/// trailing bits are irrelevant (RFC 4271 §4.3). A peer padding the
-/// last prefix octet differently must still name the same FEC — the
+/// RFC 8277 section 3 builds the prefix on the RFC 4271 NLRI framing, whose
+/// trailing bits are irrelevant (RFC 4271 section 4.3). A peer padding the
+/// last prefix octet differently must still name the same FEC - the
 /// binding's prefix decodes to the canonical network, so a padded
 /// announcement and a canonical withdrawal match one LIB entry.
 #[test]
@@ -295,7 +295,7 @@ fn labelled_decode_clears_irrelevant_trailing_bits() {
 
     // The withdrawal decoder holds the same contract: 24 compatibility
     // bits + 23 prefix bits = 47; the prefix octets carry the padding
-    // bit, and the Compatibility field is ignored (§2.4).
+    // bit, and the Compatibility field is ignored (section 2.4).
     let w = vec![0, 1, 4, 47, 0x80, 0, 0, 10, 0, 1];
     let (fam, entries) = decode_mp_unreach(&w, false).unwrap();
     assert_eq!(fam, NlriFamily::IPV4_LABELED_UNICAST);
@@ -303,9 +303,9 @@ fn labelled_decode_clears_irrelevant_trailing_bits() {
     assert_eq!(entries[0].prefix, Prefix::new_v4([10, 0, 0, 0], 23));
 }
 
-/// RFC 4760 §3: the Reserved octet after the next hop is mandatory, so
+/// RFC 4760 section 3: the Reserved octet after the next hop is mandatory, so
 /// a labelled-family MP_REACH value that ends with the next hop is a
-/// truncated frame — the labelled decoder refuses it instead of
+/// truncated frame - the labelled decoder refuses it instead of
 /// accepting zero bindings (see `MpReach::decode_ex` for the plain
 /// families; FRR refuses the same input).
 #[test]

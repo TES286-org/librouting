@@ -1,6 +1,6 @@
 //! Degradation tier.
 //!
-//! `L0` is normal; `L1`–`L3` are progressively more degraded. The
+//! `L0` is normal; `L1`-`L3` are progressively more degraded. The
 //! tier is stamped onto a route by the import hook as a private
 //! `AttrType::LrPeerHealthTier` byte (1 byte, value `0..=3`); the
 //! codec strips it at encode so peers never see it.

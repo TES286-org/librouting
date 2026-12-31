@@ -1,9 +1,9 @@
-//! LDP message-type and TLV-type constants (RFC 5036 §3).
+//! LDP message-type and TLV-type constants (RFC 5036 section 3).
 //! Exposes lr_ldp::pdu::{MessageType, TlvType} as C constants.
 
 #![allow(dead_code)]
 
-// ---- MessageType (RFC 5036 §3.4 — u16 wire values) ----
+// ---- MessageType (RFC 5036 section 3.4 - u16 wire values) ----
 
 pub const LR_LDP_MSG_NOTIFICATION: u16 = 0x0001;
 pub const LR_LDP_MSG_HELLO: u16 = 0x0100;
@@ -18,7 +18,7 @@ pub const LR_LDP_MSG_LABEL_WITHDRAW: u16 = 0x0402;
 pub const LR_LDP_MSG_LABEL_RELEASE: u16 = 0x0403;
 pub const LR_LDP_MSG_LABEL_ABORT_REQUEST: u16 = 0x0404;
 
-// ---- TlvType (RFC 5036 §3.4.1 — u16 wire values) ----
+// ---- TlvType (RFC 5036 section 3.4.1 - u16 wire values) ----
 
 pub const LR_LDP_TLV_FEC: u16 = 0x0100;
 pub const LR_LDP_TLV_ADDRESS_LIST: u16 = 0x0101;
@@ -39,10 +39,10 @@ pub const LR_LDP_TLV_FRAME_RELAY_SESSION_PARAMETERS: u16 = 0x0502;
 pub const LR_LDP_TLV_LABEL_REQUEST_MESSAGE_ID: u16 = 0x0600;
 pub const LR_LDP_TLV_LDP_CAPABILITY: u16 = 0x0601;
 
-// ---- LDP status codes (RFC 5036 §3.5.7 — u32 wire values) ----
+// ---- LDP status codes (RFC 5036 section 3.5.7 - u32 wire values) ----
 //
 // NOT defined here. The wire-value set lives in
-// [`crate::ldp_tlv`] (`LR_LDP_STATUS_SHUTDOWN = 0x8000_000A` etc.) —
+// [`crate::ldp_tlv`] (`LR_LDP_STATUS_SHUTDOWN = 0x8000_000A` etc.) -
 // those are the exact codes `lr_ldp::tlv::Status` carries on the wire
 // and the engine writes into `lr_ldp_engine_event_t::status_code`.
 // This module previously re-declared the same names with small
@@ -143,8 +143,8 @@ mod tests {
 
     #[test]
     fn status_constants_carry_the_wire_values() {
-        // RFC 5036 §3.5.7/§3.9 and RFC 7552 §5: every FFI constant
-        // equals the `StatusCode` the engine writes into its events —
+        // RFC 5036 section 3.5.7/section 3.9 and RFC 7552 section 5: every FFI
+        // constant equals the `StatusCode` the engine writes into its events -
         // the E-bit rides exactly the codes the registry marks fatal.
         use lr_ldp::tlv::StatusCode;
         assert_eq!(LR_LDP_STATUS_SUCCESS, StatusCode::SUCCESS.0);
@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn dual_stack_capability_tlv_carries_the_wire_value() {
-        // RFC 7552 §6.1.1 assigns 0x0701 from the 0x0700-0x07ff
+        // RFC 7552 section 6.1.1 assigns 0x0701 from the 0x0700-0x07ff
         // IETF-consensus range.
         use crate::ldp_tlv::LR_LDP_TLV_DUAL_STACK_CAPABILITY;
         use lr_ldp::pdu::TlvType;

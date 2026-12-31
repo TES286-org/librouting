@@ -1,4 +1,4 @@
-//! BFD Session FSM C ABI (RFC 5880 §6). Exposes
+//! BFD Session FSM C ABI (RFC 5880 section 6). Exposes
 //! lr_bfd::session::{BfdSession, BfdConfig, BfdSessionEvent,
 //! SessionRole}.
 
@@ -136,7 +136,7 @@ unsafe fn borrow_config(c: lr_bfd_config_t) -> Option<&'static BfdConfig> {
 
 /// Borrow a `BfdConfig` handle mutably for in-place field updates.
 /// Same single-threaded mutation contract as the other `*_mut`
-/// helpers — the caller must not race the mutation with another
+/// helpers - the caller must not race the mutation with another
 /// `lr_bfd_config_*` call on the same handle.
 ///
 /// # Safety
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn lr_bfd_config_required_min_echo_interval(c: lr_bfd_conf
     )
 }
 
-/// Set the detect multiplier (RFC 5880 §6.8.4 — must be >= 1). Values
+/// Set the detect multiplier (RFC 5880 section 6.8.4 - must be >= 1). Values
 /// of 0 are clamped to 1.
 #[no_mangle]
 pub unsafe extern "C" fn lr_bfd_config_set_detect_mult(c: lr_bfd_config_t, value: u8) -> i32 {
@@ -334,7 +334,7 @@ pub unsafe extern "C" fn lr_bfd_config_set_required_min_echo_interval(
     )
 }
 
-/// Set the session role (Active / Passive — `LR_BFD_ROLE_*`).
+/// Set the session role (Active / Passive - `LR_BFD_ROLE_*`).
 #[no_mangle]
 pub unsafe extern "C" fn lr_bfd_config_set_role(c: lr_bfd_config_t, role: u8) -> i32 {
     guarded(
@@ -349,11 +349,11 @@ pub unsafe extern "C" fn lr_bfd_config_set_role(c: lr_bfd_config_t, role: u8) ->
     )
 }
 
-/// Install a Simple Password authentication key (RFC 5880 §4.2).
+/// Install a Simple Password authentication key (RFC 5880 section 4.2).
 /// `password` must point to `password_len` readable bytes; the key
 /// is copied into the config. Passing `password_len == 0` clears the
 /// existing key (sets it to `None`). The maximum supported length is
-/// `LR_BFD_MAX_PASSWORD_LEN` (16 bytes per RFC 5880 §6.7).
+/// `LR_BFD_MAX_PASSWORD_LEN` (16 bytes per RFC 5880 section 6.7).
 ///
 /// Returns 0 on success, `LR_ERR_NULL` (-1) on a null config, and
 /// `LR_ERR_OTHER` (-6) when `password_len` exceeds the maximum.
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn lr_bfd_config_set_auth_key(
             }
             if password_len > lr_bfd::auth::MAX_PASSWORD_LEN {
                 set_last_error(format!(
-                    "auth key length {password_len} exceeds the {}-byte maximum (RFC 5880 §6.7)",
+                    "auth key length {password_len} exceeds the {}-byte maximum (RFC 5880 section 6.7)",
                     lr_bfd::auth::MAX_PASSWORD_LEN
                 ));
                 return LrError::Other as i32;
@@ -391,7 +391,7 @@ pub unsafe extern "C" fn lr_bfd_config_set_auth_key(
 }
 
 /// True (1) when the config carries a Simple Password auth key, false
-/// (0) otherwise. Reads `BfdConfig::auth_key` (RFC 5880 §4.2).
+/// (0) otherwise. Reads `BfdConfig::auth_key` (RFC 5880 section 4.2).
 #[no_mangle]
 pub unsafe extern "C" fn lr_bfd_config_has_auth_key(c: lr_bfd_config_t) -> u8 {
     guarded(
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn lr_bfd_config_has_auth_key(c: lr_bfd_config_t) -> u8 {
     )
 }
 
-/// Read the peer's last advertised diagnostic (RFC 5880 §4.1 diag
+/// Read the peer's last advertised diagnostic (RFC 5880 section 4.1 diag
 /// field). Returns one of the `LR_BFD_DIAG_*` constants.
 #[no_mangle]
 pub unsafe extern "C" fn lr_bfd_session_remote_diag(s: lr_bfd_session_t) -> u8 {
@@ -671,14 +671,14 @@ pub unsafe extern "C" fn lr_bfd_session_admin_down(
 }
 
 /// Install (`demand` nonzero) or clear local Demand mode (RFC 5880
-/// §6.6). While installed, the session's Control packets carry the
+/// section 6.6). While installed, the session's Control packets carry the
 /// Demand (D) bit once both systems are Up, the peer ceases its
 /// periodic transmission at this side's request, the receive-based
 /// detection timer is suspended, and liveness is verified through
-/// Poll Sequences (§6.8.4 — the poll window runs on the local
+/// Poll Sequences (section 6.8.4 - the poll window runs on the local
 /// transmit interval; an unanswered poll expires the session with
 /// the Control Detection Time Expired diagnostic). Both directions
-/// of this call initiate the §6.6 Poll Sequence that carries the
+/// of this call initiate the section 6.6 Poll Sequence that carries the
 /// bit change, and clearing the mode re-arms Asynchronous detection
 /// immediately. Events the change produced are written to
 /// `out_array` / `out_count` in the ownership shape every
@@ -706,7 +706,7 @@ pub unsafe extern "C" fn lr_bfd_session_set_demand(
     )
 }
 
-/// Local Demand mode's installed state (RFC 5880 §6.6) — the value
+/// Local Demand mode's installed state (RFC 5880 section 6.6) - the value
 /// the next packet's Demand (D) bit carries while both systems are
 /// Up. Zero when Demand mode is not installed.
 #[no_mangle]

@@ -1,8 +1,8 @@
-"""Generic ordered attribute set — mirrors ``lr_core::attr::Attributes``.
+"""Generic ordered attribute set - mirrors ``lr_core::attr::Attributes``.
 
 The :class:`Attributes` container is the generic typed-attribute carrier
 that backs every ``Route::attributes`` field. BGP path attributes
-(RFC 4271 §5.1) live in it under their IANA wire tag, OSPF/Babel
+(RFC 4271 section 5.1) live in it under their IANA wire tag, OSPF/Babel
 extra-metadata live in it under private tags, and the policy filter
 DSL reads/writes through the typed readers. This module exposes the
 C ABI surface (:mod:`crates.lr_ffi.src.attributes`) so a Python
@@ -46,7 +46,7 @@ __all__ = [
 ]
 
 # SetAction discriminants (LR_SET_*). Mirrors the constants defined in
-# crates/lr-ffi/src/policy_objects.rs and bindings/lr-python policy.py —
+# crates/lr-ffi/src/policy_objects.rs and bindings/lr-python policy.py -
 # re-exported here so a single ``from librouting.attributes import *``
 # gives embedders everything they need to drive apply_set_checked.
 SET_LOCAL_PREF = 0
@@ -135,7 +135,7 @@ class Attributes:
     Wraps the boxed ``lr_core::attr::Attributes`` so a Python embedder
     can build, populate and read a typed-attribute container using the
     same surface the Rust crate exposes. The container is a BTreeMap
-    keyed by 8-bit tag — insertion replaces any existing entry for the
+    keyed by 8-bit tag - insertion replaces any existing entry for the
     same tag, iteration order is ascending by tag.
     """
 
@@ -186,14 +186,14 @@ class Attributes:
     def get(self, tag: int) -> tuple[int, bytes] | None:
         """Read one attribute by tag. Returns ``(flags, value_bytes)``
         when present, ``None`` when the tag is absent. Allocates a
-        Python-side buffer big enough for the value — for the typed
+        Python-side buffer big enough for the value - for the typed
         fast paths use :meth:`get_u32_be` / :meth:`get_u64_be` /
         :meth:`get_u8` instead."""
         flags = ffi.new("uint8_t*")
         # Two-pass: discover the length, then read it.
         n = get_lib().lr_attributes_get(self._ptr, int(tag), flags, ffi.NULL, 0)
         if n < 0:
-            # -1 LR_ERR_NULL (null handle / out pointer) — impossible
+            # -1 LR_ERR_NULL (null handle / out pointer) - impossible
             # here because we always pass a valid handle and a real
             # flags pointer. -2 LR_ERR_INVALID_HANDLE means absent.
             return None
@@ -209,7 +209,7 @@ class Attributes:
     def get_u32_be(self, tag: int) -> int:
         """Read a 4-byte big-endian unsigned integer attribute.
         Returns 0 when the tag is absent or the value is not exactly
-        4 bytes long — use :meth:`get` when the distinction matters."""
+        4 bytes long - use :meth:`get` when the distinction matters."""
         return int(get_lib().lr_attributes_get_u32_be(self._ptr, int(tag)))
 
     def get_u64_be(self, tag: int) -> int:

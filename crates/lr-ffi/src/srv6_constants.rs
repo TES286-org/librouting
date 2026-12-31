@@ -1,4 +1,4 @@
-//! SRv6 constants FFI — SRH wire constants (RFC 8754 §2).
+//! SRv6 constants FFI - SRH wire constants (RFC 8754 section 2).
 //!
 //! Mirrors `lr_srv6::srh` constants so a C embedder can interpret the
 //! flags / TLV bytes returned by `lr_srv6_decode_srh` without
@@ -6,51 +6,51 @@
 
 #![allow(dead_code)]
 
-// ---- SRH routing type / next header (RFC 8754 §2) ----
+// ---- SRH routing type / next header (RFC 8754 section 2) ----
 
 /// Routing Type field value for the SRH in the IPv6 Routing header
-/// (RFC 8754 §2).
+/// (RFC 8754 section 2).
 pub const LR_SRV6_ROUTING_TYPE_SRH: u8 = 4;
 
-// ---- SRH flag bits (RFC 8754 §2.1 / Linux uapi) ----
+// ---- SRH flag bits (RFC 8754 section 2.1 / Linux uapi) ----
 
-/// OAM flag (RFC 8754 §2.1 — deployed in the Linux uapi).
+/// OAM flag (RFC 8754 section 2.1 - deployed in the Linux uapi).
 pub const LR_SRV6_FLAG_OAM: u8 = 0x20;
-/// HMAC flag (RFC 8754 §2.1 — deployed in the Linux uapi).
+/// HMAC flag (RFC 8754 section 2.1 - deployed in the Linux uapi).
 pub const LR_SRV6_FLAG_HMAC: u8 = 0x08;
-/// Alert flag (RFC 8754 §2.1 — deployed in the Linux uapi).
+/// Alert flag (RFC 8754 section 2.1 - deployed in the Linux uapi).
 pub const LR_SRV6_FLAG_ALERT: u8 = 0x10;
-/// Protected flag (RFC 8754 §2.1 — deployed in the Linux uapi).
+/// Protected flag (RFC 8754 section 2.1 - deployed in the Linux uapi).
 pub const LR_SRV6_FLAG_PROTECTED: u8 = 0x40;
 
-// ---- SRH layout constants (RFC 8754 §2) ----
+// ---- SRH layout constants (RFC 8754 section 2) ----
 
 /// Fixed-header length of an SRH (8 octets: next-header / hdr-ext-len
 /// / routing-type / segments-left / last-entry / flags / tag /
-/// 2 reserved octets — the segment list follows).
+/// 2 reserved octets - the segment list follows).
 pub const LR_SRV6_SRH_FIXED_LEN: usize = 8;
-/// Per-segment length of an SRH (16 octets — one IPv6 SID).
+/// Per-segment length of an SRH (16 octets - one IPv6 SID).
 pub const LR_SRV6_SRH_SEGMENT_LEN: usize = 16;
 
-// ---- SRH TLV types (RFC 8754 §2.1.1 / §8.2 registry) ----
+// ---- SRH TLV types (RFC 8754 section 2.1.1 / section 8.2 registry) ----
 
-/// Pad1 TLV (RFC 8754 §2.1.1.1 — 1 octet, type 0; inserted for
+/// Pad1 TLV (RFC 8754 section 2.1.1.1 - 1 octet, type 0; inserted for
 /// alignment).
 pub const LR_SRV6_TLV_PAD1: u8 = 0;
-/// PadN TLV (RFC 8754 §2.1.1.2 — 1 type octet + 1 length octet + N
-/// zero octets; the registry assigns type 4, with 1-3 reserved —
+/// PadN TLV (RFC 8754 section 2.1.1.2 - 1 type octet + 1 length octet + N
+/// zero octets; the registry assigns type 4, with 1-3 reserved -
 /// NOT contiguous with Pad1).
 pub const LR_SRV6_TLV_PADN: u8 = 4;
 
-/// Maximum number of segments an SRH can carry (RFC 8754 §2 — `Hdr
+/// Maximum number of segments an SRH can carry (RFC 8754 section 2 - `Hdr
 /// Ext Len` is a single octet, so the segment list cannot exceed 127
 /// entries, fitting in `(255 - 1) / 2 = 127` 16-octet segments).
 pub const LR_SRV6_MAX_SEGMENTS: usize = 127;
 
-// ---- Locator (RFC 8754 §3) ----
+// ---- Locator (RFC 8754 section 3) ----
 
-/// Maximum block-bit width supported by `Locator::new` (RFC 8754 §3.1
-/// — the locator block is the leading portion of an SRv6 SID; librouting
+/// Maximum block-bit width supported by `Locator::new` (RFC 8754 section 3.1
+/// -- the locator block is the leading portion of an SRv6 SID; librouting
 /// supports up to 128 bits).
 pub const LR_SRV6_MAX_BLOCK_BITS: u8 = 128;
 
@@ -95,7 +95,7 @@ pub fn srh_err_code(e: &lr_srv6::SrhError) -> i32 {
     }
 }
 
-/// `lr_srv6_srh_err_code` — return the discriminant of the most recent
+/// `lr_srv6_srh_err_code` - return the discriminant of the most recent
 /// `SrhError` produced by `lr_srv6_encode_srh` / `lr_srv6_decode_srh`.
 /// Mirrors the substring-match logic of `lr_srv6_srh_last_err_code`,
 /// kept as a separate entry point so a future typed-error-pointer
@@ -107,7 +107,7 @@ pub extern "C" fn lr_srv6_srh_err_code() -> i32 {
     lr_srv6_srh_last_err_code()
 }
 
-/// `lr_srv6_srh_last_err_code` — return the discriminant of the last
+/// `lr_srv6_srh_last_err_code` - return the discriminant of the last
 /// SRH encode/decode error stored in the thread-local last-error
 /// string. Returns `LR_SRV6_SRH_ERR_UNKNOWN` (-1) when no SRH error
 /// is recorded (e.g. the last FFI call succeeded or stored a non-SRH
@@ -144,7 +144,7 @@ pub extern "C" fn lr_srv6_srh_last_err_code() -> i32 {
     } else if s.contains("Reserved flag bits") {
         LR_SRV6_SRH_ERR_RESERVED_FLAG_BITS
     } else {
-        // Not an SRH error — surface as the unknown sentinel.
+        // Not an SRH error - surface as the unknown sentinel.
         LR_SRV6_SRH_ERR_UNKNOWN
     }
 }
@@ -168,8 +168,8 @@ mod tests {
         assert_eq!(LR_SRV6_SRH_SEGMENT_LEN, 16);
         assert_eq!(LR_SRV6_MAX_SEGMENTS, 127);
         assert_eq!(LR_SRV6_TLV_PAD1, 0);
-        // RFC 8754 §8.2: the registry assigns PadN type 4, with 1-3
-        // reserved — and the wire codec `lr_srv6::srh::TLV_PADN` is 4.
+        // RFC 8754 section 8.2: the registry assigns PadN type 4, with 1-3
+        // reserved - and the wire codec `lr_srv6::srh::TLV_PADN` is 4.
         assert_eq!(LR_SRV6_TLV_PADN, 4);
         assert_eq!(LR_SRV6_TLV_PADN, lr_srv6::srh::TLV_PADN);
         assert_eq!(LR_SRV6_TLV_PAD1, lr_srv6::srh::TLV_PAD1);

@@ -1,7 +1,7 @@
 name: Nightly-native
 
 # Native build + test on IBM Power (ppc64le) and IBM Z (s390x)
-# hardware — the nightly-native twin of the main `nightly.yml` run.
+# hardware - the nightly-native twin of the main `nightly.yml` run.
 #
 # WHY A SEPARATE WORKFLOW
 #
@@ -22,7 +22,7 @@ name: Nightly-native
 # queued forever.)
 #
 # Per the onboarding agreement with the Power-Z service the two
-# architectures run here — one daily pass covering the day's commits —
+# architectures run here - one daily pass covering the day's commits -
 # instead of on every pull request, so the per-push `cross` matrix
 # entry (cross-build, link-only) is the in-CI safety net and this job
 # is the native execution. The open work is tracked on issue #95.
@@ -49,11 +49,11 @@ name: Nightly-native
 # clippy runs here (not just on the lint job) because
 # arch-conditional code (the `c_char` signedness casts in
 # `lr-ffi::core` / `lr-ffi::srv6`) only compiles on its own
-# architecture. fmt is NOT re-run — rustfmt is deterministic and
+# architecture. fmt is NOT re-run - rustfmt is deterministic and
 # platform-independent.
 #
 # Interop labs: the same two lr-vs-lr loopback labs as the
-# `riscv-native`, `windows-interop` and `macos-interop` jobs —
+# `riscv-native`, `windows-interop` and `macos-interop` jobs -
 # `two_daemon.sh` + `labeled_unicast.sh`. The full BIRD/FRR suite
 # stays on the per-push x86_64 `interop` job (the BIRD / FRR
 # packages are not necessarily preinstalled on the Power-Z images
@@ -67,7 +67,7 @@ on:
     # 15 minutes after the main nightly (03:00 UTC) so the two
     # workflows never contend for the same cache entries. The same
     # caveat as nightly.yml applies: GitHub delays scheduled runs
-    # under load, sometimes by hours — see
+    # under load, sometimes by hours - see
     # https://docs.github.com/en/actions/reference/events-that-trigger-workflows#schedule
     - cron: "15 3 * * *"
   workflow_dispatch:
@@ -109,7 +109,7 @@ jobs:
         with:
           tool: cargo-nextest
       - name: cargo clippy
-        # Per-arch clippy — see job-level comment. Same -D warnings
+        # Per-arch clippy - see job-level comment. Same -D warnings
         # gate as the lint job.
         timeout-minutes: 45
         run: cargo clippy --workspace --all-features --all-targets -- -D warnings
@@ -123,7 +123,7 @@ jobs:
         # .config/nextest.toml's slow-timeout (5 min of no stdout)
         # bounds any single hung test to <=5 min. --no-fail-fast, the
         # same reasoning as riscv-native: a single timing-sensitive
-        # daemon E2E flake must not cancel the rest of the suite —
+        # daemon E2E flake must not cancel the rest of the suite -
         # the nightly is the only native run for these
         # architectures, so per-test signal is the whole point.
         timeout-minutes: 45
@@ -138,7 +138,7 @@ jobs:
         # BGP OPEN/KEEPALIVE/UPDATE exchange, route install + withdrawal
         # on session loss. Pure userspace, no privileges, no external
         # daemons. Same script the windows-interop, macos-interop
-        # and riscv-native jobs run — keeps the non-x86_64 coverage
+        # and riscv-native jobs run - keeps the non-x86_64 coverage
         # shape consistent.
         timeout-minutes: 10
         run: ./tests/interop/two_daemon.sh

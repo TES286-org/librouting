@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 # RPKI-RTR daemon e2e: lr-daemon's RTR client (`[bgp.rpki]` /
 # `--rpki-cache`, RFC 8210) against librouting's mock cache server
-# (the lr-bgp `rtr_cache_mock` example — the same codec BIRD 2's RPKI
+# (the lr-bgp `rtr_cache_mock` example - the same codec BIRD 2's RPKI
 # client validated in rtr_bird.sh, from the cache's other side).
 #
 # What this proves, end to end, against a real lr-daemon process:
 #
-#   * The daemon's RTR thread connects, sends a Reset Query (§8.1),
+#   * The daemon's RTR thread connects, sends a Reset Query (section 8.1),
 #     and the mock cache's full dataset (2 ROAs) lands in the live
-#     RoaStore — verified through the runtime API `status` command's
+#     RoaStore - verified through the runtime API `status` command's
 #     rpki line (roas count, session, serial, phase).
 #   * The client's reconnect path works: the cache drops the
 #     transport, the daemon backs off and re-syncs incrementally
 #     (Serial Query with the remembered session).
 #
-# Runs on loopback TCP only — no raw sockets, no namespaces, no
+# Runs on loopback TCP only - no raw sockets, no namespaces, no
 # privileges. Environments without the built daemon or example SKIP
 # gracefully (the same scenarios run as cargo e2e tests in
 # crates/lr-cli/tests/daemon_rpki.rs).
@@ -32,7 +32,7 @@ if [ ! -x "$DAEMON" ] || [ ! -x "$MOCK" ]; then
 fi
 
 # The mock cache's listener port: probed free on 127.0.0.1 (the shared
-# picker — a bind-0-then-close pick could hand out a port the kernel's
+# picker - a bind-0-then-close pick could hand out a port the kernel's
 # ephemeral allocator then reuses before the mock binds it).
 PORT=${PORT:-$(bash tests/interop/_pick_port.sh 127.0.0.1)}
 API=/tmp/lr_rtr_lr_api_$$.sock

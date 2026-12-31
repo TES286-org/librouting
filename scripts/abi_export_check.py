@@ -45,14 +45,14 @@ HEADER = ROOT / "include" / "lr_ffi.h"
 RUST_FN = re.compile(
     r"pub\s+(?:unsafe\s+)?extern\s+\"C\"\s+fn\s+(lr_\w+)\s*\(",
 )
-# `pub const NAME: type = VALUE;` — value captured up to the semicolon.
+# `pub const NAME: type = VALUE;` - value captured up to the semicolon.
 RUST_CONST = re.compile(
     r"pub\s+const\s+(LR_\w+)\s*:\s*([\w:]+)\s*=\s*([^;]+);",
 )
 # A by-value array parameter inside a Rust signature.
 RUST_ARRAY_PARAM = re.compile(r":\s*\[\w+;\s*\d+\]")
 
-# Header function declaration: any `lr_name(` occurrence — comments
+# Header function declaration: any `lr_name(` occurrence - comments
 # are stripped first so doc references do not count. The capture
 # excludes the `lr_` prefix, so it is re-attached when building the
 # symbol set (the Rust walk yields full names).
@@ -113,7 +113,7 @@ def main() -> int:
     for name, info in sorted(rust_fns.items()):
         if name not in header_fns:
             why = (
-                " (by-value array parameter — cbindgen drops it)"
+                " (by-value array parameter - cbindgen drops it)"
                 if info["array_param"]
                 else ""
             )
@@ -143,7 +143,7 @@ def main() -> int:
                 f"constant `{name}` defined in multiple modules ({files};"
                 f" {detail}: "
                 + " vs ".join(f"`{v}`" for v in sorted(values))
-                + ") — keep one definition"
+                + ") - keep one definition"
             )
 
     # 4. #defines whose value is a bare identifier: an unevaluated
@@ -155,7 +155,7 @@ def main() -> int:
             # defined elsewhere in the same header.
             if f"#define {value} " not in raw_header:
                 problems.append(
-                    f"#define {name} {value} — the value is an undefined"
+                    f"#define {name} {value} - the value is an undefined"
                     " bare identifier (a cross-crate constant cbindgen"
                     " could not evaluate)"
                 )

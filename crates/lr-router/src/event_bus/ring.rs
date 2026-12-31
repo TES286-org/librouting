@@ -1,4 +1,4 @@
-//! Bounded lock-free MPMC ring — the per-subscriber queue the
+//! Bounded lock-free MPMC ring - the per-subscriber queue the
 //! [`super::EventBus`] pushes to and a subscriber pops from.
 //!
 //! The queue is Dmitry Vyukov's bounded MPMC queue
@@ -47,7 +47,7 @@
 //!   and `Relaxed` on the failure reload. The slot sequence carries
 //!   the value's cross-thread visibility; the `AcqRel` on the head /
 //!   tail CAS exists for the fullness / emptiness pre-checks that
-//!   read the *other* counter — the producer's `head.load(Acquire)`
+//!   read the *other* counter - the producer's `head.load(Acquire)`
 //!   pairs with the consumer's `head` CAS (the Release half of
 //!   `AcqRel`) so a pop that frees a slot is visible before the
 //!   producer declares the queue full, and the consumer's
@@ -56,7 +56,7 @@
 //!   visible before the consumer declares the queue empty. With
 //!   `Acquire`-only success the write half would be `Relaxed`, and a
 //!   stale read of the other counter could declare full or empty
-//!   when the slot's own sequence number says otherwise — a real
+//!   when the slot's own sequence number says otherwise - a real
 //!   loss / latency window on weakly ordered memory (RISC-V RVWMO,
 //!   ARM64) that x86_64's TSO hides.
 //!
@@ -124,7 +124,7 @@ impl<T> MpmcRing<T> {
         })
     }
 
-    /// The actual slot count (a power of two ≥ the requested
+    /// The actual slot count (a power of two >= the requested
     /// capacity). Tests read this so the rounding is visible; the
     /// bus does not surface it to its callers (the bus's
     /// `with_capacity` documents the rounding-up behaviour).
@@ -134,14 +134,14 @@ impl<T> MpmcRing<T> {
     }
 
     /// Producer: enqueue `v`. Returns `Ok(())` on success or
-    /// `Err(v)` (the value back) when the queue is full — the
+    /// `Err(v)` (the value back) when the queue is full - the
     /// non-blocking contract the bus's publish hot path requires.
     ///
     /// The fullness test (`head + capacity <= pos`) runs before the
     /// slot-sequence match so a queue with `capacity == 1` (the
     /// clamped minimum) correctly refuses a second push: after one
     /// push at `pos = 0` the slot's sequence becomes `1`, which
-    /// equals the next producer's `pos = 1` — the sequence match
+    /// equals the next producer's `pos = 1` - the sequence match
     /// alone would let the producer overwrite an occupied slot. The
     /// same form keeps a stale `pos` harmless: `pos` is a snapshot
     /// of `tail`, and the consumer can pass it while this producer
@@ -149,7 +149,7 @@ impl<T> MpmcRing<T> {
     /// claimed the position, published, and the consumer drained
     /// past it). `pos - head` computed on that stale snapshot
     /// underflows the wrapping subtraction to a huge value and
-    /// refuses the push — a false full that drops the event even
+    /// refuses the push - a false full that drops the event even
     /// though the queue has room. `head + capacity <= pos` cannot
     /// take that path: a head that trails the producer's position
     /// by a whole capacity means the queue genuinely holds
@@ -172,7 +172,7 @@ impl<T> MpmcRing<T> {
                 // loading the same `pos`. Success ordering is
                 // `AcqRel`: the `Acquire` half synchronises with any
                 // prior consumer's `head` CAS so the fullness check
-                // above saw an up-to-date `head` (defensive — the
+                // above saw an up-to-date `head` (defensive - the
                 // load already established the visibility), and the
                 // `Release` half publishes the `tail` advance to a
                 // consumer's `tail.load(Acquire)` in the empty check
@@ -203,7 +203,7 @@ impl<T> MpmcRing<T> {
                 // The slot is not reserved for us: either a
                 // concurrent producer won it (seq is ahead of pos)
                 // or a consumer is mid-pop on a slot we will reach
-                // next round. Reload `tail` and retry — the
+                // next round. Reload `tail` and retry - the
                 // fullness check on the next iteration will catch
                 // a queue that filled while we were spinning.
                 pos = self.tail.load(Ordering::Relaxed);
@@ -232,7 +232,7 @@ impl<T> MpmcRing<T> {
                 // half publishes the `head` advance to a producer's
                 // `head.load(Acquire)` in the fullness check above,
                 // so a pop that frees a slot is visible before the
-                // producer declares full — without it, an
+                // producer declares full - without it, an
                 // `Acquire`-only success leaves the write half
                 // `Relaxed`, and on weakly ordered memory a producer
                 // could observe a stale `head` and drop an event
@@ -260,7 +260,7 @@ impl<T> MpmcRing<T> {
             } else if seq == pos {
                 // The slot is empty from this consumer's view: no
                 // producer has pushed here yet. Verify against the
-                // producer's `tail` before declaring empty — a
+                // producer's `tail` before declaring empty - a
                 // producer may have just CASed `tail` forward but
                 // not yet published `seq = pos + 1`.
                 let tail = self.tail.load(Ordering::Acquire);
@@ -296,7 +296,7 @@ impl<T> Drop for MpmcRing<T> {
     fn drop(&mut self) {
         // At drop we have exclusive access (`&mut self`); drain any
         // leftover values so their destructors run. The slot
-        // sequence numbers are irrelevant under exclusive access —
+        // sequence numbers are irrelevant under exclusive access -
         // the producer/consumer coordination is no longer needed.
         // The initialised slots form a contiguous `[head, tail)`
         // range in wrapping arithmetic; walk it in order.
@@ -308,23 +308,23 @@ impl<T> Drop for MpmcRing<T> {
             // SAFETY: every slot in `[head, tail)` is initialised
             // because (a) the producer's path between the `tail` CAS
             // and the `slot.seq.store(Release)` is a panic-free
-            // `MaybeUninit::new` write plus an atomic store — no
+            // `MaybeUninit::new` write plus an atomic store - no
             // user code runs, so no producer can leave a slot
             // half-written; and (b) the bus only drops a ring under
             // the subscriber list's write lock (lazy prune in
             // `publish`, or `close` clearing the list), which
-            // excludes concurrent `publish` walks — so no producer
+            // excludes concurrent `publish` walks - so no producer
             // is mid-push when `Drop` runs. `assume_init_read` moves
             // the value out so its `Drop` runs when the binding
             // drops at the end of this iteration.
             //
             // The slot's sequence number is `pos + 1` for a slot a
-            // producer published and a consumer has not yet popped —
+            // producer published and a consumer has not yet popped -
             // verified defensively so a future code path that breaks
             // assumption (a) surfaces as a skipped slot rather than
             // `Drop` on uninitialised memory.
             if *slot.seq.get_mut() == pos.wrapping_add(1) {
-                // SAFETY: as above — the slot is initialised.
+                // SAFETY: as above - the slot is initialised.
                 unsafe {
                     let _ = (*slot.data.get()).assume_init_read();
                 }
@@ -370,7 +370,7 @@ mod tests {
     /// pop. At this size the slot-sequence match alone cannot
     /// distinguish "pushed, unpopped" from "popped, re-armed" (both
     /// leave the slot's sequence at `pos`), so the refusal has to
-    /// come from the fullness test — and the test has to keep
+    /// come from the fullness test - and the test has to keep
     /// refusing on the real boundary only, never before it.
     #[test]
     fn capacity_one_refuses_a_second_push_until_the_pop() {
@@ -378,7 +378,7 @@ mod tests {
         assert!(ring.try_push(7).is_ok(), "the first push fits");
         assert!(
             ring.try_push(8).is_err(),
-            "the single slot still holds 7 — a second push is a real full"
+            "the single slot still holds 7 - a second push is a real full"
         );
         assert_eq!(ring.try_pop(), Some(7));
         assert!(ring.try_push(8).is_ok(), "the pop freed the single slot");
@@ -389,7 +389,7 @@ mod tests {
     /// Fullness is exact at the boundary: full at exactly
     /// `capacity` unpopped values, free again after one pop. The
     /// `head + capacity <= pos` form must express precisely that
-    /// margin — never firing earlier (a false full would drop the
+    /// margin - never firing earlier (a false full would drop the
     /// event) and never later (an under-full ring would let a push
     /// overwrite an occupied slot).
     #[test]
@@ -398,12 +398,12 @@ mod tests {
         for i in 0..7u32 {
             assert!(ring.try_push(i).is_ok(), "seven of eight slots used");
         }
-        // Seven unpopped values: one slot of margin — not full.
+        // Seven unpopped values: one slot of margin - not full.
         assert!(ring.try_push(70).is_ok(), "the eighth slot is still free");
-        // Eight unpopped values: exactly at capacity — full.
+        // Eight unpopped values: exactly at capacity - full.
         assert!(
             ring.try_push(90).is_err(),
-            "eight of eight slots hold values — a real full"
+            "eight of eight slots hold values - a real full"
         );
         assert_eq!(ring.try_pop(), Some(0));
         // One pop frees exactly one slot of margin.
@@ -433,7 +433,7 @@ mod tests {
         assert!(ring.is_empty());
     }
 
-    /// MPMC stress: 4 producers × 1000 values, 4 consumers, every
+    /// MPMC stress: 4 producers x 1000 values, 4 consumers, every
     /// value is observed exactly once (sum and count match).
     #[test]
     fn mpmc_stress_no_loss_no_dup() {
@@ -455,8 +455,8 @@ mod tests {
                 thread::spawn(move || {
                     let base = (p as u32) * (PER_PRODUCER as u32);
                     for i in 0..PER_PRODUCER as u32 {
-                        // Retry-on-full is not appropriate here — the
-                        // capacity exceeds the total — but the
+                        // Retry-on-full is not appropriate here - the
+                        // capacity exceeds the total - but the
                         // contract is `try_push` returns Err on
                         // full, so we retry explicitly.
                         let mut v = base + i;

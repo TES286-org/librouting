@@ -30,7 +30,7 @@ fn empty_body_translates_to_empty() {
 #[test]
 fn boolean_operators_pass_through_symbols_only() {
     // BIRD 2 has no and/or/not keywords (verified against
-    // filter/config.Y) — the symbols are shared with lr. BIRD `=`
+    // filter/config.Y) - the symbols are shared with lr. BIRD `=`
     // is equality and becomes lr's `==`.
     let c = ctx(&[], 0);
     let out = body_ok("if 1 = 1 && 2 = 2 || !false then accept;", &c);
@@ -44,7 +44,7 @@ fn bird_assignment_spelling_is_positional() {
     // ';'`, `static_attr '=' term ';'`, `symbol_known '=' term ';'`,
     // `term '=' term`). Both spellings occur in real BIRD filters; the
     // emitted lr body must carry the set action as an assignment and
-    // the if-condition as an equality — the previous blanket `=` →
+    // the if-condition as an equality - the previous blanket `=` ->
     // `==` rewrite silently turned every attribute assignment into a
     // no-op expression statement.
     let c = ctx(&[], 0);
@@ -82,7 +82,7 @@ fn bird_assignment_positions_cover_statement_bodies() {
 
 #[test]
 fn bird_variable_assignment_is_statement_positioned() {
-    // `symbol_known '=' term ';'` after a declaration — the
+    // `symbol_known '=' term ';'` after a declaration - the
     // assignment follows the declaration's `;`, so it stays an
     // assignment in lr (a variable reassignment, not a bare term).
     let c = ctx(&[], 0);
@@ -152,7 +152,7 @@ fn prefix_sets_pin_birds_exact_lengths() {
 
 #[test]
 fn prefix_set_plus_item_keeps_its_covering_spelling() {
-    // BIRD `P/L+` covers the prefix and every more-specific — which
+    // BIRD `P/L+` covers the prefix and every more-specific - which
     // is lr's plain item's own meaning, so the item drops its `+`
     // and keeps the covering semantics.
     let c = ctx(&[], 0);
@@ -186,7 +186,7 @@ fn prefix_set_ipv6_items_pin_their_lengths() {
 fn prefix_set_super_item_is_unfaithful() {
     // BIRD `P/L-` covers the prefixes that cover `P/L`; lr's
     // prefix-set lower bound never drops below the item's own
-    // length, so there is no lr spelling — fail closed with a note.
+    // length, so there is no lr spelling - fail closed with a note.
     let c = ctx(&[], 0);
     let notes = body_fails("if net ~ [ 10.0.0.0/8- ] then accept;", &c);
     assert!(
@@ -206,7 +206,7 @@ fn non_prefix_sets_keep_their_spelling() {
 
 #[test]
 fn a_mixed_set_is_not_a_prefix_set() {
-    // A set with a non-prefix item is left verbatim — the compile
+    // A set with a non-prefix item is left verbatim - the compile
     // backstop decides what it becomes, and the prefix semantics
     // rewrite must not touch it.
     let c = ctx(&[], 0);
@@ -259,7 +259,7 @@ fn community_literals_keep_colons() {
 #[test]
 fn typed_declarations_become_let() {
     // BIRD 2 writes `type symbol '=' term ';'` for initialised
-    // declarations (filter/config.Y) — the `=` is BIRD's own spelling.
+    // declarations (filter/config.Y) - the `=` is BIRD's own spelling.
     let c = ctx(&[], 0);
     let out = body_ok("int x = 5; x = x + 1;", &c);
     assert!(out.contains("let x = 5;"));
@@ -284,7 +284,7 @@ fn uninitialised_non_scalar_is_unfaithful() {
 #[test]
 fn proto_comparisons_are_unfaithful() {
     // BIRD's proto is the protocol instance name; lr's is the
-    // protocol type — a comparison would silently change meaning.
+    // protocol type - a comparison would silently change meaning.
     let c = ctx(&[], 0);
     let notes = body_fails("if proto = \"uplink\" then accept;", &c);
     assert!(notes.iter().any(|n| n.contains("`proto`")));
@@ -300,7 +300,7 @@ fn bird_only_attributes_are_unfaithful() {
         "if preference = 100 then accept;",
         // OSPF and Babel per-route attributes are all supported
         // now (the BIRD translator renames them to `ospf.*` and
-        // `babel.*` — see `ospf_metric1_renames_to_dotted_field`,
+        // `babel.*` - see `ospf_metric1_renames_to_dotted_field`,
         // `ospf_metric2_renames_to_dotted_field`,
         // `ospf_tag_renames_to_dotted_field`,
         // `ospf_router_id_renames_to_dotted_field`,
@@ -324,10 +324,10 @@ fn bird_only_attributes_are_unfaithful() {
 
 #[test]
 fn ospf_metric1_renames_to_dotted_field() {
-    // RFC 2328 §16 / RFC 5340 §4.1 — `ospf_metric1` is the primary
-    // OSPF metric. The BIRD translator renames it to
-    // `ospf.metric1`; the canonical idiom `if ospf_metric1 > 100
-    // then reject;` translates faithfully.
+    // RFC 2328 section 16 / RFC 5340 section 4.1 - `ospf_metric1` is the
+    // primary OSPF metric. The BIRD translator renames it to `ospf.metric1`;
+    // the canonical idiom `if ospf_metric1 > 100 then reject;` translates
+    // faithfully.
     let c = ctx(&[], 0);
     let out = body_ok("if ospf_metric1 > 100 then reject; accept;", &c);
     assert!(
@@ -344,7 +344,7 @@ fn ospf_metric1_renames_to_dotted_field() {
 fn ospf_metric1_defined_predicate_translates() {
     // The `defined()` presence probe distinguishes "non-OSPF route"
     // from "OSPF route with metric 0". The BIRD translator renames
-    // `ospf_metric1` inside `defined()` too — the rename applies
+    // `ospf_metric1` inside `defined()` too - the rename applies
     // to any reference, not just comparisons.
     let c = ctx(&[], 0);
     let out = body_ok(
@@ -363,7 +363,7 @@ fn ospf_metric1_defined_predicate_translates() {
 
 #[test]
 fn ospf_metric2_renames_to_dotted_field() {
-    // RFC 2328 §16.4 / RFC 5340 §4.8.5 — `ospf_metric2` is the
+    // RFC 2328 section 16.4 / RFC 5340 section 4.8.5 - `ospf_metric2` is the
     // type-2 external OSPF metric. The BIRD translator renames it
     // to `ospf.metric2`; the canonical idiom `if
     // defined(ospf_metric2) && ospf_metric2 > 100 then reject;`
@@ -391,7 +391,7 @@ fn ospf_metric2_renames_to_dotted_field() {
 fn ospf_metric2_defined_predicate_translates() {
     // The `defined()` presence probe distinguishes "not a type-2
     // external" from "type-2 external with metric 0". The BIRD
-    // translator renames `ospf_metric2` inside `defined()` too —
+    // translator renames `ospf_metric2` inside `defined()` too -
     // the rename applies to any reference, not just comparisons.
     let c = ctx(&[], 0);
     let out = body_ok(
@@ -410,11 +410,11 @@ fn ospf_metric2_defined_predicate_translates() {
 
 #[test]
 fn ospf_tag_renames_to_dotted_field() {
-    // RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3 / RFC 5340 §A.4.7
-    // T bit / RFC 8362 §3.6 External-Prefix sub-TLV 3 — `ospf_tag`
-    // is the 32-bit external route tag. The BIRD translator renames
-    // it to `ospf.tag`; the canonical idiom `if defined(ospf_tag)
-    // && ospf_tag == 3735928559 then accept;` translates
+    // RFC 2328 section A.4.5 bullet h / RFC 3101 section 2.3 / RFC 5340 section
+    // A.4.7 T bit / RFC 8362 section 3.6 External-Prefix sub-TLV 3 - `ospf_tag`
+    // is the 32-bit external route tag. The BIRD translator renames it to
+    // `ospf.tag`; the canonical idiom
+    // `if defined(ospf_tag) && ospf_tag == 3735928559 then accept;` translates
     // faithfully.
     let c = ctx(&[], 0);
     let out = body_ok(
@@ -439,12 +439,12 @@ fn ospf_tag_renames_to_dotted_field() {
 fn ospf_tag_defined_predicate_translates() {
     // The `defined()` presence probe distinguishes "no tag" from
     // "tag of zero": the v2 LSA body always carries a 4-byte tag
-    // field (zero being well-formed per RFC 2328 §A.4.5), so a v2
+    // field (zero being well-formed per RFC 2328 section A.4.5), so a v2
     // external surfaces `Some(t)` and `defined(ospf.tag)` is true
     // even when the tag is zero; the v3 form's T bit distinguishes
     // "no tag" (T bit clear) from "tag of zero" (T bit set, value
     // 0). The BIRD translator renames `ospf_tag` inside
-    // `defined()` too — the rename applies to any reference, not
+    // `defined()` too - the rename applies to any reference, not
     // just comparisons.
     let c = ctx(&[], 0);
     let out = body_ok("if defined(ospf_tag) && ospf_tag = 0 then accept;", &c);
@@ -460,14 +460,13 @@ fn ospf_tag_defined_predicate_translates() {
 
 #[test]
 fn ospf_router_id_renames_to_dotted_field() {
-    // RFC 2328 §A.4 `Advertising Router` field / RFC 5340 §A.4 the
-    // same field on every v3 LSA — `ospf_router_id` is the 32-bit
-    // OSPF Router-ID of the router that originated the LSA the
-    // route was computed from. The BIRD translator renames it to
-    // `ospf.router_id`; the canonical idiom `if
-    // defined(ospf_router_id) && ospf_router_id == 3221225985 then
-    // accept;` (3221225985 = 0xc000_0201 = 192.0.2.1) translates
-    // faithfully.
+    // RFC 2328 section A.4 `Advertising Router` field / RFC 5340 section A.4
+    // the same field on every v3 LSA - `ospf_router_id` is the 32-bit OSPF
+    // Router-ID of the router that originated the LSA the route was computed
+    // from. The BIRD translator renames it to `ospf.router_id`; the canonical
+    // idiom
+    // `if defined(ospf_router_id) && ospf_router_id == 3221225985 then accept;`
+    // (3221225985 = 0xc000_0201 = 192.0.2.1) translates faithfully.
     let c = ctx(&[], 0);
     let out = body_ok(
         "if defined(ospf_router_id) && ospf_router_id = 3221225985 then accept; reject;",
@@ -493,9 +492,9 @@ fn ospf_router_id_defined_predicate_translates() {
     // (a non-OSPF route, or an OSPF route whose computation could
     // not identify the originating LSA's advertising router) from
     // "attribute present but zero" (a router carrying Router-ID
-    // 0.0.0.0 — RFC 2328 §3.1.b recommends non-zero but does not
+    // 0.0.0.0 - RFC 2328 section 3.1.b recommends non-zero but does not
     // forbid it). The BIRD translator renames `ospf_router_id`
-    // inside `defined()` too — the rename applies to any reference,
+    // inside `defined()` too - the rename applies to any reference,
     // not just comparisons.
     let c = ctx(&[], 0);
     let out = body_ok(
@@ -614,9 +613,9 @@ fn babel_router_id_defined_predicate_translates() {
 
 #[test]
 fn print_remains_unfaithful_but_case_translates() {
-    // `print` is still unfaithful — lr has no side-effecting
+    // `print` is still unfaithful - lr has no side-effecting
     // print statement. `case` now translates (the structural
-    // rewrite pass converts `:` → `=>` and `else:` →
+    // rewrite pass converts `:` -> `=>` and `else:` ->
     // `default =>`), so it must NOT appear in the unfaithful
     // set anymore.
     let c = ctx(&[], 0);
@@ -631,7 +630,7 @@ fn print_remains_unfaithful_but_case_translates() {
 
 #[test]
 fn not_match_passes_through() {
-    // `!~` now passes through verbatim — lr's filter DSL gained
+    // `!~` now passes through verbatim - lr's filter DSL gained
     // `!~` (BinaryOp::NotMatch) as a peer of `~` in commit
     // 1b09aa7. BIRD and lr spell it identically.
     let c = ctx(&[], 0);
@@ -648,7 +647,7 @@ fn defines_are_substituted() {
     );
     assert!(out.contains("bgp.as_path.prepend(64512);"));
     // The define's value is a prefix set, so it is substituted first
-    // and then pinned the same way an inline set would be — the
+    // and then pinned the same way an inline set would be - the
     // prefix-set pass runs on the emitted text for exactly this
     // shape.
     assert!(out.contains("if net ~ [ 10.0.0.0/8{8,8} ] then accept;"));
@@ -763,7 +762,7 @@ fn unfaithful_function_blocks_the_filter() {
 //
 // BIRD's `case` syntax (`pat: body; else: body;`) and `!~`
 // operator now translate faithfully. These tests pin the
-// mapping verified against BIRD's `filter/config.Y` §`switch_body`
+// mapping verified against BIRD's `filter/config.Y` section `switch_body`
 // and `conf/cf-lex.l` (the `else:` ELSECOL token).
 
 #[test]
@@ -774,7 +773,7 @@ fn case_with_single_stmt_arms_translates() {
         &c,
     );
     // Every arm separator became `=>`; the default arm became
-    // `default =>`. The bare-stmt arm bodies are wrapped in `{ … }`
+    // `default =>`. The bare-stmt arm bodies are wrapped in `{ ... }`
     // because lr DSL case arm bodies parse a single statement.
     assert!(out.contains("100 => { accept; }"));
     assert!(out.contains("200 => { reject; }"));
@@ -791,7 +790,7 @@ fn case_with_block_arms_translates() {
              \n}",
         &c,
     );
-    // Block arm bodies are left as `{ … }` (no double-wrapping).
+    // Block arm bodies are left as `{ ... }` (no double-wrapping).
     // `bgp_local_pref = 200` becomes `bgp.local_pref = 200`.
     assert!(out.contains("100 => { bgp.local_pref = 200; accept; }"));
     assert!(out.contains("default => { reject; }"));
@@ -799,7 +798,7 @@ fn case_with_block_arms_translates() {
 
 #[test]
 fn case_with_parenthesised_pattern_translates() {
-    // BIRD's `filter/test.conf` uses `(2+2):` as a pattern —
+    // BIRD's `filter/test.conf` uses `(2+2):` as a pattern -
     // parenthesised expressions are valid arm patterns.
     let c = ctx(&[], 0);
     let out = body_ok("case bgp_local_pref { (2+2): accept; else: reject; }", &c);
@@ -809,7 +808,7 @@ fn case_with_parenthesised_pattern_translates() {
 
 #[test]
 fn case_with_multiple_patterns_translates() {
-    // `1, 2, 3: body;` — comma-separated patterns share one arm.
+    // `1, 2, 3: body;` - comma-separated patterns share one arm.
     let c = ctx(&[], 0);
     let out = body_ok("case bgp_local_pref { 1, 2, 3: accept; else: reject; }", &c);
     assert!(out.contains("1, 2, 3 => { accept; }"));
@@ -817,7 +816,7 @@ fn case_with_multiple_patterns_translates() {
 
 #[test]
 fn case_range_arm_is_unfaithful() {
-    // `1 .. 5:` — lr DSL case arms match exact values only;
+    // `1 .. 5:` - lr DSL case arms match exact values only;
     // there is no range-arm equivalent.
     let c = ctx(&[], 0);
     let notes = body_fails("case bgp_local_pref { 1 .. 5: accept; else: reject; }", &c);
@@ -884,7 +883,7 @@ fn case_and_not_match_together_compile() {
 /// A BIRD config pasted from a word processor can carry smart quotes,
 /// em-dashes or CJK text outside the `#` comment strip. The tokenizer
 /// used to slice a two-byte operator probe at `text[i..i+2]`, which
-/// panics when `i` starts a multi-byte UTF-8 character — a non-ASCII
+/// panics when `i` starts a multi-byte UTF-8 character - a non-ASCII
 /// body crashed the daemon at startup instead of failing closed. Each
 /// body below must survive tokenization (any Err outcome is fine; a
 /// panic is not).
@@ -892,11 +891,11 @@ fn case_and_not_match_together_compile() {
 fn non_ascii_input_never_panics_the_tokenizer() {
     let c = ctx(&[], 0);
     for body in [
-        "if net ~ [10.0.0.0/8{16,24}] then accept; — done",
-        "if 1 = 1 && “quoted” then accept;",
-        "if bgp.next_hop = 192.0.2.1… then accept;",
-        "中文过滤器;",
-        "if 1 = 1 then accept; && 中",
+        "if net ~ [10.0.0.0/8{16,24}] then accept; \u{2014} done",
+        "if 1 = 1 && \u{201c}quoted\u{201d} then accept;",
+        "if bgp.next_hop = 192.0.2.1\u{2026} then accept;",
+        "\u{4e2d}\u{6587}\u{8fc7}\u{6ee4}\u{5668};",
+        "if 1 = 1 then accept; && \u{4e2d}",
     ] {
         let _ = translate_body(body, &c);
     }
@@ -908,6 +907,6 @@ fn non_ascii_input_never_panics_the_tokenizer() {
 #[test]
 fn two_byte_operators_tokenize_around_non_ascii() {
     let c = ctx(&[], 0);
-    let out = body_ok("if 1 = 1 && 中 <= 2 || 1 != 2 then accept;", &c);
-    assert_eq!(out, "if 1 == 1 && 中 <= 2 || 1 != 2 then accept;");
+    let out = body_ok("if 1 = 1 && \u{4e2d} <= 2 || 1 != 2 then accept;", &c);
+    assert_eq!(out, "if 1 == 1 && \u{4e2d} <= 2 || 1 != 2 then accept;");
 }

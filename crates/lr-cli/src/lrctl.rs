@@ -1,10 +1,10 @@
-//! `lrctl` — the librouting operational CLI.
+//! `lrctl` - the librouting operational CLI.
 //!
 //! Connects to a running `lr-daemon` over its Unix API socket (the
-//! same line-oriented protocol `socat - UNIX-CONNECT:…` speaks) and
+//! same line-oriented protocol `socat - UNIX-CONNECT:...` speaks) and
 //! proxies the command, returning the daemon's reply verbatim to
 //! stdout. A small set of subcommands (`filter compile`) run
-//! client-side and never touch the daemon — they reuse the
+//! client-side and never touch the daemon - they reuse the
 //! `lr-policy` library directly so the operator can validate a
 //! filter body before deploying it.
 //!
@@ -89,7 +89,7 @@ fn resolve_default_socket() -> String {
 }
 
 /// Extract a top-level `api_socket "<path>";` value from an lr DSL
-/// config body. Top level means outside every `block { … }` — a peer
+/// config body. Top level means outside every `block { ... }` - a peer
 /// named `api_socket` must not shadow the key. Braces are counted
 /// outside comments and quoted strings only; a BIRD or FRR dialect
 /// file has no such key and yields nothing.
@@ -132,7 +132,7 @@ fn scan_api_socket(text: &str) -> Option<String> {
         }
         // The line is top level when its braces have not opened a
         // block yet (a header line opens one, but its own key is the
-        // block name — `api_socket` never appears there).
+        // block name - `api_socket` never appears there).
         if depth != 0 {
             continue;
         }
@@ -169,7 +169,7 @@ fn main() -> ExitCode {
     // equivalent `-j`) out of the arg list. Like `--socket`, it
     // may appear anywhere in the args after the command. The flag
     // is *consumed* here so sub-command handlers see the same
-    // reduced `rest` they always did — the JSON wrapping is
+    // reduced `rest` they always did - the JSON wrapping is
     // applied centrally in `proxy_raw`/`proxy` rather than per
     // sub-command.
     let (json, cmd_args) = extract_json_flag(&cmd_args);
@@ -186,8 +186,8 @@ fn main() -> ExitCode {
     // is `Pretty` when stdout is a TTY (a human at a terminal gets
     // the readable view) and `Plain` otherwise (a shell pipeline
     // gets the scriptable wire form). This keeps the existing
-    // test suite — which runs `lrctl` under `Command::output()`
-    // (stdout piped, not a TTY) — on the plain path it asserted
+    // test suite - which runs `lrctl` under `Command::output()`
+    // (stdout piped, not a TTY) - on the plain path it asserted
     // against, while an operator typing `lrctl status` at a
     // terminal gets the new pretty view.
     let is_tty = std::io::stdout().is_terminal();
@@ -201,7 +201,7 @@ fn main() -> ExitCode {
     // script migrating from BIRD passes exactly that shape here.
     // Split the COMMAND argument on its spaces so both spellings
     // reach the same dispatcher. The words of a data argument are not
-    // re-split — an argument after the command stays verbatim, so a
+    // re-split - an argument after the command stays verbatim, so a
     // newline or a tab inside one keeps its `wire_token_err`
     // rejection and a space inside a data token (a dump path) is
     // refused rather than silently changing what the wire would
@@ -235,10 +235,10 @@ fn main() -> ExitCode {
         }),
         "sessions" => {
             // `sessions` / `sessions list` render one row per
-            // neighbour — the daemon merges a bidirectional peer's
+            // neighbour - the daemon merges a bidirectional peer's
             // two directions into the live one's row. `sessions
             // directions` splits every pair apart again (the RFC
-            // 4271 §6.8 challenger slot is visible once more).
+            // 4271 section 6.8 challenger slot is visible once more).
             let wire = match rest {
                 [] => "sessions",
                 [a] if a == "list" => "sessions",
@@ -286,7 +286,7 @@ fn main() -> ExitCode {
         "roa" => roa(&socket, rest, output),
         "session" => session(&socket, rest),
         "show" => show(&socket, rest, output),
-        // `memory` — the top-level alias of `show memory` (the
+        // `memory` - the top-level alias of `show memory` (the
         // command table in docs/lr-cli.md documents both spellings).
         "memory" => show_memory(&socket, output),
         "reload" => proxy(&socket, "reload"),
@@ -302,7 +302,7 @@ fn main() -> ExitCode {
 
 /// Pull a `--json` / `--json=FORMAT` / `-j` flag out of the arg list.
 /// Returns the JSON mode (None / Some(Json)) and the remaining args
-/// in their original order. The flag may appear anywhere — same
+/// in their original order. The flag may appear anywhere - same
 /// rule as `--socket`.
 ///
 /// `--json` with no argument defaults to a compact JSON object. The
@@ -376,7 +376,7 @@ fn extract_socket_flag(args: &[String]) -> (Option<String>, Vec<String>) {
 /// `crate::usage`.
 fn usage() -> crate::usage::UsageDoc {
     usage_doc! {
-        title: ["lrctl", VERSION, "— librouting operational CLI"],
+        title: ["lrctl", VERSION, "- librouting operational CLI"],
         synopsis: [
             "lrctl [--socket PATH] [--format FORMAT] [--color MODE] [--json[=pretty]] <command> [args]",
         ],
@@ -395,7 +395,7 @@ fn usage() -> crate::usage::UsageDoc {
             "--format FORMAT" =>
                 "Output format: plain | pretty | json | json:pretty (default: pretty when stdout is a TTY, plain otherwise)",
             "--color MODE" =>
-                "Colour output (pretty only): auto | always | never (default: auto — colour when stdout is a TTY)",
+                "Colour output (pretty only): auto | always | never (default: auto - colour when stdout is a TTY)",
             "--json" => "Alias for --format=json (machine-readable JSON)",
             "--json=pretty" => "Alias for --format=json:pretty (2-space indent)",
             "-j" => "Alias for --json",
@@ -443,7 +443,7 @@ fn usage() -> crate::usage::UsageDoc {
             "help" => "Show this message",
         }
         section "OUTPUT FORMATS" {
-            "plain" => "The daemon's line-oriented wire shape (key value / key=value). The default when stdout is not a TTY — what scripts and pipes see.",
+            "plain" => "The daemon's line-oriented wire shape (key value / key=value). The default when stdout is not a TTY - what scripts and pipes see.",
             "pretty" => "Section headings, aligned tables, colour-coded state, human-friendly uptime and memory. The default when stdout is a TTY.",
             "json" => "A JSON value per the shapes in docs/bindings/lrctl-json.md. Use --json=pretty for a 2-space indent.",
         }
@@ -470,7 +470,7 @@ fn wire_token_err(token: &str, usage: &usage::UsageLine) -> Option<ExitCode> {
     None
 }
 
-/// `lrctl routes <show|count|dump> ...` — split out because the
+/// `lrctl routes <show|count|dump> ...` - split out because the
 /// sub-commands have different argument shapes.
 fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
     if rest.is_empty() {
@@ -510,8 +510,8 @@ fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
             {
                 return code;
             }
-            // The daemon expects `mrt <path>` on the wire — `dump` is
-            // the operator-facing verb (FRR `dump bgp updates …`
+            // The daemon expects `mrt <path>` on the wire - `dump` is
+            // the operator-facing verb (FRR `dump bgp updates ...`
             // lineage), `mrt` is the on-the-wire protocol keyword.
             proxy(socket, &format!("mrt {path}"))
         }
@@ -523,12 +523,12 @@ fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
 }
 
 fn routes_show(socket: &str, prefix: Option<&str>, output: Output) -> ExitCode {
-    // A prefix narrows the query server-side (`routes <prefix>` —
+    // A prefix narrows the query server-side (`routes <prefix>` -
     // the daemon's exact-prefix point read): only the named
     // prefix's paths cross the socket, where the previous shape
     // dragged the whole table over it and filtered the reply
     // client-side, line by line. A malformed prefix is rejected
-    // here — the daemon's reply shape is for missing routes, not
+    // here - the daemon's reply shape is for missing routes, not
     // for typos, and a loud usage error beats a silent "no route".
     let wire = match prefix {
         Some(p) => match p.parse::<lr_core::addr::Prefix>() {
@@ -568,14 +568,14 @@ fn routes_count(socket: &str, output: Output) -> ExitCode {
     )
 }
 
-/// `lrctl roa <list|count>` — ROADMAP "lrctl roa list"
+/// `lrctl roa <list|count>` - ROADMAP "lrctl roa list"
 /// follow-up. Both sub-commands are thin proxies to the daemon's
 /// `show roa` runtime API command. The client only validates the
 /// argument shape so a typo is loud locally rather than round-tripped.
 ///
 /// `roa list` proxies the full `show roa` output (summary line + one
 /// line per entry, BIRD `show roa` parity). `roa count` extracts just
-/// the summary line — `roa-total N static S rtr R` — so a script can
+/// the summary line - `roa-total N static S rtr R` - so a script can
 /// poll the table size without parsing the entry list.
 fn roa(socket: &str, rest: &[String], output: Output) -> ExitCode {
     if rest.is_empty() {
@@ -602,7 +602,7 @@ fn roa(socket: &str, rest: &[String], output: Output) -> ExitCode {
         },
         "count" => {
             // The daemon's `show roa count` replies with the summary
-            // line alone — `roa-total N static S rtr R` — so a script
+            // line alone - `roa-total N static S rtr R` - so a script
             // polls the table size without parsing the entry list.
             proxy(socket, "show roa count")
         }
@@ -617,7 +617,7 @@ fn roa(socket: &str, rest: &[String], output: Output) -> ExitCode {
     }
 }
 
-/// `lrctl shutdown [drain|status|abort|now]` — issue #53 daemon-wide
+/// `lrctl shutdown [drain|status|abort|now]` - issue #53 daemon-wide
 /// graceful drain. The bare `lrctl shutdown` (no args) preserves the
 /// historical behaviour: proxy the `shutdown` command and exit
 /// immediately. The sub-commands map 1:1 to the runtime API's
@@ -631,7 +631,7 @@ fn roa(socket: &str, rest: &[String], output: Output) -> ExitCode {
 /// bodies are a single line like `drain started (state=draining)`).
 fn shutdown(socket: &str, rest: &[String], output: Output) -> ExitCode {
     if rest.is_empty() {
-        // `lrctl shutdown` (no subcommand) — immediate.
+        // `lrctl shutdown` (no subcommand) - immediate.
         return proxy(socket, "shutdown");
     }
     match rest[0].as_str() {
@@ -663,9 +663,9 @@ fn shutdown(socket: &str, rest: &[String], output: Output) -> ExitCode {
     }
 }
 
-/// `lrctl show <subsystem>` — issue #52 BIRD-style operational
+/// `lrctl show <subsystem>` - issue #52 BIRD-style operational
 /// visibility. Each sub-command is a thin proxy to the daemon's
-/// matching `show …` runtime API command, so the wire framing stays
+/// matching `show ...` runtime API command, so the wire framing stays
 /// in one place (the daemon's `serve_connection`). The client only
 /// validates the argument shape so a typo is loud locally rather
 /// than round-tripped as `error: unknown show sub-command`.
@@ -676,7 +676,7 @@ fn shutdown(socket: &str, rest: &[String], output: Output) -> ExitCode {
 /// `--format=json` is honoured for `status`, `sessions`, `routes`,
 /// `memory` and `peer-health` (the key=value line shapes). For
 /// `session <handle>` the JSON view falls back to
-/// the raw body — the per-session block is multi-line key=value with
+/// the raw body - the per-session block is multi-line key=value with
 /// nested `stats:` / `last-error:` / `messages:` lines that do not
 /// round-trip cleanly into a flat object, so the line-oriented form
 /// is preserved verbatim under `--format=json` (an operator trading
@@ -703,7 +703,7 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
             // `detail` forms map to distinct daemon commands (the
             // daemon's renderer chooses the per-session block shape
             // based on the trailing keywords). `list` is rejected to
-            // keep the surface unambiguous — `sessions list` belongs
+            // keep the surface unambiguous - `sessions list` belongs
             // to the legacy `lrctl sessions` command.
             if rest.len() == 1 {
                 proxy_with_output(socket, "show sessions", output, parse_sessions_body, {
@@ -779,7 +779,7 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
             // handle; the daemon's resolver validates it and reports
             // `error: no session with handle or name '<t>'` for
             // unknown ones, so the client does not duplicate the
-            // lookup — it forwards the single token.
+            // lookup - it forwards the single token.
             let target = &rest[1];
             if let Some(code) = wire_token_err(
                 target,
@@ -833,7 +833,7 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 }
             }
             let cmd = format!("show {}", rest.join(" "));
-            // `show route` walks the whole Loc-RIB — the same
+            // `show route` walks the whole Loc-RIB - the same
             // multi-write dump `lrctl routes` reads, so it takes the
             // dump budget. The short-command budget timed the alias
             // out on a loaded machine while the target command
@@ -853,7 +853,7 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                 r
             })
         }
-        // `show peer-health` — the per-session peer-health view the
+        // `show peer-health` - the per-session peer-health view the
         // daemon renders (rollout mode, tier, flap counters, the
         // suppression tier a route's export currently takes). The
         // daemon answers with a summary line even when peer-health
@@ -874,7 +874,7 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
             }),
         },
         "memory" => show_memory(socket, output),
-        // `show roa [count]` — the BIRD-style spelling of `roa
+        // `show roa [count]` - the BIRD-style spelling of `roa
         // [list|count]`. Both map to the daemon's runtime API
         // commands; the pretty renderer colour-codes the summary
         // line of the full dump.
@@ -918,7 +918,7 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
     }
 }
 
-/// `show memory` — the shared body of the `lrctl show memory` arm
+/// `show memory` - the shared body of the `lrctl show memory` arm
 /// and the top-level `lrctl memory` alias: uptime, RSS and virtual
 /// size, parsed into JSON under `--format=json`.
 fn show_memory(socket: &str, output: Output) -> ExitCode {
@@ -930,12 +930,12 @@ fn show_memory(socket: &str, output: Output) -> ExitCode {
     })
 }
 
-/// `lrctl neighbor [target]` — BIRD-style alias. With no argument,
+/// `lrctl neighbor [target]` - BIRD-style alias. With no argument,
 /// maps to `sessions` (the daemon's `sessions` wire keyword). With a
 /// configured peer name or a numeric handle, maps to `show session
 /// <target>` for the deep dive. The output format is honoured for
 /// the no-argument form (the target form falls back to the raw `show
-/// session` body under JSON — see `show`'s doc comment for why).
+/// session` body under JSON - see `show`'s doc comment for why).
 fn neighbor(socket: &str, rest: &[String], output: Output) -> ExitCode {
     if rest.is_empty() {
         return proxy_with_output(socket, "sessions", output, parse_sessions_body, {
@@ -945,7 +945,7 @@ fn neighbor(socket: &str, rest: &[String], output: Output) -> ExitCode {
             r
         });
     }
-    // `neighbor <target>` — alias for `show session <target>`. The
+    // `neighbor <target>` - alias for `show session <target>`. The
     // daemon resolves the name (or validates the handle).
     let target = &rest[0];
     if let Some(code) = wire_token_err(target, &usage_line!("lrctl", "neighbor", "[name | handle]"))
@@ -963,7 +963,7 @@ fn neighbor(socket: &str, rest: &[String], output: Output) -> ExitCode {
     }
 }
 
-/// `lrctl ping` — round-trip the API socket with the cheapest
+/// `lrctl ping` - round-trip the API socket with the cheapest
 /// command the daemon answers (`help`). The reply is discarded; the
 /// exit code carries the result. The wall-clock latency is measured
 /// around the round-trip and printed as `ok Nms` (or `{"ok": true,
@@ -981,7 +981,7 @@ fn ping(socket: &str, output: Output) -> ExitCode {
         Ok(body) => {
             let ms = start.elapsed().as_millis();
             // A `help` reply starts with "commands:". Anything else
-            // means the daemon is in an unexpected state — surface it
+            // means the daemon is in an unexpected state - surface it
             // as a non-zero exit so a health-check loop sees it.
             let is_help = body.starts_with("commands:") || body.contains("commands:");
             if !is_help {
@@ -998,9 +998,9 @@ fn ping(socket: &str, output: Output) -> ExitCode {
 
 /// Format the `ping` result for stdout according to the output
 /// format. Returns the exit code (SUCCESS when ok=true, FAILURE
-/// otherwise). Under JSON, the result is `{"ok":…,"round_trip_ms":N}`
+/// otherwise). Under JSON, the result is `{"ok":...,"round_trip_ms":N}`
 /// (plus `"detail"` on failure). Under Pretty, the result is
-/// `✓ ok Nms` / `✗ fail Nms — <detail>` with colour. Under Plain,
+/// `+ ok Nms` / `x fail Nms - <detail>` with colour. Under Plain,
 /// the legacy `ok Nms` / `fail Nms: <detail>` shape.
 fn emit_ping_result(output: Output, ok: bool, ms: u128, detail: Option<&str>) -> ExitCode {
     match output.format {
@@ -1036,7 +1036,7 @@ fn emit_ping_result(output: Output, ok: bool, ms: u128, detail: Option<&str>) ->
 /// that. The deadline resets on every chunk, so a slow-but-alive
 /// scrape completes. The old loop broke out of a quiet read as soon
 /// as any body bytes had arrived, handing a mid-body stall to the
-/// caller as a complete reply — a truncated exposition under an
+/// caller as a complete reply - a truncated exposition under an
 /// already-received ` 200 ` status line, printed in full and
 /// answered with exit 0. [`read_reply_silence`] is the API-socket
 /// sibling of this shape.
@@ -1069,15 +1069,15 @@ fn read_metrics_reply_silence(
     Ok(out)
 }
 
-/// `lrctl metrics [--metrics-addr ADDR]` — scrape the daemon's
+/// `lrctl metrics [--metrics-addr ADDR]` - scrape the daemon's
 /// HTTP /metrics endpoint and proxy the body to stdout. The address
 /// defaults to `127.0.0.1:9119` (the daemon's documented default);
-/// `--metrics-addr ADDR` overrides it. `--socket` is unused here —
+/// `--metrics-addr ADDR` overrides it. `--socket` is unused here -
 /// the metrics endpoint is TCP, not the Unix API socket.
 ///
 /// The body is the full Prometheus text exposition, returned
 /// verbatim. A 5 s connect+write+read silence budget matches the
-/// daemon-side `set_read_timeout(500ms)` per connection — a hung
+/// daemon-side `set_read_timeout(500ms)` per connection - a hung
 /// daemon surfaces as a transport error rather than a hang, and a
 /// reply that stalls mid-body fails loudly instead of passing a
 /// truncated exposition off as complete (see
@@ -1108,7 +1108,7 @@ fn metrics(_socket: &str, rest: &[String]) -> ExitCode {
         );
         return ExitCode::from(2);
     }
-    // A plain TCP `GET /metrics HTTP/1.0` — the daemon's metrics
+    // A plain TCP `GET /metrics HTTP/1.0` - the daemon's metrics
     // module answers this exact shape (`serve_connection`).
     use std::io::Write;
     use std::net::TcpStream;
@@ -1164,19 +1164,19 @@ fn metrics(_socket: &str, rest: &[String]) -> ExitCode {
 /// works on a stock install without consulting the daemon's config.
 const DEFAULT_METRICS_ADDR: &str = "127.0.0.1:9119";
 
-/// `lrctl session <target> <op> [args]` — write-side fine-grained
+/// `lrctl session <target> <op> [args]` - write-side fine-grained
 /// operations on one session (issue #52 follow-up: "the lrctl
 /// controller must support fine-grained operations on the running
 /// daemon"). Both sub-commands are thin proxies to the daemon's
 /// `session <target> <op>` runtime API command; the client validates
 /// the argument shape locally so a typo is loud rather than
-/// round-tripped. The target is the configured peer name — the daemon
+/// round-tripped. The target is the configured peer name - the daemon
 /// resolves it to the pair's live direction, BIRD `clear protocols
-/// <name>` style — or the numeric session handle.
+/// <name>` style - or the numeric session handle.
 ///
-/// - `session <target> soft-in` — re-evaluate the import policy
+/// - `session <target> soft-in` - re-evaluate the import policy
 ///   against the pre-policy Adj-RIB-In (FRR `clear ip bgp * soft in`).
-/// - `session <target> refresh-in [family]` — send an RFC 2918
+/// - `session <target> refresh-in [family]` - send an RFC 2918
 ///   ROUTE-REFRESH request to the peer for the given family
 ///   (default `ipv4-unicast`).
 fn session(socket: &str, rest: &[String]) -> ExitCode {
@@ -1195,7 +1195,7 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
     }
     // `rest[0]` is the target; `rest[1]` is the op; `rest[2..]` is
     // op-specific. A single-token target passes through untouched so
-    // the daemon's resolver decides — it holds the session table, so
+    // the daemon's resolver decides - it holds the session table, so
     // an unknown name or handle is its error to report.
     let target = &rest[0];
     if let Some(code) = wire_token_err(
@@ -1273,7 +1273,7 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
     }
 }
 
-/// `lrctl filter compile <body>` — client-side filter validation.
+/// `lrctl filter compile <body>` - client-side filter validation.
 /// Compiles the body through `lr_policy::filter::compile` and reports
 /// `ok` on success or the parse error (with 1-indexed line/column) on
 /// failure. No daemon connection is needed: this is the same path the
@@ -1301,7 +1301,7 @@ fn filter(rest: &[String]) -> ExitCode {
             // operator does not have to wrap multi-statement bodies
             // in extra quotes (`lrctl filter compile 'if net ~ 10/8 then accept;'`
             // and `lrctl filter compile if net ~ 10/8 then accept;`
-            // both work — the shell tokenises the latter into one arg
+            // both work - the shell tokenises the latter into one arg
             // per word, we re-join).
             let body = rest[1..].join(" ");
             match lr_policy::filter::compile("lrctl", &body) {
@@ -1345,7 +1345,7 @@ fn filter(rest: &[String]) -> ExitCode {
 }
 
 // ---------------------------------------------------------------------------
-// Transport — Unix domain socket client on Unix; Windows named-pipe client
+// Transport - Unix domain socket client on Unix; Windows named-pipe client
 // on Windows. Both expose the same `round_trip` shape so the proxy layer
 // above stays platform-agnostic.
 // ---------------------------------------------------------------------------
@@ -1359,7 +1359,7 @@ fn filter(rest: &[String]) -> ExitCode {
 const REPLY_SILENCE: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// The inter-write silence budget for route dumps. The daemon streams
-/// a whole Loc-RIB — the client's own socket buffer holds only a slice
+/// a whole Loc-RIB - the client's own socket buffer holds only a slice
 /// of it, so the gap between two writes is the daemon iterating the
 /// next slice. On a loaded machine (a benchmark feed running
 /// concurrently, a starved CI runner) that gap can exceed a
@@ -1377,7 +1377,7 @@ fn read_reply(stream: impl std::io::Read, silence: std::time::Duration) -> Resul
 /// path is testable in milliseconds instead of the real budgets.
 /// The reply's end is EOF (the daemon closes after the pipelined
 /// `quit`); the budget only fires for a daemon that stopped writing
-/// — a hang mid-reply or one that never answered.
+/// -- a hang mid-reply or one that never answered.
 #[cfg(any(unix, windows))]
 fn read_reply_silence(
     mut stream: impl std::io::Read,
@@ -1429,7 +1429,7 @@ mod transport {
     /// Send one command and read its whole reply. The command is
     /// pipelined with a trailing `quit`: the daemon answers the
     /// command, reads the `quit` and closes the connection, so the
-    /// reply's end is EOF — not a client-side guess. The old read
+    /// reply's end is EOF - not a client-side guess. The old read
     /// stopped at the first quiet read on the assumption that the
     /// daemon's whole reply lands in one write, which only holds
     /// while the reply fits the socket buffer; a `show roa` dump
@@ -1454,10 +1454,10 @@ mod transport {
 }
 
 // ---------------------------------------------------------------------------
-// Windows named-pipe client — the counterpart of `api_windows.rs`'s
+// Windows named-pipe client - the counterpart of `api_windows.rs`'s
 // server. `lr-daemon` already listens on `\\.\pipe\<name>`; without this
 // transport `lrctl` could not talk to it (issue #43: the runtime API was
-// inconsistent across the CLI binaries — the daemon listened, the client
+// inconsistent across the CLI binaries - the daemon listened, the client
 // refused). The shape mirrors the Unix transport: write the command plus
 // the pipelined `quit`, then read until the pipe breaks (EOF) with a
 // silence deadline that guards a hung daemon.
@@ -1487,8 +1487,8 @@ mod transport {
     /// read loop needs to interpret. Named so the `Read` impl below
     /// does not carry magic numbers.
     ///
-    /// `ERROR_BROKEN_PIPE` (109): the server closed its end cleanly — EOF.
-    /// `ERROR_NO_DATA` (232): the pipe is in a closing state — also
+    /// `ERROR_BROKEN_PIPE` (109): the server closed its end cleanly - EOF.
+    /// `ERROR_NO_DATA` (232): the pipe is in a closing state - also
     /// EOF. Windows returns this variant transiently when the server
     /// has called `CloseHandle` on its end of the pipe but the kernel
     /// has not yet torn down the client's view. Treating it as EOF
@@ -1497,7 +1497,7 @@ mod transport {
     /// `ERROR_PIPE_BUSY` (231): all pipe instances are in use; the
     /// client retries (see `connect_with_retry`).
     /// `ERROR_FILE_NOT_FOUND` (2): no pipe instance with the name is
-    /// currently listening — the server's accept loop hands out
+    /// currently listening - the server's accept loop hands out
     /// instances one at a time and a transient zero-instance window
     /// can occur while it recycles a failed instance (the pipe name
     /// exists only while an instance handle is open). The client
@@ -1513,14 +1513,14 @@ mod transport {
     }
 
     /// Send a command whose reply spans many writes and read its
-    /// whole reply — the same dump budget and EOF contract the Unix
+    /// whole reply - the same dump budget and EOF contract the Unix
     /// transport documents.
     pub fn route_dump(socket: &str, cmd: &str) -> Result<String, String> {
         request(socket, cmd, super::DUMP_SILENCE)
     }
 
     /// Send one command and read its whole reply, pipelining `quit`
-    /// behind the command so the reply's end is the pipe's EOF — the
+    /// behind the command so the reply's end is the pipe's EOF - the
     /// same contract the Unix transport documents (a reply larger
     /// than the pipe buffer spans several writes, and a first-silence
     /// read would return only the first slice under a zero exit
@@ -1531,7 +1531,7 @@ mod transport {
         let handle = connect_with_retry(&name_wide, &pipe_name)?;
         let mut stream = NamedPipeClientStream::new(handle);
 
-        // Send the command plus the pipelined `quit` — the server
+        // Send the command plus the pipelined `quit` - the server
         // answers the command, reads the `quit` and closes its end,
         // which surfaces to this client as EOF.
         let wire = if cmd.ends_with('\n') {
@@ -1551,20 +1551,20 @@ mod transport {
     /// out instances one at a time from its accept loop, so two
     /// transient errors are retried rather than reported:
     ///
-    /// - `ERROR_PIPE_BUSY` — all instances are in use; the server will
+    /// - `ERROR_PIPE_BUSY` - all instances are in use; the server will
     ///   have one free momentarily. Retried against the 5 s deadline.
-    /// - `ERROR_FILE_NOT_FOUND` — no listening instance exists *right
+    /// - `ERROR_FILE_NOT_FOUND` - no listening instance exists *right
     ///   now*. The server's accept loop recycles a failed instance
     ///   within one loop turn, so a name that stays missing longer
     ///   means the daemon is gone or its accept loop is wedged; retried
     ///   only for a short bounded window so the daemon-gone case fails
     ///   fast with the crisp `CreateFileW failed (error 2)` message
     ///   instead of burning the full 5 s per attempt. The window is
-    ///   2 s: the accept loop's 50–100 ms recycle sleeps stretch on a
+    ///   2 s: the accept loop's 50-100 ms recycle sleeps stretch on a
     ///   CPU-saturated runner, and a 500 ms window was observed
     ///   expiring during such a stall. The durable fix for the longer
     ///   name-gone windows (a `CreateNamedPipeW` failing for seconds
-    ///   under kernel nonpaged-pool exhaustion) is server-side — the
+    ///   under kernel nonpaged-pool exhaustion) is server-side - the
     ///   accept loop retries the creation while the daemon runs (see
     ///   `api_windows.rs::create_listening_instance`); this
     ///   client window only absorbs the short handoff stalls.
@@ -1618,7 +1618,7 @@ mod transport {
         handle: isize,
     }
 
-    // Named-pipe handles are safe to move between threads — the kernel
+    // Named-pipe handles are safe to move between threads - the kernel
     // serializes access. We never share one across threads though;
     // `round_trip` is synchronous.
     unsafe impl Send for NamedPipeClientStream {}
@@ -1631,7 +1631,7 @@ mod transport {
 
     impl Read for NamedPipeClientStream {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            // Probe the pipe's input buffer without blocking — the
+            // Probe the pipe's input buffer without blocking - the
             // modern alternative to the legacy `PIPE_NOWAIT` mode
             // (which fails with `ERROR_PIPE_BUSY` on some handles).
             // `PeekNamedPipe` returns immediately with the number of
@@ -1653,7 +1653,7 @@ mod transport {
             if rc == 0 {
                 let err = unsafe { GetLastError() };
                 // ERROR_BROKEN_PIPE / ERROR_NO_DATA: the server closed
-                // (or is closing) its end — EOF.
+                // (or is closing) its end - EOF.
                 if matches!(
                     err,
                     ERROR_BROKEN_PIPE | ERROR_NO_DATA | ERROR_PIPE_NOT_CONNECTED
@@ -1665,7 +1665,7 @@ mod transport {
             if available == 0 {
                 return Err(std::io::Error::from(std::io::ErrorKind::WouldBlock));
             }
-            // Data is buffered — `ReadFile` returns immediately with
+            // Data is buffered - `ReadFile` returns immediately with
             // up to `buf.len()` of it (capped at `available` by the
             // kernel, but the cap does not matter: any non-zero read
             // advances the loop).
@@ -1729,7 +1729,7 @@ mod transport {
 }
 
 // Fallback for platforms with neither Unix domain sockets nor Windows
-// named pipes — the original stance that a pretend API is worse than a
+// named pipes - the original stance that a pretend API is worse than a
 // clear refusal. Every platform the project targets (Linux, macOS, the
 // BSDs, Windows) is covered above; this is the theoretical remainder.
 #[cfg(not(any(unix, windows)))]
@@ -1779,7 +1779,7 @@ fn proxy(socket: &str, cmd: &str) -> ExitCode {
 /// Like [`proxy`] but returns the raw reply body instead of printing
 /// it. Used by [`proxy_pretty`], whose renderer needs the unprinted
 /// body. A transport failure prints the reason and maps to exit 1;
-/// a daemon `error:` reply stays `Ok` here — the caller decides how
+/// a daemon `error:` reply stays `Ok` here - the caller decides how
 /// it renders.
 fn proxy_raw(socket: &str, cmd: &str) -> Result<String, ExitCode> {
     match transport::round_trip(socket, cmd) {
@@ -1798,7 +1798,7 @@ fn proxy_raw(socket: &str, cmd: &str) -> Result<String, ExitCode> {
 /// refusal to the command's success renderer under a zero exit code.
 /// The default format on a TTY is `Pretty`, so without this check the
 /// exit code of `lrctl show session <unknown>` silently depended on
-/// whether stdout was a terminal — a scripted `--format=pretty` run
+/// whether stdout was a terminal - a scripted `--format=pretty` run
 /// reported success where the plain run reported failure.
 fn proxy_pretty(
     socket: &str,
@@ -1826,17 +1826,17 @@ fn proxy_pretty(
 /// Like [`proxy`] but with the full output-format machinery. The
 /// daemon's reply is dispatched through three paths:
 ///
-/// - `Format::Plain` — printed verbatim (the legacy wire shape
+/// - `Format::Plain` - printed verbatim (the legacy wire shape
 ///   scripts parse).
-/// - `Format::Pretty` — passed through `pretty(body, color)` for
+/// - `Format::Pretty` - passed through `pretty(body, color)` for
 ///   the human-readable view (section headings, aligned tables,
 ///   colour-coded session states).
-/// - `Format::Json(fmt)` — passed through `parser(body)` to produce
+/// - `Format::Json(fmt)` - passed through `parser(body)` to produce
 ///   a [`JValue`], then serialized in the requested JSON format.
 ///
 /// A transport failure or a daemon `error:` line is a non-zero exit
 /// in every mode. Under JSON, a daemon error surfaces as
-/// `{"ok":false,"error":"…"}` so a JSON-consuming script sees the
+/// `{"ok":false,"error":"..."}` so a JSON-consuming script sees the
 /// same shape across success and failure. Under Pretty, an error
 /// gets a bold-red `Error:` prefix. Under Plain, the error body is
 /// printed verbatim.
@@ -1936,7 +1936,7 @@ fn print_json(v: &JValue, fmt: JsonFormat) {
 }
 
 // ---------------------------------------------------------------------------
-// JSON parsers — one per daemon command. Each parser takes the raw
+// JSON parsers - one per daemon command. Each parser takes the raw
 // line-oriented daemon reply and produces a [`JValue`] that captures
 // the same information. The shapes are documented in
 // docs/bindings/lrctl-json.md.
@@ -1964,7 +1964,7 @@ fn parse_routes_body(body: &str) -> JValue {
         }
         // The BGP path-attribute tail: each `key=value` token becomes
         // its own field (`as_path`, `origin`, `local_pref`, `med`,
-        // `communities`, `large_communities`) — a row without
+        // `communities`, `large_communities`) - a row without
         // attributes (OSPF, Babel, static) carries none of them.
         for field in row.attrs {
             if let Some((key, value)) = field.split_once('=') {
@@ -1980,7 +1980,7 @@ fn parse_routes_body(body: &str) -> JValue {
 /// JSON object. The keys are normalised to `snake_case` (the daemon
 /// uses `local-as`, the JSON shape uses `local_as`) so a JSON
 /// consumer does not have to deal with hyphens-as-key-characters.
-/// Parse a line-oriented `key=value …` body (the `show route` /
+/// Parse a line-oriented `key=value ...` body (the `show route` /
 /// `show protocols` / `show ospf` / `show babel` shape) into a JSON
 /// array with one object per line. The first token of a line is
 /// treated as the `prefix` field when it carries no `=` (the
@@ -2026,7 +2026,7 @@ fn parse_status_body(body: &str) -> JValue {
 }
 
 /// Parse the daemon's `show status` reply. Same shape as `status`
-/// plus a `kind=` summary block and a `memory` line — but the
+/// plus a `kind=` summary block and a `memory` line - but the
 /// `kind=KIND total=N established=M` lines are nested under a
 /// `by_protocol` array, and the `memory rss-bytes=N vsize-bytes=M`
 /// line is nested under a `memory` object. The `sessions N
@@ -2041,7 +2041,7 @@ fn parse_show_status_body(body: &str) -> JValue {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        // Indented `  kind=… total=… established=…` line → push to
+        // Indented `  kind=... total=... established=...` line -> push to
         // `by_protocol`. The leading spaces were stripped above; the
         // distinguishing token is `kind=`.
         if let Some(rest) = line.strip_prefix("kind=") {
@@ -2068,7 +2068,7 @@ fn parse_show_status_body(body: &str) -> JValue {
             }
             continue;
         }
-        // `sessions N established M` — two counters on one line. A
+        // `sessions N established M` - two counters on one line. A
         // plain `key value` split would stuff them into one string
         // (`"sessions": "1 established 0"`) and lose the number
         // fields the JSON contract documents.
@@ -2095,7 +2095,7 @@ fn parse_show_status_body(body: &str) -> JValue {
     }
     if !by_protocol.is_empty() {
         // Surface the protocol count as a top-level integer field
-        // alongside the per-protocol array — a monitoring/alerting
+        // alongside the per-protocol array - a monitoring/alerting
         // consumer can read `protocol_count` to alert on "expected
         // 3 protocols, got N" without parsing the array. Uses
         // `JArray::len` (the previously-dead-code accessor on
@@ -2112,7 +2112,7 @@ fn parse_show_status_body(body: &str) -> JValue {
     JValue::Object(o)
 }
 
-/// Parse the daemon's `sessions` reply (one `#N key=value key=value …`
+/// Parse the daemon's `sessions` reply (one `#N key=value key=value ...`
 /// line per session) into a JSON array of objects. Each `key=value`
 /// pair becomes a field on the per-session object. Keys are
 /// normalised to `snake_case`.
@@ -2125,7 +2125,7 @@ fn parse_sessions_body(body: &str) -> JValue {
         }
         // A session line starts with `#N ` where N is the numeric
         // handle. The leading `#` is NOT a comment marker (unlike
-        // the daemon's `# route installed …` lines, which are
+        // the daemon's `# route installed ...` lines, which are
         // routing-log lines and not part of `sessions`). The
         // distinguishing rule: `#` immediately followed by a digit
         // is a session line; `#` followed by anything else is a
@@ -2185,7 +2185,7 @@ fn parse_routes_count_body(body: &str) -> JValue {
     }
     if !by_protocol.is_empty() {
         // Surface the protocol count alongside the per-protocol
-        // array — same rationale as `parse_show_status_body`:
+        // array - same rationale as `parse_show_status_body`:
         // `JArray::len` reads off the same array the serializer
         // iterates, so a monitoring consumer can alert on a count
         // delta without parsing the array.
@@ -2223,15 +2223,15 @@ fn parse_show_memory_body(body: &str) -> JValue {
 /// [`JObject::push_float`](lrctl_json::JObject::push_float), so the
 /// JSON output carries the number as a number rather than the
 /// quoted string the previous shape silently fell back to.
-/// Non-finite `f64` values (`NaN`, `±Infinity`) — which
+/// Non-finite `f64` values (`NaN`, `+/-Infinity`) - which
 /// `f64::parse` accepts for the strings `"NaN"` / `"inf"` /
-/// `"-inf"` — stay as `Str` so the writer never has to emit invalid
+/// `"-inf"` - stay as `Str` so the writer never has to emit invalid
 /// JSON for a status line the daemon did not actually intend to be
 /// numeric. Anything else stays a `Str`.
 ///
-/// The value arrives in the daemon's wire spelling — free-form
-/// values carry the display escape's `\\u{…}` spellings for
-/// non-printable and non-ASCII characters — so the spellings are
+/// The value arrives in the daemon's wire spelling - free-form
+/// values carry the display escape's `\\u{...}` spellings for
+/// non-printable and non-ASCII characters - so the spellings are
 /// decoded back to the raw string first and the JSON encoder
 /// applies its own escaping. A value with no backslash is borrowed;
 /// the route-dump hot path never allocates.
@@ -2255,7 +2255,7 @@ fn push_typed(o: &mut JObject, key: &str, value: &str) {
         o.push(key, JValue::Int(n));
     } else if looks_numeric(value) {
         // Only attempt a float parse when the value carries a
-        // decimal point or an exponent — this avoids surprising
+        // decimal point or an exponent - this avoids surprising
         // coercions like `"0"` (already covered by `u64` above)
         // or `"NaN"` / `"inf"` being silently turned into a
         // JSON `null`. The `f64::parse` call below still rejects
@@ -2289,7 +2289,7 @@ mod show_status_json_tests {
     use super::parse_show_status_body;
 
     /// The `sessions N established M` line must split into two number
-    /// fields, the shape `docs/bindings/lrctl-json.md` documents — a
+    /// fields, the shape `docs/bindings/lrctl-json.md` documents - a
     /// `key value` fallback would emit `"sessions": "3 established 1"`.
     #[test]
     fn sessions_line_splits_into_two_number_fields() {
@@ -2339,9 +2339,9 @@ mod show_status_json_tests {
 mod route_output_tests {
     use super::parse_routes_body;
 
-    /// Multiple paths of one prefix — the exact-prefix point read's
+    /// Multiple paths of one prefix - the exact-prefix point read's
     /// reply shape (`routes <prefix>`: one line per stored path,
-    /// RFC 7911 Add-Path identifiers included) — parses into one
+    /// RFC 7911 Add-Path identifiers included) - parses into one
     /// object per path.
     #[test]
     fn every_path_of_a_prefix_parses_into_its_own_object() {
@@ -2420,7 +2420,7 @@ mod route_output_tests {
 
     /// Every reply ends at EOF (the daemon closes after the
     /// pipelined `quit`), so a producer that goes silent mid-reply is
-    /// a hung daemon and the read fails loudly — the old read stopped
+    /// a hung daemon and the read fails loudly - the old read stopped
     /// at the first quiet read and silently returned the partial
     /// body under a zero exit code. Exercises the budget through
     /// [`super::read_reply_silence`] with a millisecond-scale
@@ -2448,7 +2448,7 @@ mod route_output_tests {
             }
         }
 
-        // A reply that stops mid-body — the daemon hung between two
+        // A reply that stops mid-body - the daemon hung between two
         // writes. The read must fail: returning the partial body
         // would truncate a multi-write reply (the regression this
         // test pins).
@@ -2463,7 +2463,7 @@ mod route_output_tests {
             "a reply that stops mid-body fails loudly, never truncates"
         );
 
-        /// Never yields a chunk — the daemon hung before answering.
+        /// Never yields a chunk - the daemon hung before answering.
         struct Silent;
         impl Read for Silent {
             fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
@@ -2482,7 +2482,7 @@ mod route_output_tests {
     /// complete scrape. The old loop broke out of a quiet read as
     /// soon as any body bytes had arrived, so a stalled daemon
     /// handed a truncated exposition under an already-received 200
-    /// status line to the caller — printed in full, exit 0.
+    /// status line to the caller - printed in full, exit 0.
     #[test]
     fn a_metrics_reply_that_stalls_mid_body_fails_loudly() {
         use std::io::Read;
@@ -2520,7 +2520,7 @@ mod route_output_tests {
 
     /// The dump budget must stay well above the short-command budget:
     /// a route dump is terminated by EOF, and the silence budget only
-    /// guards a hung daemon — a single short-command budget (the old
+    /// guards a hung daemon - a single short-command budget (the old
     /// fixed 5 s) discarded every route already received the first
     /// time a loaded machine made the daemon's next slice slower than
     /// the budget. Pin the relationship so a refactor cannot quietly
@@ -2546,7 +2546,7 @@ mod push_typed_tests {
 
     /// A plain decimal-fraction value (the canonical `cpu-percent
     /// 12.3` shape the `JValue::Float` variant exists for) parses
-    /// through to `JValue::Float` and renders as a JSON number —
+    /// through to `JValue::Float` and renders as a JSON number -
     /// not a quoted string. The previous shape fell back to `Str`
     /// here, so a downstream JSON consumer would have seen
     /// `"cpu-percent":"12.3"` (string) instead of
@@ -2573,7 +2573,7 @@ mod push_typed_tests {
     }
 
     /// A negative fractional value (e.g. `offset -0.5`) lands in
-    /// the float arm too — `i64::parse` rejects the `-0.5` form
+    /// the float arm too - `i64::parse` rejects the `-0.5` form
     /// (it has a fractional part), so the float arm picks it up.
     #[test]
     fn negative_fraction_becomes_float() {
@@ -2583,9 +2583,9 @@ mod push_typed_tests {
         assert_eq!(v.to_json(), r#"{"offset":-0.5}"#);
     }
 
-    /// `NaN` and `±Infinity` are *not* legal JSON numbers (ECMA-404
-    /// §9), and `f64::parse` accepts the strings `"NaN"` / `"inf"`
-    /// / `"-inf"` — the `looks_numeric` gate keeps these strings
+    /// `NaN` and `+/-Infinity` are *not* legal JSON numbers (ECMA-404
+    /// section 9), and `f64::parse` accepts the strings `"NaN"` / `"inf"`
+    /// / `"-inf"` - the `looks_numeric` gate keeps these strings
     /// out of the float path entirely (they do not carry `.` or
     /// `e`/`E`), so the parser falls back to `Str` and the writer
     /// never sees a `JValue::Float(f64::NAN)`.
@@ -2602,7 +2602,7 @@ mod push_typed_tests {
             let mut o = JObject::new();
             push_typed(&mut o, "value", s);
             let v = JValue::Object(o);
-            // Quoted string — the JSON consumer sees a string the
+            // Quoted string - the JSON consumer sees a string the
             // daemon actually emitted, not a JSON number that
             // violates ECMA-404.
             let expected = format!(r#"{{"value":"{s}"}}"#);
@@ -2611,7 +2611,7 @@ mod push_typed_tests {
     }
 
     /// Integer values still take the `UInt`/`Int` paths (the float
-    /// arm only fires for values that fail both integer parses) —
+    /// arm only fires for values that fail both integer parses) -
     /// the previous shape's behaviour is preserved so existing
     /// JSON consumers do not see `64512` become `64512.0`.
     #[test]
@@ -2624,7 +2624,7 @@ mod push_typed_tests {
     }
 
     /// `JArray::len` (the previously-dead-code accessor) returns
-    /// the number of items pushed — used by tests that assert an
+    /// the number of items pushed - used by tests that assert an
     /// exact count, and by the empty-array short-circuit in
     /// `parse_show_status_body`.
     #[test]
@@ -2639,7 +2639,7 @@ mod push_typed_tests {
     /// escaped a non-printable or non-ASCII character in a free-form
     /// string) decodes back to the raw string before the JSON type
     /// is chosen, so the JSON consumer sees the real character and
-    /// the JSON encoder applies its own escaping — the wire's
+    /// the JSON encoder applies its own escaping - the wire's
     /// backslash spellings never leak into the JSON output.
     #[test]
     fn escape_spellings_decode_to_the_raw_string() {
@@ -2649,13 +2649,13 @@ mod push_typed_tests {
         let v = JValue::Object(o);
         assert_eq!(
             v.to_json(),
-            "{\"name\":\"edge-边-1\",\"config\":\"/etc/lr/边.lr\"}",
+            "{\"name\":\"edge-\u{8fb9}-1\",\"config\":\"/etc/lr/\u{8fb9}.lr\"}",
             "the spellings decode; the JSON encoder re-escapes per JSON rules"
         );
     }
 
     /// A literal backslash in the source value doubles on the wire
-    /// (`\\`) and decodes back to one backslash — the round trip is
+    /// (`\\`) and decodes back to one backslash - the round trip is
     /// unambiguous, and a value that contains the literal text
     /// `\u{41}` never decodes as the character U+0041.
     #[test]
@@ -2670,7 +2670,7 @@ mod push_typed_tests {
         // A raw value that literally contains the text `\u{41}`
         // arrives on the wire as `\\u{41}` (the backslash doubled,
         // the rest literal) and decodes back to that 6-character
-        // text — never as the character U+0041.
+        // text - never as the character U+0041.
         let mut o = JObject::new();
         push_typed(&mut o, "text", "\\\\u{41}");
         assert_eq!(JValue::Object(o).to_json(), r#"{"text":"\\u{41}"}"#);

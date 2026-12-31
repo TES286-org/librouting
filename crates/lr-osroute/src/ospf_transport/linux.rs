@@ -22,8 +22,8 @@ const SO_RCVBUF: i32 = 8;
 /// doubles the value and caps it at net.core.rmem_max; 1 MiB absorbs
 /// bursty flooding (DBD/LSU exchanges plus Hello background) on
 /// loaded machines where the default (~200 KiB) can overflow and
-/// silently drop an LS-Update — an unacknowledged LSA keeps the
-/// peer's retransmission list occupied, which RFC 3623 §3.1 (2)
+/// silently drop an LS-Update - an unacknowledged LSA keeps the
+/// peer's retransmission list occupied, which RFC 3623 section 3.1 (2)
 /// helper checks (BIRD `changes_in_lsrtl`) read as a topology change
 /// and refuse the helper role.
 const RCVBUF_TARGET: i32 = 1024 * 1024;
@@ -38,7 +38,7 @@ const IP_MULTICAST_TTL: i32 = 33;
 const IP_MULTICAST_LOOP: i32 = 34;
 const IP_ADD_MEMBERSHIP: i32 = 35;
 
-/// `EAGAIN`/`EWOULDBLOCK` — both 11 on Linux.
+/// `EAGAIN`/`EWOULDBLOCK` - both 11 on Linux.
 const EAGAIN: i32 = 11;
 
 /// `struct sockaddr_in` (the 8 bytes of padding included).
@@ -72,7 +72,7 @@ impl SockaddrIn {
     }
 }
 
-/// `struct ip_mreqn` — multicast group + interface, selectable by index
+/// `struct ip_mreqn` - multicast group + interface, selectable by index
 /// so unnumbered interfaces work (ip(7)).
 #[repr(C)]
 struct IpMreqn {
@@ -81,7 +81,7 @@ struct IpMreqn {
     imr_ifindex: i32,
 }
 
-/// `struct ifaddrs` (getifaddrs(3)) — only the fields we read.
+/// `struct ifaddrs` (getifaddrs(3)) - only the fields we read.
 #[repr(C)]
 struct Ifaddrs {
     ifa_next: *mut Ifaddrs,
@@ -159,10 +159,10 @@ fn os_error(context: &'static str) -> OspfTransportError {
 /// offset 16, so the word is read with `from_ne_bytes`. A
 /// two-byte `from_le_bytes` read of the same field returns 0 on the
 /// big-endian targets (s390x), which the 576 floor then silently
-/// rewrites into a wrong DBD interface MTU (RFC 2328 §10.6 — BIRD
+/// rewrites into a wrong DBD interface MTU (RFC 2328 section 10.6 - BIRD
 /// enforces equality on the field). The value is clamped into the
 /// two-byte DBD field's range with the IPv4 minimum as the floor,
-/// matching the interface MTUs every RFC 2328 §10.6 peer compares
+/// matching the interface MTUs every RFC 2328 section 10.6 peer compares
 /// against.
 fn ifreq_mtu(ifr: &[u8; 40]) -> u16 {
     let mtu = i32::from_ne_bytes([ifr[16], ifr[17], ifr[18], ifr[19]]);
@@ -363,7 +363,7 @@ fn mask_to_prefix_len(mask: [u8; 4]) -> Option<u8> {
 
 /// Enumerate every interface on the system with its IPv4 and IPv6
 /// addresses. Used by the Babel `[[babel.interface]]` matcher to
-/// resolve glob patterns to concrete interface names — the daemon
+/// resolve glob patterns to concrete interface names - the daemon
 /// then picks one address per matched interface as its bind source.
 ///
 /// Link-local IPv6 addresses (`fe80::/10`) are included so the
@@ -448,7 +448,7 @@ impl OspfV2Transport {
             ifindex,
         };
         // Scope the socket to the interface (receive + egress). The
-        // transport owns the fd from here on — `Drop` closes it
+        // transport owns the fd from here on - `Drop` closes it
         // exactly once on every path below, so an error return must
         // not close it again (a second close races another thread
         // acquiring the same descriptor number in the multi-threaded
@@ -663,7 +663,7 @@ impl OspfV2Transport {
     }
 
     /// Unicast `bytes` to `dst` on the bound interface (RFC 2328
-    /// §13.5: the direct form of flooding — LS retransmissions on
+    /// section 13.5: the direct form of flooding - LS retransmissions on
     /// broadcast networks go straight to the neighbor's address). The
     /// raw socket's `SO_BINDTODEVICE` scopes egress to the interface
     /// without a routing-table lookup.
@@ -696,7 +696,7 @@ impl OspfV2Transport {
         self.ifindex
     }
 
-    /// The raw socket's file descriptor — for event-loop registration
+    /// The raw socket's file descriptor - for event-loop registration
     /// (`mio::unix::SourceFd` borrows it; the transport keeps
     /// ownership, so the registration is read-only on the socket
     /// side). The same shape `BfdRxSocket::raw_fd` has.
@@ -704,8 +704,8 @@ impl OspfV2Transport {
         self.fd
     }
 
-    /// The interface MTU (SIOCGIFMTU) — DBD packets must advertise it
-    /// (RFC 2328 §10.6; peers reject a larger value).
+    /// The interface MTU (SIOCGIFMTU) - DBD packets must advertise it
+    /// (RFC 2328 section 10.6; peers reject a larger value).
     pub fn mtu(&self) -> Result<u16, OspfTransportError> {
         let mut ifr: [u8; 40] = [0; 40];
         // Prepend the interface name (16 bytes, NUL-padded) in the
@@ -717,14 +717,14 @@ impl OspfV2Transport {
         if rc < 0 {
             return Err(os_error("SIOCGIFMTU"));
         }
-        // ifru_mtu is a host-endian C int (all 4 bytes) — see
+        // ifru_mtu is a host-endian C int (all 4 bytes) - see
         // `ifreq_mtu` for the from_ne_bytes requirement.
         Ok(ifreq_mtu(&ifr))
     }
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv3 transport: raw IPv6 sockets (RFC 5340 §8 / §A.3.1)
+// OSPFv3 transport: raw IPv6 sockets (RFC 5340 section 8 / section A.3.1)
 // ---------------------------------------------------------------------------
 
 // IPv6 socket options (ipv6(7)).
@@ -741,7 +741,7 @@ const IPV6_RECVPKTINFO: i32 = 49;
 /// by the interface index).
 const IPV6_PKTINFO: i32 = 50;
 
-/// `struct ipv6_mreq` (RFC 3493 §5.3).
+/// `struct ipv6_mreq` (RFC 3493 section 5.3).
 #[repr(C)]
 struct Ipv6Mreq {
     ipv6mr_multiaddr: [u8; 16],
@@ -761,7 +761,7 @@ impl SockaddrIn6 {
 }
 
 // The same libc symbols as the v4 declarations above, retyped for
-// sockaddr_in6 (the address family lives in the struct, not the ABI —
+// sockaddr_in6 (the address family lives in the struct, not the ABI -
 // sockaddr_in and sockaddr_in6 share the 16-byte leading layout the
 // kernel reads, and the ABI passes pointers).
 #[allow(clashing_extern_declarations)]
@@ -797,7 +797,7 @@ struct Msghdr6 {
     msg_flags: i32,
 }
 
-/// `struct cmsghdr` — the header of one ancillary-data message.
+/// `struct cmsghdr` - the header of one ancillary-data message.
 #[repr(C)]
 struct Cmsghdr6 {
     cmsg_len: usize,
@@ -807,8 +807,8 @@ struct Cmsghdr6 {
 
 /// Walk the ancillary-data chain for the `IPV6_PKTINFO` message and
 /// return the datagram's destination address. Returns `None` when no
-/// such message is present — a kernel that ignores the armed
-/// `IPV6_RECVPKTINFO` option — leaving the verdict to the caller.
+/// such message is present - a kernel that ignores the armed
+/// `IPV6_RECVPKTINFO` option - leaving the verdict to the caller.
 fn parse_dst_cmsg(control: &[u8]) -> Option<Ipv6Addr> {
     const CMSGHDR_LEN: usize = core::mem::size_of::<Cmsghdr6>();
     let mut off = 0usize;
@@ -823,7 +823,7 @@ fn parse_dst_cmsg(control: &[u8]) -> Option<Ipv6Addr> {
             // `struct in6_pktinfo`: the 16-byte address first, then the
             // interface index. 16 bytes are enough for the address.
             // The data slice is relative to THIS message's start
-            // (`off`), like `CMSG_DATA` in the libc macros — an
+            // (`off`), like `CMSG_DATA` in the libc macros - an
             // absolute end would panic whenever PKTINFO follows
             // another ancillary message.
             let data = &control[off + CMSGHDR_LEN..off + len];
@@ -842,7 +842,7 @@ fn parse_dst_cmsg(control: &[u8]) -> Option<Ipv6Addr> {
 /// One raw OSPFv3 socket bound to a single interface. OSPFv3 packets
 /// ride IPv6 protocol 89 straight over the link: Hellos and most
 /// flooding is multicast to ff02::5/ff02::6 with a link-local source
-/// (RFC 5340 §4.2.1), which is why no interface address is required at
+/// (RFC 5340 section 4.2.1), which is why no interface address is required at
 /// all. Linux AF_INET6 raw sockets deliver the OSPF packet *without*
 /// the IPv6 header (unlike IPv4 raw sockets), so recv data starts at
 /// the 16-byte OSPF header.
@@ -876,7 +876,7 @@ impl OspfV6Transport {
             ifindex,
         };
         // Scope the socket to the interface (receive + egress). The
-        // transport owns the fd from here on — `Drop` closes it
+        // transport owns the fd from here on - `Drop` closes it
         // exactly once on every path below, so an error return must
         // not close it again (a second close races another thread
         // acquiring the same descriptor number in the multi-threaded
@@ -892,11 +892,11 @@ impl OspfV6Transport {
             IPV6_MULTICAST_LOOP,
             if multicast_loop { 1 } else { 0 },
         )?;
-        // RFC 5340 §A.4.3.3: the packet checksum folds in the IPv6
+        // RFC 5340 section A.4.3.3: the packet checksum folds in the IPv6
         // pseudo-header, and the destination half of it is only
         // observable through the kernel's ancillary data. Arm
         // `IPV6_RECVPKTINFO` so `recv_from` can report the address the
-        // datagram actually carried — the receive-side checksum gate
+        // datagram actually carried - the receive-side checksum gate
         // (FRR's `ospf6_recvmsg` shape) needs it.
         transport.set_sockopt_i32(IPPROTO_IPV6, IPV6_RECVPKTINFO, 1)?;
         for group in [ALL_SPF_ROUTERS_V6, ALL_D_ROUTERS_V6] {
@@ -986,15 +986,15 @@ impl OspfV6Transport {
     }
 
     /// Receive one pending packet. `Ok(None)` means nothing to read
-    /// (non-blocking mode). Returns the source address — a link-local
-    /// for every peer packet, RFC 5340 §4.2.2 requires it — which the
+    /// (non-blocking mode). Returns the source address - a link-local
+    /// for every peer packet, RFC 5340 section 4.2.2 requires it - which the
     /// daemon records as the neighbor's link-local for unicast egress
     /// and next-hop bookkeeping, plus the destination address the
     /// kernel reported for the datagram (`IPV6_PKTINFO` ancillary
     /// data, armed at [`bind`](Self::bind); the destination of the
-    /// IPv6 pseudo-header, which the RFC 5340 §A.4.3.3 checksum
+    /// IPv6 pseudo-header, which the RFC 5340 section A.4.3.3 checksum
     /// verification needs). `None` for the destination means the
-    /// kernel attached no `IPV6_PKTINFO` message — the caller cannot
+    /// kernel attached no `IPV6_PKTINFO` message - the caller cannot
     /// verify the checksum and falls back to the remaining checks.
     pub fn recv_from(
         &self,
@@ -1039,8 +1039,8 @@ impl OspfV6Transport {
         self.send_to(ALL_SPF_ROUTERS_V6, bytes)
     }
 
-    /// Unicast `bytes` to `dst` on the bound interface — the RFC 5340
-    /// §4.2.1 direct form: the destination is the neighbor's link-local
+    /// Unicast `bytes` to `dst` on the bound interface - the RFC 5340
+    /// section 4.2.1 direct form: the destination is the neighbor's link-local
     /// address, and the sin6_scope_id carries the interface so the
     /// kernel resolves the link scope without a routing lookup.
     pub fn send_unicast(
@@ -1070,21 +1070,21 @@ impl OspfV6Transport {
         Ok(n as usize)
     }
 
-    /// The kernel interface index the socket is bound to — also the
+    /// The kernel interface index the socket is bound to - also the
     /// OSPFv3 Interface ID by the daemon's convention (FRR parity).
     pub fn ifindex(&self) -> u32 {
         self.ifindex
     }
 
-    /// The raw socket's file descriptor — for event-loop registration
+    /// The raw socket's file descriptor - for event-loop registration
     /// (`mio::unix::SourceFd` borrows it; the transport keeps
     /// ownership). See `OspfV2Transport::raw_fd`.
     pub fn raw_fd(&self) -> std::os::fd::RawFd {
         self.fd
     }
 
-    /// The interface MTU (SIOCGIFMTU) — DBD packets must advertise it
-    /// (RFC 2328 §10.6 semantics apply to v3; BIRD enforces equality).
+    /// The interface MTU (SIOCGIFMTU) - DBD packets must advertise it
+    /// (RFC 2328 section 10.6 semantics apply to v3; BIRD enforces equality).
     pub fn mtu(&self) -> Result<u16, OspfTransportError> {
         let mut ifr: [u8; 40] = [0; 40];
         let name = self.interface.as_bytes();
@@ -1094,7 +1094,7 @@ impl OspfV6Transport {
         if rc < 0 {
             return Err(os_error("SIOCGIFMTU"));
         }
-        // ifru_mtu is a host-endian C int (all 4 bytes) — see
+        // ifru_mtu is a host-endian C int (all 4 bytes) - see
         // `ifreq_mtu` for the from_ne_bytes requirement.
         Ok(ifreq_mtu(&ifr))
     }
@@ -1107,7 +1107,7 @@ impl Drop for OspfV6Transport {
     }
 }
 
-/// SIOCGIFMTU (linux/sockios.h) — read the interface MTU.
+/// SIOCGIFMTU (linux/sockios.h) - read the interface MTU.
 const SIOCGIFMTU: libc_ulong = 0x8921;
 
 #[allow(non_camel_case_types)]
@@ -1205,7 +1205,7 @@ mod tests {
         // host-endian C int at offset 16 of the ifreq. Building the
         // buffer with to_ne_bytes and decoding with from_ne_bytes
         // round-trips on both little- and big-endian hosts, which is
-        // the property the DBD MTU field depends on (RFC 2328 §10.6).
+        // the property the DBD MTU field depends on (RFC 2328 section 10.6).
         let mut ifr = [0u8; 40];
         ifr[16..20].copy_from_slice(&1500i32.to_ne_bytes());
         assert_eq!(ifreq_mtu(&ifr), 1500);
@@ -1256,7 +1256,7 @@ mod tests {
 
     #[test]
     fn interface_lookup_lo() {
-        // `lo` always exists with 127.0.0.1/8 — even in containers.
+        // `lo` always exists with 127.0.0.1/8 - even in containers.
         let addrs = interface_v4_addrs("lo").expect("lo lookup");
         assert!(
             addrs.iter().any(|a| a.addr == Ipv4Addr::LOCALHOST),
@@ -1275,12 +1275,12 @@ mod tests {
         // The transport owns its raw socket: constructing one holds
         // exactly one descriptor and dropping it closes exactly that
         // one. The construction error paths used to close the fd by
-        // hand before returning into `Drop` — a second close that
+        // hand before returning into `Drop` - a second close that
         // races another thread acquiring the same descriptor number
         // in the multi-threaded daemon.
         fn open_fd_count() -> usize {
             // The `read_dir` handle itself is a descriptor, present in
-            // every call alike — the comparison stays consistent.
+            // every call alike - the comparison stays consistent.
             std::fs::read_dir("/proc/self/fd")
                 .map(|d| d.count())
                 .unwrap_or(usize::MAX)

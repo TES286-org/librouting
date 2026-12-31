@@ -1,7 +1,7 @@
 //! Property-based tests for the ROA validation path (ROADMAP-v3
-//! D8.4) — differential checks of the Patricia-trie-backed
+//! D8.4) - differential checks of the Patricia-trie-backed
 //! `RoaTable::validate` against a straightforward reference model of
-//! RFC 6811 §2.
+//! RFC 6811 section 2.
 //!
 //! The trie replaced the original `O(n)` linear scan with an
 //! `O(prefix_len)` walk over a path-compressed prefix trie. The
@@ -28,7 +28,7 @@ use lr_core::addr::{Asn, Prefix};
 use proptest::prelude::*;
 
 /// Strategy: an arbitrary IPv4 prefix. Address bytes are random and
-/// host bits are NOT pre-zeroed — the trie must normalize them, and
+/// host bits are NOT pre-zeroed - the trie must normalize them, and
 /// the reference model tolerates them by construction.
 fn any_v4_prefix() -> impl Strategy<Value = Prefix> {
     (any::<[u8; 4]>(), 0u8..=32).prop_map(|(addr, pl)| Prefix::new_v4(addr, pl))
@@ -40,7 +40,7 @@ fn any_v6_prefix() -> impl Strategy<Value = Prefix> {
 }
 
 /// Strategy: an arbitrary ROA entry. `max_length` is deliberately
-/// unbounded (including values below the prefix length) — malformed
+/// unbounded (including values below the prefix length) - malformed
 /// entries can appear via `RoaEntry`'s public fields and both
 /// implementations must treat them identically (covered, never
 /// authorizing).
@@ -86,7 +86,7 @@ fn any_case() -> impl Strategy<Value = Case> {
 }
 
 /// The pre-trie linear scan, kept as the reference model of RFC 6811
-/// §2 — identical to the implementation this trie replaced.
+/// section 2 - identical to the implementation this trie replaced.
 fn reference_validate(entries: &[RoaEntry], prefix: &Prefix, origin_as: Option<Asn>) -> RoaState {
     let Some(origin_as) = origin_as else {
         return RoaState::NotFound;
@@ -129,7 +129,7 @@ proptest! {
 
     /// The same entry set in a different order must produce an equal
     /// table (canonical sorted entry list) with identical validation
-    /// results — the RTR snapshot path depends on this.
+    /// results - the RTR snapshot path depends on this.
     #[test]
     fn table_is_order_independent(case in any_case()) {
         let forward = RoaTable::from_entries(case.entries.iter().copied());

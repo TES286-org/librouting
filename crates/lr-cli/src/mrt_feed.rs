@@ -23,11 +23,11 @@
 //! fixed-size reads, so a multi-hundred-megabyte dump never has to be
 //! held in memory as a `Vec<MrtRecord>`. `cap` bounds the number of
 //! prefixes kept per address family (the read stops once every family
-//! present in the dump has reached it — a capped dual-stack feed
+//! present in the dump has reached it - a capped dual-stack feed
 //! still carries both stacks), and `max_paths` bounds the ranked set
 //! stored per prefix (`0` keeps every candidate). The daemon feed
-//! keeps the best path only — it advertises over a non-Add-Path
-//! session — while the bench keeps the full ranked set to exercise
+//! keeps the best path only - it advertises over a non-Add-Path
+//! session - while the bench keeps the full ranked set to exercise
 //! multi-path storage.
 //!
 //! The feed *originates* the dump's table; it does not re-advertise
@@ -37,8 +37,8 @@
 //! - Each route's [`RouteOrigin`] sits in the synthetic range above
 //!   [`SYNTHETIC_ORIGIN_BASE`], not at the dump's peer-index number.
 //!   The router's egress gates compare `origin.peer` against session
-//!   handles (the RFC 4271 §9.1.3 split horizon), and handles are
-//!   small counter values — a feed route stamped with a raw peer
+//!   handles (the RFC 4271 section 9.1.3 split horizon), and handles are
+//!   small counter values - a feed route stamped with a raw peer
 //!   index that equals a live session's handle was silently withheld
 //!   from that session's table dump.
 //! - The RFC 1997 origination markers a re-advertisement honors
@@ -64,20 +64,20 @@ use lr_rib::LocRib;
 pub(crate) struct Feed {
     /// One `(key, ranked set)` per prefix, in key order.
     pub sets: Vec<(RouteKey, Vec<Route>)>,
-    /// `(prefix, entry)` pairs read into the kept sets — a family past
+    /// `(prefix, entry)` pairs read into the kept sets - a family past
     /// its cap contributes nothing, so this is the entry count the
     /// feed actually installed from, not the dump's whole size.
     pub dump_paths: usize,
 }
 
 /// Whether `prefix` is unicast NLRI every reference implementation
-/// accepts. RFC 4271 §6.3 calls a multicast IPv4 prefix in the NLRI
+/// accepts. RFC 4271 section 6.3 calls a multicast IPv4 prefix in the NLRI
 /// "semantically incorrect ... the prefix SHOULD be ignored", and
 /// FRR's `bgp_nlri_parse_ip` drops the Class D form plus the IPv6
 /// link-local and multicast forms. A collector dump records what its
 /// peers sent, misconfigurations included, so all three shapes reach
-/// the loader; the feed drops them here — `mrt to-bird` applies the
-/// same predicate — so the table the benchmark feeds a target is the
+/// the loader; the feed drops them here - `mrt to-bird` applies the
+/// same predicate - so the table the benchmark feeds a target is the
 /// table every target accepts, not the table plus whatever BIRD
 /// would keep and FRR would not.
 pub(crate) fn unicast_nlri(prefix: Prefix) -> bool {
@@ -99,14 +99,14 @@ pub(crate) fn unicast_nlri(prefix: Prefix) -> bool {
 ///
 /// The load streams prefix by prefix: TABLE_DUMP_V2 writes one record
 /// per prefix in prefix order, so a prefix's candidates finish
-/// arriving when the next prefix's record starts — the set is ranked,
+/// arriving when the next prefix's record starts - the set is ranked,
 /// truncated and released there. Only the one in-flight candidate set
 /// and the ranked sets kept so far are resident, instead of the
 /// whole dump's candidates held beside a second, ranked copy of
 /// everything until the end; a fed daemon's load-time peak is the
 /// kept sets plus one prefix, not the whole dump.
 ///
-/// Every kept route's bag merges onto `rib`'s intern table — the
+/// Every kept route's bag merges onto `rib`'s intern table - the
 /// receive funnel the feed is: distinct attribute sets on a real
 /// table number far below its routes, so the kept sets share one bag
 /// per distinct set instead of one per path.
@@ -126,9 +126,9 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize, rib: &LocRib) -> Re
             }
             MrtRecord::Rib(table) => {
                 // Non-unicast NLRI never enters the feed (see
-                // [`unicast_nlri`]): the record is skipped whole — its
+                // [`unicast_nlri`]): the record is skipped whole - its
                 // entries count toward neither the cap nor
-                // `dump_paths` — and the pending group it would have
+                // `dump_paths` - and the pending group it would have
                 // closed stays pending until the next record closes
                 // it, which grouping by prefix tolerates (the
                 // predicate is a function of the prefix, so every
@@ -145,7 +145,7 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize, rib: &LocRib) -> Re
                 let key = RouteKey::new(table.prefix, family);
                 // The cap counts per family. TABLE_DUMP_V2 writes one
                 // record per prefix, and a public dump writes its IPv4
-                // block before its IPv6 block — a whole-dump prefix
+                // block before its IPv6 block - a whole-dump prefix
                 // cap would therefore slice the IPv6 stack off
                 // entirely, leaving every capped feed single-stack.
                 // A family at its cap stops keeping prefixes but the
@@ -176,7 +176,7 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize, rib: &LocRib) -> Re
                 // Both families at cap: every later record of this
                 // dump belongs to a family that is full, so the scan
                 // can stop. A dump carrying one family only never
-                // reaches this stop and pays the full scan instead —
+                // reaches this stop and pays the full scan instead -
                 // the parse is a fraction of the install cost.
                 cap == 0 || kept_v4 < cap || kept_v6 < cap
             }
@@ -188,7 +188,7 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize, rib: &LocRib) -> Re
     }
     if !have_peer_table {
         return Err(format!(
-            "{path}: no PEER_INDEX_TABLE — not a TABLE_DUMP_V2 RIB dump"
+            "{path}: no PEER_INDEX_TABLE - not a TABLE_DUMP_V2 RIB dump"
         ));
     }
 
@@ -198,7 +198,7 @@ pub(crate) fn load(path: &str, cap: usize, max_paths: usize, rib: &LocRib) -> Re
 /// Rank one prefix's candidate set best-first, truncate it to
 /// `max_paths` (`0` = keep every candidate), merge every kept bag onto
 /// the RIB's canonical instances and append the set to the kept sets.
-/// The candidates release here — the kept ranked entries share the
+/// The candidates release here - the kept ranked entries share the
 /// attribute bags of the paths they kept, so everything the
 /// truncation dropped frees immediately.
 fn finalize(
@@ -271,17 +271,17 @@ pub(crate) fn install(rib: &LocRib, feed: &Feed) -> usize {
 /// The streaming load holds one prefix's candidates at a time beside
 /// the kept ranked sets, and the decoder's per-record temporaries
 /// churn the heap on top; when the load finishes, the freed chunks
-/// stay in glibc's arena — the allocator keeps them resident, so the
+/// stay in glibc's arena - the allocator keeps them resident, so the
 /// load-time peak reads as the daemon's floor until something asks
 /// for the pages back. Call this after the feed is dropped and
 /// installed; `malloc_trim(0)` hands the arena's free top to the OS.
 /// The call exists only where glibc does (a musl or non-Linux build
-/// needs nothing — their allocators do not retain the arena this
+/// needs nothing - their allocators do not retain the arena this
 /// way, or expose no trim).
 pub(crate) fn release_load_transient() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     {
-        // The hand-rolled libc FFI follows `lr-osroute`'s shims — one
+        // The hand-rolled libc FFI follows `lr-osroute`'s shims - one
         // symbol is not a dependency.
         extern "C" {
             fn malloc_trim(pad: usize) -> core::ffi::c_int;
@@ -300,7 +300,7 @@ fn build_route(prefix: Prefix, family: NlriFamily, entry: &lr_mrt::RibEntry) -> 
     // MRT RIB entries are received from a peer, so they are external
     // BGP paths (`origin.proto == 0`). Marking them internal would make
     // the decision process apply iBGP LOCAL_PREF semantics and the
-    // export path treat them as iBGP-learned — the eBGP distance arm
+    // export path treat them as iBGP-learned - the eBGP distance arm
     // of the FRR split matches that external standing.
     Route {
         key: RouteKey::new(prefix, family),
@@ -327,14 +327,14 @@ fn build_route(prefix: Prefix, family: NlriFamily, entry: &lr_mrt::RibEntry) -> 
 }
 
 /// Strip the RFC 1997 origination markers off one decoded attribute
-/// set: `NO_EXPORT`, `NO_ADVERTISE` and `NO_EXPORT_SUBCONFED` — the
+/// set: `NO_EXPORT`, `NO_ADVERTISE` and `NO_EXPORT_SUBCONFED` - the
 /// three communities the egress gates withhold a re-advertised route
 /// for. The feed originates its table rather than re-advertising it,
 /// and an originated route carries none of them; a marker that rode
 /// in from the dump would silently keep its prefix off the wire.
-/// `NOPEER` (RFC 3765, obsoleted by RFC 9234's OTC) stays — no gate
+/// `NOPEER` (RFC 3765, obsoleted by RFC 9234's OTC) stays - no gate
 /// here or in a reference implementation acts on it. An emptied
-/// COMMUNITIES attribute is removed whole (RFC 1997 §2: the
+/// COMMUNITIES attribute is removed whole (RFC 1997 section 2: the
 /// attribute is one or more 4-octet values, never zero).
 fn strip_origination_markers(attrs: &mut Attributes) {
     let tag = AttrTag(lr_bgp::path::AttrType::Communities.to_u8());
@@ -347,7 +347,7 @@ fn strip_origination_markers(attrs: &mut Attributes) {
     let (flags, value) = (communities.flags, communities.value.to_vec());
     let value = &value[..];
     if value.len() % 4 != 0 {
-        return; // malformed — not the feed's to repair
+        return; // malformed - not the feed's to repair
     }
     let withheld = [
         Community::NO_EXPORT,
@@ -628,9 +628,9 @@ mod tests {
 
     /// The feed's origins sit in the synthetic range above
     /// `SYNTHETIC_ORIGIN_BASE`, never at a session handle's value.
-    /// The router's egress gates apply the RFC 4271 §9.1.3 split
+    /// The router's egress gates apply the RFC 4271 section 9.1.3 split
     /// horizon by comparing `origin.peer` against session handles,
-    /// and handles count from 1 — a route stamped with the dump's
+    /// and handles count from 1 - a route stamped with the dump's
     /// raw peer index 1 was withheld from the first session the
     /// router established, silently.
     #[test]
@@ -638,7 +638,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lr_mrt_feed_origin_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("feed.mrt");
-        // The dump's three entries carry peer indices 0, 1, 2 — the
+        // The dump's three entries carry peer indices 0, 1, 2 - the
         // values the first three BGP session handles take.
         std::fs::write(&path, dump_bytes()).unwrap();
 
@@ -676,7 +676,7 @@ mod tests {
     /// The RFC 1997 markers a re-advertisement honors are stripped at
     /// load: the feed originates its table, and the export gates
     /// would otherwise withhold exactly the routes an operator asked
-    /// the feed to place on the wire. `NOPEER` survives — no gate
+    /// the feed to place on the wire. `NOPEER` survives - no gate
     /// acts on it.
     #[test]
     fn strips_the_origination_markers() {
@@ -725,7 +725,7 @@ mod tests {
     }
 
     /// A COMMUNITIES attribute holding only markers is removed whole:
-    /// RFC 1997 §2 lengths the attribute as one or more 4-octet
+    /// RFC 1997 section 2 lengths the attribute as one or more 4-octet
     /// values, and an empty one is malformed on the wire.
     #[test]
     fn removes_an_emptied_communities_attribute() {
@@ -767,8 +767,8 @@ mod tests {
     }
 
     /// The multicast and link-local prefixes no reference
-    /// implementation accepts as unicast NLRI (RFC 4271 §6.3) never
-    /// enter the feed — they count toward neither the kept sets nor
+    /// implementation accepts as unicast NLRI (RFC 4271 section 6.3) never
+    /// enter the feed - they count toward neither the kept sets nor
     /// `dump_paths`, so the loader's table is the table every fed
     /// target ends with.
     #[test]

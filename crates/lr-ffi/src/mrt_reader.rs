@@ -1,5 +1,5 @@
-//! MRT reader FFI — `lr_mrt_reader_*` exposes the streaming
-//! `lr_mrt::MrtReader` (RFC 6396 §3) so an embedder can feed
+//! MRT reader FFI - `lr_mrt_reader_*` exposes the streaming
+//! `lr_mrt::MrtReader` (RFC 6396 section 3) so an embedder can feed
 //! arbitrary chunks to the decoder and drain one record at a time.
 
 #![allow(unused_unsafe)]
@@ -78,7 +78,7 @@ pub unsafe extern "C" fn lr_mrt_reader_decode_slice(
 /// stay buffered; `lr_mrt_reader_decode_slice` and
 /// `lr_mrt_reader_next_record` pop them one at a time. Feeding a
 /// chunk that holds exactly one complete record keeps that record
-/// buffered — nothing is decoded or discarded here. Returns 0, or
+/// buffered - nothing is decoded or discarded here. Returns 0, or
 /// `LR_ERR_NULL` on a NULL handle / null data pointer.
 ///
 /// # Safety
@@ -234,7 +234,7 @@ mod tests {
 
     /// `feed` buffers; `next_record` pops. A chunk holding exactly
     /// one complete record must survive the feed and come back out
-    /// of the drain — the previous implementation ran the
+    /// of the drain - the previous implementation ran the
     /// feed+decode pair and discarded the decoded record, silently
     /// losing every chunk's first record.
     #[test]

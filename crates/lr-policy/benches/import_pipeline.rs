@@ -1,29 +1,29 @@
-//! `cargo bench -p lr-policy --bench import_pipeline` — measure the
+//! `cargo bench -p lr-policy --bench import_pipeline` - measure the
 //! per-route cost of the BGP import pipeline the daemon runs (ROADMAP-v3
 //! D6.2, GitHub issue #19 P0).
 //!
 //! The DSL-level bench (`filter_eval.rs`) measures the evaluator in
 //! isolation; this bench measures the *pipeline* the daemon runs per
-//! UPDATE: bytecode eval → Adj-RIB-In install → Loc-RIB install +
+//! UPDATE: bytecode eval -> Adj-RIB-In install -> Loc-RIB install +
 //! best-path select. That is the surface any future DSL optimisation
-//! has to actually move — a win that does not show up here is a win
+//! has to actually move - a win that does not show up here is a win
 //! the daemon does not feel.
 //!
 //! Three scales:
-//! * 100 routes  — small enterprise / lab router.
-//! * 1 000 routes — medium edge router.
-//! * 10 000 routes — large enterprise / IXP edge.
+//! * 100 routes  - small enterprise / lab router.
+//! * 1 000 routes - medium edge router.
+//! * 10 000 routes - large enterprise / IXP edge.
 //!
 //! Two filter shapes are exercised at every scale:
-//! * `trivial` — `accept;`. Measures the fixed pipeline overhead
-//!   (DSL setup + Adj-RIB-In insert + Loc-RIB install + select) —
+//! * `trivial` - `accept;`. Measures the fixed pipeline overhead
+//!   (DSL setup + Adj-RIB-In insert + Loc-RIB install + select) -
 //!   the cost every route pays regardless of policy complexity.
-//! * `realistic` — `if bgp.local_pref > 100 && bgp.med < 50 then
+//! * `realistic` - `if bgp.local_pref > 100 && bgp.med < 50 then
 //!   accept; if net ~ [ 10.0.0.0/8{16,24} ] then accept; reject;`.
 //!   Measures the canonical import-policy shape (attribute read +
 //!   branch + prefix-set membership) end-to-end through the
 //!   pipeline. This is the shape the issue comment's "daemon-level
-//!   import-pipeline bench" calls out: route in → verdict + mutated
+//!   import-pipeline bench" calls out: route in -> verdict + mutated
 //!   route out.
 //!
 //! Each iteration:
@@ -31,14 +31,14 @@
 //! 2. Compiles the filter once (outside the timed loop, mirroring
 //!    `daemon_policy::build_filters` which precompiles every
 //!    `[[filter]]` at startup).
-//! 3. For each route: bytecode eval → if accepted, feed into
+//! 3. For each route: bytecode eval -> if accepted, feed into
 //!    Adj-RIB-In and install into Loc-RIB (selecting the best).
 //!
 //! The bench is the basis for the #19 P0 perf baseline. The issue
 //! calls for it to outlive the #18 config-format migration (route in
-//! → verdict + mutated route out, regardless of how the filter was
-//! configured) — so the filter body is a string literal, not a
-//! config fragment, and the bench survived the TOML→DSL migration
+//! -> verdict + mutated route out, regardless of how the filter was
+//! configured) - so the filter body is a string literal, not a
+//! config fragment, and the bench survived the TOML->DSL migration
 //! unchanged.
 
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
@@ -52,7 +52,7 @@ use lr_policy::filter::{compile, FilterContext, RoaStateLit};
 use lr_rib::{AdjRibIn, LocRib};
 use std::hint::black_box;
 
-/// Test context — mirrors the StubCtx in `filter/eval.rs`; kept
+/// Test context - mirrors the StubCtx in `filter/eval.rs`; kept
 /// local so the bench is independent of the crate's test surface.
 struct BenchCtx;
 
@@ -157,7 +157,7 @@ impl FilterContext for BenchCtx {
     fn set_bgp_ext_communities(&self, _route: &mut Route, _set: Vec<ExtendedCommunity>) {}
 }
 
-/// Build a route for index `i` — distinct /24 in the 10/8 space,
+/// Build a route for index `i` - distinct /24 in the 10/8 space,
 /// with LOCAL_PREF=150 (matches `realistic`) and MED=30 (below the
 /// 50 threshold), so the realistic filter accepts on the first
 /// branch. This is the common-case accept path every production
@@ -195,7 +195,7 @@ fn make_route(i: u32) -> Route {
 /// are invariant across routes and would just add constant overhead
 /// the DSL bench should not absorb. The closure is the surface the
 /// daemon's `import_route` (see `lr-router/src/instance.rs`) walks
-/// after those gates pass — keeping it as a free function means the
+/// after those gates pass - keeping it as a free function means the
 /// bench measures the same hot path the daemon runs, without
 /// depending on `lr-router` (which would create a dev-dep cycle).
 fn import_pipeline(
@@ -214,7 +214,7 @@ fn import_pipeline(
         // single-path case (no Add-Path): install the route and let
         // the selector pick the best across the existing candidates
         // for the same key. Since the bench uses unique /24s, every
-        // install is a fresh key — but `install` is the path the
+        // install is a fresh key - but `install` is the path the
         // daemon takes when the new route wins. The bool return
         // (whether the install actually changed the Loc-RIB) is not
         // relevant to this micro-bench's measurement.
@@ -223,7 +223,7 @@ fn import_pipeline(
 }
 
 fn bench_import_pipeline(c: &mut Criterion) {
-    // Compile both filter shapes once — mirroring
+    // Compile both filter shapes once - mirroring
     // `daemon_policy::build_filters` which precompiles every
     // `[[filter]]` at startup and reuses the compiled `Filter`
     // across every per-route eval.
@@ -278,7 +278,7 @@ fn bench_import_pipeline(c: &mut Criterion) {
                     }
                     // Every route has local_pref=150 > 100 and med=30
                     // < 50, so the realistic filter accepts on the
-                    // first branch — the common-case accept path.
+                    // first branch - the common-case accept path.
                     let n = black_box(loc_rib.iter_best().count());
                     assert_eq!(n, size as usize, "realistic filter accepts every route");
                 },

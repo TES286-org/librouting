@@ -1,5 +1,5 @@
-//! Cross-module process introspection — RSS / virtual size and
-//! future per-platform counters shared by `show …` (operator
+//! Cross-module process introspection - RSS / virtual size and
+//! future per-platform counters shared by `show ...` (operator
 //! visibility) and `/metrics` (Prometheus scraping).
 //!
 //! Lives in `lr-cli` (not a separate crate) because the data is
@@ -13,7 +13,7 @@
 //! The shape is `Option<u64>` rather than `u64` so a metrics scraper
 //! can omit a series entirely on platforms that cannot report it
 //! (Prometheus' text exposition format treats a missing gauge as "no
-//! data" — better than a misleading `0`).
+//! data" - better than a misleading `0`).
 
 /// Process memory snapshot.
 ///
@@ -31,7 +31,7 @@ pub struct ProcessMemory {
 }
 
 impl ProcessMemory {
-    /// A snapshot with both fields `None` — the value platforms without
+    /// A snapshot with both fields `None` - the value platforms without
     /// a discoverable source return.
     pub fn unknown() -> Self {
         Self {
@@ -45,7 +45,7 @@ impl ProcessMemory {
 ///
 /// On Linux, reads `/proc/self/status` for the `VmRSS:` and
 /// `VmSize:` lines (the same fields `top` and `ps` report). On
-/// every other target, both fields are `None` — BIRD's `show
+/// every other target, both fields are `None` - BIRD's `show
 /// memory` does the same on platforms without a discoverable value.
 pub fn process_memory() -> ProcessMemory {
     #[cfg(target_os = "linux")]
@@ -89,10 +89,10 @@ fn parse_kb(rest: &str) -> Option<u64> {
     rest.split_whitespace().next()?.parse::<u64>().ok()
 }
 
-/// Format a memory byte count for human-facing output: `None` →
+/// Format a memory byte count for human-facing output: `None` ->
 /// the string `unknown` (BIRD parity for "no value available");
-/// `Some(n)` → the integer. Prometheus exposition uses the raw
-/// integer and never calls this — it is here for the `show memory`
+/// `Some(n)` -> the integer. Prometheus exposition uses the raw
+/// integer and never calls this - it is here for the `show memory`
 /// and `show status` renderers that share the data.
 pub fn fmt_bytes(value: Option<u64>) -> String {
     match value {

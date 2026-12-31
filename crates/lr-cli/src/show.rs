@@ -1,8 +1,8 @@
-//! `show <subsystem>` command family — the BIRD-style operational
+//! `show <subsystem>` command family - the BIRD-style operational
 //! visibility surface.
 //!
 //! The runtime API's legacy commands (`status`, `sessions`, `routes`)
-//! stay where they are; this module adds a parallel `show …` family
+//! stay where they are; this module adds a parallel `show ...` family
 //! that mirrors the BIRD console's `show status` / `show protocols` /
 //! `show route count` shape, so an operator's BIRD muscle memory
 //! transfers.
@@ -18,9 +18,9 @@
 //! ```text
 //! show status               daemon summary (extended: per-protocol
 //!                           session counts, route counts, memory)
-//! show sessions             one line per neighbour — a bidirectional
+//! show sessions             one line per neighbour - a bidirectional
 //!                           peer's two directions merge into the row of
-//!                           the live one (RFC 4271 §6.8), carrying the
+//!                           the live one (RFC 4271 section 6.8), carrying the
 //!                           `name=` / `direction=` fields plus the
 //!                           `transitions=` / `uptime-ms=` /
 //!                           `last-error=` fields
@@ -28,7 +28,7 @@
 //!                           challenger slot is visible again)
 //! show sessions [directions] detail   multi-line per-session block
 //!                           (BIRD style)
-//! show session <name>       deep dive — the configured peer name or
+//! show session <name>       deep dive - the configured peer name or
 //!                           the numeric session handle
 //! show routes count         Loc-RIB grouped by protocol
 //! show memory               process RSS / virtual size
@@ -57,7 +57,7 @@ use crate::proto_views::{BabelViews, OspfHeardView, OspfIfaceView, OspfViews};
 /// Which side of a bidirectional peer pair one session belongs to.
 ///
 /// A peer that both dials out and accepts inbound connections carries
-/// two router sessions while RFC 4271 §6.8 resolves the collision:
+/// two router sessions while RFC 4271 section 6.8 resolves the collision:
 /// the outbound one the connector owns, and the challenger slot the
 /// accept loop binds an accepted transport to. The default session
 /// views merge the two into one neighbour row; the `directions`
@@ -66,7 +66,7 @@ use crate::proto_views::{BabelViews, OspfHeardView, OspfIfaceView, OspfViews};
 pub enum SessionDirection {
     /// The session that dials out.
     Outbound,
-    /// The RFC 4271 §6.8 challenger slot an accepted connection binds
+    /// The RFC 4271 section 6.8 challenger slot an accepted connection binds
     /// to, or the single session of an inbound-only peer.
     Inbound,
 }
@@ -83,17 +83,17 @@ impl SessionDirection {
 
 /// Operational identity of one router session: the configured peer
 /// name plus the session's direction within its pair. The name is
-/// the operator's stable handle on the neighbour — it survives
+/// the operator's stable handle on the neighbour - it survives
 /// reconnects and reloads (the numeric session handle does not) and
 /// doubles as the BIRD `show protocols <name>` selector.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionIdent {
-    /// The configured peer name — explicit `name`, else `remote`,
+    /// The configured peer name - explicit `name`, else `remote`,
     /// else the expected inbound `address` (`PeerSpec::label`).
     pub name: String,
     /// Which side of the pair this session is.
     pub direction: SessionDirection,
-    /// Handle of the pair's outbound session — the merge key for the
+    /// Handle of the pair's outbound session - the merge key for the
     /// neighbour views. Equal to the session's own handle for
     /// outbound sessions and single-direction peers.
     pub pair: u64,
@@ -101,7 +101,7 @@ pub struct SessionIdent {
 
 impl SessionIdent {
     /// The metrics `peer=` label: the configured name, with a
-    /// bidirectional peer's challenger slot disambiguated — the exact
+    /// bidirectional peer's challenger slot disambiguated - the exact
     /// string the metrics exposition has always carried.
     pub fn metrics_label(&self, handle: u64) -> String {
         if self.direction == SessionDirection::Inbound && self.pair != handle {
@@ -112,11 +112,11 @@ impl SessionIdent {
     }
 }
 
-/// Session handle → operational identity, shared by the runtime API,
+/// Session handle -> operational identity, shared by the runtime API,
 /// the `show` family and the metrics endpoint.
 pub type SessionIdents = Arc<std::sync::Mutex<std::collections::HashMap<u64, SessionIdent>>>;
 
-/// One rendered session row — one neighbour in the merged views, one
+/// One rendered session row - one neighbour in the merged views, one
 /// session direction in the `directions` view.
 #[derive(Debug, Clone)]
 pub struct SessionRow {
@@ -135,8 +135,8 @@ pub struct SessionRow {
 /// Group the session snapshots into rendered rows.
 ///
 /// With `directions = false`, a bidirectional peer's two sessions
-/// merge into one row: the row reports the live direction — the
-/// established one when exactly one is up (RFC 4271 §6.8 keeps one
+/// merge into one row: the row reports the live direction - the
+/// established one when exactly one is up (RFC 4271 section 6.8 keeps one
 /// transport), the outbound one otherwise. The loser's permanent
 /// `Idle` / `Active` line disappears from the default view, so a
 /// hundred-peer box shows a hundred rows, not two hundred with a
@@ -171,7 +171,7 @@ pub fn session_rows(
     let mut rows = standalone;
     for (_, group) in by_pair {
         if directions {
-            // Outbound first, then the challenger — reading order for
+            // Outbound first, then the challenger - reading order for
             // a pair.
             let mut group = group;
             group.sort_by_key(|s| {
@@ -190,7 +190,7 @@ pub fn session_rows(
             }
             continue;
         }
-        // Merged: pick the live session — the established direction;
+        // Merged: pick the live session - the established direction;
         // on a tie (both up mid-collision, or both down) prefer the
         // outbound one, which the connector keeps dialing.
         let live = group
@@ -211,7 +211,7 @@ pub fn session_rows(
         });
     }
 
-    // Rows read by name first, handle second — the operator's eye and
+    // Rows read by name first, handle second - the operator's eye and
     // a name sort agree, and the sort is stable for scripts.
     rows.sort_by(|a, b| {
         a.name
@@ -221,8 +221,8 @@ pub fn session_rows(
     rows
 }
 
-/// Resolve an operator-supplied session target — the configured peer
-/// name or the numeric session handle — to the handle the write-side
+/// Resolve an operator-supplied session target - the configured peer
+/// name or the numeric session handle - to the handle the write-side
 /// commands (`session <id> <op>`, `show session <id>`) act on.
 ///
 /// A name resolves through the merged neighbour view: one match
@@ -269,12 +269,12 @@ type BabelBestKey = (u64, Prefix, Option<Prefix>, [u8; 8], IpAddr);
 pub struct ShowCtx<'a> {
     pub info: &'a DaemonInfo,
     pub router: &'a Arc<RwLock<DefaultRouter>>,
-    /// The shared Loc-RIB handle (issue #101 — the multi-threaded RIB
+    /// The shared Loc-RIB handle (issue #101 - the multi-threaded RIB
     /// read path): the route-dumping `show` sub-commands read through
     /// the per-family shard locks instead of the router's `RwLock`.
     pub rib: &'a Arc<lr_rib::LocRib>,
     pub status_lines: &'a Arc<dyn Fn() -> Vec<String> + Send + Sync>,
-    /// Session handle → configured peer identity (`show protocols`,
+    /// Session handle -> configured peer identity (`show protocols`,
     /// the session views, the metrics `peer=` label).
     pub session_idents: &'a SessionIdents,
     /// Daemon-published OSPF/Babel interface snapshots.
@@ -282,9 +282,9 @@ pub struct ShowCtx<'a> {
     pub started: std::time::Instant,
 }
 
-/// Try to handle a `show …` command. `rest` is the full command
+/// Try to handle a `show ...` command. `rest` is the full command
 /// line (e.g. `show status`, `show session 1`). Returns `Some(body)`
-/// when the command matched — the body is the full reply, including
+/// when the command matched - the body is the full reply, including
 /// any trailing newline. Returns `None` when `rest` is not a `show`
 /// command, so the caller can dispatch it through the legacy match.
 pub fn dispatch(rest: &str, ctx: &ShowCtx<'_>) -> Option<String> {
@@ -331,13 +331,13 @@ pub fn dispatch(rest: &str, ctx: &ShowCtx<'_>) -> Option<String> {
     Some(out)
 }
 
-/// `show route [<prefix>] [all] [protocol <name>]` — the BIRD-style
+/// `show route [<prefix>] [all] [protocol <name>]` - the BIRD-style
 /// Loc-RIB view. `all` walks the full ranked path set (Add-Path);
 /// without it, only the best path per prefix is printed. `count`
 /// keeps the `show routes count` shape for muscle memory.
 ///
 /// A bare prefix selects that exact prefix through the Loc-RIB's
-/// point read (one range seek per family shard) — a prefix query
+/// point read (one range seek per family shard) - a prefix query
 /// never walks the table, whatever its size.
 fn render_show_route(ctx: &ShowCtx<'_>, args: &str) -> String {
     let mut all = false;
@@ -379,7 +379,7 @@ fn render_show_route(ctx: &ShowCtx<'_>, args: &str) -> String {
     let mut out = String::with_capacity(256);
     let mut printed = 0usize;
     if let Some(p) = prefix {
-        // Point read: every ranked set on exactly this prefix —
+        // Point read: every ranked set on exactly this prefix -
         // plain and source-specific keys, every family.
         for (_key, set) in ctx.rib.sets_for_prefix(&p) {
             if all {
@@ -424,7 +424,7 @@ fn render_show_route(ctx: &ShowCtx<'_>, args: &str) -> String {
     out
 }
 
-/// `show protocols [<name>]` — one line per BGP session plus one per
+/// `show protocols [<name>]` - one line per BGP session plus one per
 /// OSPF/Babel engine, in the BIRD `show protocols` spirit.
 fn render_show_protocols(ctx: &ShowCtx<'_>, args: &str) -> String {
     let filter = if args.is_empty() {
@@ -449,7 +449,7 @@ fn render_show_protocols(ctx: &ShowCtx<'_>, args: &str) -> String {
     {
         // The BGP rows come from the merged neighbour view: a
         // bidirectional peer is one protocol named by its configured
-        // name, reporting the live direction — BIRD's `show protocols`
+        // name, reporting the live direction - BIRD's `show protocols`
         // shape, not one row per TCP direction.
         let idents = ctx.session_idents.lock().unwrap();
         let router = ctx.router.read().unwrap();
@@ -1393,7 +1393,7 @@ fn route_label(route: &Route) -> Option<u32> {
 
 /// The live BGP path attributes of a route, for the tail of the
 /// `show route` and `routes` lines: `as-path=`, `origin=`,
-/// `local-pref=`, `med=`, `communities=`, `large-communities=` —
+/// `local-pref=`, `med=`, `communities=`, `large-communities=` -
 /// every key present only when the route carries the attribute, so
 /// an OSPF or Babel row (whose bag holds the private ingress tags,
 /// never the well-known BGP set) stays unchanged. The values are
@@ -1402,8 +1402,8 @@ fn route_label(route: &Route) -> Option<u32> {
 /// on whitespace.
 ///
 /// This is the visibility the RIB otherwise hides: without it an
-/// operator cannot see what a peer actually advertised — or why a
-/// candidate lost the election — short of an offline MRT dump.
+/// operator cannot see what a peer actually advertised - or why a
+/// candidate lost the election - short of an offline MRT dump.
 ///
 /// The AS list carries bare numbers (`Asn`'s Display spells the
 /// `AS<n>` error-message form): the line stays machine-greppable the
@@ -1576,7 +1576,7 @@ fn v3_vertex_name(vertex: &V3VertexId) -> String {
     }
 }
 
-/// `show status` — extended version of the legacy `status` command.
+/// `show status` - extended version of the legacy `status` command.
 /// Adds per-protocol session breakdown (BIRD `show protocols` summary
 /// shape) and the daemon's resident memory.
 fn render_show_status(ctx: &ShowCtx<'_>) -> String {
@@ -1610,7 +1610,7 @@ fn render_show_status(ctx: &ShowCtx<'_>) -> String {
     let _ = writeln!(out, "peer-as {}", ctx.info.peer_as);
     let _ = writeln!(out, "router-id {}", ctx.info.router_id);
     // The path is a filesystem value the operator's arguments chose,
-    // not a spelling the daemon made itself — the display-escape
+    // not a spelling the daemon made itself - the display-escape
     // contract applies (a newline would forge a reply line), the
     // same way the legacy `status` command escapes it.
     let _ = writeln!(
@@ -1641,7 +1641,7 @@ fn render_show_status(ctx: &ShowCtx<'_>) -> String {
     out
 }
 
-/// `show sessions [directions] [detail]` — one line per neighbour
+/// `show sessions [directions] [detail]` - one line per neighbour
 /// (or per direction), plus an optional multi-line deep dive per row
 /// when `detail` is set. The one-line shape extends the legacy
 /// `sessions` command with the `name=` / `direction=` identity fields
@@ -1664,7 +1664,7 @@ fn render_show_sessions(ctx: &ShowCtx<'_>, directions: bool, detail: bool) -> St
     out
 }
 
-/// One `#<handle> name=… direction=… …` line — the shared wire shape
+/// One `#<handle> name=... direction=... ...` line - the shared wire shape
 /// of the legacy `sessions` command and the `show sessions` family.
 /// `extended` adds the `transitions=` / `uptime-ms=` / `last-error=`
 /// / `last-keepalive-rx-ms=` fields the `show` views carry.
@@ -1718,7 +1718,7 @@ pub fn write_session_summary_line(out: &mut String, row: &SessionRow, extended: 
     out.push('\n');
 }
 
-/// `show session <name | handle>` — deep dive for one session. A name
+/// `show session <name | handle>` - deep dive for one session. A name
 /// resolves through the merged neighbour view to the live direction;
 /// a handle must name a live session. Returns an error line when the
 /// target does not match a configured session.
@@ -1760,11 +1760,11 @@ fn render_show_session(ctx: &ShowCtx<'_>, target: &str) -> String {
     out
 }
 
-/// `show routes count` — Loc-RIB size grouped by `Route::protocol`.
+/// `show routes count` - Loc-RIB size grouped by `Route::protocol`.
 /// Mirrors BIRD `show route count` and FRR `show ip route summary`.
 fn render_show_routes_count(ctx: &ShowCtx<'_>) -> String {
     // The counts read through the shared Loc-RIB handle (per-family
-    // shard locks) — no router lock, no wait behind the writer's
+    // shard locks) - no router lock, no wait behind the writer's
     // tick, and no walk over the table: the shards maintain the
     // per-protocol totals at install time, so a full-table count
     // answers in O(families + protocols) instead of cloning every
@@ -1779,7 +1779,7 @@ fn render_show_routes_count(ctx: &ShowCtx<'_>) -> String {
     out
 }
 
-/// `show memory` — process RSS and virtual size. Returns "unknown"
+/// `show memory` - process RSS and virtual size. Returns "unknown"
 /// on platforms without a discoverable value (matches BIRD's
 /// `show memory` "not available" stance).
 fn render_show_memory(ctx: &ShowCtx<'_>) -> String {
@@ -1826,8 +1826,8 @@ fn render_session_detail(out: &mut String, s: &SessionSummary) {
     // draft-abraitis-bgp-version-capability-18: name the peer and its
     // software so an operator can audit the mix without packet capture.
     // Both strings are peer-supplied, so they reach the reply through
-    // the display escape — the peer sees its own odd bytes reflected
-    // as `\u{…}` spellings instead of forging lines or glyphs.
+    // the display escape - the peer sees its own odd bytes reflected
+    // as `\u{...}` spellings instead of forging lines or glyphs.
     if let Some((hostname, domain)) = &s.peer_fqdn {
         let fqdn = if domain.is_empty() {
             hostname.clone()
@@ -1849,7 +1849,7 @@ fn render_session_detail(out: &mut String, s: &SessionSummary) {
     }
     // Full per-PDU BGP message breakdown (BIRD `show protocols all
     // <name>` parity). OSPF and Babel sessions carry a zeroed
-    // PeerMessageStats — the line still prints so the surface stays
+    // PeerMessageStats - the line still prints so the surface stays
     // uniform across protocol kinds (an operator grepping for
     // `messages:` does not have to special-case non-BGP rows).
     let m = &s.message_stats;
@@ -1889,7 +1889,7 @@ mod tests {
             let len = u16::from_be_bytes([buf[i + 16], buf[i + 17]]) as usize;
             let end = i + len;
             if end > buf.len() || buf[i..i + 16].iter().any(|b| *b != 0xff) {
-                break; // torn tail or garbage — buffer like TCP would
+                break; // torn tail or garbage - buffer like TCP would
             }
             out.push(buf[i..end].to_vec());
             i = end;
@@ -1899,7 +1899,7 @@ mod tests {
 
     /// Build a `ShowCtx` from a stack-allocated status-lines closure.
     /// The closure is wrapped in an `Arc` so the `ShowCtx` borrows a
-    /// real `Arc<dyn Fn()…>` like the daemon's runtime API thread.
+    /// real `Arc<dyn Fn()...>` like the daemon's runtime API thread.
     fn ctx<'a>(
         router: &'a Arc<RwLock<DefaultRouter>>,
         rib: &'a Arc<lr_rib::LocRib>,
@@ -1942,7 +1942,7 @@ mod tests {
 
     /// The config path is a filesystem value the operator's arguments
     /// chose; a newline in it must not forge a reply line. The
-    /// legacy `status` command escapes it — `show status` did not.
+    /// legacy `status` command escapes it - `show status` did not.
     #[test]
     fn show_status_escapes_the_config_path() {
         let router = make_router_with_session();
@@ -2029,7 +2029,7 @@ mod tests {
             "body: {body}"
         );
         assert!(body.contains("memory rss-bytes="), "body: {body}");
-        // No dialect stamped → no deprecation line.
+        // No dialect stamped -> no deprecation line.
         assert!(
             !body.contains("config-deprecation"),
             "no deprecation without a dialect: {body}"
@@ -2044,7 +2044,7 @@ mod tests {
     /// so an operator inspecting a running daemon sees which dialect
     /// it is running on. The TOML deprecation window closed when the
     /// dialect stopped loading, so the stamp never carries a
-    /// deprecation note with it — the assertions below pin that
+    /// deprecation note with it - the assertions below pin that
     /// absence as well as the stamp itself.
     #[test]
     fn show_status_stamps_the_dialect() {
@@ -2081,7 +2081,7 @@ mod tests {
     }
 
     /// The native `.lr` DSL stamps the dialect without a deprecation
-    /// line — it is the migration target, not the deprecated dialect.
+    /// line - it is the migration target, not the deprecated dialect.
     #[test]
     fn show_status_dsl_dialect_has_no_deprecation() {
         let router = make_router_with_session();
@@ -2180,7 +2180,7 @@ mod tests {
         let cx = ctx(&a, &rib, &info, &status_lines, std::time::Instant::now());
         let body = dispatch("show sessions", &cx).expect("show sessions matched");
         // The age (5000) is the uptime; the establishment timestamp
-        // (0) stays where it belongs — under established-at-ms in the
+        // (0) stays where it belongs - under established-at-ms in the
         // detail block.
         assert!(body.contains("uptime-ms=5000"), "body: {body}");
         assert!(!body.contains("uptime-ms=0"), "body: {body}");
@@ -2225,7 +2225,7 @@ mod tests {
     }
 
     /// One OPEN + KEEPALIVE exchange between `a[h]` and `b[hb]`,
-    /// leaving `a[h]` Established — the same wire-level dance the
+    /// leaving `a[h]` Established - the same wire-level dance the
     /// `lr-router` instance tests use, minus the assertions.
     fn establish_bgp_pair(
         a: &mut DefaultRouter,
@@ -2270,8 +2270,8 @@ mod tests {
     }
 
     /// Build the bidirectional-pair fixture: router `a` carries the
-    /// outbound session (`outbound`, never started — it lost the
-    /// RFC 4271 §6.8 collision and the connector is holding off) and
+    /// outbound session (`outbound`, never started - it lost the
+    /// RFC 4271 section 6.8 collision and the connector is holding off) and
     /// the challenger slot (`inbound`, Established against `b`).
     /// Both carry the configured name `transit-a` under the outbound
     /// handle's pair key.
@@ -2555,7 +2555,7 @@ mod tests {
             std::time::Instant::now(),
         );
         let body = dispatch("show routes count", &cx).expect("show routes count matched");
-        // The originated route is local — its `protocol` field is
+        // The originated route is local - its `protocol` field is
         // whatever `Route::protocol` the router assigns to originated
         // routes; the count surface is what we are testing here, not
         // the protocol mapping.
@@ -2823,8 +2823,8 @@ mod tests {
         assert!(body.contains("203.0.113.0/24"), "body: {body}");
         let body = dispatch("show route protocol bgp", &cx).expect("show route protocol");
         assert!(body.contains("203.0.113.0/24"), "body: {body}");
-        // The daemon's own spelling — the `proto=` token the `routes`
-        // line prints — selects the same routes as the BIRD name, so
+        // The daemon's own spelling - the `proto=` token the `routes`
+        // line prints - selects the same routes as the BIRD name, so
         // an operator can paste what they just read.
         let body = dispatch("show route protocol Bgp", &cx).expect("show route protocol Bgp");
         assert!(body.contains("203.0.113.0/24"), "body: {body}");
@@ -3019,11 +3019,11 @@ mod tests {
     }
 
     /// A session whose configured name and peer-supplied strings carry
-    /// characters that would break the line-oriented reply — a newline
+    /// characters that would break the line-oriented reply - a newline
     /// that forges a line (one starting with `error:` flips `lrctl`'s
     /// exit code), an ESC that opens a terminal sequence, a non-ASCII
-    /// glyph — renders through the display escape: every reply line
-    /// stays printable ASCII, and the odd characters read as `\u{…}`
+    /// glyph - renders through the display escape: every reply line
+    /// stays printable ASCII, and the odd characters read as `\u{...}`
     /// spellings the client decodes back.
     #[test]
     fn session_lines_escape_hostile_characters() {
@@ -3042,12 +3042,15 @@ mod tests {
             message_stats: lr_bgp::PeerMessageStats::default(),
             stats: Default::default(),
             uptime_ms: 1_000,
-            peer_fqdn: Some(("edge-1\nerror: session down".into(), "例え.net".into())),
+            peer_fqdn: Some((
+                "edge-1\nerror: session down".into(),
+                "\u{4f8b}\u{3048}.net".into(),
+            )),
             peer_software_version: Some("lr/2.0\u{202e}".into()),
         };
         let row = SessionRow {
             summary,
-            name: "edge\nerror: injected-边\u{1b}[31m".into(),
+            name: "edge\nerror: injected-\u{8fb9}\u{1b}[31m".into(),
             direction: None,
         };
 
@@ -3088,7 +3091,7 @@ mod tests {
         let wire_value = fqdn_line.trim_start_matches("  peer-fqdn ");
         assert_eq!(
             crate::display_escape::unescape_display(wire_value),
-            "edge-1\nerror: session down.例え.net",
+            "edge-1\nerror: session down.\u{4f8b}\u{3048}.net",
             "the escape round-trips to the raw string"
         );
     }

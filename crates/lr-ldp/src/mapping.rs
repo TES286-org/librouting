@@ -8,7 +8,7 @@
 //! learned from that peer.
 //!
 //! Bindings are keyed by prefix FEC. Wildcard withdrawals (RFC 5036
-//! §3.5.10.1) remove either every binding for a label or every binding
+//! section 3.5.10.1) remove either every binding for a label or every binding
 //! received from the peer.
 
 use crate::pdu::LdpId;
@@ -33,9 +33,9 @@ impl FecKey {
 /// The label information base.
 #[derive(Debug, Clone, Default)]
 pub struct LabelMappingStore {
-    /// Bindings received from peers: peer → (FEC → label).
+    /// Bindings received from peers: peer -> (FEC -> label).
     received: BTreeMap<LdpId, BTreeMap<FecKey, GenericLabel>>,
-    /// Locally advertised bindings: FEC → label.
+    /// Locally advertised bindings: FEC -> label.
     advertised: BTreeMap<FecKey, GenericLabel>,
 }
 
@@ -46,7 +46,7 @@ impl LabelMappingStore {
 
     /// Record a binding learned from a peer (Label Mapping). Returns
     /// `true` when the binding is new for that (peer, FEC) pair **or
-    /// changed** (the peer re-advertised a different label) — both
+    /// changed** (the peer re-advertised a different label) - both
     /// require the embedder to re-evaluate the FEC. An identical
     /// re-advertisement returns `false`.
     pub fn learn(&mut self, peer: LdpId, key: FecKey, label: GenericLabel) -> bool {
@@ -66,7 +66,7 @@ impl LabelMappingStore {
     }
 
     /// Remove a binding learned from a peer only when it is `label`
-    /// (Label Withdraw with a Label TLV, RFC 5036 §3.5.10.1). Returns
+    /// (Label Withdraw with a Label TLV, RFC 5036 section 3.5.10.1). Returns
     /// the removed label when the binding matched.
     pub fn unlearn_if_label(
         &mut self,
@@ -90,7 +90,7 @@ impl LabelMappingStore {
     }
 
     /// Remove every binding for a label learned from a peer (wildcard
-    /// withdraw with a Label TLV, §3.5.10.1). Returns the removed FECs.
+    /// withdraw with a Label TLV, section 3.5.10.1). Returns the removed FECs.
     pub fn unlearn_by_label(&mut self, peer: LdpId, label: GenericLabel) -> Vec<FecKey> {
         let mut removed = Vec::new();
         if let Some(bindings) = self.received.get_mut(&peer) {
@@ -197,7 +197,7 @@ mod tests {
         let _ = lib.learn(peer(2), fec(1), GenericLabel(100));
         // A withdraw naming a label the peer no longer binds (for
         // example one superseded by a re-advertisement) is stale and
-        // must not remove the live binding (RFC 5036 §3.5.10.1).
+        // must not remove the live binding (RFC 5036 section 3.5.10.1).
         assert_eq!(
             lib.unlearn_if_label(peer(2), &fec(1), GenericLabel(99)),
             None

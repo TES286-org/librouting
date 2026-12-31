@@ -1,85 +1,85 @@
-//! OSPFv2 Segment Routing extensions — RFC 8665 (OSPF Extensions for
+//! OSPFv2 Segment Routing extensions - RFC 8665 (OSPF Extensions for
 //! Segment Routing), riding the RFC 7684 Extended Prefix Opaque LSA and
 //! the RFC 4970 Router Information LSA.
 //!
 //! Wire shapes live here:
 //!
-//! 1. **Extended Prefix Opaque LSA** (RFC 7684 §2, area-scoped:
+//! 1. **Extended Prefix Opaque LSA** (RFC 7684 section 2, area-scoped:
 //!    Opaque Type 7): the body is a sequence of TLVs, each
-//!    **Extended Prefix TLV** (RFC 7684 §2.1, type 1) describing
-//!    one prefix — Route Type, Prefix Length, AF, Flags, Address —
+//!    **Extended Prefix TLV** (RFC 7684 section 2.1, type 1) describing
+//!    one prefix - Route Type, Prefix Length, AF, Flags, Address -
 //!    plus sub-TLVs, and each **Extended Prefix Range TLV**
-//!    (RFC 8665 §4, type 2) describing a contiguous prefix range —
+//!    (RFC 8665 section 4, type 2) describing a contiguous prefix range -
 //!    the SR Mapping Server advertisement (RFC 8661): the M-flagged
 //!    Prefix-SID assigns SIDs on behalf of prefixes the advertising
 //!    router does not own.
-//! 2. **Prefix-SID sub-TLV** (RFC 8665 §5, type 2 inside the Extended
+//! 2. **Prefix-SID sub-TLV** (RFC 8665 section 5, type 2 inside the Extended
 //!    Prefix / Extended Prefix Range TLV): Flags (NP/M/E/V/L),
-//!    Reserved, MT-ID, Algorithm and the SID/Index/Label field — a
+//!    Reserved, MT-ID, Algorithm and the SID/Index/Label field - a
 //!    4-octet index when V/L are clear (the only shape this crate
 //!    originates), a 3-octet local label when V/L are set.
 //! 3. **Router Information LSA SR TLVs** (RFC 4970 carrier + RFC 8665
-//!    §3, area-scoped RI Opaque LSA with Opaque Type 4): the
-//!    **SR-Algorithm TLV** (RFC 8665 §3.1, type 8) and the **SID/Label
-//!    Range TLV** (RFC 8665 §3.2, type 9 — 3-octet range size,
-//!    reserved, then the §2.1 SID/Label Sub-TLV with the first label).
-//! 4. **Extended Link Opaque LSA** (RFC 7684 §3, area-scoped:
+//!    section 3, area-scoped RI Opaque LSA with Opaque Type 4): the
+//!    **SR-Algorithm TLV** (RFC 8665 section 3.1, type 8) and the **SID/Label
+//!    Range TLV** (RFC 8665 section 3.2, type 9 - 3-octet range size,
+//!    reserved, then the section 2.1 SID/Label Sub-TLV with the first label).
+//! 4. **Extended Link Opaque LSA** (RFC 7684 section 3, area-scoped:
 //!    Opaque Type 8): the body is a sequence of **Extended Link TLVs**
-//!    (RFC 7684 §3.1, type 1) — Link Type, Link ID, Link Data —
-//!    carrying the **Adj-SID sub-TLV** (RFC 8665 §6.1, type 2) and the
-//!    **LAN Adj-SID sub-TLV** (RFC 8665 §6.2, type 3). An adjacency
-//!    segment represents one hop over a specific link (RFC 8402 §2):
+//!    (RFC 7684 section 3.1, type 1) - Link Type, Link ID, Link Data -
+//!    carrying the **Adj-SID sub-TLV** (RFC 8665 section 6.1, type 2) and the
+//!    **LAN Adj-SID sub-TLV** (RFC 8665 section 6.2, type 3). An adjacency
+//!    segment represents one hop over a specific link (RFC 8402 section 2):
 //!    the labels have local significance (V/L set, an absolute label
 //!    from the SRLB) unless the originator advertises the global
 //!    index shape.
 //!
 //! A remote node's label for an advertised prefix is `first_label +
-//! sid_index` (RFC 8665 §5 / RFC 8402 §3.1.1; the index must fall
+//! sid_index` (RFC 8665 section 5 / RFC 8402 section 3.1.1; the index must fall
 //! inside the originator's advertised range). For a mapping-server
 //! range the same arithmetic applies per covered prefix with the
 //! index shifted by the prefix's position inside the range
-//! (RFC 8665 §4 / RFC 8661 §3.2).
+//! (RFC 8665 section 4 / RFC 8661 section 3.2).
 //!
-//! All TLVs are padded to four-octet alignment (RFC 7684 §2.3) with
+//! All TLVs are padded to four-octet alignment (RFC 7684 section 2.3) with
 //! the Length field excluding padding; the shapes emitted here are
 //! naturally aligned except the 3-octet label encodings, whose one
 //! trailing pad octet keeps the LSA length a multiple of 4 (RFC 2328
-//! LSA lengths are 4-aligned — receivers reject otherwise).
+//! LSA lengths are 4-aligned - receivers reject otherwise).
 
 use crate::abr::next_sequence;
 use crate::lsa::grace::{opaque_lsa_id, OPTIONS_O_BIT};
 use crate::lsa::{Lsa, LsaHeader, LsaTypeV2};
 
-/// Opaque Type for the Extended Prefix Opaque LSA (RFC 7684 §2).
+/// Opaque Type for the Extended Prefix Opaque LSA (RFC 7684 section 2).
 pub const OPAQUE_TYPE_EXT_PREFIX: u8 = 7;
-/// Opaque Type for the Router Information LSA (RFC 4970 §2.3).
+/// Opaque Type for the Router Information LSA (RFC 4970 section 2.3).
 pub const OPAQUE_TYPE_RI: u8 = 4;
-/// Opaque Type for the Extended Link Opaque LSA (RFC 7684 §3).
+/// Opaque Type for the Extended Link Opaque LSA (RFC 7684 section 3).
 pub const OPAQUE_TYPE_EXT_LINK: u8 = 8;
 
-/// Extended Prefix TLV type (RFC 7684 §2.1).
+/// Extended Prefix TLV type (RFC 7684 section 2.1).
 pub const TLV_EXT_PREFIX: u16 = 1;
-/// Extended Prefix Range TLV type (RFC 8665 §4): the SR Mapping
+/// Extended Prefix Range TLV type (RFC 8665 section 4): the SR Mapping
 /// Server's advertisement carrier.
 pub const TLV_EXT_PREFIX_RANGE: u16 = 2;
-/// Extended Link TLV type (RFC 7684 §3.1).
+/// Extended Link TLV type (RFC 7684 section 3.1).
 pub const TLV_EXT_LINK: u16 = 1;
-/// Prefix-SID sub-TLV type (RFC 8665 §5).
+/// Prefix-SID sub-TLV type (RFC 8665 section 5).
 pub const SUBTLV_PREFIX_SID: u16 = 2;
-/// SR-Algorithm TLV type (RFC 8665 §3.1).
+/// SR-Algorithm TLV type (RFC 8665 section 3.1).
 pub const TLV_SR_ALGORITHM: u16 = 8;
-/// SID/Label Range TLV type (RFC 8665 §3.2).
+/// SID/Label Range TLV type (RFC 8665 section 3.2).
 pub const TLV_SRGB: u16 = 9;
-/// SID/Label Sub-TLV type (RFC 8665 §2.1), carried by the SID/Label
+/// SID/Label Sub-TLV type (RFC 8665 section 2.1), carried by the SID/Label
 /// Range TLV.
 pub const SUBTLV_SID_LABEL: u16 = 1;
-/// Adj-SID sub-TLV type (RFC 8665 §6.1 — the Extended Link sub-TLV
+/// Adj-SID sub-TLV type (RFC 8665 section 6.1 - the Extended Link sub-TLV
 /// registry; distinct numbering from the Extended Prefix one).
 pub const SUBTLV_ADJ_SID: u16 = 2;
-/// LAN Adj-SID sub-TLV type (RFC 8665 §6.2).
+/// LAN Adj-SID sub-TLV type (RFC 8665 section 6.2).
 pub const SUBTLV_LAN_ADJ_SID: u16 = 3;
 
-/// Prefix-SID sub-TLV flags (RFC 8665 §5).
+/// Prefix-SID sub-TLV flags (RFC 8665 section 5).
 pub mod sid_flags {
     /// No-PHP: the penultimate hop must not pop the label.
     pub const NP: u8 = 0x40;
@@ -93,10 +93,10 @@ pub mod sid_flags {
     pub const L: u8 = 0x04;
 }
 
-/// Adj-SID / LAN Adj-SID sub-TLV flags (RFC 8665 §6.1/§6.2).
+/// Adj-SID / LAN Adj-SID sub-TLV flags (RFC 8665 section 6.1/section 6.2).
 pub mod adj_flags {
     /// Backup: the adjacency is eligible for protection (IP FRR or
-    /// MPLS-FRR, RFC 8402 §3.5).
+    /// MPLS-FRR, RFC 8402 section 3.5).
     pub const B: u8 = 0x80;
     /// Value: the Adj-SID carries an absolute label.
     pub const V: u8 = 0x40;
@@ -108,24 +108,24 @@ pub mod adj_flags {
     pub const P: u8 = 0x04;
 }
 
-/// RFC 7684 §3.1 link types carried by the Extended Link TLV.
+/// RFC 7684 section 3.1 link types carried by the Extended Link TLV.
 pub mod link_type {
-    /// Point-to-point link (§A.1.1 link type 1).
+    /// Point-to-point link (section A.1.1 link type 1).
     pub const POINT_TO_POINT: u8 = 1;
-    /// Broadcast / NBMA / transit network (§A.1.1 link type 2).
+    /// Broadcast / NBMA / transit network (section A.1.1 link type 2).
     pub const TRANSIT: u8 = 2;
 }
 
-/// One prefix advertised with a Prefix-SID (RFC 8665 §5: the Extended
+/// One prefix advertised with a Prefix-SID (RFC 8665 section 5: the Extended
 /// Prefix TLV + Prefix-SID sub-TLV pair).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SrPrefixAdvert {
-    /// RFC 7684 §2.1 route type: 1 = intra-area, 3 = inter-area,
+    /// RFC 7684 section 2.1 route type: 1 = intra-area, 3 = inter-area,
     /// 5 = external, 7 = NSSA.
     pub route_type: u8,
-    /// RFC 7684 §6 flags byte (A = 0x80 attach, N = 0x40 node).
+    /// RFC 7684 section 6 flags byte (A = 0x80 attach, N = 0x40 node).
     pub flags: u8,
-    /// The prefix (IPv4 — the AF byte is always 0 for OSPFv2).
+    /// The prefix (IPv4 - the AF byte is always 0 for OSPFv2).
     pub prefix: [u8; 4],
     /// Prefix length in bits.
     pub prefix_len: u8,
@@ -141,11 +141,11 @@ pub struct SrPrefixAdvert {
 }
 
 impl SrPrefixAdvert {
-    /// Encode the Extended Prefix TLV (RFC 7684 §2.1: Route Type,
+    /// Encode the Extended Prefix TLV (RFC 7684 section 2.1: Route Type,
     /// Prefix Length, AF, Flags, Address) with one Prefix-SID sub-TLV
-    /// (RFC 8665 §5: Flags, Reserved, MT-ID, Algorithm, 4-octet
+    /// (RFC 8665 section 5: Flags, Reserved, MT-ID, Algorithm, 4-octet
     /// SID/Index for the global shape). The descriptor field order is
-    /// load-bearing — FRR reads Prefix Length before Flags and an
+    /// load-bearing - FRR reads Prefix Length before Flags and an
     /// assert in its prefix math aborts the whole daemon on a swapped
     /// encoding (flushed out by the FRR interop lab).
     pub fn encode_ext_prefix_tlv(&self) -> Vec<u8> {
@@ -157,12 +157,12 @@ impl SrPrefixAdvert {
         value.push(0); // AF: 0 = IPv4 unicast
         value.push(self.flags);
         value.extend_from_slice(&self.prefix);
-        // Prefix-SID sub-TLV (RFC 8665 §5): type(2) len(8) flags(1)
+        // Prefix-SID sub-TLV (RFC 8665 section 5): type(2) len(8) flags(1)
         // reserved(1) mt-id(1) algorithm(1) sid/index(4).
         value.extend_from_slice(&SUBTLV_PREFIX_SID.to_be_bytes());
         value.extend_from_slice(&8u16.to_be_bytes());
         value.push(self.sid_flags);
-        value.push(0); // Reserved: zero on transmission (RFC 8665 §5)
+        value.push(0); // Reserved: zero on transmission (RFC 8665 section 5)
         value.push(0); // MT-ID 0 (default topology)
         value.push(self.algorithm);
         // V/L clear: a 4-octet index into the originator's SRGB.
@@ -182,11 +182,11 @@ impl SrPrefixAdvert {
     /// Decode one Extended Prefix TLV **value** (after the 4-byte TLV
     /// header). Returns `None` on truncation, a non-IPv4 AF, or a
     /// malformed prefix length. Sub-TLVs other than the Prefix-SID
-    /// are skipped per RFC 8665 §9 (unknown sub-TLVs are ignored);
-    /// a missing Prefix-SID sub-TLV is NOT an error — only the prefix
+    /// are skipped per RFC 8665 section 9 (unknown sub-TLVs are ignored);
+    /// a missing Prefix-SID sub-TLV is NOT an error - only the prefix
     /// descriptor is filled and `sid` stays `None`. The Prefix-SID
     /// value is a 4-octet index when its sub-TLV carries length 8 and
-    /// a 3-octet local label when it carries length 7 (RFC 8665 §5);
+    /// a 3-octet local label when it carries length 7 (RFC 8665 section 5);
     /// other lengths are ignored as malformed.
     pub fn decode_ext_prefix_tlv_value(
         value: &[u8],
@@ -220,7 +220,7 @@ impl SrPrefixAdvert {
                 return None;
             }
             if st == SUBTLV_PREFIX_SID {
-                // RFC 8665 §5: Flags, Reserved, MT-ID, Algorithm, then
+                // RFC 8665 section 5: Flags, Reserved, MT-ID, Algorithm, then
                 // the SID/Index/Label field (4 octets for an index, 3
                 // for a local label).
                 let parsed = match st_len {
@@ -247,7 +247,7 @@ impl SrPrefixAdvert {
                     sid = parsed;
                 }
             }
-            // Round up to the next 4-octet boundary (RFC 7684 §2.3:
+            // Round up to the next 4-octet boundary (RFC 7684 section 2.3:
             // sub-TLVs are padded).
             i += (st_len + 3) & !3;
         }
@@ -256,7 +256,7 @@ impl SrPrefixAdvert {
 }
 
 /// The prefix descriptor part of an Extended Prefix TLV (RFC 7684
-/// §2.1) — everything except the sub-TLVs.
+/// section 2.1) - everything except the sub-TLVs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SrPrefixAdvertCore {
     pub route_type: u8,
@@ -265,10 +265,10 @@ pub struct SrPrefixAdvertCore {
     pub prefix_len: u8,
 }
 
-/// A decoded Prefix-SID sub-TLV (RFC 8665 §5).
+/// A decoded Prefix-SID sub-TLV (RFC 8665 section 5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SrPrefixSidTlv {
-    /// Flags byte — see [`sid_flags`].
+    /// Flags byte - see [`sid_flags`].
     pub flags: u8,
     /// Topology ID (0 = default).
     pub mt_id: u8,
@@ -291,7 +291,7 @@ pub fn encode_ext_prefix_lsa_body(advert: &SrPrefixAdvert) -> Vec<u8> {
 /// (prefix, SID) pairs. TLVs other than Extended Prefix (type 1) are
 /// skipped; malformed Extended Prefix TLVs abort the decode (`None`).
 /// Extended Prefix Range TLVs (the mapping-server shape) are not
-/// surfaced here — use [`decode_ext_prefix_lsa_body_full`].
+/// surfaced here - use [`decode_ext_prefix_lsa_body_full`].
 pub fn decode_ext_prefix_lsa_body(
     body: &[u8],
 ) -> Option<Vec<(SrPrefixAdvertCore, Option<SrPrefixSidTlv>)>> {
@@ -305,8 +305,8 @@ pub fn decode_ext_prefix_lsa_body(
 }
 
 /// One decoded top-level TLV of an Extended Prefix Opaque LSA:
-/// either an Extended Prefix TLV (RFC 7684 §2.1) or an Extended
-/// Prefix Range TLV (RFC 8665 §4 — the SR Mapping Server carrier).
+/// either an Extended Prefix TLV (RFC 7684 section 2.1) or an Extended
+/// Prefix Range TLV (RFC 8665 section 4 - the SR Mapping Server carrier).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExtPrefixTlvAdvert {
     /// Extended Prefix TLV: one prefix descriptor + optional SID.
@@ -316,27 +316,27 @@ pub enum ExtPrefixTlvAdvert {
     Range(SrPrefixRangeCore, Option<SrPrefixSidTlv>),
 }
 
-/// The Extended Prefix Range TLV descriptor (RFC 8665 §4) — everything
+/// The Extended Prefix Range TLV descriptor (RFC 8665 section 4) - everything
 /// except the sub-TLVs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SrPrefixRangeCore {
     /// Prefix length in bits.
     pub prefix_len: u8,
     /// Number of prefixes covered by the advertisement (MUST NOT
-    /// exceed the prefix's address space, §4).
+    /// exceed the prefix's address space, section 4).
     pub range_size: u16,
-    /// Flags byte: IA (0x80) marks inter-area propagation (§4).
+    /// Flags byte: IA (0x80) marks inter-area propagation (section 4).
     pub flags: u8,
-    /// The base prefix (IPv4 — the AF byte is always 0 for OSPFv2).
+    /// The base prefix (IPv4 - the AF byte is always 0 for OSPFv2).
     pub prefix: [u8; 4],
 }
 
-/// Encode one **Extended Prefix Range TLV** (RFC 8665 §4, type 2 of
+/// Encode one **Extended Prefix Range TLV** (RFC 8665 section 4, type 2 of
 /// the Extended Prefix Opaque LSA): Prefix Length, AF, Range Size,
-/// Flags, Reserved, Prefix, then sub-TLVs — the Prefix-SID sub-TLV
+/// Flags, Reserved, Prefix, then sub-TLVs - the Prefix-SID sub-TLV
 /// carries the index assigned to the *first* prefix of the range and
 /// the M-flag (the advertisement comes from an SR Mapping Server,
-/// RFC 8665 §7.1 / RFC 8661 §3.2).
+/// RFC 8665 section 7.1 / RFC 8661 section 3.2).
 pub fn encode_ext_prefix_range_tlv(range: &SrPrefixRangeCore, sid: &SrPrefixSidTlv) -> Vec<u8> {
     if range.prefix_len > 32 {
         return Vec::new();
@@ -350,7 +350,7 @@ pub fn encode_ext_prefix_range_tlv(range: &SrPrefixRangeCore, sid: &SrPrefixSidT
     value.push(range.flags);
     value.extend_from_slice(&[0, 0, 0]); // Reserved: zero on transmission
     value.extend_from_slice(&range.prefix);
-    // Prefix-SID sub-TLV (RFC 8665 §5), M-flag set by the caller.
+    // Prefix-SID sub-TLV (RFC 8665 section 5), M-flag set by the caller.
     value.extend_from_slice(&SUBTLV_PREFIX_SID.to_be_bytes());
     value.extend_from_slice(&8u16.to_be_bytes());
     value.push(sid.flags);
@@ -426,9 +426,9 @@ pub fn decode_ext_prefix_range_tlv_value(
 }
 
 /// Decode an Extended Prefix Opaque LSA body into every top-level TLV
-/// it carries — Extended Prefix (type 1) *and* Extended Prefix Range
+/// it carries - Extended Prefix (type 1) *and* Extended Prefix Range
 /// (type 2) TLVs. Malformed Extended Prefix/Range TLVs abort the
-/// decode (`None`); other TLV types are skipped per RFC 8665 §9.
+/// decode (`None`); other TLV types are skipped per RFC 8665 section 9.
 pub fn decode_ext_prefix_lsa_body_full(body: &[u8]) -> Option<Vec<ExtPrefixTlvAdvert>> {
     let mut out = Vec::new();
     let mut i = 0;
@@ -458,7 +458,7 @@ pub fn decode_ext_prefix_lsa_body_full(body: &[u8]) -> Option<Vec<ExtPrefixTlvAd
 
 /// Build a complete area-scoped **Extended Prefix Opaque LSA** (LS
 /// type 10, Opaque Type 7) carrying one **Extended Prefix Range TLV**
-/// — the SR Mapping Server advertisement (RFC 8665 §4/§7.1). The
+/// -- the SR Mapping Server advertisement (RFC 8665 section 4/section 7.1). The
 /// Prefix-SID is emitted with the M-flag set and `sid` as the index
 /// of the range's first prefix. The LSA is finalized.
 pub fn originate_sr_prefix_range_lsa(
@@ -491,10 +491,10 @@ pub fn originate_sr_prefix_range_lsa(
 }
 
 /// Encode the body of the **area-scoped Router Information LSA** with
-/// the SR TLVs (RFC 8665 §3): SR-Algorithm (type 8, one byte per
-/// algorithm — lr originates algorithm 0, SPF) followed by the
-/// SID/Label Range TLV (RFC 8665 §3.2, type 9: 3-octet range size,
-/// reserved octet, then the §2.1 SID/Label Sub-TLV carrying the
+/// the SR TLVs (RFC 8665 section 3): SR-Algorithm (type 8, one byte per
+/// algorithm - lr originates algorithm 0, SPF) followed by the
+/// SID/Label Range TLV (RFC 8665 section 3.2, type 9: 3-octet range size,
+/// reserved octet, then the section 2.1 SID/Label Sub-TLV carrying the
 /// 32-bit first label of the range). `srgb_base` must be a valid
 /// MPLS label value (16..=1_048_575) and the range must fit under it.
 pub fn encode_ri_sr_lsa_body(srgb_base: u32, srgb_range: u32) -> Option<Vec<u8>> {
@@ -530,7 +530,7 @@ pub struct RiSrBlock {
 
 /// The SRGB a Router Information LSA advertises, once it passes the
 /// label-space bounds an SRGB must obey: the base is an MPLS label
-/// (RFC 8665 §3.1 — the SID/Label sub-TLV carries the *first label*
+/// (RFC 8665 section 3.1 - the SID/Label sub-TLV carries the *first label*
 /// of the range), so it sits in the unreserved label space
 /// `16..=1048575`, and the whole advertised range fits the space
 /// (`base + range - 1 <= 1048575`, the same rule the local
@@ -539,7 +539,7 @@ pub struct RiSrBlock {
 /// lower bound sits outside `MPLS_LABEL_UNRESERVED_MIN..MPLS_LABEL_MAX`
 /// and the node keeps resolving no labels).
 ///
-/// `None` — no usable SRGB — for anything outside the space: a base
+/// `None` - no usable SRGB - for anything outside the space: a base
 /// near `u32::MAX` is not merely unusual, it makes every
 /// `base + index` resolution wrap past `u32` (a debug-build panic on
 /// the resolution paths) and every resolved label sit outside the
@@ -563,7 +563,7 @@ fn valid_srgb(base: u32, range: u32) -> Option<RiSrBlock> {
 /// Decode the SR TLVs of a Router Information LSA body. Returns
 /// `None` on malformed TLVs; a body without both the SR-Algorithm and
 /// the SID/Label Range TLV yields `Ok(None)` (the node is not an SR
-/// node — per RFC 8665 §3.2 the advertised range is what makes the
+/// node - per RFC 8665 section 3.2 the advertised range is what makes the
 /// node SR-capable). An SRGB outside the MPLS label space yields the
 /// same `Ok(None)` (see [`valid_srgb`]): the node contributes no
 /// SRGB, so no label resolves through it.
@@ -584,9 +584,9 @@ pub fn decode_ri_sr_lsa_body(body: &[u8]) -> Option<Option<RiSrBlock>> {
                 algorithm = body[i..i + tlv_len].contains(&0);
             }
             TLV_SRGB if tlv_len >= 4 => {
-                // RFC 8665 §3.2: range size (3 octets) + reserved (1),
-                // then sub-TLVs; the SID/Label Sub-TLV (§2.1, type 1)
-                // carries the first label — a 4-octet value, or a
+                // RFC 8665 section 3.2: range size (3 octets) + reserved (1),
+                // then sub-TLVs; the SID/Label Sub-TLV (section 2.1, type 1)
+                // carries the first label - a 4-octet value, or a
                 // 3-octet value using the 20 rightmost bits.
                 let range = u32::from_be_bytes([0, body[i], body[i + 1], body[i + 2]]);
                 let mut j = i + 4;
@@ -626,12 +626,12 @@ pub fn decode_ri_sr_lsa_body(body: &[u8]) -> Option<Option<RiSrBlock>> {
 }
 
 /// The remote label for a prefix advertised with a global Prefix-SID:
-/// the originator's SRGB base + the SID index (RFC 8665 §5 / RFC 8402
-/// §3.1.1). `None` when the index falls outside the originator's
+/// the originator's SRGB base + the SID index (RFC 8665 section 5 / RFC 8402
+/// section 3.1.1). `None` when the index falls outside the originator's
 /// advertised range (the mapping is unusable), the SID carries the
-/// V flag (absolute/local — the global mapping does not apply), or
+/// V flag (absolute/local - the global mapping does not apply), or
 /// the sum is not representable (an SRGB outside the MPLS label
-/// space — the LSDB path rejects those at decode, but the block is a
+/// space - the LSDB path rejects those at decode, but the block is a
 /// public type an embedder can hand in directly, so the arithmetic
 /// stays checked: refused, never wrapped).
 pub fn remote_label(originator_srgb: &RiSrBlock, sid_tlv: &SrPrefixSidTlv) -> Option<u32> {
@@ -645,37 +645,37 @@ pub fn remote_label(originator_srgb: &RiSrBlock, sid_tlv: &SrPrefixSidTlv) -> Op
 }
 
 /// One link advertised inside an Extended Link Opaque LSA (RFC 7684
-/// §3.1): the descriptor the Adj-SID sub-TLVs hang off.
+/// section 3.1): the descriptor the Adj-SID sub-TLVs hang off.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SrLinkAdvert {
-    /// RFC 7684 §3.1 link type — [`link_type::POINT_TO_POINT`] or
+    /// RFC 7684 section 3.1 link type - [`link_type::POINT_TO_POINT`] or
     /// [`link_type::TRANSIT`]. Unknown types are preserved verbatim
     /// (their sub-TLVs decode the same way).
     pub link_type: u8,
     /// Link ID: the neighbour's Router ID on a p2p link, the DR's
-    /// interface address on a transit network (§3.1 / RFC 2328
-    /// §A.4.2).
+    /// interface address on a transit network (section 3.1 / RFC 2328
+    /// section A.4.2).
     pub link_id: [u8; 4],
     /// Link Data: this router's interface address on the link.
     pub link_data: [u8; 4],
 }
 
-/// One decoded Adj-SID / LAN Adj-SID sub-TLV (RFC 8665 §6.1 / §6.2).
-/// The two shapes differ only by the LAN variant's extra neighbour
-/// Router ID; `neighbor_id` is `Some` for LAN Adj-SIDs.
+/// One decoded Adj-SID / LAN Adj-SID sub-TLV (RFC 8665 section 6.1 / section
+/// 6.2). The two shapes differ only by the LAN variant's extra neighbour Router
+/// ID; `neighbor_id` is `Some` for LAN Adj-SIDs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SrAdjSidTlv {
-    /// Flags byte — see [`adj_flags`].
+    /// Flags byte - see [`adj_flags`].
     pub flags: u8,
     /// Topology ID (0 = default).
     pub mt_id: u8,
-    /// Load-balancing weight (RFC 8402 §2).
+    /// Load-balancing weight (RFC 8402 section 2).
     pub weight: u8,
     /// The SID: an absolute label when V/L are set, otherwise an
     /// index into the originator's SRGB.
     pub sid: u32,
     /// LAN Adj-SID only: the Router ID of the neighbour the SID
-    /// steers traffic to (RFC 8665 §6.2).
+    /// steers traffic to (RFC 8665 section 6.2).
     pub neighbor_id: Option<[u8; 4]>,
 }
 
@@ -687,8 +687,8 @@ impl SrAdjSidTlv {
     }
 
     /// Resolve the MPLS label against the originator's SRGB: V/L set
-    /// means the SID *is* the label (local significance — Adj-SIDs are
-    /// SRLB labels, RFC 8665 §6.1); V/L clear resolves
+    /// means the SID *is* the label (local significance - Adj-SIDs are
+    /// SRLB labels, RFC 8665 section 6.1); V/L clear resolves
     /// `srgb_base + index` with the range guard of
     /// [`remote_label`]. `None` when the index falls outside the
     /// advertised range or the sum is not representable (the same
@@ -703,8 +703,8 @@ impl SrAdjSidTlv {
         originator_srgb.srgb_base.checked_add(self.sid)
     }
 
-    /// Encode the sub-TLV (RFC 8665 §6.1 for `neighbor_id == None`,
-    /// §6.2 for the LAN shape): Flags, Reserved, MT-ID, Weight,
+    /// Encode the sub-TLV (RFC 8665 section 6.1 for `neighbor_id == None`,
+    /// section 6.2 for the LAN shape): Flags, Reserved, MT-ID, Weight,
     /// [Neighbour ID,] SID/Index/Label. V/L set emits the 3-octet
     /// label shape (length 7/11 + one pad octet so the value stays
     /// 4-aligned); V/L clear emits the 4-octet index shape
@@ -722,7 +722,7 @@ impl SrAdjSidTlv {
         out.extend_from_slice(&st.to_be_bytes());
         out.extend_from_slice(&(body_len as u16).to_be_bytes());
         out.push(self.flags);
-        out.push(0); // Reserved: zero on transmission (RFC 8665 §6.1)
+        out.push(0); // Reserved: zero on transmission (RFC 8665 section 6.1)
         out.push(self.mt_id);
         out.push(self.weight);
         if let Some(rid) = self.neighbor_id {
@@ -730,7 +730,7 @@ impl SrAdjSidTlv {
         }
         if label_shape {
             // 3-octet label in the 20 rightmost bits + one pad octet
-            // (the length field excludes padding per RFC 7684 §2.3).
+            // (the length field excludes padding per RFC 7684 section 2.3).
             out.extend_from_slice(&self.sid.to_be_bytes()[1..4]);
             out.push(0);
         } else {
@@ -740,10 +740,10 @@ impl SrAdjSidTlv {
     }
 }
 
-/// Encode one **Extended Link TLV** (RFC 7684 §3.1): Link Type (1),
+/// Encode one **Extended Link TLV** (RFC 7684 section 3.1): Link Type (1),
 /// Reserved (3), Link ID (4), Link Data (4), then the adjacency SID
 /// sub-TLVs. The TLV length excludes the final 4-alignment padding
-/// (RFC 7684 §2.3).
+/// (RFC 7684 section 2.3).
 pub fn encode_ext_link_tlv(advert: &SrLinkAdvert, sids: &[SrAdjSidTlv]) -> Vec<u8> {
     let mut value = Vec::with_capacity(12 + sids.iter().map(|s| s.encode().len()).sum::<usize>());
     value.push(advert.link_type);
@@ -767,8 +767,8 @@ pub fn encode_ext_link_tlv(advert: &SrLinkAdvert, sids: &[SrAdjSidTlv]) -> Vec<u
 /// Decode one Extended Link TLV **value** (after the 4-byte TLV
 /// header) into its descriptor plus the adjacency SID sub-TLVs.
 /// Returns `None` on truncation; unknown sub-TLVs are skipped per
-/// RFC 8665 §9; Adj-SID sub-TLVs with malformed lengths are ignored
-/// (the descriptor still decodes — a link without a usable SID maps
+/// RFC 8665 section 9; Adj-SID sub-TLVs with malformed lengths are ignored
+/// (the descriptor still decodes - a link without a usable SID maps
 /// to no segment).
 pub fn decode_ext_link_tlv_value(value: &[u8]) -> Option<(SrLinkAdvert, Vec<SrAdjSidTlv>)> {
     if value.len() < 12 {
@@ -790,9 +790,9 @@ pub fn decode_ext_link_tlv_value(value: &[u8]) -> Option<(SrLinkAdvert, Vec<SrAd
         }
         let body = &value[i..i + st_len];
         if st == SUBTLV_ADJ_SID || st == SUBTLV_LAN_ADJ_SID {
-            // RFC 8665 §6.1: Flags, Reserved, MT-ID, Weight,
-            // SID/Index/Label — 4 octets for an index (length 8), 3
-            // for a local label (length 7). LAN Adj-SID (§6.2) adds
+            // RFC 8665 section 6.1: Flags, Reserved, MT-ID, Weight,
+            // SID/Index/Label - 4 octets for an index (length 8), 3
+            // for a local label (length 7). LAN Adj-SID (section 6.2) adds
             // the 4-octet Neighbour ID (lengths 12 / 11). Other
             // lengths are ignored as malformed.
             match (st, st_len) {
@@ -818,7 +818,7 @@ pub fn decode_ext_link_tlv_value(value: &[u8]) -> Option<(SrLinkAdvert, Vec<SrAd
     Some((advert, sids))
 }
 
-/// The SID/Index/Label field (RFC 8665 §2.1/§5): 4 bytes for an
+/// The SID/Index/Label field (RFC 8665 section 2.1/section 5): 4 bytes for an
 /// index, the 3 rightmost of 4 bytes for a label (the field is
 /// followed by the sub-TLV's 4-alignment pad).
 fn read_sid_field(bytes: &[u8]) -> u32 {
@@ -833,7 +833,7 @@ fn read_sid_field(bytes: &[u8]) -> u32 {
 /// one Extended Link TLV per advertised link, each carrying its
 /// adjacency SID sub-TLVs. (lr originates one LSA per interface so a
 /// single adjacency change only re-floods that interface's LSA;
-/// RFC 7684 §3 allows several TLVs per LSA.)
+/// RFC 7684 section 3 allows several TLVs per LSA.)
 pub fn encode_ext_link_lsa_body(links: &[(SrLinkAdvert, Vec<SrAdjSidTlv>)]) -> Vec<u8> {
     let mut out = Vec::new();
     for (advert, sids) in links {
@@ -867,7 +867,7 @@ pub fn decode_ext_link_lsa_body(body: &[u8]) -> Option<Vec<(SrLinkAdvert, Vec<Sr
 /// Build a complete area-scoped **Extended Link Opaque LSA** (LS type
 /// 10, Opaque Type 8) for one interface's adjacencies. `opaque_index`
 /// keys the LSA (the Opaque ID; a stable per-interface slot keeps
-/// re-origination idempotent). The LSA is finalized (length + §C.4
+/// re-origination idempotent). The LSA is finalized (length + section C.4
 /// checksum).
 pub fn originate_sr_link_lsa(
     router_id: u32,
@@ -902,7 +902,7 @@ pub fn originate_sr_link_lsa(
 /// disambiguates several prefix LSAs from the same router (it becomes
 /// the Opaque ID; FRR keys its SRDB on (advertising router, opaque
 /// ID) pairs, so a stable per-prefix index keeps re-origination
-/// idempotent). The LSA is finalized (length + §C.4 checksum).
+/// idempotent). The LSA is finalized (length + section C.4 checksum).
 pub fn originate_sr_prefix_lsa(
     router_id: u32,
     advert: &SrPrefixAdvert,

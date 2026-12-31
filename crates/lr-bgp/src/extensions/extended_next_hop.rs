@@ -7,9 +7,9 @@
 //!
 //! # Capability
 //!
-//! Capability code 5 (RFC 5549 §4, obsoleted for NLRI encoding by
-//! RFC 8950 §4). The value is a sequence of 6-byte tuples
-//! `<NLRI AFI:2, NLRI SAFI:2, Nexthop AFI:2>` — the SAFI is two octets
+//! Capability code 5 (RFC 5549 section 4, obsoleted for NLRI encoding by
+//! RFC 8950 section 4). The value is a sequence of 6-byte tuples
+//! `<NLRI AFI:2, NLRI SAFI:2, Nexthop AFI:2>` - the SAFI is two octets
 //! on the wire (real SAFI values are < 256, so the high byte is zero;
 //! BIRD writes a reserved zero byte in the same position and the two
 //! forms are byte-identical). A tuple `(1, 1, 2)` therefore says "I can
@@ -18,7 +18,7 @@
 //! # Negotiation
 //!
 //! Both speakers must advertise the same tuple for it to take effect
-//! (RFC 5549 §4: "a BGP speaker ... SHALL only advertise to a peer ...
+//! (RFC 5549 section 4: "a BGP speaker ... SHALL only advertise to a peer ...
 //! next-hop addresses whose AFI was advertised by the peer via the
 //! capability"). [`negotiated_tuples`] returns the intersection.
 //!
@@ -27,21 +27,21 @@
 //! Once `(1, 1, 2)` is negotiated:
 //!
 //! - Inbound: an IPv4-NLRI UPDATE whose next hop is IPv6 carries it in
-//!   MP_REACH_NLRI (RFC 8950 §3: AFI = 1, SAFI = 1, a 16- or 32-byte
+//!   MP_REACH_NLRI (RFC 8950 section 3: AFI = 1, SAFI = 1, a 16- or 32-byte
 //!   next-hop address), which decodes as the route's next hop. The
 //!   16-byte form carries a single IPv6 address, classified by the
 //!   address (an fe80::/10 next hop is Link-Local-only); the 32-byte
-//!   form is the RFC 2545 §3 global + link-local pair, and an
+//!   form is the RFC 2545 section 3 global + link-local pair, and an
 //!   unspecified or link-local first slot forwards via the link-local
 //!   second slot. An IPv6 next hop that arrives without the tuple
 //!   negotiated is a mismatched address family: the FSM treats every
-//!   route the message advertises as withdrawn (RFC 7606 §2) while the
+//!   route the message advertises as withdrawn (RFC 7606 section 2) while the
 //!   session stays up. A 16-byte well-known NEXT_HOP attribute is not
-//!   a valid wire form for the family — the inbound validator treats
-//!   it as malformed (RFC 7606 §2 treat-as-withdraw).
+//!   a valid wire form for the family - the inbound validator treats
+//!   it as malformed (RFC 7606 section 2 treat-as-withdraw).
 //! - Outbound: when the negotiated next hop for an IPv4-unicast route
 //!   is IPv6, the route is carried by MP_REACH_NLRI (AFI = 1, SAFI = 1)
-//!   with a 16-byte IPv6 next-hop — the interoperable form; a 16-byte
+//!   with a 16-byte IPv6 next-hop - the interoperable form; a 16-byte
 //!   well-known NEXT_HOP is never emitted.
 
 use lr_core::nlri::NlriFamily;
@@ -61,7 +61,7 @@ pub struct ExtNextHopTuple {
 }
 
 impl ExtNextHopTuple {
-    /// The canonical "IPv4 over IPv6" tuple `(1, 1, 2)` — the only
+    /// The canonical "IPv4 over IPv6" tuple `(1, 1, 2)` - the only
     /// combination BIRD, FRR and Cisco commonly negotiate today.
     pub const IPV4_OVER_IPV6: Self = Self {
         nlri_afi: 1,
@@ -90,7 +90,7 @@ impl ExtNextHopTuple {
 /// actually speaks (IPv4 unicast is admitted unconditionally here;
 /// `default_ipv4_unicast` gates NLRI processing in the FSM, not this
 /// advertisement helper; MP-BGP families come from `cfg.mp_families`).
-/// Tuples for unspoken families are dropped — advertising them would
+/// Tuples for unspoken families are dropped - advertising them would
 /// mislead the peer.
 pub fn advertised_tuples(cfg: &PeerConfig) -> Vec<ExtNextHopTuple> {
     let mut out = Vec::new();
@@ -107,7 +107,7 @@ pub fn advertised_tuples(cfg: &PeerConfig) -> Vec<ExtNextHopTuple> {
 }
 
 /// Effective tuples after OPEN negotiation: only those the peer also
-/// advertised survive (RFC 5549 §4). The peer's tuples are decoded from
+/// advertised survive (RFC 5549 section 4). The peer's tuples are decoded from
 /// its OPEN capability value.
 pub fn negotiated_tuples(
     cfg: &PeerConfig,
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn advertises_only_spoken_families() {
-        // IPv4 unicast is always spoken — tuple survives.
+        // IPv4 unicast is always spoken - tuple survives.
         let c = cfg(&[(1, 1, 2)]);
         let t = advertised_tuples(&c);
         assert_eq!(t, vec![ExtNextHopTuple::IPV4_OVER_IPV6]);
@@ -153,7 +153,7 @@ mod tests {
         // IPv6 unicast requires the MP-BGP family to be configured.
         let mut c = cfg(&[(1, 1, 2)]);
         c.mp_families = vec![NlriFamily::IPV6_UNICAST];
-        // (2, 1, 2) is IPv6-over-IPv6 — unusual but valid on the wire.
+        // (2, 1, 2) is IPv6-over-IPv6 - unusual but valid on the wire.
         c.extended_next_hop.push((2, 1, 2));
         let t = advertised_tuples(&c);
         assert!(t.contains(&ExtNextHopTuple::IPV4_OVER_IPV6));
@@ -161,22 +161,23 @@ mod tests {
 
         // A tuple for a family we do not speak is filtered out.
         let mut c = cfg(&[(1, 1, 2)]);
-        c.extended_next_hop.push((1, 128, 2)); // MPLS VPN — not configured
+        c.extended_next_hop.push((1, 128, 2)); // MPLS VPN - not configured
         let t = advertised_tuples(&c);
         assert_eq!(t, vec![ExtNextHopTuple::IPV4_OVER_IPV6]);
     }
 
-    /// RFC 5549 §4: both speakers must advertise a tuple for it to be usable.
+    /// RFC 5549 section 4: both speakers must advertise a tuple for it to be
+    /// usable.
     #[test]
     fn negotiation_keeps_intersection_only() {
         let c = cfg(&[(1, 1, 2)]);
-        // Peer offers the same tuple — survives.
+        // Peer offers the same tuple - survives.
         let n = negotiated_tuples(&c, &[ExtNextHopTuple::IPV4_OVER_IPV6]);
         assert_eq!(n, vec![ExtNextHopTuple::IPV4_OVER_IPV6]);
-        // Peer offers nothing — empty intersection.
+        // Peer offers nothing - empty intersection.
         let n = negotiated_tuples(&c, &[]);
         assert!(n.is_empty());
-        // Peer offers a different tuple — filtered.
+        // Peer offers a different tuple - filtered.
         let n = negotiated_tuples(&c, &[ExtNextHopTuple::new(2, 1, 2)]);
         assert!(n.is_empty());
     }

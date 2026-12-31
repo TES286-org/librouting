@@ -1,11 +1,11 @@
-//! Windows end-to-end test for `lrctl` ↔ `lr-daemon` over a named pipe
-//! (issue #43: the runtime API was inconsistent across the CLI binaries —
+//! Windows end-to-end test for `lrctl` <-> `lr-daemon` over a named pipe
+//! (issue #43: the runtime API was inconsistent across the CLI binaries -
 //! `lr-daemon` listened on a named pipe, `lrctl` had no client transport).
 //!
 //! Mirrors `tests/lrctl.rs`'s shape: spawn the real `lr-daemon` binary
 //! with `--api-socket`, wait for the "runtime API on" marker, then run
 //! the real `lrctl` binary as a subprocess and assert its stdout. The
-//! only difference is the transport — a named pipe (`\\.\pipe\…`)
+//! only difference is the transport - a named pipe (`\\.\pipe\...`)
 //! instead of a Unix domain socket.
 //!
 //! Runs on the windows-2022 CI leg of the "Native" matrix.
@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 const DAEMON: &str = env!("CARGO_BIN_EXE_lr-daemon");
 const LRCTL: &str = env!("CARGO_BIN_EXE_lrctl");
 
-/// `DETACHED_PROCESS` (win32) — the daemon is created without a
+/// `DETACHED_PROCESS` (win32) - the daemon is created without a
 /// console, so NO console events (`CTRL_C`, `CTRL_BREAK`,
 /// `CTRL_CLOSE`, `CTRL_LOGOFF`, `CTRL_SHUTDOWN`) reach it at all.
 /// `CREATE_NEW_PROCESS_GROUP` alone blocks `CTRL_C` but NOT
@@ -38,12 +38,12 @@ const LRCTL: &str = env!("CARGO_BIN_EXE_lrctl");
 /// daemon's `SetConsoleCtrlHandler` registration is a no-op (no
 /// console to deliver events from), and `signal::init()` still
 /// succeeds (the Win32 call accepts a handler even without a
-/// console attached — tested on the windows-2022 CI runner). The
+/// console attached - tested on the windows-2022 CI runner). The
 /// daemon's own graceful-shutdown path is still reachable through
 /// the `lrctl shutdown` command the test drives explicitly, which
 /// is the path under test.
 const DETACHED_PROCESS: u32 = 0x00000008;
-/// `CREATE_NEW_PROCESS_GROUP` (win32) — kept as a belt-and-braces
+/// `CREATE_NEW_PROCESS_GROUP` (win32) - kept as a belt-and-braces
 /// complement to `DETACHED_PROCESS`: even if a future Windows update
 /// changes `DETACHED_PROCESS`'s console-event suppression, the new
 /// process group still blocks `CTRL_C`.
@@ -52,7 +52,7 @@ const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
 /// A unique pipe name for one test. Named pipes live in a flat kernel
 /// namespace, so the name must not collide with a parallel test or a
 /// stale instance from a previous run. The PID + counter suffix is
-/// enough — the daemon closes its end on exit, and the name is reused
+/// enough - the daemon closes its end on exit, and the name is reused
 /// only within this process.
 fn unique_pipe(tag: &str) -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -145,7 +145,7 @@ impl Daemon {
     /// detached process can still receive those through the
     /// `SetConsoleCtrlHandler` registration the daemon installs in
     /// `signal::init`). The daemon's `wait_for_shutdown` loop notices
-    /// the pending signal within 100 ms and tears down — the test's
+    /// the pending signal within 100 ms and tears down - the test's
     /// `lrctl shutdown` then races the teardown and fails.
     fn is_alive(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(None))
@@ -191,7 +191,7 @@ fn lrctl(args: &[&str]) -> (bool, String, String) {
 /// ~50 ms gap between `ConnectNamedPipe` returning and the next pipe
 /// instance being created (`CreateNamedPipeW`). A client that
 /// connects in that gap sees `ERROR_PIPE_BUSY`, which the client
-/// transport already retries internally with a 5 s deadline — but
+/// transport already retries internally with a 5 s deadline - but
 /// other transient errors (a server thread that has not finished
 /// dropping its BufWriter, a pipe instance that the kernel has
 /// already torn down on the server side, `CreateNamedPipeW` briefly
@@ -204,7 +204,7 @@ fn lrctl(args: &[&str]) -> (bool, String, String) {
 fn lrctl_shutdown_with_retry(pipe: &str) -> (bool, String, String) {
     let mut last = (false, String::new(), String::new());
     // Five attempts with 250 ms gaps gives a ~1.25 s total window for
-    // the server to recycle the pipe instance — enough for a loaded
+    // the server to recycle the pipe instance - enough for a loaded
     // Windows CI runner where the kernel's pipe teardown is slower
     // than on a local dev machine. The previous 3-attempt / 200 ms
     // window (~600 ms) was occasionally too tight under coverage or
@@ -237,7 +237,7 @@ fn lrctl_status_round_trips_over_named_pipe() {
     // `mut` so the `Daemon::is_alive` helper (which wraps
     // `Child::try_wait`, a `&mut self` method on `std::process::Child`)
     // can borrow the daemon mutably without moving out of `d`. The
-    // later `d.wait_exit()` calls consume `d` — the `mut` binding is
+    // later `d.wait_exit()` calls consume `d` - the `mut` binding is
     // compatible with that, and every other use of `d` in this test
     // is a shared `&self` borrow (`d.wait_log`, `&d.log`).
     let mut d = Daemon::spawn(
@@ -269,14 +269,14 @@ fn lrctl_status_round_trips_over_named_pipe() {
     );
     // The Loc-RIB total (`rib-entries N`) is host-dependent: the
     // daemon also installs connected routes from the kernel
-    // interface enumeration (`install_connected` — BIRD `protocol
+    // interface enumeration (`install_connected` - BIRD `protocol
     // direct` / FRR `redistribute connected` parity). A Windows CI
     // runner with non-loopback UP interfaces (the GitHub Actions
     // `windows-latest` image carries several virtual / Hyper-V
     // adapters) contributes one extra `proto=direct` route per UP
     // interface, so the total is N + 1 + (extra UP interfaces).
     // Assert the BGP-originated network is present via `show routes
-    // count`'s per-protocol breakdown instead of the exact total —
+    // count`'s per-protocol breakdown instead of the exact total -
     // same shape `lrctl.rs` and `daemon_runtime.rs` already use.
     let (ok_count, count_stdout, count_stderr) =
         lrctl(&["--socket", &pipe, "show", "routes", "count"]);
@@ -303,7 +303,7 @@ fn lrctl_status_round_trips_over_named_pipe() {
     );
     // The shared `write_routes` renderer (the same JSON the Unix
     // socket transport emits, pinned in `tests/lrctl.rs`) carries
-    // the origin attribute in the tail — `label` is no longer the
+    // the origin attribute in the tail - `label` is no longer the
     // last field.
     assert_eq!(
         stdout.trim(),
@@ -329,7 +329,7 @@ fn lrctl_status_round_trips_over_named_pipe() {
     assert!(stdout.contains("(no routes)"), "{stdout}");
     assert!(stderr.is_empty(), "{stderr}");
 
-    // Clean up via `lrctl shutdown` — exercises the shutdown path
+    // Clean up via `lrctl shutdown` - exercises the shutdown path
     // too. The shutdown round-trip has been racy on the Windows
     // named-pipe transport (server-side `ConnectNamedPipe` and
     // `CreateNamedPipeW` are not atomic); the retry helper absorbs a
@@ -342,7 +342,7 @@ fn lrctl_status_round_trips_over_named_pipe() {
     // and needs the log to diagnose.
     let (ok, stdout, stderr) = lrctl_shutdown_with_retry(&pipe);
     let daemon_log = std::fs::read_to_string(&d.log).unwrap_or_default();
-    // The last 25 lines (a slice tail — `Lines` is not
+    // The last 25 lines (a slice tail - `Lines` is not
     // `ExactSizeIterator`, so the reverse-take-reverse iterator chain
     // does not type-check).
     let daemon_lines: Vec<&str> = daemon_log.lines().collect();
@@ -350,7 +350,7 @@ fn lrctl_status_round_trips_over_named_pipe() {
 
     if !ok && !d.is_alive() {
         // The daemon tore itself down before `lrctl shutdown` could
-        // connect — the pipe is gone, so `lrctl` reports
+        // connect - the pipe is gone, so `lrctl` reports
         // `CreateFileW failed (error 2)`, but the test's cleanup
         // goal (the daemon is shut down) is achieved. The
         // windows-latest CI leg records this flake when nextest's
@@ -361,7 +361,7 @@ fn lrctl_status_round_trips_over_named_pipe() {
         // 100 ms `wait_for_shutdown` poll tears the daemon down
         // before the test reaches this step. The status and
         // `show routes count` round-trips above already exercised
-        // the named-pipe transport — they passed — so the test's
+        // the named-pipe transport - they passed - so the test's
         // reason for existing is satisfied; the shutdown call here
         // was the cleanup path. Verify the daemon exited cleanly
         // (a non-zero exit would point at a real crash, not a

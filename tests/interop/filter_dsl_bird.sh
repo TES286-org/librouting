@@ -11,14 +11,14 @@
 #   - ROA validation (roa.state == "invalid" then reject),
 # behaves correctly against BIRD 2.
 #
-#   lr-daemon (AS64512, filter DSL, roa_validate = true) — connector
+#   lr-daemon (AS64512, filter DSL, roa_validate = true) - connector
 #        v TCP on 127.0.0.1
 #   BIRD 2 (AS64513, export 198.51.100.0/24 + 203.0.113.0/24)
 #
 # Success criteria:
 #   1. The 198.51.100.0/24 route (matching the filter's prefix-set,
 #      Valid per ROA) is accepted.
-#   2. The 203.0.113.0/24 route (Invalid per ROA — covered but
+#   2. The 203.0.113.0/24 route (Invalid per ROA - covered but
 #      wrong origin AS) is rejected via ROA validation.
 #   3. lr-daemon prints filters: 1 compiled, 1 import / 0 export
 #      bindings and roa: 2 inline entries, validate=true on startup.
@@ -61,7 +61,7 @@ OUT=/tmp/lr_bird_filter_interop
 rm -rf "$OUT"; mkdir -p "$OUT"
 
 # BIRD config: export 198.51.100.0/24 (authorized by ROA) and
-# 203.0.113.0/24 (NOT authorized — should be rejected by ROA).
+# 203.0.113.0/24 (NOT authorized - should be rejected by ROA).
 cat >"$OUT/bird.conf" <<EOF
 # BIRD 2 configuration for the filter-DSL interop test.
 log "$OUT/bird.log" all;
@@ -95,7 +95,7 @@ EOF
 
 # lr-daemon config: ROA validation enabled, filter DSL attached.
 # The native dialect embeds the filter body verbatim between the
-# filter block's braces — no `\"` escaping dance (the TOML spelling
+# filter block's braces - no `\"` escaping dance (the TOML spelling
 # had to escape every inner quote in its body string).
 FILTER_BODY='if roa.state == "invalid" then { reject; } if net ~ 198.51.100.0/24 then { bgp.local_pref = 200; bgp.communities += [ 64512:100 ]; accept; } accept;'
 {

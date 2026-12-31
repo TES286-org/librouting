@@ -9,7 +9,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -43,7 +43,7 @@ pub extern "C" fn lr_bgp_cap_code_from_wire(wire: u8) -> u8 {
     guarded(|| CapabilityCode::from_u8(wire).to_u8(), 0)
 }
 
-/// Construct a Four-Octet AS capability (RFC 6793 §4) carrying the
+/// Construct a Four-Octet AS capability (RFC 6793 section 4) carrying the
 /// given ASN. Returns an opaque `lr_bgp_capability_t` handle.
 #[no_mangle]
 pub extern "C" fn lr_bgp_cap_four_octet_as(asn: u32) -> lr_bgp_capability_t {
@@ -149,7 +149,7 @@ pub unsafe extern "C" fn lr_bgp_cap_as_four_octet(cap: lr_bgp_capability_t) -> u
     )
 }
 
-/// Construct a Multiprotocol capability (RFC 4760 §4) carrying the
+/// Construct a Multiprotocol capability (RFC 4760 section 4) carrying the
 /// given AFI/SAFI tuple. Returns an opaque `lr_bgp_capability_t`
 /// handle.
 #[no_mangle]
@@ -160,7 +160,7 @@ pub extern "C" fn lr_bgp_cap_multiprotocol(afi: u16, safi: u8) -> lr_bgp_capabil
     )
 }
 
-/// For a Multiprotocol capability (RFC 4760 §4), read the AFI/SAFI
+/// For a Multiprotocol capability (RFC 4760 section 4), read the AFI/SAFI
 /// pair. Writes the AFI to `*out_afi` and the SAFI to `*out_safi`
 /// and returns 1 when the capability is a Multiprotocol one; returns
 /// 0 on a NULL handle, NULL out-pointers, or a non-Multiprotocol
@@ -198,11 +198,11 @@ pub unsafe extern "C" fn lr_bgp_cap_as_multiprotocol(
     )
 }
 
-/// Construct an Extended Next-Hop capability (RFC 5549 §4) carrying
+/// Construct an Extended Next-Hop capability (RFC 5549 section 4) carrying
 /// the given list of `(nlri_afi, nlri_safi, nexthop_afi)` tuples.
 /// Each tuple says "NLRI of family (nlri_afi, nlri_safi) may be
 /// resolved over a nexthop of family nexthop_afi". A typical tuple
-/// is `(1, 1, 2)` — IPv4 unicast over an IPv6 nexthop.
+/// is `(1, 1, 2)` - IPv4 unicast over an IPv6 nexthop.
 ///
 /// `tuples` points to `count` `lr_bgp_ext_next_hop_tuple_t` entries.
 /// Returns an opaque `lr_bgp_capability_t` handle, or NULL on a
@@ -235,7 +235,7 @@ pub unsafe extern "C" fn lr_bgp_cap_extended_next_hop(
     )
 }
 
-/// One Extended Next-Hop tuple (RFC 5549 §4): the NLRI AFI/SAFI
+/// One Extended Next-Hop tuple (RFC 5549 section 4): the NLRI AFI/SAFI
 /// pair and the nexthop AFI. Used by
 /// [`lr_bgp_cap_extended_next_hop`] to build a capability from a
 /// flat C array without round-tripping through individual handles.
@@ -250,7 +250,7 @@ pub struct lr_bgp_ext_next_hop_tuple_t {
     pub nexthop_afi: u16,
 }
 
-/// For an Extended Next-Hop capability (RFC 5549 §4), return the
+/// For an Extended Next-Hop capability (RFC 5549 section 4), return the
 /// number of `(nlri_afi, nlri_safi, nexthop_afi)` tuples it carries.
 /// Returns 0 on a NULL handle or a non-Extended-Next-Hop capability.
 ///
@@ -271,7 +271,7 @@ pub unsafe extern "C" fn lr_bgp_cap_extended_next_hop_len(cap: lr_bgp_capability
     )
 }
 
-/// For an Extended Next-Hop capability (RFC 5549 §4), copy the
+/// For an Extended Next-Hop capability (RFC 5549 section 4), copy the
 /// `(nlri_afi, nlri_safi, nexthop_afi)` tuples into the caller-
 /// supplied buffer. Each tuple occupies one
 /// `lr_bgp_ext_next_hop_tuple_t`. Returns the number of tuples
@@ -318,7 +318,7 @@ pub unsafe extern "C" fn lr_bgp_cap_extended_next_hop_tuples(
 /// Returns an opaque `lr_bgp_capability_t` handle. The wire code is
 /// the IANA `CapabilityCode` value; `value` points to `value_len`
 /// bytes of capability-specific data (NULL + 0 length is legal and
-/// produces a zero-value capability — used by Route Refresh, code 2).
+/// produces a zero-value capability - used by Route Refresh, code 2).
 ///
 /// # Safety
 /// `value` (when `value_len > 0`) must point to `value_len` readable
@@ -360,7 +360,7 @@ pub unsafe extern "C" fn lr_bgp_cap_free(cap: lr_bgp_capability_t) {
         (),
     )
 }
-// ---- Capability-set wire helpers (RFC 5492 §3) ----
+// ---- Capability-set wire helpers (RFC 5492 section 3) ----
 
 /// Opaque handle to a heap-allocated byte buffer returned by
 /// `lr_bgp_cap_encode_set`. Owns a `Vec<u8>` so the C side can pass
@@ -381,8 +381,8 @@ pub struct OpaqueBgpCapArray {
 }
 pub type lr_bgp_capability_array_t = *mut OpaqueBgpCapArray;
 
-/// One AddPath family tuple (RFC 7911 §4.4): `(afi, safi, send, recv)`.
-/// `send` and `recv` are `u8` (1/0) for ABI stability — the Rust
+/// One AddPath family tuple (RFC 7911 section 4.4): `(afi, safi, send, recv)`.
+/// `send` and `recv` are `u8` (1/0) for ABI stability - the Rust
 /// side maps them to bools.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -393,7 +393,7 @@ pub struct lr_bgp_cap_add_path_family_t {
     pub recv: u8,
 }
 
-/// One Graceful-Restart family tuple (RFC 4724 §3):
+/// One Graceful-Restart family tuple (RFC 4724 section 3):
 /// `(afi, safi, forwarding)`. `forwarding` is `u8` (1/0).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -403,7 +403,7 @@ pub struct lr_bgp_cap_gr_family_t {
     pub forwarding: u8,
 }
 
-/// One Long-Lived-GR family tuple (RFC 9494 §3.1):
+/// One Long-Lived-GR family tuple (RFC 9494 section 3.1):
 /// `(afi, safi, forwarding, stale_time_secs)`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -446,7 +446,7 @@ unsafe fn unbox_cap_array(a: lr_bgp_capability_array_t) -> Option<Box<Vec<lr_bgp
     Some(unsafe { Box::from_raw(a as *mut Vec<lr_bgp_capability_t>) })
 }
 
-/// Construct a Route Refresh capability (RFC 2918 §3, code 2). The
+/// Construct a Route Refresh capability (RFC 2918 section 3, code 2). The
 /// capability carries no value.
 #[no_mangle]
 pub extern "C" fn lr_bgp_cap_route_refresh() -> lr_bgp_capability_t {
@@ -456,7 +456,7 @@ pub extern "C" fn lr_bgp_cap_route_refresh() -> lr_bgp_capability_t {
     )
 }
 
-/// Construct an AddPath capability (RFC 7911 §4.4). Each family tuple
+/// Construct an AddPath capability (RFC 7911 section 4.4). Each family tuple
 /// is one `lr_bgp_cap_add_path_family_t`. `send` / `recv` are 1/0
 /// (the C-side caller does not need Rust's `bool`).
 ///
@@ -553,10 +553,10 @@ pub extern "C" fn lr_bgp_cap_enhanced_rr() -> lr_bgp_capability_t {
     )
 }
 
-/// Construct a Graceful Restart capability (RFC 4724 §3).
+/// Construct a Graceful Restart capability (RFC 4724 section 3).
 /// `restart_flags` is a 4-bit field (bit 0x8 = Restart State, R);
 /// `restart_time_secs` is a 12-bit field (clamped on encode).
-/// `families` lists `(afi, safi, forwarding)` tuples — a family is
+/// `families` lists `(afi, safi, forwarding)` tuples - a family is
 /// only listed when the speaker can preserve its state.
 ///
 /// # Safety
@@ -683,7 +683,7 @@ pub unsafe extern "C" fn lr_bgp_cap_as_graceful_restart_families(
     )
 }
 
-/// Construct a Long-Lived Graceful Restart capability (RFC 9494 §3.1).
+/// Construct a Long-Lived Graceful Restart capability (RFC 9494 section 3.1).
 /// Each family tuple is one `lr_bgp_cap_llgr_family_t` with the
 /// `(afi, safi, forwarding, stale_time_secs)` shape.
 ///
@@ -771,7 +771,7 @@ pub unsafe extern "C" fn lr_bgp_cap_as_long_lived_gr(
 }
 
 /// Encode a slice of capabilities as the OPEN optional-parameter
-/// value (RFC 5492 §3). Each capability is encoded as
+/// value (RFC 5492 section 3). Each capability is encoded as
 /// `(code:1, len:1, value:0..)`. The returned `lr_bytes_t_handle`
 /// owns a `Vec<u8>`; free it with [`lr_bgp_cap_bytes_free`].
 ///
@@ -781,7 +781,7 @@ pub unsafe extern "C" fn lr_bgp_cap_as_long_lived_gr(
 /// # Safety
 /// `caps` (when `count > 0`) must point to `count` readable
 /// `lr_bgp_capability_t` entries. The handles are borrowed, not
-/// consumed — the caller still owns them and must free each
+/// consumed - the caller still owns them and must free each
 /// individually with [`lr_bgp_cap_free`].
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_cap_encode_set(
@@ -826,7 +826,7 @@ pub unsafe extern "C" fn lr_bgp_cap_encode_set(
     )
 }
 
-/// Decode an OPEN optional-parameter value (RFC 5492 §3) into a
+/// Decode an OPEN optional-parameter value (RFC 5492 section 3) into a
 /// freshly-allocated array of `lr_bgp_capability_t` handles. Writes
 /// the array handle to `*out_caps` and the count to `*out_count`.
 /// Free the array with [`lr_bgp_cap_array_free`] (which frees each
@@ -834,7 +834,7 @@ pub unsafe extern "C" fn lr_bgp_cap_encode_set(
 ///
 /// Returns 0 on success, `LR_ERR_NULL` (-1) on null pointers,
 /// `LR_ERR_CODEC` (-5) when the capability chain is malformed (a
-/// capability header or value overruns the buffer — the same input
+/// capability header or value overruns the buffer - the same input
 /// the FSM rejects the session for), or `LR_ERR_PANIC` (-4) on a
 /// panic.
 ///
@@ -935,7 +935,7 @@ pub unsafe extern "C" fn lr_bgp_cap_array_free(arr: lr_bgp_capability_array_t) {
             };
             // Free each capability handle individually before dropping
             // the vector. The count the producer handed alongside the
-            // array is redundant — the Vec carries its own length —
+            // array is redundant - the Vec carries its own length -
             // and making the caller re-supply it left the Go binding
             // unable to form the destructor call at all (the
             // generated destroy() was a silent no-op, so every
@@ -993,7 +993,7 @@ mod tests {
     #[test]
     fn ffi_cap_as_four_octet_returns_zero_for_non_cap() {
         // Construct a Four-Octet-AS capability, then ask for the value
-        // of a different capability type — we only have four_octet_as
+        // of a different capability type - we only have four_octet_as
         // here, so this just verifies the reader doesn't panic on
         // unknown codes.
         let cap = lr_bgp_cap_four_octet_as(64512);
@@ -1020,7 +1020,7 @@ mod tests {
         assert_eq!(n, 0);
     }
 
-    // ---- Multiprotocol capability (RFC 4760 §4) ----
+    // ---- Multiprotocol capability (RFC 4760 section 4) ----
 
     #[test]
     fn ffi_cap_multiprotocol_roundtrip() {
@@ -1028,7 +1028,8 @@ mod tests {
         assert!(!cap.is_null());
         unsafe {
             assert_eq!(lr_bgp_cap_code(cap), LR_BGP_CAP_MULTIPROTOCOL_EXTENSIONS);
-            // RFC 4760 §4 value: AFI(2) | reserved(1) | SAFI(1) = 4 bytes.
+            // RFC 4760 section 4 value: AFI(2) | reserved(1) | SAFI(1) = 4
+            // bytes.
             assert_eq!(lr_bgp_cap_value_len(cap), 4);
             let mut afi = 0u16;
             let mut safi = 0u8;
@@ -1044,7 +1045,7 @@ mod tests {
 
     #[test]
     fn ffi_cap_as_multiprotocol_returns_zero_for_non_mp() {
-        // A Four-Octet-AS capability is not Multiprotocol — the
+        // A Four-Octet-AS capability is not Multiprotocol - the
         // reader returns 0.
         let cap = lr_bgp_cap_four_octet_as(64512);
         unsafe {
@@ -1062,19 +1063,19 @@ mod tests {
     fn ffi_cap_as_multiprotocol_handles_null_safely() {
         let cap = lr_bgp_cap_multiprotocol(1, 1);
         unsafe {
-            // NULL handle → 0.
+            // NULL handle -> 0.
             let mut afi = 0u16;
             let mut safi = 0u8;
             assert_eq!(
                 lr_bgp_cap_as_multiprotocol(std::ptr::null_mut(), &raw mut afi, &raw mut safi),
                 0
             );
-            // NULL out_afi → 0.
+            // NULL out_afi -> 0.
             assert_eq!(
                 lr_bgp_cap_as_multiprotocol(cap, std::ptr::null_mut(), &raw mut safi),
                 0
             );
-            // NULL out_safi → 0.
+            // NULL out_safi -> 0.
             assert_eq!(
                 lr_bgp_cap_as_multiprotocol(cap, &raw mut afi, std::ptr::null_mut()),
                 0
@@ -1083,7 +1084,7 @@ mod tests {
         }
     }
 
-    // ---- Extended Next-Hop capability (RFC 5549 §4) ----
+    // ---- Extended Next-Hop capability (RFC 5549 section 4) ----
 
     #[test]
     fn ffi_cap_extended_next_hop_roundtrip() {
@@ -1119,14 +1120,14 @@ mod tests {
 
     #[test]
     fn ffi_cap_extended_next_hop_handles_null_safely() {
-        // Non-zero count + NULL tuples → NULL handle.
+        // Non-zero count + NULL tuples -> NULL handle.
         let cap = unsafe { lr_bgp_cap_extended_next_hop(std::ptr::null(), 1) };
         assert!(cap.is_null());
         // Zero count is legal (empty capability).
         let cap = unsafe { lr_bgp_cap_extended_next_hop(std::ptr::null(), 0) };
         assert!(!cap.is_null());
         unsafe {
-            // Readers handle NULL out → 0.
+            // Readers handle NULL out -> 0.
             assert_eq!(
                 lr_bgp_cap_extended_next_hop_tuples(cap, std::ptr::null_mut(), 4),
                 0
@@ -1137,12 +1138,12 @@ mod tests {
 
     #[test]
     fn ffi_cap_extended_next_hop_len_returns_zero_on_null_or_non_enh() {
-        // NULL handle → 0.
+        // NULL handle -> 0.
         assert_eq!(
             unsafe { lr_bgp_cap_extended_next_hop_len(std::ptr::null_mut()) },
             0
         );
-        // Four-Octet-AS is not Extended-Next-Hop → 0.
+        // Four-Octet-AS is not Extended-Next-Hop -> 0.
         let cap = lr_bgp_cap_four_octet_as(64512);
         unsafe {
             assert_eq!(lr_bgp_cap_extended_next_hop_len(cap), 0);
@@ -1177,7 +1178,7 @@ mod tests {
 
     #[test]
     fn ffi_cap_new_handles_null_value() {
-        // NULL value + 0 length → zero-value capability (legal for
+        // NULL value + 0 length -> zero-value capability (legal for
         // Route Refresh, code 2).
         let cap = unsafe { lr_bgp_cap_new(2, std::ptr::null(), 0) };
         assert!(!cap.is_null());
@@ -1188,7 +1189,7 @@ mod tests {
         }
     }
 
-    // ---- Route Refresh capability (RFC 2918 §3) ----
+    // ---- Route Refresh capability (RFC 2918 section 3) ----
 
     #[test]
     fn ffi_cap_route_refresh() {
@@ -1201,7 +1202,7 @@ mod tests {
         }
     }
 
-    // ---- AddPath capability (RFC 7911 §4.4) ----
+    // ---- AddPath capability (RFC 7911 section 4.4) ----
 
     #[test]
     fn ffi_cap_add_path_roundtrip() {
@@ -1223,7 +1224,7 @@ mod tests {
         assert!(!cap.is_null());
         unsafe {
             assert_eq!(lr_bgp_cap_code(cap), LR_BGP_CAP_ADD_PATH);
-            assert_eq!(lr_bgp_cap_value_len(cap), 8); // 2 × 4 bytes
+            assert_eq!(lr_bgp_cap_value_len(cap), 8); // 2 x 4 bytes
             assert_eq!(lr_bgp_cap_as_add_path_len(cap), 2);
             let mut out = [
                 lr_bgp_cap_add_path_family_t::default(),
@@ -1241,7 +1242,7 @@ mod tests {
 
     #[test]
     fn ffi_cap_add_path_handles_null_safely() {
-        // Non-zero count + NULL → NULL.
+        // Non-zero count + NULL -> NULL.
         let cap = unsafe { lr_bgp_cap_add_path(std::ptr::null(), 1) };
         assert!(cap.is_null());
         // Zero count is legal (empty capability).
@@ -1279,7 +1280,7 @@ mod tests {
         }
     }
 
-    // ---- Graceful Restart capability (RFC 4724 §3) ----
+    // ---- Graceful Restart capability (RFC 4724 section 3) ----
 
     #[test]
     fn ffi_cap_graceful_restart_roundtrip() {
@@ -1306,7 +1307,7 @@ mod tests {
         assert!(!cap.is_null());
         unsafe {
             assert_eq!(lr_bgp_cap_code(cap), LR_BGP_CAP_GRACEFUL_RESTART);
-            assert_eq!(lr_bgp_cap_value_len(cap), 2 + 8); // 2-byte hdr + 2 × 4-byte family
+            assert_eq!(lr_bgp_cap_value_len(cap), 2 + 8); // 2-byte hdr + 2 x 4-byte family
             let mut flags = 0u8;
             let mut time = 0u16;
             assert_eq!(
@@ -1364,7 +1365,7 @@ mod tests {
         }
     }
 
-    // ---- Long-Lived Graceful Restart capability (RFC 9494 §3.1) ----
+    // ---- Long-Lived Graceful Restart capability (RFC 9494 section 3.1) ----
 
     #[test]
     fn ffi_cap_long_lived_gr_roundtrip() {
@@ -1378,7 +1379,7 @@ mod tests {
         assert!(!cap.is_null());
         unsafe {
             assert_eq!(lr_bgp_cap_code(cap), LR_BGP_CAP_LONG_LIVED_GRACEFUL_RESTART);
-            assert_eq!(lr_bgp_cap_value_len(cap), 7); // 1 × 7-byte tuple
+            assert_eq!(lr_bgp_cap_value_len(cap), 7); // 1 x 7-byte tuple
             assert_eq!(lr_bgp_cap_as_long_lived_gr_len(cap), 1);
             let mut out = [lr_bgp_cap_llgr_family_t::default()];
             let n = lr_bgp_cap_as_long_lived_gr(cap, out.as_mut_ptr(), 1);
@@ -1447,7 +1448,7 @@ mod tests {
 
     #[test]
     fn ffi_cap_encode_set_handles_null_safely() {
-        // NULL caps + non-zero count → NULL out.
+        // NULL caps + non-zero count -> NULL out.
         let mut out: lr_bytes_t_handle = std::ptr::null_mut();
         let rc = unsafe { lr_bgp_cap_encode_set(std::ptr::null(), 1, &raw mut out) };
         assert_eq!(rc, crate::error::LrError::Null as i32);

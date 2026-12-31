@@ -8,7 +8,7 @@ writing your own mirror instead of using the daemon's
 ## The abstraction
 
 `lr_osroute::OsRouteTable` is a **trait**: each platform supplies one
-implementor. `RtNetlink` is an alias resolved at compile time —
+implementor. `RtNetlink` is an alias resolved at compile time -
 `linux::RtNetlink` on Linux, `bsd::RouteSocket` on the BSDs and macOS,
 `windows::IpHelper` on Windows. `SystemRouteTable` is the same alias
 under a clearer name; prefer it in new code.
@@ -96,7 +96,7 @@ absent in the other is either a failed syscall or a safety-net drop.
 
 ## Reference
 
-- [`../OS-INTEGRATION.md`](../OS-INTEGRATION.md) — the platform matrix
+- [`../OS-INTEGRATION.md`](../OS-INTEGRATION.md) - the platform matrix
   and the transports
-- [`bgp_labeled_unicast.md`](bgp_labeled_unicast.md) — the MPLS table,
+- [`bgp_labeled_unicast.md`](bgp_labeled_unicast.md) - the MPLS table,
   which mirrors the same way

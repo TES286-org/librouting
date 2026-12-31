@@ -5,12 +5,12 @@
 //! session is heading for a hold-timer expiry.
 //!
 //! The router latches the timestamp inside `feed_input_at` when the
-//! `PeerMessageStats::keepalive_received` counter advances — so the
+//! `PeerMessageStats::keepalive_received` counter advances - so the
 //! arrival time is whatever `now_ms` the caller passes. The BGP
 //! reactor computes `now_ms` once per iteration *after* `poll.poll`
 //! returns (matching the Babel and OSPF mio loops) and threads it
-//! through `pump_readable` → `feed_input_at`, so the timestamp is the
-//! post-poll arrival time — the same class of fix applied to
+//! through `pump_readable` -> `feed_input_at`, so the timestamp is the
+//! post-poll arrival time - the same class of fix applied to
 //! the BFD mio loop's detection timer.
 //!
 //! These tests pin the router-level contract the reactor relies on:
@@ -60,8 +60,8 @@ fn bgp_session(router: &mut DefaultRouter) -> lr_router::SessionHandle {
 }
 
 /// `last_keepalive_received_ms` is zero before any KEEPALIVE arrives.
-/// After two routers exchange OPENs (no KEEPALIVEs yet — the FSM
-/// transitions OpenConfirm → Established on the OPEN arrival itself
+/// After two routers exchange OPENs (no KEEPALIVEs yet - the FSM
+/// transitions OpenConfirm -> Established on the OPEN arrival itself
 /// when both sides use the default hold-time / keepalive interval),
 /// the metric stays zero on both sides.
 #[test]
@@ -86,7 +86,7 @@ fn last_keepalive_received_ms_is_zero_before_first_keepalive() {
         .expect("session summary present");
     assert_eq!(
         s.stats.last_keepalive_received_ms, 0,
-        "no KEEPALIVE has arrived yet — the metric stays at its zero default"
+        "no KEEPALIVE has arrived yet - the metric stays at its zero default"
     );
 }
 
@@ -94,7 +94,7 @@ fn last_keepalive_received_ms_is_zero_before_first_keepalive() {
 /// `last_keepalive_received_ms = T`. This is the router-level contract
 /// the BGP reactor's post-poll `now_ms` threading relies on: the
 /// arrival time is whatever `now_ms` the caller passes, so the reactor
-/// must pass the post-poll instant — a pre-poll `now_ms` would age
+/// must pass the post-poll instant - a pre-poll `now_ms` would age
 /// the metric by up to `POLL_TIMEOUT` (50 ms on the BGP reactor).
 #[test]
 fn feed_input_at_latches_keepalive_arrival_time() {
@@ -132,7 +132,7 @@ fn feed_input_at_latches_keepalive_arrival_time() {
         .expect("session summary present");
     assert_eq!(
         s.stats.last_keepalive_received_ms, arrival_ms,
-        "the KEEPALIVE's arrival time is the `now_ms` the caller passed — \
+        "the KEEPALIVE's arrival time is the `now_ms` the caller passed - \
          a pre-poll `now_ms` or a `feed_input` default of 0 would \
          surface here as 0 or as a stale value"
     );
@@ -173,7 +173,7 @@ fn feed_input_at_latches_the_most_recent_keepalive() {
     );
 }
 
-/// The legacy `feed_input` (no `now_ms` argument) latches zero — the
+/// The legacy `feed_input` (no `now_ms` argument) latches zero - the
 /// default `feed_input_at(h, bytes, 0, 0)` delegation. This pins the
 /// behaviour every caller that has not yet migrated to `feed_input_at`
 /// sees, so the migration is non-breaking on the wire side (the FSM
@@ -201,7 +201,7 @@ fn feed_input_without_now_ms_latches_zero() {
     // `feed_input` is `feed_input_at(h, bytes, 0, 0)`: the KEEPALIVE
     // arrives, the FSM advances, but the metric latches 0 (the
     // legacy default). This is the behaviour the BGP reactor had
-    // before the post-poll `now_ms` threading landed — the metric
+    // before the post-poll `now_ms` threading landed - the metric
     // was unconditionally dead in production.
     a.feed_input(ha, &ka_bytes).unwrap();
 
@@ -212,7 +212,7 @@ fn feed_input_without_now_ms_latches_zero() {
         .expect("session summary present");
     assert_eq!(
         s.stats.last_keepalive_received_ms, 0,
-        "feed_input (no now_ms) latches zero — the legacy default. \
+        "feed_input (no now_ms) latches zero - the legacy default. \
          The reactor's migration to feed_input_at is what revives the metric."
     );
 }

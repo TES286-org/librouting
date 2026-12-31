@@ -447,11 +447,12 @@ __all__ = [
     "SESSION_KIND_OSPF",
     "SESSION_KIND_OSPF3",
     "SESSION_KIND_BABEL",
-    # MPLS Label / LabelStack codec (RFC 3032 §2.1, RFC 8277 §2.2/§2.3).
+    # MPLS Label / LabelStack codec (RFC 3032 section 2.1, RFC 8277 section
+    # 2.2/section 2.3).
     "Label",
     "LabelSpec",
     "LabelStack",
-    # BFD Control packet wire codec (RFC 5880 §4.1).
+    # BFD Control packet wire codec (RFC 5880 section 4.1).
     "BfdPacket",
     "BfdAuthKey",
     "BfdAuthSection",
@@ -474,7 +475,7 @@ __all__ = [
     "DIAG_ADMIN_DOWN",
     "DIAG_REV_PATH_DOWN",
     "DIAG_MISCONN_DEFECT",
-    # BFD auth type / algorithm constants (RFC 5880 §8 IANA registry).
+    # BFD auth type / algorithm constants (RFC 5880 section 8 IANA registry).
     "AUTH_TYPE_SIMPLE_PASSWORD",
     "AUTH_TYPE_KEYED_MD5",
     "AUTH_TYPE_METICULOUS_KEYED_MD5",
@@ -512,7 +513,8 @@ __all__ = [
     "SRH_ERR_WRONG_ROUTING_TYPE",
     "SRH_ERR_RESERVED_FLAG_BITS",
     "SRH_ERR_UNKNOWN",
-    # OSPF structured types (RFC 2328 §13 / §13.5 / §13.6 / §13.7).
+    # OSPF structured types (RFC 2328 section 13 / section 13.5 / section 13.6 /
+    # section 13.7).
     "OspfLsaHeader",
     "OspfLsaKey",
     "OspfLsa",
@@ -523,16 +525,16 @@ __all__ = [
     "OspfV3ExternalDest",
     "EXTERNAL_METRIC_TYPE1",
     "EXTERNAL_METRIC_TYPE2",
-    # OSPF area type (RFC 2328 §3.6 / RFC 3101).
+    # OSPF area type (RFC 2328 section 3.6 / RFC 3101).
     "OspfAreaType",
     "AREA_NORMAL",
     "AREA_STUB",
     "AREA_STUB_NO_SUMMARY",
     "AREA_NSSA",
     "AREA_NSSA_NO_SUMMARY",
-    # OSPF Router-LSA V/E/B flags (RFC 2328 §A.4.2).
+    # OSPF Router-LSA V/E/B flags (RFC 2328 section A.4.2).
     "OspfRouterLsaFlags",
-    # SRv6 netlink route-table (RFC 8754 §2 + RFC 8986 §4).
+    # SRv6 netlink route-table (RFC 8754 section 2 + RFC 8986 section 4).
     "Seg6Route",
     "Seg6LocalRoute",
     "Seg6Netlink",
@@ -548,7 +550,7 @@ __all__ = [
     "ERR_UNKNOWN",
     "err_name",
     "err_code",
-    # RTR client (RFC 8210 §6-§8 RPKI-Router state machine).
+    # RTR client (RFC 8210 sections 6-8 RPKI-Router state machine).
     "RtrClient",
     "RtrClientStep",
     "RtrRoaDelta",
@@ -557,7 +559,7 @@ __all__ = [
     "RtrRouterKeyEntry",
     "RtrAspaDelta",
     "RtrAspaEntry",
-    # RIB storage (RFC 4271 §9: Loc-RIB / Adj-RIB-In / Adj-RIB-Out /
+    # RIB storage (RFC 4271 section 9: Loc-RIB / Adj-RIB-In / Adj-RIB-Out /
     # cross-protocol mux / RouteSelector). Mirrors lr_rib.
     "LocRib",
     "AdjRibIn",
@@ -592,7 +594,7 @@ __all__ = [
     "APPLY_SET_ERROR_ADD_COMMUNITY_NO_BGP",
     "APPLY_SET_ERROR_NOT_WIRED",
     "APPLY_SET_ERROR_UNKNOWN",
-    # BGP path attributes (RFC 4271 §5.1 + extensions). Mirrors
+    # BGP path attributes (RFC 4271 section 5.1 + extensions). Mirrors
     # lr_bgp::path::PathAttributes and the lr_bgp_path_attrs_* C ABI.
     "BgpPathAttrs",
     "BgpLargeCommunity",

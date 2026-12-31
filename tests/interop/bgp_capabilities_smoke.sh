@@ -69,12 +69,12 @@ echo "== starting daemon B (connector, AS64513, full 2.x capability block) =="
 DAEMON_B=$(lr_daemon_spawn "$OUT/b.log" --config "$OUT/b.lr")
 
 echo "== waiting for the session to establish =="
-# Either daemon may log the Established line first — A as the
+# Either daemon may log the Established line first - A as the
 # listener, B as the connector. Poll both; the session is up when
 # either side reports it.
 for i in $(seq 1 60); do
-    if grep -qF "session #1 → Established" "$OUT/a.log" 2>/dev/null \
-        || grep -qF "session #1 → Established" "$OUT/b.log" 2>/dev/null; then
+    if grep -qF "session #1 -> Established" "$OUT/a.log" 2>/dev/null \
+        || grep -qF "session #1 -> Established" "$OUT/b.log" 2>/dev/null; then
         echo "   PASS: session Established with the 2.x capability block advertised"
         exit 0
     fi

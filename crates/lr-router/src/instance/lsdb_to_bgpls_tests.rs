@@ -1,4 +1,4 @@
-//! Unit tests for the OSPFv2/v3 LSDB → BGP-LS projection.
+//! Unit tests for the OSPFv2/v3 LSDB -> BGP-LS projection.
 //!
 //! Every test builds a small LSDB with the project's own LSA
 //! origination helpers (`lr_ospf::origination`,
@@ -9,14 +9,14 @@
 //!   IPv4 Prefix / IPv6 Prefix) per LSA type.
 //! - The Local Node Descriptor sub-TLVs carry the AS, BGP-LS ID,
 //!   OSPF Area-ID and IGP Router-ID that the LSA's advertising
-//!   router and the projection context pin (RFC 7752 §3.2.1.4).
+//!   router and the projection context pin (RFC 7752 section 3.2.1.4).
 //! - The Link Descriptor TLVs pick the right sub-TLVs for the LSA
 //!   version (IPv4 addresses for v2, Link Local/Remote IDs for v3).
 //! - The Prefix Descriptor carries the OSPF Route Type TLV (264)
 //!   and the IP Reachability Info TLV (265) with the expected
 //!   prefix.
 //! - AS-External LSAs carry an OSPF Area-ID sub-TLV of 0 per RFC
-//!   7752 §3.2.1.4.
+//!   7752 section 3.2.1.4.
 //! - The projection round-trips through the codec byte-for-byte for
 //!   every emitted NLRI.
 //! - `diff_bgpls` returns the expected added/removed/unchanged
@@ -42,7 +42,7 @@ use lr_ospf::origination::{
 };
 
 /// Default context for tests: AS 64512, BGP-LS ID 0x100, area 0,
-/// Instance-ID 0 (the RFC 9552 §3.2 single-instance default).
+/// Instance-ID 0 (the RFC 9552 section 3.2 single-instance default).
 const CTX_V2: OspfAreaBgplsContext = OspfAreaBgplsContext {
     as_number: 64512,
     bgp_ls_id: 0x100,
@@ -76,7 +76,7 @@ fn count_variants(nlris: &[BgpLsNlri], pred: impl Fn(&BgpLsNlriVariant) -> bool)
 }
 
 /// Assert every NLRI in `nlris` round-trips byte-for-byte through
-/// the codec — the codec's strict structural enforcement must accept
+/// the codec - the codec's strict structural enforcement must accept
 /// whatever the projection emits.
 fn assert_all_round_trip(nlris: &[BgpLsNlri]) {
     for n in nlris {
@@ -169,7 +169,7 @@ fn v2_router_lsa_p2p_link_emits_link_nlri_with_local_ipv4_iface() {
         Some(&[0x05, 0x06, 0x07, 0x08][..])
     );
     // Link Descriptor: IPv4 Interface Address (259) = local_addr.
-    // IPv4 Neighbor Address (260) is omitted for P2P (RFC 7752 §3.2.2).
+    // IPv4 Neighbor Address (260) is omitted for P2P (RFC 7752 section 3.2.2).
     let mut iface = None;
     let mut neighbor = 0;
     for s in &link_n.link.sub_tlvs {
@@ -203,8 +203,8 @@ fn v2_router_lsa_transit_link_emits_link_nlri_with_dr_pseudonode() {
         0x01020304,
         RouterLsaFlags::default(),
         &[RouterLsaLink::Transit {
-            dr_addr: 0xc0a80a01,    // the DR's interface IP — link_id
-            local_addr: 0xc0a80a02, // 192.168.10.2 — link_data
+            dr_addr: 0xc0a80a01,    // the DR's interface IP - link_id
+            local_addr: 0xc0a80a02, // 192.168.10.2 - link_data
             metric: 10,
         }],
         None,
@@ -398,7 +398,7 @@ fn v2_as_external_lsa_emits_external_ipv4_prefix_nlri_with_area_id_zero() {
     }
     assert_eq!(route_type, Some(OspfRouteType::External1));
     assert_eq!(reach, Some((24, vec![0xc0, 0xa8, 0x03, 0x00])));
-    // RFC 7752 §3.2.1.4: OSPF Area-ID sub-TLV is 0 for AS-External
+    // RFC 7752 section 3.2.1.4: OSPF Area-ID sub-TLV is 0 for AS-External
     // LSAs even when the projection context has a non-zero area ID.
     assert_eq!(pfx_n.local_node.ospf_area_id(), Some(0));
     assert_all_round_trip(&out);
@@ -549,7 +549,7 @@ fn v3_p2p_link_emits_link_nlri_with_link_local_remote_id() {
         link_n.remote_node.igp_router_id(),
         Some(&[0x05, 0x06, 0x07, 0x08][..])
     );
-    // Link Descriptor: Link Local/Remote ID (258) only — no IPv4
+    // Link Descriptor: Link Local/Remote ID (258) only - no IPv4
     // or IPv6 addresses on a v3 Router-LSA link.
     let mut lr = None;
     for s in &link_n.link.sub_tlvs {
@@ -640,9 +640,9 @@ fn v3_intra_area_prefix_lsa_emits_ipv6_prefix_nlris() {
     let lsa = originate_v3_intra_area_prefix_lsa(
         0x01020304,                       // router_id (advertising router)
         1,                                // ls_id
-        lr_ospf::lsa::v3::LS_TYPE_ROUTER, // ref_type — attached to a Router-LSA
+        lr_ospf::lsa::v3::LS_TYPE_ROUTER, // ref_type - attached to a Router-LSA
         0,                                // ref_ls_id
-        0x01020304,                       // ref_adv_router — same as advertising
+        0x01020304,                       // ref_adv_router - same as advertising
         prefixes,
         None,
     )
@@ -737,7 +737,7 @@ fn v3_as_external_lsa_emits_external_ipv6_prefix_nlri_with_area_id_zero() {
         }
     });
     assert_eq!(route_type, Some(OspfRouteType::External1));
-    // RFC 7752 §3.2.1.4: OSPF Area-ID sub-TLV is 0 for AS-External
+    // RFC 7752 section 3.2.1.4: OSPF Area-ID sub-TLV is 0 for AS-External
     // LSAs even when the projection context has a non-zero area ID.
     assert_eq!(pfx_n.local_node.ospf_area_id(), Some(0));
     assert_all_round_trip(&out);
@@ -774,7 +774,7 @@ fn v3_as_external_lsa_type2_emits_external2_route_type() {
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv3 SRv6 SID NLRI projection (RFC 9513 reception → RFC 9514 §6)
+// OSPFv3 SRv6 SID NLRI projection (RFC 9513 reception -> RFC 9514 section 6)
 // ---------------------------------------------------------------------------
 
 use lr_ospf::lsa::srv6::{
@@ -801,8 +801,8 @@ fn srv6_sid_in_locator(low: u8) -> [u8; 16] {
     s
 }
 
-/// A 16-byte SRv6 End SID that lives OUTSIDE the test locator —
-/// its top 48 bits disagree. The §8 containment gate drops it.
+/// A 16-byte SRv6 End SID that lives OUTSIDE the test locator -
+/// its top 48 bits disagree. The section 8 containment gate drops it.
 fn srv6_sid_outside_locator(low: u8) -> [u8; 16] {
     let mut s = [0u8; 16];
     // Different top 48 bits: 2001:db8:0009:: instead of 0001::
@@ -812,7 +812,7 @@ fn srv6_sid_outside_locator(low: u8) -> [u8; 16] {
 }
 
 /// Build a SRv6 Locator TLV carrying `sids` (with End behavior = 1
-/// — End SID per RFC 8986 §4.1, valid per RFC 9513 §11 Table 1).
+/// -- End SID per RFC 8986 section 4.1, valid per RFC 9513 section 11 Table 1).
 fn srv6_locator_tlv(sids: &[[u8; 16]], behavior: u16) -> Srv6LocatorTlv {
     Srv6LocatorTlv {
         route_type: srv6::locator_route_type::INTRA_AREA,
@@ -837,7 +837,7 @@ fn srv6_locator_tlv(sids: &[[u8; 16]], behavior: u16) -> Srv6LocatorTlv {
 }
 
 /// Build an SRv6-capable router: an RI LSA carrying the SRv6
-/// Capabilities TLV (§2) plus a Locator LSA carrying `tlvs`.
+/// Capabilities TLV (section 2) plus a Locator LSA carrying `tlvs`.
 fn install_srv6_router(db: &mut Lsdb, router_id: u32, ri: bool, locators: &[Srv6LocatorTlv]) {
     if ri {
         install(
@@ -865,7 +865,7 @@ fn srv6_end_sid_projects_to_one_nlri_with_local_node_and_518() {
     assert_eq!(
         count_variants(&out, |v| matches!(v, BgpLsNlriVariant::Srv6Sid(_))),
         1,
-        "one End SID → one SRv6 SID NLRI"
+        "one End SID -> one SRv6 SID NLRI"
     );
     let n = first_variant(&out, |v| matches!(v, BgpLsNlriVariant::Srv6Sid(_)));
     let BgpLsNlriVariant::Srv6Sid(sid_n) = &n.variant else {
@@ -875,7 +875,7 @@ fn srv6_end_sid_projects_to_one_nlri_with_local_node_and_518() {
     assert_eq!(sid_n.identifier, 0);
     // Local Node Descriptor: AS + BGP-LS ID + OSPF Area-ID + 4-byte
     // IGP Router-ID (the OSPFv3 non-pseudonode form, RFC 7752
-    // §3.2.1.4). The OSPFv3 SRv6 End SID lives per-router, not per-
+    // section 3.2.1.4). The OSPFv3 SRv6 End SID lives per-router, not per-
     // pseudonode.
     assert_eq!(sid_n.local_node.as_number(), Some(64512));
     assert_eq!(sid_n.local_node.bgp_ls_id(), Some(0x100));
@@ -894,9 +894,9 @@ fn srv6_end_sid_projects_to_one_nlri_with_local_node_and_518() {
 
 #[test]
 fn srv6_outside_locator_sid_does_not_project() {
-    // §8: a SID outside the covering locator is dropped by the
+    // section 8: a SID outside the covering locator is dropped by the
     // Srv6Database before the projection sees it. The locator
-    // still projects nothing — its End SID list is empty.
+    // still projects nothing - its End SID list is empty.
     let mut db = Lsdb::new();
     let rid = 0x0a00_0001;
     let outside = srv6_sid_outside_locator(0x02);
@@ -913,7 +913,7 @@ fn srv6_outside_locator_sid_does_not_project() {
 
 #[test]
 fn srv6_invalid_behavior_does_not_project() {
-    // §11: behaviors outside the End-SID set (e.g. End.X = 5) are
+    // section 11: behaviors outside the End-SID set (e.g. End.X = 5) are
     // dropped. The locator still projects nothing.
     let mut db = Lsdb::new();
     let rid = 0x0a00_0001;
@@ -924,7 +924,7 @@ fn srv6_invalid_behavior_does_not_project() {
     assert_eq!(
         count_variants(&out, |v| matches!(v, BgpLsNlriVariant::Srv6Sid(_))),
         0,
-        "behaviors outside the End-SID set (§11) are filtered"
+        "behaviors outside the End-SID set (section 11) are filtered"
     );
     assert_all_round_trip(&out);
 }
@@ -941,7 +941,7 @@ fn srv6_multiple_end_sids_each_emit_their_own_nlri() {
     assert_eq!(
         count_variants(&out, |v| matches!(v, BgpLsNlriVariant::Srv6Sid(_))),
         2,
-        "two End SIDs → two NLRIs"
+        "two End SIDs -> two NLRIs"
     );
     // Both NLRIs share the same Local Node Descriptor (the same
     // advertising router); only the SRv6 SID Information TLV value
@@ -964,7 +964,7 @@ fn srv6_multiple_locators_each_emit_their_own_nlris() {
     let sid_a = srv6_sid_in_locator(0x10);
     let sid_b = srv6_sid_in_locator(0x20);
     // Two separate locator LSAs (different link_state_id) each
-    // carrying one End SID. The SRv6 database dedupes by prefix —
+    // carrying one End SID. The SRv6 database dedupes by prefix -
     // the locators share the same prefix, so only the first wins.
     // Use distinct prefixes so both locators survive.
     let loc_a = srv6_locator_tlv(&[sid_a], 1);
@@ -982,17 +982,17 @@ fn srv6_multiple_locators_each_emit_their_own_nlris() {
     assert_eq!(
         count_variants(&out, |v| matches!(v, BgpLsNlriVariant::Srv6Sid(_))),
         2,
-        "two locators with one End SID each → two NLRIs"
+        "two locators with one End SID each -> two NLRIs"
     );
     assert_all_round_trip(&out);
 }
 
 #[test]
 fn srv6_locator_only_node_still_projects() {
-    // A node with no RI LSA still projects its End SIDs — the
+    // A node with no RI LSA still projects its End SIDs - the
     // Srv6Database admits a node with locators even when its
-    // capabilities are None (the §7 LSA floods the locator without
-    // the §2 capability gate).
+    // capabilities are None (the section 7 LSA floods the locator without
+    // the section 2 capability gate).
     let mut db = Lsdb::new();
     let rid = 0x0a00_0001;
     let sid = srv6_sid_in_locator(0x30);
@@ -1011,7 +1011,7 @@ fn srv6_locator_only_node_still_projects() {
 fn srv6_ospfv2_context_does_not_emit_srv6_nlris() {
     // SRv6 is OSPFv3-only per RFC 9513; the OSPFv2 path must not call
     // the SRv6 projection. Install a Locator LSA into an LSDB and
-    // project with an OSPFv2 context — the SRv6 SID NLRI count must
+    // project with an OSPFv2 context - the SRv6 SID NLRI count must
     // stay 0 (the LSA is silently ignored by the v2 LSA match arm).
     let mut db = Lsdb::new();
     let rid = 0x0a00_0001;
@@ -1044,7 +1044,7 @@ fn srv6_multiple_routers_each_emit_their_own_nlris() {
     assert_eq!(
         count_variants(&out, |v| matches!(v, BgpLsNlriVariant::Srv6Sid(_))),
         2,
-        "two routers → two NLRIs"
+        "two routers -> two NLRIs"
     );
     let mut igps = Vec::new();
     for n in &out {
@@ -1065,7 +1065,7 @@ fn srv6_locator_with_e_router_lsa_does_not_double_project_sid() {
     // A router advertising both an E-Router-LSA (which the
     // Srv6Database consumes for End.X SIDs) and a Locator LSA (for
     // End SIDs). The projection must emit the End SID once; the
-    // E-Router-LSA's End.X SIDs (which require the §7 attribute
+    // E-Router-LSA's End.X SIDs (which require the section 7 attribute
     // surface to be useful) are not projected.
     let mut db = Lsdb::new();
     let rid = 0x0a00_0001;
@@ -1097,7 +1097,7 @@ fn srv6_locator_with_e_router_lsa_does_not_double_project_sid() {
     assert_eq!(
         count_variants(&out, |v| matches!(v, BgpLsNlriVariant::Srv6Sid(_))),
         1,
-        "End.X SIDs are not projected without the §7 attribute surface"
+        "End.X SIDs are not projected without the section 7 attribute surface"
     );
     assert_all_round_trip(&out);
 }
@@ -1108,12 +1108,12 @@ fn srv6_empty_lsdb_emits_no_srv6_nlris() {
     assert_eq!(
         count_variants(&out, |v| matches!(v, BgpLsNlriVariant::Srv6Sid(_))),
         0,
-        "no SRv6 LSAs → no SRv6 NLRIs"
+        "no SRv6 LSAs -> no SRv6 NLRIs"
     );
 }
 
 /// Sanity: the LSA type constant used by the SRv6 projection's
-/// E-Router-LSA test matches the codec's constant — keeps the test
+/// E-Router-LSA test matches the codec's constant - keeps the test
 /// honest if the codec renames the constant.
 #[test]
 fn srv6_e_router_lsa_constant_matches_codec() {
@@ -1121,8 +1121,8 @@ fn srv6_e_router_lsa_constant_matches_codec() {
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv3 SRv6 End.X / LAN End.X projection with attribute (RFC 9513 §9
-// → RFC 9514 §6 NLRI + §7-§8 attribute)
+// OSPFv3 SRv6 End.X / LAN End.X projection with attribute (RFC 9513 section 9
+// -> RFC 9514 section 6 NLRI + sections 7-8 attribute)
 // ---------------------------------------------------------------------------
 
 use lr_bgp::path::bgp_ls_attr::{
@@ -1155,7 +1155,7 @@ fn install_e_router_with_sub_tlvs(db: &mut Lsdb, router_id: u32, sub_tlvs: Vec<u
     );
 }
 
-/// Build the bytes for one End.X sub-TLV (§9.1 p2p form).
+/// Build the bytes for one End.X sub-TLV (section 9.1 p2p form).
 fn end_x_sub_tlv(
     sid: [u8; 16],
     behavior: u16,
@@ -1174,7 +1174,7 @@ fn end_x_sub_tlv(
     out
 }
 
-/// Build the bytes for one LAN End.X sub-TLV (§9.2 broadcast form).
+/// Build the bytes for one LAN End.X sub-TLV (section 9.2 broadcast form).
 fn lan_end_x_sub_tlv(
     sid: [u8; 16],
     behavior: u16,
@@ -1220,10 +1220,10 @@ fn assert_end_x_nlri_shape(
 
 #[test]
 fn srv6_end_x_projects_to_one_nlri_with_behavior_attribute() {
-    // RFC 9514 §7.1: the SRv6 Endpoint Behavior TLV is mandatory in
+    // RFC 9514 section 7.1: the SRv6 Endpoint Behavior TLV is mandatory in
     // the BGP-LS Attribute of every SRv6 SID NLRI. The End.X projection
-    // pairs the SRv6 SID NLRI with the §7 attribute carrying the
-    // End.X behavior (RFC 8986 §5.1 code point 5).
+    // pairs the SRv6 SID NLRI with the section 7 attribute carrying the
+    // End.X behavior (RFC 8986 section 5.1 code point 5).
     let mut db = Lsdb::new();
     let rid = 0x0a00_0001;
     let sid = srv6_sid_in_locator(0x50);
@@ -1231,13 +1231,13 @@ fn srv6_end_x_projects_to_one_nlri_with_behavior_attribute() {
     install_e_router_with_sub_tlvs(&mut db, rid, end_x_sub_tlv(sid, 5, None));
 
     let out = project_v3_srv6_end_x_nlris(&db, &CTX_V3);
-    assert_eq!(out.len(), 1, "one End.X SID → one (NLRI, attr) pair");
+    assert_eq!(out.len(), 1, "one End.X SID -> one (NLRI, attr) pair");
     assert_end_x_nlri_shape(&out[0], rid, sid);
 
     let attr = &out[0].1;
     let endpoint = attr
         .find(bgp_ls_attr::tlv_type::SRV6_ENDPOINT_BEHAVIOR)
-        .expect("§7.1 SRv6 Endpoint Behavior TLV mandatory");
+        .expect("section 7.1 SRv6 Endpoint Behavior TLV mandatory");
     let BgpLsAttrTlv::Srv6EndpointBehavior {
         behavior,
         flags,
@@ -1249,20 +1249,20 @@ fn srv6_end_x_projects_to_one_nlri_with_behavior_attribute() {
     assert_eq!(*behavior, Srv6EndpointBehavior::EndX, "End.X behavior = 5");
     assert_eq!(*flags, 0);
     assert_eq!(*algorithm, 0);
-    // No structure sub-TLV in this test → no §8 SRv6 SID Structure TLV.
+    // No structure sub-TLV in this test -> no section 8 SRv6 SID Structure TLV.
     assert!(
         attr.find(bgp_ls_attr::tlv_type::SRV6_SID_STRUCTURE)
             .is_none(),
-        "§8 SRv6 SID Structure TLV absent when the OSPFv3 §10 sub-TLV is absent"
+        "section 8 SRv6 SID Structure TLV absent when the OSPFv3 section 10 sub-TLV is absent"
     );
 }
 
 #[test]
 fn srv6_end_x_with_structure_projects_sid_structure_tlv() {
-    // RFC 9514 §8: when the OSPFv3 End.X sub-TLV carries the §10 SID
-    // Structure sub-TLV, the projection attaches the §8 SRv6 SID
-    // Structure TLV to the BGP-LS Attribute with the four length
-    // fields passed through verbatim.
+    // RFC 9514 section 8: when the OSPFv3 End.X sub-TLV carries the section 10
+    // SID Structure sub-TLV, the projection attaches the section 8 SRv6 SID
+    // Structure TLV to the BGP-LS Attribute with the four length fields passed
+    // through verbatim.
     let mut db = Lsdb::new();
     let rid = 0x0a00_0001;
     let sid = srv6_sid_in_locator(0x51);
@@ -1280,7 +1280,7 @@ fn srv6_end_x_with_structure_projects_sid_structure_tlv() {
     let attr = &out[0].1;
     let s = attr
         .find(bgp_ls_attr::tlv_type::SRV6_SID_STRUCTURE)
-        .expect("§8 SRv6 SID Structure TLV present when §10 sub-TLV is");
+        .expect("section 8 SRv6 SID Structure TLV present when section 10 sub-TLV is");
     let BgpLsAttrTlv::Srv6SidStructure(s) = s else {
         panic!("expected Srv6SidStructure TLV, got {s:?}");
     };
@@ -1288,12 +1288,12 @@ fn srv6_end_x_with_structure_projects_sid_structure_tlv() {
     assert_eq!(s.locator_node_len, 16);
     assert_eq!(s.function_len, 16);
     assert_eq!(s.argument_len, 0);
-    assert!(s.is_valid(), "§8 sum-of-lengths ≤ 128");
+    assert!(s.is_valid(), "section 8 sum-of-lengths <= 128");
 }
 
 #[test]
 fn srv6_end_x_outside_locator_does_not_project() {
-    // RFC 9513 §9: an End.X SID not subsumed by a locator the same
+    // RFC 9513 section 9: an End.X SID not subsumed by a locator the same
     // router advertised with the matching algorithm is ignored by
     // the Srv6Database before the projection sees it.
     let mut db = Lsdb::new();
@@ -1311,10 +1311,10 @@ fn srv6_end_x_outside_locator_does_not_project() {
 
 #[test]
 fn srv6_end_x_and_lan_end_x_each_emit_their_own_pair() {
-    // RFC 9513 §9: the same SID value may serve several links and a
+    // RFC 9513 section 9: the same SID value may serve several links and a
     // link may carry several SIDs (load-balancing). The projection
     // emits one pair per End.X / LAN End.X sub-TLV instance; the NLRI
-    // carries the SID value, the attribute carries the behavior — the
+    // carries the SID value, the attribute carries the behavior - the
     // neighbor association is implicit through the IGP graph the
     // controller builds from the Link NLRIs.
     let mut db = Lsdb::new();
@@ -1328,7 +1328,7 @@ fn srv6_end_x_and_lan_end_x_each_emit_their_own_pair() {
     install_e_router_with_sub_tlvs(&mut db, rid, sub_tlvs);
 
     let out = project_v3_srv6_end_x_nlris(&db, &CTX_V3);
-    assert_eq!(out.len(), 2, "one End.X + one LAN End.X → two pairs");
+    assert_eq!(out.len(), 2, "one End.X + one LAN End.X -> two pairs");
     let mut sids: Vec<[u8; 16]> = out
         .iter()
         .map(|(n, _)| {
@@ -1340,11 +1340,11 @@ fn srv6_end_x_and_lan_end_x_each_emit_their_own_pair() {
         .collect();
     sids.sort();
     assert_eq!(sids, vec![sid_a, sid_b]);
-    // Each pair carries the §7 attribute with End.X behavior.
+    // Each pair carries the section 7 attribute with End.X behavior.
     for (_n, a) in &out {
         let e = a
             .find(bgp_ls_attr::tlv_type::SRV6_ENDPOINT_BEHAVIOR)
-            .expect("§7.1 mandatory");
+            .expect("section 7.1 mandatory");
         let BgpLsAttrTlv::Srv6EndpointBehavior { behavior, .. } = e else {
             unreachable!()
         };
@@ -1354,9 +1354,9 @@ fn srv6_end_x_and_lan_end_x_each_emit_their_own_pair() {
 
 #[test]
 fn srv6_end_x_unknown_behavior_round_trips_through_attribute() {
-    // RFC 9514 §7.1: the behavior value is a 16-bit code point. The
+    // RFC 9514 section 7.1: the behavior value is a 16-bit code point. The
     // codec carries the raw value so unknown behaviors round-trip
-    // byte-for-byte — the projection surfaces them through
+    // byte-for-byte - the projection surfaces them through
     // `Srv6EndpointBehavior::Unknown(u16)` so a controller that
     // recognises a newer code point still learns the behavior.
     let mut db = Lsdb::new();
@@ -1370,7 +1370,7 @@ fn srv6_end_x_unknown_behavior_round_trips_through_attribute() {
     let e = out[0]
         .1
         .find(bgp_ls_attr::tlv_type::SRV6_ENDPOINT_BEHAVIOR)
-        .expect("§7.1 mandatory");
+        .expect("section 7.1 mandatory");
     let BgpLsAttrTlv::Srv6EndpointBehavior { behavior, .. } = e else {
         unreachable!()
     };
@@ -1380,13 +1380,13 @@ fn srv6_end_x_unknown_behavior_round_trips_through_attribute() {
 #[test]
 fn srv6_end_x_empty_lsdb_emits_no_pairs() {
     let out = project_v3_srv6_end_x_nlris(&Lsdb::new(), &CTX_V3);
-    assert!(out.is_empty(), "no SRv6 LSAs → no End.X pairs");
+    assert!(out.is_empty(), "no SRv6 LSAs -> no End.X pairs");
 }
 
 #[test]
 fn srv6_end_x_locator_only_emits_no_pairs() {
     // A router advertising only a Locator LSA (End SIDs) and no
-    // E-Router-LSA → no End.X SIDs → no pairs.
+    // E-Router-LSA -> no End.X SIDs -> no pairs.
     let mut db = Lsdb::new();
     let rid = 0x0a00_0001;
     let sid = srv6_sid_in_locator(0x80);
@@ -1411,7 +1411,7 @@ fn srv6_end_x_multiple_routers_each_emit_their_own_pairs() {
     install_e_router_with_sub_tlvs(&mut db, rid_b, end_x_sub_tlv(sid_b, 5, None));
 
     let out = project_v3_srv6_end_x_nlris(&db, &CTX_V3);
-    assert_eq!(out.len(), 2, "two routers → two pairs");
+    assert_eq!(out.len(), 2, "two routers -> two pairs");
     let mut igps: Vec<Vec<u8>> = out
         .iter()
         .map(|(n, _)| {
@@ -1433,10 +1433,10 @@ fn srv6_end_x_multiple_routers_each_emit_their_own_pairs() {
 // ---------------------------------------------------------------------------
 
 /// Build one `(BgpLsNlri, BgpLsAttr)` pair with a 16-byte SID derived
-/// from `sid_low` and an attribute carrying just the §7.1 SRv6
+/// from `sid_low` and an attribute carrying just the section 7.1 SRv6
 /// Endpoint Behavior TLV with `behavior`. Used by the
 /// `diff_bgpls_with_attrs` tests so they don't repeat the projection
-/// harness — the diff function operates on the pair shape, not on
+/// harness - the diff function operates on the pair shape, not on
 /// how it was produced.
 fn end_x_pair(
     router_id: u32,
@@ -1524,7 +1524,7 @@ fn diff_attrs_added_and_removed_when_nlri_set_changes() {
 
 #[test]
 fn diff_attrs_attribute_change_is_an_update_not_a_remove_add() {
-    // RFC 4271 §9.2.1.2: when the NLRI is unchanged and only the
+    // RFC 4271 section 9.2.1.2: when the NLRI is unchanged and only the
     // attribute changes, BGP re-advertises the route with the new
     // attribute (no withdraw). The diff function surfaces this as
     // `updated`, not as a remove+add.
@@ -1542,8 +1542,8 @@ fn diff_attrs_attribute_change_is_an_update_not_a_remove_add() {
 
 #[test]
 fn diff_attrs_structure_change_is_an_update() {
-    // Adding the §8 SRv6 SID Structure TLV changes the attribute
-    // bytes — the NLRI (just the SID) is unchanged. The diff
+    // Adding the section 8 SRv6 SID Structure TLV changes the attribute
+    // bytes - the NLRI (just the SID) is unchanged. The diff
     // surfaces this as `updated` (re-advertise with new attribute).
     let (n, _prev_attr) = end_x_pair(0x0a00_0001, 0x01, Srv6EndpointBehavior::EndX);
     let prev_attr =
@@ -1670,8 +1670,8 @@ fn diff_two_topologies_adds_and_removes_correctly() {
     let d = diff_bgpls(&prev, &curr);
 
     // Each projection has 1 Node + 1 Link = 2 NLRIs. The Node
-    // NLRIs differ (different advertising router → different IGP
-    // Router-ID → different bytes), and so do the Link NLRIs (the
+    // NLRIs differ (different advertising router -> different IGP
+    // Router-ID -> different bytes), and so do the Link NLRIs (the
     // local node + the IPv4 interface address differ).
     assert_eq!(d.added.len(), 2);
     assert_eq!(d.removed.len(), 2);
@@ -1809,7 +1809,7 @@ fn diff_srv6_sid_unchanged_when_projection_repeats() {
 /// watermark of every entry by `n` so a fresh install with the same
 /// sequence number does not get rejected as a duplicate. We use
 /// this when we want to add a new LSA on top of an existing LSDB
-/// without re-originating the existing LSAs — install() pushes
+/// without re-originating the existing LSAs - install() pushes
 /// directly into the BTreeMap, bypassing the watermark check.
 trait LsdbTestExt {
     fn clone_with_seq_bump(&self, _n: u32) -> Self;
@@ -1820,7 +1820,7 @@ impl LsdbTestExt for Lsdb {
         // The Lsdb's `install` accepts a new LSA if its sequence is
         // strictly newer than the watermark. Tests that need to
         // build a fresh LSDB on top of an existing one should clone
-        // the original — `Lsdb::clone` is available since `Lsdb`
+        // the original - `Lsdb::clone` is available since `Lsdb`
         // derives Clone only in test code; we add a manual clone
         // here via `iter` + `install` so the watermark is rebuilt.
         let mut new = Lsdb::new();
@@ -1833,7 +1833,7 @@ impl LsdbTestExt for Lsdb {
 
 /// Verify the projection emits exactly the Local Node Descriptor
 /// sub-TLV set we expect (AS, BGP-LS ID, OSPF Area-ID, IGP Router-ID),
-/// in ascending sub-TLV type order (RFC 7752 §3.2.1.4 mandates it).
+/// in ascending sub-TLV type order (RFC 7752 section 3.2.1.4 mandates it).
 #[test]
 fn node_descriptor_sub_tlv_order_is_ascending_by_type() {
     let mut db = Lsdb::new();
@@ -1907,7 +1907,7 @@ fn non_ospf_protocol_context_yields_no_nlris() {
     assert!(out.is_empty());
 }
 
-/// A bare LSA with an unknown LSA type is silently skipped — the
+/// A bare LSA with an unknown LSA type is silently skipped - the
 /// projection does not synthesise Unknown NLRI for OSPF LSAs it
 /// does not know how to model.
 #[test]
@@ -1931,8 +1931,8 @@ fn unknown_lsa_type_is_silently_skipped() {
     assert!(out.is_empty());
 }
 
-/// RFC 9552 §3.2: every emitted NLRI's `identifier` field carries the
-/// BGP-LS Instance-ID from the projection context — the same value for
+/// RFC 9552 section 3.2: every emitted NLRI's `identifier` field carries the
+/// BGP-LS Instance-ID from the projection context - the same value for
 /// every NLRI produced by one IGP instance, distinct across IGP
 /// domains. The previous implementation hardcoded `0` for every NLRI;
 /// this test pins the propagation through every NLRI variant the v2
@@ -1958,7 +1958,7 @@ fn instance_id_propagates_to_every_v2_nlri_variant() {
             RouterLsaFlags::default(),
             &[
                 RouterLsaLink::Transit {
-                    dr_addr: 0xc0a80101, // DR's interface IP — must match Network-LSA's link_state_id
+                    dr_addr: 0xc0a80101, // DR's interface IP - must match Network-LSA's link_state_id
                     local_addr: 0xc0a80102,
                     metric: 10,
                 },
@@ -1973,7 +1973,7 @@ fn instance_id_propagates_to_every_v2_nlri_variant() {
         .unwrap(),
     );
     // A Network-LSA from the DR so the transit link's remote pseudonode
-    // is known — the projection looks the DR up by `link_id` (the DR's
+    // is known - the projection looks the DR up by `link_id` (the DR's
     // interface IP, which is the Network-LSA's `link_state_id`).
     install(
         &mut db,
@@ -1981,7 +1981,7 @@ fn instance_id_propagates_to_every_v2_nlri_variant() {
     );
     let out = project_area_lsdb_to_bgpls(&db, &ctx);
     assert!(!out.is_empty(), "projection must emit NLRIs");
-    // Every emitted NLRI carries the configured instance_id — none is
+    // Every emitted NLRI carries the configured instance_id - none is
     // left at the previous hardcoded 0.
     for n in &out {
         let id = match &n.variant {
@@ -1998,7 +1998,7 @@ fn instance_id_propagates_to_every_v2_nlri_variant() {
         );
     }
     // Spot-check the variant mix: at least one Node, one Link, one
-    // IPv4 Prefix NLRI is emitted by the LSAs above — the per-variant
+    // IPv4 Prefix NLRI is emitted by the LSAs above - the per-variant
     // assertion above would silently pass if the projection emitted no
     // NLRIs of a variant, so this gate keeps the test honest about the
     // coverage shape.
@@ -2023,8 +2023,8 @@ fn instance_id_propagates_to_every_v2_nlri_variant() {
         "Router-LSA stub link must produce an IPv4 Prefix NLRI"
     );
     // The NLRIs still round-trip through the codec byte-for-byte with
-    // the non-zero instance_id — the codec must accept the value
-    // verbatim (RFC 9552 §3.2 says it is opaque to the receiver).
+    // the non-zero instance_id - the codec must accept the value
+    // verbatim (RFC 9552 section 3.2 says it is opaque to the receiver).
     assert_all_round_trip(&out);
 }
 
@@ -2078,9 +2078,9 @@ fn instance_id_propagates_to_every_v3_nlri_variant() {
     assert_all_round_trip(&out);
 }
 
-/// The default `instance_id = 0` (the RFC 9552 §3.2 single-instance
+/// The default `instance_id = 0` (the RFC 9552 section 3.2 single-instance
 /// recommendation) is byte-identical to the previous hardcoded-0
-/// behaviour — a regression gate so a future refactor that drops the
+/// behaviour - a regression gate so a future refactor that drops the
 /// `ctx.instance_id` plumbing for the default-context path does not
 /// silently change the wire form.
 #[test]
@@ -2116,15 +2116,15 @@ fn default_instance_id_zero_matches_previous_hardcoded_zero() {
 }
 
 // ---------------------------------------------------------------------------
-// BGP-LS Attribute (RFC 7752 §3.3) — the metric TLVs
+// BGP-LS Attribute (RFC 7752 section 3.3) - the metric TLVs
 // ---------------------------------------------------------------------------
 
-/// The paired projection: every Link NLRI carries the IGP Metric TLV
-/// (RFC 7752 §3.3.2.4 — 2 octets for an OSPF link metric) with the
-/// Router-LSA link's TOS-0 metric, the stub prefix its Prefix Metric
-/// (§3.3.3.4), and the Node NLRI an empty attribute (§3.3 makes the
-/// attribute optional). A controller reading the projection can
-/// compute weighted paths, not just the topology shape.
+/// The paired projection: every Link NLRI carries the IGP Metric TLV (RFC 7752
+/// section 3.3.2.4 - 2 octets for an OSPF link metric) with the Router-LSA
+/// link's TOS-0 metric, the stub prefix its Prefix Metric (section 3.3.3.4),
+/// and the Node NLRI an empty attribute (section 3.3 makes the attribute
+/// optional). A controller reading the projection can compute weighted paths,
+/// not just the topology shape.
 #[test]
 fn v2_pairs_carry_the_metric_attribute_tlvs() {
     let mut db = Lsdb::new();
@@ -2156,7 +2156,7 @@ fn v2_pairs_carry_the_metric_attribute_tlvs() {
     assert_eq!(
         link.1.tlvs,
         vec![BgpLsAttrTlv::IgpMetric(vec![0, 10])],
-        "the link's IGP Metric TLV is 2 octets (RFC 7752 §3.3.2.4)"
+        "the link's IGP Metric TLV is 2 octets (RFC 7752 section 3.3.2.4)"
     );
 
     let stub = out

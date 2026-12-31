@@ -35,7 +35,7 @@ fn strip_ipv4_header_extracts_ospf() {
     dg.extend_from_slice(&pkt);
     let stripped = strip_ipv4_header(&dg).unwrap();
     assert_eq!(stripped, &pkt[..]);
-    // Non-OSPF protocol, wrong version, truncated → None.
+    // Non-OSPF protocol, wrong version, truncated -> None.
     let mut other = dg.clone();
     other[9] = 6; // TCP
     assert!(strip_ipv4_header(&other).is_none());
@@ -48,7 +48,7 @@ fn strip_ipv4_header_extracts_ospf() {
 /// The auth-drop warning reads the sender's router id out of the
 /// packet it is about to report. `authenticated_ospf_packet` rejects payloads
 /// shorter than the OSPF header, and the IP header only guarantees a
-/// 20-byte datagram — so a 4..7-byte OSPF payload reaches the warn
+/// 20-byte datagram - so a 4..7-byte OSPF payload reaches the warn
 /// block and the id read must not index past the buffer. The v3
 /// daemon length-gates its inbound path; this pins the v2 guard.
 #[test]
@@ -91,7 +91,7 @@ fn demux_header_parses_and_rejects() {
     assert_eq!(rid, 0x0a00_0001);
     assert_eq!(area, 7);
     assert_eq!(len as usize, pkt.len());
-    // Short / wrong version / bad length → None.
+    // Short / wrong version / bad length -> None.
     assert!(demux_header(&pkt[..20]).is_none());
     let mut v3 = pkt.clone();
     v3[0] = 3;
@@ -121,7 +121,7 @@ fn area_kind_mapping() {
         area_kind(&spec),
         Some(OspfAreaType::nssa(DEFAULT_STUB_METRIC))
     );
-    // normal / unset → no router call needed.
+    // normal / unset -> no router call needed.
     spec.kind = None;
     assert_eq!(area_kind(&spec), None);
     spec.kind = Some("normal".into());
@@ -129,18 +129,18 @@ fn area_kind_mapping() {
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv2 SimplePassword auth — RFC 2328 §D wiring.
+// OSPFv2 SimplePassword auth - RFC 2328 section D wiring.
 // The daemon signs every outgoing packet with the configured password
 // (au_type = 1 + 8-byte auth_data) and drops received packets whose
-// au_type or auth_data do not match (§D.1 "If the authentication
+// au_type or auth_data do not match (section D.1 "If the authentication
 // proves unsuccessful, the packet is dropped"). Crypto auth (AuType 2,
-// RFC 5709) is a follow-up — the wire codec and `CryptoAuth` helper
+// RFC 5709) is a follow-up - the wire codec and `CryptoAuth` helper
 // already exist in `lr_ospf::auth::crypto`; the daemon wiring
 // (per-packet trailer append + anti-replay state) is the next slice.
 // ---------------------------------------------------------------------------
 
 /// A freshly encoded OSPFv2 Hello with no auth applied has au_type = 0
-/// (NullAuth) and an all-zero auth_data field — the codec default.
+/// (NullAuth) and an all-zero auth_data field - the codec default.
 #[test]
 fn build_hello_emits_null_auth_by_default() {
     let pkt = build_hello(
@@ -231,7 +231,7 @@ fn apply_ospf_auth_simple_password_writes_au_type_and_auth_data() {
     );
 }
 
-/// After apply + finalize, the packet carries a valid §A.1 checksum
+/// After apply + finalize, the packet carries a valid section A.1 checksum
 /// (the v2_packet_checksum_ok verifier confirms). This is the contract
 /// every send path in the daemon relies on.
 #[test]
@@ -256,14 +256,14 @@ fn apply_ospf_auth_then_finalize_produces_valid_checksum() {
     finalize_v2_packet(&mut pkt);
     assert!(
         v2_packet_checksum_ok(&pkt),
-        "post-auth finalize produces a §A.1-valid checksum"
+        "post-auth finalize produces a section A.1-valid checksum"
     );
 }
 
 /// `authenticated_ospf_packet(None, ...)` accepts an AuType-0 packet
 /// (NullAuth) and rejects one declaring any other authentication type:
-/// RFC 2328 §D.5 requires the packet's Autype to match the receiving
-/// interface's setting — BIRD's `ospf_pkt_checkauth2` holds the same
+/// RFC 2328 section D.5 requires the packet's Autype to match the receiving
+/// interface's setting - BIRD's `ospf_pkt_checkauth2` holds the same
 /// gate ("authentication method mismatch"). The AuType-2 case is the
 /// security-relevant one: without the check, a packet declaring
 /// crypto-auth slips through NullAuth AND the checksum gate's crypto
@@ -290,22 +290,22 @@ fn authenticated_ospf_packet_null_requires_matching_au_type() {
         authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
         "NullAuth accepts an AuType-0 packet"
     );
-    // AuType 1 under NullAuth: a §D.5 method mismatch, discarded.
+    // AuType 1 under NullAuth: a section D.5 method mismatch, discarded.
     let mut au1 = pkt.clone();
     au1[14..16].copy_from_slice(&1u16.to_be_bytes());
     assert!(
         authenticated_ospf_packet(&mut auth, &au1, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
-        "an AuType-1 packet on a NullAuth interface is a method mismatch (RFC 2328 §D.5)"
+        "an AuType-1 packet on a NullAuth interface is a method mismatch (RFC 2328 section D.5)"
     );
     // AuType 2 under NullAuth: the path that used to reach the LSDB
-    // with no checksum and no digest — the crypto exemption in
+    // with no checksum and no digest - the crypto exemption in
     // `v2_packet_checksum_gate_ok` must not open under a strategy
     // that never verifies a digest.
     let mut au2 = pkt.clone();
     au2[14..16].copy_from_slice(&2u16.to_be_bytes());
     assert!(
         authenticated_ospf_packet(&mut auth, &au2, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
-        "an AuType-2 packet on a NullAuth interface is a method mismatch (RFC 2328 §D.5)"
+        "an AuType-2 packet on a NullAuth interface is a method mismatch (RFC 2328 section D.5)"
     );
 }
 
@@ -335,27 +335,27 @@ fn authenticated_ospf_packet_simple_password_round_trip() {
         authenticated_ospf_packet(&mut auth, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
         "signed packet verifies against the same password"
     );
-    // Wrong password → reject.
+    // Wrong password -> reject.
     let mut wrong = OspfAuthState::Simple(lr_ospf::auth::SimplePassword::new(b"WRONG!!!1"));
     assert!(
         authenticated_ospf_packet(&mut wrong, &pkt, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "packet signed with 'secret12' does not verify against 'WRONG!!!1'"
     );
-    // Tampered auth_data → reject.
+    // Tampered auth_data -> reject.
     let mut tampered = pkt.clone();
     tampered[16] ^= 0xff;
     assert!(
         authenticated_ospf_packet(&mut auth, &tampered, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "tampered auth_data is rejected"
     );
-    // Wrong au_type → reject.
+    // Wrong au_type -> reject.
     let mut wrong_au = pkt.clone();
     wrong_au[14..16].copy_from_slice(&0u16.to_be_bytes()); // NullAuth
     assert!(
         authenticated_ospf_packet(&mut auth, &wrong_au, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "au_type = 0 under SimplePassword config is rejected"
     );
-    // Truncated header → reject.
+    // Truncated header -> reject.
     assert!(
         authenticated_ospf_packet(&mut auth, &pkt[..20], Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "truncated header is rejected"
@@ -383,7 +383,7 @@ fn build_ospf_auth_maps_config_to_strategy() {
     };
     assert!(
         matches!(build_ospf_auth(&cfg), OspfAuthState::None),
-        "explicit null → NullAuth"
+        "explicit null -> NullAuth"
     );
 
     cfg.ospf_auth = crate::daemon_config::OspfAuthSpec {
@@ -399,7 +399,7 @@ fn build_ospf_auth_maps_config_to_strategy() {
         other => panic!("expected Simple, got {other:?}"),
     }
 
-    // Empty password → all-zero credential (wire-valid, weak).
+    // Empty password -> all-zero credential (wire-valid, weak).
     cfg.ospf_auth = crate::daemon_config::OspfAuthSpec {
         auth_type: Some("simple".into()),
         password: Some("".into()),
@@ -411,12 +411,12 @@ fn build_ospf_auth_maps_config_to_strategy() {
     match auth {
         OspfAuthState::Simple(s) => assert_eq!(
             &s.password, &[0u8; 8],
-            "empty password → all-zero credential"
+            "empty password -> all-zero credential"
         ),
         other => panic!("expected Simple, got {other:?}"),
     }
 
-    // Crypto → CryptoAuth with the default HMAC-SHA-256.
+    // Crypto -> CryptoAuth with the default HMAC-SHA-256.
     cfg.ospf_auth = crate::daemon_config::OspfAuthSpec {
         auth_type: Some("crypto".into()),
         password: None,
@@ -435,7 +435,7 @@ fn build_ospf_auth_maps_config_to_strategy() {
         other => panic!("expected Crypto, got {other:?}"),
     }
 
-    // Crypto → HMAC-SHA-1 when algorithm = "hmac-sha1".
+    // Crypto -> HMAC-SHA-1 when algorithm = "hmac-sha1".
     cfg.ospf_auth = crate::daemon_config::OspfAuthSpec {
         auth_type: Some("crypto".into()),
         password: None,
@@ -488,7 +488,7 @@ key_id = 1
         assert_eq!(
             cfg.ospf_auth.effective_type(),
             "crypto",
-            "alias '{alias}' → crypto"
+            "alias '{alias}' -> crypto"
         );
         assert_eq!(cfg.ospf_auth.key.as_deref(), Some("shared-secret"));
         assert_eq!(cfg.ospf_auth.key_id, Some(1));
@@ -598,7 +598,7 @@ bogus_key = 1
 }
 
 /// `simple` auth without a `password` key fails closed at finalize
-/// time — the operator almost certainly forgot the line.
+/// time - the operator almost certainly forgot the line.
 #[test]
 fn finalize_ospf_auth_simple_without_password_fails_closed() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -622,7 +622,7 @@ fn finalize_ospf_auth_simple_without_password_fails_closed() {
 }
 
 /// `simple` auth with a >8-byte password is accepted (the daemon
-/// truncates to 8 bytes per RFC 2328 §D.2) but emits a warning so the
+/// truncates to 8 bytes per RFC 2328 section D.2) but emits a warning so the
 /// operator notices the truncation.
 #[test]
 fn finalize_ospf_auth_long_password_warns() {
@@ -646,7 +646,7 @@ fn finalize_ospf_auth_long_password_warns() {
         "long password warns, got warnings: {:?}",
         cfg.warnings
     );
-    // The warning must not echo the password itself — it reaches the
+    // The warning must not echo the password itself - it reaches the
     // startup log, the SIGHUP/API reload receipt and the
     // `config check` output, none of which are secret material.
     assert!(
@@ -657,22 +657,22 @@ fn finalize_ospf_auth_long_password_warns() {
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv2 Crypto auth — RFC 2328 §D.3 + RFC 5709 daemon wiring.
+// OSPFv2 Crypto auth - RFC 2328 section D.3 + RFC 5709 daemon wiring.
 // The daemon signs every outgoing packet with au_type = 2 + the
-// §D.3 Figure 18 auth_data field (0(2) | Key ID | Auth Data Len |
-// Crypto Seq) and the RFC 5709 §3.3 (4) trailer (the bare HMAC-SHA
+// section D.3 Figure 18 auth_data field (0(2) | Key ID | Auth Data Len |
+// Crypto Seq) and the RFC 5709 section 3.3 (4) trailer (the bare HMAC-SHA
 // digest), and verifies the trailer on every received packet, including
-// the §D.5.3 anti-replay crypto_seq check.
+// the section D.5.3 anti-replay crypto_seq check.
 // ---------------------------------------------------------------------------
 
 /// `apply_ospf_auth(Crypto, ...)` writes au_type = 2, the RFC 2328
-/// §D.3 Figure 18 auth_data field (`0(2) | key_id | auth_data_len |
-/// crypto_seq(4)`), and appends the RFC 5709 §3.3 (4) trailer — the
+/// section D.3 Figure 18 auth_data field (`0(2) | key_id | auth_data_len |
+/// crypto_seq(4)`), and appends the RFC 5709 section 3.3 (4) trailer - the
 /// bare HMAC-SHA-256 digest. The trailer length is 32 for SHA-256
-/// (RFC 5709 §2.2 — the Key ID, Auth Data Len and Crypto Seq live in
+/// (RFC 5709 section 2.2 - the Key ID, Auth Data Len and Crypto Seq live in
 /// the header, not the trailer), so the packet grows by 32 bytes.
 ///
-/// RFC 2328 §D.4.3(2): the checksum field stays 0 on the wire — the FRR
+/// RFC 2328 section D.4.3(2): the checksum field stays 0 on the wire - the FRR
 /// (`ospf_fill_header`) and BIRD (`ospf_pkt_finalize2`) form; the digest,
 /// not the checksum, carries the packet's integrity.
 #[test]
@@ -705,14 +705,14 @@ fn apply_ospf_auth_crypto_appends_trailer_and_sets_header_fields() {
         2,
         "au_type = 2 (Crypto)"
     );
-    // RFC 2328 §D.4.3(2): the checksum field is not calculated under
-    // crypto auth — the wire form carries 0, matching FRR and BIRD.
+    // RFC 2328 section D.4.3(2): the checksum field is not calculated under
+    // crypto auth - the wire form carries 0, matching FRR and BIRD.
     assert_eq!(
         u16::from_be_bytes([pkt[12], pkt[13]]),
         0,
-        "checksum stays 0 on the wire (§D.4.3(2))"
+        "checksum stays 0 on the wire (section D.4.3(2))"
     );
-    // Header auth_data (RFC 2328 §D.3, Figure 18): 0(2) | key_id |
+    // Header auth_data (RFC 2328 section D.3, Figure 18): 0(2) | key_id |
     // auth_data_len (1, = 32 for SHA-256) | crypto_seq (4, big-endian).
     assert_eq!(&pkt[16..18], &[0u8, 0u8], "auth_data reserved zeros lead");
     assert_eq!(pkt[18], 7, "auth_data.key_id = 7 at field byte 2");
@@ -720,7 +720,7 @@ fn apply_ospf_auth_crypto_appends_trailer_and_sets_header_fields() {
     let seq = u32::from_be_bytes([pkt[20], pkt[21], pkt[22], pkt[23]]);
     assert_eq!(seq, 1, "first packet's crypto_seq = 1 (advance_seq ran)");
     // The trailer is appended after the body: the bare digest, 32 bytes
-    // for SHA-256 (RFC 5709 §3.3 (4) — no Key ID / length / sequence
+    // for SHA-256 (RFC 5709 section 3.3 (4) - no Key ID / length / sequence
     // bytes lead it; those live in the header field asserted above).
     let trailer_len = 32;
     assert_eq!(pkt.len(), body_len + trailer_len, "trailer appended");
@@ -730,7 +730,7 @@ fn apply_ospf_auth_crypto_appends_trailer_and_sets_header_fields() {
     // cannot engineer).
     assert_ne!(digest, &[0u8; 32], "digest is not all zeros");
     // The OSPF length field at offset 2..4 stays at the body length
-    // (RFC 5709 §3 — the trailer is NOT counted in the OSPF length).
+    // (RFC 5709 section 3 - the trailer is NOT counted in the OSPF length).
     let ospf_len = u16::from_be_bytes([pkt[2], pkt[3]]) as usize;
     assert_eq!(
         ospf_len, body_len,
@@ -740,7 +740,7 @@ fn apply_ospf_auth_crypto_appends_trailer_and_sets_header_fields() {
 
 /// `apply_ospf_auth` advances the crypto_seq on every call so the
 /// anti-replay window sees a strictly larger value on every packet
-/// (RFC 2328 §D.3.2).
+/// (RFC 2328 section D.3.2).
 #[test]
 fn apply_ospf_auth_crypto_advances_seq_monotonically() {
     let mut auth = OspfAuthState::Crypto(Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(
@@ -778,8 +778,8 @@ fn apply_ospf_auth_crypto_advances_seq_monotonically() {
     );
 }
 
-/// `apply_ospf_auth(Crypto, ...)` with HMAC-SHA-1 produces a 20-byte
-/// trailer (the bare SHA-1 digest, per RFC 5709 §3.3 (4) and §2.1).
+/// `apply_ospf_auth(Crypto, ...)` with HMAC-SHA-1 produces a 20-byte trailer
+/// (the bare SHA-1 digest, per RFC 5709 section 3.3 (4) and section 2.1).
 #[test]
 fn apply_ospf_auth_crypto_hmac_sha1_trailer_length() {
     let mut pkt = build_hello(
@@ -814,7 +814,7 @@ fn apply_ospf_auth_crypto_hmac_sha1_trailer_length() {
 /// `apply_ospf_auth` verifies against the same key. The anti-replay
 /// record updates per source so later packets verify too, and a
 /// second neighbor's low sequence is not a replay of the first
-/// neighbor's (RFC 2328 §D.5.3(2) keeps the record per sending
+/// neighbor's (RFC 2328 section D.5.3(2) keeps the record per sending
 /// neighbor).
 #[test]
 fn authenticated_ospf_packet_crypto_round_trip() {
@@ -849,7 +849,7 @@ fn authenticated_ospf_packet_crypto_round_trip() {
     }
 
     // A second neighbor on the same segment: its sequence 1 must not
-    // be measured against neighbor A's recorded 3 — with the previous
+    // be measured against neighbor A's recorded 3 - with the previous
     // shared record the packet was rejected and the adjacency could
     // never form.
     let mut fresh = lr_ospf::auth::CryptoAuth::new(1, b"shared-secret".to_vec());
@@ -880,7 +880,7 @@ fn authenticated_ospf_packet_crypto_round_trip() {
 
 /// `authenticated_ospf_packet(Crypto, ...)` rejects a packet whose trailer
 /// was tampered with (a single bit flip in the digest). The MAC
-/// comparison fails and the packet is dropped (RFC 2328 §D.1).
+/// comparison fails and the packet is dropped (RFC 2328 section D.1).
 #[test]
 fn authenticated_ospf_packet_crypto_rejects_tampered_digest() {
     let key = b"shared-secret".to_vec();
@@ -917,7 +917,7 @@ fn authenticated_ospf_packet_crypto_rejects_tampered_digest() {
 }
 
 /// `authenticated_ospf_packet(Crypto, ...)` rejects a packet whose Key ID
-/// does not match the configured key (RFC 2328 §D.3.3 — "If there
+/// does not match the configured key (RFC 2328 section D.3.3 - "If there
 /// is no authentication data for this Key ID in the LSA, the packet
 /// is dropped").
 #[test]
@@ -955,7 +955,7 @@ fn authenticated_ospf_packet_crypto_rejects_wrong_key_id() {
 }
 
 /// `authenticated_ospf_packet(Crypto, ...)` rejects a packet signed with a
-/// different key — the MAC comparison fails even with a matching
+/// different key - the MAC comparison fails even with a matching
 /// Key ID (a wrong key produces a different digest).
 #[test]
 fn authenticated_ospf_packet_crypto_rejects_wrong_key() {
@@ -990,11 +990,10 @@ fn authenticated_ospf_packet_crypto_rejects_wrong_key() {
     );
 }
 
-/// `authenticated_ospf_packet(Crypto, ...)` enforces the §D.3.3 anti-replay
-/// check: a packet whose crypto_seq is less than or equal to the
-/// last-seen value is rejected even if the MAC is otherwise correct.
-/// The very first packet (no last-seen yet) is always accepted to
-/// bootstrap the session.
+/// `authenticated_ospf_packet(Crypto, ...)` enforces the section D.3.3
+/// anti-replay check: a packet whose crypto_seq is less than or equal to the
+/// last-seen value is rejected even if the MAC is otherwise correct. The very
+/// first packet (no last-seen yet) is always accepted to bootstrap the session.
 #[test]
 fn authenticated_ospf_packet_crypto_anti_replay_rejects_stale_seq() {
     let key = b"shared-secret".to_vec();
@@ -1018,7 +1017,7 @@ fn authenticated_ospf_packet_crypto_anti_replay_rejects_stale_seq() {
         )
         .unwrap()
     };
-    // First packet (seq = 1) — accepted; the peer's record becomes 1.
+    // First packet (seq = 1) - accepted; the peer's record becomes 1.
     let mut p1 = build();
     let mut s = OspfAuthState::Crypto(Arc::clone(&sender));
     apply_ospf_auth(&mut s, &mut p1);
@@ -1027,7 +1026,7 @@ fn authenticated_ospf_packet_crypto_anti_replay_rejects_stale_seq() {
         authenticated_ospf_packet(&mut receiver, &p1, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
         "first packet (seq 1) is accepted to bootstrap"
     );
-    // Second packet (seq = 2) — accepted; the peer's record becomes 2.
+    // Second packet (seq = 2) - accepted; the peer's record becomes 2.
     let mut p2 = build();
     let mut s = OspfAuthState::Crypto(Arc::clone(&sender));
     apply_ospf_auth(&mut s, &mut p2);
@@ -1036,15 +1035,15 @@ fn authenticated_ospf_packet_crypto_anti_replay_rejects_stale_seq() {
         authenticated_ospf_packet(&mut receiver, &p2, Ipv4Addr::from([10, 0, 0, 1])).is_some(),
         "second packet (seq 2 > 1) is accepted"
     );
-    // Replay p1 (seq = 1, < the peer's record 2) — rejected: RFC 2328
-    // §D.5.3(2) discards strictly lower sequences.
+    // Replay p1 (seq = 1, < the peer's record 2) - rejected: RFC 2328
+    // section D.5.3(2) discards strictly lower sequences.
     assert!(
         authenticated_ospf_packet(&mut receiver, &p1, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "replayed packet (seq 1 < 2) is rejected by anti-replay"
     );
 }
 
-/// `authenticated_ospf_packet(Crypto, ...)` rejects a packet with au_type ≠ 2
+/// `authenticated_ospf_packet(Crypto, ...)` rejects a packet with au_type != 2
 /// (a SimplePassword or NullAuth packet under a Crypto config).
 #[test]
 fn authenticated_ospf_packet_crypto_rejects_wrong_au_type() {
@@ -1155,7 +1154,7 @@ fn finalize_ospf_auth_crypto_without_key_id_fails_closed() {
 }
 
 /// `[ospf.auth] type = "crypto" algorithm = "hmac-sha1"` is accepted
-/// but emits a warning recommending HMAC-SHA-256 (RFC 5709 §2.2).
+/// but emits a warning recommending HMAC-SHA-256 (RFC 5709 section 2.2).
 #[test]
 fn finalize_ospf_auth_crypto_sha1_warns() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -1211,7 +1210,7 @@ fn finalize_ospf_auth_crypto_with_stale_password_warns() {
     );
 }
 
-/// A minimal `OspfDaemon` for the graceful-restart status tests —
+/// A minimal `OspfDaemon` for the graceful-restart status tests -
 /// only the fields `refresh_gr_status` reads are populated, every
 /// other field is the empty/default shape. Keeping this builder in
 /// the test module (next to the only callers) avoids a production
@@ -1259,7 +1258,7 @@ fn gr_status_test_daemon(
 
 /// Build a `Neighbor` whose helper is active with `grace_deadline_ms`.
 /// `refresh_gr_status` reads `n.helper.is_active()` and
-/// `n.helper.grace_deadline_ms()` — the rest of the neighbour is the
+/// `n.helper.grace_deadline_ms()` - the rest of the neighbour is the
 /// shape the daemon would have built (a SessionHandle is opaque, the
 /// ifindex and established flag are irrelevant to the status line).
 fn gr_status_test_neighbor(deadline_ms: u64) -> Neighbor {
@@ -1295,12 +1294,12 @@ fn gr_status_test_neighbor(deadline_ms: u64) -> Neighbor {
 /// `refresh_gr_status` reports the *remaining* grace for each
 /// helper, not the absolute deadline or the configured period. The
 /// pre-fix shape computed `grace_deadline_ms().saturating_sub(0) /
-/// 1_000` — a no-op subtraction that printed the absolute deadline in
+/// 1_000` - a no-op subtraction that printed the absolute deadline in
 /// seconds, so a helper that started at daemon t=0 with a 60 s grace
 /// period read "60s grace left" forever, even when only 1 s remained.
 #[test]
 fn refresh_gr_status_reports_remaining_grace_for_helpers() {
-    // Tracker: started at t=0 with a 60 s grace period → deadline
+    // Tracker: started at t=0 with a 60 s grace period -> deadline
     // 60_000 ms on the daemon clock.
     let tracker = lr_ospf::gr::RestartTracker::new(60, 0);
     assert_eq!(tracker.grace_deadline_ms(), 60_000);
@@ -1320,7 +1319,7 @@ fn refresh_gr_status_reports_remaining_grace_for_helpers() {
         helper_line.contains("10s grace left"),
         "10 s remaining (50 s into a 60 s window), got: {helper_line}"
     );
-    // The recovery line carries the absolute deadline in seconds —
+    // The recovery line carries the absolute deadline in seconds -
     // the operator's `+Xs` correlation view against other daemon
     // log lines. A regression that subtracts now_ms here would read
     // "grace until +10s" instead of the absolute "+60s".
@@ -1404,12 +1403,12 @@ fn refresh_gr_status_omits_inactive_helpers() {
 }
 
 // ---------------------------------------------------------------------
-// Configuration reload — the interface set as units (issue #101).
+// Configuration reload - the interface set as units (issue #101).
 // Planner-level tests: everything the reload closure does before the
 // engine's apply pass. The kernel-touching paths (the Add op resolves
 // the fresh interface against the kernel) need raw OSPF sockets and
 // are covered by the netns integration scripts; these cover the pure
-// diff surface — retunes, removals, rejection, policy swaps, the
+// diff surface - retunes, removals, rejection, policy swaps, the
 // restart-required report and the chaining contract.
 // ---------------------------------------------------------------------
 
@@ -1460,8 +1459,8 @@ fn reload_plan_retunes_a_kept_interface() {
 }
 
 /// A SIGHUP that edits the SPF-throttle triple re-arms the router in
-/// place — one report line naming both triples, no interface plan
-/// queued — and a second SIGHUP over the same values stays quiet.
+/// place - one report line naming both triples, no interface plan
+/// queued - and a second SIGHUP over the same values stays quiet.
 #[test]
 fn reload_plan_rearms_the_spf_throttle_in_place() {
     let cfg = reload_cfg_two_interfaces();
@@ -1569,7 +1568,7 @@ fn reload_plan_rejects_unknown_network_type() {
     assert!(coord.take_plans().is_empty(), "nothing queued on abort");
 }
 
-/// An `[ospf.auth]` change swaps the daemon-wide strategy in place —
+/// An `[ospf.auth]` change swaps the daemon-wide strategy in place -
 /// the plan carries the fresh state and the report says new packets
 /// carry it (peers must be reconfigured in lockstep).
 #[test]
@@ -1593,10 +1592,10 @@ fn reload_plan_swaps_the_auth_strategy_in_place() {
 }
 
 /// A crypto-to-crypto auth swap carries the runtime sequence state
-/// across (RFC 2328 §D.3.2: the sequence number is non-decreasing;
-/// §D.5.3(2): each neighbour's replay record outlives our key
+/// across (RFC 2328 section D.3.2: the sequence number is non-decreasing;
+/// section D.5.3(2): each neighbour's replay record outlives our key
 /// change). The pre-fix swap replaced the whole instance, restarting
-/// the counter at zero — every peer kept its replay records and
+/// the counter at zero - every peer kept its replay records and
 /// discarded the session's next packets, so the adjacency never
 /// re-formed.
 #[test]
@@ -1628,12 +1627,12 @@ fn reload_auth_swap_carries_the_sequence_state() {
     );
     assert_eq!(
         active.crypto_seq, 3,
-        "the sending sequence survives the swap (RFC 2328 §D.3.2)"
+        "the sending sequence survives the swap (RFC 2328 section D.3.2)"
     );
 }
 
 /// Daemon-wide identity surfaces (router-id, SR origination, area
-/// types, GR role) are reported as requiring a restart — honestly,
+/// types, GR role) are reported as requiring a restart - honestly,
 /// instead of silently ignoring the change.
 #[test]
 fn reload_plan_reports_restart_required_surfaces() {
@@ -1692,7 +1691,7 @@ fn reload_plan_reports_sr_receive_and_gr_state_file() {
 
 /// Consecutive reloads chain: the target tables advance at queue
 /// time, so a second SIGHUP with the same configuration is a no-op
-/// (idempotent) — the LDP daemon's `current_binds` contract.
+/// (idempotent) - the LDP daemon's `current_binds` contract.
 #[test]
 fn reload_plan_chains_targets_so_a_repeat_is_a_noop() {
     let cfg = reload_cfg_two_interfaces();
@@ -1702,7 +1701,7 @@ fn reload_plan_chains_targets_so_a_repeat_is_a_noop() {
     super::plan_ospf_reload(&fresh, &coord).expect("first reload queues");
     assert_eq!(coord.take_plans().len(), 1);
     // Same fresh configuration again: the diff against the advanced
-    // target is empty — no ops, no plan.
+    // target is empty - no ops, no plan.
     let lines = super::plan_ospf_reload(&fresh, &coord).expect("second reload");
     assert!(
         !lines.iter().any(|l| l.contains("queued")),
@@ -1712,11 +1711,11 @@ fn reload_plan_chains_targets_so_a_repeat_is_a_noop() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 5709 §3 trailer strip at the receive boundary
+// RFC 5709 section 3 trailer strip at the receive boundary
 // ---------------------------------------------------------------------------
 
 /// Build one crypto-authenticated Hello with `seq` as the sender's
-/// crypto sequence number — the full wire form `pump_inbound` receives
+/// crypto sequence number - the full wire form `pump_inbound` receives
 /// (header + body + trailer, checksum finalized).
 fn signed_crypto_hello(seq: u32, key: &[u8]) -> Vec<u8> {
     let sender = Arc::new(Mutex::new(lr_ospf::auth::CryptoAuth::new(1, key.to_vec())));
@@ -1743,19 +1742,19 @@ fn signed_crypto_hello(seq: u32, key: &[u8]) -> Vec<u8> {
 }
 
 /// `authenticated_ospf_packet(Crypto, ...)` returns the packet without
-/// the RFC 5709 §3.3 (4) trailer: the returned slice ends exactly at
+/// the RFC 5709 section 3.3 (4) trailer: the returned slice ends exactly at
 /// the OSPF length field's count, and the codec decodes the NEXT packet
 /// after it. Feeding the un-stripped bytes instead wedges the codec's
-/// streaming carryover — the trailer's leading bytes are read as the
+/// streaming carryover - the trailer's leading bytes are read as the
 /// next frame's length, and whatever value the digest's leading bytes
 /// spell, the peeked length exceeds the buffered bytes forever, so
 /// every later packet returns `Ok(None)` and the adjacency stops
-/// processing input (RFC 5709 §3: the trailer is not counted in the
+/// processing input (RFC 5709 section 3: the trailer is not counted in the
 /// OSPF length). Both halves are pinned here.
 #[test]
 fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
     let key = b"shared-secret".as_slice();
-    // Two consecutive crypto sequence numbers — the trailer bytes are
+    // Two consecutive crypto sequence numbers - the trailer bytes are
     // the digest, whose leading half is what the codec would read as
     // the next frame's length if the strip were missing.
     let first = signed_crypto_hello(0x4000_0000, key);
@@ -1777,7 +1776,7 @@ fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
     assert_eq!(
         first.len() - authed.len(),
         32,
-        "the SHA-256 trailer is the bare 32-byte digest (RFC 5709 §3.3 (4))"
+        "the SHA-256 trailer is the bare 32-byte digest (RFC 5709 section 3.3 (4))"
     );
 
     // A codec fed the verified slices decodes every packet: the slice
@@ -1791,12 +1790,12 @@ fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
         .expect("the second signed packet verifies (higher crypto_seq)");
     assert!(
         matches!(codec.decode_slice(authed2), Ok(Some(_))),
-        "the second authenticated packet decodes — no trailer carryover"
+        "the second authenticated packet decodes - no trailer carryover"
     );
 
     // The counterfactual that motivated the strip: a codec fed the
     // un-stripped datagrams (the pre-fix receive path) decodes the
-    // first packet and then never decodes again — the carryover holds
+    // first packet and then never decodes again - the carryover holds
     // the trailer, the next length peek reads the digest's leading
     // bytes and waits for a frame that never arrives.
     let mut wedged = OspfCodec::v2();
@@ -1806,7 +1805,7 @@ fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
     );
     assert!(
         matches!(wedged.decode_slice(&second), Ok(None)),
-        "the second raw datagram never decodes — the trailer wedges the \
+        "the second raw datagram never decodes - the trailer wedges the \
          carryover, which is why the daemon strips it"
     );
     assert!(
@@ -1816,7 +1815,7 @@ fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 2328 §10.5 receive-time Hello checks
+// RFC 2328 section 10.5 receive-time Hello checks
 // ---------------------------------------------------------------------------
 
 fn hello_body(hello_interval: u16, dead_interval: u32, mask: u32, options: u8) -> HelloBody {
@@ -1833,16 +1832,16 @@ fn hello_body(hello_interval: u16, dead_interval: u32, mask: u32, options: u8) -
 }
 
 /// A Hello whose HelloInterval, RouterDeadInterval, mask (broadcast)
-/// and E/N option bits all match the segment passes the §10.5 checks.
+/// and E/N option bits all match the segment passes the section 10.5 checks.
 #[test]
 fn hello_segment_mismatch_accepts_a_matching_hello() {
     let body = hello_body(10, 40, 0xffff_ff00, 0x02);
     assert_eq!(
         hello_segment_mismatch(10, 40, OspfNetworkType::Broadcast, 0xffff_ff00, 0x02, &body),
         None,
-        "every field matches — no mismatch to report"
+        "every field matches - no mismatch to report"
     );
-    // Option bits beyond E/N are ignored (§10.5: "the setting of the
+    // Option bits beyond E/N are ignored (section 10.5: "the setting of the
     // rest of the bits ... should be ignored").
     let body = hello_body(10, 40, 0xffff_ff00, 0x02 | 0x40);
     assert_eq!(
@@ -1853,7 +1852,7 @@ fn hello_segment_mismatch_accepts_a_matching_hello() {
 }
 
 /// A HelloInterval or RouterDeadInterval that differs from the
-/// receiving interface is reported and dropped (§10.5).
+/// receiving interface is reported and dropped (section 10.5).
 #[test]
 fn hello_segment_mismatch_reports_interval_differences() {
     let body = hello_body(5, 40, 0xffff_ff00, 0x02);
@@ -1885,7 +1884,7 @@ fn hello_segment_mismatch_reports_interval_differences() {
 }
 
 /// The NetworkMask is compared on broadcast segments and ignored on
-/// point-to-point segments (§10.5: "on point-to-point networks ... the
+/// point-to-point segments (section 10.5: "on point-to-point networks ... the
 /// Network Mask ... should be ignored").
 #[test]
 fn hello_segment_mismatch_checks_the_mask_on_broadcast_only() {
@@ -1905,17 +1904,16 @@ fn hello_segment_mismatch_checks_the_mask_on_broadcast_only() {
             &body
         ),
         None,
-        "the same Hello passes on a p2p segment — the mask is ignored"
+        "the same Hello passes on a p2p segment - the mask is ignored"
     );
 }
 
-/// The E-bit must match the area's ExternalRoutingCapability and the
-/// N-bit its NSSA-ness (§10.5, RFC 3101 §2.1): a normal area requires
-/// E set, a stub area requires both clear, an NSSA requires N set and
-/// E clear.
+/// The E-bit must match the area's ExternalRoutingCapability and the N-bit its
+/// NSSA-ness (section 10.5, RFC 3101 section 2.1): a normal area requires E
+/// set, a stub area requires both clear, an NSSA requires N set and E clear.
 #[test]
 fn hello_segment_mismatch_checks_the_area_option_bits() {
-    // Normal area (E), received without the E-bit → dropped.
+    // Normal area (E), received without the E-bit -> dropped.
     let body = hello_body(10, 40, 0xffff_ff00, 0x00);
     assert_eq!(
         hello_segment_mismatch(
@@ -1929,7 +1927,7 @@ fn hello_segment_mismatch_checks_the_area_option_bits() {
         Some("area options (E/N bit) mismatch"),
         "a stub-area Hello on a normal area is dropped"
     );
-    // Stub area (neither), received with the E-bit → dropped.
+    // Stub area (neither), received with the E-bit -> dropped.
     let body = hello_body(10, 40, 0xffff_ff00, 0x02);
     assert_eq!(
         hello_segment_mismatch(
@@ -1943,7 +1941,7 @@ fn hello_segment_mismatch_checks_the_area_option_bits() {
         Some("area options (E/N bit) mismatch"),
         "a normal-area Hello on a stub area is dropped"
     );
-    // NSSA (N), received with E → dropped (RFC 3101 §2.1: N set
+    // NSSA (N), received with E -> dropped (RFC 3101 section 2.1: N set
     // requires E clear).
     let body = hello_body(10, 40, 0xffff_ff00, 0x02);
     assert_eq!(
@@ -1958,7 +1956,7 @@ fn hello_segment_mismatch_checks_the_area_option_bits() {
         Some("area options (E/N bit) mismatch"),
         "an E-bit Hello on an NSSA is dropped"
     );
-    // NSSA (N), received with N → accepted.
+    // NSSA (N), received with N -> accepted.
     let body = hello_body(10, 40, 0xffff_ff00, 0x08);
     assert_eq!(
         hello_segment_mismatch(
@@ -1977,14 +1975,14 @@ fn hello_segment_mismatch_checks_the_area_option_bits() {
 /// `area_hello_options` derives the transmitted E/N bits from the
 /// configured area type: E for normal areas (the default when no
 /// `[[ospf.area]]` entry names the area), neither for stub, N only
-/// for NSSA (RFC 2328 §10.5, RFC 3101 §2.1).
+/// for NSSA (RFC 2328 section 10.5, RFC 3101 section 2.1).
 #[test]
 fn area_hello_options_follow_the_configured_area_type() {
     let mut cfg = DaemonConfig::with_defaults();
     assert_eq!(
         area_hello_options(&cfg, 0),
         0x02,
-        "no [[ospf.area]] entry — a normal area, E-bit set"
+        "no [[ospf.area]] entry - a normal area, E-bit set"
     );
     cfg.ospf_areas = vec![OspfAreaSpec {
         id: Some(1),
@@ -1992,27 +1990,27 @@ fn area_hello_options_follow_the_configured_area_type() {
         no_summary: None,
         stub_metric: None,
     }];
-    assert_eq!(area_hello_options(&cfg, 1), 0x02, "kind = normal → E-bit");
+    assert_eq!(area_hello_options(&cfg, 1), 0x02, "kind = normal -> E-bit");
     cfg.ospf_areas[0].kind = Some("stub".to_string());
     assert_eq!(
         area_hello_options(&cfg, 1),
         0x00,
-        "kind = stub → neither bit"
+        "kind = stub -> neither bit"
     );
     cfg.ospf_areas[0].kind = Some("nssa".to_string());
     assert_eq!(
         area_hello_options(&cfg, 1),
         0x08,
-        "kind = nssa → N-bit only"
+        "kind = nssa -> N-bit only"
     );
     // An interface in an area the table does not name stays normal.
-    assert_eq!(area_hello_options(&cfg, 7), 0x02, "unnamed area → E-bit");
+    assert_eq!(area_hello_options(&cfg, 7), 0x02, "unnamed area -> E-bit");
 }
 
 /// The Hello the daemon transmits carries the area-derived Options
-/// byte (not a hardcoded E-bit): encode → decode round-trips the
+/// byte (not a hardcoded E-bit): encode -> decode round-trips the
 /// field, so a stub or NSSA area advertises itself on the wire the
-/// way the §10.5 receive check of a compliant peer expects.
+/// way the section 10.5 receive check of a compliant peer expects.
 #[test]
 fn build_hello_transmits_the_area_options_byte() {
     for (options, label) in [(0x00u8, "stub"), (0x02, "normal"), (0x08, "nssa")] {
@@ -2072,7 +2070,7 @@ fn drop_warn_gate_fires_once_per_peer_per_window() {
 }
 
 /// A full gate stops accepting new keys instead of growing without
-/// bound — a spoofer controls the Router-Id it sends — while keys it
+/// bound - a spoofer controls the Router-Id it sends - while keys it
 /// already knows keep their per-window warn.
 #[test]
 fn drop_warn_gate_caps_its_memory_under_spoofed_ids() {
@@ -2096,7 +2094,7 @@ fn drop_warn_gate_caps_its_memory_under_spoofed_ids() {
 }
 
 // ---------------------------------------------------------------------
-// Adjacency latching — pump_adjacency's down-edge. The v2 driver
+// Adjacency latching - pump_adjacency's down-edge. The v2 driver
 // latched the up-edge only: once a neighbour reached Full, the
 // daemon's `established` flag was never cleared, so every consumer
 // downstream (the Router-LSA's p2p links, the Network-LSA's attached
@@ -2163,7 +2161,7 @@ fn pump_adjacency_demotes_a_session_that_left_full() {
 /// route table) is exercised end-to-end against BIRD and FRR in
 /// `tests/interop/`. What this test pins is the guard rail around
 /// the new demotion arm: a session that never reached Full neither
-/// latches `established` nor schedules a re-origination — a naive
+/// latches `established` nor schedules a re-origination - a naive
 /// demotion implementation that scheduled unconditionally would
 /// churn the Router-LSA for every not-yet-adjacent neighbour.
 #[test]
@@ -2192,7 +2190,7 @@ fn pump_adjacency_leaves_a_down_session_unlatched() {
     daemon.pump_adjacency(1_000);
 
     // The session is Down (never driven), so the latch must stay
-    // off — the pump schedules nothing for a neighbour that never
+    // off - the pump schedules nothing for a neighbour that never
     // reached Full.
     assert!(
         !daemon.neighbors.get(&(0, 0x0a00_0002)).unwrap().established,
@@ -2205,13 +2203,13 @@ fn pump_adjacency_leaves_a_down_session_unlatched() {
 }
 
 // ---------------------------------------------------------------------
-// RFC 2328 §8.2 (1) — the packet-source-on-network gate.
+// RFC 2328 section 8.2 (1) - the packet-source-on-network gate.
 
-/// The §8.2 (1) source check: a same-area packet is only accepted
+/// The section 8.2 (1) source check: a same-area packet is only accepted
 /// when its IP source falls inside one of the receiving interface's
 /// prefixes; a /32 address (unnumbered ptp) exempts the check. A
 /// multi-prefix peer (BIRD runs one OSPF instance per address) sends
-/// Hellos from *every* prefix — those from the prefixes this
+/// Hellos from *every* prefix - those from the prefixes this
 /// interface does not carry carry an empty neighbour list and must
 /// not reach the neighbour FSM as `1-WayReceived`.
 #[test]
@@ -2225,23 +2223,23 @@ fn source_is_on_link_follows_the_configured_prefixes() {
     };
     // veth0 in the BIRD lab shape: 10.99.1.1/24 (primary) + 10.99.2.1/24.
     let addrs = vec![iface_addr(0x0a63_0101, 24), iface_addr(0x0a63_0201, 24)];
-    // BIRD's primary instance — inside the first prefix.
+    // BIRD's primary instance - inside the first prefix.
     assert!(source_is_on_link(&addrs, v4(0x0a63_0102)));
-    // Our own secondary prefix — inside the second prefix.
+    // Our own secondary prefix - inside the second prefix.
     assert!(source_is_on_link(&addrs, v4(0x0a63_0202)));
     // BIRD's *other* prefix instance (10.99.3.0/24): outside every
-    // configured prefix — its Hellos must never reach the FSM.
+    // configured prefix - its Hellos must never reach the FSM.
     assert!(!source_is_on_link(&addrs, v4(0x0a63_0301)));
-    // A same-/24 neighbour of the third prefix — still outside.
+    // A same-/24 neighbour of the third prefix - still outside.
     assert!(!source_is_on_link(&addrs, v4(0x0a63_03ff)));
 
-    // An unnumbered point-to-point link (a /32 address): §8.2 exempts
+    // An unnumbered point-to-point link (a /32 address): section 8.2 exempts
     // the comparison, any source is accepted.
     let unnumbered = vec![iface_addr(0x0a00_0001, 32)];
     assert!(source_is_on_link(&unnumbered, v4(0x0a63_0102)));
     assert!(source_is_on_link(&unnumbered, v4(0x7f00_0001)));
 
-    // A prefix shorter than /32 still gates — only the /32
+    // A prefix shorter than /32 still gates - only the /32
     // (host-address / IA_HOST) exemption applies.
     let wide = vec![iface_addr(0x0a00_0000, 8)];
     assert!(source_is_on_link(&wide, v4(0x0aff_ffff)));
@@ -2249,7 +2247,7 @@ fn source_is_on_link_follows_the_configured_prefixes() {
 }
 
 /// The self-origination sequence floor compares **signed**
-/// (RFC 2328 §12.1.2), the same comparison the install path uses.
+/// (RFC 2328 section 12.1.2), the same comparison the install path uses.
 /// The regression: an unsigned `max` picked `0x80000005` over
 /// `0x7fffffff` (the larger bit pattern but the signed-older value),
 /// so a re-origination whose LSDB copy sat at the top of the space
@@ -2287,7 +2285,7 @@ fn lsa_sequence_floor_compares_signed() {
 
 /// A fresh configuration that declares a stub area carries its kind
 /// into the plan: the apply pass anchors a new area with its
-/// configured kind (`with_ospf_area_type`), not Normal — the same
+/// configured kind (`with_ospf_area_type`), not Normal - the same
 /// `[[ospf.area]]` mapping startup applies, so a stub area added at
 /// reload never comes up advertising the E-bit.
 #[test]
@@ -2320,9 +2318,9 @@ fn reload_plan_carries_fresh_area_kinds() {
     );
 }
 
-/// RFC 2328 §8.2's receive gate: only the Hello Protocol introduces
-/// neighbors. A DD/LSR/LSU/LSAck from a router no session covers —
-/// and a Hello the receiving interface never successfully parsed —
+/// RFC 2328 section 8.2's receive gate: only the Hello Protocol introduces
+/// neighbors. A DD/LSR/LSU/LSAck from a router no session covers -
+/// and a Hello the receiving interface never successfully parsed -
 /// must not open one.
 #[test]
 fn datagram_may_open_session_only_for_heard_hellos() {
@@ -2333,7 +2331,7 @@ fn datagram_may_open_session_only_for_heard_hellos() {
     let lsack = OspfPacketType::LinkStateAck as u8;
     // A Hello from a router the interface has heard opens the session.
     assert!(datagram_may_open_session(hello, true));
-    // No other packet type does — §8.2: packets not matching an active
+    // No other packet type does - section 8.2: packets not matching an active
     // neighbor are discarded.
     for kind in [dd, lsu, lsack] {
         assert!(
@@ -2341,7 +2339,7 @@ fn datagram_may_open_session_only_for_heard_hellos() {
             "a {kind} never introduces a neighbor"
         );
     }
-    // A Hello whose body never parsed left no `heard` entry — the
+    // A Hello whose body never parsed left no `heard` entry - the
     // neighbor table does not know the router, so no session either.
     assert!(!datagram_may_open_session(hello, false));
     // Forged garbage is not a packet type at all.

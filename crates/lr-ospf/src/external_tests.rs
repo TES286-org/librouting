@@ -58,7 +58,7 @@ fn flush_external_ages_to_maxage() {
     let lsa = originate_external_lsa(1, &dest, None).unwrap();
     let flush = flush_external_lsa(&lsa).unwrap();
     assert_eq!(flush.header.ls_age, crate::lsdb::MAX_AGE_SECS);
-    // RFC 2328 §14.1: the sequence number stays put on a flush.
+    // RFC 2328 section 14.1: the sequence number stays put on a flush.
     assert_eq!(
         flush.header.ls_sequence_number,
         lsa.header.ls_sequence_number
@@ -79,7 +79,7 @@ fn originate_summary_asbr_uses_router_id_as_ls_id() {
     assert_eq!(body.tos0_metric(), Some(30));
 }
 
-/// Topology: root R1 (router-id 1) — R2 (ASBR, router-id 2) with a
+/// Topology: root R1 (router-id 1) - R2 (ASBR, router-id 2) with a
 /// p2p link of metric 10, and R2 redistributes 198.51.100.0/24 as a
 /// type-1 external with metric 5.
 fn externals_with_asbr_reachable() -> Vec<ExternalRoute> {
@@ -155,8 +155,8 @@ fn type1_external_adds_asbr_cost() {
     assert_eq!(r.border_router, None);
     // `ExternalDestination::new` defaults `route_tag` to 0, so the
     // OSPF route computation surfaces the v2 LSA's zero tag (well-
-    // formed per RFC 2328 §A.4.5). The resulting RIB `Route::tag`
-    // is `Some(0)` — `ospf.tag` reads 0 and `defined(ospf.tag)` is
+    // formed per RFC 2328 section A.4.5). The resulting RIB `Route::tag`
+    // is `Some(0)` - `ospf.tag` reads 0 and `defined(ospf.tag)` is
     // true (the LSA always carries the 4-byte tag field).
     assert_eq!(r.route_tag, 0);
 }
@@ -164,7 +164,7 @@ fn type1_external_adds_asbr_cost() {
 #[test]
 fn type1_external_carries_nonzero_route_tag() {
     // A type-1 external LSA with a non-zero external route tag (RFC
-    // 2328 §A.4.5 bullet h) — the OSPF route computation surfaces
+    // 2328 section A.4.5 bullet h) - the OSPF route computation surfaces
     // the tag through `ExternalRoute::route_tag` so the resulting
     // RIB `Route::tag` carries it and the policy DSL's `ospf.tag`
     // accessor reads the value. Mirrors the BIRD `ospf_tag` eattr.
@@ -284,7 +284,7 @@ fn type2_external_keeps_external_metric_only() {
     assert_eq!(routes.len(), 1);
     assert_eq!(routes[0].metric, 7);
     assert_eq!(routes[0].internal_cost, 10);
-    // The v2 LSA body always carries a 4-byte tag field — the
+    // The v2 LSA body always carries a 4-byte tag field - the
     // `ExternalDestination::new` default of 0 surfaces here. Mirrors
     // the type-1 case.
     assert_eq!(routes[0].route_tag, 0);
@@ -293,8 +293,8 @@ fn type2_external_keeps_external_metric_only() {
 #[test]
 fn unreachable_asbr_is_skipped() {
     let mut lsdb = Lsdb::new();
-    // Only the external LSA — its ASBR (router 9) has no router-LSA
-    // here, so §16.4 cannot locate it.
+    // Only the external LSA - its ASBR (router 9) has no router-LSA
+    // here, so section 16.4 cannot locate it.
     let dest = ExternalDestination::new(net(0xc6336400, 24), 5, ExternalMetricType::Type1);
     lsdb.install(originate_external_lsa(9, &dest, None).unwrap(), 0);
     let result = run_spf(&lsdb, 1);
@@ -313,7 +313,7 @@ fn ls_infinity_external_is_skipped() {
 
 #[test]
 fn type1_preferred_over_type2_and_asbr_leg_via_type4() {
-    // R1 — (metric 4) — ABR(3) — type-4 says ASBR 9 reachable at 20.
+    // R1 - (metric 4) - ABR(3) - type-4 says ASBR 9 reachable at 20.
     // Two externals for 203.0.113.0/24: type-2 metric 1 from ASBR 9
     // and type-1 metric 50 from ASBR 3 (reachable intra-area).
     let mut lsdb = Lsdb::new();
@@ -372,7 +372,7 @@ fn type1_preferred_over_type2_and_asbr_leg_via_type4() {
     let result = run_spf(&lsdb, 1);
     let routes = external_routes(&lsdb, &result);
     assert_eq!(routes.len(), 1);
-    // Type 1 always beats type 2 (§16.4 (6)): 4 + 50 = 54 < type-2's 1.
+    // Type 1 always beats type 2 (section 16.4 (6)): 4 + 50 = 54 < type-2's 1.
     assert_eq!(routes[0].metric_type, ExternalMetricType::Type1);
     assert_eq!(routes[0].metric, 54);
     assert_eq!(routes[0].asbr, 3);
@@ -413,7 +413,7 @@ fn type2_ties_broken_by_internal_cost() {
         lsa
     };
     // One LSA per router, both links in router 1's body: two
-    // same-key installs would collide on §13.1's sequence-number
+    // same-key installs would collide on section 13.1's sequence-number
     // comparison, and which copy survived would depend on the
     // checksum tie-break rather than the test's topology.
     lsdb.install(router_lsa(1, vec![(8, 3), (9, 9)]), 0);
@@ -508,7 +508,7 @@ fn forwarding_address_must_be_covered() {
 }
 
 /// A p2p neighbour pair with real interface addresses in the Link
-/// Data — the shape the §16.1.1 (5) next-hop resolution needs. R1 is
+/// Data - the shape the section 16.1.1 (5) next-hop resolution needs. R1 is
 /// the computing root; R2 is the ASBR at 10.0.0.2.
 fn addressed_pair_lsdb() -> Lsdb {
     let mut lsdb = Lsdb::new();
@@ -561,9 +561,9 @@ fn addressed_pair_lsdb() -> Lsdb {
 
 #[test]
 fn external_without_forwarding_address_inherits_the_asbr_first_hop() {
-    // RFC 2328 §16.4: with no forwarding address the packets go to
-    // the ASBR — the route's next hop is the ASBR's address from the
-    // §16.1 tree, so the FIB install has a gateway instead of a
+    // RFC 2328 section 16.4: with no forwarding address the packets go to
+    // the ASBR - the route's next hop is the ASBR's address from the
+    // section 16.1 tree, so the FIB install has a gateway instead of a
     // silent skip.
     let mut lsdb = addressed_pair_lsdb();
     let dest = ExternalDestination::new(net(0xc6336400, 24), 5, ExternalMetricType::Type1);
@@ -574,13 +574,13 @@ fn external_without_forwarding_address_inherits_the_asbr_first_hop() {
     assert_eq!(
         routes[0].next_hop,
         Some(IpAddr::V4([10, 0, 0, 2])),
-        "the ASBR's own address is the first hop (§16.4 (a))"
+        "the ASBR's own address is the first hop (section 16.4 (a))"
     );
 }
 
 #[test]
 fn external_forwarding_address_through_a_routed_covering_uses_its_gateway() {
-    // The FA 10.5.7.7 sits on R2's stub 10.5.0.0/16 — at R1 the
+    // The FA 10.5.7.7 sits on R2's stub 10.5.0.0/16 - at R1 the
     // covering route runs through R2, so the next hop is R2's
     // address (the covering route's gateway), not the FA itself:
     // an off-link FA is not an on-link neighbour the kernel could
@@ -618,7 +618,7 @@ fn external_forwarding_address_through_a_routed_covering_uses_its_gateway() {
     r2.finalize();
     assert_eq!(lsdb.install(r2, 0), InstallOutcome::Replaced);
     let mut dest = ExternalDestination::new(net(0xc6336400, 24), 9, ExternalMetricType::Type2);
-    dest.forwarding_addr = 0x0a050707; // 10.5.7.7 — inside R2's stub
+    dest.forwarding_addr = 0x0a050707; // 10.5.7.7 - inside R2's stub
     lsdb.install(originate_external_lsa(2, &dest, None).unwrap(), 0);
     let result = run_spf(&lsdb, 1);
     let routes = external_routes(&lsdb, &result);
@@ -626,14 +626,14 @@ fn external_forwarding_address_through_a_routed_covering_uses_its_gateway() {
     assert_eq!(
         routes[0].next_hop,
         Some(IpAddr::V4([10, 0, 0, 2])),
-        "the covering route's gateway is the first hop toward the FA (§16.4 (c))"
+        "the covering route's gateway is the first hop toward the FA (section 16.4 (c))"
     );
 }
 
 #[test]
 fn external_forwarding_address_on_a_connected_covering_is_the_fa_itself() {
     // The FA covered by the root's own stub network has no covering
-    // gateway to inherit — the FA is on-link, so it is its own next
+    // gateway to inherit - the FA is on-link, so it is its own next
     // hop (FRR's `ospf_ase_complete_direct_routes` fallback).
     let mut lsdb = addressed_pair_lsdb();
     let root_link = crate::lsa::RouterLink {
@@ -667,7 +667,7 @@ fn external_forwarding_address_on_a_connected_covering_is_the_fa_itself() {
     r1.finalize();
     assert_eq!(lsdb.install(r1, 0), InstallOutcome::Replaced);
     let mut dest = ExternalDestination::new(net(0xc6336400, 24), 9, ExternalMetricType::Type2);
-    dest.forwarding_addr = 0x0a010707; // 10.1.7.7 — inside R1's own stub
+    dest.forwarding_addr = 0x0a010707; // 10.1.7.7 - inside R1's own stub
     lsdb.install(originate_external_lsa(2, &dest, None).unwrap(), 0);
     let result = run_spf(&lsdb, 1);
     let routes = external_routes(&lsdb, &result);
@@ -679,7 +679,7 @@ fn external_forwarding_address_on_a_connected_covering_is_the_fa_itself() {
     );
 }
 
-/// RFC 2328 §16.4 (2): the local router's own type-5 LSAs are skipped
+/// RFC 2328 section 16.4 (2): the local router's own type-5 LSAs are skipped
 /// by `external_routes_excluding_self`; other ASBRs' LSAs still
 /// install, and the legacy `external_routes` wrapper keeps its
 /// historical unfiltered behaviour.

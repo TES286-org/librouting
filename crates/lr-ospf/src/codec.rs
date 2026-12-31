@@ -41,7 +41,7 @@ impl OspfCodec {
         // Peek length field at offset 2..3.
         let length = u16::from_be_bytes([self.carryover[2], self.carryover[3]]) as usize;
         if length < hdr_len {
-            // The declared frame cannot hold even the header — drop the
+            // The declared frame cannot hold even the header - drop the
             // corrupt bytes so the decoder recovers.
             self.carryover.clear();
             return Err(ParseError::bad_length(2, "ospf.header.length"));
@@ -66,7 +66,7 @@ impl OspfCodec {
     }
 
     /// Decode a received OSPFv3 packet, verifying the IPv6 upper-layer
-    /// checksum (RFC 5340 §A.4.3.3) against the IPv6 pseudo-header
+    /// checksum (RFC 5340 section A.4.3.3) against the IPv6 pseudo-header
     /// observed on the wire.
     ///
     /// The codec itself never sees the IPv6 header (the daemon hands it
@@ -74,14 +74,14 @@ impl OspfCodec {
     /// [`decode_slice`](Self::decode_slice) cannot compute the v3
     /// checksum. This variant accepts the IPv6 source and destination
     /// the kernel reported for the datagram and folds them into the
-    /// standard one's-complement verification — a packet whose checksum
+    /// standard one's-complement verification - a packet whose checksum
     /// does not verify is dropped with `ParseError::checksum` (kind
     /// `ChecksumMismatch`), matching the v2 receive-side gate
     /// (`bad_v2_checksum_dropped_on_receive`).
     ///
     /// Returns `Ok(None)` when the buffer does not yet hold a whole
     /// frame so a streaming caller can keep reading. The codec must be
-    /// `OspfCodec::v3()` — calling this on a v2 codec returns
+    /// `OspfCodec::v3()` - calling this on a v2 codec returns
     /// `ParseError::invalid(0, "ospf.header.version")` (the version
     /// byte check fires before the checksum check, so the contract is
     /// the same as `decode_slice` for non-v3 input).
@@ -92,7 +92,7 @@ impl OspfCodec {
         dst: &[u8; 16],
     ) -> Result<Option<OspfPacket>, ParseError> {
         // This is the v3-only path; the header length is the 16-byte v3
-        // form (RFC 5340 §A.3.1) regardless of `self.version`. A caller
+        // form (RFC 5340 section A.3.1) regardless of `self.version`. A caller
         // that built `OspfCodec::v2()` and calls this method by mistake
         // sees the version-byte check fire inside
         // `decode_packet_v3_with_checksum`, matching the contract
@@ -153,9 +153,9 @@ impl Encoder<OspfPacket> for OspfCodec {
         // `h.checksum` (encode_header writes it once at the top of the
         // packet and is not patched here). The library does not compute
         // the OSPF checksum itself on encode: OSPFv2's checksum folds in
-        // the IPv4 pseudo-header (RFC 2328 §A.1), which requires the IP
+        // the IPv4 pseudo-header (RFC 2328 section A.1), which requires the IP
         // header the embedder will hand to sendto(); OSPFv3 folds in the
-        // IPv6 pseudo-header (RFC 5340 §A.3). Embedders that own the L3
+        // IPv6 pseudo-header (RFC 5340 section A.3). Embedders that own the L3
         // frame (the daemon does, raw `IPPROTO_OSPF` socket) recompute on
         // egress via [`finalize_v2_packet`](crate::origination::finalize_v2_packet)
         // / [`finalize_v3_packet`](crate::origination::finalize_v3_packet);
@@ -188,14 +188,14 @@ fn encode_header(h: &OspfHeader, out: &mut WriteBuf<'_>) -> Result<(), EncodeErr
     out.put_u32_be(h.area_id).ok_or(EncodeError::BufferFull)?;
     out.put_u16_be(h.checksum).ok_or(EncodeError::BufferFull)?;
     if h.version == OspfVersion::V3 as u8 {
-        // RFC 5340 §A.3.1: the header ends at 16 bytes —
+        // RFC 5340 section A.3.1: the header ends at 16 bytes -
         // Checksum | Instance ID (1) | 0 (1).
         out.put_u8(h.au_type_or_instance as u8)
             .ok_or(EncodeError::BufferFull)?;
         out.put_u8(0).ok_or(EncodeError::BufferFull)?;
         return Ok(());
     }
-    // RFC 2328 §A.3.1: AuType + 64-bit authentication.
+    // RFC 2328 section A.3.1: AuType + 64-bit authentication.
     out.put_u16_be(h.au_type_or_instance)
         .ok_or(EncodeError::BufferFull)?;
     out.put_u64_be(h.auth_data).ok_or(EncodeError::BufferFull)?;
@@ -212,7 +212,7 @@ fn encode_hello(
             .ok_or(EncodeError::BufferFull)?;
     } else {
         // v3 has a 4-byte Interface ID instead of the network mask
-        // (RFC 5340 §A.3.2.1). `interface_id()` reads the same wire
+        // (RFC 5340 section A.3.2.1). `interface_id()` reads the same wire
         // slot as `network_mask()`; the named accessor documents
         // the v3 intent at the call site (the slot is the Interface
         // ID, not a mask), where reading `h.network_mask` would look
@@ -228,9 +228,9 @@ fn encode_hello(
         out.put_u32_be(h.dead_interval)
             .ok_or(EncodeError::BufferFull)?;
     } else {
-        // RFC 5340 §A.3.2: Rtr Priority (1) | Options (3) |
+        // RFC 5340 section A.3.2: Rtr Priority (1) | Options (3) |
         // Hello Interval (2) | Router Dead Interval (**16-bit**, the
-        // v3 field is half the v2 width — FRR ospf6_make_hello parity)
+        // v3 field is half the v2 width - FRR ospf6_make_hello parity)
         // | DR | BDR.
         out.put_u8(h.priority).ok_or(EncodeError::BufferFull)?;
         out.put_u8((h.options >> 16) as u8)
@@ -256,16 +256,16 @@ fn encode_dbdesc(
     out: &mut WriteBuf<'_>,
 ) -> Result<(), EncodeError> {
     if version == OspfVersion::V2 {
-        // RFC 2328 §A.3.3: mtu(2) | options(1) | flags(1) | dd_seq(4).
+        // RFC 2328 section A.3.3: mtu(2) | options(1) | flags(1) | dd_seq(4).
         out.put_u16_be(d.mtu).ok_or(EncodeError::BufferFull)?;
         out.put_u8(d.options as u8).ok_or(EncodeError::BufferFull)?;
         out.put_u8(d.flags).ok_or(EncodeError::BufferFull)?;
         out.put_u32_be(d.dd_seq).ok_or(EncodeError::BufferFull)?;
     } else {
-        // RFC 5340 §A.3.3: 0(1) | options(3) | mtu(2) | 0(1) | flags(1)
-        // | dd_seq(4) — 12 bytes, the v3 shape FRR's ospf6_make_dbdesc
+        // RFC 5340 section A.3.3: 0(1) | options(3) | mtu(2) | 0(1) | flags(1)
+        // | dd_seq(4) - 12 bytes, the v3 shape FRR's ospf6_make_dbdesc
         // emits byte for byte (the reserved word leads, the MTU follows
-        // the options — unlike v2's order).
+        // the options - unlike v2's order).
         out.put_u8(0).ok_or(EncodeError::BufferFull)?;
         out.put_u8((d.options >> 16) as u8)
             .ok_or(EncodeError::BufferFull)?;
@@ -289,12 +289,13 @@ fn encode_lsreq(
 ) -> Result<(), EncodeError> {
     for e in &r.entries {
         if version == OspfVersion::V2 {
-            // RFC 2328 §A.3.4: LS type(4) | LS ID(4) | Adv Router(4).
+            // RFC 2328 section A.3.4: LS type(4) | LS ID(4) | Adv Router(4).
             out.put_u32_be(u32::from(e.ls_type))
                 .ok_or(EncodeError::BufferFull)?;
         } else {
-            // RFC 5340 §A.3.4: 0(2) | LS type(2) | LS ID(4) | Adv Router(4)
-            // — the reserved word LEADS the 16-bit type (FRR
+            // RFC 5340 section A.3.4: 0(2) | LS type(2) | LS ID(4) | Adv
+            // Router(4)
+            // - the reserved word LEADS the 16-bit type (FRR
             // ospf6_lsreq_entry parity).
             out.put_u16_be(0).ok_or(EncodeError::BufferFull)?;
             out.put_u16_be(e.ls_type).ok_or(EncodeError::BufferFull)?;
@@ -337,11 +338,11 @@ fn encode_lsa_header(
 ) -> Result<(), EncodeError> {
     out.put_u16_be(h.ls_age).ok_or(EncodeError::BufferFull)?;
     if version == OspfVersion::V2 {
-        // RFC 2328 §A.4.1: age(2) | options(1) | type(1).
+        // RFC 2328 section A.4.1: age(2) | options(1) | type(1).
         out.put_u8(h.options).ok_or(EncodeError::BufferFull)?;
         out.put_u8(h.ls_type as u8).ok_or(EncodeError::BufferFull)?;
     } else {
-        // RFC 5340 §A.4.2: age(2) | LS type(2) — no options byte.
+        // RFC 5340 section A.4.2: age(2) | LS type(2) - no options byte.
         out.put_u16_be(h.ls_type).ok_or(EncodeError::BufferFull)?;
     }
     out.put_u32_be(h.link_state_id)
@@ -361,10 +362,10 @@ fn decode_packet(b: &[u8], version: OspfVersion) -> Result<OspfPacket, ParseErro
 }
 
 /// Decode a v3 packet and verify its IPv6 upper-layer checksum against
-/// the pseudo-header observed on the wire (RFC 5340 §A.4.3.3 / RFC 2460
-/// §8.1). Used by [`OspfCodec::decode_slice_v3_with_checksum`].
+/// the pseudo-header observed on the wire (RFC 5340 section A.4.3.3 / RFC 2460
+/// section 8.1). Used by [`OspfCodec::decode_slice_v3_with_checksum`].
 ///
-/// The version byte must already be `3` — the caller is the v3-only
+/// The version byte must already be `3` - the caller is the v3-only
 /// decode path; `decode_slice_v3_with_checksum` routes through here
 /// instead of [`decode_packet`] so the codec can offer checksum
 /// verification to embedders that own the IPv6 frame.
@@ -379,9 +380,9 @@ fn decode_packet_v3_with_checksum(
 /// Shared decode path. `v3_pseudo` carries the IPv6 source/destination
 /// observed on the wire for v3 checksum verification; `None` skips the
 /// v3 checksum gate (the legacy [`decode_slice`](OspfCodec::decode_slice)
-/// contract — the codec never sees the IPv6 header). The v2 checksum
-/// gate exempts cryptographic-auth packets (RFC 2328 §D.4.3(2) sends
-/// the checksum field as 0 under AuType 2) — see
+/// contract - the codec never sees the IPv6 header). The v2 checksum
+/// gate exempts cryptographic-auth packets (RFC 2328 section D.4.3(2) sends
+/// the checksum field as 0 under AuType 2) - see
 /// [`v2_packet_checksum_gate_ok`](crate::origination::v2_packet_checksum_gate_ok).
 fn decode_packet_inner(
     b: &[u8],
@@ -407,16 +408,16 @@ fn decode_packet_inner(
         );
     }
     if version == OspfVersion::V2 && !crate::origination::v2_packet_checksum_gate_ok(b) {
-        // RFC 2328 §8.2: packets failing the checksum are discarded.
-        // Crypto-auth packets (AuType 2) carry checksum 0 by §D.4.3(2)
-        // and pass the gate — the digest, not the checksum, carries
+        // RFC 2328 section 8.2: packets failing the checksum are discarded.
+        // Crypto-auth packets (AuType 2) carry checksum 0 by section D.4.3(2)
+        // and pass the gate - the digest, not the checksum, carries
         // their integrity.
         return Err(ParseError::invalid(12, "ospf.header.checksum"));
     }
     if version == OspfVersion::V3 {
         if let Some((src, dst)) = v3_pseudo {
             if !crate::origination::v3_packet_checksum_ok(b, src, dst) {
-                // RFC 5340 §A.4.3.3 (carried from RFC 2328 §8.2):
+                // RFC 5340 section A.4.3.3 (carried from RFC 2328 section 8.2):
                 // packets failing the IPv6 upper-layer checksum are
                 // discarded.
                 return Err(ParseError::checksum(12, "ospf.v3.checksum"));
@@ -424,7 +425,7 @@ fn decode_packet_inner(
         }
     }
     let (au_type_or_instance, auth_data) = if version == OspfVersion::V3 {
-        // RFC 5340 §A.3.1: byte 14 = Instance ID, byte 15 = reserved 0.
+        // RFC 5340 section A.3.1: byte 14 = Instance ID, byte 15 = reserved 0.
         (u16::from(b[14]), 0u64)
     } else {
         (
@@ -464,15 +465,15 @@ fn decode_hello(b: &[u8], version: OspfVersion) -> Result<HelloBody, ParseError>
         return Err(ParseError::truncated("ospf.hello.body"));
     }
     // The first 4 bytes are version-overloaded: v2 reads them as the
-    // network mask (RFC 2328 §A.3.2); v3 reads them as the 4-byte
-    // Interface ID (RFC 5340 §A.3.2.1). The slot has the same wire
-    // shape — `HelloBody` keeps one `network_mask` field named for
+    // network mask (RFC 2328 section A.3.2); v3 reads them as the 4-byte
+    // Interface ID (RFC 5340 section A.3.2.1). The slot has the same wire
+    // shape - `HelloBody` keeps one `network_mask` field named for
     // the v2 case and stays `pub` for ABI-stable construction; readers
     // disambiguate via the version-parameterised accessor below.
     let network_mask_or_interface_id = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
     // The fixed part is 20 bytes in both versions; the middle fields
-    // differ (RFC 5340 §A.3.2: priority | 24-bit options | hello(2) |
-    // dead(2) — the v3 dead interval is 16 bits wide).
+    // differ (RFC 5340 section A.3.2: priority | 24-bit options | hello(2) |
+    // dead(2) - the v3 dead interval is 16 bits wide).
     let (options, priority, hello_interval, dead_interval, fixed) = if version == OspfVersion::V2 {
         (
             u32::from(b[6]),
@@ -499,8 +500,8 @@ fn decode_hello(b: &[u8], version: OspfVersion) -> Result<HelloBody, ParseError>
         i += 4;
     }
     let hello = HelloBody {
-        // The first 4 bytes are version-overloaded (RFC 2328 §A.3.2
-        // vs RFC 5340 §A.3.2.1). The `network_mask` field stays `pub`
+        // The first 4 bytes are version-overloaded (RFC 2328 section A.3.2
+        // vs RFC 5340 section A.3.2.1). The `network_mask` field stays `pub`
         // for ABI-stable struct-literal construction; readers use the
         // version-parameterised accessor (`network_mask()` for v2,
         // `interface_id()` for v3) on the decoded body, so the dual
@@ -521,8 +522,8 @@ fn decode_dbdesc(b: &[u8], version: OspfVersion) -> Result<DbDescBody, ParseErro
     let (fixed, opt_off, opt_len, mtu_off, flags_off) = if version == OspfVersion::V2 {
         (8usize, 2usize, 1usize, 0usize, 3usize)
     } else {
-        // RFC 5340 §A.3.3: 0(1) | options(3) | mtu(2) | 0(1) | flags(1)
-        // | dd_seq(4) — the reserved word leads, the MTU follows the
+        // RFC 5340 section A.3.3: 0(1) | options(3) | mtu(2) | 0(1) | flags(1)
+        // | dd_seq(4) - the reserved word leads, the MTU follows the
         // options.
         (12usize, 1usize, 3usize, 4usize, 7usize)
     };
@@ -563,10 +564,10 @@ fn decode_lsreq(b: &[u8], version: OspfVersion) -> Result<LsRequestBody, ParseEr
     const ENTRY: usize = 12;
     while i + ENTRY <= b.len() {
         let ls_type = if version == OspfVersion::V2 {
-            // RFC 2328 §A.3.4: LS type is a 4-byte word.
+            // RFC 2328 section A.3.4: LS type is a 4-byte word.
             u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as u16
         } else {
-            // RFC 5340 §A.3.4: 0(2) | LS type(2) — the 16-bit type
+            // RFC 5340 section A.3.4: 0(2) | LS type(2) - the 16-bit type
             // follows the reserved word.
             u16::from_be_bytes([b[i + 2], b[i + 3]])
         };
@@ -586,11 +587,11 @@ fn decode_lsupdate(b: &[u8], version: OspfVersion) -> Result<LsUpdateBody, Parse
     if b.len() < 4 {
         return Err(ParseError::truncated("ospf.lsupdate.body"));
     }
-    // RFC 2328 §A.3.5 / RFC 5340 §A.3.5: the 4-octet `# LS
+    // RFC 2328 section A.3.5 / RFC 5340 section A.3.5: the 4-octet `# LS
     // advertisements` field is the exact count of LSAs that follow. Parse
     // every LSA that fits, then verify the count field matches. A
-    // mismatch is malformed — BIRD and FRR drop the whole LSU when the
-    // counts disagree — so the function returns `ParseError::bad_length`
+    // mismatch is malformed - BIRD and FRR drop the whole LSU when the
+    // counts disagree - so the function returns `ParseError::bad_length`
     // instead of silently truncating or fabricating entries. Returning
     // the actual count (always equal to the wire count on success) keeps
     // a re-encode of the decoded value byte-faithful to the input.
@@ -598,7 +599,7 @@ fn decode_lsupdate(b: &[u8], version: OspfVersion) -> Result<LsUpdateBody, Parse
     // The declared count is attacker-controlled and up to 2^32-1;
     // every LSA is at least one header, so the buffer can never hold
     // more than b.len() / LEN entries. Clamp the capacity to that
-    // bound (the v3 sibling decoders use the same min() pattern) — a
+    // bound (the v3 sibling decoders use the same min() pattern) - a
     // forged 24-byte LSU declaring 0xFFFFFFFF LSAs used to ask the
     // allocator for ~200 GB and abort the process.
     let mut lsas = Vec::with_capacity(declared_count.min(b.len() / LsaHeader::LEN));
@@ -650,7 +651,7 @@ fn decode_lsa_header(b: &[u8], version: OspfVersion) -> Result<LsaHeader, ParseE
     let (options, ls_type) = if version == OspfVersion::V2 {
         (b[2], u16::from(b[3]))
     } else {
-        // RFC 5340 §A.4.2: bytes 2-3 are the full 16-bit LS type; there
+        // RFC 5340 section A.4.2: bytes 2-3 are the full 16-bit LS type; there
         // is no options byte in the v3 LSA header.
         (0u8, u16::from_be_bytes([b[2], b[3]]))
     };
@@ -671,7 +672,7 @@ mod lsreq_wire_tests {
     use super::*;
     use crate::packet::{LsRequestBody, LsRequestEntry, OspfBody, OspfHeader, OspfPacket};
 
-    /// RFC 2328 §A.3.4: one LS-Request entry is 12 bytes on the wire.
+    /// RFC 2328 section A.3.4: one LS-Request entry is 12 bytes on the wire.
     #[test]
     fn lsreq_entry_is_twelve_bytes() {
         let pkt = OspfPacket {
@@ -720,7 +721,7 @@ mod tests {
     use crate::packet::OspfHeader;
 
     /// Patch the v2 checksum into an encoded packet so the receive-side
-    /// validation (RFC 2328 §8.2) accepts it.
+    /// validation (RFC 2328 section 8.2) accepts it.
     fn finalized_v2(bytes: &mut [u8]) {
         assert!(crate::origination::finalize_v2_packet(bytes));
     }
@@ -816,7 +817,7 @@ mod tests {
         }
     }
 
-    /// RFC 2328 §A.3.5: the 4-octet count field is the exact number of
+    /// RFC 2328 section A.3.5: the 4-octet count field is the exact number of
     /// LSAs that follow. A mismatch is malformed and must surface as a
     /// `ParseError::bad_length`, never as a silently truncated body
     /// with a misleading count. Both directions of mismatch (declared
@@ -895,7 +896,7 @@ mod tests {
         }
     }
 
-    /// RFC 2328 §A.3.5: the declared LSA count is untrusted input. A
+    /// RFC 2328 section A.3.5: the declared LSA count is untrusted input. A
     /// tiny LSU declaring u32::MAX LSAs must surface as the count
     /// mismatch it is, never as a ~200 GB `Vec::with_capacity` request
     /// that aborts the process on allocation failure.
@@ -903,7 +904,7 @@ mod tests {
     fn lsupdate_huge_declared_count_is_rejected_not_aborted() {
         for version in [OspfVersion::V2, OspfVersion::V3] {
             // 24 bytes: the count word plus 20 bytes of one LSA header
-            // (not decoded further — the count check fires first when
+            // (not decoded further - the count check fires first when
             // the header is malformed or the count disagrees).
             let mut forged = Vec::new();
             forged.extend_from_slice(&u32::MAX.to_be_bytes());
@@ -926,7 +927,7 @@ mod tests {
     }
 
     // ------------------------------------------------------------------
-    // OSPFv3 codec tests (RFC 5340) — previously untested (audit M1).
+    // OSPFv3 codec tests (RFC 5340) - previously untested (audit M1).
     // ------------------------------------------------------------------
 
     fn v3_header(kind: u8, router_id: u32) -> OspfHeader {
@@ -950,14 +951,14 @@ mod tests {
             body: OspfBody::Hello(
                 HelloBody {
                     // v3 reuses the v2 network_mask wire slot for the
-                    // 4-byte Interface ID (RFC 5340 §A.3.2.1). The
+                    // 4-byte Interface ID (RFC 5340 section A.3.2.1). The
                     // `with_interface_id` builder documents the v3
                     // intent at the construction site; the field
                     // itself stays `pub network_mask` so v2 callers
                     // keep the v2-shaped struct-literal form.
                     network_mask: 0,
                     hello_interval: 10,
-                    options: 0x00_00_13, // v3: V6|R|E (RFC 5340 §A.2)
+                    options: 0x00_00_13, // v3: V6|R|E (RFC 5340 section A.2)
                     priority: 3,
                     dead_interval: 40,
                     dr: 0x0a00_0001,
@@ -968,7 +969,7 @@ mod tests {
             ),
         };
         let bytes = codec.encode_vec(&pkt).unwrap();
-        // RFC 5340 §A.3.1: the v3 packet header is 16 bytes, so the body
+        // RFC 5340 section A.3.1: the v3 packet header is 16 bytes, so the body
         // starts at 16.
         assert_eq!(bytes.len(), 16 + 20 + 4, "16B header + 20B body + 1 nbr");
         // Body: interface-id(4) | priority(1) | options(3) |
@@ -1007,7 +1008,7 @@ mod tests {
     /// The v3 Hello wire shape must match FRR's `ospf6_make_hello` byte
     /// for byte (header + interface_id/priority/options/hello/dead/DR/BDR),
     /// so this is the shape FRR's `ospf6_packet_examin` accepts (body size
-    /// ≡ 0 mod 4).
+    /// == 0 mod 4).
     #[test]
     fn v3_hello_wire_matches_frr_layout() {
         let codec = OspfCodec::v3();
@@ -1024,7 +1025,7 @@ mod tests {
                     bdr: 0,
                     neighbors: vec![],
                 }
-                // v3 Interface ID — FRR writes the kernel ifindex
+                // v3 Interface ID - FRR writes the kernel ifindex
                 // (ospf6_make_hello: `stream_putl(oi->interface->ifindex)`).
                 .with_interface_id(5),
             ),
@@ -1032,7 +1033,7 @@ mod tests {
         let bytes = codec.encode_vec(&pkt).unwrap();
         // FRR: stream_putl(ifindex); putc(priority); 3 option bytes;
         // putw(hello_interval); putw(dead_interval); put_ipv4(dr);
-        // put_ipv4(bdr) — 20 bytes after the 16-byte header.
+        // put_ipv4(bdr) - 20 bytes after the 16-byte header.
         assert_eq!(
             &bytes[16..36],
             &[
@@ -1107,7 +1108,7 @@ mod tests {
             }),
         };
         let bytes = codec.encode_vec(&pkt).unwrap();
-        // RFC 5340 §A.3.3: the v3 DBD body is 12 bytes: 0(1) |
+        // RFC 5340 section A.3.3: the v3 DBD body is 12 bytes: 0(1) |
         // options(3) | mtu(2) | 0(1) | flags(1) | dd_seq(4).
         assert_eq!(bytes[16], 0, "reserved word");
         assert_eq!(&bytes[17..20], &[0, 2, 1], "24-bit options");
@@ -1151,8 +1152,8 @@ mod tests {
             }),
         };
         let bytes = codec.encode_vec(&pkt).unwrap();
-        // v3 entry: 0(2) | LS type(2) | LS ID(4) | Adv Router(4) — the
-        // reserved word leads (RFC 5340 §A.3.4).
+        // v3 entry: 0(2) | LS type(2) | LS ID(4) | Adv Router(4) - the
+        // reserved word leads (RFC 5340 section A.3.4).
         assert_eq!(&bytes[16..18], &[0, 0], "reserved word leads");
         assert_eq!(&bytes[18..20], &0x2003u16.to_be_bytes());
         assert_eq!(&bytes[20..24], &1u32.to_be_bytes());
@@ -1175,7 +1176,7 @@ mod tests {
 
     #[test]
     fn v3_lsu_carries_full_16bit_lsa_type_on_the_wire() {
-        // RFC 5340 §A.4.2: the v3 LSA header has no options byte; the
+        // RFC 5340 section A.4.2: the v3 LSA header has no options byte; the
         // 16-bit LS type occupies header bytes 2-3.
         use crate::abr::{originate_v3_inter_area_prefix_lsa, SummaryDestination};
         use lr_core::addr::Prefix;
@@ -1236,7 +1237,7 @@ mod tests {
 
     // ------------------------------------------------------------------
     // Robustness: malformed input must not wedge the decoder (audit C3),
-    // and bad v2 checksums are dropped on receive (RFC 2328 §8.2).
+    // and bad v2 checksums are dropped on receive (RFC 2328 section 8.2).
     // ------------------------------------------------------------------
 
     #[test]
@@ -1308,16 +1309,16 @@ mod tests {
 
     #[test]
     fn v3_packets_are_not_checksum_gated() {
-        // v3 uses the IPv6 upper-layer checksum (RFC 5340 §A.3 / RFC 2460
-        // §8.1), which folds in the IPv6 pseudo-header (source, destination,
-        // upper-layer length, next-header 89) the codec does not see at
-        // this layer. `decode_slice` therefore passes v3 frames through
-        // unverified — embedders that own the IPv6 frame (raw
-        // `IPPROTO_OSPF` socket, daemon receive path) supply the observed
-        // source and destination to
+        // v3 uses the IPv6 upper-layer checksum (RFC 5340 section A.3 / RFC
+        // 2460 section 8.1), which folds in the IPv6 pseudo-header (source,
+        // destination, upper-layer length, next-header 89) the codec does not
+        // see at this layer. `decode_slice` therefore passes v3 frames through
+        // unverified - embedders that own the IPv6 frame (raw `IPPROTO_OSPF`
+        // socket, daemon receive path) supply the observed source and
+        // destination to
         // [`decode_slice_v3_with_checksum`](OspfCodec::decode_slice_v3_with_checksum)
-        // for the receive-side gate; see `v3_decode_with_checksum_*`
-        // below for the parity coverage.
+        // for the receive-side gate; see `v3_decode_with_checksum_*` below for
+        // the parity coverage.
         let codec = OspfCodec::v3();
         let pkt = OspfPacket {
             header: v3_header(5, 0x01020304),
@@ -1330,8 +1331,8 @@ mod tests {
 
     #[test]
     fn v2_crypto_auth_checksum_zero_decodes() {
-        // RFC 2328 §D.4.3(2): a cryptographic-auth packet carries the
-        // checksum field as 0 — the FRR and BIRD wire form. The decode
+        // RFC 2328 section D.4.3(2): a cryptographic-auth packet carries the
+        // checksum field as 0 - the FRR and BIRD wire form. The decode
         // gate must exempt AuType 2 (BIRD verifies the checksum only
         // when `pkt->autype != OSPF_AUTH_CRYPT`), or an FRR/BIRD
         // authenticated peer's packets all die at the checksum gate and
@@ -1361,7 +1362,7 @@ mod tests {
             .expect("one full packet");
         assert_eq!(decoded.header.router_id, pkt.header.router_id);
         // Corruption inside a crypto packet's body is the MAC's job to
-        // catch, not the checksum gate's — the codec still decodes the
+        // catch, not the checksum gate's - the codec still decodes the
         // bytes; the daemon's `authenticated_ospf_packet` rejects the
         // bad digest before the codec is reached.
         let mut corrupted = bytes.clone();
@@ -1435,7 +1436,7 @@ mod tests {
     #[test]
     fn v3_decode_with_checksum_rejects_wrong_pseudo_header() {
         // A packet finalized under one pseudo-header must NOT verify
-        // against a different one — the gate catches a receiver that
+        // against a different one - the gate catches a receiver that
         // reconstructs the pseudo-header from the wrong source (a
         // misconfigured `ip protocol ospf area` address, a forged
         // outer IP header, etc.).

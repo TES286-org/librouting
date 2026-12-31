@@ -75,8 +75,8 @@ fn v2_packet_checksum_short_input() {
     assert!(!v2_packet_checksum_ok(&short));
 }
 
-/// RFC 2328 §D.4.3(2): a cryptographic-auth packet (AuType 2) carries
-/// the checksum field as 0 — FRR's `ospf_fill_header` writes 0 for
+/// RFC 2328 section D.4.3(2): a cryptographic-auth packet (AuType 2) carries
+/// the checksum field as 0 - FRR's `ospf_fill_header` writes 0 for
 /// crypto packets and BIRD's `ospf_pkt_finalize2` leaves the field
 /// zeroed for `OSPF_AUTH_CRYPT`. `finalize_v2_packet` must not
 /// overwrite the zero, and the receive-side gate must accept the
@@ -87,9 +87,13 @@ fn v2_crypto_auth_packet_carries_checksum_zero() {
     let mut wire = OspfCodec::v2().encode_vec(&hello()).unwrap();
     wire[14..16].copy_from_slice(&2u16.to_be_bytes()); // au_type = 2
     assert!(finalize_v2_packet(&mut wire));
-    assert_eq!(&wire[12..14], &[0, 0], "checksum stays 0 (§D.4.3(2))");
+    assert_eq!(
+        &wire[12..14],
+        &[0, 0],
+        "checksum stays 0 (section D.4.3(2))"
+    );
     // A re-finalize of the crypto packet leaves the zero in place
-    // (idempotent — the MAC'd header never changes).
+    // (idempotent - the MAC'd header never changes).
     assert!(finalize_v2_packet(&mut wire));
     assert_eq!(&wire[12..14], &[0, 0]);
     assert!(
@@ -163,7 +167,7 @@ fn router_lsa_structure_and_checksum() {
     assert_eq!(lsa.header.length as usize, 20 + 4 + 24);
     assert!(lsa.checksum_ok(), "LSA checksum must verify");
     // The E-bit opens the flags word (RFC 2328 A.4.2: the V/E/B
-    // bits sit in the word's first byte — 0x0200 on the wire,
+    // bits sit in the word's first byte - 0x0200 on the wire,
     // matching BIRD's htonl(OPT_RT_E << 24) and FRR's
     // stream_putc(ROUTER_LSA_EXTERNAL) + zero byte).
     assert_eq!(&lsa.body[..2], &0x0200u16.to_be_bytes());

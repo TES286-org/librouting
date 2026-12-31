@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# BGP transit interop — a route learned on one edge must survive a
+# BGP transit interop - a route learned on one edge must survive a
 # middle router's re-advertisement and stay forwardable on the far
 # edge. Complements bgp_kernel_install.sh (two-router, same-chain):
 # this is the three-router transit shape real deployments run.
 #
 #   netns r1: AS64510 edge, 10.97.1.1, originates 203.0.113.0/24
-#        ↑↓ eBGP
+#        <-> eBGP
 #   netns r2: AS64520 transit ([[peer]] config, two inbound peers)
-#        ↑↓ eBGP
+#        <-> eBGP
 #   netns r3: AS64530 edge, 10.97.2.2, learns 203.0.113.0/24 via r2
 #
 # Phases:
@@ -15,10 +15,10 @@
 #   2. INSTALLED      r3's kernel FIB carries it with proto bgp.
 #   3. DECISION       ip route get from r3 picks r2's egress address.
 #   4. TRANSIT        a ping from r3 to r1's stub is FORWARDED through
-#                    r2 — verified twice: the reply (reachability)
+#                    r2 - verified twice: the reply (reachability)
 #                    and a packet capture on BOTH of r2's transit
 #                    interfaces (the same ICMP echo request entering
-#                    veth0b and leaving veth1a — "r2 answered it"
+#                    veth0b and leaving veth1a - "r2 answered it"
 #                    cannot produce that pair, only real forwarding
 #                    can). Rootless user namespaces cannot write
 #                    net.ipv4.ip_forward, so the phase SKIPs there;
@@ -29,7 +29,7 @@
 #   5. TEARDOWN       r1's death withdraws the route from r3 via r2.
 #
 # The transit router uses the peer-block config form (two inbound
-# peers matched by source address) — the legacy single-peer flags
+# peers matched by source address) - the legacy single-peer flags
 # cannot express it, and this exercises the multi-peer config path
 # that the daemon_multi_peer.rs Rust tests pin on loopback.
 set -euo pipefail
@@ -46,7 +46,7 @@ unshare -Urn true 2>/dev/null || { echo "SKIP: unprivileged user namespaces unav
 
 # Rootful callers (CI's sudo step, the QEMU VM harness) get a plain
 # net namespace: real root may write net.ipv4.ip_forward inside it,
-# which the unprivileged user namespace below cannot — that single
+# which the unprivileged user namespace below cannot - that single
 # permission is what gates phase 4.
 if [ "$(id -u)" -eq 0 ]; then
     LR_NS_FLAGS="-n"
@@ -112,7 +112,7 @@ DAEMON_R3=$(lr_start_daemon "$R3" "$OUT/r3.log" \
 
 # --- 1. LEARNED: transit re-advertisement ---
 echo "== 1. LEARNED: waiting for the route to transit r2 into r3 =="
-lr_wait_log "$OUT/r2.log" "session #1 → Established" 25
+lr_wait_log "$OUT/r2.log" "session #1 -> Established" 25
 lr_wait_log "$OUT/r3.log" "route installed 203.0.113.0/24" 25 || {
     echo "FAIL: r3 never learned 203.0.113.0/24 through r2"
     cat "$OUT/r2.log" "$OUT/r3.log"
@@ -153,7 +153,7 @@ if lr_enable_forwarding "$R2"; then
     sleep 0.5
     # Packet capture on BOTH transit interfaces of r2: the echo
     # request must enter on veth0b (from r1's reply path; r3's request
-    # arrives here) and leave on veth1a — pcap_icmp_check matches the
+    # arrives here) and leave on veth1a - pcap_icmp_check matches the
     # id/seq pair across the two captures, which only real forwarding
     # produces. tcpdump cannot run in these namespaces (its privilege
     # drop is denied); pcap_sniff.py's AF_PACKET raw socket can.
@@ -163,9 +163,9 @@ if lr_enable_forwarding "$R2"; then
     SNIFF_OUT=$!
     sleep 0.5
     if lr_verify_ping "$R3" 203.0.113.1 1 3; then
-        echo "   PASS: r3 → r1 stub ping forwarded through the transit router"
+        echo "   PASS: r3 -> r1 stub ping forwarded through the transit router"
     else
-        echo "FAIL: transit ping r3 → 203.0.113.1 got no reply"
+        echo "FAIL: transit ping r3 -> 203.0.113.1 got no reply"
         lr_ns_exec "$R1" ip route show
         lr_ns_exec "$R2" ip route show
         lr_ns_exec "$R3" ip route show
@@ -187,18 +187,18 @@ if lr_enable_forwarding "$R2"; then
     if [ -n "$REQ_IN_NORM" ] && [ "$REQ_IN_NORM" = "$REQ_OUT_NORM" ]; then
         echo "   PASS: identical echo request captured on r2 ingress and egress (real transit)"
         echo "        $REQ_IN_NORM"
-        FORWARD="FORWARD   — real packets transit r2 (ip_forward on, pcap-verified)"
+        FORWARD="FORWARD   - real packets transit r2 (ip_forward on, pcap-verified)"
     else
-        echo "NOTE: pcap transit pair not matched (ingress: '$REQ_IN_NORM' / egress: '$REQ_OUT_NORM') — reply-based check above stands"
-        FORWARD="FORWARD   — real packets transit r2 (ip_forward on, reply-verified)"
+        echo "NOTE: pcap transit pair not matched (ingress: '$REQ_IN_NORM' / egress: '$REQ_OUT_NORM') - reply-based check above stands"
+        FORWARD="FORWARD   - real packets transit r2 (ip_forward on, reply-verified)"
     fi
 else
     if [ "${LR_REQUIRE_FORWARD:-0}" = "1" ]; then
         echo "FAIL: LR_REQUIRE_FORWARD=1 but ip_forward is unavailable (this runner must run as root)"
         exit 1
     fi
-    echo "   SKIP: ip_forward unavailable (user namespace restriction — run as root or in the QEMU VM harness)"
-    FORWARD="FORWARD   — skipped rootless (runs as root in CI + the QEMU VM harness)"
+    echo "   SKIP: ip_forward unavailable (user namespace restriction - run as root or in the QEMU VM harness)"
+    FORWARD="FORWARD   - skipped rootless (runs as root in CI + the QEMU VM harness)"
 fi
 
 # --- 5. TEARDOWN: edge death withdraws the far-side route ---
@@ -218,9 +218,9 @@ echo "   PASS: Loc-RIB + kernel route withdrawn on the far edge"
 
 echo
 echo "BGP transit interop: PASS"
-echo "  1. LEARNED   — edge route re-advertised through r2"
-echo "  2. INSTALLED — far-edge kernel FIB carries it (proto bgp)"
-echo "  3. DECISION  — far-edge lookup uses the transit next hop"
+echo "  1. LEARNED   - edge route re-advertised through r2"
+echo "  2. INSTALLED - far-edge kernel FIB carries it (proto bgp)"
+echo "  3. DECISION  - far-edge lookup uses the transit next hop"
 echo "  $FORWARD"
-echo "  5. TEARDOWN  — announcer death withdraws the far-edge route"
+echo "  5. TEARDOWN  - announcer death withdraws the far-edge route"
 INNER

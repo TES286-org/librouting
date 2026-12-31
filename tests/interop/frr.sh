@@ -2,7 +2,7 @@
 # FRR interop test: exchange real BGP between lr-daemon and FRR's bgpd.
 #
 #   lr-daemon (AS64512, originates 203.0.113.0/24, listener on a probed port)
-#        ↑↓ TCP on 127.0.0.1
+#        <-> TCP on 127.0.0.1
 #   FRR bgpd (AS64514, network 198.51.100.0/24, connector)
 #
 # bgpd runs standalone (no zebra, no kernel) on unprivileged ports, so the
@@ -12,7 +12,7 @@
 # Note on addresses: FRR rejects loopback next hops as martian, so
 # lr-daemon advertises 192.0.2.1 (RFC 5737 documentation address) and FRR
 # pins its export next hop to 192.0.2.20 via a route-map. Neither needs to
-# be assigned to an interface — BGP carries the reachability information,
+# be assigned to an interface - BGP carries the reachability information,
 # it does not require the next hop to be resolvable on the wire.
 #
 # Success criteria:
@@ -46,7 +46,7 @@ case "$BGPD" in
         ;;
 esac
 
-# Three probed ports in one picker call — the lr-daemon's listener,
+# Three probed ports in one picker call - the lr-daemon's listener,
 # bgpd's own BGP listen port and bgpd's vty port stay pairwise
 # distinct while nothing has bound yet.
 picked=($(bash tests/interop/_pick_port.sh 127.0.0.1 3))
@@ -229,6 +229,6 @@ if [ $ok_lr -ne 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: FRR interop — bidirectional route exchange with FRR bgpd"
+    echo "PASS: FRR interop - bidirectional route exchange with FRR bgpd"
 fi
 exit $fail

@@ -1,4 +1,4 @@
-//! OSPF authentication C ABI (RFC 2328 §D, RFC 5709, RFC 7166).
+//! OSPF authentication C ABI (RFC 2328 section D, RFC 5709, RFC 7166).
 //!
 //! Mirrors the public Rust API of `lr_ospf::auth::{AuType, SimplePassword,
 //! CryptoAuth, CryptoAlgorithm, V3Auth}` so an embedder can construct
@@ -7,15 +7,15 @@
 //!
 //! # Surface
 //!
-//! - `lr_ospf_au_type_*` — `AuType` enum conversions + constants.
+//! - `lr_ospf_au_type_*` - `AuType` enum conversions + constants.
 //! - `lr_ospf_simple_password_new` / `_free` / `_password_at` /
-//!   `_password_len` — RFC 2328 §D.2 simple password.
-//! - `lr_ospf_crypto_algorithm_*` — `CryptoAlgorithm` enum conversions.
+//!   `_password_len` - RFC 2328 section D.2 simple password.
+//! - `lr_ospf_crypto_algorithm_*` - `CryptoAlgorithm` enum conversions.
 //! - `lr_ospf_crypto_auth_new` / `_with_sha1` / `_free` / `_key_id` /
-//!   `_algorithm` / `_crypto_seq` / `_advance_seq` — RFC 5709 + RFC 2328
-//!   §D.3 crypto auth (HMAC-SHA-1 / HMAC-SHA-256).
+//!   `_algorithm` / `_crypto_seq` / `_advance_seq` - RFC 5709 + RFC 2328
+//!   section D.3 crypto auth (HMAC-SHA-1 / HMAC-SHA-256).
 //! - `lr_ospf_v3_auth_new` / `_with_sha1` / `_with_source` / `_free` /
-//!   `_sa_id` / `_trailer_len` — RFC 7166 OSPFv3 authentication
+//!   `_sa_id` / `_trailer_len` - RFC 7166 OSPFv3 authentication
 //!   trailer.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
@@ -33,21 +33,21 @@ const LR_ERR_NULL: i32 = LrError::Null as i32;
 #[allow(dead_code)]
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
-// ---- AuType enum constants (RFC 2328 §D.1) ----
+// ---- AuType enum constants (RFC 2328 section D.1) ----
 //
 // Literal values, not enum casts: cbindgen cannot evaluate
 // `AuType::Null as u16` and previously dropped the set from
 // `lr_ffi.h`. Pinned tests below fail on drift.
 
-/// No authentication (RFC 2328 §D.1).
+/// No authentication (RFC 2328 section D.1).
 pub const LR_OSPF_AU_TYPE_NULL: u16 = 0;
-/// Simple password authentication (RFC 2328 §D.1).
+/// Simple password authentication (RFC 2328 section D.1).
 pub const LR_OSPF_AU_TYPE_SIMPLE_PASSWORD: u16 = 1;
-/// Cryptographic authentication (RFC 2328 §D.1; MD5 per RFC 5709).
+/// Cryptographic authentication (RFC 2328 section D.1; MD5 per RFC 5709).
 pub const LR_OSPF_AU_TYPE_MD5: u16 = 2;
 
-/// Convert a wire `AuType` value (RFC 2328 §D.1) to its
-/// `LR_OSPF_AU_TYPE_*` constant. Unknown values map to NULL (0) —
+/// Convert a wire `AuType` value (RFC 2328 section D.1) to its
+/// `LR_OSPF_AU_TYPE_*` constant. Unknown values map to NULL (0) -
 /// matching the Rust `AuType::from_u16` behavior.
 #[no_mangle]
 pub extern "C" fn lr_ospf_au_type_from_u16(wire: u16) -> u16 {
@@ -55,7 +55,7 @@ pub extern "C" fn lr_ospf_au_type_from_u16(wire: u16) -> u16 {
 }
 
 /// Convert a `LR_OSPF_AU_TYPE_*` constant back to its wire value.
-/// (Identity — kept for ABI symmetry with `from_u16`.)
+/// (Identity - kept for ABI symmetry with `from_u16`.)
 #[no_mangle]
 pub extern "C" fn lr_ospf_au_type_to_u16(value: u16) -> u16 {
     guarded(|| value, 0)
@@ -87,7 +87,7 @@ pub extern "C" fn lr_ospf_au_type_name(value: u16) -> *const std::os::raw::c_cha
     )
 }
 
-// ---- SimplePassword (RFC 2328 §D.2) ----
+// ---- SimplePassword (RFC 2328 section D.2) ----
 
 /// Opaque `SimplePassword` handle.
 #[repr(C)]
@@ -123,7 +123,7 @@ unsafe fn borrow_simple(p: lr_ospf_simple_password_t) -> Option<&'static SimpleP
     Some(unsafe { &*(p as *const SimplePassword) })
 }
 
-/// Construct a Simple Password auth config (RFC 2328 §D.2). `password`
+/// Construct a Simple Password auth config (RFC 2328 section D.2). `password`
 /// points to up to 8 bytes; bytes beyond `password_len` are zero-padded
 /// to fill the 8-byte auth_data field. Passing `password_len == 0`
 /// produces an all-zero password.
@@ -140,7 +140,7 @@ pub unsafe extern "C" fn lr_ospf_simple_password_new(
         || unsafe {
             if password_len > 8 {
                 set_last_error(format!(
-                    "SimplePassword length {password_len} exceeds the 8-byte RFC 2328 §D.2 maximum"
+                    "SimplePassword length {password_len} exceeds the 8-byte RFC 2328 section D.2 maximum"
                 ));
                 return std::ptr::null_mut();
             }
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn lr_ospf_simple_password_new(
     )
 }
 
-/// Read the password bytes (always 8 bytes per RFC 2328 §D.2).
+/// Read the password bytes (always 8 bytes per RFC 2328 section D.2).
 /// Returns 0 on a NULL handle and writes nothing to `out`.
 ///
 /// # Safety
@@ -197,7 +197,7 @@ pub unsafe extern "C" fn lr_ospf_simple_password_free(p: lr_ospf_simple_password
     )
 }
 
-// ---- CryptoAlgorithm enum (RFC 5709 §2) ----
+// ---- CryptoAlgorithm enum (RFC 5709 section 2) ----
 
 pub const LR_OSPF_CRYPTO_ALG_HMAC_SHA1: u8 = 1;
 pub const LR_OSPF_CRYPTO_ALG_HMAC_SHA256: u8 = 2;
@@ -209,7 +209,7 @@ pub extern "C" fn lr_ospf_crypto_algorithm_to_u8(value: u8) -> u8 {
 }
 
 /// Convert a wire algorithm value to its `LR_OSPF_CRYPTO_ALG_*`
-/// constant. Unknown values map to 0 (NULL) — the Rust enum has only
+/// constant. Unknown values map to 0 (NULL) - the Rust enum has only
 /// two variants.
 #[no_mangle]
 pub extern "C" fn lr_ospf_crypto_algorithm_from_u8(value: u8) -> u8 {
@@ -248,7 +248,7 @@ pub extern "C" fn lr_ospf_crypto_algorithm_name(value: u8) -> *const std::os::ra
     )
 }
 
-/// Return the digest length of a `CryptoAlgorithm` (RFC 5709 §2):
+/// Return the digest length of a `CryptoAlgorithm` (RFC 5709 section 2):
 /// 20 for HMAC-SHA-1, 32 for HMAC-SHA-256.
 #[no_mangle]
 pub extern "C" fn lr_ospf_crypto_algorithm_digest_len(value: u8) -> usize {
@@ -263,9 +263,9 @@ pub extern "C" fn lr_ospf_crypto_algorithm_digest_len(value: u8) -> usize {
 }
 
 /// Return the trailer length a `CryptoAlgorithm` produces (RFC 5709
-/// §3.3 (4)): the bare message digest — 20 for HMAC-SHA-1, 32 for
+/// section 3.3 (4)): the bare message digest - 20 for HMAC-SHA-1, 32 for
 /// HMAC-SHA-256. The Key ID, Auth Data Len and Crypto Sequence Number
-/// live in the OSPF header's auth_data field (RFC 2328 §D.3, Figure
+/// live in the OSPF header's auth_data field (RFC 2328 section D.3, Figure
 /// 18) and never appear in the trailer.
 #[no_mangle]
 pub extern "C" fn lr_ospf_crypto_algorithm_trailer_len(value: u8) -> usize {
@@ -279,7 +279,7 @@ pub extern "C" fn lr_ospf_crypto_algorithm_trailer_len(value: u8) -> usize {
     )
 }
 
-// ---- CryptoAuth (RFC 2328 §D.3 + RFC 5709) ----
+// ---- CryptoAuth (RFC 2328 section D.3 + RFC 5709) ----
 
 /// Opaque `CryptoAuth` handle.
 #[repr(C)]
@@ -328,7 +328,7 @@ unsafe fn borrow_crypto_mut(c: lr_ospf_crypto_auth_t) -> Option<&'static mut Cry
 
 /// Construct a `CryptoAuth` with HMAC-SHA-256 (the RFC 5709 default).
 /// `key_id` is the 0..=255 Key ID; `key` points to `key_len` bytes of
-/// shared secret (RFC 5709 §3.3).
+/// shared secret (RFC 5709 section 3.3).
 ///
 /// # Safety
 /// `key` (when `key_len > 0`) must point to `key_len` readable bytes.
@@ -354,10 +354,10 @@ pub unsafe extern "C" fn lr_ospf_crypto_auth_new(
     )
 }
 
-/// Switch a `CryptoAuth` to HMAC-SHA-1 (RFC 5709 §2.1). Returns 0 on
+/// Switch a `CryptoAuth` to HMAC-SHA-1 (RFC 5709 section 2.1). Returns 0 on
 /// success, `LR_ERR_NULL` on a NULL handle. Only the algorithm
 /// moves: the Key ID, the secret, the cryptographic sequence number
-/// and the per-neighbour replay records stay — RFC 2328 §D.3.2
+/// and the per-neighbour replay records stay - RFC 2328 section D.3.2
 /// requires the sequence to be non-decreasing, so a rebuild that
 /// restarted it would make every peer drop the session's next
 /// packets as replays.
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn lr_ospf_crypto_auth_with_sha1(c: lr_ospf_crypto_auth_t)
             let Some(auth) = borrow_crypto_mut(c) else {
                 return LR_ERR_NULL;
             };
-            // In place, exactly like the Rust `with_sha1` builder —
+            // In place, exactly like the Rust `with_sha1` builder -
             // a rebuild would reset `crypto_seq` and the replay map.
             auth.algorithm = CryptoAlgorithm::HmacSha1;
             0
@@ -377,7 +377,7 @@ pub unsafe extern "C" fn lr_ospf_crypto_auth_with_sha1(c: lr_ospf_crypto_auth_t)
     )
 }
 
-/// Read the Key ID (0..=255, RFC 2328 §D.3).
+/// Read the Key ID (0..=255, RFC 2328 section D.3).
 #[no_mangle]
 pub unsafe extern "C" fn lr_ospf_crypto_auth_key_id(c: lr_ospf_crypto_auth_t) -> u8 {
     guarded(
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn lr_ospf_crypto_auth_algorithm(c: lr_ospf_crypto_auth_t)
     )
 }
 
-/// Read the monotonic cryptographic sequence number (RFC 2328 §D.3.2).
+/// Read the monotonic cryptographic sequence number (RFC 2328 section D.3.2).
 #[no_mangle]
 pub unsafe extern "C" fn lr_ospf_crypto_auth_crypto_seq(c: lr_ospf_crypto_auth_t) -> u32 {
     guarded(
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn lr_ospf_crypto_auth_crypto_seq(c: lr_ospf_crypto_auth_t
 }
 
 /// Advance the crypto sequence number by 1. Returns 0 on success,
-/// `LR_ERR_NULL` on a NULL handle. Per RFC 2328 §D.3.2, the embedder
+/// `LR_ERR_NULL` on a NULL handle. Per RFC 2328 section D.3.2, the embedder
 /// MUST call this on every outbound packet.
 #[no_mangle]
 pub unsafe extern "C" fn lr_ospf_crypto_auth_advance_seq(c: lr_ospf_crypto_auth_t) -> i32 {
@@ -526,7 +526,7 @@ unsafe fn borrow_v3_mut(v: lr_ospf_v3_auth_t) -> Option<&'static mut V3Auth> {
     Some(unsafe { &mut *(v as *mut V3Auth) })
 }
 
-/// The OSPFv3 authentication type for HMAC trailers (RFC 7166 §2.2 —
+/// The OSPFv3 authentication type for HMAC trailers (RFC 7166 section 2.2 -
 /// type 1). Literal, not a re-export of `lr_ospf::auth::V3_AUTH_TYPE_HMAC`:
 /// a cross-crate path is a value cbindgen cannot evaluate, and it
 /// previously reached the header as the undefined bare identifier
@@ -560,10 +560,10 @@ pub unsafe extern "C" fn lr_ospf_v3_auth_new(
     )
 }
 
-/// Switch a `V3Auth` to HMAC-SHA-1 (RFC 5709 §2.1). Returns 0 on
+/// Switch a `V3Auth` to HMAC-SHA-1 (RFC 5709 section 2.1). Returns 0 on
 /// success, `LR_ERR_NULL` on a NULL handle. Only the algorithm
 /// moves: the SA ID, the secret, the cryptographic sequence number
-/// and the per-neighbour replay records stay — RFC 7166 §4.6 keys
+/// and the per-neighbour replay records stay - RFC 7166 section 4.6 keys
 /// the replay record by neighbour and packet type, so a rebuild that
 /// restarted the sequence would make every peer drop the session's
 /// next packets as replays.
@@ -574,7 +574,7 @@ pub unsafe extern "C" fn lr_ospf_v3_auth_with_sha1(v: lr_ospf_v3_auth_t) -> i32 
             let Some(auth) = borrow_v3_mut(v) else {
                 return LR_ERR_NULL;
             };
-            // In place, exactly like the Rust `with_sha1` builder —
+            // In place, exactly like the Rust `with_sha1` builder -
             // a rebuild would reset `crypto_seq` and the replay map.
             auth.algorithm = CryptoAlgorithm::HmacSha1;
             0
@@ -722,7 +722,7 @@ mod tests {
         assert_eq!(lr_ospf_au_type_from_u16(0), LR_OSPF_AU_TYPE_NULL);
         assert_eq!(lr_ospf_au_type_from_u16(1), LR_OSPF_AU_TYPE_SIMPLE_PASSWORD);
         assert_eq!(lr_ospf_au_type_from_u16(2), LR_OSPF_AU_TYPE_MD5);
-        // Unknown → NULL.
+        // Unknown -> NULL.
         assert_eq!(lr_ospf_au_type_from_u16(99), LR_OSPF_AU_TYPE_NULL);
         assert_eq!(
             lr_ospf_au_type_to_u16(LR_OSPF_AU_TYPE_MD5),
@@ -781,7 +781,7 @@ mod tests {
         );
         assert_eq!(
             lr_ospf_crypto_algorithm_from_u8(99),
-            0 // unknown → 0
+            0 // unknown -> 0
         );
         assert_eq!(lr_ospf_crypto_algorithm_to_u8(2), 2);
         assert_eq!(
@@ -837,10 +837,10 @@ mod tests {
             assert_eq!(lr_ospf_crypto_auth_crypto_seq(c), 0);
             assert_eq!(lr_ospf_crypto_auth_advance_seq(c), 0);
             assert_eq!(lr_ospf_crypto_auth_crypto_seq(c), 1);
-            // Switch to SHA-1. RFC 2328 §D.3.2: the sequence number
+            // Switch to SHA-1. RFC 2328 section D.3.2: the sequence number
             // is non-decreasing, so the algorithm switch must not
             // reset it (the pre-fix wrapper rebuilt the instance and
-            // restarted the counter — every peer would have dropped
+            // restarted the counter - every peer would have dropped
             // the session's next packets as replays).
             assert_eq!(lr_ospf_crypto_auth_with_sha1(c), 0);
             assert_eq!(
@@ -880,8 +880,8 @@ mod tests {
             // SHA-256 digest = 48.
             assert_eq!(lr_ospf_v3_auth_trailer_len(v), 48);
             // Switch to SHA-1: trailer length drops to 16 + 20 = 36.
-            // RFC 7166 §4.6: the replay records live in the instance,
-            // so the algorithm switch must not rebuild it — pin the
+            // RFC 7166 section 4.6: the replay records live in the instance,
+            // so the algorithm switch must not rebuild it - pin the
             // sequence number straight through the handle.
             unsafe {
                 borrow_v3_mut(v).unwrap().crypto_seq = 7;

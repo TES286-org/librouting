@@ -1,8 +1,8 @@
 //! Babel update reception against the reference implementations' wire
-//! behaviour: RFC 8966 §4.5.2 prefix compression (BIRD's v6
-//! announcements), the RFC 9229 §2.4 AE 4 IPv4-via-IPv6 encoding, the
+//! behaviour: RFC 8966 section 4.5.2 prefix compression (BIRD's v6
+//! announcements), the RFC 9229 section 2.4 AE 4 IPv4-via-IPv6 encoding, the
 //! own-router-id self-echo guard, wildcard retractions, and the
-//! Route/Seqno Request handshake (§3.2.6) — plus the Loc-RIB preference
+//! Route/Seqno Request handshake (section 3.2.6) - plus the Loc-RIB preference
 //! order that keeps an operator's static route from being displaced by
 //! a Babel-learned route for the same prefix.
 
@@ -22,7 +22,7 @@ fn frame(tlvs: Vec<Tlv>) -> Vec<u8> {
     frame
         .body
         .push(Tlv::new(TlvType::Hello, Hello::new(1, 100).encode()));
-    // The peer's IHU carries its rxcost toward us — the txcost the
+    // The peer's IHU carries its rxcost toward us - the txcost the
     // reception-side link cost is built from. babeld/BIRD accept no
     // Update from a neighbour that has not sent an IHU yet, so the
     // daemon-shaped frame always carries one.
@@ -195,8 +195,8 @@ fn compressed_v6_updates_install_correct_prefixes() {
     );
 }
 
-/// RFC 9229 §2.4: an AE 4 Update is an IPv4 destination routed over the
-/// IPv6 next hop — the encoding BIRD/babeld expect on a v6-only tunnel.
+/// RFC 9229 section 2.4: an AE 4 Update is an IPv4 destination routed over the
+/// IPv6 next hop - the encoding BIRD/babeld expect on a v6-only tunnel.
 #[test]
 fn ae4_update_installs_v4_route_over_v6_next_hop() {
     let (mut r, h) = babel_session();
@@ -239,7 +239,7 @@ fn ae4_update_installs_v4_route_over_v6_next_hop() {
 
 /// A peer re-advertising our own claims back at us (no-split-horizon
 /// echo, e.g. BIRD with `export all` on a single link) must be ignored
-/// — BIRD's `msg->router_id == p->router_id` guard.
+/// -- BIRD's `msg->router_id == p->router_id` guard.
 #[test]
 fn self_router_id_echo_is_ignored() {
     let (mut r, h) = babel_session();
@@ -271,7 +271,7 @@ fn self_router_id_echo_is_ignored() {
     );
 }
 
-/// An AE 0 (wildcard) Update with metric infinity is the §4.6.9
+/// An AE 0 (wildcard) Update with metric infinity is the section 4.6.9
 /// "retract everything from this neighbour" signal.
 #[test]
 fn wildcard_retraction_flushes_the_neighbours_routes() {
@@ -312,8 +312,8 @@ fn wildcard_retraction_flushes_the_neighbours_routes() {
     );
 }
 
-/// Route Requests (§3.2.6) and own-router-id Seqno Requests (§3.2.6.2)
-/// surface to the transport through the take-API.
+/// Route Requests (section 3.2.6) and own-router-id Seqno Requests (section
+/// 3.2.6.2) surface to the transport through the take-API.
 #[test]
 fn route_and_seqno_requests_surface_to_the_transport() {
     // A concrete router: the own-origination arm needs
@@ -346,7 +346,7 @@ fn route_and_seqno_requests_surface_to_the_transport() {
     // nothing of: BIRD's `babel_handle_seqno_request` returns before
     // the seqno bump ("Ignore if we have no such entry or entry has
     // infinite metric") and babeld's `handle_request` finds no xroute
-    // — no own-seqno event may fire for a destination we neither
+    // - no own-seqno event may fire for a destination we neither
     // originate nor route.
     let own_seqno_request = SeqnoRequest {
         ae: 2,
@@ -369,7 +369,7 @@ fn route_and_seqno_requests_surface_to_the_transport() {
         "no own-seqno event for a destination we neither originate nor route"
     );
 
-    // The same request for a prefix we DO originate — the Loc-RIB's
+    // The same request for a prefix we DO originate - the Loc-RIB's
     // static contribution, babeld's xroute: the own-seqno event
     // surfaces with the requested value.
     let mut originated = [0u8; 16];
@@ -418,7 +418,7 @@ fn route_and_seqno_requests_surface_to_the_transport() {
 
 /// The load-bearing preference rule: a Babel-learned route for a prefix
 /// the operator ALSO configured as a static must not displace the
-/// static — the daemon keeps announcing its own aggregate and the
+/// static - the daemon keeps announcing its own aggregate and the
 /// kernel keeps the operator's blackhole. Withdrawing the Babel copy
 /// leaves the static installed.
 #[test]
@@ -491,7 +491,7 @@ fn static_route_is_not_displaced_by_babel_route() {
 }
 
 /// The mirror image: when the static goes away (config reload) and only
-/// the Babel route remains, it takes over — the fallback path.
+/// the Babel route remains, it takes over - the fallback path.
 #[test]
 fn babel_route_takes_over_when_static_is_removed() {
     let mut r = DefaultRouter::new();
@@ -646,13 +646,13 @@ fn retraction_withdrawal_carries_reason() {
     );
 }
 
-/// A wildcard retraction (RFC 8966 §4.6.9 — AE 0, metric 0xFFFF) must
+/// A wildcard retraction (RFC 8966 section 4.6.9 - AE 0, metric 0xFFFF) must
 /// annotate the withdrawal delta with the reason "babel peer wildcard
-/// retraction" — NOT the misleading fallback "babel best-path
+/// retraction" - NOT the misleading fallback "babel best-path
 /// displacement". This is the production-report symptom: a BIRD peer
 /// whose BGP upstreams disconnected sent a wildcard retraction, and
 /// the operator saw "best-path displacement" and (correctly) concluded
-/// the message was wrong — with one upstream, no "election" can
+/// the message was wrong - with one upstream, no "election" can
 /// produce zero paths. The actual cause is an explicit peer-side
 /// retraction, not a local-decision displacement.
 #[test]
@@ -666,7 +666,7 @@ fn wildcard_retraction_carries_reason() {
         }
         .encode(),
     );
-    // Teach two routes from the peer — the wildcard retraction will
+    // Teach two routes from the peer - the wildcard retraction will
     // flush both, and the reason must mention the count.
     let teach = frame(vec![
         v6_nh.clone(),
@@ -734,7 +734,7 @@ fn wildcard_retraction_carries_reason() {
 /// Multiple per-prefix retractions in one frame must produce a
 /// count-annotated reason ("N route(s)") rather than only naming the
 /// LAST prefix. Pre-fix, `last_withdraw_reason` was a single String
-/// overwritten on every retraction TLV — a 29-route retraction frame
+/// overwritten on every retraction TLV - a 29-route retraction frame
 /// logged only the last prefix, hiding the scope of the retraction
 /// from the operator.
 #[test]
@@ -822,11 +822,11 @@ fn multi_prefix_retraction_carries_count() {
     );
 }
 
-/// RFC 8966 §3.5.2: an infeasible update (same seqno, worse metric)
+/// RFC 8966 section 3.5.2: an infeasible update (same seqno, worse metric)
 /// MUST NOT displace the existing feasible route. The production
-/// report showed a single-upstream tunnel flapping — routes
+/// report showed a single-upstream tunnel flapping - routes
 /// installed, withdrawn with the misleading "babel best-path
-/// displacement" reason, re-installed — because the pre-fix
+/// displacement" reason, re-installed - because the pre-fix
 /// `insert_timed` unconditionally overwrote the feasible route with
 /// the infeasible one. `best_routes()` then skipped the infeasible
 /// entry, `diff()` produced a withdrawal, and the reason renderer
@@ -870,7 +870,7 @@ fn infeasible_update_does_not_displace_feasible_route() {
     let _ = r.poll_events();
 
     // 2. Re-advertise with the SAME seqno but a WORSE metric (1000).
-    //    Per RFC 8966 §3.5.1, this is infeasible: seqno == FD.seqno
+    //    Per RFC 8966 section 3.5.1, this is infeasible: seqno == FD.seqno
     //    AND metric >= FD.metric. The fix ignores it; the pre-fix
     //    bug overwrote the feasible route and produced a withdrawal.
     let worse = frame(vec![
@@ -923,7 +923,7 @@ fn infeasible_update_does_not_displace_feasible_route() {
 
 /// A Babel interface has many neighbours, but one speaker. The receiver
 /// must fold each neighbour's own IHU cost into that neighbour's routes
-/// and select the lowest total metric per prefix — BIRD's
+/// and select the lowest total metric per prefix - BIRD's
 /// `babel_select_route` and FRR's `find_best_route`. A single shared link
 /// cost made the last datagram heard win, which pointed every prefix at
 /// one next hop with the same metric.
@@ -1052,9 +1052,9 @@ fn multiple_neighbours_select_the_lowest_cost_route() {
     );
 }
 
-/// In a mesh, several neighbours re-advertise the same origin's claim
-/// with the same (seqno, metric). RFC 8966 §3.2.6 keys routes by neighbour,
-/// so each copy stays in the cache and the cheapest link is selected.
+/// In a mesh, several neighbours re-advertise the same origin's claim with the
+/// same (seqno, metric). RFC 8966 section 3.2.6 keys routes by neighbour, so
+/// each copy stays in the cache and the cheapest link is selected.
 #[test]
 fn same_origin_claim_via_two_neighbours_is_an_alternate() {
     let (mut r, h) = babel_session();
@@ -1089,7 +1089,7 @@ fn same_origin_claim_via_two_neighbours_is_an_alternate() {
     assert_eq!(selected.preference.metric, 96);
 }
 
-/// RFC 8966 §4.6.9: a prefix of Plen=0 carries zero in-band octets —
+/// RFC 8966 section 4.6.9: a prefix of Plen=0 carries zero in-band octets -
 /// the default route (::/0 for AE 2, 0.0.0.0/0 for AE 1). The
 /// production path used to read the empty octet vector as a malformed
 /// Update and return, so a peer's default-route announcement AND its
@@ -1137,8 +1137,8 @@ fn plen_zero_default_route_installs_and_retracts() {
         "the v4 default route (Plen=0, zero octets) must install"
     );
 
-    // A per-prefix retraction of ::/0 — metric infinity on the same
-    // (AE, Plen, prefix) shape — must withdraw it.
+    // A per-prefix retraction of ::/0 - metric infinity on the same
+    // (AE, Plen, prefix) shape - must withdraw it.
     let retract = frame(vec![
         v6_nh,
         router_id_tlv(PEER_ID),
@@ -1155,9 +1155,9 @@ fn plen_zero_default_route_installs_and_retracts() {
     );
 }
 
-/// RFC 8966 §4.6.9: bits beyond Plen are cleared on decode, so a padded
+/// RFC 8966 section 4.6.9: bits beyond Plen are cleared on decode, so a padded
 /// spelling of a network and its canonical spelling are one route. The
-/// RIB key comes from the canonical form — a canonical retraction must
+/// RIB key comes from the canonical form - a canonical retraction must
 /// withdraw a route whose announcement was padded, or the route is
 /// stuck forever (and every refresh re-adds a second spelling).
 #[test]
@@ -1177,7 +1177,7 @@ fn padded_announcement_and_canonical_retraction_name_one_route() {
         }
         .encode(),
     );
-    // 172.23.7/23 — the third octet's low bit is padding; the network
+    // 172.23.7/23 - the third octet's low bit is padding; the network
     // is 172.23.6.0/23.
     let teach = frame(vec![
         v4_nh.clone(),
@@ -1207,7 +1207,7 @@ fn padded_announcement_and_canonical_retraction_name_one_route() {
         .count();
     assert_eq!(
         spellings, 1,
-        "one network, one route — not one per spelling"
+        "one network, one route - not one per spelling"
     );
 
     // The retraction spells the network canonically; before the
@@ -1224,9 +1224,9 @@ fn padded_announcement_and_canonical_retraction_name_one_route() {
     );
 }
 
-/// RFC 8966 §4.6.9, the R (Router-Id) flag: an Update whose prefix
+/// RFC 8966 section 4.6.9, the R (Router-Id) flag: an Update whose prefix
 /// carries the flag establishes the packet's router-id from the last
-/// 8 octets of the (zero-padded) prefix — babeld's wire shape for a
+/// 8 octets of the (zero-padded) prefix - babeld's wire shape for a
 /// /128 whose low half IS the router-id, sent with no Router-Id TLV at
 /// all. Pre-fix the flag was never consulted: such an Update fell back
 /// to the neighbour's stale router-id (or none) instead of the prefix.
@@ -1241,7 +1241,7 @@ fn r_flag_update_establishes_router_id_from_prefix() {
         }
         .encode(),
     );
-    // fd00:286:11e:6:10:20:30:40/128 — the router-id the flag derives
+    // fd00:286:11e:6:10:20:30:40/128 - the router-id the flag derives
     // is the address's last 8 octets, 0x10203040's bytes.
     let full: [u8; 16] = [
         0xfd, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0x06, 0x00, 0x10, 0x20, 0x30, 0x40,
@@ -1280,7 +1280,7 @@ fn r_flag_update_establishes_router_id_from_prefix() {
 }
 
 /// The flag's router-id supersedes a Router-Id TLV earlier in the same
-/// packet — "whichever comes last" (RFC 8966 §4.6.9). babeld omits the
+/// packet - "whichever comes last" (RFC 8966 section 4.6.9). babeld omits the
 /// TLV but BIRD sends it, and a proxying neighbour may announce a
 /// forwarded route with the flag set: the [TLV A][R-flag B] packet used
 /// to attribute B's route to A.
@@ -1305,7 +1305,7 @@ fn r_flag_overrides_the_preceding_router_id_tlv() {
     .unwrap();
     let bytes = frame(vec![
         v6_nh,
-        // PEER_ID first, then the flag's own router-id — the flag wins.
+        // PEER_ID first, then the flag's own router-id - the flag wins.
         router_id_tlv(PEER_ID),
         update_tlv(2, 128, Update::FLAG_ROUTER_ID, 0, &full, 3, 100),
     ]);
@@ -1319,8 +1319,8 @@ fn r_flag_overrides_the_preceding_router_id_tlv() {
     );
 }
 
-/// RFC 8966 §4.6.9: a finite-metric Update with no router-id source —
-/// no Router-Id TLV and no R flag, ever — is ignored ("if there is no
+/// RFC 8966 section 4.6.9: a finite-metric Update with no router-id source -
+/// no Router-Id TLV and no R flag, ever - is ignored ("if there is no
 /// suitable TLV, then this update is ignored"); babeld and BIRD both
 /// reject the same packet. Pre-fix the zero initial router-id let such
 /// routes install.
@@ -1352,7 +1352,7 @@ fn finite_metric_update_without_router_id_source_is_ignored() {
         r.rib_snapshot().is_empty(),
         "an Update with no router-id source must be ignored"
     );
-    // The same Update WITH a Router-Id TLV installs — the guard is the
+    // The same Update WITH a Router-Id TLV installs - the guard is the
     // missing source, not the Update itself.
     let bytes = frame(vec![
         v6_nh.clone(),
@@ -1371,12 +1371,12 @@ fn finite_metric_update_without_router_id_source_is_ignored() {
     assert!(snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel));
 }
 
-/// RFC 8966 §4.6.6: an IHU names the destination node it prices — a
+/// RFC 8966 section 4.6.6: an IHU names the destination node it prices - a
 /// sender aggregates IHUs for several neighbours into one multicast
 /// packet, and only the entry naming OUR address (or the wildcard)
 /// applies here. An IHU addressed to a different router used to
 /// overwrite this node's txcost anyway, so on a shared segment the
-/// last aggregated IHU — addressed to someone else — decided our link
+/// last aggregated IHU - addressed to someone else - decided our link
 /// cost.
 #[test]
 fn ihu_addressed_to_another_router_is_ignored() {
@@ -1418,7 +1418,7 @@ fn ihu_addressed_to_another_router_is_ignored() {
 
     // A multicast-style frame: a fresh Hello, then an IHU addressed
     // to ANOTHER router on the segment (fe80::2) claiming our link is
-    // dead (rxcost infinity). The gate must ignore it — the route
+    // dead (rxcost infinity). The gate must ignore it - the route
     // keeps its cost and stays installed.
     let foreign = {
         let mut f = lr_babel::BabelFrame::empty();
@@ -1443,7 +1443,7 @@ fn ihu_addressed_to_another_router_is_ignored() {
         "an IHU addressed to another router must not price our link"
     );
 
-    // Control: the same IHU addressed to OUR address applies — the
+    // Control: the same IHU addressed to OUR address applies - the
     // link cost goes infinite and the route withdraws.
     let own = {
         let mut f = lr_babel::BabelFrame::empty();
@@ -1469,10 +1469,10 @@ fn ihu_addressed_to_another_router_is_ignored() {
     );
 }
 
-/// RFC 8966 §3.3: "every Babel speaker MUST be able to reply to such a
-/// request" — an Acknowledgment Request surfaces as `(peer, opaque)`
+/// RFC 8966 section 3.3: "every Babel speaker MUST be able to reply to such a
+/// request" - an Acknowledgment Request surfaces as `(peer, opaque)`
 /// pairs so the transport can answer each with an unicast
-/// Acknowledgment TLV before the requested interval elapses (§4.6.3).
+/// Acknowledgment TLV before the requested interval elapses (section 4.6.3).
 #[test]
 fn ack_requests_surface_to_the_transport() {
     let (mut r, h) = babel_session();
@@ -1512,7 +1512,7 @@ fn ack_requests_surface_to_the_transport() {
     );
 }
 
-/// RFC 8966 §3.8.1.2 answer arm: a seqno request a selected route can
+/// RFC 8966 section 3.8.1.2 answer arm: a seqno request a selected route can
 /// satisfy (the same router-id with a seqno no smaller modulo 2^16, or
 /// any different router-id) triggers the immediate announcement on
 /// the receiving session.
@@ -1547,7 +1547,7 @@ fn foreign_seqno_request_answered_from_a_satisfying_route() {
     assert!(!r.babel_take_route_request(h));
 
     // A request from the other neighbour for the same claim with a
-    // lower seqno: our selected route (seqno 50) satisfies it — the
+    // lower seqno: our selected route (seqno 50) satisfies it - the
     // announcement is the answer.
     r.babel_note_peer(h, requester);
     let satisfied = frame(vec![Tlv::new(
@@ -1571,8 +1571,8 @@ fn foreign_seqno_request_answered_from_a_satisfying_route() {
     );
     assert!(r.babel_take_ack_requests(h, usize::MAX).is_empty());
 
-    // A different router-id satisfies too — the requester only needs
-    // an update that unblocks its feasibility (§3.8.1.2).
+    // A different router-id satisfies too - the requester only needs
+    // an update that unblocks its feasibility (section 3.8.1.2).
     let other_origin = frame(vec![Tlv::new(
         TlvType::SeqnoRequest,
         SeqnoRequest {
@@ -1594,8 +1594,8 @@ fn foreign_seqno_request_answered_from_a_satisfying_route() {
     );
 }
 
-/// RFC 8966 §3.8.1.2 forward arm: a request nothing local can satisfy
-/// is forwarded along a route we hold — unicast to that route's
+/// RFC 8966 section 3.8.1.2 forward arm: a request nothing local can satisfy
+/// is forwarded along a route we hold - unicast to that route's
 /// neighbour, on the session the route was learned on, with the hop
 /// count decremented, and never back to the requesting node.
 #[test]
@@ -1636,7 +1636,7 @@ fn foreign_seqno_request_forwards_along_a_route_we_hold() {
     r.feed_input(h_b, &teach).unwrap();
 
     // Session A's peer requests a HIGHER seqno for the same claim than
-    // the route we hold: unsatisfiable here — and the only route
+    // the route we hold: unsatisfiable here - and the only route
     // toward the destination lives on session B, from a neighbour that
     // is not the requester.
     r.babel_note_peer(h_a, requester);
@@ -1657,7 +1657,7 @@ fn foreign_seqno_request_forwards_along_a_route_we_hold() {
     r.feed_input(h_a, &unsatisfied).unwrap();
     assert!(
         !r.babel_take_route_request(h_a),
-        "no satisfying route — the announcement is not the answer"
+        "no satisfying route - the announcement is not the answer"
     );
     assert!(r.babel_take_seqno_forwards(h_a, usize::MAX).is_empty());
     let forwards = r.babel_take_seqno_forwards(h_b, usize::MAX);
@@ -1677,7 +1677,7 @@ fn foreign_seqno_request_forwards_along_a_route_we_hold() {
 }
 
 /// The forward arm must not echo a request back to its requestor
-/// (RFC 8966 §3.8.1.2: "a next hop that is not the requesting node"):
+/// (RFC 8966 section 3.8.1.2: "a next hop that is not the requesting node"):
 /// with the only route toward the destination learned from the
 /// requester itself, the request dies here.
 #[test]
@@ -1726,14 +1726,14 @@ fn foreign_seqno_request_never_forwards_back_to_the_requester() {
     assert!(!r.babel_take_route_request(h), "no satisfying route");
     assert!(
         r.babel_take_seqno_forwards(h, usize::MAX).is_empty(),
-        "the only next hop is the requester — give up"
+        "the only next hop is the requester - give up"
     );
 }
 
-/// RFC 8966 §3.8.2.2 — dealing with unfeasible updates. An infeasible
+/// RFC 8966 section 3.8.2.2 - dealing with unfeasible updates. An infeasible
 /// update that arrives from the incumbent's own neighbour (or would
 /// displace the selected route) generates a unicast Seqno Request to
-/// the sender asking the origin for fd.seqno + 1 — babeld's
+/// the sender asking the origin for fd.seqno + 1 - babeld's
 /// `send_unfeasible_request`, BIRD's one-off
 /// `babel_generate_seqno_request` arm. Before the batch there was no
 /// such arm at all: an unfeasible update was silently dropped and the
@@ -1753,7 +1753,7 @@ fn unfeasible_updates_generate_a_unicast_seqno_request() {
     assert!(snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel));
 
     // The same neighbour re-announces at the SAME seqno with a worse
-    // metric — infeasible against the fd (5, 10), and the sender is
+    // metric - infeasible against the fd (5, 10), and the sender is
     // the incumbent: the update generates the request.
     let worse = frame(vec![
         router_id_tlv(PEER_ID),
@@ -1780,11 +1780,11 @@ fn unfeasible_updates_generate_a_unicast_seqno_request() {
     assert!(snapshot_has(r.as_ref(), fd00_6(), Protocol::Babel));
 }
 
-/// The §3.8.2.2 request is gated: an infeasible update from a
+/// The section 3.8.2.2 request is gated: an infeasible update from a
 /// NON-incumbent neighbour whose metric beats nothing (babeld's 512
 /// hysteresis) stays silent, and a claim whose seqno sits more than
 /// 100 below the record's is "probably a source that lost its seqno"
-/// — no request either (babeld route.c's guards).
+/// -- no request either (babeld route.c's guards).
 #[test]
 fn unfeasible_updates_are_gated_by_improvement_and_seqno_distance() {
     let (mut r, h) = babel_session();
@@ -1799,7 +1799,7 @@ fn unfeasible_updates_are_gated_by_improvement_and_seqno_distance() {
     r.feed_input(h, &teach).unwrap();
 
     // An infeasible update from a second neighbour: same origin, same
-    // seqno, worse metric — the sender is not the incumbent and
+    // seqno, worse metric - the sender is not the incumbent and
     // metric + 512 does not beat the selected metric (babeld's
     // hysteresis). No request.
     let marginal = frame(vec![
@@ -1831,7 +1831,7 @@ fn unfeasible_updates_are_gated_by_improvement_and_seqno_distance() {
 
 /// babeld's `force` arm: when the selected route is past 7/8 of its
 /// hold time, even a marginal infeasible update from a non-incumbent
-/// neighbour asks the origin for a fresh seqno — the route is about to
+/// neighbour asks the origin for a fresh seqno - the route is about to
 /// expire and the request is the recovery path.
 #[test]
 fn an_old_selected_route_forces_the_seqno_request() {
@@ -1848,7 +1848,7 @@ fn an_old_selected_route_forces_the_seqno_request() {
 
     // 27 s later (hold = 30 s for interval 300: 7/8 = 26.25 s) the
     // same marginal infeasible update that stayed silent above now
-    // rings the origin — the selected route is old.
+    // rings the origin - the selected route is old.
     let marginal = frame(vec![
         router_id_tlv(PEER_ID),
         update_tlv(2, 64, 0, 0, &dest_bytes, 5, 200),
@@ -1865,8 +1865,8 @@ fn an_old_selected_route_forces_the_seqno_request() {
     assert_eq!(requests[0].1.seqno, 6);
 }
 
-/// RFC 8966 §4.5.2: the omitted octets of a compressed Update come
-/// from "a previous Update TLV ... with the same address encoding" —
+/// RFC 8966 section 4.5.2: the omitted octets of a compressed Update come
+/// from "a previous Update TLV ... with the same address encoding" -
 /// an AE the receiver skips (AE 3, link-local IPv6, or an unknown AE)
 /// cannot seed the v6 default prefix, whatever flags it carries.
 /// babeld's default-prefix switch has no AE 3 case and its `known_ae`
@@ -1891,8 +1891,8 @@ fn skipped_ae_update_cannot_seed_v6_compression_on_the_wire() {
             100,
         );
         // The compressed follow-up: an AE 2 Update for a /64 that
-        // omits the first two octets — legal only against a v6
-        // default prefix the same packet saved (§4.5.2).
+        // omits the first two octets - legal only against a v6
+        // default prefix the same packet saved (section 4.5.2).
         let compressed = update_tlv(2, 64, 0, 2, &[0x00, 0x02, 0x86, 0x01, 0x1e, 0x00], 3, 100);
         let bytes = frame(vec![
             router_id_tlv(PEER_ID),
@@ -1914,7 +1914,7 @@ fn skipped_ae_update_cannot_seed_v6_compression_on_the_wire() {
         );
         // The prefix the polluted expansion would produce: the seed's
         // first two octets (fd10) ahead of the compressed Update's
-        // in-band octets — a prefix the peer never announced.
+        // in-band octets - a prefix the peer never announced.
         let polluted = Prefix::new_v6(
             [
                 0xfd, 0x10, 0x00, 0x02, 0x86, 0x01, 0x1e, 0x00, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -1926,7 +1926,7 @@ fn skipped_ae_update_cannot_seed_v6_compression_on_the_wire() {
             "the compressed AE 2 Update must not expand against a skipped AE's octets"
         );
         // Control: the same compressed Update after a genuine AE 2
-        // Prefix-flag Update of the same leading octets applies — the
+        // Prefix-flag Update of the same leading octets applies - the
         // pair installs fd00:286:11e:6::/64, proving the compressed
         // shape itself is well-formed and the gate is what stopped it.
         let (mut r2, h2) = babel_session();
@@ -1960,16 +1960,16 @@ fn skipped_ae_update_cannot_seed_v6_compression_on_the_wire() {
     }
 }
 
-/// RFC 8966 §4.1.4 with §4.6.10/§4.6.11: the AE names the address
-/// family, so an AE 1 request cannot name a prefix wider than the
-/// family — the decoder refuses the TLV, the router never resolves
-/// it, and no route-request answer or seqno-request forward fires for
-/// a family-oversized shape.
+/// RFC 8966 section 4.1.4 with section 4.6.10/section 4.6.11: the AE names the
+/// address family, so an AE 1 request cannot name a prefix wider than the
+/// family - the decoder refuses the TLV, the router never resolves it, and no
+/// route-request answer or seqno-request forward fires for a family-oversized
+/// shape.
 #[test]
 fn request_plen_beyond_the_family_never_resolves() {
     let (mut r, h) = babel_session();
     // Five prefix octets, so the framing check cannot reject the TLV
-    // first — the family bound is what has to fire.
+    // first - the family bound is what has to fire.
     let over = [1u8, 33, 203, 0, 113, 7, 7];
     assert!(RouteRequest::decode(&over).is_none());
     let mut seqno = vec![1u8, 33, 0, 42, 3, 0];
@@ -1977,7 +1977,7 @@ fn request_plen_beyond_the_family_never_resolves() {
     seqno.extend_from_slice(&[203, 0, 113, 7, 7]);
     assert!(SeqnoRequest::decode(&seqno).is_none());
     // The wire shape a hostile peer would send: feeding it must leave
-    // no state — no route-request answer and no seqno forward.
+    // no state - no route-request answer and no seqno forward.
     let bytes = frame(vec![
         Tlv::new(TlvType::RouteRequest, over.to_vec()),
         Tlv::new(TlvType::SeqnoRequest, seqno),
@@ -1987,8 +1987,8 @@ fn request_plen_beyond_the_family_never_resolves() {
     assert!(r.babel_take_seqno_forwards(h, usize::MAX).is_empty());
 }
 
-/// RFC 8966 §4.4.2/§4.5: a Router-Id or Next Hop TLV whose tail
-/// carries an unknown mandatory sub-TLV is ignored as a TLV — but its
+/// RFC 8966 section 4.4.2/section 4.5: a Router-Id or Next Hop TLV whose tail
+/// carries an unknown mandatory sub-TLV is ignored as a TLV - but its
 /// parser state still advances, before the tail is judged. The packet
 /// walk therefore establishes the router-id and the per-family next
 /// hop from the fixed parts, and the following Update applies with
@@ -2035,7 +2035,7 @@ fn router_id_with_mandatory_tail_still_seeds_updates() {
 
 /// The Next Hop half of the same rule: the per-family next hop is
 /// parser state, so a mandatory tail cannot cost the Update its
-/// advertised next hop — without it the Update falls back to the
+/// advertised next hop - without it the Update falls back to the
 /// neighbour's own address.
 #[test]
 fn next_hop_with_mandatory_tail_still_seeds_updates() {

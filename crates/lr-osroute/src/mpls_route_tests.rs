@@ -1,6 +1,6 @@
 use super::*;
 
-/// A `MplsNetlink` with no live socket — enough to exercise
+/// A `MplsNetlink` with no live socket - enough to exercise
 /// `build_request`, which only touches `seq`/`pid` (never `fd`).
 fn test_netlink() -> MplsNetlink {
     MplsNetlink {
@@ -51,7 +51,7 @@ fn connect_returns_not_enabled_when_sysctl_is_zero() {
     }
 }
 
-/// The kernel `struct rtvia` has a 2-byte `sa_family_t` — the RTA_VIA
+/// The kernel `struct rtvia` has a 2-byte `sa_family_t` - the RTA_VIA
 /// payload must be `<family:2> <addr>`, not `<family:1> <addr>`. The
 /// family is in HOST byte order (kernel `nla_put_via`/`nla_get_via`
 /// treat it as a plain `sa_family_t`, no `ntohs`), matching how
@@ -143,7 +143,7 @@ fn build_request_swap_route_rejects_empty_stack() {
     }
 }
 
-/// `add_route` must carry NLM_F_REPLACE — the kernel's
+/// `add_route` must carry NLM_F_REPLACE - the kernel's
 /// `mpls_route_add()` returns -EEXIST for an existing in-label
 /// without it, contradicting the "replaces any existing route" doc.
 #[test]
@@ -156,7 +156,7 @@ fn add_route_flags_include_replace() {
 
 /// Pop *without* a via gateway (`pop_local`): no RTA_VIA, RTA_OIF
 /// present. The kernel forwards the decapsulated packet to the
-/// output device's own link address — local delivery on `lo`.
+/// output device's own link address - local delivery on `lo`.
 #[test]
 fn build_request_pop_local_route_omits_via() {
     let nl = test_netlink();
@@ -169,7 +169,7 @@ fn build_request_pop_local_route_omits_via() {
     assert_eq!(u32::from_ne_bytes(oif.try_into().unwrap()), 1);
 }
 
-/// The kernel assigns the output device in `mpls_nh_assign_dev` —
+/// The kernel assigns the output device in `mpls_nh_assign_dev` -
 /// with no via and no device there is nothing to assign, so the
 /// request builder must refuse the shape before the syscall.
 #[test]
@@ -261,10 +261,10 @@ fn build_encap_request_ipv6_multilabel_layout() {
 }
 
 /// iproute2's `rta_nest()` marks `RTA_ENCAP` with `NLA_F_NESTED` and sends
-/// `RTA_ENCAP_TYPE` as the policy's `NLA_U16` (two-byte payload) — the
+/// `RTA_ENCAP_TYPE` as the policy's `NLA_U16` (two-byte payload) - the
 /// canonical wire form the kernel's nested parsers are written against.
 /// This mirrors the seg6 wire-form pin: before it, the MPLS builder sent a
-/// four-byte encap type (which reads back as 0 on big-endian s390x —
+/// four-byte encap type (which reads back as 0 on big-endian s390x -
 /// every MPLS route install failing with EINVAL) and left the nested
 /// flag off `RTA_ENCAP` (which the kernel's strict attribute validation
 /// rejects outright).
@@ -313,7 +313,7 @@ fn rta_encap_carries_the_nested_flag_and_u16_encap_type() {
 }
 
 /// Label 3 never appears in an encapsulation (kernel `nla_get_labels`
-/// rejects it outright; RFC 3032 §2.1) — fail before the syscall.
+/// rejects it outright; RFC 3032 section 2.1) - fail before the syscall.
 #[test]
 fn build_encap_request_rejects_implicit_null() {
     let nl = test_netlink();
@@ -331,7 +331,7 @@ fn build_encap_request_rejects_implicit_null() {
     }
 }
 
-/// RTA_NEWDST (swap) goes through the same `nla_get_labels()` —
+/// RTA_NEWDST (swap) goes through the same `nla_get_labels()` -
 /// implicit null is rejected there too.
 #[test]
 fn build_request_swap_rejects_implicit_null() {

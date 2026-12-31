@@ -107,7 +107,7 @@ impl Drop for Daemon {
         let _ = self.child.kill();
         // Bounded wait: a daemon wedged in a syscall (D-state,
         // e.g. a TCP close that never returns) cannot be reaped
-        // immediately even after SIGKILL — the kernel queues the
+        // immediately even after SIGKILL - the kernel queues the
         // signal but does not deliver it until the syscall exits.
         // A blocking `wait()` here would then stall the test binary
         // indefinitely, which is the historic macOS CI hang pattern.
@@ -155,7 +155,7 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 }
 
 /// One round trip on the runtime API socket: send a command, collect
-/// the reply bytes until a short idle silence. (Linux-only callers —
+/// the reply bytes until a short idle silence. (Linux-only callers -
 /// the peer-session test this serves is loopback-alias gated.)
 #[cfg(target_os = "linux")]
 fn api_ask(socket: &std::path::Path, cmd: &str) -> String {
@@ -196,7 +196,7 @@ fn api_ask(socket: &std::path::Path, cmd: &str) -> String {
 /// cleanly.
 ///
 /// Linux-only, like the BFD e2e: the Babel engine binds the local
-/// address (127.0.0.2 — Linux binds the whole 127/8 without aliases,
+/// address (127.0.0.2 - Linux binds the whole 127/8 without aliases,
 /// while macOS lo0 carries only 127.0.0.1), and the import safety net
 /// rejects an announced NEXT_HOP of exactly 127.0.0.1, so the
 /// babel-bindable address and the BGP-announcable next hop must be the
@@ -270,7 +270,7 @@ fn multi_protocol_bgp_babel_share_one_process() {
             // The session handle numbering between engines is racy
             // (both engines add their session to the shared router at
             // startup); only the BGP engine's session can establish.
-            "→ Established",
+            "-> Established",
         ],
     );
     wait_log_all(&peer.log, &["route installed 203.0.113.0/24"]);
@@ -284,11 +284,11 @@ fn multi_protocol_bgp_babel_share_one_process() {
     );
     // The Loc-RIB carries the originated BGP network plus any
     // connected routes the daemon enumerated from the kernel
-    // interface table at startup (`install_connected` — BIRD
+    // interface table at startup (`install_connected` - BIRD
     // `protocol direct` / FRR `redistribute connected` parity). A
     // CI runner with a non-loopback UP interface contributes one
     // extra `proto=direct` route, so the total `rib-entries` is
-    // host-dependent — assert the BGP-originated route is present
+    // host-dependent - assert the BGP-originated route is present
     // via `routes count`'s per-protocol breakdown instead of the
     // exact total.
     let routes_count = api_ask(&socket, "show routes count");
@@ -332,7 +332,7 @@ fn multi_protocol_bgp_babel_share_one_process() {
 
 /// A startup failure in one engine aborts the whole combination: the
 /// OSPF engine has no interfaces configured, so it fails while the BGP
-/// engine is already running — the supervisor must abort the gates,
+/// engine is already running - the supervisor must abort the gates,
 /// stop the BGP engine and exit with the OSPF engine's code.
 #[test]
 fn multi_protocol_startup_failure_aborts_the_combination() {
@@ -411,7 +411,7 @@ fn multi_protocol_unsupported_combinations_fail_closed() {
         "bmp combinations must fail closed: {text}"
     );
 
-    // A degenerate value (all commas) names nothing — an error, not a
+    // A degenerate value (all commas) names nothing - an error, not a
     // silent fallback to BGP.
     let mut d = Daemon::spawn(&["--protocol", " , "], "degenerate");
     let (ok, text) = d.wait_exit();

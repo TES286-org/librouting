@@ -1,7 +1,7 @@
-//! BGP peer FSM (RFC 4271 §8).
+//! BGP peer FSM (RFC 4271 section 8).
 //!
 //! Implements the 6-state peer state machine:
-//! `Idle → Connect → Active → OpenSent → OpenConfirm → Established`.
+//! `Idle -> Connect -> Active -> OpenSent -> OpenConfirm -> Established`.
 //!
 //! The FSM is event-driven. Events are passed to [`BgpPeer::step`] which
 //! returns a list of [`BgpAction`]s for the embedder to dispatch (send bytes,
@@ -34,7 +34,7 @@ use lr_core::fsm::{Action, StateId, StateMachine, TimerId, TimerSpec};
 use lr_core::nlri::NlriFamily;
 use lr_core::rib::{Preference, Protocol, Route, RouteKey, RouteOrigin};
 
-/// BGP peer state (RFC 4271 §8.2).
+/// BGP peer state (RFC 4271 section 8.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum BgpState {
@@ -69,7 +69,7 @@ impl fmt::Display for BgpState {
     }
 }
 
-/// BGP FSM event (RFC 4271 §8.1, §8.2).
+/// BGP FSM event (RFC 4271 section 8.1, section 8.2).
 #[derive(Debug, Clone)]
 pub enum BgpEvent {
     ManualStart,
@@ -79,12 +79,12 @@ pub enum BgpEvent {
     TransportClose,
     Message(BgpMessage),
     /// An UPDATE whose path-attribute list carried a framing error
-    /// that RFC 7606 §4 answers with treat-as-withdraw: the codec
+    /// that RFC 7606 section 4 answers with treat-as-withdraw: the codec
     /// salvaged the message (the Withdrawn Routes section, the
     /// attributes parsed before the defect, and the NLRI located
     /// through the declared lengths) instead of resetting the
     /// session. In Established every route the message advertises is
-    /// withdrawn (RFC 7606 §2) and the session stays up; outside
+    /// withdrawn (RFC 7606 section 2) and the session stays up; outside
     /// Established the event is the state violation any unsolicited
     /// UPDATE is.
     TreatAsWithdraw(Box<crate::message::update::Update>, &'static str),
@@ -94,18 +94,18 @@ pub enum BgpEvent {
     TimerKeepalive,
     TimerIdleHold,
     /// BFD liveness changed for a session with BFD configured
-    /// (draft-ietf-idr-bgp-bfd-strict-mode-19 §4). The FSM holds the
+    /// (draft-ietf-idr-bgp-bfd-strict-mode-19 section 4). The FSM holds the
     /// OpenConfirm transition while strict-mode is negotiated and the
     /// state is Down, and a Down in OpenConfirm/Established tears the
     /// session down with Cease / BFD Down (6/10).
     Bfd(BfdState),
     /// The BfdHoldTimer expired while waiting for BFD to come Up
-    /// (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.3.3). Applies only
+    /// (draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.3.3). Applies only
     /// when the negotiated BGP hold time is zero.
     TimerBfdHoldExpired,
 }
 
-/// BGP FSM action — what the embedder must do in response to an event.
+/// BGP FSM action - what the embedder must do in response to an event.
 #[derive(Debug, Clone)]
 pub enum BgpAction {
     Send(Vec<u8>),
@@ -124,36 +124,36 @@ pub enum BgpAction {
     /// the route-refresh capability is negotiated.
     RouteRefreshRequested(lr_core::nlri::NlriFamily),
     /// Beginning-of-RIB marker received for an address family (RFC
-    /// 7313 §3.2, `subtype = 1`). Emitted only when both speakers
+    /// 7313 section 3.2, `subtype = 1`). Emitted only when both speakers
     /// advertised the Enhanced Route Refresh capability; a BoRR from
     /// a peer that did not negotiate the capability is silently
-    /// dropped per RFC 7313 §3.2 ("an implementation that does not
+    /// dropped per RFC 7313 section 3.2 ("an implementation that does not
     /// recognise a subtype must silently ignore the message"). The
     /// embedder can use the marker to pre-mark the session's
     /// routes as "expected to be replaced" and correlate the
     /// matching [`EndOfRib`] / EoRR with the routes the peer
-    /// actually refreshed — purging the rest.
+    /// actually refreshed - purging the rest.
     ///
     /// Note: the existing [`EndOfRib`] action is reused for the
-    /// EoRR marker (`subtype = 2`) because RFC 7313 §3.3 says the
-    /// EoRR is treated as the End-of-RIB marker (RFC 4724 §4) for
+    /// EoRR marker (`subtype = 2`) because RFC 7313 section 3.3 says the
+    /// EoRR is treated as the End-of-RIB marker (RFC 4724 section 4) for
     /// the family. The router's `on_end_of_rib` runs the same
     /// stale-route purge it runs for the implicit EoR marker.
     BeginOfRouteRefresh(lr_core::nlri::NlriFamily),
-    /// End-of-RIB marker received for an address family (RFC 4724 §4).
+    /// End-of-RIB marker received for an address family (RFC 4724 section 4).
     /// Emitted for an empty UPDATE (IPv4 unicast) or an UPDATE whose only
-    /// content is an empty MP_UNREACH_NLRI (other families), and — when
-    /// the Enhanced Route Refresh capability (RFC 7313) is negotiated —
-    /// for an explicit EoRR message (`subtype = 2`). RFC 7313 §3.3 says
+    /// content is an empty MP_UNREACH_NLRI (other families), and - when
+    /// the Enhanced Route Refresh capability (RFC 7313) is negotiated -
+    /// for an explicit EoRR message (`subtype = 2`). RFC 7313 section 3.3 says
     /// the EoRR is treated as the End-of-RIB marker, so the same action
     /// runs the same helper in the router.
     EndOfRib(lr_core::nlri::NlriFamily),
-    /// RFC 5291 §4/§6: the peer sent ORF entries in a ROUTE-REFRESH.
-    /// Emitted only when both speakers advertised the ORF capability
-    /// and the entries are for an `<AFI/SAFI, ORF-Type>` this speaker
-    /// advertised as willing to receive. Entries for types the peer is
-    /// not allowed to send are dropped in the FSM before the action is
-    /// emitted (`lists` is never empty).
+    /// RFC 5291 section 4/section 6: the peer sent ORF entries in a
+    /// ROUTE-REFRESH. Emitted only when both speakers advertised the ORF
+    /// capability and the entries are for an `<AFI/SAFI, ORF-Type>` this
+    /// speaker advertised as willing to receive. Entries for types the peer is
+    /// not allowed to send are dropped in the FSM before the action is emitted
+    /// (`lists` is never empty).
     OrfReceived {
         family: lr_core::nlri::NlriFamily,
         when: crate::message::OrfWhenToRefresh,
@@ -168,7 +168,7 @@ pub enum BgpAction {
 /// ROUTE-REFRESH, each direction separately.
 ///
 /// The counters are **monotonic for the lifetime of the
-/// [`BgpPeer`]** — a session re-establishment (`reset()` + fresh
+/// [`BgpPeer`]** - a session re-establishment (`reset()` + fresh
 /// OPEN handshake) does not zero them, matching FRR's per-neighbor
 /// counters that survive flaps. Only constructing a new peer starts
 /// from zero.
@@ -177,7 +177,7 @@ pub enum BgpAction {
 /// message encoded onto the outbound buffer counts as sent (whether
 /// or not the embedder drains and transmits those bytes), and every
 /// message decoded from fed input counts as received (even one the
-/// FSM discards as a state violation) — the same accounting FRR's
+/// FSM discards as a state violation) - the same accounting FRR's
 /// per-neighbor counters use.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PeerMessageStats {
@@ -185,7 +185,7 @@ pub struct PeerMessageStats {
     pub open_sent: u64,
     pub open_received: u64,
     /// UPDATE messages sent / received (advertisements, withdrawals
-    /// and End-of-RIB markers alike — each is one UPDATE PDU).
+    /// and End-of-RIB markers alike - each is one UPDATE PDU).
     pub update_sent: u64,
     pub update_received: u64,
     /// NOTIFICATION messages sent / received.
@@ -239,12 +239,12 @@ pub struct BgpPeer {
     /// RFC 7911 families on which this speaker receives Add-Path
     /// (negotiated at OPEN: the peer advertised Send).
     add_path_rx: Vec<NlriFamily>,
-    /// RFC 4724 §4.1 recovery window: the families whose
+    /// RFC 4724 section 4.1 recovery window: the families whose
     /// End-of-RIB re-advertisement has not finished since the
     /// speaker restarted with
     /// [`PeerConfig::graceful_restart_state`] set. Non-empty means
-    /// the session is still recovering — an OPEN built now carries
-    /// the R bit (§3) so the peer retains our routes; once a
+    /// the session is still recovering - an OPEN built now carries
+    /// the R bit (section 3) so the peer retains our routes; once a
     /// family's marker goes out ([`Self::send_end_of_rib_for`]) the
     /// family leaves the set, and a re-established session after the
     /// last one stops announcing the restart. Survives
@@ -258,19 +258,19 @@ pub struct BgpPeer {
     /// draft-ietf-idr-bgp-bfd-strict-mode-19: the BFD liveness last
     /// reported by the embedder. `None` means BFD is not configured for
     /// the session (the draft's `BfdEnabled` is false). The value
-    /// survives [`BgpPeer::reset`] — BFD belongs to the transport
+    /// survives [`BgpPeer::reset`] - BFD belongs to the transport
     /// incarnation, not the BGP handshake.
     bfd_state: Option<BfdState>,
-    /// Whether the reported BFD liveness was ever `Up` — the liveness
+    /// Whether the reported BFD liveness was ever `Up` - the liveness
     /// source has demonstrated it works, so a later Down is a
     /// *failure* of a working probe rather than a probe that never
     /// came up. Survives [`BgpPeer::reset`] like [`Self::bfd_state`]
     /// (the BFD session is continuous across BGP incarnations). The
-    /// Established entry check distinguishes the two: §8.7.2 must not
+    /// Established entry check distinguishes the two: section 8.7.2 must not
     /// let a session sit Established over a probe that just failed,
-    /// but §8.6.2 lets a non-strict handshake complete while BFD is
-    /// Down and never came up — the draft's event-driven reading
-    /// (and FRR: only an Up→Down transition on an established peer
+    /// but section 8.6.2 lets a non-strict handshake complete while BFD is
+    /// Down and never came up - the draft's event-driven reading
+    /// (and FRR: only an Up->Down transition on an established peer
     /// tears the session).
     bfd_was_up: bool,
     /// Whether both speakers advertised the BFD Strict-Mode capability
@@ -289,24 +289,24 @@ pub struct BgpPeer {
     /// local configuration advertised in OPEN, when enabled.
     #[cfg(feature = "exchange-plane")]
     exchange_plane: Option<crate::extensions::exchange_plane::ExchangePlaneConfig>,
-    /// Exchange plane: the negotiation result — `Some`
+    /// Exchange plane: the negotiation result - `Some`
     /// only when both OPENs carried the capability with the same
     /// version and a non-empty key intersection
-    /// (`docs/research/EXCHANGE-PLANE.md` §3).
+    /// (`docs/research/EXCHANGE-PLANE.md` section 3).
     #[cfg(feature = "exchange-plane")]
     exchange_plane_session: Option<crate::extensions::exchange_plane::ExchangePlaneSession>,
     /// Exchange plane: the per-sender monotonic record
-    /// sequence (design §6) — strictly increasing across every record
+    /// sequence (design section 6) - strictly increasing across every record
     /// set this session sends.
     #[cfg(feature = "exchange-plane")]
     exchange_plane_sequence: u32,
     /// Exchange plane: inbound replay protection
-    /// (design §6) — highest accepted sequence per key id, bound to
+    /// (design section 6) - highest accepted sequence per key id, bound to
     /// the current session instance's OPEN nonce.
     #[cfg(feature = "exchange-plane")]
     exchange_plane_replay: crate::extensions::exchange_plane::ReplayTracker,
     /// Exchange plane: the OPEN nonce in effect for the
-    /// current session instance — the configured nonce mixed with the
+    /// current session instance - the configured nonce mixed with the
     /// per-OPEN counter. The nonce is a session-instance tag (it
     /// travels in the clear), so uniqueness across instances is what
     /// matters for replay protection; mixing the OPEN counter delivers
@@ -320,61 +320,61 @@ pub struct BgpPeer {
     pub(crate) out_buf: Vec<u8>,
     /// Reusable encode scratch, sized to the negotiated message
     /// ceiling. Every outbound message encodes here first and
-    /// `out_buf` copies the written prefix — the scratch bytes are
+    /// `out_buf` copies the written prefix - the scratch bytes are
     /// fully overwritten by each encode (the encoder writes every
     /// byte it exposes, reserving and back-patching the length
     /// field), so no zeroing between messages. The previous shape
-    /// allocated a fresh ceiling-sized zeroed `Vec` per message —
+    /// allocated a fresh ceiling-sized zeroed `Vec` per message -
     /// every KEEPALIVE on every session paid a 4 KiB allocation and
     /// fill.
     encode_scratch: Vec<u8>,
     /// Per-type message counters (FRR "Message statistics" parity).
     /// Lives beside the FSM state so `reset()` (a re-establishment)
-    /// leaves it untouched — see [`PeerMessageStats`].
+    /// leaves it untouched - see [`PeerMessageStats`].
     msg_stats: PeerMessageStats,
     hold_remaining: u64,
     keepalive_remaining: u64,
     established: bool,
-    /// Latched when a Cease / Connection Collision Resolution NOTIFICATION
-    /// (RFC 4486 subcode 7) arrives from the peer: the peer's §6.8 resolver
-    /// decided against this transport. Cleared by [`BgpPeer::reset`] (the
-    /// next transport incarnation) — embedders read it after a session
-    /// drops to tell a collision loss from every other Idle cause.
+    /// Latched when a Cease / Connection Collision Resolution NOTIFICATION (RFC
+    /// 4486 subcode 7) arrives from the peer: the peer's section 6.8 resolver
+    /// decided against this transport. Cleared by [`BgpPeer::reset`] (the next
+    /// transport incarnation) - embedders read it after a session drops to tell
+    /// a collision loss from every other Idle cause.
     received_cease_collision: bool,
     /// Latched when ANY NOTIFICATION arrives from the peer: the peer told
-    /// us the session is going down deliberately (RFC 4486) — the helper
+    /// us the session is going down deliberately (RFC 4486) - the helper
     /// semantics differ from a silent transport death (BIRD parity: no
     /// stale-route retention after a NOTIFICATION, the peer announced it
     /// is not coming back). Cleared by [`BgpPeer::reset`].
     received_notification: bool,
     /// The NOTIFICATION this speaker last sent, latched at
     /// [`Self::send_msg`] so a close the FSM itself initiated can name
-    /// its RFC 4271 §4.5 cause (error code, subcode and the diagnostic
-    /// Data field) on the operator surfaces — `show sessions`
-    /// classification and the log — without a packet capture. Cleared
+    /// its RFC 4271 section 4.5 cause (error code, subcode and the diagnostic
+    /// Data field) on the operator surfaces - `show sessions`
+    /// classification and the log - without a packet capture. Cleared
     /// by [`BgpPeer::reset`]; `None` while no NOTIFICATION was sent in
     /// this session incarnation.
     sent_notification: Option<SentNotification>,
-    /// Routes the RFC 9234 §5 egress rule withheld on this session: a
+    /// Routes the RFC 9234 section 5 egress rule withheld on this session: a
     /// configured role refused a route that already carried OTC
     /// (`advertise_with_originator` counts each). Monotonic across
-    /// re-establishment like [`Self::message_stats`] — it is pure
+    /// re-establishment like [`Self::message_stats`] - it is pure
     /// accounting, and the router surfaces it as a once-per-session
     /// notice instead of a per-route log line. A role-less session
-    /// never counts: without a configured role the §5 procedure does
+    /// never counts: without a configured role the section 5 procedure does
     /// not apply.
     pub(crate) otc_withheld: u64,
 }
 
 /// The NOTIFICATION the FSM last queued for the peer: the wire codes
 /// plus the Data field decoded as the diagnostic text the close paths
-/// attach (`malformed MP_REACH_NLRI NLRI`, …). Empty `reason` when the
+/// attach (`malformed MP_REACH_NLRI NLRI`, ...). Empty `reason` when the
 /// NOTIFICATION carried no data (a hold-timer expiry, a Cease).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SentNotification {
-    /// RFC 4271 §4.5 Error Code (1 Message Header Error … 6 Cease).
+    /// RFC 4271 section 4.5 Error Code (1 Message Header Error ... 6 Cease).
     pub code: u8,
-    /// RFC 4271 §4.5 Error Subcode for `code`.
+    /// RFC 4271 section 4.5 Error Subcode for `code`.
     pub subcode: u8,
     /// The Data field as text, when the sender attached a diagnostic.
     pub reason: String,
@@ -387,30 +387,30 @@ pub mod timer_ids {
     pub const HOLD: TimerId = TimerId(2);
     pub const KEEPALIVE: TimerId = TimerId(3);
     pub const IDLE_HOLD: TimerId = TimerId(4);
-    /// draft-ietf-idr-bgp-bfd-strict-mode-19 §3 `BfdHoldTimer`: bounds
+    /// draft-ietf-idr-bgp-bfd-strict-mode-19 section 3 `BfdHoldTimer`: bounds
     /// the wait for BFD Up when the negotiated BGP hold time is zero.
     pub const BFD_HOLD: TimerId = TimerId(5);
 }
 
-/// ConnectRetryTimer interval (RFC 4271 §8.2.1.1 suggests 120
+/// ConnectRetryTimer interval (RFC 4271 section 8.2.1.1 suggests 120
 /// seconds; embedders that want a different cadence re-arm the timer
 /// themselves). Every arm that arms or re-arms CONNECT_RETRY uses
 /// this constant, so the sites cannot drift.
 pub(crate) const CONNECT_RETRY_MS: u64 = 5_000;
 
-/// RFC 4271 §8.2.1.5 + §10.2: on entering OpenSent the local system
-/// "sets the HoldTimer to a large value"; the suggested value is four
-/// minutes. The negotiated value re-arms HOLD when the OPEN arrives and
-/// the FSM transitions to OpenConfirm.
+/// RFC 4271 section 8.2.1.5 + section 10.2: on entering OpenSent the local
+/// system "sets the HoldTimer to a large value"; the suggested value is four
+/// minutes. The negotiated value re-arms HOLD when the OPEN arrives and the FSM
+/// transitions to OpenConfirm.
 const OPEN_SENT_HOLD_MS: u64 = 4 * 60 * 1000;
 
-/// RFC 4271 §4.5 Error Subcode for the Finite State Machine Error
+/// RFC 4271 section 4.5 Error Subcode for the Finite State Machine Error
 /// (Error Code 5): the subcode names the state the FSM was in when
-/// the unexpected message arrived — 1 OpenSent, 2 OpenConfirm,
+/// the unexpected message arrived - 1 OpenSent, 2 OpenConfirm,
 /// 3 Established. FRR's `bgp_fsm_error_subcode` maps the same way
 /// (`BGP_NOTIFY_FSM_ERR_SUBCODE_OPENSENT/OPENCONFIRM/ESTABLISHED`).
 /// Subcode 0 (Unspecific) stays for the states the RFC leaves
-/// unnamed — an unsolicited message can only arrive once a session
+/// unnamed - an unsolicited message can only arrive once a session
 /// is being negotiated, so in practice every site below names a
 /// state.
 fn fsm_error_subcode(state: BgpState) -> u8 {
@@ -479,7 +479,7 @@ impl BgpPeer {
         &self.msg_stats
     }
 
-    /// How many routes the RFC 9234 §5 egress rule withheld on this
+    /// How many routes the RFC 9234 section 5 egress rule withheld on this
     /// session (see the field's doc). The counter survives
     /// [`Self::reset`].
     pub fn otc_withheld(&self) -> u64 {
@@ -538,12 +538,12 @@ impl BgpPeer {
     /// ([`PeerConfig::ipv4_unicast_active`]): the legacy family needs
     /// no Multiprotocol capability, so no peer-capability check
     /// applies. Every other family requires BOTH speakers to have
-    /// enabled it — the family in the local
+    /// enabled it - the family in the local
     /// [`mp_families`](crate::peer::PeerConfig::mp_families) and the
     /// corresponding Multiprotocol capability in the peer's OPEN
-    /// (RFC 4760 §8: "To have a bi-directional exchange of routing
-    /// information for a particular <AFI, SAFI> …, each such speaker
-    /// MUST advertise to the other … the capability to support that
+    /// (RFC 4760 section 8: "To have a bi-directional exchange of routing
+    /// information for a particular <AFI, SAFI> ..., each such speaker
+    /// MUST advertise to the other ... the capability to support that
     /// particular <AFI, SAFI> route"). BIRD discards routes a family
     /// without a channel advertises; FRR ignores them with a log.
     pub fn update_family_active(&self, family: NlriFamily) -> bool {
@@ -559,7 +559,7 @@ impl BgpPeer {
     }
 
     /// The peer's PATHS-LIMIT receive limit for `family`
-    /// (draft-ietf-idr-addpath-paths-limit-00 §3): the maximum number
+    /// (draft-ietf-idr-addpath-paths-limit-00 section 3): the maximum number
     /// of Add-Path paths this speaker may send for one prefix.
     /// `None` when the peer advertised no non-zero limit or Add-Path
     /// transmit is not negotiated for the family (the draft's
@@ -590,7 +590,7 @@ impl BgpPeer {
     }
 
     /// True when `(nlri_afi, nlri_safi, nexthop_afi)` is in the
-    /// negotiated set — i.e. we may emit IPv6 next-hops for IPv4 NLRI on
+    /// negotiated set - i.e. we may emit IPv6 next-hops for IPv4 NLRI on
     /// this session.
     pub fn extended_next_hop_for(&self, nlri_afi: u16, nlri_safi: u8, nexthop_afi: u16) -> bool {
         crate::extensions::extended_next_hop::supports(
@@ -604,7 +604,7 @@ impl BgpPeer {
     /// Exchange plane (feature `exchange-plane`):
     /// enable the plane for this session. The capability is advertised
     /// in the next OPEN; the plane activates only when the peer
-    /// advertises it too (design §3). Off by default.
+    /// advertises it too (design section 3). Off by default.
     #[cfg(feature = "exchange-plane")]
     pub fn set_exchange_plane(
         &mut self,
@@ -624,7 +624,7 @@ impl BgpPeer {
     }
 
     /// Whether both speakers negotiated the RFC 2918 route-refresh
-    /// capability. ORF (RFC 5291 §6) requires ROUTE-REFRESH support, so
+    /// capability. ORF (RFC 5291 section 6) requires ROUTE-REFRESH support, so
     /// a configured ORF capability also demands and implies it.
     pub fn route_refresh_negotiated(&self) -> bool {
         (self.cfg.route_refresh || !self.cfg.orf.is_empty())
@@ -638,7 +638,7 @@ impl BgpPeer {
     /// negotiated. The caller retains stale routes no longer than this limit.
     ///
     /// Returns `None` when either side did not advertise the RFC 4724
-    /// capability, or when the peer's value is malformed — the retention
+    /// capability, or when the peer's value is malformed - the retention
     /// deadline in `lr-router` then defaults to zero (no retention).
     /// Delegates the local-knob + peer-capability check to
     /// [`crate::extensions::graceful_restart::negotiated`] and the
@@ -652,7 +652,7 @@ impl BgpPeer {
     }
 
     /// Whether both speakers exchanged the RFC 9494 Long-Lived Graceful
-    /// Restart capability *and* the RFC 4724 GR capability. Per §4.5 an
+    /// Restart capability *and* the RFC 4724 GR capability. Per section 4.5 an
     /// LLGR capability received without GR is ignored.
     ///
     /// Delegates the GR-half of the negotiation to
@@ -671,9 +671,9 @@ impl BgpPeer {
     }
 
     /// Peer-advertised Long-Lived Stale Time for one address family
-    /// (RFC 9494 §4.2): the extra retention window that begins after the
+    /// (RFC 9494 section 4.2): the extra retention window that begins after the
     /// RFC 4724 restart time elapses. Families the peer did not list are
-    /// deemed zero (§4.2); `None` means LLGR is not usable at all.
+    /// deemed zero (section 4.2); `None` means LLGR is not usable at all.
     pub fn negotiated_llgr_stale_time(&self, family: NlriFamily) -> Option<u32> {
         if !self.llgr_negotiated() {
             return None;
@@ -690,7 +690,7 @@ impl BgpPeer {
     }
 
     /// Address families for which the peer advertised a nonzero LLGR
-    /// stale time (RFC 9494 §4.2) and which are enabled locally. This
+    /// stale time (RFC 9494 section 4.2) and which are enabled locally. This
     /// includes legacy IPv4 unicast when the session also uses MP-BGP.
     pub fn negotiated_llgr_families(&self) -> Vec<(NlriFamily, u32)> {
         if !self.llgr_negotiated() {
@@ -714,16 +714,16 @@ impl BgpPeer {
     }
 
     /// Whether both speakers advertised the Link-Local Next Hop
-    /// capability (draft-ietf-idr-linklocal-capability-06 §2), so a
+    /// capability (draft-ietf-idr-linklocal-capability-06 section 2), so a
     /// 16-octet fe80::/10 next hop may be sent and accepted.
     pub fn link_local_negotiated(&self) -> bool {
         crate::extensions::link_local_next_hop::negotiated(&self.cfg, &self.peer_capabilities)
     }
 
-    /// Whether the session transport is itself IPv6 link-local — the
+    /// Whether the session transport is itself IPv6 link-local - the
     /// local address (and therefore the peer, since link-local
-    /// addresses are on-link only per RFC 4291 §2.5.6) is an fe80::/10
-    /// IPv6 address. RFC 2545 §3 already permits a link-local
+    /// addresses are on-link only per RFC 4291 section 2.5.6) is an fe80::/10
+    /// IPv6 address. RFC 2545 section 3 already permits a link-local
     /// next-hop on a directly-attached session without any capability,
     /// so the codec accepts an LL-only next-hop in that case; the
     /// draft-ietf-idr-linklocal-capability-06 opt-in only gates the
@@ -740,7 +740,7 @@ impl BgpPeer {
     /// Whether an LL-only MP_REACH next-hop may be accepted on this
     /// session: either the Link-Local Next Hop capability was
     /// negotiated (the draft's opt-in), or the transport itself is
-    /// link-local (RFC 2545 §3's directly-attached session).
+    /// link-local (RFC 2545 section 3's directly-attached session).
     pub fn link_local_next_hop_allowed(&self) -> bool {
         self.link_local_negotiated() || self.transport_is_link_local()
     }
@@ -799,7 +799,7 @@ impl BgpPeer {
     ///
     /// Only lists for an `<AFI/SAFI, ORF-Type>` we advertised as willing
     /// to send (SEND or BOTH) and the peer advertised as willing to
-    /// receive (RECEIVE or BOTH) are put on the wire (§6). Returns
+    /// receive (RECEIVE or BOTH) are put on the wire (section 6). Returns
     /// `false` without writing bytes when the session is not
     /// established, ORF was not negotiated, or no list survives the
     /// filter.
@@ -842,10 +842,10 @@ impl BgpPeer {
             && self.enqueue_route_refresh(crate::message::RouteRefresh::end_of_rib(family))
     }
 
-    /// Push inbound bytes; decode and emit any actions for consumed
-    /// messages. A protocol-level parse error is converted into the FSM's
-    /// `BgpEvent::ParseError`, which sends the required NOTIFICATION and
-    /// closes the session (RFC 4271 §6) — the error is not surfaced to the
+    /// Push inbound bytes; decode and emit any actions for consumed messages. A
+    /// protocol-level parse error is converted into the FSM's
+    /// `BgpEvent::ParseError`, which sends the required NOTIFICATION and closes
+    /// the session (RFC 4271 section 6) - the error is not surfaced to the
     /// embedder as a generic parse failure.
     pub fn feed_bytes(&mut self, bytes: &[u8]) -> Result<Vec<BgpAction>, ParseError> {
         let mut actions = Vec::new();
@@ -876,10 +876,10 @@ impl BgpPeer {
                     // decoded far enough to be classified and salvaged.
                     self.msg_stats
                         .count_received(&BgpMessage::Update((*update).clone()));
-                    // RFC 7606 §4: a framing error inside the
+                    // RFC 7606 section 4: a framing error inside the
                     // attribute list withdraws the message's routes but
                     // keeps the session. Parsing continues with the
-                    // message after the defective frame — the codec
+                    // message after the defective frame - the codec
                     // already dropped it from the carryover.
                     actions.extend(self.step(BgpEvent::TreatAsWithdraw(update, reason)));
                 }
@@ -905,7 +905,7 @@ impl BgpPeer {
 
     /// Encode one message onto the outbound buffer and account it in
     /// [`PeerMessageStats`]. Every egress message goes through this
-    /// single choke point so the counters stay exact — including the
+    /// single choke point so the counters stay exact - including the
     /// End-of-RIB marker (an empty UPDATE) and the NOTIFICATION a
     /// parse error produces. Returns whether the encode succeeded.
     pub(crate) fn send_msg(&mut self, msg: &BgpMessage) -> bool {
@@ -928,7 +928,7 @@ impl BgpPeer {
     }
 
     /// Encode one message into [`Self::encode_scratch`] and append it
-    /// to `out_buf`. Every egress encode funnels through here — the
+    /// to `out_buf`. Every egress encode funnels through here - the
     /// scratch is reused across messages, so the steady state pays one
     /// copy of the message body instead of a ceiling-sized zeroed
     /// allocation per message.
@@ -949,32 +949,32 @@ impl BgpPeer {
 
     /// Build and queue the OPEN this session's configuration
     /// advertises. Returns `false` when the capability set cannot
-    /// be carried on the wire — a capability whose value exceeds the
-    /// one-octet length of RFC 5492 §3. In that case nothing is sent:
+    /// be carried on the wire - a capability whose value exceeds the
+    /// one-octet length of RFC 5492 section 3. In that case nothing is sent:
     /// an OPEN silently missing the capability would bring the
     /// session up without the feature the operator configured (the
     /// negotiation would simply never include it), so the failure is
-    /// loud instead — a Cease NOTIFICATION with the diagnostic in
+    /// loud instead - a Cease NOTIFICATION with the diagnostic in
     /// the Data field, and the caller closes without ever entering
     /// OpenSent.
     fn enqueue_open(&mut self) -> bool {
-        // RFC 4271 §4.2: "An implementation MUST reject Hold Time values
-        // of one or two seconds" — every conformant peer refuses such an
+        // RFC 4271 section 4.2: "An implementation MUST reject Hold Time values
+        // of one or two seconds" - every conformant peer refuses such an
         // OPEN, so proposing one can only produce a session that dies
         // with Unacceptable Hold Time the moment the OPEN lands. A local
         // configuration fault, not a peer fault: refuse to send it (the
         // same posture the oversized-capability check below takes) and
         // name the value in the Cease's Data field so the operator sees
         // the knob to fix. Zero (the Hold Timer off) and 3+ are the
-        // proposable values; the daemon's config layer rejects 1–2
-        // before a session is ever built — this is the library-side
+        // proposable values; the daemon's config layer rejects 1-2
+        // before a session is ever built - this is the library-side
         // guard for embedders that construct `PeerConfig` directly.
         if self.cfg.hold_time != 0 && self.cfg.hold_time < 3 {
             self.enqueue_notification_with_data(
                 BgpErrorCode::Cease,
                 BgpCeaseSubcode::OtherConfigurationChange as u8,
                 format!(
-                    "hold_time {} violates RFC 4271 §4.2 (zero or at least 3 seconds)",
+                    "hold_time {} violates RFC 4271 section 4.2 (zero or at least 3 seconds)",
                     self.cfg.hold_time
                 )
                 .into_bytes(),
@@ -984,7 +984,7 @@ impl BgpPeer {
         let mut caps: Vec<Capability> = Vec::new();
         // RFC 4893 / RFC 6793 4-byte AS capability: the local knob
         // (`cfg.asn4`) gates advertisement. The capability value is
-        // the local AS (even when it fits in 2 bytes — RFC 6793 §4.2.2
+        // the local AS (even when it fits in 2 bytes - RFC 6793 section 4.2.2
         // lets the peer use the 4-byte form). The helper centralises
         // the construction so a future change to the capability shape
         // lands in one place (mirrors `enhanced_rr::open_capability`
@@ -995,7 +995,7 @@ impl BgpPeer {
         for fam in &self.cfg.mp_families {
             caps.push(Capability::multiprotocol(fam.afi, fam.safi));
         }
-        // RFC 5291 §6: a speaker that advertises ORF MUST support
+        // RFC 5291 section 6: a speaker that advertises ORF MUST support
         // ROUTE-REFRESH, so configuring ORF implies the capability even
         // when the explicit route-refresh knob is off.
         if self.cfg.route_refresh || !self.cfg.orf.is_empty() {
@@ -1004,11 +1004,11 @@ impl BgpPeer {
         if self.cfg.enhanced_rr {
             caps.push(Capability::enhanced_rr());
         }
-        // RFC 4724 §3: list the families whose state we can preserve —
+        // RFC 4724 section 3: list the families whose state we can preserve -
         // the receiving speaker retains routes exactly for these
-        // (§4.2). The F bit is set: the library keeps Adj-RIB-In across
+        // (section 4.2). The F bit is set: the library keeps Adj-RIB-In across
         // reconnects within the same process (the reference daemon).
-        // The R bit carries the §4.1 recovery state: a session whose
+        // The R bit carries the section 4.1 recovery state: a session whose
         // End-of-RIB re-advertisement is still pending (a restart with
         // forwarding preserved) announces the restart, a session that
         // finished its initial dump does not. The
@@ -1021,11 +1021,11 @@ impl BgpPeer {
         {
             caps.push(gr);
         }
-        // RFC 9494 §4.1: LLGR is advertised alongside the GR capability.
+        // RFC 9494 section 4.1: LLGR is advertised alongside the GR capability.
         if let Some(llgr) = crate::extensions::long_lived::open_capability(&self.cfg) {
             caps.push(llgr);
         }
-        // RFC 7911 §4.4: offer to send and receive multiple paths for
+        // RFC 7911 section 4.4: offer to send and receive multiple paths for
         // every family this session speaks.
         let add_path_families = crate::extensions::addpath::advertised_families(&self.cfg);
         if !add_path_families.is_empty() {
@@ -1035,7 +1035,7 @@ impl BgpPeer {
                 .collect();
             caps.push(Capability::add_path(&tuples));
         }
-        // RFC 5549 §4: advertise the Extended Next-Hop tuples configured
+        // RFC 5549 section 4: advertise the Extended Next-Hop tuples configured
         // for this session (filtered to families the session speaks).
         let enh_tuples = crate::extensions::extended_next_hop::advertised_tuples(&self.cfg);
         if !enh_tuples.is_empty() {
@@ -1048,8 +1048,8 @@ impl BgpPeer {
         // 2.x capability block (issue #101): advertise each capability
         // the local config opted the session into. Each helper
         // returns `None` when the knob is off, so the OPEN only
-        // carries capabilities the operator enabled — peers that do
-        // not understand a code treat it as inert per RFC 5492 §3.
+        // carries capabilities the operator enabled - peers that do
+        // not understand a code treat it as inert per RFC 5492 section 3.
         if let Some(cap) = crate::extensions::extended_message::open_capability(&self.cfg) {
             caps.push(cap);
         }
@@ -1075,11 +1075,11 @@ impl BgpPeer {
             caps.push(cap);
         }
         // Exchange plane: advertise when configured
-        // (feature-gated; RFC 5492 §3 makes the unknown capability
+        // (feature-gated; RFC 5492 section 3 makes the unknown capability
         // inert for peers without it). Each OPEN bumps the instance
-        // counter and mixes it into the advertised nonce — a fresh
+        // counter and mixes it into the advertised nonce - a fresh
         // session instance gets a fresh nonce, which is what makes
-        // cross-instance replay detectable (design §6).
+        // cross-instance replay detectable (design section 6).
         #[cfg(feature = "exchange-plane")]
         if let Some(xp) = self.exchange_plane_for_open() {
             caps.push(xp.capability());
@@ -1090,7 +1090,7 @@ impl BgpPeer {
                 // A local configuration fault, not a peer fault: the
                 // session refuses to come up rather than negotiate
                 // without the capability (FRR answers its own
-                // oversized-capability the same way — the session
+                // oversized-capability the same way - the session
                 // cannot start). The Data field carries the diagnostic
                 // so the operator sees which capability overflowed.
                 self.enqueue_notification_with_data(
@@ -1123,7 +1123,7 @@ impl BgpPeer {
     }
 
     /// Exchange plane (feature `exchange-plane`): the effective
-    /// OPEN-time plane configuration — the configured nonce mixed with
+    /// OPEN-time plane configuration - the configured nonce mixed with
     /// the OPEN instance counter. Returns a clone carrying the nonce
     /// this session instance advertises (used for both the capability
     /// value and the negotiation's local_nonce).
@@ -1151,15 +1151,14 @@ impl BgpPeer {
         Some(cfg)
     }
 
-    /// Exchange plane ingress (feature `exchange-plane`): take
-    /// over a received type-251 attribute. Returns the private record
-    /// store attribute to ride the route bag (`None` = drop the
-    /// records; the route's standard content always survives — design
-    /// §8 fail-open for route data). Verification order per design §6:
-    /// nonce echo, then the authentication tag, then the sequence
-    /// window — the window advances only for a fully verified record,
-    /// so an unauthenticated sender cannot freeze the record stream
-    /// with a forged high sequence.
+    /// Exchange plane ingress (feature `exchange-plane`): take over a received
+    /// type-251 attribute. Returns the private record store attribute to ride
+    /// the route bag (`None` = drop the records; the route's standard content
+    /// always survives - design section 8 fail-open for route data).
+    /// Verification order per design section 6: nonce echo, then the
+    /// authentication tag, then the sequence window - the window advances only
+    /// for a fully verified record, so an unauthenticated sender cannot freeze
+    /// the record stream with a forged high sequence.
     ///
     /// `actions` collects `Event::Log` lines for verification failures
     /// so embedders can see tampering/replay attempts without the
@@ -1176,12 +1175,12 @@ impl BgpPeer {
         let Some(session) = self.exchange_plane_session.as_ref() else {
             // Plane inactive on this session (not configured, or the
             // negotiation did not activate): the attribute is unknown
-            // optional-transitive forwarding material — keep it in the
-            // bag; the §5.3 relay pass marks it Partial.
+            // optional-transitive forwarding material - keep it in the
+            // bag; the section 5.3 relay pass marks it Partial.
             return Some(wire.clone());
         };
 
-        // Design §7: a Partial-bit record is forwarding material — the
+        // Design section 7: a Partial-bit record is forwarding material - the
         // attribute crossed a non-lr speaker, so it is not consumed and
         // not verifiable here (the tag was computed against the last lr
         // hop's receiver nonce, not ours). Park the raw body so egress
@@ -1204,10 +1203,10 @@ impl BgpPeer {
                 return None;
             }
         };
-        // Design §6 order: (1) the nonce echo must match our OPEN nonce
+        // Design section 6 order: (1) the nonce echo must match our OPEN nonce
         // (a record captured from another session instance replays into
         // a dead corner); (2) the tag must verify under a negotiated key;
-        // (3) the sequence window advances — only now, on a fully
+        // (3) the sequence window advances - only now, on a fully
         // verified record, because committing the window before the tag
         // check would let an unauthenticated sender park a huge sequence
         // in the tracker and starve every later legitimate record.
@@ -1271,7 +1270,7 @@ impl BgpPeer {
         // A wire attribute the session did not consume at ingress (the
         // plane was inactive then, or the peer is not an lr speaker) is
         // forwarding material: re-emit byte-identically and never stack
-        // a second type-251 attribute on top (RFC 4271 §6.3 duplicate
+        // a second type-251 attribute on top (RFC 4271 section 6.3 duplicate
         // attribute check).
         if let Some(received) = attrs.remove(AttrType::Other(xp::ATTRIBUTE_TYPE)) {
             attrs.insert(received);
@@ -1289,7 +1288,7 @@ impl BgpPeer {
             Some(Some((xp::STORE_VERIFIED, payload))) => xp::ExchangeRecord::decode(payload).ok(),
             Some(Some((xp::STORE_PARTIAL_RAW, raw))) => {
                 // Forwarding material from an inactive ingress: re-emit
-                // with the Partial bit set (§5.3).
+                // with the Partial bit set (section 5.3).
                 attrs.insert(crate::path::PathAttribute::new(
                     crate::path::PathAttrFlags::new()
                         .set_optional(true)
@@ -1303,7 +1302,7 @@ impl BgpPeer {
             _ => None,
         };
 
-        // The outbound sequence is per-session monotonic (design §6); a
+        // The outbound sequence is per-session monotonic (design section 6); a
         // u32 counter exhausted means the plane stops attaching rather
         // than wrapping into replayed sequence space.
         let Some(sequence) = self.exchange_plane_sequence.checked_add(1) else {
@@ -1315,17 +1314,17 @@ impl BgpPeer {
             prefix: &route.key.prefix,
             received: received.as_ref(),
             peer_as: self.cfg.peer_as.as_u32(),
-            // RFC 4271 §9.1.2.2 step (e): the IGP metric from the local
+            // RFC 4271 section 9.1.2.2 step (e): the IGP metric from the local
             // decision point to the route's NEXT_HOP, read back from
             // the private `LrIgpMetric` tag the embedder attached when
             // it had access to the IGP RIB. `None` falls through to 0
             // in `build_record_set` (the documented "off" value for the
             // hint's `igp_cost`).
             igp_metric: attrs.igp_metric(),
-            // Route-flap FoM (RFC 2439 §4.1.2), read back from the
+            // Route-flap FoM (RFC 2439 section 4.1.2), read back from the
             // private `LrDampFom` tag the damping import hook
             // stamped when the prefix carried flap history. `None`
-            // — damping off, or no history — falls through to 0 in
+            // - damping off, or no history - falls through to 0 in
             // `build_record_set` (the documented "off" value).
             damp_fom: attrs.damp_fom(),
         };
@@ -1346,10 +1345,10 @@ impl BgpPeer {
         self.enqueue_notification_with_data(code, subcode, Vec::new());
     }
 
-    /// Queue a NOTIFICATION with a Data field (RFC 4271 §4.5). The
+    /// Queue a NOTIFICATION with a Data field (RFC 4271 section 4.5). The
     /// router-side teardown paths whose subcode carries structured
-    /// data — e.g. the PATHS-LIMIT "Maximum Number of Paths Reached"
-    /// Cease (draft-ietf-idr-addpath-paths-limit-00 §4 Figure 2) —
+    /// data - e.g. the PATHS-LIMIT "Maximum Number of Paths Reached"
+    /// Cease (draft-ietf-idr-addpath-paths-limit-00 section 4 Figure 2) -
     /// use this; everything else keeps the empty-data
     /// [`Self::enqueue_notification`].
     pub fn enqueue_notification_with_data(
@@ -1364,8 +1363,8 @@ impl BgpPeer {
 
     fn handle_open_in_opensent(&mut self, open: &Open) -> (BgpState, Vec<BgpAction>) {
         if open.version != 4 {
-            // RFC 4271 §6.2: Unsupported Version Number carries a
-            // 2-octet Data field naming a locally supported version —
+            // RFC 4271 section 6.2: Unsupported Version Number carries a
+            // 2-octet Data field naming a locally supported version -
             // the highest one below the peer's bid, or the lowest
             // supported one when the peer bid below every supported
             // version. This speaker supports only version 4, so both
@@ -1378,15 +1377,15 @@ impl BgpPeer {
         for p in &open.params {
             if p.param_type == crate::message::open::OpenParam::PARAM_TYPE_CAPABILITY {
                 // A capability chain whose declared lengths overrun the
-                // parameter's value is a malformed OPEN (RFC 4271 §6.2)
-                // — both references reject the session on it (FRR
+                // parameter's value is a malformed OPEN (RFC 4271 section 6.2)
+                // - both references reject the session on it (FRR
                 // `bgp_capability_parse` answers an Open Message Error
                 // NOTIFICATION; BIRD `bgp_read_capabilities` treats a
                 // bad capability as a protocol error). Tolerating it
                 // truncated the chain at the corrupt TLV, silently
-                // hiding that capability and every one behind it — a
+                // hiding that capability and every one behind it - a
                 // corrupt Four-Octet-AS length downgraded the session
-                // to 2-byte AS_PATH (RFC 6793 §4.2.2).
+                // to 2-byte AS_PATH (RFC 6793 section 4.2.2).
                 match Capability::decode_set(&p.value) {
                     Ok(decoded) => caps.extend(decoded),
                     Err(_) => {
@@ -1399,9 +1398,9 @@ impl BgpPeer {
                     }
                 }
             } else {
-                // RFC 4271 §6.2: an Optional Parameter this speaker does
+                // RFC 4271 section 6.2: an Optional Parameter this speaker does
                 // not recognize is an error, not something to drop on the
-                // floor — the subcode is Unsupported Optional Parameter.
+                // floor - the subcode is Unsupported Optional Parameter.
                 // Both references reject the session on an unknown type
                 // (FRR `bgp_open_option_parse`'s default arm, BIRD
                 // `bgp_read_options`'s else arm), so a peer trying to
@@ -1412,14 +1411,14 @@ impl BgpPeer {
                 return (BgpState::Idle, vec![BgpAction::Close]);
             }
         }
-        // Dynamic AS4 negotiation (RFC 6793 §4.2.2): 4-byte AS_PATH encoding
-        // is only used when *both* speakers advertised the capability. Our
-        // OPEN was already sent with the AS4 capability when configured; if
-        // the peer did not offer it, downgrade both directions to the
-        // 2-byte width for the lifetime of this session. The downgrade is
-        // applied to the codec only — `cfg.asn4` keeps the configured
-        // value so a later re-establishment re-negotiates fresh (RFC 6793
-        // negotiation is per-session).
+        // Dynamic AS4 negotiation (RFC 6793 section 4.2.2): 4-byte AS_PATH
+        // encoding is only used when *both* speakers advertised the capability.
+        // Our OPEN was already sent with the AS4 capability when configured; if
+        // the peer did not offer it, downgrade both directions to the 2-byte
+        // width for the lifetime of this session. The downgrade is applied to
+        // the codec only - `cfg.asn4` keeps the configured value so a later
+        // re-establishment re-negotiates fresh (RFC 6793 negotiation is
+        // per-session).
         //
         // `asn4::negotiated` requires the local knob and any peer AS4
         // capability (the value is read separately via `asn4::peer_as4`,
@@ -1429,18 +1428,18 @@ impl BgpPeer {
         // one place (mirrors `enhanced_rr::negotiated`).
         let session_asn4 = asn4::negotiated(&self.cfg, &caps);
         self.codec.set_asn4(session_asn4);
-        // RFC 6793 §4: when the peer's AS does not fit in 2 bytes,
+        // RFC 6793 section 4: when the peer's AS does not fit in 2 bytes,
         // the OPEN's 2-byte `My Autonomous System` field is set to
         // `AS_TRANS` (23456) and the real value rides the 4-byte AS
         // capability. `asn4::peer_as4` extracts that value (returns
         // `None` when the capability is absent or malformed, so the
         // 2-byte `peer_as` set above stays). The helper follows the
         // "first occurrence wins" rule on a duplicate, matching
-        // RFC 6793 §4's receiver-side prescription.
+        // RFC 6793 section 4's receiver-side prescription.
         if let Some(as4) = asn4::peer_as4(&caps) {
             peer_as = Asn(as4);
         }
-        // RFC 5065 §4: a member uses its Member-AS in every transaction
+        // RFC 5065 section 4: a member uses its Member-AS in every transaction
         // with a peer in the same confederation, so a confederation
         // session accepts any configured member AS but still rejects an
         // AS outside the confederation. The old check skipped the OPEN
@@ -1456,13 +1455,13 @@ impl BgpPeer {
             self.enqueue_notification(BgpErrorCode::Open, 2);
             return (BgpState::Idle, vec![BgpAction::Close]);
         }
-        // RFC 4271 §6.1 + RFC 6286 §2.2: a BGP Identifier of 0.0.0.0 is
-        // syntactically invalid, and the duplicate-with-local check is
-        // AS-wide uniqueness — it only carries meaning on an iBGP session.
-        // FRR gates the duplicate arm on `peer->sort == BGP_PEER_IBGP`
-        // and BIRD on `p->is_internal`; a zero identifier is rejected
-        // on every session kind (FRR sends the received ID as the
-        // NOTIFICATION data, BIRD the same four bytes).
+        // RFC 4271 section 6.1 + RFC 6286 section 2.2: a BGP Identifier of
+        // 0.0.0.0 is syntactically invalid, and the duplicate-with-local check
+        // is AS-wide uniqueness - it only carries meaning on an iBGP session.
+        // FRR gates the duplicate arm on `peer->sort == BGP_PEER_IBGP` and BIRD
+        // on `p->is_internal`; a zero identifier is rejected on every session
+        // kind (FRR sends the received ID as the NOTIFICATION data, BIRD the
+        // same four bytes).
         if open.bgp_id.as_u32() == 0
             || (self.cfg.peer_role() == PeerRole::Ibgp && open.bgp_id == self.cfg.local_bgp_id)
         {
@@ -1477,7 +1476,7 @@ impl BgpPeer {
             self.enqueue_notification(BgpErrorCode::Open, 6);
             return (BgpState::Idle, vec![BgpAction::Close]);
         }
-        // RFC 9234 §4.2: on an eBGP session, reject the connection
+        // RFC 9234 section 4.2: on an eBGP session, reject the connection
         // with the Role Mismatch NOTIFICATION (OPEN error 2/11) when
         // the role pair is not complementary, the peer sent
         // conflicting role values, or local strict mode required the
@@ -1492,7 +1491,7 @@ impl BgpPeer {
         self.peer_as = Some(peer_as);
         self.peer_capabilities = caps;
 
-        // RFC 7911 §4.4: Add-Path works per address family and per
+        // RFC 7911 section 4.4: Add-Path works per address family and per
         // direction. We transmit multiple paths only where the peer
         // offered to receive them, and accept them only where the peer
         // offered to send. The codec switches NLRI framing accordingly.
@@ -1508,17 +1507,17 @@ impl BgpPeer {
         self.codec
             .set_add_path(self.add_path_tx.clone(), self.add_path_rx.clone());
 
-        // RFC 8654 §3: when both speakers advertised the Extended
+        // RFC 8654 section 3: when both speakers advertised the Extended
         // Message capability, raise the codec's per-message length
-        // ceiling from the RFC 4271 §4.1 4096-octet limit to 65535
+        // ceiling from the RFC 4271 section 4.1 4096-octet limit to 65535
         // octets. The negotiation helper is the established
         // `advertised` / `peer_offered` / `negotiated` triple shape
-        // — the codec gate is the consumer.
+        // - the codec gate is the consumer.
         let extended_message_negotiated =
             crate::extensions::extended_message::negotiated(&self.cfg, &self.peer_capabilities);
         self.codec.set_extended_message(extended_message_negotiated);
 
-        // RFC 5549 §4: Extended Next-Hop is usable only for tuples both
+        // RFC 5549 section 4: Extended Next-Hop is usable only for tuples both
         // speakers advertised. Store the intersection; the egress path
         // consults it before rewriting an IPv4 NEXT_HOP to IPv6.
         let peer_enh: Vec<ExtNextHopTuple> = self
@@ -1533,14 +1532,14 @@ impl BgpPeer {
 
         // Exchange plane: activate only when both sides
         // advertised the capability with the same version and a
-        // non-empty key intersection (design §3). Otherwise the plane
-        // stays off — the session is unaffected either way. Each new
-        // OPEN nonce is a fresh sequence space (design §6): the replay
+        // non-empty key intersection (design section 3). Otherwise the plane
+        // stays off - the session is unaffected either way. Each new
+        // OPEN nonce is a fresh sequence space (design section 6): the replay
         // window and the outbound sequence counter reset with it.
         #[cfg(feature = "exchange-plane")]
         {
             // Negotiate against the nonce this session instance actually
-            // advertised (the OPEN counter is mixed in — see
+            // advertised (the OPEN counter is mixed in - see
             // `exchange_plane_for_open`).
             let local = self.exchange_plane.as_ref().map(|c| {
                 let mut l = c.clone();
@@ -1561,10 +1560,10 @@ impl BgpPeer {
             self.exchange_plane_sequence = 0;
         }
 
-        // RFC 4271 §4.2: the Hold Timer is the smaller of our configured
+        // RFC 4271 section 4.2: the Hold Timer is the smaller of our configured
         // hold time and the peer's. A zero received hold time disables
-        // the hold timer entirely (§8: "the HoldTimer and
-        // KeepaliveTimer are not started") — we must not substitute our
+        // the hold timer entirely (section 8: "the HoldTimer and
+        // KeepaliveTimer are not started") - we must not substitute our
         // own value.
         self.negotiated_hold_time = open.hold_time.min(self.cfg.hold_time);
         self.hold_remaining = (self.negotiated_hold_time as u64) * 1000;
@@ -1572,7 +1571,7 @@ impl BgpPeer {
         self.keepalive_remaining =
             u64::from(keepalive.min((self.negotiated_hold_time / 3).max(1))) * 1000;
 
-        // draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5: when BFD is
+        // draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5: when BFD is
         // enabled and strict-mode was negotiated, the FSM must not send
         // KEEPALIVE or advance to OpenConfirm until BFD is Up (or
         // AdminDown, which the draft treats as an acceptable non-Down
@@ -1587,10 +1586,10 @@ impl BgpPeer {
         self.bfd_pending = bfd_gate;
         let mut actions = vec![];
         if bfd_gate {
-            // §8.5.1: no KEEPALIVE and no KeepaliveTimer while pending.
+            // section 8.5.1: no KEEPALIVE and no KeepaliveTimer while pending.
             // A non-zero BGP hold time bounds the wait; a zero hold time
             // would never expire, so the draft's BfdHoldTimer bounds it
-            // instead (§3, default 30 s).
+            // instead (section 3, default 30 s).
             if self.negotiated_hold_time == 0 && self.cfg.bfd_hold_time > 0 {
                 actions.push(BgpAction::SetTimer(
                     timer_ids::BFD_HOLD,
@@ -1599,28 +1598,27 @@ impl BgpPeer {
             }
             return (BgpState::OpenSent, actions);
         }
-        // RFC 4271 §8 (OpenSent, "the local system: ... sends a KEEPALIVE
-        // message ... changes its state to OpenConfirm"): the
-        // OpenConfirm KEEPALIVE is sent unconditionally — only the
-        // HoldTimer and KeepaliveTimer are conditional ("If the
-        // negotiated hold time value is zero, then the HoldTimer and
-        // KeepaliveTimer are not started"). Gating the KEEPALIVE
-        // itself on a non-zero hold time left every hold-time-0
-        // session stuck in OpenConfirm: the peer never received the
-        // KEEPALIVE that completes the Established transition.
+        // RFC 4271 section 8 (OpenSent, "the local system: ... sends a
+        // KEEPALIVE message ... changes its state to OpenConfirm"): the
+        // OpenConfirm KEEPALIVE is sent unconditionally - only the HoldTimer
+        // and KeepaliveTimer are conditional ("If the negotiated hold time
+        // value is zero, then the HoldTimer and KeepaliveTimer are not
+        // started"). Gating the KEEPALIVE itself on a non-zero hold time left
+        // every hold-time-0 session stuck in OpenConfirm: the peer never
+        // received the KEEPALIVE that completes the Established transition.
         self.enqueue_keepalive();
-        // RFC 4271 §8.2.1.5 armed a large-value HoldTimer on the
+        // RFC 4271 section 8.2.1.5 armed a large-value HoldTimer on the
         // OpenSent entry to bound the OPEN wait. The negotiated value
-        // now supersedes it — cancel unconditionally, then re-arm
-        // only when the negotiated hold time is non-zero (§4.4:
+        // now supersedes it - cancel unconditionally, then re-arm
+        // only when the negotiated hold time is non-zero (section 4.4:
         // "If the negotiated Hold Time interval is zero, then
-        // periodic KEEPALIVE messages MUST NOT be sent" and §8:
+        // periodic KEEPALIVE messages MUST NOT be sent" and section 8:
         // "the HoldTimer and KeepaliveTimer are not started"). A
-        // bare SetTimer would not replace the existing entry —
-        // `TimerQueue::arm` is pure push — so a hold-time-0 session
+        // bare SetTimer would not replace the existing entry -
+        // `TimerQueue::arm` is pure push - so a hold-time-0 session
         // would carry the four-minute OpenSent timer into Established
         // and be torn down by (Established, TimerHoldExpired) 240 s
-        // after transport open, in direct violation of §8.
+        // after transport open, in direct violation of section 8.
         actions.push(BgpAction::CancelTimer(timer_ids::HOLD));
         if self.negotiated_hold_time > 0 {
             actions.push(BgpAction::SetTimer(
@@ -1638,20 +1636,20 @@ impl BgpPeer {
     /// Advance out of `OpenSentBfdUpPending` once BFD is no longer
     /// Down: send the KEEPALIVE the OPEN path deferred and start the
     /// negotiated timers (draft-ietf-idr-bgp-bfd-strict-mode-19
-    /// §8.5.1).
+    /// section 8.5.1).
     fn leave_bfd_pending(&mut self) -> Vec<BgpAction> {
         self.bfd_pending = false;
         let mut actions = vec![BgpAction::CancelTimer(timer_ids::BFD_HOLD)];
-        // RFC 4271 §8 (OpenConfirm entry): the KEEPALIVE that completes
-        // the Established transition is sent unconditionally — only the
+        // RFC 4271 section 8 (OpenConfirm entry): the KEEPALIVE that completes
+        // the Established transition is sent unconditionally - only the
         // HoldTimer and KeepaliveTimer are gated on a non-zero
         // negotiated hold time. The main OPEN path (above) stopped
         // gating the KEEPALIVE on hold-time-0 sessions for the same
         // reason; the BFD release path matched it.
         self.enqueue_keepalive();
         // Same rationale as the main OPEN path: the OpenSent
-        // large-value HoldTimer (RFC 4271 §8.2.1.5) is still armed
-        // from the Connect/Active → OpenSent transition — the BFD
+        // large-value HoldTimer (RFC 4271 section 8.2.1.5) is still armed
+        // from the Connect/Active -> OpenSent transition - the BFD
         // pending wait happened under it. Cancel it unconditionally
         // and re-arm only for a non-zero negotiated hold time, or a
         // hold-time-0 session carries the four-minute timer into
@@ -1671,8 +1669,8 @@ impl BgpPeer {
     }
 
     /// Queue Cease / BFD Down (6/10) and latch the deliberate
-    /// teardown (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.2,
-    /// §8.6.2, §8.7.2; the subcode is RFC 9384 §4.1).
+    /// teardown (draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5.2,
+    /// section 8.6.2, section 8.7.2; the subcode is RFC 9384 section 4.1).
     fn bfd_down_close(&mut self) -> Vec<BgpAction> {
         self.enqueue_notification(BgpErrorCode::Cease, BgpCeaseSubcode::BfdDown as u8);
         self.bfd_down_teardown = true;
@@ -1695,9 +1693,9 @@ impl BgpPeer {
                 ));
                 BgpState::Connect
             }
-            // RFC 4271 §8.2.1 (Idle): the IdleHoldTimer expiry (Event
+            // RFC 4271 section 8.2.1 (Idle): the IdleHoldTimer expiry (Event
             // 13, one of the three damping events the state defines)
-            // re-starts the session — same action set as a start event.
+            // re-starts the session - same action set as a start event.
             // The RFC leaves the damping method to the implementation
             // ("the method of preventing persistent peer oscillation is
             // outside the scope of this document"), and both
@@ -1705,7 +1703,7 @@ impl BgpPeer {
             // `t_start` in the Idle entry (bgp_timer_set) and BIRD
             // re-runs `bgp_active` off the proto event with the
             // startup-delay backoff. The FSM never arms IDLE_HOLD
-            // itself — an embedder that wants the automated restart
+            // itself - an embedder that wants the automated restart
             // arms it with its own backoff when a session lands in
             // Idle; one that manages restarts itself (the daemon's
             // connector thread does) never sees the arm fire. The
@@ -1725,16 +1723,16 @@ impl BgpPeer {
                 if !self.enqueue_open() {
                     // The capability set cannot be carried: the Cease
                     // with the diagnostic is already queued; close the
-                    // transport and stay out of OpenSent — the session
+                    // transport and stay out of OpenSent - the session
                     // never comes up without the capability the
                     // operator configured.
                     self.established = false;
                     my_actions.push(BgpAction::Close);
                     BgpState::Idle
                 } else {
-                    // RFC 4271 §8.2.1.5: on entering OpenSent the local
+                    // RFC 4271 section 8.2.1.5: on entering OpenSent the local
                     // system "sets the HoldTimer to a large value" per
-                    // §10.2 (suggested 4 minutes). A peer that never
+                    // section 10.2 (suggested 4 minutes). A peer that never
                     // replies with OPEN cannot strand the session in
                     // OpenSent forever; the HoldTimer firing drives
                     // (OpenSent, TimerHoldExpired) to a HoldTimerExpired
@@ -1747,9 +1745,9 @@ impl BgpPeer {
                     BgpState::OpenSent
                 }
             }
-            // RFC 4271 §8.2.4 (Connect): ConnectRetryTimer expiry
+            // RFC 4271 section 8.2.4 (Connect): ConnectRetryTimer expiry
             // drops the stuck dial, restarts the timer and
-            // re-initiates — the state stays Connect. §8.2.5
+            // re-initiates - the state stays Connect. section 8.2.5
             // (Active): the expiry restarts the timer and moves back
             // to Connect to dial again. Both arms MUST re-arm
             // CONNECT_RETRY: the old `(Connect, TimerConnectRetry)
@@ -1757,8 +1755,8 @@ impl BgpPeer {
             // arm at all, so the timer fired once per session and a
             // session driven purely through the FSM API (no
             // embedder-side dialer) sat in Active forever. The FSM
-            // is transport-free — `TransportOpen` reports the
-            // embedder's dial result — so the re-armed timer plus the
+            // is transport-free - `TransportOpen` reports the
+            // embedder's dial result - so the re-armed timer plus the
             // state move are the retry signal, the same contract
             // `bgp_reconnect`/`bgp_start` implement in FRR for these
             // two cells.
@@ -1777,24 +1775,24 @@ impl BgpPeer {
                 BgpState::Connect
             }
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Open(_))) => {
-                // RFC 4271 §8.2.2: an OPEN in OpenSent is the normal
-                // transition — but only the first. A second one is a
+                // RFC 4271 section 8.2.2: an OPEN in OpenSent is the normal
+                // transition - but only the first. A second one is a
                 // duplicate of an already-processed OPEN, the same
                 // Finite State Machine Error the OpenConfirm and
                 // Established arms below raise. The only way to still
                 // be in OpenSent after accepting an OPEN is the BFD
                 // strict-mode gate holding the handshake
-                // (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.1), and
-                // `bfd_pending` is set exactly for that hold — cleared
+                // (draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5.1), and
+                // `bfd_pending` is set exactly for that hold - cleared
                 // the moment the gate releases (leave_bfd_pending) or
                 // tears the session down (bfd_down_close, reset), so
                 // it is the precise duplicate marker: a teardown that
                 // leaves `peer_bgp_id` set (bfd_down_close does not
                 // clear it) must not poison the next incarnation's
                 // first OPEN into an error. Re-running the normal arm
-                // on a duplicate would redo the whole negotiation —
+                // on a duplicate would redo the whole negotiation -
                 // capabilities, timers, the exchange-plane replay
-                // window — on a message the peer had no cause to
+                // window - on a message the peer had no cause to
                 // retransmit.
                 if self.bfd_pending {
                     self.enqueue_notification(
@@ -1816,21 +1814,20 @@ impl BgpPeer {
                 }
             }
             (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Keepalive(_))) => {
-                // §8.7.2 invariant, applied at the transition
-                // boundary: an Established session must not exist
-                // while a *working* BFD probe reports Down. A Down
-                // edge that arrived during the handshake is only
-                // *recorded* by the §8.3.2/§8.4.2/§8.5/§8.6.2 arms —
-                // OpenSent ignores it outside the strict-mode pending
-                // gate and OpenConfirm ignores it without the
-                // strict-mode negotiation — so without this check the
-                // edge is consumed with no effect and the session sits
-                // Established over a dead probe until the hold timer
+                // section 8.7.2 invariant, applied at the transition boundary:
+                // an Established session must not exist while a *working* BFD
+                // probe reports Down. A Down edge that arrived during the
+                // handshake is only *recorded* by the section 8.3.2/section
+                // 8.4.2/section 8.5/section 8.6.2 arms - OpenSent ignores it
+                // outside the strict-mode pending gate and OpenConfirm ignores
+                // it without the strict-mode negotiation - so without this
+                // check the edge is consumed with no effect and the session
+                // sits Established over a dead probe until the hold timer
                 // expires (the fast-fail contract silently lost). The
-                // `bfd_was_up` gate keeps §8.6.2's letter for a probe
-                // that never came up: a non-strict session may
-                // establish with BFD Down and no Up behind it, and
-                // only a probe that failed tears the transition down.
+                // `bfd_was_up` gate keeps section 8.6.2's letter for a probe
+                // that never came up: a non-strict session may establish with
+                // BFD Down and no Up behind it, and only a probe that failed
+                // tears the transition down.
                 if self.bfd_state == Some(BfdState::Down) && self.bfd_was_up {
                     my_actions.extend(self.bfd_down_close());
                     BgpState::Idle
@@ -1844,9 +1841,9 @@ impl BgpPeer {
                 }
             }
             (BgpState::Established, BgpEvent::Message(BgpMessage::Keepalive(_))) => {
-                // RFC 4271 §4.4: when the negotiated Hold Time is zero,
+                // RFC 4271 section 4.4: when the negotiated Hold Time is zero,
                 // neither the Hold Timer nor the KeepaliveTimer is ever
-                // armed — the session lives on transport alone. Re-arming
+                // armed - the session lives on transport alone. Re-arming
                 // HOLD with a zero interval fires it on the next tick
                 // (the timer treats 0 as "immediately"), tearing down
                 // every hold-time-0 session after the first message.
@@ -1861,20 +1858,20 @@ impl BgpPeer {
                 BgpState::Established
             }
             (BgpState::Established, BgpEvent::Message(BgpMessage::RouteRefresh(refresh))) => {
-                // RFC 2918 §2 (Normal subtype) and RFC 7313 §3.2
+                // RFC 2918 section 2 (Normal subtype) and RFC 7313 section 3.2
                 // (BoRR/EoRR demarcation subtypes) dispatch through
                 // this arm. The base route-refresh capability gates
-                // every subtype (RFC 7313 §1: enhanced refresh
+                // every subtype (RFC 7313 section 1: enhanced refresh
                 // extends RFC 2918, so the base capability is the
                 // precondition); the Enhanced Route Refresh
                 // capability additionally gates the demarcation
-                // subtypes (RFC 7313 §3.1: a speaker that did not
+                // subtypes (RFC 7313 section 3.1: a speaker that did not
                 // advertise the capability must not send BoRR/EoRR,
                 // and a receiver that did not advertise it must
-                // silently ignore them per §3.2).
+                // silently ignore them per section 3.2).
                 use crate::message::RouteRefreshSubtype;
                 if self.route_refresh_negotiated() {
-                    // RFC 2918 §4: "The <AFI, SAFI> carried in such a
+                    // RFC 2918 section 4: "The <AFI, SAFI> carried in such a
                     // message should be one of the <AFI, SAFI> that the
                     // peer has advertised to the speaker at the session
                     // establishment time via capability advertisement."
@@ -1882,17 +1879,17 @@ impl BgpPeer {
                     // (not enabled locally, or the peer never advertised
                     // the Multiprotocol capability) would ask the router
                     // to re-advertise an Adj-RIB-Out the egress gate
-                    // refuses anyway — the request is ignored, the same
+                    // refuses anyway - the request is ignored, the same
                     // way FRR ignores a refresh for an unconfigured AFI.
                     let family_carried = self.update_family_active(refresh.family);
                     if let Some(orf) = &refresh.orf {
-                        // RFC 5291 §4/§6: an ORF ROUTE-REFRESH is not
-                        // a plain refresh request — it carries entries
-                        // the receiver applies to its Adj-RIB-Out. It
-                        // is only valid when both speakers advertised
-                        // the ORF capability and the peer is allowed
-                        // to send this `<AFI/SAFI, ORF-Type>`; entries
-                        // that fail that test are ignored (§6).
+                        // RFC 5291 section 4/section 6: an ORF ROUTE-REFRESH is
+                        // not a plain refresh request - it carries entries the
+                        // receiver applies to its Adj-RIB-Out. It is only valid
+                        // when both speakers advertised the ORF capability and
+                        // the peer is allowed to send this
+                        // `<AFI/SAFI, ORF-Type>`; entries that fail that test
+                        // are ignored (section 6).
                         if crate::extensions::orf::negotiated(&self.cfg, &self.peer_capabilities) {
                             let lists = crate::extensions::orf::filter_received(
                                 &self.cfg,
@@ -1917,39 +1914,38 @@ impl BgpPeer {
                                 }
                             }
                             RouteRefreshSubtype::BeginOfRib => {
-                                // RFC 7313 §3.2: BoRR. Only surface when
+                                // RFC 7313 section 3.2: BoRR. Only surface when
                                 // both speakers advertised the Enhanced
                                 // Route Refresh capability; a peer that
                                 // sends a BoRR without negotiating the
                                 // capability is malformed and the receiver
-                                // silently ignores per §3.2. The family
-                                // gate applies for the same RFC 2918 §4
+                                // silently ignores per section 3.2. The family
+                                // gate applies for the same RFC 2918 section 4
                                 // reason as the Normal subtype.
                                 if family_carried && self.enhanced_route_refresh_negotiated() {
                                     my_actions.push(BgpAction::BeginOfRouteRefresh(refresh.family));
                                 }
                             }
                             RouteRefreshSubtype::EndOfRib => {
-                                // RFC 7313 §3.3: EoRR is treated as the
-                                // End-of-RIB marker (RFC 4724 §4) for the
-                                // family, so the existing
-                                // `BgpAction::EndOfRib` runs the same
-                                // helper in the router (`on_end_of_rib`):
-                                // the GR-retention purge for the family
-                                // ends, and stale routes the peer did not
-                                // refresh are removed. Only surface when
-                                // the capability is negotiated; a peer
-                                // that sends an EoRR without negotiating
-                                // the capability is malformed (silently
-                                // ignored per §3.2). The family gate
-                                // applies for the same RFC 2918 §4 reason
-                                // as the Normal subtype.
+                                // RFC 7313 section 3.3: EoRR is treated as the
+                                // End-of-RIB marker (RFC 4724 section 4) for
+                                // the family, so the existing
+                                // `BgpAction::EndOfRib` runs the same helper in
+                                // the router (`on_end_of_rib`): the
+                                // GR-retention purge for the family ends, and
+                                // stale routes the peer did not refresh are
+                                // removed. Only surface when the capability is
+                                // negotiated; a peer that sends an EoRR without
+                                // negotiating the capability is malformed
+                                // (silently ignored per section 3.2). The
+                                // family gate applies for the same RFC 2918
+                                // section 4 reason as the Normal subtype.
                                 if family_carried && self.enhanced_route_refresh_negotiated() {
                                     my_actions.push(BgpAction::EndOfRib(refresh.family));
                                 }
                             }
                             RouteRefreshSubtype::Unknown => {
-                                // RFC 7313 §3.2: an unknown subtype MUST
+                                // RFC 7313 section 3.2: an unknown subtype MUST
                                 // be silently ignored. No action emitted.
                             }
                         }
@@ -1957,7 +1953,7 @@ impl BgpPeer {
                 }
                 // When the base route-refresh capability was not
                 // negotiated the message is a state violation but
-                // RFC 4271 §6 already covers it through the
+                // RFC 4271 section 6 already covers it through the
                 // negotiated capability gate; no action emitted and
                 // stay Established (matching the previous behaviour
                 // for the Normal subtype when the base capability
@@ -1974,24 +1970,24 @@ impl BgpPeer {
                 self.update_aftermath(actions, fatal, &mut my_actions)
             }
             (BgpState::Established, BgpEvent::TreatAsWithdraw(ref update, reason)) => {
-                // RFC 7606 §4: the codec salvaged a framing-defective
+                // RFC 7606 section 4: the codec salvaged a framing-defective
                 // UPDATE. The message's own withdrawals and any
                 // MP_UNREACH_NLRI in the parsed prefix are processed
                 // like any UPDATE's, and every route the message
-                // advertises — the plain NLRI plus a successfully
-                // parsed MP_REACH_NLRI — is withdrawn (§2); the session
+                // advertises - the plain NLRI plus a successfully
+                // parsed MP_REACH_NLRI - is withdrawn (section 2); the session
                 // stays up and the hold timer refreshes like any valid
-                // message (RFC 4271 §4.4).
+                // message (RFC 4271 section 4.4).
                 let (actions, fatal) = self.handle_update_in_established(update, Some(reason));
                 self.update_aftermath(actions, fatal, &mut my_actions)
             }
             (BgpState::Established, BgpEvent::TimerKeepalive) => {
-                // RFC 4271 §4.4: "If the negotiated Hold Time interval
+                // RFC 4271 section 4.4: "If the negotiated Hold Time interval
                 // is zero, then periodic KEEPALIVE messages MUST NOT be
                 // sent." A hold-time-0 session never arms this timer
-                // on the Established entry (§8 leaves both timers
+                // on the Established entry (section 8 leaves both timers
                 // stopped), so a firing here is a stale entry from an
-                // earlier transport incarnation — the queue is a pure
+                // earlier transport incarnation - the queue is a pure
                 // push heap and the teardown paths cancel only HOLD.
                 // Sending once would re-arm for
                 // `keepalive_remaining` (1 s on a hold-0 negotiation)
@@ -2013,9 +2009,9 @@ impl BgpPeer {
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
             }
-            // RFC 4271 §8.2.2 (OpenSent) and §8.2.3 (OpenConfirm):
-            // HoldTimer expiry in either state is a Hold Timer Expired
-            // NOTIFICATION (Error Code 4, Subcode 0) followed by a
+            // RFC 4271 section 8.2.2 (OpenSent) and section 8.2.3
+            // (OpenConfirm): HoldTimer expiry in either state is a Hold Timer
+            // Expired NOTIFICATION (Error Code 4, Subcode 0) followed by a
             // transition to Idle. Without these arms the (s,_) catch-all
             // swallowed the event and the session sat in OpenSent or
             // OpenConfirm forever, leaking the transport.
@@ -2026,9 +2022,9 @@ impl BgpPeer {
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
             }
-            // RFC 4271 §8.2.3 (OpenConfirm): on KeepaliveTimer expiry
+            // RFC 4271 section 8.2.3 (OpenConfirm): on KeepaliveTimer expiry
             // "sends a KEEPALIVE message, and restarts its
-            // KeepaliveTimer" — the Established arm does exactly this,
+            // KeepaliveTimer" - the Established arm does exactly this,
             // and OpenConfirm must match for the timer to keep firing
             // until the peer's KEEPALIVE arrives. Otherwise a slow peer
             // would only ever receive one KEEPALIVE during OpenConfirm.
@@ -2042,7 +2038,7 @@ impl BgpPeer {
                 }
                 BgpState::OpenConfirm
             }
-            // draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5: the OPEN
+            // draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5: the OPEN
             // exchange is complete but the KEEPALIVE was withheld
             // because BFD was Down. Any non-Down state (Up, AdminDown,
             // Disabled) releases the pending transition.
@@ -2055,7 +2051,7 @@ impl BgpPeer {
                     BgpState::OpenSent
                 }
             }
-            // §8.6.2: BFD Down tears an OpenConfirm session down only
+            // section 8.6.2: BFD Down tears an OpenConfirm session down only
             // when strict-mode was negotiated; the other BFD events are
             // ignored in this state.
             (BgpState::OpenConfirm, BgpEvent::Bfd(state)) => {
@@ -2067,9 +2063,9 @@ impl BgpPeer {
                     BgpState::OpenConfirm
                 }
             }
-            // §8.7.2: BFD Down always tears an Established session
+            // section 8.7.2: BFD Down always tears an Established session
             // down with Cease / BFD Down. AdminDown, Disabled and Up
-            // are ignored in this state (§8.7.1).
+            // are ignored in this state (section 8.7.1).
             (BgpState::Established, BgpEvent::Bfd(state)) => {
                 self.note_bfd(*state);
                 if *state == BfdState::Down {
@@ -2079,13 +2075,13 @@ impl BgpPeer {
                     BgpState::Established
                 }
             }
-            // §8.3.2 / §8.4.2: BFD Down is ignored in Connect and
+            // section 8.3.2 / section 8.4.2: BFD Down is ignored in Connect and
             // Active. Idle only records the state for the next OPEN.
             (BgpState::Idle | BgpState::Connect | BgpState::Active, BgpEvent::Bfd(state)) => {
                 self.note_bfd(*state);
                 self.state
             }
-            // §8.3.3 / §8.5.2: the BfdHoldTimer only bounds the
+            // section 8.3.3 / section 8.5.2: the BfdHoldTimer only bounds the
             // pending wait; elsewhere it is a stale timer.
             (_, BgpEvent::TimerBfdHoldExpired) => {
                 if self.bfd_pending {
@@ -2095,17 +2091,17 @@ impl BgpPeer {
                     self.state
                 }
             }
-            // RFC 4271 §8.2.2 (OpenSent): the transport failing under
+            // RFC 4271 section 8.2.2 (OpenSent): the transport failing under
             // the OPEN wait (Event 18, TcpConnectionFails) closes the
             // connection, restarts the ConnectRetryTimer, keeps
-            // listening and moves to Active — the listen-only state
-            // whose ConnectRetryTimer expiry re-dials (§8.2.5, the
+            // listening and moves to Active - the listen-only state
+            // whose ConnectRetryTimer expiry re-dials (section 8.2.5, the
             // Active arm above). This is the only transition into
             // Active in a FSM without the DelayOpen optional session
-            // attribute (§8.2.4's Connect Event-18 arm goes to Active
+            // attribute (section 8.2.4's Connect Event-18 arm goes to Active
             // only when the DelayOpenTimer runs; without DelayOpen it
-            // — and every other state's connection-lost event — goes
-            // to Idle, Active through its dedicated §8.2.3 arm below
+            // - and every other state's connection-lost event - goes
+            // to Idle, Active through its dedicated section 8.2.3 arm below
             // and the rest through the catch-all).
             (BgpState::OpenSent, BgpEvent::TransportFatal | BgpEvent::TransportClose) => {
                 self.established = false;
@@ -2116,19 +2112,19 @@ impl BgpPeer {
                 ));
                 BgpState::Active
             }
-            // RFC 4271 §8.2.3 (Active): the transport failing while
+            // RFC 4271 section 8.2.3 (Active): the transport failing while
             // the session listens (Event 18, TcpConnectionFails)
             // "restarts the ConnectRetryTimer (with the initial
-            // value)" before releasing the session to Idle — the
+            // value)" before releasing the session to Idle - the
             // action list is explicit. The restarted timer firing in
-            // Idle changes nothing (§8.2.1 ignores events 9-12
+            // Idle changes nothing (section 8.2.1 ignores events 9-12
             // there), so the arm is bookkeeping for the embedder:
             // it marks the death as a retryable dial failure rather
             // than a session the operator stopped. The other states'
-            // connection-lost events stay in the catch-all below —
-            // §8.2.2 (Connect) and §8.2.5 (OpenConfirm) set the
+            // connection-lost events stay in the catch-all below -
+            // section 8.2.2 (Connect) and section 8.2.5 (OpenConfirm) set the
             // ConnectRetryTimer to zero on their way to Idle, and
-            // §8.2.6 (Established) does the same.
+            // section 8.2.6 (Established) does the same.
             (BgpState::Active, BgpEvent::TransportFatal | BgpEvent::TransportClose) => {
                 self.established = false;
                 my_actions.push(BgpAction::Close);
@@ -2145,15 +2141,15 @@ impl BgpPeer {
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
             }
-            // RFC 4271 §6.8: receiving a NOTIFICATION is always fatal to
-            // the session — transition to Idle and let the embedder close
+            // RFC 4271 section 6.8: receiving a NOTIFICATION is always fatal to
+            // the session - transition to Idle and let the embedder close
             // the transport. Without this arm a peer-initiated teardown
             // (hold-time expiry, ceasing, malformed UPDATE) would leave us
             // stuck in Established.
             (_, BgpEvent::Message(BgpMessage::Notification(n))) => {
-                // RFC 4271 §6.8 / RFC 4486: a Cease / Connection Collision
-                // Resolution means the peer's resolver closed this
-                // transport — latch it for the embedder's churn guard.
+                // RFC 4271 section 6.8 / RFC 4486: a Cease / Connection
+                // Collision Resolution means the peer's resolver closed this
+                // transport - latch it for the embedder's churn guard.
                 self.received_notification = true;
                 if n.error_code == BgpErrorCode::Cease as u8
                     && n.error_subcode == BgpCeaseSubcode::ConnectionCollision as u8
@@ -2165,7 +2161,7 @@ impl BgpPeer {
                     peer_state: "Idle (notification received)",
                 }));
                 my_actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
-                    "peer sent NOTIFICATION code={} sub={} — closing session",
+                    "peer sent NOTIFICATION code={} sub={} - closing session",
                     n.error_code, n.error_subcode
                 ))));
                 self.established = false;
@@ -2179,16 +2175,16 @@ impl BgpPeer {
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
             }
-            // RFC 4271 §8.2.2 (OpenSent) and §8.2.3 (OpenConfirm): the
-            // only messages valid in these states are OPEN (OpenSent),
-            // KEEPALIVE (OpenConfirm) and NOTIFICATION (handled by the
-            // arm above). An UPDATE arriving before Established is a
-            // Finite State Machine Error (Error Code 5, subcode naming
-            // the state — RFC 4271 §4.5): the peer is misbehaving — the
-            // session tears down so the embedder can re-establish cleanly.
+            // RFC 4271 section 8.2.2 (OpenSent) and section 8.2.3
+            // (OpenConfirm): the only messages valid in these states are OPEN
+            // (OpenSent), KEEPALIVE (OpenConfirm) and NOTIFICATION (handled by
+            // the arm above). An UPDATE arriving before Established is a Finite
+            // State Machine Error (Error Code 5, subcode naming the state - RFC
+            // 4271 section 4.5): the peer is misbehaving - the session tears
+            // down so the embedder can re-establish cleanly.
             (BgpState::OpenSent, BgpEvent::Message(BgpMessage::Update(_)))
             | (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Update(_)))
-            // A salvaged UPDATE (RFC 7606 §4) is still an UPDATE:
+            // A salvaged UPDATE (RFC 7606 section 4) is still an UPDATE:
             // before Established it is the same state violation the
             // plain form is, and the salvage verdict is moot.
             | (BgpState::OpenSent, BgpEvent::TreatAsWithdraw(_, _))
@@ -2198,11 +2194,11 @@ impl BgpPeer {
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
             }
-            // RFC 4271 §8.2.3 (OpenConfirm) and §8.2.4 (Established):
-            // an OPEN message in either state is a duplicate of the
-            // one already processed — a Finite State Machine Error.
-            // OpenSent handles OPEN as the normal transition to
-            // OpenConfirm; this arm covers the post-OpenSent case.
+            // RFC 4271 section 8.2.3 (OpenConfirm) and section 8.2.4
+            // (Established): an OPEN message in either state is a duplicate of
+            // the one already processed - a Finite State Machine Error.
+            // OpenSent handles OPEN as the normal transition to OpenConfirm;
+            // this arm covers the post-OpenSent case.
             (BgpState::OpenConfirm, BgpEvent::Message(BgpMessage::Open(_)))
             | (BgpState::Established, BgpEvent::Message(BgpMessage::Open(_))) => {
                 self.enqueue_notification(BgpErrorCode::FsmError, fsm_error_subcode(self.state));
@@ -2210,22 +2206,22 @@ impl BgpPeer {
                 my_actions.push(BgpAction::Close);
                 BgpState::Idle
             }
-            // RFC 4271 §8.2.2 (OpenSent) accepts only OPEN and
-            // NOTIFICATION; §8.2.3 (OpenConfirm) accepts only KEEPALIVE
+            // RFC 4271 section 8.2.2 (OpenSent) accepts only OPEN and
+            // NOTIFICATION; section 8.2.3 (OpenConfirm) accepts only KEEPALIVE
             // and NOTIFICATION. A KEEPALIVE in OpenSent (a peer that
             // skipped the OPEN exchange) or a ROUTE-REFRESH in either
             // state is a Finite State Machine Error (Error Code 5,
-            // subcode naming the state — RFC 4271 §4.5).
-            // ROUTE-REFRESH is RFC 2918 §2: "a BGP
+            // subcode naming the state - RFC 4271 section 4.5).
+            // ROUTE-REFRESH is RFC 2918 section 2: "a BGP
             // speaker MUST NOT send a ROUTE-REFRESH message before the
             // BGP connection is in the Established state"; a peer that
             // ignores that rule tears the session down so the embedder
             // can re-establish cleanly. Without these arms the
             // catch-all `(s, _) => s` silently swallowed the
-            // misbehaviour — the four-minute OpenSent HoldTimer or the
+            // misbehaviour - the four-minute OpenSent HoldTimer or the
             // negotiated hold time was the only signal.
             //
-            // Exception: draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.1
+            // Exception: draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5.1
             // holds the FSM in OpenSentBfdUpPending until BFD is Up.
             // The peer has legitimately transitioned to OpenConfirm
             // (its own BFD is Up) and sends its KEEPALIVE on the
@@ -2265,7 +2261,7 @@ impl BgpPeer {
         my_actions
     }
 
-    /// Reset to Idle. Does not close transport — embedder handles that.
+    /// Reset to Idle. Does not close transport - embedder handles that.
     pub fn reset(&mut self) {
         self.codec = BgpCodec::new().with_asn4(self.cfg.asn4);
         self.state = BgpState::Idle;
@@ -2289,8 +2285,8 @@ impl BgpPeer {
         // `bfd_state` deliberately survives: BFD liveness belongs to
         // the transport incarnation, not the BGP handshake, and the
         // next OPEN must gate on the same value.
-        // `restart_pending_families` survives too: the RFC 4724 §4.1
-        // recovery window spans transport incarnations — it closes
+        // `restart_pending_families` survives too: the RFC 4724 section 4.1
+        // recovery window spans transport incarnations - it closes
         // per family when the End-of-RIB re-advertisement goes out,
         // not when the connection drops.
     }
@@ -2307,7 +2303,7 @@ impl BgpPeer {
     }
 
     /// Report the BFD liveness for this session
-    /// (draft-ietf-idr-bgp-bfd-strict-mode-19 §4). `None` clears it
+    /// (draft-ietf-idr-bgp-bfd-strict-mode-19 section 4). `None` clears it
     /// (BFD not configured / disabled). Seeding the state before
     /// [`BgpPeer::step`] with `ManualStart` lets the OPEN-time gate
     /// see it; later transitions go through [`BgpEvent::Bfd`].
@@ -2347,14 +2343,14 @@ impl BgpPeer {
     /// Whether a Cease / Connection Collision Resolution NOTIFICATION
     /// (RFC 4486 subcode 7) arrived since the last [`BgpPeer::reset`].
     /// The embedder combines this with the FSM going Idle to recognise a
-    /// lost §6.8 collision (as opposed to every other Idle cause) and
+    /// lost section 6.8 collision (as opposed to every other Idle cause) and
     /// stop hammering a peer that already holds a live session.
     pub fn received_cease_collision(&self) -> bool {
         self.received_cease_collision
     }
 
     /// Whether ANY NOTIFICATION arrived from the peer since the last
-    /// [`BgpPeer::reset`]. RFC 4486 deaths are deliberate goodbyes — the
+    /// [`BgpPeer::reset`]. RFC 4486 deaths are deliberate goodbyes - the
     /// helper must not retain the peer's routes (BIRD parity: retention
     /// follows silent transport deaths, not announced shutdowns).
     pub fn notification_received(&self) -> bool {
@@ -2369,10 +2365,10 @@ impl BgpPeer {
         self.sent_notification.as_ref()
     }
 
-    /// The Established tail shared by every UPDATE arrival — the
-    /// plain form and the RFC 7606 §4 salvaged form: on a fatal
+    /// The Established tail shared by every UPDATE arrival - the
+    /// plain form and the RFC 7606 section 4 salvaged form: on a fatal
     /// NOTIFICATION send it, close the transport and go Idle; on a
-    /// processed message re-arm the hold timer (RFC 4271 §4.4).
+    /// processed message re-arm the hold timer (RFC 4271 section 4.4).
     fn update_aftermath(
         &mut self,
         actions: Vec<BgpAction>,
@@ -2381,8 +2377,8 @@ impl BgpPeer {
     ) -> BgpState {
         my_actions.extend(actions);
         if let Some(n) = fatal {
-            // RFC 4271 §6.3 as narrowed by RFC 7606 §5.3: a
-            // framing error the MP decoders found — send the
+            // RFC 4271 section 6.3 as narrowed by RFC 7606 section 5.3: a
+            // framing error the MP decoders found - send the
             // NOTIFICATION, close the transport, go Idle. The
             // hold timer is not re-armed for a dying session.
             self.send_msg(&BgpMessage::Notification(n));
@@ -2390,9 +2386,9 @@ impl BgpPeer {
             my_actions.push(BgpAction::Close);
             BgpState::Idle
         } else {
-            // Feasibility: re-arm the hold timer — any valid message
-            // refreshes it (RFC 4271 §4.4), except when the negotiated
-            // Hold Time is zero: §4.4 leaves those sessions with no
+            // Feasibility: re-arm the hold timer - any valid message
+            // refreshes it (RFC 4271 section 4.4), except when the negotiated
+            // Hold Time is zero: section 4.4 leaves those sessions with no
             // hold timer at all, so arming a zero-interval timer
             // would fire it on the next tick and tear the session
             // down after the first UPDATE.
@@ -2407,7 +2403,7 @@ impl BgpPeer {
         }
     }
 
-    /// Extract routes from an inbound UPDATE (RFC 4271 §9.1.1 "update
+    /// Extract routes from an inbound UPDATE (RFC 4271 section 9.1.1 "update
     /// filtering" stage-0: pure decode-to-route conversion, no policy).
     ///
     /// Withdrawals become [`BgpAction::WithdrawRoute`] and announcements
@@ -2425,7 +2421,7 @@ impl BgpPeer {
     ///   merging has a comparable figure of merit.
     ///
     /// `defect` is `Some(reason)` when the codec salvaged this message
-    /// from an RFC 7606 §4 attribute-list framing error: the routes it
+    /// from an RFC 7606 section 4 attribute-list framing error: the routes it
     /// advertises are withdrawn instead of installed, while the
     /// message's own withdrawals (the Withdrawn Routes section and any
     /// MP_UNREACH_NLRI in the parsed attribute prefix) are processed
@@ -2437,17 +2433,17 @@ impl BgpPeer {
     ) -> (Vec<BgpAction>, Option<BgpNotification>) {
         let mut actions: Vec<BgpAction> = Vec::new();
 
-        // --- End-of-RIB detection (RFC 4724 §4) ---
+        // --- End-of-RIB detection (RFC 4724 section 4) ---
         // An UPDATE with no withdrawn routes, no path attributes and no
         // NLRI is the EoR marker for <IPv4, Unicast>; for other families
         // the marker carries a lone, empty MP_UNREACH_NLRI attribute
-        // (RFC 4724 §4 + RFC 4760). Downstream (graceful restart, RFC
-        // 9494 §4.2) uses it to conclude table synchronization.
+        // (RFC 4724 section 4 + RFC 4760). Downstream (graceful restart, RFC
+        // 9494 section 4.2) uses it to conclude table synchronization.
         if u.withdrawn.is_empty() && u.nlri.is_empty() {
             if let Some(attr) = u.attributes.get(AttrType::MpUnreachNlri) {
                 // EoR marker = MP_UNREACH with just the 3-byte AFI/SAFI
                 // prefix and no NLRI bytes. We do not need to fully decode
-                // the (possibly labelled) NLRI — just check the length.
+                // the (possibly labelled) NLRI - just check the length.
                 if attr.value.len() == 3 && u.attributes.len() == 1 {
                     let fam = NlriFamily {
                         afi: u16::from_be_bytes([attr.value[0], attr.value[1]]),
@@ -2456,12 +2452,12 @@ impl BgpPeer {
                     actions.push(BgpAction::EndOfRib(fam));
                 }
             } else if u.attributes.is_empty() && self.cfg.ipv4_unicast_active() {
-                // RFC 4724 §4: an empty UPDATE is the End-of-RIB marker for
-                // IPv4 unicast (the implicit family). Only emit it when
-                // IPv4 unicast is active for this peer (FRR `bgp default
-                // ipv4-unicast` semantics) — a peer that is not
-                // activated for IPv4 unicast must not signal convergence
-                // for it.
+                // RFC 4724 section 4: an empty UPDATE is the End-of-RIB marker
+                // for IPv4 unicast (the implicit family). Only emit it when
+                // IPv4 unicast is active for this peer (FRR
+                // `bgp default ipv4-unicast` semantics) - a peer that is not
+                // activated for IPv4 unicast must not signal convergence for
+                // it.
                 actions.push(BgpAction::EndOfRib(NlriFamily::IPV4_UNICAST));
             }
         }
@@ -2469,8 +2465,8 @@ impl BgpPeer {
         let topo = self.cfg.compute_topology();
         // FRR `bgp_distance_apply` (bgpd/bgp_route.c) over
         // `lib/frrdistance.h`: a plain eBGP session's paths carry 20;
-        // iBGP — and a confederation session, whose `peer_sort` grades
-        // with the internal branch — carry 200. Without the split an
+        // iBGP - and a confederation session, whose `peer_sort` grades
+        // with the internal branch - carry 200. Without the split an
         // iBGP path outranks OSPF (110) and Babel (100) in a
         // cross-protocol comparison, the inverse of FRR in the common
         // "iBGP backup, OSPF primary" deployment.
@@ -2485,14 +2481,14 @@ impl BgpPeer {
             proto: u32::from(topo.role.is_internal()),
             peer: self.cfg.peer_id,
         };
-        // draft-ietf-idr-linklocal-capability-06 §3: a Link-Local-only
+        // draft-ietf-idr-linklocal-capability-06 section 3: a Link-Local-only
         // next hop is conformant when the capability was negotiated
         // (the draft's opt-in for a non-link-local transport) OR when
-        // the transport itself is link-local (RFC 2545 §3's
-        // directly-attached session — a link-local next-hop is
+        // the transport itself is link-local (RFC 2545 section 3's
+        // directly-attached session - a link-local next-hop is
         // resolvable there without any capability, the form BIRD and
         // FRR both accept on fe80:: sessions). Otherwise the receiver
-        // treats the route as withdrawn (RFC 7606 §2) rather than
+        // treats the route as withdrawn (RFC 7606 section 2) rather than
         // installing an fe80:: next hop that no forwarding lookup can
         // resolve.
         let link_local_ok = self.link_local_next_hop_allowed();
@@ -2500,7 +2496,7 @@ impl BgpPeer {
         // --- Withdrawals (IPv4 legacy section) ---
         // FRR `no bgp default ipv4-unicast`: a peer not activated
         // for IPv4 unicast must not have its legacy-section withdrawals
-        // processed — silently drop them (the peer should not be sending
+        // processed - silently drop them (the peer should not be sending
         // them in the first place, but we fail closed).
         if self.cfg.ipv4_unicast_active() {
             for w in &u.withdrawn {
@@ -2511,16 +2507,15 @@ impl BgpPeer {
             }
         }
 
-        // --- MP_UNREACH_NLRI withdrawals (RFC 4760 + RFC 8277) ---
-        // The plain MP_UNREACH decoder assumes NLRI is `<plen><prefix>`;
-        // an RFC 8277 withdrawal is `<plen><compatibility><prefix>` and
-        // carries no label stack (§2.4). Dispatch on the family read from
-        // the first 3 bytes of the attribute value so labelled families
-        // go through the labelled decoder only. A
-        // framing failure — an attribute shorter than its AFI/SAFI header,
-        // or IPv4/IPv6 NLRI entries that do not parse — leaves the NLRI
-        // unlocatable, so the session resets (RFC 7606 §5.3); a family the
-        // codec does not model keeps its old skip semantics.
+        // --- MP_UNREACH_NLRI withdrawals (RFC 4760 + RFC 8277) --- The plain
+        // MP_UNREACH decoder assumes NLRI is `<plen><prefix>`; an RFC 8277
+        // withdrawal is `<plen><compatibility><prefix>` and carries no label
+        // stack (section 2.4). Dispatch on the family read from the first 3
+        // bytes of the attribute value so labelled families go through the
+        // labelled decoder only. A framing failure - an attribute shorter than
+        // its AFI/SAFI header, or IPv4/IPv6 NLRI entries that do not parse -
+        // leaves the NLRI unlocatable, so the session resets (RFC 7606 section
+        // 5.3); a family the codec does not model keeps its old skip semantics.
         #[cfg(feature = "labeled_unicast")]
         if let Some(attr) = u.attributes.get(crate::path::AttrType::MpUnreachNlri) {
             if attr.value.len() < 3 {
@@ -2612,27 +2607,26 @@ impl BgpPeer {
         // Decoded once here: the treat-as-withdraw walk below and the
         // announcement path at the end consume the same result. A
         // framing failure returns the NOTIFICATION that resets the
-        // session (RFC 7606 §5.3/§7.11) — including on a salvaged
-        // message: RFC 7606 §3h applies the strongest approach, and a
+        // session (RFC 7606 section 5.3/section 7.11) - including on a salvaged
+        // message: RFC 7606 section 3h applies the strongest approach, and a
         // defective MP_REACH_NLRI outranks the attribute-list defect.
         let mp_reach = match self.decode_mp_reach(u) {
             Ok(d) => d,
             Err(n) => return (actions, Some(n)),
         };
 
-        // --- RFC 7606 §4: a codec-salvaged framing defect ---
-        // The attribute list could not be walked to its end, but the
-        // declared lengths located the NLRI (the codec checked that at
-        // least one reachable NLRI field exists, §3j/§5.2). Every route
-        // the message advertises is withdrawn; the value-level
-        // validation below is moot — the verdict is already the
-        // strongest an attribute can earn.
+        // --- RFC 7606 section 4: a codec-salvaged framing defect --- The
+        // attribute list could not be walked to its end, but the declared
+        // lengths located the NLRI (the codec checked that at least one
+        // reachable NLRI field exists, section 3j/section 5.2). Every route the
+        // message advertises is withdrawn; the value-level validation below is
+        // moot - the verdict is already the strongest an attribute can earn.
         if let Some(reason) = defect {
             actions.extend(self.treat_as_withdraw_actions(u, &mp_reach, reason));
             return (actions, None);
         }
 
-        // --- Attribute validation (RFC 4271 §6.3 / RFC 7606) ---
+        // --- Attribute validation (RFC 4271 section 6.3 / RFC 7606) ---
         // Flag conflicts, malformed values, unrecognized well-known
         // attributes and missing mandatory attributes are graded per
         // RFC 7606: the session survives, and either the defective
@@ -2641,7 +2635,7 @@ impl BgpPeer {
         let negotiated_asn4 = self.codec.asn4_active();
         let session = crate::update_error::UpdateSession {
             internal: topo.role.is_internal(),
-            // RFC 5065 §5.2: a neighboring member AS of the same
+            // RFC 5065 section 5.2: a neighboring member AS of the same
             // confederation may send LOCAL_PREF; the receive-side
             // validation accepts it through this flag.
             confederation: topo.role == PeerRole::ConfederationExternal,
@@ -2657,9 +2651,9 @@ impl BgpPeer {
 
         // --- Announcements ---
         // A valid announcement needs at least ORIGIN, AS_PATH and NEXT_HOP
-        // (RFC 4271 §6.3); the validation above has already handled a
-        // message that lacks them — every route it advertises was
-        // withdrawn (RFC 7606 §3d) and this code never runs for it.
+        // (RFC 4271 section 6.3); the validation above has already handled a
+        // message that lacks them - every route it advertises was
+        // withdrawn (RFC 7606 section 3d) and this code never runs for it.
         // The NEXT_HOP may live in the well-known attribute (IPv4) or in
         // MP_REACH_NLRI (RFC 4760 / RFC 8277); the per-family decoder
         // validated the body above.
@@ -2668,10 +2662,10 @@ impl BgpPeer {
         // always 4-byte-encoded (canonical form) so that downstream
         // consumers (best-path, safety net, egress) never have to guess the
         // wire width. AS4_PATH (RFC 6793 transition) is merged in per
-        // §4.2.3 (count comparison + leading-segment reconstruction) and
+        // section 4.2.3 (count comparison + leading-segment reconstruction) and
         // dropped.
         let mut normalized: PathAttributes = u.attributes.clone();
-        // RFC 7606 §2 "attribute discard": drop the attributes the
+        // RFC 7606 section 2 "attribute discard": drop the attributes the
         // validation condemned (LOCAL_PREF / ORIGINATOR_ID /
         // CLUSTER_LIST from an external peer, a malformed AGGREGATOR,
         // ATOMIC_AGGREGATE with a body, a malformed AS4_PATH).
@@ -2699,7 +2693,7 @@ impl BgpPeer {
             normalized.remove(ty);
         }
 
-        // Route-reflection loop detection (RFC 4456 §8). A route that
+        // Route-reflection loop detection (RFC 4456 section 8). A route that
         // carries the local BGP Identifier as ORIGINATOR_ID, or a
         // CLUSTER_LIST that already contains the local cluster id,
         // has looped back and must not be installed. The routes the
@@ -2712,7 +2706,7 @@ impl BgpPeer {
             actions.extend(self.treat_as_withdraw_actions(
                 u,
                 &mp_reach,
-                "ORIGINATOR_ID matches the local BGP Identifier (RFC 4456 §8)",
+                "ORIGINATOR_ID matches the local BGP Identifier (RFC 4456 section 8)",
             ));
             return (actions, None);
         }
@@ -2729,25 +2723,25 @@ impl BgpPeer {
                 actions.extend(self.treat_as_withdraw_actions(
                     u,
                     &mp_reach,
-                    "CLUSTER_LIST contains the local cluster id (RFC 4456 §8)",
+                    "CLUSTER_LIST contains the local cluster id (RFC 4456 section 8)",
                 ));
                 return (actions, None);
             }
         }
 
-        // OTC ingress (RFC 9234 §5 rules 1-3). Rule 1: OTC from a
+        // OTC ingress (RFC 9234 section 5 rules 1-3). Rule 1: OTC from a
         // customer or an RS-client is a route leak. Rule 2: OTC from a
         // peer whose value is not the peer's own AS is a route leak.
         // A leak makes every route the message advertises ineligible
-        // (§3), handled the same way the reflection loop above is: the
+        // (section 3), handled the same way the reflection loop above is: the
         // advertised routes are withdrawn while the session stays up.
         // Rule 3: a route from a provider, a peer or an RS without OTC
         // is tagged with the remote AS, so downstream speakers see the
         // marking point. A session without a configured role (Unset)
         // passes every route unchanged.
         //
-        // §5's final paragraph scopes the procedures to the unicast
-        // IPv4/IPv6 families — the family this UPDATE advertises in:
+        // section 5's final paragraph scopes the procedures to the unicast
+        // IPv4/IPv6 families - the family this UPDATE advertises in:
         // the MP_REACH family when it carries one, the legacy NLRI
         // field's IPv4 unicast otherwise. A labelled-unicast or
         // unsupported-family message never trips the rules. BIRD gates
@@ -2774,7 +2768,7 @@ impl BgpPeer {
                     actions.extend(self.treat_as_withdraw_actions(
                         u,
                         &mp_reach,
-                        "OTC route leak on receipt (RFC 9234 §5 ingress rules)",
+                        "OTC route leak on receipt (RFC 9234 section 5 ingress rules)",
                     ));
                     return (actions, None);
                 }
@@ -2790,16 +2784,16 @@ impl BgpPeer {
             }
         }
 
-        // Exchange plane ingress (feature `exchange-plane`): take
-        // over the wire attribute (type 251) before the bag is normalized
-        // into route state. When the plane is active on this session the
-        // records are verified (nonce echo → sequence → tag, design §6)
-        // and parked in the private record store so the router can expose
-        // the scope-1 classes and egress can re-sign the provenance
-        // chain (design §7). When the plane is inactive the attribute is
-        // left in the bag as unknown optional-transitive forwarding
-        // material — the §5.3 relay pass below marks it Partial, exactly
-        // like any other attribute this session does not understand.
+        // Exchange plane ingress (feature `exchange-plane`): take over the wire
+        // attribute (type 251) before the bag is normalized into route state.
+        // When the plane is active on this session the records are verified
+        // (nonce echo -> sequence -> tag, design section 6) and parked in the
+        // private record store so the router can expose the scope-1 classes and
+        // egress can re-sign the provenance chain (design section 7). When the
+        // plane is inactive the attribute is left in the bag as unknown
+        // optional-transitive forwarding material - the section 5.3 relay pass
+        // below marks it Partial, exactly like any other attribute this session
+        // does not understand.
         #[cfg(feature = "exchange-plane")]
         {
             let wire = normalized.remove(AttrType::Other(
@@ -2810,12 +2804,12 @@ impl BgpPeer {
             }
         }
 
-        // RFC 4271 §5.3 relay processing for unknown optional attributes:
-        // a transitive attribute this speaker does not interpret is
+        // RFC 4271 section 5.3 relay processing for unknown optional
+        // attributes: a transitive attribute this speaker does not interpret is
         // forwarded with the Partial bit set; an optional NON-transitive
-        // attribute is never propagated (locally significant to the
-        // peering). Without this the bag would silently re-emit received
-        // unknown attributes with their original flags.
+        // attribute is never propagated (locally significant to the peering).
+        // Without this the bag would silently re-emit received unknown
+        // attributes with their original flags.
         let unknown_non_transitive: Vec<AttrType> = normalized
             .iter_mut()
             .filter_map(|a| {
@@ -2835,10 +2829,10 @@ impl BgpPeer {
         }
 
         let wire_path = normalized.as_path_wire(negotiated_asn4);
-        // RFC 6793 §4.1: between NEW speakers (the capability negotiated
+        // RFC 6793 section 4.1: between NEW speakers (the capability negotiated
         // both ways) AS4_PATH MUST NOT be carried, and one that arrives
         // anyway is discarded while processing continues. Only a session
-        // that downgraded to the 2-byte width reconciles per §4.2.3 —
+        // that downgraded to the 2-byte width reconciles per section 4.2.3 -
         // there the AS4_PATH is the authoritative tail of the path.
         let as4 = if negotiated_asn4 {
             None
@@ -2858,18 +2852,18 @@ impl BgpPeer {
             ));
         }
 
-        // RFC 6793 §4.1/§4.2.3: AGGREGATOR / AS4_AGGREGATOR
+        // RFC 6793 section 4.1/section 4.2.3: AGGREGATOR / AS4_AGGREGATOR
         // normalization. The canonical bag carries the aggregating
-        // node once, as the four-octet AGGREGATOR (8-byte body) —
+        // node once, as the four-octet AGGREGATOR (8-byte body) -
         // egress re-encodes it at the session's width, exactly the
         // shape the AS_PATH handling above established.
         if negotiated_asn4 {
-            // §4.1: between NEW speakers AS4_AGGREGATOR must not be
+            // section 4.1: between NEW speakers AS4_AGGREGATOR must not be
             // carried; one that arrives anyway is discarded while
             // processing continues.
             normalized.remove(AttrType::As4Aggregator);
         } else if let Some(as4_agg) = normalized.as4_aggregator() {
-            // §4.2.3, from an OLD speaker: when both attributes
+            // section 4.2.3, from an OLD speaker: when both attributes
             // arrive and the AGGREGATOR's AS is AS_TRANS, the
             // AS4_AGGREGATOR is the authoritative aggregating node;
             // otherwise the AS4_AGGREGATOR is ignored.
@@ -2900,11 +2894,11 @@ impl BgpPeer {
             }
         }
 
-        // RFC 5065 §5: AS_CONFED_SEQUENCE / AS_CONFED_SET segments are
+        // RFC 5065 section 5: AS_CONFED_SEQUENCE / AS_CONFED_SET segments are
         // valid only between members of the same confederation. A peer
         // that is not a member of the local confederation (including the
         // no-confederation case) MUST NOT send them; receiving them is a
-        // malformed AS_PATH, handled the RFC 7606 §7.2 way: every route
+        // malformed AS_PATH, handled the RFC 7606 section 7.2 way: every route
         // the message advertises is withdrawn while the session stays
         // up, so the log is the operator's trace to the peer.
         let confed_peer = self
@@ -2917,13 +2911,13 @@ impl BgpPeer {
             actions.extend(self.treat_as_withdraw_actions(
                 u,
                 &mp_reach,
-                "AS_PATH carries AS_CONFED_* segments from a non-confederation peer (RFC 5065 §5)",
+                "AS_PATH carries AS_CONFED_* segments from a non-confederation peer (RFC 5065 section 5)",
             ));
             return (actions, None);
         }
 
         // One conversion serves every NLRI the UPDATE advertises:
-        // RFC 4271 §4.3 packs one attribute set and a list of
+        // RFC 4271 section 4.3 packs one attribute set and a list of
         // destinations into each message, and every destination
         // describes a route carrying that same set. The per-NLRI
         // clone deep-copied the whole bag once per prefix, so a
@@ -2955,7 +2949,7 @@ impl BgpPeer {
         // IPv4 NLRI: NEXT_HOP from the well-known attribute.
         // FRR `no bgp default ipv4-unicast`: a peer not activated
         // for IPv4 unicast must not have its legacy-section NLRI installed
-        // — silently drop the entries (the peer should not be sending
+        // - silently drop the entries (the peer should not be sending
         // them, but failing closed is the safe posture).
         if !u.nlri.is_empty() && self.cfg.ipv4_unicast_active() {
             let nh = u.attributes.next_hop().map(|n| n.to_ip());
@@ -2971,7 +2965,7 @@ impl BgpPeer {
         }
 
         // MP_REACH_NLRI (RFC 4760 + RFC 8277): family + next-hop from the
-        // attribute, decoded once above (`mp_reach`) — an RFC 7606 framing
+        // attribute, decoded once above (`mp_reach`) - an RFC 7606 framing
         // failure has already reset the session, and a family the codec
         // does not model skips its routes here (with a log below, so the
         // skip is visible). For labelled families the NLRI carries a
@@ -2983,7 +2977,7 @@ impl BgpPeer {
             MpReachDecoded::Unsupported => {
                 // A family the codec does not model (AFI/SAFI outside
                 // the decode set): the routes are skipped, and a log
-                // names the family — an operator whose peer speaks e.g.
+                // names the family - an operator whose peer speaks e.g.
                 // Flowspec on the same session sees why those routes
                 // never reach the RIB.
                 if let Some(attr) = u.attributes.get(AttrType::MpReachNlri) {
@@ -2999,10 +2993,10 @@ impl BgpPeer {
                 }
             }
             MpReachDecoded::Plain(mp) => {
-                // RFC 4760 §8 ingress gate: the egress side refuses to
+                // RFC 4760 section 8 ingress gate: the egress side refuses to
                 // advertise a family the session does not carry
                 // (`update_family_active`), and ingress consults the same
-                // gate — a peer that never negotiated IPv6 must not have
+                // gate - a peer that never negotiated IPv6 must not have
                 // its IPv6 routes injected into the RIB. BIRD discards
                 // routes a family without a channel advertises; FRR
                 // ignores them with a log. The routes are skipped (not
@@ -3011,7 +3005,7 @@ impl BgpPeer {
                 if !self.update_family_active(mp.family) {
                     actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
                         "bgp: peer {}: UPDATE for family {}/{} the session does \
-                         not carry (RFC 4760 §8); {} route(s) skipped",
+                         not carry (RFC 4760 section 8); {} route(s) skipped",
                         self.cfg.peer_as,
                         mp.family.afi,
                         mp.family.safi,
@@ -3021,13 +3015,13 @@ impl BgpPeer {
                 }
                 let nh = mp_next_hop_to_ip(&mp.next_hop);
                 let link_local_only = matches!(mp.next_hop, crate::path::MpNextHop::V6LinkLocal(_));
-                // RFC 8950 §4: an IPv6 next hop for IPv4 unicast NLRI is
+                // RFC 8950 section 4: an IPv6 next hop for IPv4 unicast NLRI is
                 // usable only when both speakers advertised the Extended
                 // Next-Hop tuple (1, 1, 2) in OPEN. A peer that never
                 // negotiated it must not have its IPv4 routes resolve over
-                // an IPv6 address — every route the attribute advertises
+                // an IPv6 address - every route the attribute advertises
                 // is withdrawn while the session stays up (the RFC 7606
-                // §2 posture BIRD's "mismatched AF" WITHDRAW takes; the
+                // section 2 posture BIRD's "mismatched AF" WITHDRAW takes; the
                 // codec accepts the wire form so inspection surfaces keep
                 // working).
                 let enh_ok = if mp.family == NlriFamily::IPV4_UNICAST
@@ -3046,14 +3040,14 @@ impl BgpPeer {
                     actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
                         "bgp: peer {}: UPDATE treated as withdraw (RFC 7606): \
                          IPv6 next hop for IPv4 NLRI without the Extended \
-                         Next-Hop capability (RFC 8950 §4)",
+                         Next-Hop capability (RFC 8950 section 4)",
                         self.cfg.peer_as
                     ))));
                 }
-                // RFC 4271 §6.3: a next hop that is not a valid IPv4
-                // host address (0.0.0.0/8, 224.0.0.0/4 — see
+                // RFC 4271 section 6.3: a next hop that is not a valid IPv4
+                // host address (0.0.0.0/8, 224.0.0.0/4 - see
                 // `is_martian_v4` for the set) is the Invalid NEXT_HOP
-                // case RFC 7606 §5.2(e) reclassifies to
+                // case RFC 7606 section 5.2(e) reclassifies to
                 // treat-as-withdraw: every route the attribute
                 // advertises is withdrawn while the session stays up.
                 let martian = match &mp.next_hop {
@@ -3067,7 +3061,7 @@ impl BgpPeer {
                     actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
                         "bgp: peer {}: UPDATE treated as withdraw (RFC 7606): \
                          MP_REACH_NLRI next hop {} is not a valid IPv4 host \
-                         address (RFC 4271 §6.3)",
+                         address (RFC 4271 section 6.3)",
                         self.cfg.peer_as,
                         lr_core::addr::IpAddr::V4(*a),
                     ))));
@@ -3085,13 +3079,13 @@ impl BgpPeer {
             }
             #[cfg(feature = "labeled_unicast")]
             MpReachDecoded::Labeled(family, mp_nh, entries) => {
-                // The same RFC 4760 §8 ingress gate as the plain arm —
+                // The same RFC 4760 section 8 ingress gate as the plain arm -
                 // the labelled families (RFC 8277) are Multiprotocol
                 // families and ride the same capability negotiation.
                 if !self.update_family_active(*family) {
                     actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
                         "bgp: peer {}: UPDATE for family {}/{} the session does \
-                         not carry (RFC 4760 §8); {} route(s) skipped",
+                         not carry (RFC 4760 section 8); {} route(s) skipped",
                         self.cfg.peer_as,
                         family.afi,
                         family.safi,
@@ -3101,9 +3095,9 @@ impl BgpPeer {
                 }
                 let nh = mp_next_hop_to_ip(mp_nh);
                 let link_local_only = matches!(mp_nh, crate::path::MpNextHop::V6LinkLocal(_));
-                // RFC 4271 §6.3 via RFC 7606 §5.2(e), the labelled arm's
-                // twin of the plain arm's guard: a martian IPv4 next
-                // hop withdraws the message's routes.
+                // RFC 4271 section 6.3 via RFC 7606 section 5.2(e), the
+                // labelled arm's twin of the plain arm's guard: a martian IPv4
+                // next hop withdraws the message's routes.
                 let martian = match mp_nh {
                     crate::path::MpNextHop::V4(a) => crate::path::is_martian_v4(a),
                     _ => false,
@@ -3115,7 +3109,7 @@ impl BgpPeer {
                     actions.push(BgpAction::Emit(lr_core::event::Event::Log(format!(
                         "bgp: peer {}: UPDATE treated as withdraw (RFC 7606): \
                          labelled MP_REACH_NLRI next hop {} is not a valid \
-                         IPv4 host address (RFC 4271 §6.3)",
+                         IPv4 host address (RFC 4271 section 6.3)",
                         self.cfg.peer_as,
                         lr_core::addr::IpAddr::V4(*a),
                     ))));
@@ -3129,7 +3123,7 @@ impl BgpPeer {
                         continue;
                     }
                     // RFC 8277: every entry carries its own label stack,
-                    // so the shared bag forks per entry — one copy-on-write
+                    // so the shared bag forks per entry - one copy-on-write
                     // copy of the map, then the stack's attribute rides in
                     // the entry's own bag.
                     let mut attrs = shared.clone();
@@ -3158,20 +3152,20 @@ impl BgpPeer {
         (actions, None)
     }
 
-    /// Decode the MP_REACH_NLRI attribute (RFC 4760 §3; RFC 8277 §3 for
-    /// the labelled families). `Err` carries the NOTIFICATION that
-    /// resets the session: an attribute too short for its fixed
-    /// AFI/SAFI/next-hop header, a next-hop length that runs past the
-    /// attribute, or an IPv4/IPv6 family whose NLRI entries do not
-    /// parse all leave the NLRI unlocatable (RFC 7606 §5.3, §7.11).
+    /// Decode the MP_REACH_NLRI attribute (RFC 4760 section 3; RFC 8277 section
+    /// 3 for the labelled families). `Err` carries the NOTIFICATION that resets
+    /// the session: an attribute too short for its fixed AFI/SAFI/next-hop
+    /// header, a next-hop length that runs past the attribute, or an IPv4/IPv6
+    /// family whose NLRI entries do not parse all leave the NLRI unlocatable
+    /// (RFC 7606 section 5.3, section 7.11).
     fn decode_mp_reach(&self, u: &Update) -> Result<MpReachDecoded, BgpNotification> {
         let Some(attr) = u.attributes.get(AttrType::MpReachNlri) else {
             return Ok(MpReachDecoded::Absent);
         };
-        // RFC 7606 §5.3: an MP_REACH_NLRI shorter than its fixed header
+        // RFC 7606 section 5.3: an MP_REACH_NLRI shorter than its fixed header
         // (2 AFI + 1 SAFI + 1 next-hop length + 1 reserved), or one whose
         // next-hop length runs past the end of the attribute, is
-        // incorrect — session reset.
+        // incorrect - session reset.
         if attr.value.len() < 5 || attr.value[3] as usize + 5 > attr.value.len() {
             return Err(malformed_attribute_list("MP_REACH_NLRI framing error"));
         }
@@ -3204,11 +3198,11 @@ impl BgpPeer {
         }
     }
 
-    /// An RFC 7606 §2 "treat-as-withdraw" walk: every route the message
-    /// advertises — the legacy IPv4 NLRI section and the MP_REACH_NLRI
-    /// attribute alike — is withdrawn from the Adj-RIB-In while the
+    /// An RFC 7606 section 2 "treat-as-withdraw" walk: every route the message
+    /// advertises - the legacy IPv4 NLRI section and the MP_REACH_NLRI
+    /// attribute alike - is withdrawn from the Adj-RIB-In while the
     /// session stays up. Withdrawals the message itself lists are
-    /// processed by the caller before this runs. RFC 7606 §6 asks for
+    /// processed by the caller before this runs. RFC 7606 section 6 asks for
     /// a log naming the defect; it rides the returned actions.
     fn treat_as_withdraw_actions(
         &self,
@@ -3273,8 +3267,8 @@ enum MpReachDecoded {
     ),
 }
 
-/// The RFC 4271 §6.3 Malformed Attribute List NOTIFICATION used for the
-/// MP framing failures (RFC 7606 §5.3): the attribute data a
+/// The RFC 4271 section 6.3 Malformed Attribute List NOTIFICATION used for the
+/// MP framing failures (RFC 7606 section 5.3): the attribute data a
 /// treat-as-withdraw walk needs can no longer be located, so the
 /// session resets. The reason text rides the Data field for
 /// diagnostics.
@@ -3316,7 +3310,7 @@ impl StateMachine for BgpPeer {
                 BgpAction::Emit(ev) => Action::EmitEvent(ev),
                 BgpAction::InstallRoute(r) => Action::InstallRoute(r),
                 BgpAction::WithdrawRoute { key, path_id } => Action::WithdrawRoute { key, path_id },
-                // RFC 2918 §2 ROUTE-REFRESH: the daemon consumes this
+                // RFC 2918 section 2 ROUTE-REFRESH: the daemon consumes this
                 // through `BgpAction` directly (router-aware path) and
                 // re-announces the requested family to the peer; a
                 // trait-only embedder that drives `BgpPeer` through the
@@ -3333,7 +3327,7 @@ impl StateMachine for BgpPeer {
                         family,
                     })
                 }
-                // RFC 4724 §4 End-of-RIB: same shape — the daemon
+                // RFC 4724 section 4 End-of-RIB: same shape - the daemon
                 // consumes `BgpAction::EndOfRib` directly to advance
                 // retention tracking; a trait-only embedder would
                 // otherwise see `Action::None`. Surface it as a structured
@@ -3343,8 +3337,8 @@ impl StateMachine for BgpPeer {
                     session: self.cfg.peer_id,
                     family,
                 }),
-                // RFC 7313 §3.2 BoRR: same shape as the
-                // RouteRefreshRequested / EndOfRib mappings — the
+                // RFC 7313 section 3.2 BoRR: same shape as the
+                // RouteRefreshRequested / EndOfRib mappings - the
                 // daemon consumes `BgpAction::BeginOfRouteRefresh`
                 // directly (router-aware path); a trait-only
                 // embedder that drives `BgpPeer` through the
@@ -3360,7 +3354,7 @@ impl StateMachine for BgpPeer {
                         family,
                     })
                 }
-                // RFC 5291 §4 ORF entries carry `lr-bgp`-specific types
+                // RFC 5291 section 4 ORF entries carry `lr-bgp`-specific types
                 // (`OrfList` / `AddressPrefixOrf`) that the small,
                 // string-friendly `lr_core::event::Event` surface does
                 // not model. Router-aware embedders (the daemon, the

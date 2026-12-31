@@ -1,4 +1,4 @@
-//! LDP discovery: Hello adjacencies (RFC 5036 §1.5.2, §3.5.2.1).
+//! LDP discovery: Hello adjacencies (RFC 5036 section 1.5.2, section 3.5.2.1).
 //!
 //! Hellos create and refresh Hello adjacencies. Each adjacency binds a
 //! peer label space to a transport address, negotiates the hold time
@@ -7,7 +7,7 @@
 //! and expires when no Hello arrives within the negotiated hold time.
 //! When an R=1 targeted Hello is received and the local speaker is
 //! configured to accept targeted Hellos, periodic targeted Hellos are
-//! sent back to the source (§3.5.2.1, extended discovery).
+//! sent back to the source (section 3.5.2.1, extended discovery).
 //!
 //! No I/O happens here: the embedder feeds received Hellos in via
 //! [`LdpDiscovery::feed_hello`], drains outbound Hellos via
@@ -30,7 +30,7 @@ pub enum DiscoveryKind {
     Targeted,
 }
 
-/// A Hello adjacency (§1.5.2): one per (peer label space, discovery
+/// A Hello adjacency (section 1.5.2): one per (peer label space, discovery
 /// kind, source pair).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HelloAdjacency {
@@ -41,7 +41,7 @@ pub struct HelloAdjacency {
     pub source: IpAddr,
     /// The transport address the peer advertises for its TCP endpoint
     /// (Transport Address TLV of the Hello's own address family per
-    /// RFC 7552 §6.1, falling back to the Hello source).
+    /// RFC 7552 section 6.1, falling back to the Hello source).
     pub transport_addr: IpAddr,
     /// The negotiated hold time.
     pub hold_time: Duration,
@@ -49,10 +49,10 @@ pub struct HelloAdjacency {
     pub last_seen: Instant,
     /// The peer's Configuration Sequence Number, when sent.
     pub config_seq: Option<u32>,
-    /// The RFC 7552 §6.1.1 Dual-Stack capability the peer advertises
+    /// The RFC 7552 section 6.1.1 Dual-Stack capability the peer advertises
     /// in these Hellos, when present. `None` on none: a peer heard in
     /// both address families without this capability is a
-    /// noncompliant dual-stack neighbor (§6.1.1 rule 3c) and must not
+    /// noncompliant dual-stack neighbor (section 6.1.1 rule 3c) and must not
     /// get a session.
     pub dual_stack: Option<TransportPreference>,
 }
@@ -62,7 +62,7 @@ pub struct HelloAdjacency {
 pub enum DiscoveryEvent {
     /// A new Hello adjacency was created.
     AdjacencyUp(HelloAdjacency),
-    /// A Hello adjacency expired (hold timer, §3.5.2.1).
+    /// A Hello adjacency expired (hold timer, section 3.5.2.1).
     AdjacencyDown {
         peer_id: LdpId,
         kind: DiscoveryKind,
@@ -72,7 +72,7 @@ pub enum DiscoveryEvent {
     /// (R=1) and we accepted: respond in kind.
     TargetedHelloRequested { source: IpAddr, peer_id: LdpId },
     /// A Hello was discarded: the embedder should log it. Reasons are
-    /// the RFC 7552 §6.1.1 checks (preference mismatch, capability
+    /// the RFC 7552 section 6.1.1 checks (preference mismatch, capability
     /// inconsistency).
     HelloDiscarded {
         peer_id: LdpId,
@@ -85,8 +85,8 @@ pub enum DiscoveryEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutgoingHello {
     /// Destination address (unicast for targeted; the multicast group
-    /// for link discovery is the embedder's choice — 224.0.0.2 /
-    /// ff02::2 with TTL 1 per §3.5.2 — fed back through
+    /// for link discovery is the embedder's choice - 224.0.0.2 /
+    /// ff02::2 with TTL 1 per section 3.5.2 - fed back through
     /// [`LdpDiscovery::feed_hello`] on receipt).
     pub dest: IpAddr,
     pub message: LdpMessage,
@@ -101,23 +101,23 @@ pub struct LdpDiscoveryConfig {
     /// endpoint).
     pub transport_addr: IpAddr,
     /// The IPv6 transport address advertised in IPv6 Hellos (RFC
-    /// 7552 §6.1 rule 5: a global unicast address, preferred over
+    /// 7552 section 6.1 rule 5: a global unicast address, preferred over
     /// unique-local or link-local). `None` = single-stack IPv4
     /// speaker.
     pub transport_addr_v6: Option<IpAddr>,
-    /// The §6.1.1 transport-connection preference sent in the
+    /// The section 6.1.1 transport-connection preference sent in the
     /// Dual-Stack capability (only carried by dual-stack speakers).
     /// The RFC default is LDPoIPv6.
     pub prefer_ipv6: bool,
-    /// Proposed Link Hello hold time (0 → 15 s default).
+    /// Proposed Link Hello hold time (0 -> 15 s default).
     pub link_hello_hold: u16,
-    /// Proposed Targeted Hello hold time (0 → 45 s default).
+    /// Proposed Targeted Hello hold time (0 -> 45 s default).
     pub targeted_hello_hold: u16,
     /// Peers to which periodic targeted Hellos are sent.
     pub targeted_peers: Vec<IpAddr>,
     /// Whether targeted Hellos from *unconfigured* sources are
     /// accepted (and answered when they carry R=1). A source named in
-    /// `targeted_peers` is always accepted — FRR's model, where
+    /// `targeted_peers` is always accepted - FRR's model, where
     /// `mpls ldp neighbor <addr> targeted` needs no additional
     /// switch while `mpls ldp targeted-hello accept` opts in to any
     /// source. Defaults to off: a forged targeted Hello must not
@@ -187,7 +187,7 @@ impl LdpDiscovery {
     }
 
     /// Find the adjacency binding a peer label space to a transport
-    /// address (the §2.5.3 passive-role adjacency match).
+    /// address (the section 2.5.3 passive-role adjacency match).
     pub fn adjacency_for_peer(&self, peer_id: LdpId) -> Option<&HelloAdjacency> {
         self.adjacencies.iter().find(|a| a.peer_id == peer_id)
     }
@@ -222,10 +222,10 @@ impl LdpDiscovery {
         source: IpAddr,
     ) -> Vec<DiscoveryEvent> {
         let mut events = Vec::new();
-        // Acceptability (§3.5.2.1): targeted Hellos are accepted from
+        // Acceptability (section 3.5.2.1): targeted Hellos are accepted from
         // a configured targeted peer, and from any source only when
         // `accept_targeted` is on (FRR's `mpls ldp targeted-hello
-        // accept`, off by default — an unconfigured source needs the
+        // accept`, off by default - an unconfigured source needs the
         // operator's explicit opt-in); link Hellos are acceptable on
         // label-switching interfaces, which the embedder filters
         // before feeding us.
@@ -240,7 +240,7 @@ impl LdpDiscovery {
         } else {
             DiscoveryKind::Link
         };
-        // RFC 7552 §6.1.1: a dual-stack LSR MUST check the Dual-Stack
+        // RFC 7552 section 6.1.1: a dual-stack LSR MUST check the Dual-Stack
         // capability in received Hellos. When the local speaker is
         // dual-stack for this peer, a capability whose preference does
         // not match (or is not recognized) means the Hello MUST be
@@ -256,14 +256,14 @@ impl LdpDiscovery {
                 return events;
             }
         }
-        // Transport address (§3.5.2.1 + RFC 7552 §6.1): only the TLV
-        // of the carrying packet's family counts; fall back to the UDP
+        // Transport address (section 3.5.2.1 + RFC 7552 section 6.1): only the
+        // TLV of the carrying packet's family counts; fall back to the UDP
         // source when none was carried.
         let transport_addr = hello
             .transport_addr_for(&source)
             .map(|t| t.0)
             .unwrap_or(source);
-        // Negotiate the hold time per §3.5.2: the minimum of the two
+        // Negotiate the hold time per section 3.5.2: the minimum of the two
         // proposals, where a 0 proposal selects the default for the
         // Hello type (15 s link / 45 s targeted) and 0xffff proposes
         // effectively infinite.
@@ -280,7 +280,7 @@ impl LdpDiscovery {
             .iter_mut()
             .find(|a| a.peer_id == pdu.sender && a.kind == kind && a.source == source)
         {
-            // Restart the hold timer (§3.5.2.1 step 3).
+            // Restart the hold timer (section 3.5.2.1 step 3).
             adj.last_seen = now;
             adj.transport_addr = transport_addr;
             adj.hold_time = hold;
@@ -312,7 +312,7 @@ impl LdpDiscovery {
             self.adjacencies.push(adjacency.clone());
             events.push(DiscoveryEvent::AdjacencyUp(adjacency));
         }
-        // R=1: request to receive targeted Hellos back (§3.5.2.1).
+        // R=1: request to receive targeted Hellos back (section 3.5.2.1).
         if hello.params.request_targeted
             && kind == DiscoveryKind::Targeted
             && !self.targeted_targets.iter().any(|(t, _)| *t == source)
@@ -340,7 +340,7 @@ impl LdpDiscovery {
     /// Advance timers: expire adjacencies and schedule due Hellos.
     pub fn tick(&mut self, now: Instant) -> Vec<DiscoveryEvent> {
         let mut events = Vec::new();
-        // Expiry (§3.5.2.1): discard adjacencies whose hold timer ran
+        // Expiry (section 3.5.2.1): discard adjacencies whose hold timer ran
         // out.
         let expired: Vec<HelloAdjacency> = self
             .adjacencies
@@ -362,7 +362,7 @@ impl LdpDiscovery {
                 self.targeted_targets.retain(|(t, _)| *t != adj.source);
             }
         }
-        // Outbound targeted Hellos: every hold/3 (§3.5.2.1 recommends
+        // Outbound targeted Hellos: every hold/3 (section 3.5.2.1 recommends
         // at most one third of the hold time between Hellos). The
         // cadence follows the effective hold time a 0 proposal
         // stands for, not the raw 0.
@@ -383,7 +383,7 @@ impl LdpDiscovery {
                 entry.1 = Some(now);
             }
             // Per-family transport TLV + the dual-stack capability;
-            // None = no local address in the target's family (skip —
+            // None = no local address in the target's family (skip -
             // the embedder should not have us targeted over an AF it
             // did not configure).
             if let Some(message) = self.build_hello(&target, true) {
@@ -403,7 +403,7 @@ impl LdpDiscovery {
 
     /// Milliseconds from `now` until the earliest timer discovery
     /// services fires: adjacency expiry (`last_seen` plus the
-    /// negotiated hold time, §3.5.2.1) and the targeted-Hello cadence
+    /// negotiated hold time, section 3.5.2.1) and the targeted-Hello cadence
     /// (hold/3 per target). A target never sent a Hello for is due
     /// immediately. `None` when nothing is scheduled. A value already
     /// elapsed is reported as 0. The embedder's event loop sleeps
@@ -438,12 +438,12 @@ impl LdpDiscovery {
 
     /// Whether the local speaker runs dual-stack LDP (both transport
     /// addresses configured). Dual-stack LSRs carry the RFC 7552
-    /// §6.1.1 Dual-Stack capability in every Hello.
+    /// section 6.1.1 Dual-Stack capability in every Hello.
     fn is_dual_stack(&self) -> bool {
         self.cfg.transport_addr_v6.is_some()
     }
 
-    /// The local §6.1.1 transport-connection preference.
+    /// The local section 6.1.1 transport-connection preference.
     fn local_preference(&self) -> TransportPreference {
         if self.cfg.prefer_ipv6 {
             TransportPreference::Ipv6
@@ -453,9 +453,9 @@ impl LdpDiscovery {
     }
 
     /// The transport address of `dest`'s address family (RFC 7552
-    /// §6.1 rule 1: a Hello carries only the transport address of its
+    /// section 6.1 rule 1: a Hello carries only the transport address of its
     /// own family). The primary `transport_addr` serves its own
-    /// family — a speaker may legitimately be IPv6-only with only
+    /// family - a speaker may legitimately be IPv6-only with only
     /// that field set. `None` = the speaker has no address in that
     /// family and must not originate the Hello.
     fn transport_for_af(&self, dest: &IpAddr) -> Option<TransportAddress> {
@@ -463,8 +463,8 @@ impl LdpDiscovery {
             .map(TransportAddress)
     }
 
-    /// The local transport address of one address family — the value
-    /// every §2.5.2 role decision compares against the peer's
+    /// The local transport address of one address family - the value
+    /// every section 2.5.2 role decision compares against the peer's
     /// advertised transport address, on both the dialling side
     /// (`LdpEngine::establish_sessions`) and the accepting side
     /// (`LdpEngine::handle_session_pdu`).
@@ -486,12 +486,12 @@ impl LdpDiscovery {
     }
 
     /// Build one Hello message for `dest`, with the family-correct
-    /// transport address TLV and — on dual-stack speakers — the RFC
-    /// 7552 §6.1.1 Dual-Stack capability.
+    /// transport address TLV and - on dual-stack speakers - the RFC
+    /// 7552 section 6.1.1 Dual-Stack capability.
     ///
-    /// The R bit (§3.5.2, "Request Send Targeted Hellos") is set on
-    /// the Hellos of *initiated* extended discovery — the configured
-    /// `targeted_peers` — because "an LSR initiating Extended
+    /// The R bit (section 3.5.2, "Request Send Targeted Hellos") is set on
+    /// the Hellos of *initiated* extended discovery - the configured
+    /// `targeted_peers` - because "an LSR initiating Extended
     /// Discovery sets R to 1"; a Hello answered toward a received
     /// request carries R=0 (the requester already sends its own).
     /// FRR flags the same subset (`send_hello`:
@@ -538,7 +538,7 @@ impl LdpDiscovery {
         id
     }
 
-    /// The §3.5.2 default hold time for a Hello type: 15 seconds for
+    /// The section 3.5.2 default hold time for a Hello type: 15 seconds for
     /// Link Hellos, 45 seconds for Targeted Hellos (the value a
     /// proposal of 0 selects).
     fn default_hold(kind: DiscoveryKind) -> u16 {
@@ -548,7 +548,7 @@ impl LdpDiscovery {
         }
     }
 
-    /// Resolve one §3.5.2 hold-time proposal: a value of 0 selects
+    /// Resolve one section 3.5.2 hold-time proposal: a value of 0 selects
     /// the default for the Hello type, any other value stands for
     /// itself (0xffff = effectively infinite).
     fn resolved_hold(kind: DiscoveryKind, proposal: u16) -> Duration {
@@ -560,7 +560,7 @@ impl LdpDiscovery {
         Duration::from_secs(secs as u64)
     }
 
-    /// Negotiate the adjacency hold time per §3.5.2: "The hold time
+    /// Negotiate the adjacency hold time per section 3.5.2: "The hold time
     /// used is the minimum of the hold times proposed in their Hellos.
     /// A value of 0 means use the default, which is 15 seconds for
     /// Link Hellos and 45 seconds for Targeted Hellos. A value of

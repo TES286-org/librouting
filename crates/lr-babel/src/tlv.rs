@@ -1,15 +1,15 @@
-//! Babel TLV envelope (RFC 8966 §4.3).
+//! Babel TLV envelope (RFC 8966 section 4.3).
 //!
 //! Every TLV is `(type:1, length:1, value:0..)` except `Pad1` which is a
 //! single zero byte (no length, no value). Length does NOT include the
 //! type+length fields themselves.
 //!
 //! Type numbers follow the IANA "Babel TLV Types" registry (RFC 8966
-//! §4.6): 0–10 are the core TLVs, 11–12 are the RFC 7298 TLVs
-//! (superseded by RFC 8967), 13–15 are reserved, and 16–19 are the
+//! section 4.6): 0-10 are the core TLVs, 11-12 are the RFC 7298 TLVs
+//! (superseded by RFC 8967), 13-15 are reserved, and 16-19 are the
 //! RFC 8967 cryptographic TLVs (MAC, PC, Challenge Request, Challenge
 //! Reply). RFC 9079 adds a Source Prefix **sub-TLV** (type 128) inside
-//! Update / Route Request / Seqno Request TLVs — it defines no new
+//! Update / Route Request / Seqno Request TLVs - it defines no new
 //! top-level TLV types.
 
 use core::fmt;
@@ -32,13 +32,13 @@ pub enum TlvType {
     TsPc = 11,
     /// HMAC TLV (RFC 7298, superseded by RFC 8967).
     Hmac = 12,
-    /// MAC TLV (RFC 8967 §6.1) — lives in the packet trailer.
+    /// MAC TLV (RFC 8967 section 6.1) - lives in the packet trailer.
     Mac = 16,
-    /// Packet Counter TLV (RFC 8967 §6.2).
+    /// Packet Counter TLV (RFC 8967 section 6.2).
     Pc = 17,
-    /// Challenge Request TLV (RFC 8967 §6.3).
+    /// Challenge Request TLV (RFC 8967 section 6.3).
     ChallengeRequest = 18,
-    /// Challenge Reply TLV (RFC 8967 §6.4).
+    /// Challenge Reply TLV (RFC 8967 section 6.4).
     ChallengeReply = 19,
     /// RFC 9079 Source Prefix sub-TLV (mandatory bit 0x80 set).
     SourcePrefixSubTlv = 128,

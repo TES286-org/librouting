@@ -1,5 +1,5 @@
-//! BMP message codec FFI — `lr_bmp_codec_*` exposes the standalone
-//! `lr_bmp::BmpCodec` (RFC 7854 §4) so an embedder can drive
+//! BMP message codec FFI - `lr_bmp_codec_*` exposes the standalone
+//! `lr_bmp::BmpCodec` (RFC 7854 section 4) so an embedder can drive
 //! encode/decode without going through the daemon.
 
 #![allow(unused_unsafe)]

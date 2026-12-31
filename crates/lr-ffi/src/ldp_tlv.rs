@@ -1,4 +1,4 @@
-//! LDP TLV value types — Generic Label, FEC, Status (RFC 5036 §3.4).
+//! LDP TLV value types - Generic Label, FEC, Status (RFC 5036 section 3.4).
 //!
 //! Mirrors the public Rust API of `lr_ldp::tlv::{GenericLabel, Fec,
 //! FecElement, StatusCode, Status}`. The PDU framing / message-level
@@ -43,7 +43,7 @@ pub(crate) unsafe fn borrow_label(l: lr_ldp_label_t) -> Option<&'static GenericL
     Some(unsafe { &*(l as *const GenericLabel) })
 }
 
-/// Construct a `GenericLabel` (RFC 5036 §3.4.2.1) from the 20-bit
+/// Construct a `GenericLabel` (RFC 5036 section 3.4.2.1) from the 20-bit
 /// label value.
 #[no_mangle]
 pub extern "C" fn lr_ldp_label_new(value: u32) -> lr_ldp_label_t {
@@ -89,8 +89,8 @@ pub unsafe extern "C" fn lr_ldp_label_free(l: lr_ldp_label_t) {
     )
 }
 
-/// Well-known Generic Label constants — mirror
-/// `GenericLabel::*` (RFC 3032 §2.1 reserved labels).
+/// Well-known Generic Label constants - mirror
+/// `GenericLabel::*` (RFC 3032 section 2.1 reserved labels).
 pub const LR_LDP_LABEL_IPV4_EXPLICIT_NULL: u32 = 0;
 pub const LR_LDP_LABEL_ROUTER_ALERT: u32 = 1;
 pub const LR_LDP_LABEL_IPV6_EXPLICIT_NULL: u32 = 2;
@@ -119,7 +119,7 @@ pub(crate) unsafe fn unbox_fec(f: lr_ldp_fec_t) -> Option<Box<Fec>> {
     Some(unsafe { Box::from_raw(f as *mut Fec) })
 }
 
-/// Construct a wildcard `Fec` (RFC 5036 §3.4.1).
+/// Construct a wildcard `Fec` (RFC 5036 section 3.4.1).
 #[no_mangle]
 pub extern "C" fn lr_ldp_fec_new_wildcard() -> lr_ldp_fec_t {
     guarded(
@@ -128,7 +128,7 @@ pub extern "C" fn lr_ldp_fec_new_wildcard() -> lr_ldp_fec_t {
     )
 }
 
-/// Construct a single-prefix `Fec` (RFC 5036 §3.4.1).
+/// Construct a single-prefix `Fec` (RFC 5036 section 3.4.1).
 ///
 /// # Safety
 /// `prefix_v4` must point to 4 readable bytes when v4; `prefix_v6`
@@ -250,31 +250,30 @@ pub unsafe extern "C" fn lr_ldp_fec_free(f: lr_ldp_fec_t) {
 // ---- StatusCode ----
 
 /// Construct a `StatusCode` from a raw 32-bit status code (RFC 5036
-/// §3.4.6.1 — high 31 bits carry the status, low bit is unused).
+/// section 3.4.6.1 - high 31 bits carry the status, low bit is unused).
 #[no_mangle]
 pub extern "C" fn lr_ldp_status_code_new(code: u32) -> u32 {
     guarded(|| StatusCode(code).0, 0)
 }
 
-/// True when the status code is fatal (RFC 5036 §3.4.6.1 — bit 31).
+/// True when the status code is fatal (RFC 5036 section 3.4.6.1 - bit 31).
 #[no_mangle]
 pub extern "C" fn lr_ldp_status_code_is_fatal(code: u32) -> u8 {
     guarded(|| StatusCode(code).is_fatal() as u8, 0)
 }
 
-/// True when the status code carries the Forward bit (RFC 5036 §3.4.6.1
-/// — bit 30).
+/// True when the status code carries the Forward bit (RFC 5036 section 3.4.6.1
+/// -- bit 30).
 #[no_mangle]
 pub extern "C" fn lr_ldp_status_code_is_forward(code: u32) -> u8 {
     guarded(|| StatusCode(code).is_forward() as u8, 0)
 }
 
-/// Well-known LDP status codes — mirror the `StatusCode::*` constants
-/// in `lr_ldp::tlv` (RFC 5036 §3.5.7/§3.9 and RFC 7552 §5). Each is a
-/// raw 32-bit value the embedder passes to
-/// [`lr_ldp_status_code_new`] / `_is_fatal` / `_is_forward`. The
-/// registry marks a code fatal ("E" column) by requiring the E-bit
-/// (0x8000_0000); the advisory codes carry none.
+/// Well-known LDP status codes - mirror the `StatusCode::*` constants in
+/// `lr_ldp::tlv` (RFC 5036 section 3.5.7/section 3.9 and RFC 7552 section 5).
+/// Each is a raw 32-bit value the embedder passes to [`lr_ldp_status_code_new`]
+/// / `_is_fatal` / `_is_forward`. The registry marks a code fatal ("E" column)
+/// by requiring the E-bit (0x8000_0000); the advisory codes carry none.
 pub const LR_LDP_STATUS_SUCCESS: u32 = 0x0000_0000;
 pub const LR_LDP_STATUS_BAD_LDP_IDENTIFIER: u32 = 0x8000_0001;
 pub const LR_LDP_STATUS_BAD_PROTOCOL_VERSION: u32 = 0x8000_0002;
@@ -301,12 +300,12 @@ pub const LR_LDP_STATUS_MISSING_MESSAGE_PARAMETERS: u32 = 0x0000_0016;
 pub const LR_LDP_STATUS_UNSUPPORTED_ADDRESS_FAMILY: u32 = 0x0000_0017;
 pub const LR_LDP_STATUS_SESSION_REJECTED_BAD_KEEPALIVE_TIME: u32 = 0x8000_0018;
 pub const LR_LDP_STATUS_INTERNAL_ERROR: u32 = 0x8000_0019;
-/// Transport Connection Mismatch (RFC 7552 §5).
+/// Transport Connection Mismatch (RFC 7552 section 5).
 pub const LR_LDP_STATUS_TRANSPORT_CONNECTION_MISMATCH: u32 = 0x8000_0032;
-/// Dual-Stack Noncompliance (RFC 7552 §5).
+/// Dual-Stack Noncompliance (RFC 7552 section 5).
 pub const LR_LDP_STATUS_DUAL_STACK_NONCOMPLIANCE: u32 = 0x8000_0033;
 
-// ---- LDP message-type constants (RFC 5036 §3.5) ----
+// ---- LDP message-type constants (RFC 5036 section 3.5) ----
 //
 // The names this module shares with [`crate::ldp_constants`] are
 // defined there (single crate-level definition); only this module's
@@ -316,14 +315,14 @@ pub use crate::ldp_constants::{
     LR_LDP_MSG_INITIALIZATION, LR_LDP_MSG_LABEL_MAPPING, LR_LDP_MSG_LABEL_RELEASE,
     LR_LDP_MSG_LABEL_REQUEST, LR_LDP_MSG_LABEL_WITHDRAW, LR_LDP_MSG_NOTIFICATION,
 };
-/// Keepalive — long spelling of `LR_LDP_MSG_KEEPALIVE`.
+/// Keepalive - long spelling of `LR_LDP_MSG_KEEPALIVE`.
 pub const LR_LDP_MSG_KEEP_ALIVE: u16 = 0x0201;
-/// Address message — long spelling of `LR_LDP_MSG_ADDRESS`.
+/// Address message - long spelling of `LR_LDP_MSG_ADDRESS`.
 pub const LR_LDP_MSG_ADDRESS_MESSAGE: u16 = 0x0300;
-/// Label Abort Request — the spelling shared with `ldp_constants`.
+/// Label Abort Request - the spelling shared with `ldp_constants`.
 pub use crate::ldp_constants::LR_LDP_MSG_LABEL_ABORT_REQUEST;
 
-// ---- LDP TLV-type constants (RFC 5036 §3.4) ----
+// ---- LDP TLV-type constants (RFC 5036 section 3.4) ----
 //
 // Shared names are defined in [`crate::ldp_constants`]; only this
 // module's unique names (the short spellings and the RFC 7552
@@ -333,19 +332,19 @@ pub use crate::ldp_constants::{
     LR_LDP_TLV_HOP_COUNT, LR_LDP_TLV_LABEL_REQUEST_MESSAGE_ID, LR_LDP_TLV_PATH_VECTOR,
     LR_LDP_TLV_RETURNED_MESSAGE, LR_LDP_TLV_RETURNED_PDU, LR_LDP_TLV_STATUS,
 };
-/// Common Hello Parameters — short spelling.
+/// Common Hello Parameters - short spelling.
 pub const LR_LDP_TLV_COMMON_HELLO_PARAMS: u16 = 0x0400;
-/// IPv4 Transport Address (RFC 5036 §3.4.1).
+/// IPv4 Transport Address (RFC 5036 section 3.4.1).
 pub const LR_LDP_TLV_IPV4_TRANSPORT_ADDR: u16 = 0x0401;
-/// Configuration Sequence Number — short spelling.
+/// Configuration Sequence Number - short spelling.
 pub const LR_LDP_TLV_CONFIG_SEQ_NUMBER: u16 = 0x0402;
-/// IPv6 Transport Address (RFC 7552 §6.1.1).
+/// IPv6 Transport Address (RFC 7552 section 6.1.1).
 pub const LR_LDP_TLV_IPV6_TRANSPORT_ADDR: u16 = 0x0403;
-/// Dual-Stack Capability (RFC 7552 §6.1.1, type 0x0701 — the
+/// Dual-Stack Capability (RFC 7552 section 6.1.1, type 0x0701 - the
 /// IETF-consensus 0x0700-0x07ff range, not the 0x040x adjacency
 /// block).
 pub const LR_LDP_TLV_DUAL_STACK_CAPABILITY: u16 = 0x0701;
-/// Common Session Parameters — short spelling.
+/// Common Session Parameters - short spelling.
 pub const LR_LDP_TLV_COMMON_SESSION_PARAMS: u16 = 0x0500;
 
 #[cfg(test)]

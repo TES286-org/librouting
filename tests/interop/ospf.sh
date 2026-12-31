@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# OSPF two-daemon interop test — the new library-based form.
+# OSPF two-daemon interop test - the new library-based form.
 #
 # Topology:
 #   netns r1: lr-daemon router-id 1.1.1.1
 #             veth0: 10.99.1.1/24 (transit) + 10.99.2.1/24 (stub A)
-#        ↑↓ OSPFv2 multicast 224.0.0.5
+#        <-> OSPFv2 multicast 224.0.0.5
 #   netns r2: lr-daemon router-id 2.2.2.2
 #             veth1: 10.99.1.2/24 (transit) + 10.99.3.1/24 (stub B)
 #
-# Verification chain (the user's "learn → install → forward" contract):
+# Verification chain (the user's "learn -> install -> forward" contract):
 #   1. LEARNED:   daemon log shows "route installed 10.99.3.0/24".
 #   2. INSTALLED: ip route show 10.99.3.0/24 on r1 returns the route.
 #   3. DECISION:  ip route get 10.99.3.5 returns the OSPF gateway + dev.
 #   4. FORWARD:   ping 10.99.3.1 from r1 succeeds (requires ip_forward
 #                 on r1 + r2; only when running as root or in the VM
-#                 harness — rootless unshare -Urn cannot set ip_forward).
-#   5. TEARDOWN:  SIGKILL r2 → kernel route withdrawn from r1.
+#                 harness - rootless unshare -Urn cannot set ip_forward).
+#   5. TEARDOWN:  SIGKILL r2 -> kernel route withdrawn from r1.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -106,7 +106,7 @@ echo "== 4. FORWARD: real packet forwarding =="
 lr_ns_exec "$R2" ip addr add 10.99.3.1/24 dev lo 2>/dev/null || true
 lr_ns_exec "$R1" ip addr add 10.99.2.1/24 dev lo 2>/dev/null || true
 # Enable ip_forward on both routers (this is the transit path).
-# In a user namespace this fails — the rootless test can only do
+# In a user namespace this fails - the rootless test can only do
 # steps 1-3. The VM harness (tests/vm/run_vm.sh) runs as root and
 # can do this step.
 if lr_enable_forwarding "$R1" && lr_enable_forwarding "$R2"; then
@@ -116,17 +116,17 @@ if lr_enable_forwarding "$R1" && lr_enable_forwarding "$R2"; then
     lr_disable_rp_filter "$R2" "$VETH_R2"
     sleep 0.5
     if lr_verify_ping "$R1" 10.99.3.1 1 3; then
-        echo "   PASS: r1 → r2 stub IP forwarded via OSPF route"
+        echo "   PASS: r1 -> r2 stub IP forwarded via OSPF route"
     else
-        echo "   FAIL: r1 → 10.99.3.1 ping did not get a reply"
+        echo "   FAIL: r1 -> 10.99.3.1 ping did not get a reply"
         lr_ns_exec "$R1" ip route show
         lr_ns_exec "$R2" ip route show
         exit 1
     fi
     if lr_verify_ping "$R2" 10.99.2.1 1 3; then
-        echo "   PASS: r2 → r1 stub IP forwarded via OSPF route"
+        echo "   PASS: r2 -> r1 stub IP forwarded via OSPF route"
     else
-        echo "   FAIL: r2 → 10.99.2.1 ping did not get a reply"
+        echo "   FAIL: r2 -> 10.99.2.1 ping did not get a reply"
         exit 1
     fi
     echo "   PASS: real data forwarding verified"
@@ -135,7 +135,7 @@ else
         echo "FAIL: LR_REQUIRE_FORWARD=1 but ip_forward is unavailable (this runner must run as root)"
         exit 1
     fi
-    echo "   SKIP: ip_forward not available (rootless unshare) — steps 1-3 verified"
+    echo "   SKIP: ip_forward not available (rootless unshare) - steps 1-3 verified"
 fi
 
 # --- 5. TEARDOWN: dead-timer + kernel route withdrawal ---
@@ -152,13 +152,13 @@ echo "   PASS: kernel route withdrawn"
 
 echo
 echo "OSPF interop: PASS"
-echo "  1. LEARNED   — adjacency + route propagation (Loc-RIB)"
-echo "  2. INSTALLED — kernel FIB carries the OSPF routes"
-echo "  3. DECISION  — ip route get confirms OS forwarding"
+echo "  1. LEARNED   - adjacency + route propagation (Loc-RIB)"
+echo "  2. INSTALLED - kernel FIB carries the OSPF routes"
+echo "  3. DECISION  - ip route get confirms OS forwarding"
 if lr_enable_forwarding "$R1" 2>/dev/null; then
-    echo "  4. FORWARD   — real ICMP packets forwarded via OSPF routes"
+    echo "  4. FORWARD   - real ICMP packets forwarded via OSPF routes"
 else
-    echo "  4. FORWARD   — skipped (rootless; ip_forward unavailable)"
+    echo "  4. FORWARD   - skipped (rootless; ip_forward unavailable)"
 fi
-echo "  5. TEARDOWN  — dead-timer + kernel route withdrawal"
+echo "  5. TEARDOWN  - dead-timer + kernel route withdrawal"
 INNER

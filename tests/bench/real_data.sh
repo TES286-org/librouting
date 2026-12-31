@@ -30,7 +30,7 @@ DEADLINE=${LR_BENCH_DEADLINE:-120}
 # How long the source's "runtime API on" may take: the MRT feed
 # loads during startup before the API socket binds, and an uncapped
 # full-table dump takes minutes to parse and install on a slow
-# runner — a fixed 30 s window times out exactly there.
+# runner - a fixed 30 s window times out exactly there.
 READY=${LR_BENCH_READY:-30}
 SOURCE_PORT=${LR_BENCH_PORT:-18080}
 BIRD_PORT=${LR_BENCH_BIRD_PORT:-18082}
@@ -71,12 +71,12 @@ printf '%s\n' "$MRT" >"$OUT_ROOT/real_dump_path"
 
 # The route count every target must reach. The comparison leg's
 # targets negotiate IPv4-unicast only, so the expected count is the
-# dump's IPv4 prefixes under the cap — the same count the
+# dump's IPv4 prefixes under the cap - the same count the
 # `--mrt-feed-cap` loader keeps (both cap per address family).
 # The sampler settles only on this number: FRR's bgpd throttles
 # input while its route-install work queue drains into zebra, and
 # its accepted-route counter can sit at a partial value for minutes
-# with the import still in flight — a time-window-only settle read
+# with the import still in flight - a time-window-only settle read
 # that pause as done and handed the refresh measurement a
 # half-imported target. The converter's count line names the
 # families' sizes (POSIX grep: CI images do not guarantee `rg`).
@@ -184,7 +184,7 @@ fi
 LR_API="$OUT/lr_target.api"
 # The lr target runs at the reference admission posture. BIRD and
 # FRR apply no AS-path length ceiling and no martian-prefix import
-# rejection by default, so the lr target must not either — a
+# rejection by default, so the lr target must not either - a
 # collector dump carries the occasional 250-AS path-prepending
 # experiment, and a target that silently drops those prefixes never
 # settles on the feed's count while the reference targets do. The
@@ -225,8 +225,8 @@ protocol bgp lrfeed {
     neighbor 127.0.0.1 port $SOURCE_PORT as $SOURCE_AS;
     local port $BIRD_PORT;
     multihop 1;
-    # A public table carries aggregated paths (AS_SET segments —
-    # RFC 4271 §5.1.2 aggregates still announce them). BIRD refuses
+    # A public table carries aggregated paths (AS_SET segments -
+    # RFC 4271 section 5.1.2 aggregates still announce them). BIRD refuses
     # them by default ("Malformed AS_PATH attribute - AS_SET
     # segment"), while FRR and lr accept them; the comparison needs
     # every target holding the same table, so the BIRD target opts

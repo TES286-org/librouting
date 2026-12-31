@@ -14,7 +14,7 @@ fn v3_checksum_roundtrip() {
     let dst = [0xff_u8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5];
     assert!(finalize_v3_packet(&mut pkt, &src, &dst));
     let stored = u16::from_be_bytes([pkt[12], pkt[13]]);
-    // Recompute over the finalized packet with the checksum zeroed —
+    // Recompute over the finalized packet with the checksum zeroed -
     // the standard one's-complement verification property.
     let mut verify = pkt.clone();
     verify[12] = 0;
@@ -30,7 +30,7 @@ fn v3_checksum_roundtrip() {
 }
 
 /// A finalized packet verifies against the same pseudo-header and
-/// fails against a different one — the receive-side gate
+/// fails against a different one - the receive-side gate
 /// (`v3_packet_checksum_ok`) the codec uses to drop forged or
 /// corrupted v3 frames.
 #[test]
@@ -96,7 +96,7 @@ fn v3_packet_checksum_ok_short_input() {
 /// (RFC 5340 fixed-format LSAs from [`crate::lsa::v3`], RFC 8362
 /// Extended-LSAs from [`crate::lsa::e_v3`], and the type-3 summary-LSA
 /// equivalent from [`crate::abr`]) so an embedder building an OSPFv3
-/// speaker has one module to grep — `lr_ospf::origination::originate_v3_*`
+/// speaker has one module to grep - `lr_ospf::origination::originate_v3_*`
 /// mirrors the v2 origination helpers (`originate_router_lsa`,
 /// `originate_network_lsa`) already in this module.
 ///
@@ -113,7 +113,7 @@ fn v3_origination_re_exports_alias_the_originals() {
     let bits = 0u8;
     let options = 0u32;
 
-    // (1) `crate::lsa::v3::originate_v3_router_lsa` — the fixed-format
+    // (1) `crate::lsa::v3::originate_v3_router_lsa` - the fixed-format
     // RFC 5340 Router-LSA.
     let link = crate::lsa::v3::V3RouterLink {
         link_type: crate::lsa::v3::LINK_TYPE_POINTTOPOINT,
@@ -132,7 +132,7 @@ fn v3_origination_re_exports_alias_the_originals() {
         "originate_v3_router_lsa re-export must alias the original in crate::lsa::v3"
     );
 
-    // (2) `crate::lsa::e_v3::originate_v3_e_router_lsa` — the TLV-bodied
+    // (2) `crate::lsa::e_v3::originate_v3_e_router_lsa` - the TLV-bodied
     // RFC 8362 E-Router-LSA. The function takes `Vec<ERouterLinkTlv>` by
     // value, so the second call re-uses the same vector through `clone`.
     let e_link = crate::lsa::e_v3::ERouterLinkTlv {
@@ -157,7 +157,7 @@ fn v3_origination_re_exports_alias_the_originals() {
         "originate_v3_e_router_lsa re-export must alias the original in crate::lsa::e_v3"
     );
 
-    // (3) `crate::abr::originate_v3_inter_area_prefix_lsa` — the v3
+    // (3) `crate::abr::originate_v3_inter_area_prefix_lsa` - the v3
     // type-3 summary-LSA equivalent. The ABR owns the LS-ID-to-prefix
     // mapping, so the helper lives in `abr` rather than `lsa`.
     let dest = crate::abr::SummaryDestination::new(

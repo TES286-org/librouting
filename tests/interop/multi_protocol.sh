@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
 # Multi-protocol interop (rc.3): one lr-daemon process running
 # `--protocol bgp,ospf` exchanges OSPF and BGP with ONE BIRD 2 process
-# running both protocols — the reference-implementation mirror of the
+# running both protocols - the reference-implementation mirror of the
 # combination under test.
 #
 #   netns r1: lr-daemon --protocol bgp,ospf, router-id 1.1.1.1, AS64512
 #             veth0: 10.99.1.1/24 (transit) + 10.99.2.1/24 (stub net A)
 #             BGP listener 10.99.1.1:179 (BIRD connects)
-#        ↑↓ OSPFv2 multicast 224.0.0.5 (ptp, hello 1 / dead 4)
-#        ↑↓ eBGP 64512 ↔ 64513 over the veth pair
+#        <-> OSPFv2 multicast 224.0.0.5 (ptp, hello 1 / dead 4)
+#        <-> eBGP 64512 <-> 64513 over the veth pair
 #   netns r2: BIRD 2.17 router-id 2.2.2.2, AS64513 (ospf v2 + bgp)
 #             veth1: 10.99.1.2/24 (transit) + 10.99.3.1/24 (stub net B)
 #
 # Success criteria:
-#   1. OSPF Full adjacency on both sides (real DBD/LSR, RFC 2328 §7.2).
+#   1. OSPF Full adjacency on both sides (real DBD/LSR, RFC 2328 section 7.2).
 #   2. The BGP session establishes while OSPF runs in the same process.
 #   3. lr's ONE shared Loc-RIB holds both engines' knowledge:
-#      10.99.3.0/24 (BIRD's stub, learned via OSPF and via BGP —
+#      10.99.3.0/24 (BIRD's stub, learned via OSPF and via BGP -
 #      `export all` on BIRD's side) with the BGP path preferred
 #      (admin 20 < 110, the cross-protocol merge), and 10.99.2.0/24.
 #   4. No implicit redistribution in lr: BIRD's BGP receives exactly
-#      the explicitly originated 198.51.100.0/24 — never the
+#      the explicitly originated 198.51.100.0/24 - never the
 #      OSPF-learned 10.99.3.0/24 or lr's own OSPF stub 10.99.2.0/24
 #      (FRR `redistribute` / BIRD `pipe` semantics: cross-protocol
 #      export is opt-in).
@@ -61,7 +61,7 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
     fi
 fi
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -84,7 +84,7 @@ LR_PID=""
 cleanup() {
     [ -n "$LR_PID" ] && kill "$LR_PID" 2>/dev/null || true
     # Never `kill 0` when the pid file is missing: pid 0 signals the
-    # whole process group — the script kills itself mid-trap.
+    # whole process group - the script kills itself mid-trap.
     bird_pid=$(cat "$OUT/bird.pid" 2>/dev/null || true)
     [ -n "$bird_pid" ] && kill "$bird_pid" 2>/dev/null || true
     kill "$R1" "$R2" 2>/dev/null || true
@@ -117,7 +117,7 @@ birdc_r2() { # <command...>
     nsenter -t "$R2" -n "$BIRDC" -s "$OUT/bird.ctl" "$@"
 }
 
-api() { # <command> — lr-daemon runtime API (shared filesystem socket)
+api() { # <command> - lr-daemon runtime API (shared filesystem socket)
     timeout 5 python3 - "$OUT/r1.ctl" "$1" <<'PYEOF'
 import socket, sys, time
 s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -199,8 +199,8 @@ done
 echo "   OSPF adjacency: Full (BIRD side)"
 
 # The BGP session runs in the same process (session number is racy
-# between the two engines — match any Established session).
-wait_log "$OUT/r1.log" "→ Established"
+# between the two engines - match any Established session).
+wait_log "$OUT/r1.log" "-> Established"
 bgp_up=""
 for i in $(seq 1 40); do
     if birdc_r2 "show protocols" 2>/dev/null | grep -q "bgp1.*up"; then

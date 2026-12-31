@@ -1,10 +1,10 @@
-//! SRv6 Endpoint Behaviors — RFC 8986 (Segment Routing over IPv6
+//! SRv6 Endpoint Behaviors - RFC 8986 (Segment Routing over IPv6
 //! Data Plane, the SID behavior registry).
 //!
-//! A behavior is what a node does when a SID becomes *active* — when
+//! A behavior is what a node does when a SID becomes *active* - when
 //! the destination address of the packet equals that SID. The behavior
 //! is identified by a 16-bit value assigned by IANA's "SRv6 Endpoint
-//! Behavior" registry (RFC 8986 §9.2). This crate models the registry
+//! Behavior" registry (RFC 8986 section 9.2). This crate models the registry
 //! as a Rust enum so callers can match on the behavior in `match`
 //! expressions instead of comparing magic numbers.
 //!
@@ -31,29 +31,29 @@
 //! The enum below carries the **IANA** values, verified line-by-line
 //! against the live registry
 //! (`https://www.iana.org/assignments/segment-routing/`): RFC 8986
-//! assigned the contiguous block 1–24 plus 26–39 (25 is Reserved);
+//! assigned the contiguous block 1-24 plus 26-39 (25 is Reserved);
 //! RFC 9433 appended 40 (End.MAP) and 41 (End.Limit) for the 3GPP
 //! mobile user plane. RFC 9800 (Compressed SRv6 Segment-List
-//! Encoding) appends the NEXT-CSID family at 43–50, 52–59, 85–97
+//! Encoding) appends the NEXT-CSID family at 43-50, 52-59, 85-97
 //! (End / End.X / End.T with NEXT-CSID plus their flavor
 //! combinations, plus End.B6.Encaps / End.B6.Encaps.Red / End.BM /
 //! End.LBS / End.XLBS with NEXT-CSID). RFC 10018 appends End.DTMC4 /
-//! End.DTMC6 / End.DTMC46 at 76–78 (decap to an MPLS table). The
+//! End.DTMC6 / End.DTMC46 at 76-78 (decap to an MPLS table). The
 //! draft-only assignments at 42 / 51 / 60-68 (NEXT-ONLY-CSID and
-//! uDX/uDT — pre-RFC 9800 draft), the GTP family at 69-72 (RFC 9433
-//! §6.4-§6.7 — needs a GTP argument layout the crate does not
+//! uDX/uDT - pre-RFC 9800 draft), the GTP family at 69-72 (RFC 9433
+//! sections 6.4-6.7 - needs a GTP argument layout the crate does not
 //! model), and the REPLACE-CSID family at 101-141 (RFC 9800's
-//! second flavor — same structure as NEXT-CSID but a separate
+//! second flavor - same structure as NEXT-CSID but a separate
 //! container layout) are not yet modelled here. Unassigned values
-//! are `None` from [`Behavior::from_wire`] — an unassigned codepoint
+//! are `None` from [`Behavior::from_wire`] - an unassigned codepoint
 //! is a count-and-drop policy decision at the data plane, not a
 //! registry value, so no variant is synthesized for it.
 //!
 //! ## PSP / USP / USD flavors
 //!
-//! RFC 8986 §4.16 defines three flavors; the registry assigns a
+//! RFC 8986 section 4.16 defines three flavors; the registry assigns a
 //! distinct value to each base+flavor combination that appears in the
-//! spec (`End with PSP` = 2, `End.X with USP` = 7, … through
+//! spec (`End with PSP` = 2, `End.X with USP` = 7, ... through
 //! `End.T with PSP, USP & USD` = 39). The crate models each assigned
 //! combination as its own variant, mirroring the registry's flat
 //! structure, and exposes [`Behavior::is_psp`] / [`is_usp`] /
@@ -61,268 +61,274 @@
 
 use core::fmt;
 
-/// A 16-bit SRv6 Endpoint Behavior value (RFC 8986 §9.2, IANA's
+/// A 16-bit SRv6 Endpoint Behavior value (RFC 8986 section 9.2, IANA's
 /// "SRv6 Endpoint Behavior" registry).
 ///
 /// The discriminant of each variant is the wire value (lower 16 bits
 /// for the behavior, encoded as `behavior_value` via
 /// [`Behavior::wire_value`]). The wire values match the IANA registry
-/// exactly — the crate does not synthesize new ones. Value 25 is
+/// exactly - the crate does not synthesize new ones. Value 25 is
 /// Reserved by the registry and deliberately has no variant.
 ///
 /// The 16-bit form on the wire is `<behavior_value:16>` (RFC 8986
-/// §4 — the function field of a SID is wide enough to carry the
+/// section 4 - the function field of a SID is wide enough to carry the
 /// behavior opcode).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
 #[non_exhaustive]
 pub enum Behavior {
-    /// The End behavior (RFC 8986 §4.1). The simplest endpoint: the
+    /// The End behavior (RFC 8986 section 4.1). The simplest endpoint: the
     /// node decrements `segments_left`, sets the destination to the
     /// next segment, and forwards. If `segments_left == 0`, drop.
     End = 1,
-    /// End with PSP (Penultimate Segment Pop) (RFC 8986 §4.1 + §4.16).
+    /// End with PSP (Penultimate Segment Pop) (RFC 8986 section 4.1 + section
+    /// 4.16).
     EndPsp = 2,
-    /// End with USP (Ultimate Segment Pop) (RFC 8986 §4.1 + §4.16).
+    /// End with USP (Ultimate Segment Pop) (RFC 8986 section 4.1 + section
+    /// 4.16).
     EndUsp = 3,
-    /// End with PSP & USP (RFC 8986 §4.1 + §4.16).
+    /// End with PSP & USP (RFC 8986 section 4.1 + section 4.16).
     EndPspUsp = 4,
-    /// End.X — Layer-3 cross-connect to a specific next hop (RFC 8986
-    /// §4.2). Identical to `End` but forwards out a specific
+    /// End.X - Layer-3 cross-connect to a specific next hop (RFC 8986
+    /// section 4.2). Identical to `End` but forwards out a specific
     /// adjacency, not the IGP next-hop.
     EndX = 5,
-    /// End.X with PSP (RFC 8986 §4.2 + §4.16).
+    /// End.X with PSP (RFC 8986 section 4.2 + section 4.16).
     EndXPsp = 6,
-    /// End.X with USP (RFC 8986 §4.2 + §4.16).
+    /// End.X with USP (RFC 8986 section 4.2 + section 4.16).
     EndXUsp = 7,
-    /// End.X with PSP & USP (RFC 8986 §4.2 + §4.16).
+    /// End.X with PSP & USP (RFC 8986 section 4.2 + section 4.16).
     EndXPspUsp = 8,
-    /// End.T — Layer-3 cross-connect to a specific table (RFC 8986
-    /// §4.3). Forwards the packet by looking it up in a specific
+    /// End.T - Layer-3 cross-connect to a specific table (RFC 8986
+    /// section 4.3). Forwards the packet by looking it up in a specific
     /// routing table.
     EndT = 9,
-    /// End.T with PSP (RFC 8986 §4.3 + §4.16).
+    /// End.T with PSP (RFC 8986 section 4.3 + section 4.16).
     EndTPsp = 10,
-    /// End.T with USP (RFC 8986 §4.3 + §4.16).
+    /// End.T with USP (RFC 8986 section 4.3 + section 4.16).
     EndTUsp = 11,
-    /// End.T with PSP & USP (RFC 8986 §4.3 + §4.16).
+    /// End.T with PSP & USP (RFC 8986 section 4.3 + section 4.16).
     EndTPspUsp = 12,
-    /// End.B6.Insert — SRH insertion. Registered by
+    /// End.B6.Insert - SRH insertion. Registered by
     /// draft-filsfils-spring-srv6-net-pgm-insertion in the IANA
-    /// registry (RFC 8986 defines the sibling End.B6.Encaps, §4.13,
+    /// registry (RFC 8986 defines the sibling End.B6.Encaps, section 4.13,
     /// but leaves 13 to that registration). The endpoint inserts the
     /// specified SRH into the packet.
     EndB6Insert = 13,
-    /// End.B6.Encaps — SRH encapsulation (RFC 8986 §4.13). The
+    /// End.B6.Encaps - SRH encapsulation (RFC 8986 section 4.13). The
     /// endpoint adds an outer IPv6 header with an SRH.
     EndB6Encaps = 14,
-    /// End.BM — SR-MPLS insertion (RFC 8986 §4.15).
+    /// End.BM - SR-MPLS insertion (RFC 8986 section 4.15).
     EndBM = 15,
-    /// End.DX6 — decap and L3 cross-connect to an IPv6 next hop
-    /// (RFC 8986 §4.4).
+    /// End.DX6 - decap and L3 cross-connect to an IPv6 next hop
+    /// (RFC 8986 section 4.4).
     EndDX6 = 16,
-    /// End.DX4 — decap and L3 cross-connect to an IPv4 next hop
-    /// (RFC 8986 §4.5).
+    /// End.DX4 - decap and L3 cross-connect to an IPv4 next hop
+    /// (RFC 8986 section 4.5).
     EndDX4 = 17,
-    /// End.DT6 — decap and L3 table lookup for IPv6 (RFC 8986 §4.6).
+    /// End.DT6 - decap and L3 table lookup for IPv6 (RFC 8986 section 4.6).
     EndDT6 = 18,
-    /// End.DT4 — decap and L3 table lookup for IPv4 (RFC 8986 §4.7).
+    /// End.DT4 - decap and L3 table lookup for IPv4 (RFC 8986 section 4.7).
     EndDT4 = 19,
-    /// End.DT46 — decap and L3 table lookup for both IPv4 and IPv6
-    /// (RFC 8986 §4.8).
+    /// End.DT46 - decap and L3 table lookup for both IPv4 and IPv6
+    /// (RFC 8986 section 4.8).
     EndDT46 = 20,
-    /// End.DX2 — decap and L2 cross-connect (RFC 8986 §4.9).
+    /// End.DX2 - decap and L2 cross-connect (RFC 8986 section 4.9).
     EndDX2 = 21,
-    /// End.DX2V — decap and L2 cross-connect to a VLAN (RFC 8986
-    /// §4.10).
+    /// End.DX2V - decap and L2 cross-connect to a VLAN (RFC 8986
+    /// section 4.10).
     EndDX2V = 22,
-    /// End.DT2U — decap and L2 table lookup for unicast (RFC 8986
-    /// §4.11).
+    /// End.DT2U - decap and L2 table lookup for unicast (RFC 8986
+    /// section 4.11).
     EndDT2U = 23,
-    /// End.DT2M — decap and L2 table lookup for multicast (RFC 8986
-    /// §4.12).
+    /// End.DT2M - decap and L2 table lookup for multicast (RFC 8986
+    /// section 4.12).
     EndDT2M = 24,
-    // 25 is Reserved by the IANA registry — deliberately no variant.
-    /// End.B6.Insert.Red — SRH insertion with reduced SRH. Registered
+    // 25 is Reserved by the IANA registry - deliberately no variant.
+    /// End.B6.Insert.Red - SRH insertion with reduced SRH. Registered
     /// by draft-filsfils-spring-srv6-net-pgm-insertion (the same
     /// registration as End.B6.Insert); the reduced-SRH Last Entry
-    /// rule is RFC 8754 §4.1.1.
+    /// rule is RFC 8754 section 4.1.1.
     EndB6InsertRed = 26,
-    /// End.B6.Encaps.Red — SRH encapsulation with reduced SRH (RFC
-    /// 8986 §4.14; the reduced-SRH Last Entry rule is RFC 8754
-    /// §4.1.1).
+    /// End.B6.Encaps.Red - SRH encapsulation with reduced SRH (RFC
+    /// 8986 section 4.14; the reduced-SRH Last Entry rule is RFC 8754
+    /// section 4.1.1).
     EndB6EncapsRed = 27,
-    /// End with USD (Ultimate Segment Decap) (RFC 8986 §4.1 + §4.16).
+    /// End with USD (Ultimate Segment Decap) (RFC 8986 section 4.1 + section
+    /// 4.16).
     EndUsd = 28,
-    /// End with PSP & USD (RFC 8986 §4.1 + §4.16).
+    /// End with PSP & USD (RFC 8986 section 4.1 + section 4.16).
     EndPspUsd = 29,
-    /// End with USP & USD (RFC 8986 §4.1 + §4.16).
+    /// End with USP & USD (RFC 8986 section 4.1 + section 4.16).
     EndUspUsd = 30,
-    /// End with PSP, USP & USD (RFC 8986 §4.1 + §4.16).
+    /// End with PSP, USP & USD (RFC 8986 section 4.1 + section 4.16).
     EndPspUspUsd = 31,
-    /// End.X with USD (RFC 8986 §4.2 + §4.16).
+    /// End.X with USD (RFC 8986 section 4.2 + section 4.16).
     EndXUsd = 32,
-    /// End.X with PSP & USD (RFC 8986 §4.2 + §4.16).
+    /// End.X with PSP & USD (RFC 8986 section 4.2 + section 4.16).
     EndXPspUsd = 33,
-    /// End.X with USP & USD (RFC 8986 §4.2 + §4.16).
+    /// End.X with USP & USD (RFC 8986 section 4.2 + section 4.16).
     EndXUspUsd = 34,
-    /// End.X with PSP, USP & USD (RFC 8986 §4.2 + §4.16).
+    /// End.X with PSP, USP & USD (RFC 8986 section 4.2 + section 4.16).
     EndXPspUspUsd = 35,
-    /// End.T with USD (RFC 8986 §4.3 + §4.16).
+    /// End.T with USD (RFC 8986 section 4.3 + section 4.16).
     EndTUsd = 36,
-    /// End.T with PSP & USD (RFC 8986 §4.3 + §4.16).
+    /// End.T with PSP & USD (RFC 8986 section 4.3 + section 4.16).
     EndTPspUsd = 37,
-    /// End.T with USP & USD (RFC 8986 §4.3 + §4.16).
+    /// End.T with USP & USD (RFC 8986 section 4.3 + section 4.16).
     EndTUspUsd = 38,
-    /// End.T with PSP, USP & USD (RFC 8986 §4.3 + §4.16).
+    /// End.T with PSP, USP & USD (RFC 8986 section 4.3 + section 4.16).
     EndTPspUspUsd = 39,
-    /// End.MAP — SRv6 mobile user-plane mapping (RFC 9433 §6.2).
+    /// End.MAP - SRv6 mobile user-plane mapping (RFC 9433 section 6.2).
     /// The endpoint replaces the active SID (a per-PDU-session
     /// anchoring SID) with the next-hop SID stored in its local
     /// mapping table, then forwards. Used in 3GPP mobile user-plane
     /// interworking to chain UPFs without re-encapsulating.
     EndMap = 40,
-    /// End.Limit — per-session rate-limit (RFC 9433 §6.8). Rate-
+    /// End.Limit - per-session rate-limit (RFC 9433 section 6.8). Rate-
     /// limits traffic destined to the SID by the configured policy,
     /// letting the operator cap the bandwidth consumed by a mobile
     /// session independently of forwarding. The packet is otherwise
-    /// processed as `End` (RFC 8986 §4.1).
+    /// processed as `End` (RFC 8986 section 4.1).
     EndLimit = 41,
     // 42 is End with NEXT-ONLY-CSID (draft-filsfils-spring-net-pgm-
-    // extension-srv6-usid) — pre-RFC 9800 draft assignment. RFC 9800
+    // extension-srv6-usid) - pre-RFC 9800 draft assignment. RFC 9800
     // obsoleted the draft with a fresh block starting at 43; 42 stays
     // unmodelled (the registry still carries the draft entry, but no
     // RFC references it).
-    /// End with NEXT-CSID (RFC 9800 §4.1.1). The NEXT-CSID flavor lets
+    /// End with NEXT-CSID (RFC 9800 section 4.1.1). The NEXT-CSID flavor lets
     /// a single 128-bit SID carry a sequence of short C-SIDs that the
-    /// endpoint walks in place — the segment-list compression the
+    /// endpoint walks in place - the segment-list compression the
     /// RFC introduces. End with NEXT-CSID is the basic End behavior
     /// with the NEXT-CSID flavor.
     EndWithNextCsid = 43,
-    /// End with NEXT-CSID & PSP (RFC 9800 §4.1.1 + §4.16).
+    /// End with NEXT-CSID & PSP (RFC 9800 section 4.1.1 + section 4.16).
     EndWithNextCsidPsp = 44,
-    /// End with NEXT-CSID & USP (RFC 9800 §4.1.1 + §4.16).
+    /// End with NEXT-CSID & USP (RFC 9800 section 4.1.1 + section 4.16).
     EndWithNextCsidUsp = 45,
-    /// End with NEXT-CSID, PSP & USP (RFC 9800 §4.1.1 + §4.16).
+    /// End with NEXT-CSID, PSP & USP (RFC 9800 section 4.1.1 + section 4.16).
     EndWithNextCsidPspUsp = 46,
-    /// End with NEXT-CSID & USD (RFC 9800 §4.1.1 + §4.16).
+    /// End with NEXT-CSID & USD (RFC 9800 section 4.1.1 + section 4.16).
     EndWithNextCsidUsd = 47,
-    /// End with NEXT-CSID, PSP & USD (RFC 9800 §4.1.1 + §4.16). The
-    /// common short name in deployments is `uN` (uNode) — most SRv6
+    /// End with NEXT-CSID, PSP & USD (RFC 9800 section 4.1.1 + section 4.16).
+    /// The common short name in deployments is `uN` (uNode) - most SRv6
     /// implementations install this variant as the per-node SID.
     EndWithNextCsidPspUsd = 48,
-    /// End with NEXT-CSID, USP & USD (RFC 9800 §4.1.1 + §4.16).
+    /// End with NEXT-CSID, USP & USD (RFC 9800 section 4.1.1 + section 4.16).
     EndWithNextCsidUspUsd = 49,
-    /// End with NEXT-CSID, PSP, USP & USD (RFC 9800 §4.1.1 + §4.16).
+    /// End with NEXT-CSID, PSP, USP & USD (RFC 9800 section 4.1.1 + section
+    /// 4.16).
     EndWithNextCsidPspUspUsd = 50,
     // 51 is End.X with NEXT-ONLY-CSID (draft-filsfils-spring-net-pgm-
-    // extension-srv6-usid) — pre-RFC 9800 draft. Same reason as 42.
-    /// End.X with NEXT-CSID (RFC 9800 §4.2.1). Cross-connect to a
+    // extension-srv6-usid) - pre-RFC 9800 draft. Same reason as 42.
+    /// End.X with NEXT-CSID (RFC 9800 section 4.2.1). Cross-connect to a
     /// specific adjacency with the NEXT-CSID flavor.
     EndXWithNextCsid = 52,
-    /// End.X with NEXT-CSID & PSP (RFC 9800 §4.2.1 + §4.16).
+    /// End.X with NEXT-CSID & PSP (RFC 9800 section 4.2.1 + section 4.16).
     EndXWithNextCsidPsp = 53,
-    /// End.X with NEXT-CSID & USP (RFC 9800 §4.2.1 + §4.16).
+    /// End.X with NEXT-CSID & USP (RFC 9800 section 4.2.1 + section 4.16).
     EndXWithNextCsidUsp = 54,
-    /// End.X with NEXT-CSID, PSP & USP (RFC 9800 §4.2.1 + §4.16).
+    /// End.X with NEXT-CSID, PSP & USP (RFC 9800 section 4.2.1 + section 4.16).
     EndXWithNextCsidPspUsp = 55,
-    /// End.X with NEXT-CSID & USD (RFC 9800 §4.2.1 + §4.16).
+    /// End.X with NEXT-CSID & USD (RFC 9800 section 4.2.1 + section 4.16).
     EndXWithNextCsidUsd = 56,
-    /// End.X with NEXT-CSID, PSP & USD (RFC 9800 §4.2.1 + §4.16). The
-    /// common short name in deployments is `uA` (uAdjacency).
+    /// End.X with NEXT-CSID, PSP & USD (RFC 9800 section 4.2.1 + section 4.16).
+    /// The common short name in deployments is `uA` (uAdjacency).
     EndXWithNextCsidPspUsd = 57,
-    /// End.X with NEXT-CSID, USP & USD (RFC 9800 §4.2.1 + §4.16).
+    /// End.X with NEXT-CSID, USP & USD (RFC 9800 section 4.2.1 + section 4.16).
     EndXWithNextCsidUspUsd = 58,
-    /// End.X with NEXT-CSID, PSP, USP & USD (RFC 9800 §4.2.1 + §4.16).
+    /// End.X with NEXT-CSID, PSP, USP & USD (RFC 9800 section 4.2.1 + section
+    /// 4.16).
     EndXWithNextCsidPspUspUsd = 59,
     // 60-68 are the uDX/uDT family from the same pre-RFC 9800 draft
     // (draft-filsfils-spring-net-pgm-extension-srv6-usid). RFC 9800
     // obsoleted the draft; the registry still carries the draft
     // entries but no RFC references them. Left unmodelled.
     // 69-72 are End.M.GTP6.D / End.M.GTP6.Di / End.M.GTP6.E /
-    // End.M.GTP4.E (RFC 9433 §6.4-§6.7 — 3GPP mobile user-plane GTP
+    // End.M.GTP4.E (RFC 9433 sections 6.4-6.7 - 3GPP mobile user-plane GTP
     // interworking). They depend on a GTP-specific argument layout
     // the crate does not model; left for a follow-up that lands the
     // GTP container layout alongside the variants.
     // 73-75 are draft assignments (End.DTM, End.M Mirror, End.Replicate
-    // — RFC 9524). RFC 9524's End.Replicate will land in a follow-up
+    // - RFC 9524). RFC 9524's End.Replicate will land in a follow-up
     // alongside its replication-group state model.
-    /// End.DTMC4 — decap and MPLS table lookup for IPv4 (RFC 10018
-    /// §4.1). The decap-and-table-lookup variant whose forwarding
-    /// result is an MPLS label stack instead of an L3 next hop —
+    /// End.DTMC4 - decap and MPLS table lookup for IPv4 (RFC 10018
+    /// section 4.1). The decap-and-table-lookup variant whose forwarding
+    /// result is an MPLS label stack instead of an L3 next hop -
     /// used in SRv6-MPLS interworking where the inner packet is
     /// MPLS-encapsulated.
     EndDtmc4 = 76,
-    /// End.DTMC6 — decap and MPLS table lookup for IPv6 (RFC 10018
-    /// §4.2). Same shape as `End.DTMC4` for IPv6 payloads.
+    /// End.DTMC6 - decap and MPLS table lookup for IPv6 (RFC 10018
+    /// section 4.2). Same shape as `End.DTMC4` for IPv6 payloads.
     EndDtmc6 = 77,
-    /// End.DTMC46 — decap and MPLS table lookup for both IPv4 and
-    /// IPv6 (RFC 10018 §4.3). The dual-family variant.
+    /// End.DTMC46 - decap and MPLS table lookup for both IPv4 and
+    /// IPv6 (RFC 10018 section 4.3). The dual-family variant.
     EndDtmc46 = 78,
     // 79-84 are draft / RFC 9491 (End.BXC, End.NSH) assignments that
     // depend on argument layouts the crate does not model; left for
     // follow-ups that land the layout alongside the variant.
-    /// End.T with NEXT-CSID (RFC 9800 §4.3.1). Table lookup with the
+    /// End.T with NEXT-CSID (RFC 9800 section 4.3.1). Table lookup with the
     /// NEXT-CSID flavor.
     EndTWithNextCsid = 85,
-    /// End.T with NEXT-CSID & PSP (RFC 9800 §4.3.1 + §4.16).
+    /// End.T with NEXT-CSID & PSP (RFC 9800 section 4.3.1 + section 4.16).
     EndTWithNextCsidPsp = 86,
-    /// End.T with NEXT-CSID & USP (RFC 9800 §4.3.1 + §4.16).
+    /// End.T with NEXT-CSID & USP (RFC 9800 section 4.3.1 + section 4.16).
     EndTWithNextCsidUsp = 87,
-    /// End.T with NEXT-CSID, PSP & USP (RFC 9800 §4.3.1 + §4.16).
+    /// End.T with NEXT-CSID, PSP & USP (RFC 9800 section 4.3.1 + section 4.16).
     EndTWithNextCsidPspUsp = 88,
-    /// End.T with NEXT-CSID & USD (RFC 9800 §4.3.1 + §4.16).
+    /// End.T with NEXT-CSID & USD (RFC 9800 section 4.3.1 + section 4.16).
     EndTWithNextCsidUsd = 89,
-    /// End.T with NEXT-CSID, PSP & USD (RFC 9800 §4.3.1 + §4.16).
+    /// End.T with NEXT-CSID, PSP & USD (RFC 9800 section 4.3.1 + section 4.16).
     EndTWithNextCsidPspUsd = 90,
-    /// End.T with NEXT-CSID, USP & USD (RFC 9800 §4.3.1 + §4.16).
+    /// End.T with NEXT-CSID, USP & USD (RFC 9800 section 4.3.1 + section 4.16).
     EndTWithNextCsidUspUsd = 91,
-    /// End.T with NEXT-CSID, PSP, USP & USD (RFC 9800 §4.3.1 + §4.16).
+    /// End.T with NEXT-CSID, PSP, USP & USD (RFC 9800 section 4.3.1 + section
+    /// 4.16).
     EndTWithNextCsidPspUspUsd = 92,
-    /// End.B6.Encaps with NEXT-CSID (RFC 9800 §4.14). SRH
+    /// End.B6.Encaps with NEXT-CSID (RFC 9800 section 4.14). SRH
     /// encapsulation with the NEXT-CSID flavor.
     EndB6EncapsWithNextCsid = 93,
-    /// End.B6.Encaps.Red with NEXT-CSID (RFC 9800 §4.14). Reduced-SRH
+    /// End.B6.Encaps.Red with NEXT-CSID (RFC 9800 section 4.14). Reduced-SRH
     /// encapsulation with NEXT-CSID.
     EndB6EncapsRedWithNextCsid = 94,
-    /// End.BM with NEXT-CSID (RFC 9800 §4.15). SR-MPLS insertion with
+    /// End.BM with NEXT-CSID (RFC 9800 section 4.15). SR-MPLS insertion with
     /// NEXT-CSID.
     EndBmWithNextCsid = 95,
-    /// End.LBS with NEXT-CSID (RFC 9800 §4.4). Locator-Block swap
-    /// under the NEXT-CSID flavor — the endpoint rewrites the
+    /// End.LBS with NEXT-CSID (RFC 9800 section 4.4). Locator-Block swap
+    /// under the NEXT-CSID flavor - the endpoint rewrites the
     /// locator-block portion of the active SID sequence, letting a
     /// multi-domain path cross locator-block boundaries without
     /// popping.
     EndLbsWithNextCsid = 96,
-    /// End.XLBS with NEXT-CSID (RFC 9800 §4.5). The cross-connect
-    /// variant of End.LBS — swaps the locator block and forwards out
+    /// End.XLBS with NEXT-CSID (RFC 9800 section 4.5). The cross-connect
+    /// variant of End.LBS - swaps the locator block and forwards out
     /// a specific adjacency.
     EndXlbsWithNextCsid = 97,
     // 98-100 are pre-RFC draft assignments (End.B6.Encaps.Red /
     // End.B6.Insert.Red with NEXT-CSID, PSP & USD; End.PSID). 100 is
     // draft-ietf-spring-srv6-path-segment. Left for follow-ups.
-    // 101-141 (REPLACE-CSID family from RFC 9800) — the second flavor
+    // 101-141 (REPLACE-CSID family from RFC 9800) - the second flavor
     // RFC 9800 introduces. Same structure as the NEXT-CSID family
     // (End/End.X/End.T with REPLACE-CSID + flavor combinations, plus
     // the End.DX*/End.DT* REPLACE-CSID forms and End.LBS/XLBS with
     // REPLACE-CSID). Left for a follow-up so the model can land the
-    // REPLACE-CSID container layout (RFC 9800 §5) alongside the
+    // REPLACE-CSID container layout (RFC 9800 section 5) alongside the
     // variants.
     // 158-160 are RFC 9801 (End.DX1 family). Left for a follow-up.
 }
 
 impl Behavior {
-    /// The 16-bit wire value (RFC 8986 §9.2, IANA registry).
+    /// The 16-bit wire value (RFC 8986 section 9.2, IANA registry).
     pub const fn wire_value(self) -> u16 {
         self as u16
     }
 
     /// Look up a behavior by its 16-bit wire value. Returns `None`
-    /// for unassigned values (RFC 8986 §9.2 — the registry is sparse:
+    /// for unassigned values (RFC 8986 section 9.2 - the registry is sparse:
     /// 0 is invalid, 25 is Reserved; the draft-only assignments at
     /// 42 / 51 / 60-68 / 73-75 / 79-84 / 98-100 and the REPLACE-CSID
     /// family at 101-141 / RFC 9801 family at 158-160 are not yet
-    /// modelled here — an unassigned codepoint is a count-and-drop
+    /// modelled here - an unassigned codepoint is a count-and-drop
     /// policy decision the crate leaves to the caller).
     pub fn from_wire(v: u16) -> Option<Self> {
         // Match on the literal value so the mapping stays a
@@ -454,7 +460,7 @@ impl Behavior {
             Self::EndTPspUspUsd => "End.T with PSP, USP & USD",
             Self::EndMap => "End.MAP",
             Self::EndLimit => "End.Limit",
-            // RFC 9800 NEXT-CSID family — names match the IANA
+            // RFC 9800 NEXT-CSID family - names match the IANA
             // registry verbatim ("End with NEXT-CSID", etc.).
             Self::EndWithNextCsid => "End with NEXT-CSID",
             Self::EndWithNextCsidPsp => "End with NEXT-CSID & PSP",
@@ -495,9 +501,9 @@ impl Behavior {
     }
 
     /// True when the behavior carries the PSP flavor (RFC 8986
-    /// §4.16 — Penultimate Segment Pop, the SRH is removed one hop
+    /// section 4.16 - Penultimate Segment Pop, the SRH is removed one hop
     /// before the endpoint). Includes the NEXT-CSID variants whose
-    /// name carries PSP (RFC 9800 §4.16 reuses the same flavor bits).
+    /// name carries PSP (RFC 9800 section 4.16 reuses the same flavor bits).
     pub const fn is_psp(self) -> bool {
         matches!(
             self,
@@ -529,9 +535,9 @@ impl Behavior {
     }
 
     /// True when the behavior carries the USP flavor (RFC 8986
-    /// §4.16 — Ultimate Segment Pop, the SRH is removed at the
+    /// section 4.16 - Ultimate Segment Pop, the SRH is removed at the
     /// endpoint). Includes the NEXT-CSID variants whose name carries
-    /// USP (RFC 9800 §4.16 reuses the same flavor bits).
+    /// USP (RFC 9800 section 4.16 reuses the same flavor bits).
     pub const fn is_usp(self) -> bool {
         matches!(
             self,
@@ -563,9 +569,9 @@ impl Behavior {
     }
 
     /// True when the behavior carries the USD flavor (RFC 8986
-    /// §4.16 — Ultimate Segment Decap, the inner packet is
+    /// section 4.16 - Ultimate Segment Decap, the inner packet is
     /// decapsulated at the endpoint). Includes the NEXT-CSID variants
-    /// whose name carries USD (RFC 9800 §4.16 reuses the same flavor
+    /// whose name carries USD (RFC 9800 section 4.16 reuses the same flavor
     /// bits).
     pub const fn is_usd(self) -> bool {
         matches!(
@@ -598,8 +604,8 @@ impl Behavior {
     }
 
     /// True when the behavior decapsulates a packet (End.D*
-    /// family, RFC 8986 §4.5–§4.13). Includes the End.DTMC family
-    /// (RFC 10018 — decap to an MPLS table).
+    /// family, RFC 8986 sections 4.5-4.13). Includes the End.DTMC family
+    /// (RFC 10018 - decap to an MPLS table).
     pub const fn is_decap(self) -> bool {
         matches!(
             self,
@@ -618,9 +624,9 @@ impl Behavior {
         )
     }
 
-    /// True when the behavior is a "cross-connect" — forwards to a
+    /// True when the behavior is a "cross-connect" - forwards to a
     /// single next hop, not a table lookup (End.X*, End.DX*). Includes
-    /// the End.X with NEXT-CSID family (RFC 9800 §4.2.1).
+    /// the End.X with NEXT-CSID family (RFC 9800 section 4.2.1).
     pub const fn is_cross_connect(self) -> bool {
         matches!(
             self,
@@ -647,10 +653,10 @@ impl Behavior {
         )
     }
 
-    /// True when the behavior is a "table lookup" — forwards via a
+    /// True when the behavior is a "table lookup" - forwards via a
     /// specific routing or bridging table (End.T*, End.DT*). Includes
-    /// the End.T with NEXT-CSID family (RFC 9800 §4.3.1) and the
-    /// End.DTMC family (RFC 10018 — decap to an MPLS table).
+    /// the End.T with NEXT-CSID family (RFC 9800 section 4.3.1) and the
+    /// End.DTMC family (RFC 10018 - decap to an MPLS table).
     pub const fn is_table_lookup(self) -> bool {
         matches!(
             self,
@@ -757,7 +763,7 @@ mod tests {
         for v in 1..=39u16 {
             let has = Behavior::from_wire(v).is_some();
             if v == 25 {
-                assert!(!has, "25 is Reserved by IANA — must have no variant");
+                assert!(!has, "25 is Reserved by IANA - must have no variant");
             } else {
                 assert!(has, "registry assignment {v} is missing a variant");
                 assigned += 1;
@@ -775,7 +781,7 @@ mod tests {
         // 0 is invalid, 25 Reserved, 42 / 51 / 60-68 are draft-only
         // assignments (pre-RFC 9800 NEXT-ONLY-CSID and uDX/uDT)
         // deliberately not modelled, 69-72 are RFC 9433 GTP family
-        // (not modelled — needs GTP argument layout), 73-75 / 79-84 /
+        // (not modelled - needs GTP argument layout), 73-75 / 79-84 /
         // 98-100 are draft assignments not modelled. The REPLACE-CSID
         // family at 101-141 is RFC 9800's second flavor, also not
         // modelled yet (separate container layout). The registry's
@@ -784,32 +790,32 @@ mod tests {
         assert!(Behavior::from_wire(25).is_none());
         assert!(
             Behavior::from_wire(42).is_none(),
-            "42 = End with NEXT-ONLY-CSID (draft, pre-RFC 9800) — not modelled"
+            "42 = End with NEXT-ONLY-CSID (draft, pre-RFC 9800) - not modelled"
         );
         assert!(
             Behavior::from_wire(51).is_none(),
-            "51 = End.X with NEXT-ONLY-CSID (draft) — not modelled"
+            "51 = End.X with NEXT-ONLY-CSID (draft) - not modelled"
         );
         assert!(
             Behavior::from_wire(60).is_none(),
-            "60 = uDX6 (draft) — not modelled"
+            "60 = uDX6 (draft) - not modelled"
         );
         assert!(
             Behavior::from_wire(69).is_none(),
-            "69 = End.M.GTP6.D (RFC 9433) — not modelled"
+            "69 = End.M.GTP6.D (RFC 9433) - not modelled"
         );
         assert!(
             Behavior::from_wire(72).is_none(),
-            "72 = End.M.GTP4.E (RFC 9433) — not modelled"
+            "72 = End.M.GTP4.E (RFC 9433) - not modelled"
         );
         assert!(
             Behavior::from_wire(101).is_none(),
-            "101 = End with REPLACE-CSID (RFC 9800) — not modelled yet"
+            "101 = End with REPLACE-CSID (RFC 9800) - not modelled yet"
         );
         assert!(Behavior::from_wire(u16::MAX).is_none());
     }
 
-    /// RFC 9433 §6.2 (End.MAP) and §6.8 (End.Limit) wire values,
+    /// RFC 9433 section 6.2 (End.MAP) and section 6.8 (End.Limit) wire values,
     /// checked against the live IANA registry:
     /// <https://www.iana.org/assignments/segment-routing/srv6-endpoint-behaviors.csv>
     /// (rows `40,0x0028,End.MAP,[RFC 9433],IETF` and
@@ -850,7 +856,7 @@ mod tests {
         // registry is the source of truth; the variant discriminant
         // and the `name()` output must match exactly.
         let cases: &[(u16, Behavior, &str)] = &[
-            // End with NEXT-CSID family (RFC 9800 §4.1.1).
+            // End with NEXT-CSID family (RFC 9800 section 4.1.1).
             (43, Behavior::EndWithNextCsid, "End with NEXT-CSID"),
             (44, Behavior::EndWithNextCsidPsp, "End with NEXT-CSID & PSP"),
             (45, Behavior::EndWithNextCsidUsp, "End with NEXT-CSID & USP"),
@@ -875,7 +881,7 @@ mod tests {
                 Behavior::EndWithNextCsidPspUspUsd,
                 "End with NEXT-CSID, PSP, USP & USD",
             ),
-            // End.X with NEXT-CSID family (RFC 9800 §4.2.1).
+            // End.X with NEXT-CSID family (RFC 9800 section 4.2.1).
             (52, Behavior::EndXWithNextCsid, "End.X with NEXT-CSID"),
             (
                 53,
@@ -912,7 +918,7 @@ mod tests {
                 Behavior::EndXWithNextCsidPspUspUsd,
                 "End.X with NEXT-CSID, PSP, USP & USD",
             ),
-            // End.T with NEXT-CSID family (RFC 9800 §4.3.1).
+            // End.T with NEXT-CSID family (RFC 9800 section 4.3.1).
             (85, Behavior::EndTWithNextCsid, "End.T with NEXT-CSID"),
             (
                 86,
@@ -961,7 +967,7 @@ mod tests {
                 "End.B6.Encaps.Red with NEXT-CSID",
             ),
             (95, Behavior::EndBmWithNextCsid, "End.BM with NEXT-CSID"),
-            // End.LBS / End.XLBS with NEXT-CSID (RFC 9800 §4.4-§4.5).
+            // End.LBS / End.XLBS with NEXT-CSID (RFC 9800 sections 4.4-4.5).
             (96, Behavior::EndLbsWithNextCsid, "End.LBS with NEXT-CSID"),
             (97, Behavior::EndXlbsWithNextCsid, "End.XLBS with NEXT-CSID"),
         ];
@@ -1001,7 +1007,7 @@ mod tests {
         assert_eq!(dtmc46.name(), "End.DTMC46");
     }
 
-    /// Flavor classification for the RFC 9800 NEXT-CSID family —
+    /// Flavor classification for the RFC 9800 NEXT-CSID family -
     /// the PSP/USP/USD classifiers must cover the new variants,
     /// mirroring the same flavor bits the non-CSID family carries.
     #[test]
@@ -1038,13 +1044,13 @@ mod tests {
         assert!(!plain.is_usp());
         assert!(!plain.is_usd());
         // End with NEXT-CSID is neither a cross-connect nor a table
-        // lookup — it is the basic End behavior with the NEXT-CSID
+        // lookup - it is the basic End behavior with the NEXT-CSID
         // flavor.
         assert!(!plain.is_cross_connect());
         assert!(!plain.is_table_lookup());
     }
 
-    /// End.DTMC4/6/46 (RFC 10018) decap and look up an MPLS table —
+    /// End.DTMC4/6/46 (RFC 10018) decap and look up an MPLS table -
     /// they share the decap and table-lookup classifications with
     /// the End.DT* family.
     #[test]
@@ -1057,8 +1063,8 @@ mod tests {
         assert!(Behavior::EndDtmc46.is_table_lookup());
         // DTMC is not a cross-connect (it is a table lookup).
         assert!(!Behavior::EndDtmc4.is_cross_connect());
-        // End.LBS / End.XLBS with NEXT-CSID (RFC 9800 §4.4-§4.5)
-        // are neither cross-connect nor table-lookup — they are a
+        // End.LBS / End.XLBS with NEXT-CSID (RFC 9800 sections 4.4-4.5)
+        // are neither cross-connect nor table-lookup - they are a
         // new behavior class (locator-block swap).
         assert!(!Behavior::EndLbsWithNextCsid.is_cross_connect());
         assert!(!Behavior::EndLbsWithNextCsid.is_table_lookup());
@@ -1080,7 +1086,7 @@ mod tests {
 
     #[test]
     fn behavior_flavor_classification() {
-        // PSP / USP / USD classification per RFC 8986 §4.16.
+        // PSP / USP / USD classification per RFC 8986 section 4.16.
         assert!(!Behavior::End.is_psp());
         assert!(Behavior::EndPsp.is_psp());
         assert!(Behavior::EndXPsp.is_psp());
@@ -1098,7 +1104,7 @@ mod tests {
 
     #[test]
     fn behavior_decap_classification() {
-        // End.D* family decapsulates per RFC 8986 §4.5–§4.13.
+        // End.D* family decapsulates per RFC 8986 sections 4.5-4.13.
         assert!(Behavior::EndDX6.is_decap());
         assert!(Behavior::EndDX4.is_decap());
         assert!(Behavior::EndDT6.is_decap());

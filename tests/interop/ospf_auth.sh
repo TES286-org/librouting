@@ -2,14 +2,14 @@
 # OSPFv2 crypto-authenticated transport e2e: two lr-daemon speakers
 # over OSPF multicast inside one rootless user/network namespace, both
 # configured with `[ospf.auth] type = "crypto"` (HMAC-SHA-256,
-# RFC 2328 §D.3 / RFC 5709), exercising:
+# RFC 2328 section D.3 / RFC 5709), exercising:
 #
-#   phase 1 — same key on both sides: authenticated Hello/DBD/LSR
+#   phase 1 - same key on both sides: authenticated Hello/DBD/LSR
 #             exchange to Full adjacency, stub-net routes propagated
 #             through the authenticated session in both directions,
 #             sustained across further exchanges;
-#   phase 2 — r2 restarts with a different secret: every packet fails
-#             the RFC 5709 §3.3 MAC check, the re-formed adjacency
+#   phase 2 - r2 restarts with a different secret: every packet fails
+#             the RFC 5709 section 3.3 MAC check, the re-formed adjacency
 #             never reaches Full and the dead timer tears r1's stale
 #             session down (fail closed), with the kernel route
 #             withdrawn.
@@ -144,7 +144,7 @@ echo "   PASS: r1 drops the re-keyed peer's packets at the auth gate"
 # packets fail r2's new key).
 refuse_log "$OUT/r2b.log" "Full (area" 8
 lr_wait_log "$OUT/r2b.log" "ospf auth: dropping packet" 30
-echo "   PASS: r2 drops r1's packets too — no adjacency forms"
+echo "   PASS: r2 drops r1's packets too - no adjacency forms"
 
 # The dead timer (4 s at hello 1 s) tears r1's stale adjacency down and
 # the kernel route goes with it.

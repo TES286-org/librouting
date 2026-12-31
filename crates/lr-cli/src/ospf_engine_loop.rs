@@ -1,19 +1,19 @@
-//! OSPF engine event loop — the shared shape the OSPFv2 and OSPFv3
+//! OSPF engine event loop - the shared shape the OSPFv2 and OSPFv3
 //! daemons run their main loop on.
 //!
 //! Before this module both engine loops were a 50 ms poll-and-sleep:
 //! pump every interface socket (a `recv_from` sweep that hit every
-//! socket even when nothing was queued), sleep 50 ms, repeat — an
+//! socket even when nothing was queued), sleep 50 ms, repeat - an
 //! inbound packet waited out up to 50 ms of that sleep before the
 //! engine processed it.
 //!
 //! One `mio::Poll` drives every interface transport instead:
 //!
 //! - each raw socket registers READABLE through `mio::unix::SourceFd`
-//!   (the transport owns the fd; the registration borrows it — the
+//!   (the transport owns the fd; the registration borrows it - the
 //!   same shape the BFD supervisor's rx sockets use);
 //! - a readable event wakes the loop immediately and the next pump
-//!   pass picks the packet up — the engine's own pump order is
+//!   pass picks the packet up - the engine's own pump order is
 //!   untouched, so the timer work (elections, dead timers,
 //!   retransmissions, Hellos) runs on every pass exactly as before;
 //! - the poll timeout stays the pump's own 50 ms cadence: OSPF's
@@ -21,12 +21,12 @@
 //!   `now >= due` comparisons, so the timer behaviour is bit-for-bit
 //!   the poll-and-sleep loop's, minus the sleep between passes;
 //! - a `mio::Waker` owned by a watcher thread fires on a pending
-//!   signal (peeked, never taken — the loop's own `dispatch_signals`
+//!   signal (peeked, never taken - the loop's own `dispatch_signals`
 //!   owns the consume) or the daemon's `running` flag clearing, at
 //!   the 100 ms cadence every other daemon surface offers, so signal
 //!   dispatch and shutdown keep the latency class they had;
 //! - a reload that adds an interface registers the new transport's
-//!   fd mid-run through the daemon-side [`PollRegistry`] handle — the
+//!   fd mid-run through the daemon-side [`PollRegistry`] handle - the
 //!   same registration the startup fds get, so the interface's packets
 //!   wake the loop immediately instead of waiting out the 50 ms
 //!   timeout ceiling. A reload that removes an interface deregisters
@@ -46,7 +46,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// The pump cadence both OSPF engines ran their poll-and-sleep loop
-/// at — now the poll timeout ceiling that bounds the worst case
+/// at - now the poll timeout ceiling that bounds the worst case
 /// between readable events.
 pub(super) const PUMP_INTERVAL: Duration = Duration::from_millis(50);
 
@@ -59,8 +59,8 @@ const WATCHER_INTERVAL: Duration = Duration::from_millis(100);
 /// Run one OSPF engine's main loop until the daemon stops.
 ///
 /// `built` is the loop from [`build_engine_loop`]; `pump` is one
-/// engine pass (receive → demux → elections → timers → originate →
-/// transmit — the daemon's own pump order). A `None` loop runs the
+/// engine pass (receive -> demux -> elections -> timers -> originate ->
+/// transmit - the daemon's own pump order). A `None` loop runs the
 /// poll-and-sleep fallback. `recv_buf` stays with the caller: the
 /// graceful-restart shutdown flood reuses it after the loop.
 pub(super) fn run_engine_loop(
@@ -81,7 +81,7 @@ pub(super) fn run_engine_loop(
 /// fds READABLE.
 ///
 /// The construction is split from [`run_engine_loop`] so the daemon
-/// can take its [`PollRegistry`] handle before the first pump pass —
+/// can take its [`PollRegistry`] handle before the first pump pass -
 /// a reload that lands inside the loop then has the handle already
 /// in place. Returns `None` on non-unix targets and on a failed
 /// registration, where the caller runs the poll-and-sleep fallback.
@@ -95,18 +95,18 @@ pub(super) fn build_engine_loop(fds: &[i32], running: &Arc<AtomicBool>) -> Optio
 /// its transport's raw fd so readable events wake the loop, and a
 /// removed interface deregisters before the transport closes the
 /// fd. Tokens hand out monotonically from where the startup fds
-/// stopped — the loop never demuxes by token (the pump sweeps every
+/// stopped - the loop never demuxes by token (the pump sweeps every
 /// socket each pass), so tokens only need to be unique.
 ///
 /// The types are cross-platform (mio's poll substrate compiles on
-/// every target); only the register/deregister work — the
-/// `mio::unix::SourceFd` borrow — is unix. Off unix the handle is
+/// every target); only the register/deregister work - the
+/// `mio::unix::SourceFd` borrow - is unix. Off unix the handle is
 /// never constructed (the loop runs the poll-and-sleep fallback) and
 /// the methods answer their inert arms.
 pub(super) struct PollRegistry {
     // Read by the unix arms of the register/deregister work below
     // only. Off unix those arms are compiled out, the handle is never
-    // constructed, and the inert arms never touch the fields — the
+    // constructed, and the inert arms never touch the fields - the
     // dead-code hint keeps the field reads from failing `-D warnings`.
     #[cfg_attr(not(target_family = "unix"), allow(dead_code))]
     registry: Arc<mio::Registry>,
@@ -116,7 +116,7 @@ pub(super) struct PollRegistry {
 
 impl PollRegistry {
     /// Register one interface fd READABLE. Returns false (and logs)
-    /// when the registration fails — the interface still runs, at
+    /// when the registration fails - the interface still runs, at
     /// the pump's timeout ceiling instead of immediate wakeups.
     pub(super) fn register_interface_fd(&mut self, fd: i32) -> bool {
         #[cfg(target_family = "unix")]
@@ -135,7 +135,7 @@ impl PollRegistry {
                 Err(e) => {
                     log_error!(
                         crate::Component::Ospf,
-                        "mio register reload interface socket {fd}: {e} — pump ceiling stays"
+                        "mio register reload interface socket {fd}: {e} - pump ceiling stays"
                     );
                     false
                 }
@@ -148,7 +148,7 @@ impl PollRegistry {
         }
     }
 
-    /// Deregister one interface fd — call before the transport
+    /// Deregister one interface fd - call before the transport
     /// closes it. The loop stops watching the fd's readable events;
     /// the pump's own sweep never consulted the registration for
     /// which sockets to read, so nothing else changes.
@@ -223,7 +223,7 @@ impl EngineLoop {
                 {
                     log_error!(
                         crate::Component::Ospf,
-                        "mio register interface socket {i}: {e} — poll-and-sleep fallback"
+                        "mio register interface socket {i}: {e} - poll-and-sleep fallback"
                     );
                     return None;
                 }
@@ -286,7 +286,7 @@ impl EngineLoop {
             if !running.load(Ordering::Relaxed) {
                 break;
             }
-            // The pump is the engine's own pass — the readable events
+            // The pump is the engine's own pass - the readable events
             // (or the timeout ceiling) only decide *when* it runs.
             let now_ms = start.elapsed().as_millis() as u64;
             pump(now_ms);

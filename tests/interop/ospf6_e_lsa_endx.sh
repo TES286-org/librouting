@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
-# OSPFv3 SRv6 End.X SID origination + reception (RFC 9513 §9.1, riding
+# OSPFv3 SRv6 End.X SID origination + reception (RFC 9513 section 9.1, riding
 # the RFC 8362 E-Router-LSA): two lr-daemons over a veth pair. r1 runs
-# the sparse-mode shape — legacy topology LSAs for the routing
+# the sparse-mode shape - legacy topology LSAs for the routing
 # calculation plus an E-Router-LSA companion whose p2p Router-Link TLV
 # carries the End.X sub-TLV (type 31); r2 runs plain legacy OSPFv3.
 #
-#   netns r1: lr-daemon 1.1.1.1 — veth0 fd00:10::1/64, lo 2001:db8:1::1/64
-#        ↑↓ OSPFv3 multicast (ff02::5) over the veth pair, link-local src
-#   netns r2: lr-daemon 2.2.2.2 — veth1 fd00:10::2/64, lo 2001:db8:2::1/64
+#   netns r1: lr-daemon 1.1.1.1 - veth0 fd00:10::1/64, lo 2001:db8:1::1/64
+#        <-> OSPFv3 multicast (ff02::5) over the veth pair, link-local src
+#   netns r2: lr-daemon 2.2.2.2 - veth1 fd00:10::2/64, lo 2001:db8:2::1/64
 #
 # r1 configuration: locator 2001:db8:a:1::/48 (End SID) and
-# srv6_end_x = 2001:db8:a:1::100 on veth0 (inside the locator, §9's
+# srv6_end_x = 2001:db8:a:1::100 on veth0 (inside the locator, section 9's
 # containment requirement).
 #
 # Success criteria:
-#   1. Full adjacency on both sides — the extra E-Router-LSA (a U-bit
+#   1. Full adjacency on both sides - the extra E-Router-LSA (a U-bit
 #      unknown to legacy speakers) breaks nothing.
 #   2. r2's Loc-RIB still carries 2001:db8:1::/64 proto=Ospfv3 via the
 #      LEGACY LSAs (r2 stays byte-compatible with plain OSPFv3).
 #   3. r2's runtime status shows the projected End.X SID:
 #      `srv6-endx 2001:db8:a:1::100 ... behavior=5 ... neighbor=<r1>`
-#      — RFC 9513 §9 reception through the srv6db projection.
+#      - RFC 9513 section 9 reception through the srv6db projection.
 #   4. r1's own status shows the same SID (self-projection).
 #
 # Rootless: runs inside `unshare -Urn`; skips gracefully without user
@@ -40,7 +40,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed (API queries)"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -161,7 +161,7 @@ wait_log "$OUT/r2.log" "route installed 2001:db8:1::/64" 25
 wait_log "$OUT/r1.log" "route installed 2001:db8:2::/64" 25
 echo "PASS: the legacy topology still carries the routes (r2 ignores the E-Router-LSA for SPF)"
 
-echo "== runtime API: r2 projected r1's End.X SID (RFC 9513 §9 reception) =="
+echo "== runtime API: r2 projected r1's End.X SID (RFC 9513 section 9 reception) =="
 STATUS2=""
 for ((i = 0; i < 150; i++)); do
     STATUS2=$(api_cmd "$OUT/r2.ctl" status)
@@ -196,5 +196,5 @@ kill "$DAEMON_B" 2>/dev/null || true
 wait_log "$OUT/r1.log" "route withdrawn 2001:db8:2::/64" 25
 echo "PASS: r1 withdrew 2001:db8:2::/64 after the neighbor died"
 
-echo "ALL OSPFv3 END.X (RFC 9513 §9 / RFC 8362) INTEROP CHECKS PASSED"
+echo "ALL OSPFv3 END.X (RFC 9513 section 9 / RFC 8362) INTEROP CHECKS PASSED"
 INNER

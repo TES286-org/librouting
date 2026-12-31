@@ -1,4 +1,4 @@
-//! BGP path-attribute FFI — `lr_bgp_path_*` / `lr_bgp_as_path_*` /
+//! BGP path-attribute FFI - `lr_bgp_path_*` / `lr_bgp_as_path_*` /
 //! `lr_bgp_community_*`.
 //!
 //! Mirrors the public Rust API of `lr_bgp::path::{PathAttributes,
@@ -7,30 +7,30 @@
 //! mutate BGP path attributes outside the `Route` wrapper exposed by
 //! `lr_route_*`. The `Route`-level readers (`lr_route_med`,
 //! `lr_route_local_pref`, `lr_route_as_path`, `lr_route_communities`,
-//! …) remain the high-level surface; this module exposes the
+//! ...) remain the high-level surface; this module exposes the
 //! standalone `PathAttributes` container so an embedder can parse a
 //! raw BGP UPDATE's attribute TLV stream without going through a
 //! `Route`.
 //!
 //! # Surface
 //!
-//! - `lr_bgp_attr_type_from_u8` / `_to_u8` — `AttrType` codec helpers.
-//! - `lr_bgp_as_path_new` / `_from_sequence` / `_free` — AsPath constructors.
+//! - `lr_bgp_attr_type_from_u8` / `_to_u8` - `AttrType` codec helpers.
+//! - `lr_bgp_as_path_new` / `_from_sequence` / `_free` - AsPath constructors.
 //! - `lr_bgp_as_path_length` / `_length_with_confed` / `_as_sequence`
-//!   / `_segment_count` / `_segment_at` — AsPath readers.
+//!   / `_segment_count` / `_segment_at` - AsPath readers.
 //! - `lr_bgp_as_path_prepend` / `_prepend_confed` / `_strip_confed`
-//!   / `_has_confed` — AsPath mutators.
+//!   / `_has_confed` - AsPath mutators.
 //! - `lr_bgp_as_path_decode_2` / `_decode_4` / `_encode_2` / `_encode_4`
-//!   — wire-form round-trip.
-//! - `lr_bgp_path_attrs_new` / `_free` — `PathAttributes` constructor/dtor.
-//! - `lr_bgp_path_attrs_len` / `_is_empty` — readers.
+//!   -- wire-form round-trip.
+//! - `lr_bgp_path_attrs_new` / `_free` - `PathAttributes` constructor/dtor.
+//! - `lr_bgp_path_attrs_len` / `_is_empty` - readers.
 //! - `lr_bgp_path_attrs_origin` / `_as_path` / `_next_hop` / `_med`
 //!   / `_local_pref` / `_atomic_aggregate` / `_aggregator` /
-//!   `_originator_id` / `_otc` / `_aigp` — well-known attribute readers.
+//!   `_originator_id` / `_otc` / `_aigp` - well-known attribute readers.
 //! - `lr_bgp_path_attrs_communities` / `_ext_communities` /
-//!   `_large_communities` — community readers (return `lr_bytes_t`
+//!   `_large_communities` - community readers (return `lr_bytes_t`
 //!   carrying flat arrays).
-//! - `lr_bgp_community_new` / `_value` / `_kind` — Community (u32) helpers.
+//! - `lr_bgp_community_new` / `_value` / `_kind` - Community (u32) helpers.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the
@@ -52,9 +52,9 @@ const LR_ERR_NULL: i32 = LrError::Null as i32;
 
 // ---- AttrType codec ----
 
-/// Translate an `AttrType` value to its RFC 4271 §5 wire code (1..).
+/// Translate an `AttrType` value to its RFC 4271 section 5 wire code (1..).
 /// Returns 0 for `Other(u8)` values whose wire code is 0 (unreachable
-/// in practice — `AttrType::Other(v)` always carries `v != 0`).
+/// in practice - `AttrType::Other(v)` always carries `v != 0`).
 #[no_mangle]
 pub extern "C" fn lr_bgp_attr_type_to_u8(t: u8) -> u8 {
     // AttrType::from_u8 is infallible on the wire codes 1..255; for the
@@ -67,7 +67,7 @@ pub extern "C" fn lr_bgp_attr_type_to_u8(t: u8) -> u8 {
 /// `Other(u8)`. The caller passes the wire code in `wire` and
 /// receives the canonical wire code back in `*out_canonical` (which
 /// equals `wire` for every assigned code; for `Other(v)` it equals
-/// `v` too — the round-trip is the identity on the wire form).
+/// `v` too - the round-trip is the identity on the wire form).
 #[no_mangle]
 pub extern "C" fn lr_bgp_attr_type_from_u8(wire: u8, out_canonical: *mut u8) -> i32 {
     guarded(
@@ -127,7 +127,7 @@ pub extern "C" fn lr_bgp_as_path_new() -> lr_bgp_as_path_t {
 
 /// Construct an `AsPath` from a single AS_SEQUENCE segment carrying
 /// `count` ASes from `ases` (a flat `uint32_t` array). The path's
-/// `length()` per RFC 4271 §9.1.2.2(a) is `count`.
+/// `length()` per RFC 4271 section 9.1.2.2(a) is `count`.
 ///
 /// # Safety
 /// `ases` must point to `count` readable `uint32_t` values, or be
@@ -165,9 +165,9 @@ pub unsafe extern "C" fn lr_bgp_as_path_free(p: lr_bgp_as_path_t) {
     )
 }
 
-/// RFC 4271 §9.1.2.2(a) length: each AS_SEQUENCE entry counts as 1,
+/// RFC 4271 section 9.1.2.2(a) length: each AS_SEQUENCE entry counts as 1,
 /// each AS_SET segment counts as 1 regardless of size; confederation
-/// segments are NOT counted (RFC 5065 §5.3). Returns 0 on a NULL
+/// segments are NOT counted (RFC 5065 section 5.3). Returns 0 on a NULL
 /// handle.
 ///
 /// # Safety
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn lr_bgp_as_path_length(p: lr_bgp_as_path_t) -> usize {
     )
 }
 
-/// Length counting confederation segments too (RFC 5065 §5.3 — the
+/// Length counting confederation segments too (RFC 5065 section 5.3 - the
 /// operator may opt into counting them via
 /// `BestPathConfig::count_confed_in_path_len`).
 ///
@@ -198,12 +198,12 @@ pub unsafe extern "C" fn lr_bgp_as_path_length_with_confed(p: lr_bgp_as_path_t) 
     )
 }
 
-/// Flattened AS_SEQUENCE — concatenates every AS_SEQUENCE segment's
+/// Flattened AS_SEQUENCE - concatenates every AS_SEQUENCE segment's
 /// ASes (skipping AS_SET and confederation segments). Writes the
 /// ASes to `out` (a `uint32_t` array of capacity `cap`) and returns
 /// the number written. When `cap` is 0 or `out` is NULL, returns
 /// the number of ASes that WOULD be written (caller-allocates
-/// pattern — call once with `cap=0` to size, then again to fill).
+/// pattern - call once with `cap=0` to size, then again to fill).
 ///
 /// # Safety
 /// `p` must be a valid AsPath handle. `out` must point to writable
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn lr_bgp_as_path_segment_ases(
     )
 }
 
-/// Prepend an AS to the path (RFC 4271 §5.1.2). Enlarge the first
+/// Prepend an AS to the path (RFC 4271 section 5.1.2). Enlarge the first
 /// segment if it is an AS_SEQUENCE with room, or insert a new segment.
 ///
 /// # Safety
@@ -347,7 +347,7 @@ pub unsafe extern "C" fn lr_bgp_as_path_prepend(p: lr_bgp_as_path_t, as_: u32) -
     )
 }
 
-/// Prepend a confederation AS (RFC 5065 §4.1(b)). Enlarge the first
+/// Prepend a confederation AS (RFC 5065 section 4.1(b)). Enlarge the first
 /// segment if it is an AS_CONFED_SEQUENCE with room, or insert a new one.
 ///
 /// # Safety
@@ -366,8 +366,8 @@ pub unsafe extern "C" fn lr_bgp_as_path_prepend_confed(p: lr_bgp_as_path_t, as_:
     )
 }
 
-/// Strip every AS_CONFED_* segment from the path (RFC 5065 §4.1(c)(5)
-/// — confederation segments are removed before advertising outside
+/// Strip every AS_CONFED_* segment from the path (RFC 5065 section 4.1(c)(5)
+/// -- confederation segments are removed before advertising outside
 /// the confederation). Returns 1 if at least one segment was
 /// stripped, 0 otherwise; `LR_ERR_NULL` (-1) on a NULL handle.
 ///
@@ -402,8 +402,8 @@ pub unsafe extern "C" fn lr_bgp_as_path_has_confed(p: lr_bgp_as_path_t) -> u8 {
     )
 }
 
-/// Loop check — true when `my_as` appears in any AS_SEQUENCE segment
-/// (RFC 4271 §9.1.2 — a route whose AS_PATH contains the local
+/// Loop check - true when `my_as` appears in any AS_SEQUENCE segment
+/// (RFC 4271 section 9.1.2 - a route whose AS_PATH contains the local
 /// system's AS is excluded from the Phase 2 decision function).
 /// Used by the import filter to reject a route whose AS_PATH contains
 /// our own AS before any policy evaluation.
@@ -422,7 +422,7 @@ pub unsafe extern "C" fn lr_bgp_as_path_loop_check(p: lr_bgp_as_path_t, my_as: u
     )
 }
 
-/// Decode the 2-octet-AS form (RFC 4271 §5.1.2). Returns a new
+/// Decode the 2-octet-AS form (RFC 4271 section 5.1.2). Returns a new
 /// AsPath handle on success, NULL on a decode failure (the
 /// last-error string is set).
 ///
@@ -452,7 +452,7 @@ pub unsafe extern "C" fn lr_bgp_as_path_decode_2(data: *const u8, len: usize) ->
     )
 }
 
-/// Decode the 4-octet-AS form (RFC 6793 §3 — AS4_PATH).
+/// Decode the 4-octet-AS form (RFC 6793 section 3 - AS4_PATH).
 ///
 /// # Safety
 /// See [`lr_bgp_as_path_decode_2`].
@@ -504,7 +504,7 @@ pub unsafe extern "C" fn lr_bgp_as_path_encode_2(p: lr_bgp_as_path_t, out: *mut 
     )
 }
 
-/// Encode to the 4-octet-AS wire form (RFC 6793 §3 — AS4_PATH).
+/// Encode to the 4-octet-AS wire form (RFC 6793 section 3 - AS4_PATH).
 ///
 /// # Safety
 /// See [`lr_bgp_as_path_encode_2`].
@@ -603,7 +603,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_is_empty(a: lr_bgp_path_attrs_t) -> u
     )
 }
 
-/// Read the ORIGIN attribute (RFC 4271 §5.1.1 — IGP=0, EGP=1,
+/// Read the ORIGIN attribute (RFC 4271 section 5.1.1 - IGP=0, EGP=1,
 /// INCOMPLETE=2). Writes the origin code to `*out_origin` and
 /// returns 1 if the attribute is present, 0 if absent.
 ///
@@ -635,7 +635,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_origin(
     )
 }
 
-/// Read the MULTI_EXIT_DISC attribute (RFC 4271 §5.1.4). Writes the
+/// Read the MULTI_EXIT_DISC attribute (RFC 4271 section 5.1.4). Writes the
 /// MED value to `*out_med` and returns 1 if present, 0 if absent.
 ///
 /// # Safety
@@ -662,7 +662,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_med(a: lr_bgp_path_attrs_t, out_med: 
     )
 }
 
-/// Read the LOCAL_PREF attribute (RFC 4271 §5.1.5). Writes the value
+/// Read the LOCAL_PREF attribute (RFC 4271 section 5.1.5). Writes the value
 /// to `*out_lp` and returns 1 if present, 0 if absent.
 ///
 /// # Safety
@@ -692,7 +692,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_local_pref(
     )
 }
 
-/// Set the LOCAL_PREF attribute (RFC 4271 §5.1.5). The previous
+/// Set the LOCAL_PREF attribute (RFC 4271 section 5.1.5). The previous
 /// value, if any, is overwritten.
 ///
 /// # Safety
@@ -715,7 +715,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_set_local_pref(
 }
 
 /// True when the ATOMIC_AGGREGATE attribute is present (RFC 4271
-/// §5.1.6 — the route was aggregated; the receiving speaker must NOT
+/// section 5.1.6 - the route was aggregated; the receiving speaker must NOT
 /// try to de-aggregate it).
 ///
 /// # Safety
@@ -732,7 +732,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_atomic_aggregate(a: lr_bgp_path_attrs
     )
 }
 
-/// Read the AGGREGATOR attribute (RFC 4271 §5.1.7 — the AS that
+/// Read the AGGREGATOR attribute (RFC 4271 section 5.1.7 - the AS that
 /// aggregated the route, plus the speaker that originated the
 /// aggregation). Writes the AS to `*out_asn` and the speaker to
 /// `*out_speaker` (4-byte IPv4) and returns 1 if present, 0 if
@@ -770,7 +770,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_aggregator(
     )
 }
 
-/// Read the ORIGINATOR_ID attribute (RFC 4456 §4 — the route
+/// Read the ORIGINATOR_ID attribute (RFC 4456 section 4 - the route
 /// reflector that originated the route). Writes the ID to
 /// `*out_originator` and returns 1 if present, 0 if absent.
 ///
@@ -801,7 +801,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_originator_id(
     )
 }
 
-/// True when the CLUSTER_LIST attribute is present (RFC 4456 §8).
+/// True when the CLUSTER_LIST attribute is present (RFC 4456 section 8).
 ///
 /// # Safety
 /// See [`lr_bgp_path_attrs_origin`].
@@ -818,7 +818,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_cluster_list(a: lr_bgp_path_attrs
 }
 
 /// True when the OTC (Only To Customer) attribute is present
-/// (RFC 9234 §4.1).
+/// (RFC 9234 section 4.1).
 ///
 /// # Safety
 /// See [`lr_bgp_path_attrs_origin`].
@@ -830,7 +830,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_otc(a: lr_bgp_path_attrs_t) -> u8
     )
 }
 
-/// Read the OTC attribute (RFC 9234 §4.1). Writes the value to
+/// Read the OTC attribute (RFC 9234 section 4.1). Writes the value to
 /// `*out_otc` and returns 1 if present, 0 if absent.
 ///
 /// # Safety
@@ -857,7 +857,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_otc(a: lr_bgp_path_attrs_t, out_otc: 
     )
 }
 
-/// True when the AIGP attribute is present (RFC 7311 — accumulated
+/// True when the AIGP attribute is present (RFC 7311 - accumulated
 /// IGP metric).
 ///
 /// # Safety
@@ -870,7 +870,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_aigp(a: lr_bgp_path_attrs_t) -> u
     )
 }
 
-/// Read the AIGP attribute (RFC 7311 — the type-1 TLV's accumulated
+/// Read the AIGP attribute (RFC 7311 - the type-1 TLV's accumulated
 /// IGP metric). Writes the metric to `*out_aigp` and returns 1 if
 /// present, 0 if absent.
 ///
@@ -898,7 +898,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_aigp(a: lr_bgp_path_attrs_t, out_aigp
     )
 }
 
-/// True when the PMSI Tunnel attribute is present (RFC 6514 §5 —
+/// True when the PMSI Tunnel attribute is present (RFC 6514 section 5 -
 /// used by MVPN / EVPN to carry the provider tunnel identifier).
 ///
 /// # Safety
@@ -918,7 +918,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_pmsi_tunnel(a: lr_bgp_path_attrs_
 /// Read the COMMUNITIES attribute (RFC 1997). Each community is a
 /// 32-bit value (high 16 bits = ASN, low 16 bits = local value).
 /// Writes the flat `uint32_t` array to a freshly-allocated
-/// `lr_bytes_t` at `*out` — the byte length is `count * 4`. Returns
+/// `lr_bytes_t` at `*out` - the byte length is `count * 4`. Returns
 /// the number of communities, or 0 on a NULL handle / absent
 /// attribute.
 ///
@@ -951,7 +951,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_communities(
     )
 }
 
-/// Read the EXTENDED COMMUNITIES attribute (RFC 4360 — each is an
+/// Read the EXTENDED COMMUNITIES attribute (RFC 4360 - each is an
 /// 8-octet value). Writes the flat byte stream to a
 /// freshly-allocated `lr_bytes_t` at `*out`. Returns the count of
 /// extended communities, or 0 on a NULL handle / absent attribute.
@@ -982,7 +982,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_ext_communities(
     )
 }
 
-/// Read the LARGE COMMUNITIES attribute (RFC 8092 — each is a 12-byte
+/// Read the LARGE COMMUNITIES attribute (RFC 8092 - each is a 12-byte
 /// `(global_admin, local_data1, local_data2)` triple). Writes the
 /// flat byte stream to a freshly-allocated `lr_bytes_t` at `*out`.
 /// Returns the count, or 0 on a NULL handle / absent attribute.
@@ -1013,7 +1013,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_large_communities(
     )
 }
 
-/// Insert a COMMUNITY (RFC 1997 — `asn << 16 | value`) into the set.
+/// Insert a COMMUNITY (RFC 1997 - `asn << 16 | value`) into the set.
 /// Returns 0 on success, `LR_ERR_NULL` on a NULL handle.
 ///
 /// # Safety
@@ -1046,8 +1046,8 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_insert_community(
 // MpReach / MpUnreach attribute value) the caller frees via
 // `lr_bytes_free`.
 
-/// One IPv4/IPv6 next-hop value (RFC 4271 §5.1.3 / RFC 4760 §3).
-/// Mirrors `lr_bgp::path::NextHopKind` — `is_ipv6 = 0` for IPv4
+/// One IPv4/IPv6 next-hop value (RFC 4271 section 5.1.3 / RFC 4760 section 3).
+/// Mirrors `lr_bgp::path::NextHopKind` - `is_ipv6 = 0` for IPv4
 /// (the address occupies the first 4 bytes of `addr`), `1` for
 /// IPv6, `2` for the RFC 5549 IPv4-over-IPv6 form (16 bytes, IPv4
 /// encoded in the v6 address).
@@ -1062,7 +1062,7 @@ pub struct lr_bgp_next_hop_t {
     pub present: u8,
 }
 
-/// Read the NEXT_HOP attribute (RFC 4271 §5.1.3). Writes the
+/// Read the NEXT_HOP attribute (RFC 4271 section 5.1.3). Writes the
 /// next-hop address + kind to `*out` and returns 1 if present, 0
 /// if absent. The IPv4 form occupies the first 4 bytes of
 /// `out->addr`; the IPv6 / RFC 5549 forms occupy all 16 bytes.
@@ -1110,12 +1110,12 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_next_hop(
     )
 }
 
-/// Read the AS_PATH attribute (RFC 4271 §5.1.2 / RFC 6793 §4) and
+/// Read the AS_PATH attribute (RFC 4271 section 5.1.2 / RFC 6793 section 4) and
 /// return it as a fresh `lr_bgp_as_path_t` handle (caller frees via
 /// `lr_bgp_as_path_free`). Returns NULL when the attribute is
 /// absent or the input handle is NULL.
 ///
-/// The returned handle is a *clone* — the source PathAttributes
+/// The returned handle is a *clone* - the source PathAttributes
 /// retains its own copy. Use [`lr_bgp_path_attrs_as_path_wire`] to
 /// pick the 2-byte vs 4-byte AS form explicitly; this reader
 /// returns the in-memory form (always 4-byte when ASN4 is
@@ -1140,7 +1140,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_as_path(a: lr_bgp_path_attrs_t) -> lr
 }
 
 /// Read the AS_PATH attribute in the explicit 2-byte or 4-byte AS
-/// form (RFC 6793 §4 — when `asn4 != 0` the path carries 4-byte
+/// form (RFC 6793 section 4 - when `asn4 != 0` the path carries 4-byte
 /// ASes; otherwise ASes above 16 bits are unwrapped to AS_TRANS).
 /// Returns NULL when the attribute is absent.
 ///
@@ -1165,7 +1165,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_as_path_wire(
     )
 }
 
-/// Read the AS4_PATH attribute (RFC 6793 §4 — the deprecated
+/// Read the AS4_PATH attribute (RFC 6793 section 4 - the deprecated
 /// AS4_PATH back-compat path). Returns NULL when absent.
 ///
 /// # Safety
@@ -1186,10 +1186,10 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_as4_path(a: lr_bgp_path_attrs_t) -> l
     )
 }
 
-/// Read the CLUSTER_LIST attribute (RFC 4456 §8). Writes a flat
+/// Read the CLUSTER_LIST attribute (RFC 4456 section 8). Writes a flat
 /// `lr_bytes_t` carrying `n * 4` bytes (one big-endian Router-ID
 /// per cluster) to `*out`. Returns 1 if the attribute is
-/// physically present (RFC 4456 §8 — `has_cluster_list`), 0 if
+/// physically present (RFC 4456 section 8 - `has_cluster_list`), 0 if
 /// absent. (The Rust API's `cluster_list()` collapses absent and
 /// present-but-empty to the same empty `ClusterList`; this reader
 /// uses `has_cluster_list` so the caller can distinguish the two.)
@@ -1213,7 +1213,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_cluster_list(
             if !attrs.has_cluster_list() {
                 return 0;
             }
-            // has_cluster_list() = true → cluster_list() is Some.
+            // has_cluster_list() = true -> cluster_list() is Some.
             let cl = attrs.cluster_list().unwrap_or_default();
             let mut bytes = Vec::with_capacity(cl.0.len() * 4);
             for rid in &cl.0 {
@@ -1226,7 +1226,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_cluster_list(
     )
 }
 
-/// Read the LrMplsLabelStack attribute (RFC 8277 §3 — the
+/// Read the LrMplsLabelStack attribute (RFC 8277 section 3 - the
 /// `LrMplsLabelStack` well-known attribute carries the MPLS label
 /// stack for BGP labelled unicast). Returns a fresh
 /// `lr_mpls_label_stack_t` handle (caller frees via
@@ -1253,9 +1253,9 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_label_stack(
     )
 }
 
-/// Set the LrMplsLabelStack attribute (RFC 8277 §3). The previous
+/// Set the LrMplsLabelStack attribute (RFC 8277 section 3). The previous
 /// value, if any, is overwritten. The `stack` handle is **borrowed**
-/// — the caller retains ownership and must still free it via
+/// -- the caller retains ownership and must still free it via
 /// `lr_mpls_label_stack_free`.
 ///
 /// # Safety
@@ -1287,7 +1287,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_set_label_stack(
     )
 }
 
-/// Read the MP_REACH_NLRI attribute (RFC 4760 §3 — MP-BGP's
+/// Read the MP_REACH_NLRI attribute (RFC 4760 section 3 - MP-BGP's
 /// multiprotocol reachability form). Writes the family / next-hop
 /// kind + address / NLRI byte count to `*out_family`,
 /// `*out_next_hop`, `*out_nlri`. The NLRI bytes themselves are
@@ -1297,7 +1297,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_set_label_stack(
 /// The next-hop projection mirrors `lr_bgp_next_hop_t`: `kind` is
 /// 0 (V4, 4 bytes), 1 (V6Global, 16 bytes), 2 (V4-over-V6, 16
 /// bytes), 3 (V6LinkLocal, 16 bytes), or 4 (V6GlobalLinkLocal, 32
-/// bytes — both halves concatenated).
+/// bytes - both halves concatenated).
 ///
 /// # Safety
 /// `a` must be a valid PathAttributes handle. All four out-pointers
@@ -1344,7 +1344,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_mp_reach(
                         lr_bgp::path::MpNextHop::V6GlobalLinkLocal(g, _l) => {
                             let mut a32 = [0u8; 16];
                             // We can only carry 16 bytes in the
-                            // lr_bgp_next_hop_t.addr slot — encode the
+                            // lr_bgp_next_hop_t.addr slot - encode the
                             // global half there and surface the link-
                             // local half via the NLRI bytes path is not
                             // viable (it would mix NLRI and next-hop).
@@ -1363,7 +1363,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_mp_reach(
                     }
                     // Surface the raw attribute value bytes (which
                     // include the next-hop length / SNPAs / NLRI in
-                    // their original wire shape) — the caller
+                    // their original wire shape) - the caller
                     // re-decodes them with the BgpCodec when a
                     // typed NLRI list is needed. The `reach.nlri`
                     // Vec is consumed by the codec path; we hand
@@ -1383,13 +1383,13 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_mp_reach(
     )
 }
 
-/// Read the MP_UNREACH_NLRI attribute (RFC 4760 §3 — the
+/// Read the MP_UNREACH_NLRI attribute (RFC 4760 section 3 - the
 /// multiprotocol withdrawal form). Writes the family to
 /// `*out_family_afi` / `*out_family_safi` and the NLRI bytes to
 /// `*out_nlri_bytes` (caller frees via `lr_bytes_free`). Returns 1
 /// if present, 0 if absent.
 ///
-/// The NLRI bytes are the raw attribute value (RFC 4760 §4 —
+/// The NLRI bytes are the raw attribute value (RFC 4760 section 4 -
 /// AFI/SAFI prefix followed by withdrawn NLRI); the caller can
 /// decode them with the BgpCodec.
 ///
@@ -1421,7 +1421,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_mp_unreach(
                     if !out_family_safi.is_null() {
                         unsafe { *out_family_safi = family.safi };
                     }
-                    // Surface the raw attribute value bytes — the
+                    // Surface the raw attribute value bytes - the
                     // caller decodes the AFI/SAFI + NLRI list with
                     // the BgpCodec.
                     let raw = attrs
@@ -1438,11 +1438,11 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_mp_unreach(
     )
 }
 
-// ---- Additional typed setters (RFC 4271 §5 + lr-bgp extensions) ----
+// ---- Additional typed setters (RFC 4271 section 5 + lr-bgp extensions) ----
 
-/// Attach the OSPF type-2 external metric (RFC 2328 §16.4) under the
+/// Attach the OSPF type-2 external metric (RFC 2328 section 16.4) under the
 /// private `LrOspfMetric2` tag. The tag is never transmitted on the
-/// wire — it carries the type-2 external metric through the Loc-RIB
+/// wire - it carries the type-2 external metric through the Loc-RIB
 /// so the filter DSL's `ospf.metric2` field can surface it. `metric`
 /// is masked to the 24-bit OSPF external-metric width.
 ///
@@ -1512,7 +1512,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_ospf_metric2(a: lr_bgp_path_attrs
     )
 }
 
-/// Attach the OSPF Advertising Router ID (RFC 2328 §A.4.1) under the
+/// Attach the OSPF Advertising Router ID (RFC 2328 section A.4.1) under the
 /// private `LrOspfRouterId` tag. Never transmitted on the wire; the
 /// tag carries the OSPF route's advertising router through the
 /// Loc-RIB so the filter DSL's `ospf.router_id` field can surface it.
@@ -1583,7 +1583,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_ospf_router_id(a: lr_bgp_path_att
     )
 }
 
-/// Attach the Babel sequence number (RFC 8966 §3.2) under the private
+/// Attach the Babel sequence number (RFC 8966 section 3.2) under the private
 /// `LrBabelSeqno` tag. Carries the source route's sequence number
 /// through the Loc-RIB so the filter DSL's `babel.seqno` field can
 /// surface it.
@@ -1654,7 +1654,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_babel_seqno(a: lr_bgp_path_attrs_
     )
 }
 
-/// Attach the Babel router-id (RFC 8966 §3.1 — the 8-byte EUI-64
+/// Attach the Babel router-id (RFC 8966 section 3.1 - the 8-byte EUI-64
 /// originator of the source route) under the private
 /// `LrBabelRouterId` tag. Surfaces through the filter DSL's
 /// `babel.router_id` field.
@@ -1725,7 +1725,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_babel_router_id(a: lr_bgp_path_at
     )
 }
 
-/// Attach the IGP metric (RFC 4271 §9.1.2.2 step (e) — the interior
+/// Attach the IGP metric (RFC 4271 section 9.1.2.2 step (e) - the interior
 /// cost to the BGP NEXT_HOP) under the private `LrIgpMetric` tag. Used
 /// by the best-path step-7 comparison; the daemon computes it from the
 /// OSPF / Babel SPF result, but an FFI embedder building routes by
@@ -1798,7 +1798,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_igp_metric(a: lr_bgp_path_attrs_t
 }
 
 /// Attach the peer-source-address tag (lr's step-8 tiebreak, past the
-/// RFC 4271 §9.1.2.2 (a)-(g) list). The tag carries the BGP peer's
+/// RFC 4271 section 9.1.2.2 (a)-(g) list). The tag carries the BGP peer's
 /// transport address through the
 /// Loc-RIB so the best-path step-8 comparison can prefer routes
 /// whose NEXT_HOP equals the peer's source address.
@@ -1899,7 +1899,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_peer_source_address(a: lr_bgp_pat
 }
 
 /// True when the COMMUNITIES attribute contains `community` (RFC 1997
-/// §4 — `asn << 16 | value`). Returns 0 on a NULL attrs handle.
+/// section 4 - `asn << 16 | value`). Returns 0 on a NULL attrs handle.
 ///
 /// # Safety
 /// `a` must be a valid handle.
@@ -1919,7 +1919,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_has_community(
     )
 }
 
-/// Attach a LARGE_COMMUNITY (RFC 8092 §2) to the attribute set,
+/// Attach a LARGE_COMMUNITY (RFC 8092 section 2) to the attribute set,
 /// idempotent. The community is appended to the existing set when
 /// not already present.
 ///
@@ -2008,9 +2008,9 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_get(
     )
 }
 
-/// Insert a raw `PathAttribute` (RFC 4271 §5). Replaces any
+/// Insert a raw `PathAttribute` (RFC 4271 section 5). Replaces any
 /// existing attribute with the same type code. `flags` is the raw
-/// flags byte (RFC 4271 §5.1: Optional / Transitive / Partial /
+/// flags byte (RFC 4271 section 5.1: Optional / Transitive / Partial /
 /// Extended Length). `attr_type` is the type code (1..255). `value`
 /// points to `value_len` bytes of attribute value.
 ///
@@ -2086,7 +2086,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_at(
             if out_flags.is_null() || out_type.is_null() || out_value.is_null() {
                 return 0;
             }
-            // Walk the iterator to the requested index — `iter()` is the
+            // Walk the iterator to the requested index - `iter()` is the
             // only public surface; the underlying Vec is private.
             match attrs.iter().nth(index) {
                 Some(attr) => {
@@ -2122,10 +2122,10 @@ mod tests {
     #[test]
     fn ffi_attr_type_round_trip() {
         let mut canonical = 0u8;
-        // ORIGIN = 1 is a well-known type — round-trips to itself.
+        // ORIGIN = 1 is a well-known type - round-trips to itself.
         assert_eq!(lr_bgp_attr_type_from_u8(1, &raw mut canonical), 1);
         assert_eq!(canonical, 1);
-        // 99 is not assigned — returns 0 but canonical = 99 (Other).
+        // 99 is not assigned - returns 0 but canonical = 99 (Other).
         assert_eq!(lr_bgp_attr_type_from_u8(99, &raw mut canonical), 0);
         assert_eq!(canonical, 99);
     }
@@ -2268,7 +2268,7 @@ mod tests {
         let n = unsafe { lr_bgp_path_attrs_communities(a, &raw mut out) };
         assert_eq!(n, 2);
         let bytes = unsafe { bytes_to_vec(&mut out) };
-        assert_eq!(bytes.len(), 8); // 2 communities × 4 bytes.
+        assert_eq!(bytes.len(), 8); // 2 communities x 4 bytes.
 
         unsafe { lr_bgp_path_attrs_free(a) };
     }
@@ -2300,7 +2300,7 @@ mod tests {
         let mut nh = lr_bgp_next_hop_t::default();
         assert_eq!(unsafe { lr_bgp_path_attrs_next_hop(a, &raw mut nh) }, 0);
         assert_eq!(nh.present, 0);
-        // NULL attrs / out → 0 (absent).
+        // NULL attrs / out -> 0 (absent).
         assert_eq!(
             unsafe { lr_bgp_path_attrs_next_hop(std::ptr::null_mut(), &raw mut nh) },
             0
@@ -2315,10 +2315,10 @@ mod tests {
     #[test]
     fn ffi_path_attrs_as_path_absent_on_fresh_attrs() {
         let a = lr_bgp_path_attrs_new();
-        // No AS_PATH on a fresh attrs set — the call returns NULL.
+        // No AS_PATH on a fresh attrs set - the call returns NULL.
         let p = unsafe { lr_bgp_path_attrs_as_path(a) };
         assert!(p.is_null());
-        // NULL attrs → NULL.
+        // NULL attrs -> NULL.
         let p = unsafe { lr_bgp_path_attrs_as_path(std::ptr::null_mut()) };
         assert!(p.is_null());
         // wire / as4_path variants also return NULL.
@@ -2340,7 +2340,7 @@ mod tests {
             0
         );
         assert!(out.ptr.is_null());
-        // NULL attrs → 0.
+        // NULL attrs -> 0.
         assert_eq!(
             unsafe { lr_bgp_path_attrs_cluster_list(std::ptr::null_mut(), &raw mut out) },
             0
@@ -2351,13 +2351,13 @@ mod tests {
     #[test]
     fn ffi_path_attrs_label_stack_absent_on_fresh_attrs() {
         let a = lr_bgp_path_attrs_new();
-        // No label stack on a fresh attrs set — returns NULL.
+        // No label stack on a fresh attrs set - returns NULL.
         let s = unsafe { lr_bgp_path_attrs_label_stack(a) };
         assert!(s.is_null());
-        // set_label_stack with a NULL stack → LR_ERR_NULL.
+        // set_label_stack with a NULL stack -> LR_ERR_NULL.
         let rc = unsafe { lr_bgp_path_attrs_set_label_stack(a, std::ptr::null_mut()) };
         assert_eq!(rc, LR_ERR_NULL);
-        // set_label_stack with NULL attrs → LR_ERR_NULL.
+        // set_label_stack with NULL attrs -> LR_ERR_NULL.
         let stack = crate::mpls::lr_mpls_label_stack_new();
         let rc = unsafe { lr_bgp_path_attrs_set_label_stack(std::ptr::null_mut(), stack) };
         assert_eq!(rc, LR_ERR_NULL);
@@ -2392,7 +2392,7 @@ mod tests {
         );
         assert_eq!(nh.present, 0);
         assert!(nlri.ptr.is_null());
-        // NULL attrs → 0.
+        // NULL attrs -> 0.
         assert_eq!(
             unsafe {
                 lr_bgp_path_attrs_mp_reach(
@@ -2405,7 +2405,7 @@ mod tests {
             },
             0
         );
-        // NULL out_next_hop / out_nlri_bytes → 0.
+        // NULL out_next_hop / out_nlri_bytes -> 0.
         assert_eq!(
             unsafe {
                 lr_bgp_path_attrs_mp_reach(
@@ -2491,7 +2491,7 @@ mod tests {
             0
         );
         assert!(nlri.ptr.is_null());
-        // NULL attrs → 0.
+        // NULL attrs -> 0.
         assert_eq!(
             unsafe {
                 lr_bgp_path_attrs_mp_unreach(
@@ -2503,7 +2503,7 @@ mod tests {
             },
             0
         );
-        // NULL out_nlri_bytes → 0.
+        // NULL out_nlri_bytes -> 0.
         assert_eq!(
             unsafe {
                 lr_bgp_path_attrs_mp_unreach(a, &raw mut afi, &raw mut safi, std::ptr::null_mut())
@@ -2529,7 +2529,7 @@ mod tests {
     #[test]
     fn ffi_path_attrs_ospf_metric2_masks_high_bits() {
         let a = lr_bgp_path_attrs_new();
-        // 0x01ff_ffff + 1 = 0x0200_0000 → masked to 0x00ff_ffff.
+        // 0x01ff_ffff + 1 = 0x0200_0000 -> masked to 0x00ff_ffff.
         assert_eq!(
             unsafe { lr_bgp_path_attrs_set_ospf_metric2(a, 0x0100_0000) },
             0

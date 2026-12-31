@@ -1,9 +1,9 @@
-//! Windows implementation — interface enumeration via the IP Helper
+//! Windows implementation - interface enumeration via the IP Helper
 //! API (`GetAdaptersAddresses`).
 //!
 //! Built for `target_os = "windows"`. The raw OSPF transport types
-//! stay stubs (returns [`OspfTransportError::Unsupported`]) — the
-//! OSPF daemon itself is Linux-only — but `list_interfaces`,
+//! stay stubs (returns [`OspfTransportError::Unsupported`]) - the
+//! OSPF daemon itself is Linux-only - but `list_interfaces`,
 //! `interface_v4_addrs`, `interface_v6_addrs` and `ifindex_of` work,
 //! so Babel's `[[babel.interface]]` glob matcher is fully operational.
 //!
@@ -11,7 +11,7 @@
 //!
 //! All Win32 structs (`IP_ADAPTER_ADDRESSES`, `IP_ADAPTER_UNICAST_ADDRESS`,
 //! `SOCKET_ADDRESS`) and the `GetAdaptersAddresses` function are imported
-//! from the `windows-sys` crate — Microsoft's auto-generated, zero-overhead
+//! from the `windows-sys` crate - Microsoft's auto-generated, zero-overhead
 //! FFI binding. The struct layouts are machine-generated from the official
 //! Windows SDK metadata (win32metadata), so they cannot drift from the
 //! SDK the way hand-rolled `#[repr(C)]` structs can. Two struct-layout
@@ -31,7 +31,7 @@ use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6, SOCKADDR_IN, SO
 
 use super::{InterfaceEntry, InterfaceV4Addr, InterfaceV6Addr, OspfTransportError};
 
-/// Owned adapter list — the `Box<[u8]>` holds the backing allocation
+/// Owned adapter list - the `Box<[u8]>` holds the backing allocation
 /// returned by `GetAdaptersAddresses`, and `head` is the typed head
 /// pointer into that buffer. Drop reclaims the memory automatically.
 struct AdapterList {
@@ -50,7 +50,7 @@ fn get_adapters_addresses() -> Result<AdapterList, OspfTransportError> {
     let mut size: u32 = 0;
     // First call: ask for the buffer size. ERROR_BUFFER_OVERFLOW is
     // the documented "buffer too small" code; ERROR_SUCCESS with a
-    // zero-sized list means "no adapters" — return it as a soft
+    // zero-sized list means "no adapters" - return it as a soft
     // failure so callers can degrade gracefully.
     let rc = unsafe { GetAdaptersAddresses(0, flags, ptr::null_mut(), ptr::null_mut(), &mut size) };
     if rc != ERROR_BUFFER_OVERFLOW && rc != ERROR_SUCCESS {
@@ -112,12 +112,12 @@ pub fn ifindex_of(interface: &str) -> Option<u32> {
 }
 
 /// Resolve an interface name (the FriendlyName) to its **IPv6** scope
-/// id — the index IPv6 sockets, group memberships and link-local
+/// id - the index IPv6 sockets, group memberships and link-local
 /// addresses are scoped by. `IP_ADAPTER_ADDRESSES_LH` carries this as a
 /// *separate* `Ipv6IfIndex` field: it usually equals `IfIndex`, but the
 /// two can diverge (adapters that gained IPv6 late, stack resets), and
 /// a membership joined on `IfIndex` when the scope is `Ipv6IfIndex`
-/// never matches an arriving datagram — the socket goes deaf while its
+/// never matches an arriving datagram - the socket goes deaf while its
 /// own multicast egress keeps working. Falls back to `IfIndex` when
 /// the IPv6 index reads zero.
 pub fn ipv6_ifindex_of(interface: &str) -> Option<u32> {
@@ -129,7 +129,7 @@ pub fn ipv6_ifindex_of(interface: &str) -> Option<u32> {
         let entry = unsafe { &*cur };
         if let Some(name) = unsafe { friendly_name(entry.FriendlyName) } {
             if name == interface {
-                // A plain struct field on the `windows-sys` binding — no
+                // A plain struct field on the `windows-sys` binding - no
                 // union is crossed, so no `unsafe` is needed (unlike the
                 // `Anonymous1` union reads above).
                 let v6 = entry.Ipv6IfIndex;
@@ -182,13 +182,13 @@ unsafe fn read_v4(u: &IP_ADAPTER_UNICAST_ADDRESS_LH) -> Option<(Ipv4Addr, u8)> {
         return None;
     }
     // `lpSockaddr` is `*mut SOCKADDR` (a typed pointer, 16-byte struct).
-    // Cast to `*const SOCKADDR_IN` and read through that — the SDK
+    // Cast to `*const SOCKADDR_IN` and read through that - the SDK
     // guarantees the pointer points at a `sockaddr_in` when the family
     // is `AF_INET`. This avoids manual byte offset arithmetic which is
     // error-prone with typed pointers (`.add(4)` on `*mut SOCKADDR`
     // would advance by 4 structs, not 4 bytes).
     let sa_in = sa.lpSockaddr as *const SOCKADDR_IN;
-    // SAFETY: `sa_in` is valid for `iSockaddrLength` bytes (≥ 16), and
+    // SAFETY: `sa_in` is valid for `iSockaddrLength` bytes (>= 16), and
     // `SOCKADDR_IN` is 16 bytes. `read_unaligned` handles any alignment.
     let sa_in = unsafe { ptr::read_unaligned(sa_in) };
     if sa_in.sin_family != AF_INET {
@@ -211,9 +211,9 @@ unsafe fn read_v6(u: &IP_ADAPTER_UNICAST_ADDRESS_LH) -> Option<(Ipv6Addr, u8)> {
     if sa.iSockaddrLength < 28 || sa.lpSockaddr.is_null() {
         return None;
     }
-    // Cast to `*const SOCKADDR_IN6` — same rationale as `read_v4`.
+    // Cast to `*const SOCKADDR_IN6` - same rationale as `read_v4`.
     let sa_in6 = sa.lpSockaddr as *const SOCKADDR_IN6;
-    // SAFETY: `sa_in6` is valid for `iSockaddrLength` bytes (≥ 28),
+    // SAFETY: `sa_in6` is valid for `iSockaddrLength` bytes (>= 28),
     // and `SOCKADDR_IN6` is 28 bytes.
     let sa_in6 = unsafe { ptr::read_unaligned(sa_in6) };
     if sa_in6.sin6_family != AF_INET6 {
@@ -226,7 +226,7 @@ unsafe fn read_v6(u: &IP_ADAPTER_UNICAST_ADDRESS_LH) -> Option<(Ipv6Addr, u8)> {
 }
 
 /// Enumerate every adapter on the system with its IPv4 and IPv6
-/// addresses — same contract as `linux::list_interfaces`.
+/// addresses - same contract as `linux::list_interfaces`.
 pub fn list_interfaces() -> Result<Vec<InterfaceEntry>, OspfTransportError> {
     let list = get_adapters_addresses()?;
     let mut out = Vec::new();
@@ -340,10 +340,10 @@ pub fn interface_v6_addrs(interface: &str) -> Result<Vec<InterfaceV6Addr>, OspfT
 }
 
 // ---------------------------------------------------------------------------
-// OSPF raw-socket transport — Windows stub
+// OSPF raw-socket transport - Windows stub
 // ---------------------------------------------------------------------------
 
-/// Windows placeholder for the raw `IPPROTO_OSPF` socket — returns
+/// Windows placeholder for the raw `IPPROTO_OSPF` socket - returns
 /// [`OspfTransportError::Unsupported`] from every method. Windows
 /// would need `WSASocket` with `IPPROTO_OSPF` and per-adapter
 /// multicast scoping; that path is not implemented in librouting.
@@ -400,7 +400,7 @@ impl OspfV2Transport {
     }
 }
 
-/// Windows placeholder for the OSPFv3 raw socket — same contract as
+/// Windows placeholder for the OSPFv3 raw socket - same contract as
 /// the v2 placeholder.
 pub struct OspfV6Transport {
     _private: (),
@@ -460,7 +460,7 @@ impl OspfV6Transport {
 mod tests {
     use super::*;
 
-    /// Live test — enumerates this machine's adapters. Windows only.
+    /// Live test - enumerates this machine's adapters. Windows only.
     /// Skips on CI containers that have no network adapters by
     /// returning early when the list is empty. When adapters ARE
     /// present, verifies the names look like real Windows adapter
@@ -483,7 +483,7 @@ mod tests {
             assert!(!i.name.is_empty(), "adapter name empty: {i:?}");
             // Real Windows adapter names are human-readable ("Ethernet",
             // "Wi-Fi", "Loopback Pseudo-Interface 1"). The struct layout
-            // bug produced 1-character names like "@" — assert the name
+            // bug produced 1-character names like "@" - assert the name
             // has at least 3 characters and contains alphabetic code
             // points to catch any future struct-layout regression.
             assert!(

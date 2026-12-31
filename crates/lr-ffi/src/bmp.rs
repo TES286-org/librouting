@@ -7,21 +7,21 @@
 //!
 //! # Surface
 //!
-//! - `lr_bmp_decode` — decode one BMP message, return an opaque handle.
-//! - `lr_bmp_encode` — encode a message to wire bytes.
+//! - `lr_bmp_decode` - decode one BMP message, return an opaque handle.
+//! - `lr_bmp_encode` - encode a message to wire bytes.
 //! - `lr_bmp_message_route_monitoring` / `_peer_up` / `_peer_down` /
-//!   `_initiation` / `_termination` — message constructors.
+//!   `_initiation` / `_termination` - message constructors.
 //! - `lr_bmp_message_*` readers: msg_type, peer_present, peer_type,
 //!   peer_flags, peer_distinguisher, peer_address (v4/v6), peer_as,
 //!   peer_bgp_id, payload.
-//! - `lr_bmp_message_free` — drop the boxed message.
+//! - `lr_bmp_message_free` - drop the boxed message.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -75,7 +75,7 @@ unsafe fn borrow_message(m: lr_bmp_message_t) -> Option<&'static BmpMessage> {
 // ---- Constants ----
 //
 // `LR_BMP_VERSION` / `LR_BMP_MSG_*` / `LR_BMP_PEER_TYPE_*` live in
-// [`crate::bmp_constants`] as the single definition — this module
+// [`crate::bmp_constants`] as the single definition - this module
 // re-uses them from there. A second definition here (enum-cast or
 // cross-crate values) makes cbindgen's header emission
 // order-dependent and previously dropped the whole set from
@@ -91,14 +91,14 @@ pub const LR_BMP_PEER_FLAG_V: u8 = 0x80; // IPv6 address
 pub const LR_BMP_PEER_FLAG_L: u8 = 0x40; // post-policy
 pub const LR_BMP_PEER_FLAG_A: u8 = 0x20; // legacy AS_PATH
 
-/// One BMP peer header (RFC 7854 §4.2). Mirrors `lr_bmp::PeerHeader`.
+/// One BMP peer header (RFC 7854 section 4.2). Mirrors `lr_bmp::PeerHeader`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct lr_bmp_peer_header_t {
     pub peer_type: u8,
     pub peer_flags: u8,
     pub peer_distinguisher: u64,
-    /// Always 16 bytes; v4 occupies the last 4 (RFC 7854 §4.2).
+    /// Always 16 bytes; v4 occupies the last 4 (RFC 7854 section 4.2).
     pub peer_address: [u8; 16],
     pub peer_as: u32,
     pub peer_bgp_id: u32,
@@ -209,8 +209,8 @@ pub unsafe extern "C" fn lr_bmp_encode(message: lr_bmp_message_t, out: *mut lr_b
 // ---- Constructors ----
 
 /// Build a Route Monitoring message (type 0) wrapping a BGP UPDATE.
-/// `peer` MUST be non-NULL — Route Monitoring always carries a peer
-/// header (RFC 7854 §4.3).
+/// `peer` MUST be non-NULL - Route Monitoring always carries a peer
+/// header (RFC 7854 section 4.3).
 ///
 /// # Safety
 /// `peer` must point to a `lr_bmp_peer_header_t`. `bgp_update` must
@@ -323,9 +323,9 @@ pub unsafe extern "C" fn lr_bmp_message_initiation(
     )
 }
 
-/// One BMP TLV (RFC 7854 §4.7/§4.8) used by the Initiation and
+/// One BMP TLV (RFC 7854 section 4.7/section 4.8) used by the Initiation and
 /// Termination constructors. The `value` pointer is borrowed for the
-/// duration of the constructor call only — the constructor copies the
+/// duration of the constructor call only - the constructor copies the
 /// bytes into the message payload.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
@@ -336,8 +336,8 @@ pub struct lr_bmp_tlv_t {
 }
 
 /// Build a Peer Down message (type 2). `reason` is one of the
-/// `LR_BMP_PEER_DOWN_*` constants — the wire values of RFC 7854
-/// §4.9: 1 = local close with the NOTIFICATION PDU in `data`,
+/// `LR_BMP_PEER_DOWN_*` constants - the wire values of RFC 7854
+/// section 4.9: 1 = local close with the NOTIFICATION PDU in `data`,
 /// 2 = local close without notification (`data` = the 2-byte FSM
 /// event code), 3 = remote close with the received NOTIFICATION in
 /// `data`, 4 = remote close without notification (no data),
@@ -405,7 +405,7 @@ pub unsafe extern "C" fn lr_bmp_message_peer_up(
                 return std::ptr::null_mut();
             }
             let peer = to_rust_peer_header(&*peer);
-            // local_addr is always 16 bytes per RFC 7854 §4.6 — but the
+            // local_addr is always 16 bytes per RFC 7854 section 4.6 - but the
             // FFI accepts whatever the caller passes (zero-padded if
             // shorter). Build a fixed-size 16-byte array.
             let mut local_addr_buf = [0u8; 16];
@@ -621,7 +621,7 @@ pub extern "C" fn lr_bmp_msg_type_name(v: u8) -> *const std::os::raw::c_char {
 
 #[no_mangle]
 pub extern "C" fn lr_bmp_peer_type_from_u8(v: u8) -> u8 {
-    // PeerType is #[repr(u8)] with variants 0..=2 — return the input
+    // PeerType is #[repr(u8)] with variants 0..=2 - return the input
     // when it matches a known variant, 0 otherwise.
     match v {
         0..=2 => v,
@@ -914,7 +914,7 @@ mod tests {
 
     #[test]
     fn bmp_peer_down_reason_round_trip() {
-        // RFC 7854 §4.9 names, in wire-code order.
+        // RFC 7854 section 4.9 names, in wire-code order.
         for (code, expected) in [
             (1, "LocalCloseNotification"),
             (2, "LocalCloseNoNotification"),
@@ -926,7 +926,7 @@ mod tests {
             let name = unsafe { name_to_string(lr_bmp_peer_down_reason_name(code)) };
             assert_eq!(name, expected);
         }
-        // Unknown value 99 → 0 and "unknown".
+        // Unknown value 99 -> 0 and "unknown".
         assert_eq!(lr_bmp_peer_down_reason_from_u8(99), 0);
         let name = unsafe { name_to_string(lr_bmp_peer_down_reason_name(99)) };
         assert_eq!(name, "unknown");

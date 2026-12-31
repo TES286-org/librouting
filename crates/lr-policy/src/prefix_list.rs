@@ -21,7 +21,7 @@ impl PrefixListEntry {
     /// FRR/Cisco default when neither `ge` nor `le` is configured
     /// (`ip prefix-list NAME permit 10.0.0.0/8` never admits
     /// `10.1.2.0/24`). Callers wanting a window set `ge`/`le`
-    /// explicitly — `ge` alone widens `le` to the family maximum
+    /// explicitly - `ge` alone widens `le` to the family maximum
     /// (32 for IPv4, 128 for IPv6).
     pub fn new(prefix: Prefix, permit: bool) -> Self {
         let pl = prefix.prefix_len;
@@ -97,7 +97,7 @@ impl PrefixListBank {
     pub fn evaluate(&self, id: u32, p: &Prefix) -> bool {
         match self.lists.get(&id) {
             Some(list) => list.evaluate(p),
-            // Unknown list id: deny — consistent with the community-list
+            // Unknown list id: deny - consistent with the community-list
             // and AS-path-filter banks, and with FRR (an undefined
             // reference must not silently pass traffic).
             None => false,
@@ -115,7 +115,7 @@ mod tests {
         list.push(PrefixListEntry::new(Prefix::new_v4([10, 0, 0, 0], 8), true));
         assert!(list.evaluate(&Prefix::new_v4([10, 1, 0, 0], 8)));
         // FRR/Cisco semantics: without ge/le the entry matches the
-        // prefix length exactly — a longer prefix under 10/8 does
+        // prefix length exactly - a longer prefix under 10/8 does
         // NOT match (it used to, which made every `permit 10/8`
         // silently admit the covering space).
         assert!(!list.evaluate(&Prefix::new_v4([10, 0, 0, 0], 16)));

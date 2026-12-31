@@ -4,7 +4,7 @@
 //! in `linux.rs`: how the kernel's own matcher treats the requests lr
 //! sends. The regression that motivated this file: `delete_route` sent
 //! `rtm_type = RTN_UNICAST`, and the IPv4 fib delete matcher compares the
-//! requested type against every candidate row — a delete naming unicast
+//! requested type against every candidate row - a delete naming unicast
 //! never matched an installed `RTN_BLACKHOLE` row, failed with ESRCH, and
 //! the blackhole stayed in the kernel after the operator removed the
 //! static route (or shut the daemon down). Only v4 exhibited it: IPv6's
@@ -52,7 +52,7 @@ fn next_hop_of(t: &mut RtNetlink, prefix: Prefix) -> Option<IpAddr> {
         .next_hop
 }
 
-/// Bring the netns's loopback up — a fresh netns has it DOWN, and a
+/// Bring the netns's loopback up - a fresh netns has it DOWN, and a
 /// DOWN lo makes every `via 127.0.0.1` gateway
 /// unreachable (the kernel answers ENETUNREACH, exactly as it would
 /// for any gateway whose output interface is down). Returns false
@@ -68,7 +68,7 @@ fn loopback_up() -> bool {
     }
 }
 
-/// Create a dummy link and return its ifindex — the IPv6 half of the
+/// Create a dummy link and return its ifindex - the IPv6 half of the
 /// unicast round trip needs a real egress device: fib6 rejects a
 /// host-scope loopback gateway (`via ::1`) on some kernels (Azure's
 /// CI kernel answers EINVAL), and the production babel shape is a
@@ -90,7 +90,7 @@ fn dummy_link_named(name: &str) -> Option<u32> {
         .output()
         .ok()?;
     let s = String::from_utf8_lossy(&out.stdout);
-    // "2: dummy0: <...> ..." — the ifindex is before the colon.
+    // "2: dummy0: <...> ..." - the ifindex is before the colon.
     s.split(':')
         .next()
         .and_then(|idx| idx.trim().parse::<u32>().ok())
@@ -104,7 +104,7 @@ fn ip_ok(args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
-/// True when the error is a privilege error — the process lacks
+/// True when the error is a privilege error - the process lacks
 /// CAP_NET_ADMIN. Connect failures surface as io::Error text
 /// ("Operation not permitted"), netlink ACK failures as negative errno
 /// ("rtnetlink: error -1"). The test skips in either shape rather than
@@ -167,7 +167,7 @@ fn blackhole_install_and_delete_round_trip() {
             .unwrap_or_else(|e| panic!("delete_route({prefix}) failed: {}", e));
         assert!(
             !table_has(&mut t, prefix),
-            "blackhole {prefix} must be gone from the kernel after delete_route — \
+            "blackhole {prefix} must be gone from the kernel after delete_route - \
              the RTN_UNICAST-shaped delete left it behind (ESRCH mismatch)"
         );
 
@@ -201,8 +201,8 @@ fn unicast_install_and_delete_round_trip() {
         }
     };
 
-    // v4: `via 127.0.0.1` — the kernel resolves the output interface
-    // from the table. v6: the production babel shape — a link-local
+    // v4: `via 127.0.0.1` - the kernel resolves the output interface
+    // from the table. v6: the production babel shape - a link-local
     // gateway over an explicit RTA_OIF (fib6 requires the device for
     // non-resolvable gateways, and host-scope loopback gateways are
     // EINVAL on some kernels).
@@ -240,12 +240,12 @@ fn unicast_install_and_delete_round_trip() {
 
 /// The daemon-side preferred source: an install carrying
 /// [`OsRouteTable::add_route_tagged_prefsrc`] must produce a kernel
-/// row the kernel reports with the preferred source — `ip route show
+/// row the kernel reports with the preferred source - `ip route show
 /// <prefix>` prints `src` for it (asserted on Linux; other backends
 /// ignore the value, which is the default impl's contract).
 ///
 /// The regression: lr never set `RTA_PREFSRC` on installs, so Babel
-/// routes egressed with the kernel's own source selection — BIRD's
+/// routes egressed with the kernel's own source selection - BIRD's
 /// `protocol kernel` export filter writes `krt_prefsrc = MAIN_V4 /
 /// MAIN_V6` on every FIB row (`ip krt_prefsrc`, bird.sgml) and lr's
 /// mirror had no equivalent, leaving `ip route show` with no `src`.
@@ -307,7 +307,7 @@ fn unicast_install_with_prefsrc_is_visible() {
     );
 }
 
-/// `ip route show <prefix>` output — used by the prefsrc round-trip
+/// `ip route show <prefix>` output - used by the prefsrc round-trip
 /// test, which checks the kernel reports the row's preferred source.
 fn ip_show(prefix: Prefix) -> String {
     std::process::Command::new("ip")
@@ -323,7 +323,7 @@ fn ip_show(prefix: Prefix) -> String {
 /// The regression: `add_route_tagged` put the 16-byte IPv6 next hop in
 /// `RTA_GATEWAY` on an `AF_INET` rtmsg. The IPv4 FIB reads that
 /// attribute with `nla_get_in_addr()` (4 bytes), so it saw the first
-/// four bytes of the IPv6 address as an IPv4 gateway — unreachable, and
+/// four bytes of the IPv6 address as an IPv4 gateway - unreachable, and
 /// the install failed with `ENETUNREACH`. The same next hop as
 /// `RTA_VIA` (`struct rtvia`) is accepted, which is the form iproute2
 /// emits for `ip route add PREFIX via inet6 GW dev IFACE`.

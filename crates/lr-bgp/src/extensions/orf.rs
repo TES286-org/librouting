@@ -6,23 +6,23 @@
 //! computes what a session should advertise and what the daemon
 //! may consume after the OPEN exchange:
 //!
-//! - [`advertised_entries`] — the `(afi, safi, [(orf_type, mode)])`
+//! - [`advertised_entries`] - the `(afi, safi, [(orf_type, mode)])`
 //!   triples to put in the OPEN, filtered to families this session
 //!   speaks.
-//! - [`peer_offered`] — whether the peer advertised the ORF
+//! - [`peer_offered`] - whether the peer advertised the ORF
 //!   capability.
-//! - [`peer_entries`] — the peer's advertised ORF entries, decoded
+//! - [`peer_entries`] - the peer's advertised ORF entries, decoded
 //!   from its OPEN.
-//! - [`negotiated_entries`] — the effective per-family mode after
+//! - [`negotiated_entries`] - the effective per-family mode after
 //!   bilateral negotiation: a family appears in the result when
 //!   both speakers advertised it, with the modes the peer offered.
 //!
 //! # Negotiation posture
 //!
-//! RFC 5291 §3: the capability advertises, per address family, the
+//! RFC 5291 section 3: the capability advertises, per address family, the
 //! ORF types the speaker is willing to *send* or *receive* (mode 1
-//! = RECEIVE — willing to receive ORF entries from peer; 2 = SEND
-//! — wants to send; 3 = BOTH). The bilateral agreement: a speaker
+//! = RECEIVE - willing to receive ORF entries from peer; 2 = SEND
+//! -- wants to send; 3 = BOTH). The bilateral agreement: a speaker
 //! may *send* ORF entries to a peer for a family when the peer
 //! advertised RECEIVE or BOTH for that family; a speaker may
 //! *receive* ORF entries when the peer advertised SEND or BOTH.
@@ -37,7 +37,7 @@ use crate::peer::PeerConfig;
 use lr_core::nlri::NlriFamily;
 
 /// The ORF entries the OPEN should advertise. Filtered to the
-/// families this session speaks — advertising ORF for an unspoken
+/// families this session speaks - advertising ORF for an unspoken
 /// family would mislead the peer. Returns an empty vector when
 /// ORF is not configured or no entries survive the filter.
 pub fn advertised_entries(cfg: &PeerConfig) -> Vec<OrfEntry> {
@@ -81,8 +81,8 @@ pub fn peer_entries(peer_caps: &[Capability]) -> Option<Vec<OrfEntry>> {
 /// The effective per-family ORF modes after bilateral negotiation.
 /// A family appears when both speakers advertised it; the modes
 /// are the peer's (the daemon consults this to decide whether to
-/// send ORF entries to the peer for the family — SEND or BOTH —
-/// and whether to honour ORF entries from the peer — RECEIVE or
+/// send ORF entries to the peer for the family - SEND or BOTH -
+/// and whether to honour ORF entries from the peer - RECEIVE or
 /// BOTH).
 pub fn negotiated_entries(cfg: &PeerConfig, peer_caps: &[Capability]) -> Vec<OrfEntry> {
     let ours = advertised_entries(cfg);
@@ -116,7 +116,7 @@ pub fn open_capability(cfg: &PeerConfig) -> Option<Capability> {
     Some(Capability::orf(&entries))
 }
 
-/// RFC 5291 §5 Send/Receive values.
+/// RFC 5291 section 5 Send/Receive values.
 pub const ORF_MODE_RECEIVE: u8 = 1;
 pub const ORF_MODE_SEND: u8 = 2;
 pub const ORF_MODE_BOTH: u8 = 3;
@@ -162,7 +162,7 @@ pub fn peer_mode(peer_caps: &[Capability], family: NlriFamily, orf_type: u8) -> 
 }
 
 /// Whether an ORF entry of this type may be received from the peer
-/// (RFC 5291 §6): we advertised RECEIVE or BOTH and the peer
+/// (RFC 5291 section 6): we advertised RECEIVE or BOTH and the peer
 /// advertised SEND or BOTH.
 pub fn accepts_from_peer(
     cfg: &PeerConfig,
@@ -177,7 +177,7 @@ pub fn accepts_from_peer(
 }
 
 /// Whether we may send an ORF entry of this type to the peer
-/// (RFC 5291 §6): we advertised SEND or BOTH and the peer advertised
+/// (RFC 5291 section 6): we advertised SEND or BOTH and the peer advertised
 /// RECEIVE or BOTH.
 pub fn may_send_to_peer(
     cfg: &PeerConfig,
@@ -192,14 +192,14 @@ pub fn may_send_to_peer(
 }
 
 /// Whether both speakers advertised the ORF capability at all. RFC 5291
-/// §6 makes ROUTE-REFRESH a precondition, so the FSM checks this before
+/// section 6 makes ROUTE-REFRESH a precondition, so the FSM checks this before
 /// surfacing ORF entries.
 pub fn negotiated(cfg: &PeerConfig, peer_caps: &[Capability]) -> bool {
     !advertised_entries(cfg).is_empty() && peer_offered(peer_caps)
 }
 
 /// Filter an inbound ORF payload to the lists this speaker is allowed
-/// to receive (RFC 5291 §6: entries whose `<AFI/SAFI, ORF-Type>` does
+/// to receive (RFC 5291 section 6: entries whose `<AFI/SAFI, ORF-Type>` does
 /// not match what we advertised as willing to receive are ignored).
 pub fn filter_received(
     cfg: &PeerConfig,
@@ -216,7 +216,7 @@ pub fn filter_received(
 
 /// Whether the peer advertised a willingness to send ORF entries for
 /// this family *and* this speaker advertised a willingness to receive
-/// at least one of the peer's ORF types. RFC 5291 §6 then says the
+/// at least one of the peer's ORF types. RFC 5291 section 6 then says the
 /// speaker SHOULD NOT advertise that family until it receives the ORF
 /// (or a plain ROUTE-REFRESH) for it.
 pub fn peer_will_send_any(cfg: &PeerConfig, peer_caps: &[Capability], family: NlriFamily) -> bool {
@@ -237,7 +237,7 @@ pub fn peer_will_send_any(cfg: &PeerConfig, peer_caps: &[Capability], family: Nl
 }
 
 /// Filter an outbound ORF payload to the lists the peer is allowed to
-/// receive (RFC 5291 §6). Returns `None` when no list survives, so the
+/// receive (RFC 5291 section 6). Returns `None` when no list survives, so the
 /// caller does not put an empty ORF message on the wire.
 pub fn filter_outgoing(
     cfg: &PeerConfig,
@@ -290,7 +290,7 @@ mod tests {
         let c = cfg(&[(1, 1, vec![(64, 3)]), (2, 1, vec![(64, 3)])]);
         let adv = advertised_entries(&c);
         assert_eq!(adv.len(), 1);
-        assert_eq!(adv[0].0, 1); // IPv4 only — IPv6 was filtered.
+        assert_eq!(adv[0].0, 1); // IPv4 only - IPv6 was filtered.
     }
 
     /// IPv6 ORF survives when the session speaks IPv6.
@@ -320,7 +320,7 @@ mod tests {
         let peer_cap = Capability::orf(&[(1, 1, vec![(64, 3)]), (2, 1, vec![(64, 3)])]);
         let n = negotiated_entries(&c, &[peer_cap]);
         assert_eq!(n.len(), 1);
-        assert_eq!(n[0].0, 1); // IPv4 only — IPv6 was peer-only.
+        assert_eq!(n[0].0, 1); // IPv4 only - IPv6 was peer-only.
     }
 
     /// When the peer did not advertise ORF, no entries are

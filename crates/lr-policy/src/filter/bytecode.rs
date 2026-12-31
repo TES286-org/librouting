@@ -9,7 +9,7 @@
 //!
 //! Design notes:
 //!
-//! * Compilation is *total* — every AST shape compiles. Shapes with
+//! * Compilation is *total* - every AST shape compiles. Shapes with
 //!   dynamic behaviour that has no bytecode representation (non-constant
 //!   match patterns, `defined()` over arbitrary expressions) compile to
 //!   a fallback instruction that calls the tree-walking helper on that
@@ -41,18 +41,18 @@ pub struct CompiledFunction {
     pub spans: Vec<Span>,
 }
 
-/// One match-pattern item — the right-hand side of `~`.
+/// One match-pattern item - the right-hand side of `~`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MatchItem {
     /// A constant item (community literal, AS number, ...).
     Value(Value),
-    /// `10.0.0.0/8{16,24}` — the range lives in the AST, not the Value.
+    /// `10.0.0.0/8{16,24}` - the range lives in the AST, not the Value.
     PrefixSet {
         prefix: Prefix,
         ge: Option<u8>,
         le: Option<u8>,
     },
-    /// A dynamic item the compiler could not lift — evaluated by the
+    /// A dynamic item the compiler could not lift - evaluated by the
     /// tree-walker at run time.
     Expr(Expr),
 }
@@ -69,7 +69,7 @@ pub enum MatchRhs {
     /// containment lookup instead of the O(n) linear scan in
     /// [`MatchRhs::Set`]; non-prefix items (values, dynamic exprs)
     /// stay in `others` for a linear scan. The trie borrows its
-    /// structure from `lr-bgp::roa_trie` (D8.4) — a path-compressed
+    /// structure from `lr-bgp::roa_trie` (D8.4) - a path-compressed
     /// Patricia trie with a flat node arena, two family roots, and a
     /// covering walk that stops at the first divergence. The trie
     /// is only built when the set contains at least one prefix
@@ -78,7 +78,7 @@ pub enum MatchRhs {
         trie: PrefixSetTrie,
         others: Vec<MatchItem>,
     },
-    /// Fully dynamic fallback — the tree-walking `eval_match`.
+    /// Fully dynamic fallback - the tree-walking `eval_match`.
     Expr(Expr),
 }
 
@@ -91,9 +91,9 @@ pub enum MatchRhs {
 /// exactly at that node. The walk follows the query prefix's bits
 /// root-to-leaf, consulting each node whose prefix is a bit-prefix of
 /// the query, and stops at the first divergence. The structure
-/// mirrors `lr-bgp::roa_trie::RoaTrie` (D8.4) — the same high-aligned
+/// mirrors `lr-bgp::roa_trie::RoaTrie` (D8.4) - the same high-aligned
 /// `u128` key encoding, the same flat node arena with `u32` indices,
-/// the same two-family root layout — but stores `(ge, le)` pairs
+/// the same two-family root layout - but stores `(ge, le)` pairs
 /// instead of ROA entry indices.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PrefixSetTrie {
@@ -113,7 +113,7 @@ struct TrieNode {
     /// Segment length in bits (0 for a family root).
     skip: u8,
     /// Patterns whose prefix terminates at this node. Each entry is
-    /// `(ge, le)` — the range constraint from the source `~` pattern.
+    /// `(ge, le)` - the range constraint from the source `~` pattern.
     patterns: Vec<(Option<u8>, Option<u8>)>,
     /// Children keyed by the next key bit after this node's prefix.
     children: [Option<u32>; 2],
@@ -149,7 +149,7 @@ fn encode_prefix(prefix: &Prefix) -> (u128, u8, usize) {
 
 impl PrefixSetTrie {
     /// Build a trie indexing every `MatchItem::PrefixSet` entry in
-    /// `items` (by position). Non-prefix items are ignored — the
+    /// `items` (by position). Non-prefix items are ignored - the
     /// caller keeps them in a separate linear-scan list.
     pub fn build(items: &[MatchItem]) -> Self {
         let mut trie = Self::new();
@@ -162,13 +162,13 @@ impl PrefixSetTrie {
         trie
     }
 
-    /// Empty trie — no roots, no nodes.
+    /// Empty trie - no roots, no nodes.
     fn new() -> Self {
         Self::default()
     }
 
     /// Insert one `(ge, le)` pattern under the node for `(key, len)`.
-    /// Mirrors `RoaTrie::insert` — the structure is identical; only
+    /// Mirrors `RoaTrie::insert` - the structure is identical; only
     /// the payload type differs (`(ge, le)` vs `RoaEntry` index).
     fn insert(&mut self, key: u128, len: u8, family: usize, ge: Option<u8>, le: Option<u8>) {
         let Some(root) = self.roots[family] else {
@@ -288,8 +288,8 @@ impl PrefixSetTrie {
     /// this) AND `prefix.prefix_len` is within the pattern's
     /// `[lo, hi]` range (the `ge`/`le` constraint checked here).
     ///
-    /// The walk is O(prefix_len) — at most 32 hops for IPv4, 128 for
-    /// IPv6 — versus the O(n) linear scan over every pattern in the
+    /// The walk is O(prefix_len) - at most 32 hops for IPv4, 128 for
+    /// IPv6 - versus the O(n) linear scan over every pattern in the
     /// set. This is the win the #19 P4 plan targets: a 100-entry
     /// prefix set goes from ~100 comparisons per route to ~32.
     pub fn matches(&self, prefix: &Prefix) -> bool {
@@ -337,13 +337,13 @@ impl PrefixSetTrie {
         false
     }
 
-    /// Walk the covering path for `ip` — an address scrutinee, the
+    /// Walk the covering path for `ip` - an address scrutinee, the
     /// `bgp.next_hop ~ [ 10.0.0.0/8 ]` shape. The query is the
     /// address read as a full-length prefix, and a pattern matches
     /// when its prefix covers the address; the `{ge,le}` range
     /// qualifies a *prefix* scrutinee (it bounds the matched
     /// prefix's length) and does not apply to an address, which
-    /// carries no length — the same containment `ipa_in_netX`
+    /// carries no length - the same containment `ipa_in_netX`
     /// computes in BIRD's `val_in_range` for a `T_IP` scrutinee
     /// against a `T_NET` pattern.
     pub fn matches_ip(&self, ip: &lr_core::addr::IpAddr) -> bool {
@@ -367,7 +367,7 @@ impl PrefixSetTrie {
                 break;
             }
             // This node's prefix covers the address. Any pattern
-            // terminating here matches — the range never gates an
+            // terminating here matches - the range never gates an
             // address scrutinee (see the doc comment).
             if !patterns.is_empty() {
                 return true;
@@ -393,13 +393,13 @@ impl PrefixSetTrie {
 /// the ordinary sense.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DefinedTarget {
-    /// A route attribute — presence via the typed accessors.
+    /// A route attribute - presence via the typed accessors.
     Field(RouteField),
-    /// A scope variable — presence via the scope stack.
+    /// A scope variable - presence via the scope stack.
     Var(String),
     /// A literal is always defined.
     Literal,
-    /// Any other expression — probed against a route copy by the
+    /// Any other expression - probed against a route copy by the
     /// tree-walker (identical to the interpreter's fallback).
     Dynamic(Expr),
 }
@@ -413,9 +413,9 @@ pub enum Instr {
     LoadVar(String),
     /// Read a route attribute.
     LoadField(RouteField),
-    /// `let name = expr;` — bind in the current scope.
+    /// `let name = expr;` - bind in the current scope.
     StoreVar(String),
-    /// `name = expr;` — reassign through the scope stack.
+    /// `name = expr;` - reassign through the scope stack.
     AssignVar(String),
     /// Store the case scrutinee in the temp slot.
     StoreTmp,
@@ -423,9 +423,9 @@ pub enum Instr {
     LoadTmp,
     /// Apply a binary operator to the top two stack values.
     Bin(BinaryOp),
-    /// `!x` — truthiness negation.
+    /// `!x` - truthiness negation.
     Not,
-    /// `-x` — integer negation.
+    /// `-x` - integer negation.
     Neg,
     /// Pop a condition, jump when falsy.
     JumpIfFalse(usize),
@@ -435,16 +435,16 @@ pub enum Instr {
     Jump(usize),
     /// Pop a value, push its truthiness as a `Bool`.
     Truthy,
-    /// `~` / `!~` — membership test against a compiled pattern.
+    /// `~` / `!~` - membership test against a compiled pattern.
     Match { negated: bool, rhs: MatchRhs },
-    /// Fused `LoadField(field); Push(Int(c)); Bin(op); JumpIf*(t)` —
+    /// Fused `LoadField(field); Push(Int(c)); Bin(op); JumpIf*(t)` -
     /// reads an integer-typed route field directly, compares against
     /// the constant, and branches without touching the stack. Only
     /// emitted by `pass_fuse_branches` for fields whose
     /// `read_route_field` returns `Value::Int(_)` (LocalPref / Med /
     /// Origin / Source / Otc) and comparison ops in
     /// `{Eq, Ne, Lt, Le, Gt, Ge}`. The fused instruction preserves
-    /// the `unwrap_or(0)` semantics of the int-typed field read — an
+    /// the `unwrap_or(0)` semantics of the int-typed field read - an
     /// absent attribute reads as 0, exactly like the unfused path.
     /// Stack traffic: zero push, zero pop (vs three pushes + two
     /// pops in the unfused four-instruction sequence). GitHub #19 P6.
@@ -466,7 +466,7 @@ pub enum Instr {
     /// compile time.
     Call { name: String, argc: usize },
     /// Call a user-defined function by index. The
-    /// VM indexes directly into `CompiledFilter.functions[idx]` —
+    /// VM indexes directly into `CompiledFilter.functions[idx]` -
     /// no BTreeMap lookup per call. The compiler resolves
     /// `Expr::Call { name, .. }` to `CallFn { idx, argc }` when
     /// `name` is a user function (the parser's `validate_calls`
@@ -479,9 +479,9 @@ pub enum Instr {
         method: String,
         argc: usize,
     },
-    /// `route.attr = expr;` — the value is on the stack.
+    /// `route.attr = expr;` - the value is on the stack.
     AssignField(RouteField),
-    /// `route.attr += expr;` — the value is on the stack.
+    /// `route.attr += expr;` - the value is on the stack.
     AppendField(RouteField),
     /// Discard the top of the stack (expression statements).
     Pop,
@@ -503,7 +503,7 @@ pub enum Instr {
 /// A compiled filter: flat code plus compiled user functions.
 ///
 /// `functions` is a `Vec` indexed by the `CallFn { idx, argc }`
-/// instruction — the VM indexes directly into this
+/// instruction - the VM indexes directly into this
 /// vector per call, no BTreeMap lookup. `function_index` maps a
 /// function name to its `Vec` index; the compiler builds this first so
 /// it can resolve `Expr::Call { name, .. }` to `CallFn { idx, argc }`
@@ -516,17 +516,17 @@ pub struct CompiledFilter {
     /// Phase 0): the VM reads it on the cold error path to position
     /// runtime errors. Zero cost on the hot fetch loop.
     pub spans: Vec<Span>,
-    /// Offset → (line, col) table for the filter source, so VM errors
+    /// Offset -> (line, col) table for the filter source, so VM errors
     /// can fill `EvalError::line` / `EvalError::col` without the text.
     pub line_index: crate::filter::span::LineIndex,
     pub functions: Vec<CompiledFunction>,
-    /// Name → index map for `functions`. Built so the
+    /// Name -> index map for `functions`. Built so the
     /// compiler can resolve call names to indices at compile time.
     pub function_index: BTreeMap<String, usize>,
     /// User functions by name, in AST form. The tree-walking
     /// fallbacks the VM runs (`EvalTree`, dynamic `Match` items,
     /// `Defined` over a dynamic expression) dispatch through
-    /// `eval_call`, which resolves user functions from this table —
+    /// `eval_call`, which resolves user functions from this table -
     /// building it at compile time keeps the per-route `execute`
     /// free of the deep clone the interpreter pays in `evaluate`.
     pub function_table: BTreeMap<String, crate::filter::ast::FunctionDecl>,
@@ -534,7 +534,7 @@ pub struct CompiledFilter {
 
 impl CompiledFilter {
     /// The span of the instruction at `ip` (default span when out of
-    /// range — defensive; `ip` always comes from the fetch loop).
+    /// range - defensive; `ip` always comes from the fetch loop).
     pub fn span_at(&self, ip: usize) -> Span {
         self.spans.get(ip).copied().unwrap_or_default()
     }
@@ -544,11 +544,11 @@ impl CompiledFilter {
 /// has a bytecode representation or a tree-walking fallback. The
 /// compiled code is then run through the peephole passes (constant
 /// propagation + literal folding + dead-branch elimination + jump
-/// threading — see `crate::filter::peephole`); the passes are
+/// threading - see `crate::filter::peephole`); the passes are
 /// transparent (preserve verdict + route state for every route, as
 /// pinned by the equivalence tables in `eval.rs`).
 ///
-/// GitHub #19 P2: the compiler builds a name → index map for user
+/// GitHub #19 P2: the compiler builds a name -> index map for user
 /// functions *first*, then compiles the body and function bodies with
 /// that map in scope. `Expr::Call { name, .. }` resolves to
 /// `CallFn { idx, argc }` when `name` is a user function, and to
@@ -676,7 +676,7 @@ impl<'a> Compiler<'a> {
                 emit!(Instr::StoreTmp, *span);
                 let mut arm_jumps = Vec::new();
                 for arm in arms {
-                    // Each arm body runs in its own scope — the same
+                    // Each arm body runs in its own scope - the same
                     // rule the tree-walking interpreter applies
                     // (eval.rs `Stmt::Case` pushes a scope before the
                     // body, pops after). Without the pair a `let`
@@ -724,7 +724,7 @@ impl<'a> Compiler<'a> {
                         emit!(Instr::JumpIfTrue(usize::MAX), *span);
                         pattern_jumps.push(jt);
                     }
-                    // No pattern matched — skip to the next arm.
+                    // No pattern matched - skip to the next arm.
                     let skip = out.len();
                     emit!(Instr::Jump(usize::MAX), *span);
                     for j in pattern_jumps {
@@ -921,7 +921,7 @@ impl<'a> Compiler<'a> {
                 // least one is, build a `PrefixSetTrie` over the
                 // prefix items and keep the non-prefix items in
                 // `others` for a linear scan. The trie turns the
-                // O(n) prefix-containment scan into O(prefix_len) —
+                // O(n) prefix-containment scan into O(prefix_len) -
                 // the #19 P4 win.
                 let compiled: Vec<MatchItem> = items
                     .iter()
@@ -950,7 +950,7 @@ impl<'a> Compiler<'a> {
                 }
             }
             Expr::PrefixSet { prefix, ge, le, .. } => {
-                // Single prefix pattern — build a one-entry trie.
+                // Single prefix pattern - build a one-entry trie.
                 let trie = PrefixSetTrie::build(&[MatchItem::PrefixSet {
                     prefix: *prefix,
                     ge: *ge,

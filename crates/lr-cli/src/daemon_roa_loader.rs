@@ -1,16 +1,16 @@
-//! Advanced ROA loading — periodic URL fetching and file change
+//! Advanced ROA loading - periodic URL fetching and file change
 //! reloading.
 //!
 //! Two loading methods sit on top of the format parsers in
 //! [`lr_bgp::roa_loader`]:
 //!
-//! * **URL sources** — periodic HTTP(S) fetch with a configurable
+//! * **URL sources** - periodic HTTP(S) fetch with a configurable
 //!   interval. The body is parsed with the source's configured
 //!   format and the entries replace the [`RoaStore`]'s static
 //!   layer atomically. A fetch failure keeps the previous snapshot
 //!   (origin validation must never be weakened by a network
 //!   hiccup).
-//! * **File sources** — mtime-based polling. The daemon watches
+//! * **File sources** - mtime-based polling. The daemon watches
 //!   the configured file's modification time; when it changes
 //!   (the operator ran `routinator vrps -o /etc/lr/roas.json` or
 //!   an `awk` pipeline wrote a new file), the daemon re-reads and
@@ -30,7 +30,7 @@
 //! Both loading paths go through [`RoaStore::replace_static`],
 //! which rebuilds the merged entry set and swaps the snapshot in
 //! as one `Arc<RoaTable>`. A reader either sees the previous
-//! table or the new one, never a half-applied reload — the same
+//! table or the new one, never a half-applied reload - the same
 //! contract the RTR client upholds per sync.
 //!
 //! # Multiple sources
@@ -59,7 +59,7 @@ use crate::Component;
 
 // On Unix we put each transform subprocess in its own process group
 // (via `CommandExt::process_group`) so a timeout can kill the entire
-// tree — `sh -c "sleep 120"` would otherwise leave `sleep 120`
+// tree - `sh -c "sleep 120"` would otherwise leave `sleep 120`
 // orphaned but holding the stdout pipe open, blocking the reader
 // thread until the sleep finishes. Windows has no process groups in
 // the POSIX sense; `child.kill()` terminates the immediate child
@@ -81,7 +81,7 @@ const LOOP_SLICE: Duration = Duration::from_millis(200);
 
 /// Default URL fetch interval when the operator does not pin one
 /// (matches the RPKI-RTR `refresh_interval` default of one hour,
-/// RFC 8210 §6).
+/// RFC 8210 section 6).
 const DEFAULT_URL_INTERVAL: Duration = Duration::from_secs(3600);
 
 /// HTTP fetch timeout. Bounds how long a hung URL holds the loader
@@ -135,16 +135,16 @@ fn url_retry_backoff(interval: Duration, failures: u32, retry_after: Option<Dura
     }
 }
 
-/// Parse a numeric `Retry-After` header (RFC 9110 §10.2.3 delay-seconds
-/// form). The HTTP-date form is ignored — the exponential ladder still
+/// Parse a numeric `Retry-After` header (RFC 9110 section 10.2.3 delay-seconds
+/// form). The HTTP-date form is ignored - the exponential ladder still
 /// bounds the retry.
 fn parse_retry_after(value: &str) -> Option<Duration> {
     value.trim().parse::<u64>().ok().map(Duration::from_secs)
 }
 
-/// One ROA source — a file on disk or a URL fetched periodically.
+/// One ROA source - a file on disk or a URL fetched periodically.
 ///
-/// The schema mirrors the `bgp.roa_source { … }` block in the LR
+/// The schema mirrors the `bgp.roa_source { ... }` block in the LR
 /// config DSL:
 ///
 /// ```text
@@ -175,7 +175,7 @@ pub(crate) struct RoaSourceSpec {
     /// URL is `jq`, etc.).
     pub format: Option<RoaFormat>,
     /// Refresh interval for URL sources (seconds). Defaults to
-    /// 3600 (RFC 8210 §6 refresh). Ignored for file sources —
+    /// 3600 (RFC 8210 section 6 refresh). Ignored for file sources -
     /// files are watched continuously via mtime polling.
     pub interval: Option<u32>,
     /// Optional HTTP `User-Agent` header for URL sources. Some
@@ -192,7 +192,7 @@ pub(crate) struct RoaSourceSpec {
     /// Path to a file holding the transform program. Read at load
     /// time so the operator can update the program without
     /// restarting the daemon (an mtime change on this file is
-    /// **not** watched — only the source's own path / URL is;
+    /// **not** watched - only the source's own path / URL is;
     /// SIGHUP re-reads the program). Mutually exclusive with
     /// [`program`](Self::program).
     pub program_file: Option<String>,
@@ -225,7 +225,7 @@ impl RoaSourceSpec {
     /// Resolve the URL fetch interval, applying the default when
     /// the operator did not pin one. Always returns at least one
     /// minute so a misconfigured `interval = 1` does not hammer
-    /// the origin (RFC 8210 §6's "SHOULD NOT poll more often
+    /// the origin (RFC 8210 section 6's "SHOULD NOT poll more often
     /// than the cache's refresh_interval" applies here too).
     pub(crate) fn resolve_interval(&self) -> Duration {
         let secs = self
@@ -267,7 +267,7 @@ impl PartialEq for RoaSourceSpec {
 
 impl Eq for RoaSourceSpec {}
 
-/// Discriminant for [`RoaSourceSpec`] — used to diff an old vs a
+/// Discriminant for [`RoaSourceSpec`] - used to diff an old vs a
 /// new config and decide whether a reload should re-point a source
 /// (URL or interval change) or leave it alone.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -277,7 +277,7 @@ pub(crate) enum SourceKey {
 }
 
 impl RoaSourceSpec {
-    /// The source's identifying key — the path or URL. Used by the
+    /// The source's identifying key - the path or URL. Used by the
     /// daemon's reload path to match a configured source against an
     /// existing loader thread (so a SIGHUP that does not change a
     /// source's identity leaves the thread running, while a
@@ -321,7 +321,7 @@ enum Control {
 /// reload).
 #[derive(Debug, Clone)]
 pub(crate) struct RoaLoaderStatus {
-    /// The source's identifying string — the path or URL.
+    /// The source's identifying string - the path or URL.
     pub source: String,
     /// Whether the source is a URL (true) or a file (false).
     pub is_url: bool,
@@ -338,7 +338,7 @@ pub(crate) struct RoaLoaderStatus {
     /// Human-readable description of the last error, when
     /// `healthy = false`. Cleared on the next successful load.
     pub last_error: Option<String>,
-    /// The source's resolved format name — `"native"`, `"bird"`,
+    /// The source's resolved format name - `"native"`, `"bird"`,
     /// `"jq"` or `"awk"`. Rendered by the `status` API so
     /// the operator can verify the loader picked the right
     /// parser.
@@ -388,7 +388,7 @@ impl RoaLoaderStatus {
 pub(crate) struct RoaLoaderHandle {
     status: Arc<Mutex<RoaLoaderStatus>>,
     control: Sender<RoaLoaderCommand>,
-    /// The source key — used by the daemon's reload path to
+    /// The source key - used by the daemon's reload path to
     /// match a configured source against an existing thread.
     key: SourceKey,
 }
@@ -434,7 +434,7 @@ pub(crate) struct RoaLayerRegistry {
     /// inline-table entries is what `RoaStore::replace_static`
     /// installs.
     layers: BTreeMap<String, Vec<RoaEntry>>,
-    /// Inline config entries (the daemon's `roa { … }` blocks).
+    /// Inline config entries (the daemon's `roa { ... }` blocks).
     /// Set once at startup and on every SIGHUP-driven reload; the
     /// loader threads do not touch this set.
     inline: Vec<RoaEntry>,
@@ -461,7 +461,7 @@ impl RoaLayerRegistry {
     }
 
     /// Replace the inline-table layer (SIGHUP reload of the inline
-    /// `roa { … }` config block). Recomputes the union.
+    /// `roa { ... }` config block). Recomputes the union.
     pub(crate) fn replace_inline(&mut self, inline: Vec<RoaEntry>, store: &RoaStore) {
         self.inline = inline;
         self.apply(store);
@@ -496,7 +496,7 @@ impl RoaLayerRegistry {
 /// command re-points the source.
 ///
 /// A thread-spawn failure (RLIMIT_NPROC, memory pressure) is
-/// reported as `Err` so the caller exits with a diagnostic — the
+/// reported as `Err` so the caller exits with a diagnostic - the
 /// daemon's release profile aborts on panic, which would turn a
 /// recoverable startup condition into a bare abort.
 pub(crate) fn spawn_roa_loader(
@@ -588,7 +588,7 @@ struct LoaderLoop {
     control: Receiver<RoaLoaderCommand>,
     status: Arc<Mutex<RoaLoaderStatus>>,
     last_load: Option<Instant>,
-    /// Latched when a `Shutdown` arrives — the outer loop breaks
+    /// Latched when a `Shutdown` arrives - the outer loop breaks
     /// and every later control command fails on a closed channel.
     stopped: bool,
     /// Cached mtime of the last applied file source. `None` for
@@ -665,7 +665,7 @@ impl LoaderLoop {
                 // back to back.
                 continue;
             }
-            // The poll deadline elapsed — re-load if mtime
+            // The poll deadline elapsed - re-load if mtime
             // changed (file) or always (URL).
             self.poll_once();
         }
@@ -761,7 +761,7 @@ impl LoaderLoop {
             }
             Err(mpsc::TryRecvError::Empty) => Control::Continue,
             Err(mpsc::TryRecvError::Disconnected) => {
-                // The handle is gone — the daemon is shutting
+                // The handle is gone - the daemon is shutting
                 // down. Treat as a stop so the thread exits
                 // cleanly.
                 self.stopped = true;
@@ -805,7 +805,7 @@ impl LoaderLoop {
             self.touch_status_age();
             return;
         }
-        // mtime advanced — re-read.
+        // mtime advanced - re-read.
         self.file_mtime = Some(mtime);
         self.load_once();
     }
@@ -852,7 +852,7 @@ impl LoaderLoop {
                 // Native and Bird.
                 _ => text,
             };
-            // The transform program's output is BIRD-format text —
+            // The transform program's output is BIRD-format text -
             // parse it with the BIRD parser, not the transform format
             // (which `parse_roa` rejects with `TransformFormatDirect`).
             (transformed, RoaFormat::Bird)
@@ -957,7 +957,7 @@ impl LoaderLoop {
                         st.format
                     );
                 } else if st.entries != count {
-                    // Healthy→healthy transition with a count
+                    // Healthy->healthy transition with a count
                     // change: log the delta so the operator can
                     // see the refresh.
                     log_info!(
@@ -992,13 +992,13 @@ impl LoaderLoop {
                 match (was_healthy, retry_in) {
                     (true, Some(delay)) => log_warn!(
                         Component::Rpki,
-                        "roa-source: {} load failed ({reason}) — keeping previous snapshot (retry in {}s)",
+                        "roa-source: {} load failed ({reason}) - keeping previous snapshot (retry in {}s)",
                         st.source,
                         delay.as_secs()
                     ),
                     (true, None) => log_warn!(
                         Component::Rpki,
-                        "roa-source: {} load failed ({reason}) — keeping previous snapshot",
+                        "roa-source: {} load failed ({reason}) - keeping previous snapshot",
                         st.source
                     ),
                     (false, Some(delay)) => log_warn!(
@@ -1040,7 +1040,7 @@ fn default_user_agent() -> String {
 /// The program is invoked as `jq -r -- PROGRAM`, reading `input`
 /// on stdin and writing the transform's output on stdout. `-r`
 /// (raw output) means string values are emitted without JSON
-/// quoting — the canonical shape for BIRD-format lines (`roa
+/// quoting - the canonical shape for BIRD-format lines (`roa
 /// PREFIX max N as N;`). The `--` separator protects against a
 /// program that starts with `-` being parsed as a jq flag.
 ///
@@ -1049,7 +1049,7 @@ fn default_user_agent() -> String {
 /// (the loader's status line surfaces a clear error if the
 /// binary is missing).
 ///
-/// This is an internal daemon helper — it is not exposed through
+/// This is an internal daemon helper - it is not exposed through
 /// the C ABI.
 fn run_jq(program: &str, input: &str) -> Result<String, RoaLoaderError> {
     run_transform("jq", &["-r", "--", program], input)
@@ -1058,13 +1058,13 @@ fn run_jq(program: &str, input: &str) -> Result<String, RoaLoaderError> {
 /// Run an `awk` program against `input` and return its stdout.
 ///
 /// The program is invoked as `awk -- PROGRAM`, reading `input`
-/// on stdin. `awk` (whether gawk, mawk or onetrueawk — all ship
+/// on stdin. `awk` (whether gawk, mawk or onetrueawk - all ship
 /// on every Unix) writes the transform's output on stdout. The
 /// `--` separator protects against a program that starts with
 /// `-` being parsed as an awk flag.
 ///
 /// `awk` is found on `PATH`; every Unix system ships one. This
-/// is an internal daemon helper — not exposed through the C ABI.
+/// is an internal daemon helper - not exposed through the C ABI.
 fn run_awk(program: &str, input: &str) -> Result<String, RoaLoaderError> {
     run_transform("awk", &["--", program], input)
 }
@@ -1073,7 +1073,7 @@ fn run_awk(program: &str, input: &str) -> Result<String, RoaLoaderError> {
 /// run before the loader kills it. A program that hangs reading its
 /// own state, that deadlocks on a malformed input, or that
 /// accidentally infinite-loops would otherwise block the loader
-/// thread indefinitely — which would also block the daemon's SIGHUP
+/// thread indefinitely - which would also block the daemon's SIGHUP
 /// reload path (a `Repoint` command waits for the loader thread to
 /// drain). 60 s is far above the worst observed transform time on a
 /// real-world 100 MB Routinator JSON dump (well under 10 s on
@@ -1104,7 +1104,7 @@ fn run_transform(bin: &str, args: &[&str], input: &str) -> Result<String, RoaLoa
 
 /// Drain one child pipe on its own thread. Every pipe of the
 /// transform subprocess gets a dedicated reader so no pipe can fill
-/// while another is parked in `read_to_end` — the two output pipes
+/// while another is parked in `read_to_end` - the two output pipes
 /// are independent kernel buffers, and a child blocked writing the
 /// full one never exits (the timeout kill would then masquerade as
 /// a hung transform).
@@ -1162,7 +1162,7 @@ fn run_transform_with_timeout(
     // Windows equivalent of the Unix process-group kill: assign the
     // child to a kill-on-close Job Object. `Command::kill()` on
     // Windows calls `TerminateProcess`, which only kills the
-    // immediate child — a `sh -c "sleep 120"` child spawns a `sleep`
+    // immediate child - a `sh -c "sleep 120"` child spawns a `sleep`
     // grandchild that survives, holding the inherited stdout pipe
     // open and blocking the reader thread past the deadline. The
     // Job Object's kill-on-close semantics kill the entire tree when
@@ -1180,7 +1180,7 @@ fn run_transform_with_timeout(
     // on a full pipe buffer. The writer thread closes stdin after
     // writing so the child sees EOF; stdout and stderr each get
     // their own reader thread so neither pipe can fill while the
-    // other is being drained — a program that writes a large error
+    // other is being drained - a program that writes a large error
     // report to stderr while its stdout stays open (the `jq` / `awk`
     // complaint shapes) would otherwise block the child on the full
     // stderr pipe until the timeout kill.
@@ -1204,7 +1204,7 @@ fn run_transform_with_timeout(
 
     // Wait for the child to exit, polling so we can enforce the
     // timeout. On timeout we kill the entire process group so
-    // grandchildren (which hold inherited pipe fds) die too —
+    // grandchildren (which hold inherited pipe fds) die too -
     // otherwise the reader thread would block on `read_to_end`
     // until every grandchild exits.
     let deadline = Instant::now() + timeout;
@@ -1253,7 +1253,7 @@ fn run_transform_with_timeout(
         }
     };
 
-    // Join the writer (always finishes quickly — it just writes the
+    // Join the writer (always finishes quickly - it just writes the
     // input bytes and closes stdin) and both pipe readers (each
     // finishes once the child's fd for that pipe closes on exit).
     let _ = writer.join();
@@ -1288,13 +1288,13 @@ fn run_transform_with_timeout(
 /// sent (the actual reaping is done by `child.wait()` in the caller).
 ///
 /// We use `extern "C"` declarations instead of pulling in the `libc`
-/// crate — the same posture `crate::signal` already takes for its
+/// crate - the same posture `crate::signal` already takes for its
 /// SIGHUP handler. The two functions and one constant are the entire
 /// libc surface this module needs.
 #[cfg(unix)]
 fn kill_process_group(child: &std::process::Child) -> std::io::Result<()> {
     let pid = child.id() as i32;
-    // SIGKILL is 9 on every Unix (POSIX §3.3.1.1; signals.h `#define
+    // SIGKILL is 9 on every Unix (POSIX section 3.3.1.1; signals.h `#define
     // SIGKILL 9`). The macro is stable across Linux, the BSDs and
     // Solaris-derived systems.
     const SIGKILL: i32 = 9;
@@ -1314,7 +1314,7 @@ fn kill_process_group(child: &std::process::Child) -> std::io::Result<()> {
 #[cfg(unix)]
 #[link(name = "c")]
 extern "C" {
-    // libc `kill(pid_t pid, int sig)` — send a signal to a process
+    // libc `kill(pid_t pid, int sig)` - send a signal to a process
     // or process group. A negative `pid` signals the process group
     // `|pid|`.
     #[link_name = "kill"]
@@ -1323,8 +1323,8 @@ extern "C" {
 
 /// A Windows Job Object created with
 /// `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. When the job handle is
-/// closed — either through [`KillOnCloseJob::kill_tree`] or via
-/// `Drop` — every process assigned to the job is killed by the
+/// closed - either through [`KillOnCloseJob::kill_tree`] or via
+/// `Drop` - every process assigned to the job is killed by the
 /// kernel. This is the Windows equivalent of Unix's
 /// `kill(-PGID, SIGKILL)` for killing a process tree: a
 /// `Command::kill()` on Windows calls `TerminateProcess`, which
@@ -1388,7 +1388,7 @@ impl KillOnCloseJob {
     /// Assign a child process to the job. The child and any
     /// processes it later spawns become members of the job; closing
     /// the job handle kills them all. Uses the child's raw handle
-    /// (already held by `std::process::Child` on Windows) — no
+    /// (already held by `std::process::Child` on Windows) - no
     /// `OpenProcess` round-trip needed.
     fn assign(&self, child: &std::process::Child) -> std::io::Result<()> {
         use std::os::windows::io::AsRawHandle;
@@ -1409,7 +1409,7 @@ impl KillOnCloseJob {
 
     /// Close the job handle. Every process in the job is killed
     /// immediately by the kernel's kill-on-job-close semantics.
-    /// Idempotent — a second call is a no-op (the handle is already
+    /// Idempotent - a second call is a no-op (the handle is already
     /// NULL).
     fn kill_tree(&mut self) {
         use windows_sys::Win32::Foundation::CloseHandle;

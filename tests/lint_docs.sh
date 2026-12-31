@@ -8,7 +8,7 @@
 #   2. no tab characters
 #   3. no trailing whitespace
 #   4. every relative Markdown link resolves to a file that exists
-#   5. no hard-coded release stamp in prose — point at Cargo.toml instead
+#   5. no hard-coded release stamp in prose - point at Cargo.toml instead
 #   6. exactly one level-1 heading per file
 #
 # Dependencies: bash, awk, grep, sed, sort. A bare GitHub-hosted runner
@@ -121,10 +121,9 @@ check_links() {
 # Two shapes are stamped into prose and go stale the moment the next tag
 # lands: a pre-release stamp (`-rc.5`) and the literal current workspace
 # version. Everything else that looks version-like in these documents is
-# a legitimate literal — an IP address, an OSPF area, an RFC section.
+# a legitimate literal - an IP address, an OSPF area, an RFC section.
 #
-# `§9.1.2` is stripped first: section citations are not versions, and
-# not every document writes them with a section sign.
+# `section 9.1.2` is stripped first: section citations are not versions.
 check_version_stamps() {
     local f ver ver_re
     ver=$(tr -d '\r' < Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n 1)
@@ -147,15 +146,15 @@ check_version_stamps() {
             {
                 sub(/\r$/, "")
                 line = $0
-                gsub(/§[A-Za-z0-9.]+/, "", line)
+                gsub(/section [A-Za-z0-9.]+/, "", line)
                 if (match(line, /-rc\.[0-9]+/)) {
-                    printf "%s:%d: pre-release stamp \"%s\" — point at Cargo.toml instead\n", \
+                    printf "%s:%d: pre-release stamp \"%s\" - point at Cargo.toml instead\n", \
                         file, FNR, substr(line, RSTART, RLENGTH)
                 }
                 rest = line
                 while (match(rest, ver_re)) {
                     if (boundary(rest, RSTART, RLENGTH)) {
-                        printf "%s:%d: workspace version \"%s\" — point at Cargo.toml instead\n", \
+                        printf "%s:%d: workspace version \"%s\" - point at Cargo.toml instead\n", \
                             file, FNR, substr(rest, RSTART, RLENGTH)
                         break
                     }

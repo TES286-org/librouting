@@ -6,7 +6,7 @@
 # `COPY` lines only reference source dirs that are NOT excluded
 # here; everything below is dropped at context-creation time.
 
-# Build artifacts — the container builds from source, so the host's
+# Build artifacts - the container builds from source, so the host's
 # `target/` dir (debug + release binaries, incremental compilation
 # cache, dependency build artifacts) is irrelevant. Template
 # scaffolding projects have their own target dirs under
@@ -29,7 +29,7 @@ templates/*/target/
 .DS_Store
 Thumbs.db
 
-# Python bindings build artifacts — the container does not build
+# Python bindings build artifacts - the container does not build
 # the Python bindings (they ship as a separate wheel). Excluding
 # the local build dir keeps the context lean.
 bindings/lr-python/build/
@@ -38,7 +38,7 @@ bindings/lr-python/dist/
 **/*.pyc
 **/.pytest_cache/
 
-# Go bindings shared library — same rationale as the Python build
+# Go bindings shared library - same rationale as the Python build
 # dir. The container ships `liblr_ffi.so` from the Rust build; the
 # Go bindings' local cgo artifact is a host-only build.
 bindings/lr-go/liblr_ffi.*
@@ -53,12 +53,12 @@ fuzz/artifacts/
 fuzz/coverage/
 fuzz/corpus/
 
-# Git metadata — the container builds from the working tree, not
+# Git metadata - the container builds from the working tree, not
 # from a git checkout, so `.git/` is dead weight in the context.
 .git/
 .gitignore
 
-# GitHub Actions workflow files — the container does not run CI.
+# GitHub Actions workflow files - the container does not run CI.
 .github/
 
 # Backup files.

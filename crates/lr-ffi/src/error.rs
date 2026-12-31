@@ -10,7 +10,7 @@ use std::cell::RefCell;
 /// `lr_babel_decode`, `lr_ldp_decode`, `lr_bmp_decode`, the
 /// `lr_*_codec_*` / `lr_mrt_reader_*` families and the peer/packet
 /// feeders) return it for their own encode/decode failures. It is
-/// intentionally **not** a general-purpose error code — a non-codec
+/// intentionally **not** a general-purpose error code - a non-codec
 /// entry point never returns it. Consumers that want a single
 /// ABI-compatibility check use
 /// [`lr_abi_version`](crate::error::lr_abi_version) instead: the
@@ -36,7 +36,7 @@ pub type lr_error_t = i32;
 
 /// Error code the unwind panic path returns: the entry point's body
 /// panicked and the `catch_unwind` barrier in `lib.rs`
-/// (`guard`/`guarded`) caught it — the crate-level "Safety" docs
+/// (`guard`/`guarded`) caught it - the crate-level "Safety" docs
 /// promise `LR_ERR_PANIC` there. This is the dev / `cargo test`
 /// contract: the workspace's `[profile.release]` compiles with
 /// `panic = "abort"`, so a release-built library terminates the
@@ -85,7 +85,7 @@ pub extern "C" fn lr_last_error() -> *const std::os::raw::c_char {
 }
 
 /// Copy `s` into this thread's name buffer and return it as a
-/// NUL-terminated C string — the shared backing of every
+/// NUL-terminated C string - the shared backing of every
 /// `lr_*_name` accessor. The pointer is valid until the next call
 /// on the same thread, the same contract
 /// [`lr_last_error`](crate::lr_last_error) has.

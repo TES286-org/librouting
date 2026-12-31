@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# OTC (RFC 9234) interop — the §5 procedures against BIRD 2.
+# OTC (RFC 9234) interop - the section 5 procedures against BIRD 2.
 #
 #   lr-daemon (AS64512, role provider, originates 203.0.113.0/24, connector)
-#        ↑↓ TCP on 127.0.0.1, complementary role pair over the OPEN
+#        <-> TCP on 127.0.0.1, complementary role pair over the OPEN
 #   BIRD 2     (AS64513, role customer, exports static 198.51.100.0/24, listener)
 #
 # Success criteria:
 #   1. The session establishes with the role pair negotiated (the
-#      BGP Role capability, code 9) — a mismatched pair would be
+#      BGP Role capability, code 9) - a mismatched pair would be
 #      rejected with OPEN 2/11 on either side.
 #   2. BIRD's table carries 203.0.113.0/24 with otc 64512: egress
 #      rule 1 stamps the local AS on a route advertised to a
-#      customer (§5, "Only To Customer").
-#   3. lr-daemon installs 198.51.100.0/24 — BIRD, a customer, sends
+#      customer (section 5, "Only To Customer").
+#   3. lr-daemon installs 198.51.100.0/24 - BIRD, a customer, sends
 #      no OTC (an OTC-carrying route from a customer is a rule-1
 #      leak on receipt), so the route passes the ingress checks.
 #
@@ -139,7 +139,7 @@ wait 2>/dev/null || true
 
 fail=0
 if [ $ok_otc -ne 0 ]; then
-    echo "FAIL: BIRD's 203.0.113.0/24 does not carry otc 64512 (RFC 9234 §5 egress rule 1)"
+    echo "FAIL: BIRD's 203.0.113.0/24 does not carry otc 64512 (RFC 9234 section 5 egress rule 1)"
     fail=1
 fi
 if [ $ok_lr -ne 0 ]; then
@@ -152,7 +152,7 @@ if [ $fail -ne 0 ]; then
     exit 1
 fi
 echo "OTC interop: PASS"
-echo "  1. ROLES   — complementary pair (provider/customer) established"
-echo "  2. EGRESS  — customer-visible route carries otc 64512 (§5 rule 1)"
-echo "  3. INGRESS — customer export installs clean (no rule-1 leak)"
+echo "  1. ROLES   - complementary pair (provider/customer) established"
+echo "  2. EGRESS  - customer-visible route carries otc 64512 (section 5 rule 1)"
+echo "  3. INGRESS - customer export installs clean (no rule-1 leak)"
 exit 0

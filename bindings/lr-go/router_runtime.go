@@ -1,4 +1,4 @@
-// Package librouting — Router runtime hooks.
+// Package librouting - Router runtime hooks.
 //
 // Mirrors the C ABI surface in `crates/lr-ffi/src/router_runtime.rs`
 // (the RouterInstance trait methods the daemon uses for BGP FSM state
@@ -29,7 +29,7 @@ import (
 // handle (one of "Idle", "Connect", "Active", "OpenSent",
 // "OpenConfirm", "Established" for BGP). Returns ("", false) for
 // non-BGP / unknown sessions, ("", true) for an invalid router
-// handle (the C ABI returns NULL in both cases — the bool carries
+// handle (the C ABI returns NULL in both cases - the bool carries
 // the "valid router" bit so callers can distinguish).
 //
 // The returned string aliases a thread-local C buffer reused by
@@ -39,7 +39,7 @@ func (r *Router) SessionPeerState(session uint64) (string, bool) {
 	if ptr == nil {
 		// Either the router handle was invalid or the session is
 		// unknown / not a BGP session. The bool here means "did the
-		// router lock succeed?" — false means the router itself was
+		// router lock succeed?" - false means the router itself was
 		// invalid, true means the session lookup failed. We cannot
 		// tell the two NULL cases apart from the Go side without
 		// another call (and the lock-then-lookup race is not worth
@@ -69,7 +69,7 @@ func (r *Router) RestartCooldownRemaining(session uint64) (uint64, bool, error) 
 	return 0, false, nil
 }
 
-// TakeCollisionLost consumes the RFC 4271 §6.8 collision-loss latch
+// TakeCollisionLost consumes the RFC 4271 section 6.8 collision-loss latch
 // of a session. Returns true exactly once after the session lost a
 // collision (its own resolver closed it, or a Cease / Connection
 // Collision Resolution NOTIFICATION arrived) since the latch was
@@ -97,7 +97,7 @@ func (r *Router) SessionWasEstablished(session uint64) (bool, error) {
 }
 
 // RibPathsCount returns the number of paths in the Loc-RIB's Add-Path
-// view (RFC 7911) — the full multiplicity when Add-Path is configured.
+// view (RFC 7911) - the full multiplicity when Add-Path is configured.
 // The companion RibLen returns the best-path count (one per prefix).
 func (r *Router) RibPathsCount() (int64, error) {
 	n := C.lr_router_rib_paths_count(r.ptr)
@@ -124,17 +124,17 @@ func (r *Router) RibPathAt(idx int) (*Route, error) {
 		return nil, fmt.Errorf("lr_router_rib_path_at: %s (rc=%d)", LastError(), int(rc))
 	}
 	// Wrap the C handle in a Go *Route with a finalizer that calls
-	// lr_route_free — same pattern NewRouteFromV4 etc. use.
+	// lr_route_free - same pattern NewRouteFromV4 etc. use.
 	out := &Route{ptr: route}
 	runtime.SetFinalizer(out, (*Route).destroy)
 	return out, nil
 }
 
-// FlushRibForShutdown flushes every Loc-RIB route — the daemon
+// FlushRibForShutdown flushes every Loc-RIB route - the daemon
 // shutdown hook RFC 4271 leaves to the implementor. Queues one
 // RouteWithdrawn event per Loc-RIB key (the event consumer / ticker's
 // final drain hands them to the kernel mirror so the routes this
-// daemon installed leave the kernel with it — BIRD's krt parity).
+// daemon installed leave the kernel with it - BIRD's krt parity).
 // Idempotent: calling twice queues the withdrawals twice (the second
 // call sees an empty Loc-RIB and queues nothing).
 func (r *Router) FlushRibForShutdown() error {
@@ -146,9 +146,9 @@ func (r *Router) FlushRibForShutdown() error {
 }
 
 // BabelFlushSession drops every route learned over the Babel session
-// `session` and applies the withdrawal delta to Loc-RIB — the
+// `session` and applies the withdrawal delta to Loc-RIB - the
 // "check link" response when an interface goes operationally down
-// (BIRD `check link yes`, RFC 8966 §A.2). The session stays alive for
+// (BIRD `check link yes`, RFC 8966 section A.2). The session stays alive for
 // the link's return: routes re-learn from the peer's Updates when
 // the interface comes back. A no-op (returns nil) for non-Babel
 // sessions, matching the Rust trait's default.
@@ -160,7 +160,7 @@ func (r *Router) BabelFlushSession(session uint64) error {
 	return nil
 }
 
-// BabelGC runs one Babel expiry sweep (RFC 8966 §3.2.5): expire
+// BabelGC runs one Babel expiry sweep (RFC 8966 section 3.2.5): expire
 // routes whose re-announcement hold time lapsed and retract
 // everything a dead neighbour taught us, applying the Loc-RIB
 // deltas. The transport should call this about once a second;
@@ -174,8 +174,8 @@ func (r *Router) BabelGC(nowMs uint64) error {
 }
 
 // SetBabelOwnRouterID pins the Babel router-id this node announces
-// on session `session` (RFC 8966 §3.3). id must be exactly 8 bytes
-// (the Babel router-id, RFC 8966 §3.3.1 — the EUI-64 or any other
+// on session `session` (RFC 8966 section 3.3). id must be exactly 8 bytes
+// (the Babel router-id, RFC 8966 section 3.3.1 - the EUI-64 or any other
 // unique 64-bit value). A no-op (returns nil) for non-Babel sessions.
 func (r *Router) SetBabelOwnRouterID(session uint64, id [8]byte) error {
 	rc := C.lr_router_set_babel_own_router_id(r.ptr, C.uint64_t(session), (*C.uint8_t)(unsafe.Pointer(&id[0])))
@@ -187,13 +187,13 @@ func (r *Router) SetBabelOwnRouterID(session uint64, id [8]byte) error {
 
 // BabelLinkCostParams configures the reception-side link-cost
 // parameters of a Babel session: the RTT penalty bounds and the
-// maximum (RFC 8966 §A.2.4) applied on top of the txcost learned
+// maximum (RFC 8966 section A.2.4) applied on top of the txcost learned
 // from the peer's IHU when an Update's advertised metric is folded
 // into the local route metric, plus the interface's nominal receive
-// cost C (RFC 8966 §A.2.1) — the rxcost the session's neighbours
+// cost C (RFC 8966 section A.2.1) - the rxcost the session's neighbours
 // report while their Hello history passes the k-out-of-j selection.
 // rttCost 0 (babeld's default) keeps the RTT feature off;
-// nominalRxcost 0 is refused (RFC 8966 §3.4.3: the cost is strictly
+// nominalRxcost 0 is refused (RFC 8966 section 3.4.3: the cost is strictly
 // positive), 96 is the wired default and 256 the wireless one.
 func (r *Router) SetBabelLinkCostParams(session uint64, rttMinUs, rttMaxUs uint32, rttCost, nominalRxcost uint16) error {
 	rc := C.lr_router_set_babel_link_cost_params(r.ptr, C.uint64_t(session), C.uint32_t(rttMinUs), C.uint32_t(rttMaxUs), C.uint16_t(rttCost), C.uint16_t(nominalRxcost))
@@ -204,7 +204,7 @@ func (r *Router) SetBabelLinkCostParams(session uint64, rttMinUs, rttMaxUs uint3
 }
 
 // BabelNotePeer tells the Babel runtime the address the peer's
-// datagrams come from (RFC 8966 §3.5.3). addr must be 4 bytes for
+// datagrams come from (RFC 8966 section 3.5.3). addr must be 4 bytes for
 // IPv4 or 16 bytes for IPv6. The runtime is constructed with the
 // local bind address, so the transport MUST call this per datagram
 // or v6 routes fall back to our own address as the next hop.
@@ -224,7 +224,7 @@ func (r *Router) BabelNotePeer(session uint64, addr []byte) error {
 }
 
 // BabelRTTUs returns the smoothed RTT measured toward the peer of a
-// Babel session (BABEL-RTT, RFC 8966 §A.2.4). Returns (us, true, nil)
+// Babel session (BABEL-RTT, RFC 8966 section A.2.4). Returns (us, true, nil)
 // when a fresh sample is available, (0, false, nil) when no fresh
 // sample exists or the session is not a Babel session.
 func (r *Router) BabelRTTUs(session, nowMs uint64) (uint32, bool, error) {
@@ -240,9 +240,9 @@ func (r *Router) BabelRTTUs(session, nowMs uint64) (uint32, bool, error) {
 }
 
 // BabelRTTEchoPair returns the BABEL-RTT pair the next IHU toward
-// the session's peer should echo — (peer Hello timestamp, our
+// the session's peer should echo - (peer Hello timestamp, our
 // receive time), valid only while the Hello is fresh (RFC 8966
-// §A.2.4; babeld's 1 s echo window). Returns (echoTs, recvUs, true,
+// section A.2.4; babeld's 1 s echo window). Returns (echoTs, recvUs, true,
 // nil) when a fresh pair is available, zero values with false
 // otherwise.
 func (r *Router) BabelRTTEchoPair(session, nowMs uint64) (echoTs, recvUs uint32, ok bool, err error) {
@@ -297,7 +297,7 @@ func (r *Router) BabelEgressNexthops(session uint64) (v4, v6 []byte, ok bool, er
 }
 
 // BabelTakeRouteRequest takes the pending "a Route Request arrived"
-// flag (RFC 8966 §3.2.6). Returns true exactly once after any Route
+// flag (RFC 8966 section 3.2.6). Returns true exactly once after any Route
 // Request TLV (wildcard or specific) was seen on the session; the
 // transport answers by announcing immediately instead of waiting for
 // the periodic tick.
@@ -310,9 +310,9 @@ func (r *Router) BabelTakeRouteRequest(session uint64) (bool, error) {
 }
 
 // BabelTakeOwnSeqnoRequest takes the pending "a Seqno Request for
-// our own router-id arrived" event (RFC 8966 §3.2.6.2). Returns
+// our own router-id arrived" event (RFC 8966 section 3.2.6.2). Returns
 // (seqno, true, nil) exactly once after a peer asked us to re-announce
-// with (at least) that seqno — the restart-recovery path when a peer
+// with (at least) that seqno - the restart-recovery path when a peer
 // remembers a higher seqno than our fresh boot value. The transport
 // bumps its announcement seqno to at least seqno and re-announces.
 func (r *Router) BabelTakeOwnSeqnoRequest(session uint64) (seqno uint16, ok bool, err error) {
@@ -328,8 +328,8 @@ func (r *Router) BabelTakeOwnSeqnoRequest(session uint64) (seqno uint16, ok bool
 }
 
 // BabelAckRequest is one pending Acknowledgment Request (RFC 8966
-// §3.3): the requesting peer's address and the opaque value the
-// Acknowledgment TLV must echo (§4.6.4, unicast).
+// section 3.3): the requesting peer's address and the opaque value the
+// Acknowledgment TLV must echo (section 4.6.4, unicast).
 type BabelAckRequest struct {
 	Peer   [16]byte
 	IsIPv6 bool
@@ -337,10 +337,10 @@ type BabelAckRequest struct {
 }
 
 // BabelTakeAckRequests takes the pending Acknowledgment Requests
-// received on the session (RFC 8966 §3.3: "every Babel speaker MUST
+// received on the session (RFC 8966 section 3.3: "every Babel speaker MUST
 // be able to reply to such a request"). Answer each with an
 // Acknowledgment TLV echoing the opaque value, sent unicast to the
-// peer before the requested interval elapses (§4.6.3/§4.6.4).
+// peer before the requested interval elapses (section 4.6.3/section 4.6.4).
 func (r *Router) BabelTakeAckRequests(session uint64) ([]BabelAckRequest, error) {
 	const batch = 64
 	var out []BabelAckRequest
@@ -374,9 +374,9 @@ func (r *Router) BabelTakeAckRequests(session uint64) ([]BabelAckRequest, error)
 
 // BabelUnicastSeqnoRequest is one Seqno Request the router decided to
 // send: the unicast target neighbour plus the request itself. A
-// forwarded request (RFC 8966 §3.8.1.2) arrives with the hop count
+// forwarded request (RFC 8966 section 3.8.1.2) arrives with the hop count
 // already decremented; a request the router generated on an
-// infeasible update (§3.8.2.2) carries the feasibility distance's
+// infeasible update (section 3.8.2.2) carries the feasibility distance's
 // seqno + 1 at hop count 127.
 type BabelUnicastSeqnoRequest struct {
 	Target       [16]byte
@@ -392,9 +392,9 @@ type BabelUnicastSeqnoRequest struct {
 }
 
 // BabelTakeSeqnoForwards takes the pending Seqno Requests the router
-// decided to forward (RFC 8966 §3.8.1.2). Send each unicast to its
-// target on the session's transport — a forwarded request MUST NOT go
-// to a multicast address (§4.6.11).
+// decided to forward (RFC 8966 section 3.8.1.2). Send each unicast to its
+// target on the session's transport - a forwarded request MUST NOT go
+// to a multicast address (section 4.6.11).
 func (r *Router) BabelTakeSeqnoForwards(session uint64) ([]BabelUnicastSeqnoRequest, error) {
 	const batch = 64
 	var out []BabelUnicastSeqnoRequest
@@ -434,8 +434,8 @@ func (r *Router) BabelTakeSeqnoForwards(session uint64) ([]BabelUnicastSeqnoRequ
 }
 
 // BabelTakeGeneratedSeqnoRequests takes the pending Seqno Requests
-// the router generated on an infeasible update (RFC 8966 §3.8.2.2).
-// Send each unicast to its target — the neighbour that delivered the
+// the router generated on an infeasible update (RFC 8966 section 3.8.2.2).
+// Send each unicast to its target - the neighbour that delivered the
 // infeasible update. The request asks the origin for the feasibility
 // distance's seqno + 1.
 func (r *Router) BabelTakeGeneratedSeqnoRequests(session uint64) ([]BabelUnicastSeqnoRequest, error) {

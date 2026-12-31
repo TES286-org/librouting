@@ -8,7 +8,7 @@
 #   LR_VM_CPU     guest CPU model (default: max). The guest userland
 #                  comes from the host, so the guest CPU must cover at
 #                  least the host's build baseline: distros shipping
-#                  x86-64-v3 (AVX2) binaries — Ubuntu's amd64v3 — die
+#                  x86-64-v3 (AVX2) binaries - Ubuntu's amd64v3 - die
 #                  with SIGILL under QEMU's qemu64 default, which has
 #                  no AVX. `max` exposes everything the accelerator can
 #                  emulate (AVX2 needs QEMU >= 7.2 under TCG), and

@@ -11,7 +11,7 @@
 //!    socket.
 //! 2. Feed received UDP datagrams to [`feed_udp`](LdpEngine::feed_udp)
 //!    and drive [`tick`](LdpEngine::tick). Hellos build adjacencies;
-//!    when an adjacency exists without a session the §2.5.2 role
+//!    when an adjacency exists without a session the section 2.5.2 role
 //!    decision runs: the active side gets an
 //!    [`EngineEvent::EstablishTransport`] and must call
 //!    [`on_connected`](LdpEngine::on_connected) once its TCP connect
@@ -19,7 +19,7 @@
 //!    [`on_accepted`](LdpEngine::on_accepted) for each accepted
 //!    connection.
 //! 3. Feed TCP stream bytes to [`feed_tcp`](LdpEngine::feed_tcp). The
-//!    engine buffers per connection, frames PDUs, drives the §2.5.4
+//!    engine buffers per connection, frames PDUs, drives the section 2.5.4
 //!    session FSM and answers label-message bookkeeping (learning
 //!    mappings into the LIB, replying Release to Withdraw, answering
 //!    Label Requests from the advertised half).
@@ -50,39 +50,39 @@ use lr_core::buf::{ReadBuf, WriteBuf};
 use lr_core::codec::{Decoder, Encoder};
 use lr_core::time::{Duration, Instant};
 
-/// The §2.5.3 establishment window: a session that never completes its
-/// Init/KeepAlive handshake — an Init sent to a silent peer, a lost
+/// The section 2.5.3 establishment window: a session that never completes its
+/// Init/KeepAlive handshake - an Init sent to a silent peer, a lost
 /// KeepAlive on the passive side, an accepted connection whose peer
-/// never speaks — holds the TCP transport and its buffers forever.
+/// never speaks - holds the TCP transport and its buffers forever.
 /// Tear such a session down after this long; the peer gets an explicit
-/// Shutdown instead of silence, and the next Hello re-runs the §2.5.2
+/// Shutdown instead of silence, and the next Hello re-runs the section 2.5.2
 /// role decision (natural reconnect). FRR's ldpd uses the same 15 s
 /// window; RFC 5036 leaves establishment timing to the implementation.
 const ESTABLISHMENT_TIMEOUT: Duration = Duration(15_000);
 
-/// The event-log reason for a §3.5.3 PVLim verdict: appending the local
+/// The event-log reason for a section 3.5.3 PVLim verdict: appending the local
 /// LSR Id onto a Path Vector already at the configured limit would
 /// exceed it, so the FEC is treated as looped.
 const PV_LIMIT_REASON: &str = "the path vector would exceed the configured maximum (PVLim)";
 
 /// Why a transit mapping can or cannot be propagated upstream, and
-/// with which attributes (§3.4.4.1 / §3.5.3 / §A.2.8).
+/// with which attributes (section 3.4.4.1 / section 3.5.3 / section A.2.8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum TransitAttributes {
     /// Attach these TLVs to the outgoing Label Mapping (either may be
-    /// absent — no Hop Count in the binding, or no Loop Detection on
+    /// absent - no Hop Count in the binding, or no Loop Detection on
     /// the session).
     Attach {
         hop_count: Option<crate::tlv::HopCount>,
         path_vector: Option<crate::tlv::PathVector>,
     },
     /// The hop count is already at the wire maximum and cannot be
-    /// incremented — §A.1.1.2.3: the LSR MUST NOT advertise the FEC
+    /// incremented - section A.1.1.2.3: the LSR MUST NOT advertise the FEC
     /// with a hop count over the maximum, so the mapping is not
-    /// propagated (silently — no loop verdict).
+    /// propagated (silently - no loop verdict).
     HopCountCeiling,
     /// Appending our own LSR Id would exceed the configured Path
-    /// Vector limit — §3.5.3 PVLim: "If the Loop Detection procedures
+    /// Vector limit - section 3.5.3 PVLim: "If the Loop Detection procedures
     /// would require the LSR to send a Path Vector that exceeds this
     /// limit, the LSR will behave as if a loop had been detected for
     /// the FEC in question."
@@ -95,15 +95,15 @@ pub struct LdpEngineConfig {
     /// The local label space (platform-wide spaces use label space 0).
     pub local_id: LdpId,
     /// The IPv4 transport address advertised in IPv4 Hellos and used
-    /// for the §2.5.2 role decision on IPv4 adjacencies.
+    /// for the section 2.5.2 role decision on IPv4 adjacencies.
     pub transport_addr: IpAddr,
     /// The IPv6 transport address advertised in IPv6 Hellos (RFC
     /// 7552). `None` = single-stack IPv4 speaker.
     pub transport_addr_v6: Option<IpAddr>,
-    /// The §6.1.1 transport-connection preference for dual-stack
+    /// The section 6.1.1 transport-connection preference for dual-stack
     /// peers (the RFC default is LDPoIPv6).
     pub prefer_ipv6: bool,
-    /// Proposed KeepAlive Time in seconds (§3.5.3).
+    /// Proposed KeepAlive Time in seconds (section 3.5.3).
     pub keepalive_time: u16,
     /// Proposed Max PDU Length.
     pub max_pdu_len: u16,
@@ -119,22 +119,22 @@ pub struct LdpEngineConfig {
     pub link_hello_hold: u16,
     /// Proposed Targeted Hello hold time.
     pub targeted_hello_hold: u16,
-    /// RFC 5036 §2.8: Loop Detection is a configurable option. When
+    /// RFC 5036 section 2.8: Loop Detection is a configurable option. When
     /// on, the Init proposes the D bit with `path_vector_limit` as
     /// PVLim, and received Label Mapping / Label Request attributes
-    /// are checked per §3.4.4.1 / A.2.6 (the local configuration
-    /// governs enforcement — the D bit is not negotiated).
+    /// are checked per section 3.4.4.1 / A.2.6 (the local configuration
+    /// governs enforcement - the D bit is not negotiated).
     pub loop_detection: bool,
-    /// RFC 5036 §2.8: the configured maximum Hop Count. A received
+    /// RFC 5036 section 2.8: the configured maximum Hop Count. A received
     /// Hop Count TLV above it behaves like a loop (0 = unknown, never
     /// enforced). Only meaningful with `loop_detection` on.
     pub hop_count_limit: u8,
-    /// RFC 5036 §2.8: the maximum allowable Path Vector length. A
+    /// RFC 5036 section 2.8: the maximum allowable Path Vector length. A
     /// received Path Vector at or above its own LSR Id or exceeding
     /// this length behaves like a loop. Only meaningful with
     /// `loop_detection` on.
     pub path_vector_limit: u8,
-    /// Transit-LSR label allocation (RFC 5036 §3.5.7.1.1, independent
+    /// Transit-LSR label allocation (RFC 5036 section 3.5.7.1.1, independent
     /// control): when on, the engine allocates one local label per FEC
     /// learned from peers, re-advertises it upstream to every
     /// operational peer, and surfaces the resulting swap state as
@@ -143,8 +143,8 @@ pub struct LdpEngineConfig {
     /// FECs the embedder already advertises (local bindings) are
     /// egress FECs and never transit-allocated.
     pub transit_allocation: bool,
-    /// Lower bound of the transit label range (§3.5.7.1.1 platform
-    /// label space). RFC 3032 §1.2: 16..=1048575.
+    /// Lower bound of the transit label range (section 3.5.7.1.1 platform
+    /// label space). RFC 3032 section 1.2: 16..=1048575.
     pub label_min: u32,
     /// Upper bound of the transit label range.
     pub label_max: u32,
@@ -152,8 +152,8 @@ pub struct LdpEngineConfig {
     /// the transit allocator never hands them out.
     pub reserved_labels: Vec<u32>,
     /// RFC 3478 graceful restart. When on, the Initialization message
-    /// carries the FT Session TLV (§2) and a peer's bindings are
-    /// retained across an unexpected session failure (§3.3) instead of
+    /// carries the FT Session TLV (section 2) and a peer's bindings are
+    /// retained across an unexpected session failure (section 3.3) instead of
     /// being purged: they are marked stale, kept for the lesser of the
     /// peer's advertised FT Reconnect Timeout and
     /// [`Self::gr_neighbor_liveness_ms`], and either refreshed (the
@@ -161,22 +161,22 @@ pub struct LdpEngineConfig {
     /// state) or deleted (window expired, or the peer came back with a
     /// zero Recovery Time).
     pub graceful_restart: bool,
-    /// Advertised FT Reconnect Timeout in milliseconds (§2): how long
+    /// Advertised FT Reconnect Timeout in milliseconds (section 2): how long
     /// a peer should keep the forwarding state for OUR LSPs when the
     /// session with us fails. 0 = don't bother waiting (we still
-    /// support the §3.3 procedures for them).
+    /// support the section 3.3 procedures for them).
     pub gr_reconnect_ms: u32,
-    /// Advertised Recovery Time in milliseconds (§2). 0 = honest
+    /// Advertised Recovery Time in milliseconds (section 2). 0 = honest
     /// default: this speaker does not preserve MPLS forwarding state
     /// across its own restart (the daemon deletes the kernel mirror on
     /// shutdown), so peers delete their stale bindings for us on
     /// reconnection and relearn from our re-advertisements.
     pub gr_recovery_ms: u32,
-    /// Local Neighbor Liveness Timer in milliseconds (§3.3): the cap
+    /// Local Neighbor Liveness Timer in milliseconds (section 3.3): the cap
     /// on how long stale bindings of a failed peer are kept, no matter
     /// what the peer advertised.
     pub gr_neighbor_liveness_ms: u64,
-    /// Local Maximum Recovery Time in milliseconds (§3.3): the cap on
+    /// Local Maximum Recovery Time in milliseconds (section 3.3): the cap on
     /// the recovery window of a reconnected peer.
     pub gr_max_recovery_ms: u64,
 }
@@ -217,7 +217,7 @@ impl LdpEngineConfig {
 ///
 /// `#[non_exhaustive]` allows new event variants (e.g.
 /// `AddressWithdrawn`, `LabelAbortReceived`) to land on `main`
-/// between releases without forcing every `match EngineEvent { … }`
+/// between releases without forcing every `match EngineEvent { ... }`
 /// site to grow a new arm at every minor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -232,14 +232,14 @@ pub enum EngineEvent {
         source: IpAddr,
         peer_id: LdpId,
     },
-    /// A Hello was discarded (RFC 7552 §6.1.1 checks) — for logging.
+    /// A Hello was discarded (RFC 7552 section 6.1.1 checks) - for logging.
     HelloDiscarded {
         peer_id: LdpId,
         source: IpAddr,
         reason: &'static str,
     },
-    /// RFC 5036 §2.8: a received Label Mapping or Label Request
-    /// triggered the §3.4.4.1/A.2.6 loop check (Hop Count over the
+    /// RFC 5036 section 2.8: a received Label Mapping or Label Request
+    /// triggered the section 3.4.4.1/A.2.6 loop check (Hop Count over the
     /// limit, or a Path Vector containing our LSR Id / over the
     /// limit). The offending message was dropped and Loop Detected
     /// was signaled to the source; a looping mapping is not installed
@@ -250,18 +250,18 @@ pub enum EngineEvent {
         reason: &'static str,
     },
     /// Open a TCP connection to the peer's transport address (port per
-    /// the deployment; 646 per RFC 5036 §3.10.1). Call `on_connected`
+    /// the deployment; 646 per RFC 5036 section 3.10.1). Call `on_connected`
     /// when established.
     EstablishTransport {
         peer_id: LdpId,
         transport_addr: IpAddr,
     },
-    /// RFC 5036 §2.5.3: the peer rejected the Initialization message
+    /// RFC 5036 section 2.5.3: the peer rejected the Initialization message
     /// (a fatal Notification arrived while the session was OPENSENT),
     /// so the next transport-establishment attempt for this peer is
-    /// held back `retry_ms` — 15 s after the first NAK, doubling up to
+    /// held back `retry_ms` - 15 s after the first NAK, doubling up to
     /// the 2-minute maximum. No action is owed: the engine re-runs the
-    /// §2.5.2 decision itself once the backoff expires (the Hello
+    /// section 2.5.2 decision itself once the backoff expires (the Hello
     /// cadence drives it), and the event exists so the embedder can
     /// surface why a peer with a live adjacency is not being dialled.
     EstablishmentBackoff {
@@ -270,11 +270,11 @@ pub enum EngineEvent {
     },
     /// An accepted connection was refused before session
     /// establishment: its Initialization came from a peer whose
-    /// §2.5.2 transport-address comparison assigns the active role
+    /// section 2.5.2 transport-address comparison assigns the active role
     /// to this LSR, so the peer dialled out of turn. The connection
     /// closes via the accompanying [`EngineEvent::CloseConnection`];
     /// the next establishment pass dials the peer as the address
-    /// comparison assigns. For logging — the embedder otherwise sees
+    /// comparison assigns. For logging - the embedder otherwise sees
     /// a connection accepted and then closed with no diagnosis.
     ConnectionRejected {
         peer_id: LdpId,
@@ -289,7 +289,7 @@ pub enum EngineEvent {
     SessionDown {
         peer_id: LdpId,
         reason: SessionDownReason,
-        /// RFC 3478 §3.3: the bindings learned from this peer were
+        /// RFC 3478 section 3.3: the bindings learned from this peer were
         /// retained (marked stale) because the failure was unexpected
         /// and the peer advertised graceful restart. The embedder must
         /// keep the dataplane state for this peer's LSPs; they are
@@ -331,7 +331,7 @@ pub enum EngineEvent {
     /// A queued outbound message was dropped because its encoded form
     /// cannot fit any conforming PDU: it is longer than the session's
     /// negotiated Max PDU Length allows a PDU to be, and LDP defines
-    /// no message fragmentation (RFC 5036 §3.5.3 — a PDU longer than
+    /// no message fragmentation (RFC 5036 section 3.5.3 - a PDU longer than
     /// the negotiated maximum is a fatal error at the receiver, so
     /// emitting one would trade a single undeliverable message for
     /// the whole session). `conn` names the connection the message
@@ -346,10 +346,10 @@ pub enum EngineEvent {
         len: usize,
         max_pdu_len: u16,
     },
-    /// RFC 5036 §3.5.6: the peer withdrew previously advertised
+    /// RFC 5036 section 3.5.6: the peer withdrew previously advertised
     /// interface addresses. The engine keeps no per-peer address
-    /// database (the §3.5.6 receiver-side state is the embedder's
-    /// responsibility — see `EngineEvent::AddressReceived` for the
+    /// database (the section 3.5.6 receiver-side state is the embedder's
+    /// responsibility - see `EngineEvent::AddressReceived` for the
     /// symmetric advertise path), so the event surfaces the withdraw
     /// verbatim and the embedder updates its own address table. The
     /// `addresses` list is the wire `Address List TLV` value as
@@ -358,17 +358,17 @@ pub enum EngineEvent {
         peer_id: LdpId,
         addresses: AddressList,
     },
-    /// RFC 5036 §3.5.9: the peer aborted an outstanding Label
+    /// RFC 5036 section 3.5.9: the peer aborted an outstanding Label
     /// Request. The engine does not yet track its own outstanding
-    /// Label Requests (the §3.5.9 receiver-side rules — cancel the
+    /// Label Requests (the section 3.5.9 receiver-side rules - cancel the
     /// matching outgoing Label Request; if a Label Mapping was
-    /// already received for the aborted FEC, send a Label Release —
+    /// already received for the aborted FEC, send a Label Release -
     /// are the embedder's job) so the event surfaces the abort with
     /// the wire's `message_id`, the original Label Request's
     /// `request_message_id` and the prefixes the abort targets, so
     /// the embedder can match it against its outstanding-request
     /// table. A FEC the engine does not recognise is still surfaced
-    /// — the embedder may track requests the engine never saw
+    /// -- the embedder may track requests the engine never saw
     /// announced (e.g. ones it issued itself and is waiting on).
     LabelAbortReceived {
         peer_id: LdpId,
@@ -376,7 +376,7 @@ pub enum EngineEvent {
         request_message_id: crate::tlv::LabelRequestMessageId,
         prefixes: alloc::vec::Vec<Prefix>,
     },
-    /// Transit allocation (§3.5.7.1.1): the engine allocated (or
+    /// Transit allocation (section 3.5.7.1.1): the engine allocated (or
     /// refreshed) the local label for a FEC learned from peers and
     /// re-advertised it upstream. `in_label` is the locally allocated
     /// label, `next_hop` the current next hop's transport address and
@@ -389,7 +389,7 @@ pub enum EngineEvent {
         out_label: GenericLabel,
     },
     /// Transit allocation: the last peer advertising the FEC went
-    /// away — the upstream advertisement was withdrawn (Label
+    /// away - the upstream advertisement was withdrawn (Label
     /// Withdraw sent) and the local label released. The embedder must
     /// remove the swap (and any ingress state for the FEC).
     TransitSwapRemoved {
@@ -408,7 +408,7 @@ pub enum EngineEvent {
 /// every peer plus the selected next hop.
 ///
 /// Next-hop selection without an IGP view: the **first** peer that
-/// advertised the FEC wins — bindings propagate outward from the
+/// advertised the FEC wins - bindings propagate outward from the
 /// egress, so the first binding a transit LSR sees is causally the one
 /// closest to the egress along the live LSP (an upstream
 /// re-advertisement always arrives later).
@@ -417,7 +417,7 @@ pub enum EngineEvent {
 /// **non-reflected** bindings: peers whose mapping arrived before the
 /// local label was allocated. A binding that arrived *after* our own
 /// allocation is a reflection of our own advertisement (we taught it
-/// to that peer and it echoed its allocation back) — falling back to
+/// to that peer and it echoed its allocation back) - falling back to
 /// it would point the LSP upstream and loop the mapping exchange. If
 /// no non-reflected binding remains, the transit LSP is torn down
 /// (label released, upstream withdrawn, reflected bindings released).
@@ -429,7 +429,7 @@ struct TransitFec {
     allocated_seq: Option<u64>,
 }
 
-/// RFC 3478 §3.3: bindings retained for a peer whose session failed
+/// RFC 3478 section 3.3: bindings retained for a peer whose session failed
 /// unexpectedly. The FECs remain in the LIB (and in the transit state)
 /// so the dataplane keeps forwarding; this entry only carries the
 /// bookkeeping: which FECs are stale and when to give up waiting.
@@ -439,7 +439,7 @@ struct GrStaleState {
     deadline: Instant,
 }
 
-/// RFC 3478 §3.3: a recovered session whose peer preserved its
+/// RFC 3478 section 3.3: a recovered session whose peer preserved its
 /// forwarding state. Stale FECs are un-marked as their mappings
 /// re-arrive; the leftovers are deleted at the deadline.
 #[derive(Debug)]
@@ -452,17 +452,17 @@ struct GrRecoveryState {
 /// context needed for per-family behavior: which address family the
 /// transport rides on and whether the peer advertised the Dual-Stack
 /// capability (a peer without it is a legacy single-stack LSR per
-/// §7 — IPv6 bindings must not be sent to it).
+/// section 7 - IPv6 bindings must not be sent to it).
 struct LdpSessionState {
     session: crate::session::LdpSession,
     conn: u64,
     /// The session's transport rides on IPv6 (else IPv4).
     af_v6: bool,
-    /// The peer advertised the RFC 7552 §6.1.1 Dual-Stack capability
+    /// The peer advertised the RFC 7552 section 6.1.1 Dual-Stack capability
     /// in its Hellos.
     peer_dual_stack: bool,
     /// When the session was registered (the Init arrived, or the
-    /// active connection came up). Anchors the §2.5.3 establishment
+    /// active connection came up). Anchors the section 2.5.3 establishment
     /// window: a session still pre-Operational after
     /// [`ESTABLISHMENT_TIMEOUT`] is torn down instead of holding the
     /// transport forever.
@@ -476,21 +476,21 @@ pub struct LdpEngine {
     sessions: BTreeMap<LdpId, LdpSessionState>,
     /// Passive-role connections that have not decoded their first PDU
     /// yet (the peer is unknown until the Initialization arrives,
-    /// §2.5.3), remembering which address family the accepted socket
-    /// rides on (RFC 7552 §7.1 address-distribution rules).
+    /// section 2.5.3), remembering which address family the accepted socket
+    /// rides on (RFC 7552 section 7.1 address-distribution rules).
     awaiting_init: BTreeMap<u64, (crate::session::LdpSession, bool, Option<Instant>)>,
     /// Active-role establishments awaiting a successful connect.
     pending_connect: Vec<LdpId>,
-    /// Peers found noncompliant with RFC 7552 §6.1.1 (both address
+    /// Peers found noncompliant with RFC 7552 section 6.1.1 (both address
     /// families of Hellos, no Dual-Stack capability): no session is
     /// ever established with them, and the verdict is reported once.
     noncompliant_peers: Vec<LdpId>,
     lib: LabelMappingStore,
-    /// Transit-LSR downstream state (RFC 5036 §3.5.7.1.1): FEC → the
+    /// Transit-LSR downstream state (RFC 5036 section 3.5.7.1.1): FEC -> the
     /// per-peer bindings as received plus the selected next hop. The
     /// engine allocates one local label per FEC with at least one
     /// downstream binding and re-advertises it upstream. Kept even when
-    /// `transit_allocation` is off (then always empty — the hooks gate
+    /// `transit_allocation` is off (then always empty - the hooks gate
     /// on the flag).
     transit: BTreeMap<Prefix, TransitFec>,
     /// The transit label allocator (platform-wide independent-control
@@ -505,18 +505,18 @@ pub struct LdpEngine {
     /// Monotonic receive-order counter for transit bookkeeping (see
     /// `TransitFec`).
     transit_seq: u64,
-    /// RFC 3478 §3.3 stale bindings per peer whose session failed
+    /// RFC 3478 section 3.3 stale bindings per peer whose session failed
     /// unexpectedly: the FECs stay in the LIB (and the transit state
     /// stays) until the reconnect window expires or the session
     /// recovers.
     gr_stale: BTreeMap<LdpId, GrStaleState>,
-    /// RFC 3478 §3.3 recovery: the peer's session was re-established
+    /// RFC 3478 section 3.3 recovery: the peer's session was re-established
     /// within the reconnect window and it preserved its forwarding
     /// state. The stale FECs are refreshed by the peer's
     /// re-advertisements; whatever is still stale when the recovery
     /// window expires is deleted.
     gr_recovering: BTreeMap<LdpId, GrRecoveryState>,
-    /// RFC 5036 §2.5.3 establishment backoff: peers whose
+    /// RFC 5036 section 2.5.3 establishment backoff: peers whose
     /// Initialization message was NAK'd, with the exponential retry
     /// state. The first retry waits no less than 15 seconds and the
     /// delays double up to 2 minutes (the values FRR ldpd's
@@ -528,7 +528,7 @@ pub struct LdpEngine {
     next_message_id: u32,
 }
 
-/// The §2.5.3 session-establishment backoff for one peer: how many
+/// The section 2.5.3 session-establishment backoff for one peer: how many
 /// NAK'd attempts precede this one (the delay doubles per attempt, so
 /// the first retry after a NAK waits 15 s, then 30 s, then 60 s, then
 /// 120 s for every further attempt) and the instant the next transport
@@ -540,7 +540,7 @@ struct EstablishBackoff {
 }
 
 impl EstablishBackoff {
-    /// The §2.5.3 schedule: 15 s after the first NAK, doubling per
+    /// The section 2.5.3 schedule: 15 s after the first NAK, doubling per
     /// attempt, capped at the 2-minute maximum.
     fn next_delay(attempts: u32) -> u64 {
         match attempts {
@@ -603,7 +603,7 @@ impl LdpEngine {
     }
 
     /// The locally allocated transit label for a FEC, when the engine
-    /// allocated one (§3.5.7.1.1 transit allocation).
+    /// allocated one (section 3.5.7.1.1 transit allocation).
     pub fn transit_label_of(&self, prefix: &Prefix) -> Option<GenericLabel> {
         self.transit_allocator.label_of(prefix)
     }
@@ -631,10 +631,10 @@ impl LdpEngine {
     }
 
     /// The label advertisement discipline the session with `peer`
-    /// negotiated (§3.5.3 A-bit resolution): Downstream Unsolicited or
+    /// negotiated (section 3.5.3 A-bit resolution): Downstream Unsolicited or
     /// Downstream On Demand. An embedder driving the DoD requester
-    /// side — the upstream LSR requests label mappings as needed
-    /// (§3.5.7.1.3) — reads this to learn which of its sessions
+    /// side - the upstream LSR requests label mappings as needed
+    /// (section 3.5.7.1.3) - reads this to learn which of its sessions
     /// expect requests instead of arrivals. `None` before the
     /// handshake completes.
     pub fn session_advertisement(&self, peer: LdpId) -> Option<crate::pdu::AdvertisementMode> {
@@ -655,8 +655,8 @@ impl LdpEngine {
         if let Ok(Some(pdu)) = self.codec.decode(&mut read) {
             // Self-Hello protection: a datagram carrying our own LDP
             // Identifier is our own Hello echoed back (multicast loop,
-            // a miswired shared host, …). An adjacency with our own
-            // label space is meaningless — drop it before discovery
+            // a miswired shared host, ...). An adjacency with our own
+            // label space is meaningless - drop it before discovery
             // state is created.
             if pdu.sender == self.cfg.local_id {
                 return;
@@ -676,15 +676,15 @@ impl LdpEngine {
         for ev in events {
             match ev {
                 DiscoveryEvent::AdjacencyUp(a) => {
-                    // RFC 7552 §6.1.1 rules 3a/3b: a legacy peer —
-                    // one whose Hellos carry no Dual-Stack capability —
+                    // RFC 7552 section 6.1.1 rules 3a/3b: a legacy peer -
+                    // one whose Hellos carry no Dual-Stack capability -
                     // whose session rides one family and then shows a
                     // Hello from the other family "at any time during
                     // the life of the session" is a noncompliant
                     // dual-stack LSR: the established session is reset
                     // with a fatal Dual-Stack Noncompliance notification
                     // (0x00000033), and the peer lands where rule 3c
-                    // leaves it — both families of Hellos, no session.
+                    // leaves it - both families of Hellos, no session.
                     // The arriving Hello is a valid Hello (the
                     // adjacency stands); the violation is the family
                     // mix under an established session.
@@ -730,12 +730,12 @@ impl LdpEngine {
                         source,
                     });
                     // Losing the last adjacency for a label space tears
-                    // the session down (§3.5.2.1 "Maintaining Hello
+                    // the session down (section 3.5.2.1 "Maintaining Hello
                     // Adjacencies").
                     if self.discovery.adjacency_for_peer(peer_id).is_none() {
                         self.noncompliant_peers.retain(|p| *p != peer_id);
                         // A peer that went away entirely ends any
-                        // §2.5.3 establishment backoff it carried — the
+                        // section 2.5.3 establishment backoff it carried - the
                         // next adjacency is a fresh peer situation, and
                         // the RFC's throttle exists to protect a peer
                         // still saying "no" on a live adjacency.
@@ -763,7 +763,7 @@ impl LdpEngine {
                     source,
                     reason,
                 } => {
-                    // RFC 7552 §6.1.1 rule 1: a preference mismatch on
+                    // RFC 7552 section 6.1.1 rule 1: a preference mismatch on
                     // a peer with an established session sends a fatal
                     // Transport Connection Mismatch notification and
                     // resets the session.
@@ -796,13 +796,13 @@ impl LdpEngine {
         }
     }
 
-    /// Run the §2.5.2 role decision for adjacencies without sessions.
+    /// Run the section 2.5.2 role decision for adjacencies without sessions.
     /// With RFC 7552, a dual-stack peer heard in both address families
-    /// gets exactly one session (§6.1 rule 7): the transport family is
-    /// the §6.1.1 preference (which both sides must agree on), the
-    /// §2.5.2 comparison runs within that family, and a peer heard in
+    /// gets exactly one session (section 6.1 rule 7): the transport family is
+    /// the section 6.1.1 preference (which both sides must agree on), the
+    /// section 2.5.2 comparison runs within that family, and a peer heard in
     /// both families without the Dual-Stack capability is noncompliant
-    /// (§6.1.1 rule 3c) and gets no session at all.
+    /// (section 6.1.1 rule 3c) and gets no session at all.
     fn establish_sessions(&mut self, now: Instant) {
         // One decision per peer, not per adjacency.
         let mut peers: Vec<LdpId> = Vec::new();
@@ -818,7 +818,7 @@ impl LdpEngine {
             {
                 continue;
             }
-            // RFC 5036 §2.5.3: "An LSR MUST throttle its session setup
+            // RFC 5036 section 2.5.3: "An LSR MUST throttle its session setup
             // retry attempts with an exponential backoff in situations
             // where Initialization messages are being NAK'd." A peer
             // whose Initialization was rejected stays off the dial
@@ -844,8 +844,9 @@ impl LdpEngine {
             let has_v6 = adjacencies
                 .iter()
                 .any(|a| matches!(a.source, IpAddr::V6(_)));
-            // §6.1.1: the capability must be uniform (§2.5.5 matching
-            // Hellos: either all carry it with the same TR or none do).
+            // section 6.1.1: the capability must be uniform (section 2.5.5
+            // matching Hellos: either all carry it with the same TR or none
+            // do).
             let caps: Vec<Option<TransportPreference>> =
                 adjacencies.iter().map(|a| a.dual_stack).collect();
             if caps.iter().any(|c| c.is_some()) && caps.iter().any(|c| c.is_none()) {
@@ -856,14 +857,14 @@ impl LdpEngine {
                 });
                 continue;
             }
-            // The transport family for the §2.5.2 decision.
+            // The transport family for the section 2.5.2 decision.
             let prefer_v6 = self.cfg.prefer_ipv6;
             let local_dual = self.cfg.transport_addr_v6.is_some();
             let use_v6 = if has_v4 && has_v6 {
                 if local_dual {
                     if caps[0].is_none() {
-                        // §6.1.1 rule 3c: both families, no
-                        // capability — noncompliant neighbor.
+                        // section 6.1.1 rule 3c: both families, no
+                        // capability - noncompliant neighbor.
                         self.noncompliant_peers.push(peer_id);
                         self.events.push_back(EngineEvent::HelloDiscarded {
                             peer_id,
@@ -890,7 +891,7 @@ impl LdpEngine {
             };
             // The role comparison runs within the chosen family: the
             // local transport address of that family vs the peer's
-            // advertised one (RFC 7552 §6.1.1 rule 2a/2b). A
+            // advertised one (RFC 7552 section 6.1.1 rule 2a/2b). A
             // single-stack IPv6 speaker keeps its address in the
             // primary field.
             let Some(local) = self.discovery.local_transport(use_v6) else {
@@ -946,7 +947,7 @@ impl LdpEngine {
     }
 
     /// An active-role TCP connection attempt failed. The peer returns
-    /// to "awaiting transport": the next Hello re-runs the §2.5.2 role
+    /// to "awaiting transport": the next Hello re-runs the section 2.5.2 role
     /// decision and re-emits [`EngineEvent::EstablishTransport`], so an
     /// embedder that surfaces connect errors through this method gets
     /// natural reconnect-on-hello behavior instead of a stuck peer.
@@ -955,9 +956,9 @@ impl LdpEngine {
     }
 
     /// A passive-role connection was accepted. The peer is unknown
-    /// until its Initialization arrives (§2.5.3); `local_addr` is the
+    /// until its Initialization arrives (section 2.5.3); `local_addr` is the
     /// local endpoint of the accepted socket and fixes the session's
-    /// address family for the RFC 7552 §7.1 rules.
+    /// address family for the RFC 7552 section 7.1 rules.
     pub fn on_accepted(&mut self, conn: u64, local_addr: IpAddr) {
         let af_v6 = matches!(local_addr, IpAddr::V6(_));
         let session = crate::session::LdpSession::new(SessionConfig {
@@ -1028,17 +1029,17 @@ impl LdpEngine {
                     let consumed = read.position();
                     buf.drain(..consumed);
                     // The PDU length field excludes the 4-octet
-                    // Version+Length header (§3.2).
+                    // Version+Length header (section 3.2).
                     self.handle_session_pdu(now, conn, pdu, consumed - 4);
                 }
                 Ok(None) => break,
                 Err(e) => {
-                    // RFC 5036 §3.5.1.2.1 / §3.5.1.2.2: a malformed PDU
-                    // or message on a session connection is a fatal
-                    // error answered with the matching status code
-                    // before the close — never a bare disconnect (the
-                    // same failures in the Discovery mechanism are
-                    // silently discarded, which `feed_udp` does).
+                    // RFC 5036 section 3.5.1.2.1 / section 3.5.1.2.2: a
+                    // malformed PDU or message on a session connection is a
+                    // fatal error answered with the matching status code before
+                    // the close - never a bare disconnect (the same failures in
+                    // the Discovery mechanism are silently discarded, which
+                    // `feed_udp` does).
                     let code = crate::message::framing_status_code(&e);
                     let bound = self
                         .sessions
@@ -1078,7 +1079,7 @@ impl LdpEngine {
                             // PDU (the passive session holding it is
                             // in `awaiting_init`): it answers with the
                             // notification, then the connection drops
-                            // — no session ever came up, so no
+                            // - no session ever came up, so no
                             // SessionDown event follows.
                             if let Some((mut session, _, _)) = self.awaiting_init.remove(&conn) {
                                 session.enqueue_notification(Status {
@@ -1102,7 +1103,7 @@ impl LdpEngine {
     fn handle_session_pdu(&mut self, now: Instant, conn: u64, pdu: LdpPdu, pdu_len: usize) {
         // Passive sessions waiting for their first PDU: bind the peer.
         if let Some((session, af_v6, _)) = self.awaiting_init.remove(&conn) {
-            // §2.5.3: the passive LSR matches the sender's label space
+            // section 2.5.3: the passive LSR matches the sender's label space
             // against a Hello adjacency; without one, reject.
             if self.discovery.adjacency_for_peer(pdu.sender).is_none() {
                 let reject = LdpPdu {
@@ -1133,15 +1134,15 @@ impl LdpEngine {
                 self.events.push_back(EngineEvent::CloseConnection(conn));
                 return;
             }
-            // RFC 5036 §2.5.2: the transport-address comparison assigns
-            // the dial role deterministically — the LSR with the
+            // RFC 5036 section 2.5.2: the transport-address comparison assigns
+            // the dial role deterministically - the LSR with the
             // higher transport address dials. An incoming connection
             // whose family-matching adjacency makes this LSR the
             // active role was dialled out of turn: refusing it keeps
             // the session on the connection the address comparison
             // picks. Without the check, a peer that dials despite its
             // passive assignment could land its connection while this
-            // LSR's own dial-out is still pending — and `on_connected`
+            // LSR's own dial-out is still pending - and `on_connected`
             // would then close ours, leaving the session on the
             // connection the role assignment did not pick. FRR's
             // `session_accept` applies the same guard ("protection
@@ -1149,7 +1150,7 @@ impl LdpEngine {
             // connection whenever the role decision says this LSR
             // dials). A peer heard in one family connecting from the
             // other, or an address pair the comparison cannot order,
-            // leaves the check silent — the adjacency-match and
+            // leaves the check silent - the adjacency-match and
             // duplicate guards above remain the verdict.
             let dialled_out_of_turn = self
                 .discovery
@@ -1165,7 +1166,7 @@ impl LdpEngine {
                 self.events.push_back(EngineEvent::ConnectionRejected {
                     peer_id: peer,
                     conn,
-                    reason: "the RFC 5036 §2.5.2 transport-address comparison \
+                    reason: "the RFC 5036 section 2.5.2 transport-address comparison \
                              assigns this LSR the active role",
                 });
                 self.events.push_back(EngineEvent::CloseConnection(conn));
@@ -1179,20 +1180,20 @@ impl LdpEngine {
             self.register_session(peer, conn, session, af_v6, peer_dual_stack, now);
         }
 
-        // RFC 5036 §2.5.3: a TCP connection carries exactly one LDP
-        // session — the one established over it. Route the PDU by the
+        // RFC 5036 section 2.5.3: a TCP connection carries exactly one LDP
+        // session - the one established over it. Route the PDU by the
         // CONNECTION it arrived on, not by the sender LDP-ID the PDU
         // header claims: routing by the claimed sender let a peer on
         // connection 1 feed PDUs stamped with peer 2's LDP-ID into
-        // peer 2's session — label mappings and withdraws injected
+        // peer 2's session - label mappings and withdraws injected
         // into the wrong LIB, with the responses flushed to peer 2's
-        // real connection (§2.5.3: PDUs on a connection belong to the
+        // real connection (section 2.5.3: PDUs on a connection belong to the
         // session the connection was established for). A PDU whose
         // sender does not match the session bound to this connection
         // is a fatal protocol error: answer Bad LDP Identifier
-        // (§3.9, E=1) on this connection and take the bound session
-        // down. A PDU arriving on a connection with no session — and
-        // not awaiting Init, which the block above consumed — has no
+        // (section 3.9, E=1) on this connection and take the bound session
+        // down. A PDU arriving on a connection with no session - and
+        // not awaiting Init, which the block above consumed - has no
         // session context to answer with; close the connection.
         let bound = self
             .sessions
@@ -1232,8 +1233,8 @@ impl LdpEngine {
         }
 
         let peer = pdu.sender;
-        // RFC 5036 §3.5.3: a PDU longer than the negotiated Max PDU
-        // Length is a fatal error — answer with a Bad PDU Length
+        // RFC 5036 section 3.5.3: a PDU longer than the negotiated Max PDU
+        // Length is a fatal error - answer with a Bad PDU Length
         // Notification and take the session down (cf. FRR's
         // S_BAD_PDU_LEN path). Before negotiation the 4096 default
         // applies.
@@ -1267,9 +1268,9 @@ impl LdpEngine {
             }
         }
         if let Some(st) = self.sessions.get_mut(&peer) {
-            // §3.5.1.2.1: each message the codec skipped for a missing
+            // section 3.5.1.2.1: each message the codec skipped for a missing
             // mandatory parameter is answered with a Missing Message
-            // Parameters notification, in-flow — the session stays up
+            // Parameters notification, in-flow - the session stays up
             // and the PDU's remaining messages process normally.
             for defect in &pdu.defects {
                 st.session.enqueue_notification(Status {
@@ -1336,7 +1337,7 @@ impl LdpEngine {
         for ev in events {
             match ev {
                 SessionEvent::SessionUp(params) => {
-                    // §2.5.3: a session that reached OPERATIONAL ends
+                    // section 2.5.3: a session that reached OPERATIONAL ends
                     // any establishment backoff the peer carried.
                     self.establish_backoff.remove(&peer);
                     self.events.push_back(EngineEvent::SessionUp {
@@ -1345,8 +1346,8 @@ impl LdpEngine {
                         params,
                     });
                     self.gr_on_session_up(now, peer, params.peer_graceful_restart);
-                    // §3.5.5.1: advertise interface addresses before any
-                    // Label Mapping. RFC 7552 §7.1 scopes the set per
+                    // section 3.5.5.1: advertise interface addresses before any
+                    // Label Mapping. RFC 7552 section 7.1 scopes the set per
                     // peer: with the Dual-Stack capability both
                     // families flow; without it the session carries
                     // only addresses of its own transport family (a
@@ -1354,11 +1355,11 @@ impl LdpEngine {
                     // addresses).
                     //
                     // An Address List TLV is single-family (RFC 5036
-                    // §3.4.3): a dual-stack session therefore sends one
-                    // Address message per family — the transport family
+                    // section 3.4.3): a dual-stack session therefore sends one
+                    // Address message per family - the transport family
                     // first. A single mixed-family message was either
                     // encoded with AF=2 followed by raw 4-octet IPv4
-                    // bodies (IPv6-first — illegal on the wire) or
+                    // bodies (IPv6-first - illegal on the wire) or
                     // dropped wholesale by the encoder (IPv4-first).
                     if !self.cfg.interface_addresses.is_empty() {
                         let (af_v6, peer_dual_stack) = match self.sessions.get(&peer) {
@@ -1391,10 +1392,10 @@ impl LdpEngine {
                             }
                         }
                     }
-                    // §3.5.7.1.1 (DU): after a session is established,
+                    // section 3.5.7.1.1 (DU): after a session is established,
                     // advertise the transit bindings the peer has not
-                    // seen yet — a session negotiated Downstream On
-                    // Demand asks instead (§3.5.7.1.3: the upstream LSR
+                    // seen yet - a session negotiated Downstream On
+                    // Demand asks instead (section 3.5.7.1.3: the upstream LSR
                     // is responsible for requesting label mappings) and
                     // is answered by the request path. Locally
                     // configured bindings are the embedder's business
@@ -1422,7 +1423,7 @@ impl LdpEngine {
                             })
                             .collect();
                         for (prefix, nh, nhb) in entries {
-                            // RFC 7552 §7: no IPv6 FECs to legacy peers.
+                            // RFC 7552 section 7: no IPv6 FECs to legacy peers.
                             if prefix.addr.is_ipv6() && !(af_v6 || peer_dual_stack) {
                                 continue;
                             }
@@ -1452,11 +1453,11 @@ impl LdpEngine {
                                         });
                                     }
                                 }
-                                // §A.1.1.2.3: the hop count cannot be
-                                // propagated — skip this FEC.
+                                // section A.1.1.2.3: the hop count cannot be
+                                // propagated - skip this FEC.
                                 TransitAttributes::HopCountCeiling => continue,
-                                // §3.5.3 PVLim: the FEC is judged looped —
-                                // release the binding toward its transit
+                                // section 3.5.3 PVLim: the FEC is judged looped
+                                // - release the binding toward its transit
                                 // source and move on.
                                 TransitAttributes::LoopDetected => {
                                     self.fec_loop_detected(
@@ -1479,14 +1480,14 @@ impl LdpEngine {
                         .get(&peer)
                         .and_then(|st| st.session.negotiated())
                         .and_then(|n| n.peer_graceful_restart);
-                    // RFC 5036 §2.5.3: an Initialization NAK'd by a
+                    // RFC 5036 section 2.5.3: an Initialization NAK'd by a
                     // fatal Notification while the session was OPENSENT
                     // (the active role awaiting the peer's acceptance)
                     // throttles the next transport-establishment attempt
-                    // with the exponential backoff — any fatal verdict,
+                    // with the exponential backoff - any fatal verdict,
                     // a Shutdown included (FRR ldpd's notification.c
                     // arms `nbr_start_idtimer` for every fatal code).
-                    // Every other failure keeps its old cadence — the
+                    // Every other failure keeps its old cadence - the
                     // Hello-driven re-dial.
                     if self.sessions.get(&peer).is_some_and(|st| {
                         st.session.last_down_state() == Some(crate::session::SessionState::OpenSent)
@@ -1510,7 +1511,7 @@ impl LdpEngine {
                             retry_ms: delay * 1000,
                         });
                     }
-                    // RFC 3478 §3.3: retain the bindings (marked
+                    // RFC 3478 section 3.3: retain the bindings (marked
                     // stale) for an unexpected failure of a
                     // graceful-restart-capable peer. A deliberate
                     // Shutdown, a local shutdown, or a pre-operational
@@ -1550,12 +1551,12 @@ impl LdpEngine {
                     });
                 }
                 SessionEvent::AddressWithdrawReceived(addresses) => {
-                    // RFC 5036 §3.5.6: the peer withdrew interface
+                    // RFC 5036 section 3.5.6: the peer withdrew interface
                     // addresses. The engine keeps no per-peer
                     // address database (the advertise path surfaces
                     // `EngineEvent::AddressReceived` for the embedder
                     // to record), so forward the withdraw verbatim
-                    // — the embedder's address table is the source of
+                    // - the embedder's address table is the source of
                     // truth for any FIB resolution that uses the
                     // advertised addresses. Previously this branch was
                     // a silent no-op, so the embedder never learned
@@ -1566,7 +1567,7 @@ impl LdpEngine {
                     });
                 }
                 SessionEvent::LabelMappingReceived(m) => {
-                    // RFC 5036 §3.4.5.1.2 + A.2.6: check the received
+                    // RFC 5036 section 3.4.5.1.2 + A.2.6: check the received
                     // attributes when Loop Detection is configured. On a
                     // loop: stop using the label, reject the mapping by
                     // releasing it with a Loop Detected Status TLV, and
@@ -1592,12 +1593,12 @@ impl LdpEngine {
                                         m.path_vector.as_ref().map(|pv| pv.0.as_slice()),
                                         m.message_id,
                                     );
-                                    // The mapping surfaces as learned only
-                                    // if the transit preparation kept it —
-                                    // a §3.5.3 PVLim verdict inside judged
-                                    // the FEC looped and unlearned it, and
-                                    // the LoopDetected event already tells
-                                    // the embedder that story.
+                                    // The mapping surfaces as learned only if
+                                    // the transit preparation kept it - a
+                                    // section 3.5.3 PVLim verdict inside judged
+                                    // the FEC looped and unlearned it, and the
+                                    // LoopDetected event already tells the
+                                    // embedder that story.
                                     if self.lib.label_from(peer, &key).is_some() {
                                         self.events.push_back(EngineEvent::MappingLearned {
                                             peer_id: peer,
@@ -1606,7 +1607,7 @@ impl LdpEngine {
                                         });
                                     }
                                 }
-                                // RFC 3478 §3.3 (b)/(c): a mapping
+                                // RFC 3478 section 3.3 (b)/(c): a mapping
                                 // received during recovery refreshes
                                 // the stale entry.
                                 self.gr_on_mapping_received(peer, *p);
@@ -1615,9 +1616,9 @@ impl LdpEngine {
                     }
                 }
                 SessionEvent::LabelRequestReceived(m) => {
-                    // RFC 5036 §3.4.5.1.1 + A.2.6: a looping Label
+                    // RFC 5036 section 3.4.5.1.1 + A.2.6: a looping Label
                     // Request is answered with a Loop Detected
-                    // Notification and dropped — no mapping, no
+                    // Notification and dropped - no mapping, no
                     // propagation.
                     let reason =
                         self.check_received_attributes(m.hop_count, m.path_vector.as_ref());
@@ -1640,13 +1641,13 @@ impl LdpEngine {
                         }
                     } else {
                         // DU-mode answer: map when we advertise the FEC,
-                        // No Route otherwise (§3.5.8.1). Transit FECs
+                        // No Route otherwise (section 3.5.8.1). Transit FECs
                         // answer with the locally allocated label and
-                        // the §3.4.4.1 propagated hop count. A transit
-                        // FEC whose propagation a §3.5.3 PVLim verdict
-                        // judges looped answers Loop Detected — no
+                        // the section 3.4.4.1 propagated hop count. A transit
+                        // FEC whose propagation a section 3.5.3 PVLim verdict
+                        // judges looped answers Loop Detected - no
                         // mapping for a FEC the local LSR treats as
-                        // looped — and the binding is released toward
+                        // looped - and the binding is released toward
                         // its transit source.
                         for el in &m.fec.elements {
                             if let crate::tlv::FecElement::Prefix(p) = el {
@@ -1672,9 +1673,9 @@ impl LdpEngine {
                                                 TransitAttributes::LoopDetected => {
                                                     (None, Some((nh, binding.label)))
                                                 }
-                                                // §A.1.1.2.3: the hop count
-                                                // cannot be propagated — the
-                                                // transit arm yields no
+                                                // section A.1.1.2.3: the hop
+                                                // count cannot be propagated -
+                                                // the transit arm yields no
                                                 // answer; the egress/No Route
                                                 // chain decides below.
                                                 TransitAttributes::HopCountCeiling => (None, None),
@@ -1755,7 +1756,7 @@ impl LdpEngine {
                             }
                         }
                     } else {
-                        // RFC 5036 §3.5.10.1: without a Label TLV the
+                        // RFC 5036 section 3.5.10.1: without a Label TLV the
                         // withdraw covers every label for the FEC; with
                         // one it covers only that label, so a stale
                         // withdraw must leave a re-advertised binding in
@@ -1773,7 +1774,7 @@ impl LdpEngine {
                             }
                         }
                     }
-                    // §3.5.10.1: a receiver of Label Withdraw MUST
+                    // section 3.5.10.1: a receiver of Label Withdraw MUST
                     // respond with Label Release.
                     let message_id = self.alloc_id();
                     if let Some(st) = self.sessions.get_mut(&peer) {
@@ -1797,16 +1798,16 @@ impl LdpEngine {
                     }
                 }
                 SessionEvent::LabelReleaseReceived(m) => {
-                    // §3.5.11.1: "If no Label TLV follows the FEC, all
+                    // section 3.5.11.1: "If no Label TLV follows the FEC, all
                     // labels associated with the FEC are to be
                     // released." The advertised half of the LIB is one
                     // set shared by every peer (the reference model
                     // advertises each FEC to all peers), so a release
                     // surfaces as one `MappingReleased` event per FEC
-                    // — the embedder reclaims the label; the binding
+                    // - the embedder reclaims the label; the binding
                     // other peers still hold is not removed here.
                     if m.fec.is_wildcard() {
-                        // Wildcard FEC (§3.5.11.1): with a Label TLV,
+                        // Wildcard FEC (section 3.5.11.1): with a Label TLV,
                         // the peer releases that label for every FEC
                         // it is bound to; without one, it releases all
                         // label mappings previously learned from us.
@@ -1841,12 +1842,12 @@ impl LdpEngine {
                     }
                 }
                 SessionEvent::LabelAbortReceived(m) => {
-                    // RFC 5036 §3.5.9: the peer aborted an outstanding
+                    // RFC 5036 section 3.5.9: the peer aborted an outstanding
                     // Label Request. The engine does not yet track its
                     // own outstanding Label Requests, so it cannot cancel
                     // the matching outgoing request or release a label
-                    // mapping that may have already arrived — those
-                    // §3.5.9 receiver-side actions stay the embedder's
+                    // mapping that may have already arrived - those
+                    // section 3.5.9 receiver-side actions stay the embedder's
                     // job. Forward the abort (wire `message_id`, the
                     // original Label Request's `request_message_id`
                     // and the prefixes the abort targets) so the
@@ -1888,7 +1889,7 @@ impl LdpEngine {
 
     /// Milliseconds from `now` until the earliest timer the engine
     /// services fires: discovery (adjacency expiry, the targeted
-    /// Hello cadence), the per-session keepalives, the §2.5.3
+    /// Hello cadence), the per-session keepalives, the section 2.5.3
     /// establishment windows, the awaiting-init closes and the
     /// RFC 3478 reconnect/recovery deadlines. An accepted connection
     /// not yet stamped is due immediately (the next tick stamps it).
@@ -1902,7 +1903,7 @@ impl LdpEngine {
         };
         for st in self.sessions.values() {
             if !st.session.is_operational() {
-                // The §2.5.3 establishment window anchor.
+                // The section 2.5.3 establishment window anchor.
                 fold(
                     st.since
                         .checked_add(ESTABLISHMENT_TIMEOUT)
@@ -1952,7 +1953,7 @@ impl LdpEngine {
             let bytes = self.encode_pdu(&pdu);
             self.out_udp.push((dest, bytes));
         }
-        // Sessions: keepalive timers + the §2.5.3 establishment window.
+        // Sessions: keepalive timers + the section 2.5.3 establishment window.
         let peers: Vec<LdpId> = self.sessions.keys().copied().collect();
         for peer in peers {
             let (events, conn) = match self.sessions.get_mut(&peer) {
@@ -1969,12 +1970,12 @@ impl LdpEngine {
                 self.flush_session(peer, conn);
             }
         }
-        // The §2.5.3 establishment window (see [`ESTABLISHMENT_TIMEOUT`]):
-        // a registered session still short of Operational, and an
-        // accepted connection whose peer never sent an Initialization,
-        // are torn down here. `LdpSession::tick` only services
-        // Operational sessions, so nothing below covers the handshake
-        // phase on its own.
+        // The section 2.5.3 establishment window (see
+        // [`ESTABLISHMENT_TIMEOUT`]): a registered session still short of
+        // Operational, and an accepted connection whose peer never sent an
+        // Initialization, are torn down here. `LdpSession::tick` only services
+        // Operational sessions, so nothing below covers the handshake phase on
+        // its own.
         let stuck: Vec<(LdpId, u64)> = self
             .sessions
             .iter()
@@ -2001,7 +2002,7 @@ impl LdpEngine {
         // Awaiting-init connections: stamp the first tick that saw the
         // connection (`on_accepted` has no engine clock) and close the
         // ones whose peer never sent an Initialization within the
-        // window — each holds a session struct plus the connection's
+        // window - each holds a session struct plus the connection's
         // buffer entries for as long as the embedder keeps the socket.
         let conns: Vec<u64> = self.awaiting_init.keys().copied().collect();
         for conn in conns {
@@ -2029,15 +2030,15 @@ impl LdpEngine {
     // ------------------------------------------------------------------
 
     /// Advertise a local FEC-label binding to every operational peer
-    /// that accepts unsolicited advertisements — a session negotiated
+    /// that accepts unsolicited advertisements - a session negotiated
     /// Downstream On Demand receives mappings only as answers to its
-    /// Label Requests (§3.5.7.1.3: "an LSR operating in Downstream on
+    /// Label Requests (section 3.5.7.1.3: "an LSR operating in Downstream on
     /// Demand mode SHOULD NOT be expected to send unsolicited mapping
-    /// advertisements") — and answers them through the §3.5.8.1
+    /// advertisements") - and answers them through the section 3.5.8.1
     /// request path.
     pub fn advertise_mapping(&mut self, prefix: Prefix, label: GenericLabel) {
-        // §3.4.1.1: a prefix FEC carries no host bits on the wire (the
-        // codec clears the padding in both directions) — normalize so
+        // section 3.4.1.1: a prefix FEC carries no host bits on the wire (the
+        // codec clears the padding in both directions) - normalize so
         // state keyed by this FEC matches what peers send back.
         let prefix = normalize_fec(prefix);
         let key = FecKey::new(prefix);
@@ -2047,7 +2048,7 @@ impl LdpEngine {
             .iter()
             .filter(|(_, st)| st.session.is_operational())
             .filter(|(_, st)| unsolicited_advertisements_allowed(st))
-            // RFC 7552 §7: an LSR MUST NOT send IPv6 bindings to a
+            // RFC 7552 section 7: an LSR MUST NOT send IPv6 bindings to a
             // legacy peer (an IPv4-transport session whose peer never
             // advertised the Dual-Stack capability).
             .filter(|(_, st)| !prefix.addr.is_ipv6() || st.af_v6 || st.peer_dual_stack)
@@ -2081,26 +2082,26 @@ impl LdpEngine {
     }
 
     /// Reserve an embedder binding's label out of the transit label
-    /// space — the runtime twin of the `reserved_labels` config
+    /// space - the runtime twin of the `reserved_labels` config
     /// [`LdpEngine::new`] consumes (a binding added after startup
     /// must be excluded from future allocation exactly as one
     /// present at startup is, or the same incoming label serves two
     /// FECs and their pop and swap state overwrite each other).
     ///
-    /// A free label is reserved directly — that is the common case a
+    /// A free label is reserved directly - that is the common case a
     /// reload-added binding hits (a value no live transit FEC holds),
     /// and the exact collision the API exists to prevent: without
     /// the reservation the allocator would later hand the same value
     /// to a transit FEC. A live transit allocation holding the value
     /// is displaced: the upstream advertisement is withdrawn, the
     /// FEC re-allocates a fresh label and re-advertises (the RFC
-    /// 5036 §3.5.7.1.1 label-change flow), and the swap event pair
+    /// 5036 section 3.5.7.1.1 label-change flow), and the swap event pair
     /// tells the embedder to move its dataplane state. A range that
     /// cannot re-serve the FEC tears it down instead, the
     /// `transit_on_unlearn` shape. Returns the displaced FEC, if any,
     /// for the log.
     pub fn reserve_binding_label(&mut self, label: GenericLabel) -> Option<Prefix> {
-        // A value no live allocation holds: reserve it and be done —
+        // A value no live allocation holds: reserve it and be done -
         // nothing to displace, nothing to re-advertise.
         let Some(prefix) = self.transit_allocator.holder_of(label.0) else {
             self.transit_allocator.reserve(label.0);
@@ -2160,7 +2161,7 @@ impl LdpEngine {
             }
             None => {
                 // The range cannot re-serve the displaced FEC: the
-                // teardown shape — withdraw upstream, drop the FEC,
+                // teardown shape - withdraw upstream, drop the FEC,
                 // release the reflected bindings.
                 let reflected: Vec<(LdpId, GenericLabel)> = self
                     .transit
@@ -2196,7 +2197,7 @@ impl LdpEngine {
     }
 
     /// Label Withdraw for a FEC to every operational peer, without
-    /// consulting the advertised LIB half — the transit teardown path
+    /// consulting the advertised LIB half - the transit teardown path
     /// (a transit allocation is engine state, not an embedder
     /// advertisement, so `withdraw_mapping` would early-return).
     fn withdraw_transit_mapping(&mut self, prefix: Prefix) {
@@ -2226,31 +2227,31 @@ impl LdpEngine {
     }
 
     // ------------------------------------------------------------------
-    // Transit-LSR label allocation (RFC 5036 §3.5.7.1.1)
+    // Transit-LSR label allocation (RFC 5036 section 3.5.7.1.1)
     // ------------------------------------------------------------------
 
     /// The advertised attributes for a transit mapping propagated from
-    /// the next hop's binding: the §3.4.4.1 incremented hop count
-    /// (unknown stays unknown; 0 on the wire means unknown) and — when
-    /// Loop Detection is configured — the §A.2.6.4 Path Vector extended
+    /// the next hop's binding: the section 3.4.4.1 incremented hop count
+    /// (unknown stays unknown; 0 on the wire means unknown) and - when
+    /// Loop Detection is configured - the section A.2.6.4 Path Vector extended
     /// with our own LSR Id (a received mapping without a Path Vector
     /// gets a length-1 vector with just our Id). See
     /// [`TransitAttributes`] for the two ways the propagation can fail.
     fn transit_advertised_attributes(&self, binding: &PeerBinding) -> TransitAttributes {
         let hop_count = match binding.hop_count {
             None | Some(0) => None,
-            // Cannot increment past the wire maximum — do not
-            // propagate (§A.1.1.2.3: the LSR MUST NOT advertise the
+            // Cannot increment past the wire maximum - do not
+            // propagate (section A.1.1.2.3: the LSR MUST NOT advertise the
             // FEC with a hop count over the maximum).
             Some(255) => return TransitAttributes::HopCountCeiling,
             Some(h) => Some(crate::tlv::HopCount(h + 1)),
         };
         let path_vector = if self.cfg.loop_detection {
             let mut pv = binding.path_vector.clone();
-            // §3.5.3 PVLim: appending our own LSR Id onto a vector
-            // already at the limit would put limit+1 on the wire —
+            // section 3.5.3 PVLim: appending our own LSR Id onto a vector
+            // already at the limit would put limit+1 on the wire -
             // the receiving LSR judges that vector as a loop under its
-            // own §3.5.3 rule. The local verdict comes first: behave
+            // own section 3.5.3 rule. The local verdict comes first: behave
             // as if a loop had been detected for the FEC.
             if pv.len() >= self.cfg.path_vector_limit as usize {
                 return TransitAttributes::LoopDetected;
@@ -2269,10 +2270,10 @@ impl LdpEngine {
     /// Transit bookkeeping after a new or changed binding for `prefix`
     /// arrived from `peer` (the LIB already recorded it). Allocates
     /// the local label on first sight, re-advertises upstream per
-    /// §3.5.7.1.1 (#5a first mapping, #5c attribute change, #3 next-hop
+    /// section 3.5.7.1.1 (#5a first mapping, #5c attribute change, #3 next-hop
     /// change with Loop Detection) and surfaces the dataplane swap
     /// state to the embedder. `message_id` is the mapping's wire
-    /// message id, referenced by a §3.5.3 PVLim loop verdict's
+    /// message id, referenced by a section 3.5.3 PVLim loop verdict's
     /// release.
     fn transit_on_learn(
         &mut self,
@@ -2286,7 +2287,7 @@ impl LdpEngine {
         if !self.cfg.transit_allocation {
             return;
         }
-        // FECs we already advertise are egress FECs (local bindings) —
+        // FECs we already advertise are egress FECs (local bindings) -
         // no transit allocation for them.
         if self.lib.advertised_label(&FecKey::new(prefix)).is_some() {
             return;
@@ -2308,7 +2309,7 @@ impl LdpEngine {
                 .map(|old| old.same_wire_attrs(&binding))
                 .unwrap_or(false);
             fec.bindings.insert(peer, binding);
-            // §3.5.7.1.1 next-hop model: the first peer that advertised
+            // section 3.5.7.1.1 next-hop model: the first peer that advertised
             // the FEC becomes (and stays) the next hop.
             if fec.nh.is_none() {
                 fec.nh = Some(peer);
@@ -2347,7 +2348,7 @@ impl LdpEngine {
                 }
             }
         };
-        // §3.5.7.1.1 #5a (first mapping from the downstream next hop)
+        // section 3.5.7.1.1 #5a (first mapping from the downstream next hop)
         // and #5c (the next hop's attributes changed): re-advertise.
         // `prev_nh_binding` was nulled above exactly when the next
         // hop's wire attributes changed.
@@ -2356,8 +2357,8 @@ impl LdpEngine {
             self.advertise_transit(prefix, local, peer, &nh_binding, message_id);
         }
         // Dataplane swap state: new FEC, or the next hop's label (or
-        // identity) changed. A §3.5.3 PVLim verdict inside the
-        // advertisement path tears the FEC down — no swap state for
+        // identity) changed. A section 3.5.3 PVLim verdict inside the
+        // advertisement path tears the FEC down - no swap state for
         // a FEC just judged looped.
         if !self.transit.contains_key(&prefix) {
             return;
@@ -2376,8 +2377,8 @@ impl LdpEngine {
 
     /// Transit bookkeeping after the binding for `prefix` from `peer`
     /// went away (withdraw, release-on-loop, session teardown).
-    /// Re-selects the next hop or — when this was the last downstream
-    /// binding — withdraws the upstream advertisement and releases the
+    /// Re-selects the next hop or - when this was the last downstream
+    /// binding - withdraws the upstream advertisement and releases the
     /// local label.
     fn transit_on_unlearn(&mut self, peer: LdpId, prefix: Prefix) {
         if !self.cfg.transit_allocation {
@@ -2393,7 +2394,7 @@ impl LdpEngine {
         if was_nh {
             // The next hop's binding is gone. Fall back to the lowest
             // LDP Id among the *non-reflected* remaining peers (their
-            // mapping predates our own allocation — see `TransitFec`).
+            // mapping predates our own allocation - see `TransitFec`).
             let allocated_seq = fec.allocated_seq.unwrap_or(u64::MAX);
             fec.nh = fec
                 .bindings
@@ -2403,7 +2404,7 @@ impl LdpEngine {
         }
         let Some(nh) = fec.nh else {
             // No usable downstream binding remains: undo the whole
-            // transit LSP — release the local label, withdraw the
+            // transit LSP - release the local label, withdraw the
             // upstream advertisement, and release the reflected
             // bindings we no longer trust as next-hop candidates.
             let reflected: Vec<(LdpId, GenericLabel)> = self
@@ -2446,12 +2447,12 @@ impl LdpEngine {
             None => return,
         };
         // The next hop moved to a different peer: its attributes are
-        // what we now advertise upstream (§3.5.7.1.1 #5c/#3).
+        // what we now advertise upstream (section 3.5.7.1.1 #5c/#3).
         if was_nh {
             self.advertise_transit(prefix, local, nh, &nh_binding, 0);
-            // The advertisement path may have torn the FEC down — a
-            // §3.5.3 PVLim loop verdict releases the binding and
-            // cascades — in which case no swap state remains.
+            // The advertisement path may have torn the FEC down - a
+            // section 3.5.3 PVLim loop verdict releases the binding and
+            // cascades - in which case no swap state remains.
             if !self.transit.contains_key(&prefix) {
                 return;
             }
@@ -2467,12 +2468,12 @@ impl LdpEngine {
     }
 
     /// Treat the FEC as looped toward `source`, the peer the binding was
-    /// learned from (§3.4.5.1.2's loop verdict): stop using the label —
-    /// unlearn the mapping and unsplice the transit state — answer with
+    /// learned from (section 3.4.5.1.2's loop verdict): stop using the label -
+    /// unlearn the mapping and unsplice the transit state - answer with
     /// a Label Release carrying the Loop Detected Status TLV, and
-    /// surface the verdict. The RFC 5036 §3.5.3 PVLim rule ("the LSR
+    /// surface the verdict. The RFC 5036 section 3.5.3 PVLim rule ("the LSR
     /// will behave as if a loop had been detected for the FEC in
-    /// question") and the §2.8 receive-side checks both land here.
+    /// question") and the section 2.8 receive-side checks both land here.
     fn fec_loop_detected(
         &mut self,
         source: LdpId,
@@ -2482,7 +2483,7 @@ impl LdpEngine {
         reason: &'static str,
     ) {
         let key = FecKey::new(prefix);
-        // §3.4.5.1.2 step 3: unsplice the LSP — drop the mapping
+        // section 3.4.5.1.2 step 3: unsplice the LSP - drop the mapping
         // learned for this FEC.
         if self.lib.unlearn(source, &key).is_some() {
             self.transit_on_unlearn(source, prefix);
@@ -2511,13 +2512,13 @@ impl LdpEngine {
     }
 
     /// Advertise a transit label for `prefix` to every operational
-    /// peer that accepts unsolicited advertisements — a DoD session
-    /// asks (§3.5.7.1.3) and is answered by the request path — with
-    /// the §3.4.4.1/A.2.6 propagated attributes. `source` is the
+    /// peer that accepts unsolicited advertisements - a DoD session
+    /// asks (section 3.5.7.1.3) and is answered by the request path - with
+    /// the section 3.4.4.1/A.2.6 propagated attributes. `source` is the
     /// peer the propagated binding was learned from and `message_id`
-    /// the wire message that carried it: a §3.5.3 PVLim breach during
+    /// the wire message that carried it: a section 3.5.3 PVLim breach during
     /// the preparation behaves as if a loop had been detected for the
-    /// FEC — the binding is released toward its source with the Loop
+    /// FEC - the binding is released toward its source with the Loop
     /// Detected verdict, unlearned, and surfaced.
     fn advertise_transit(
         &mut self,
@@ -2536,7 +2537,7 @@ impl LdpEngine {
                 self.fec_loop_detected(source, prefix, nh.label, message_id, PV_LIMIT_REASON);
                 return;
             }
-            // §A.1.1.2.3: the hop count cannot be propagated — stop
+            // section A.1.1.2.3: the hop count cannot be propagated - stop
             // here, silently.
             TransitAttributes::HopCountCeiling => return,
         };
@@ -2545,7 +2546,7 @@ impl LdpEngine {
             .iter()
             .filter(|(_, st)| st.session.is_operational())
             .filter(|(_, st)| unsolicited_advertisements_allowed(st))
-            // RFC 7552 §7: an LSR MUST NOT send IPv6 bindings to a
+            // RFC 7552 section 7: an LSR MUST NOT send IPv6 bindings to a
             // legacy peer (an IPv4-transport session whose peer never
             // advertised the Dual-Stack capability).
             .filter(|(_, st)| !prefix.addr.is_ipv6() || st.af_v6 || st.peer_dual_stack)
@@ -2569,7 +2570,7 @@ impl LdpEngine {
     }
 
     /// Whether the bindings of a failed session are retained (RFC
-    /// 3478 §3.3): the peer advertised the FT Session TLV and the
+    /// 3478 section 3.3): the peer advertised the FT Session TLV and the
     /// failure was unexpected. A deliberate Shutdown means the peer is
     /// going away on purpose; local shutdowns and pre-operational
     /// errors are never covered.
@@ -2586,11 +2587,11 @@ impl LdpEngine {
     }
 
     /// The session with `peer` is operational again while its bindings
-    /// are retained (RFC 3478 §3.3): the peer's fresh Recovery Time
+    /// are retained (RFC 3478 section 3.3): the peer's fresh Recovery Time
     /// decides between recovery (keep the stale bindings for
     /// min(recovery, Maximum Recovery Time) and let the peer's
     /// re-advertisements refresh them) and immediate deletion (zero
-    /// Recovery Time — the peer did not preserve its forwarding
+    /// Recovery Time - the peer did not preserve its forwarding
     /// state).
     fn gr_on_session_up(
         &mut self,
@@ -2600,15 +2601,15 @@ impl LdpEngine {
     ) {
         let Some(stale) = self.gr_stale.remove(&peer) else {
             // Bindings for the peer were purged while the session was
-            // down (the reconnect window expired) — or there never
+            // down (the reconnect window expired) - or there never
             // were any: normal (re)learning applies.
             self.gr_recovering.remove(&peer);
             return;
         };
         let recovery_ms = peer_gr.map(|g| g.recovery_ms as u64).unwrap_or(0);
         if recovery_ms == 0 {
-            // §3.3: "the LSR SHOULD immediately delete all the stale
-            // label-FEC bindings received from that neighbor" — the
+            // section 3.3: "the LSR SHOULD immediately delete all the stale
+            // label-FEC bindings received from that neighbor" - the
             // peer did not preserve its forwarding state. Surface the
             // withdrawals so the embedder reverts the dataplane; the
             // peer's fresh re-advertisements re-learn everything.
@@ -2634,7 +2635,7 @@ impl LdpEngine {
     }
 
     /// A mapping arrived from a peer in recovery: refresh the stale
-    /// entry (§3.3 (b)/(c)) — the LIB update already happened.
+    /// entry (section 3.3 (b)/(c)) - the LIB update already happened.
     fn gr_on_mapping_received(&mut self, peer: LdpId, prefix: Prefix) {
         if let Some(rec) = self.gr_recovering.get_mut(&peer) {
             rec.fecs.remove(&FecKey::new(prefix));
@@ -2705,7 +2706,7 @@ impl LdpEngine {
     /// bookkeeping for every transit prefix. Every deliberate
     /// teardown path funnels here so a session can never die with a
     /// binding, a data-plane swap or a local label left behind
-    /// (§3.5.7.1.1: a lost downstream binding needs the next-hop
+    /// (section 3.5.7.1.1: a lost downstream binding needs the next-hop
     /// re-selection and, on the last one, the upstream withdrawal).
     fn purge_peer_state(&mut self, peer: LdpId) {
         self.gr_stale.remove(&peer);
@@ -2717,7 +2718,7 @@ impl LdpEngine {
         }
     }
 
-    /// The FT Session TLV timers to advertise (RFC 3478 §2), when
+    /// The FT Session TLV timers to advertise (RFC 3478 section 2), when
     /// graceful restart is configured.
     fn gr_advise(&self) -> Option<crate::session::GrAdvise> {
         if !self.cfg.graceful_restart {
@@ -2730,9 +2731,9 @@ impl LdpEngine {
     }
 
     /// The address the data plane toward `peer` is sent to. For a Link
-    /// adjacency that is the Hello source — the directly connected
+    /// adjacency that is the Hello source - the directly connected
     /// neighbor itself, which is the LSP next hop: label mappings
-    /// follow the hop-by-hop route (RFC 5036 §2.6.1.2), and the
+    /// follow the hop-by-hop route (RFC 5036 section 2.6.1.2), and the
     /// labeled frame must leave toward the LSR that advertised the
     /// label. The peer's *transport* address would only coincide with
     /// it when the peer puts its interface address in the Transport
@@ -2754,19 +2755,19 @@ impl LdpEngine {
         })
     }
 
-    /// Queue a link Hello (basic discovery, RFC 5036 §3.5.2) to `dest`.
+    /// Queue a link Hello (basic discovery, RFC 5036 section 3.5.2) to `dest`.
     ///
     /// The engine schedules *targeted* Hellos itself, but link Hellos
     /// are interface-scoped: the embedder owns the interfaces, so it
     /// calls this on its discovery cadence (at most one Hello per
-    /// hold-time third, §3.5.2.1) per attached link and transmits the
+    /// hold-time third, section 3.5.2.1) per attached link and transmits the
     /// drained datagram with an IP TTL of 1. `dest` is the link's
     /// all-routers multicast group (224.0.0.2 / ff02::2) or a unicast
     /// address for testing.
     pub fn send_link_hello(&mut self, dest: IpAddr) {
         // Per-family transport TLV + the RFC 7552 Dual-Stack
         // capability on dual-stack speakers; None = no local address
-        // in the destination family (skip — e.g. an IPv6 multicast
+        // in the destination family (skip - e.g. an IPv6 multicast
         // Hello from a single-stack IPv4 speaker).
         if let Some(message) = self.discovery.build_hello(&dest, false) {
             let pdu = LdpPdu {
@@ -2863,7 +2864,7 @@ impl LdpEngine {
     }
 
     /// Encode drained session messages onto a connection, wrapped in
-    /// PDUs and split so no PDU exceeds `max_pdu_len` (§3.5.3 — a PDU
+    /// PDUs and split so no PDU exceeds `max_pdu_len` (section 3.5.3 - a PDU
     /// longer than the negotiated Max PDU Length is a fatal error at
     /// the receiver).
     fn encode_outgoing(&mut self, conn: u64, outgoing: Vec<LdpMessage>, max_pdu_len: u16) {
@@ -2871,7 +2872,7 @@ impl LdpEngine {
             return;
         }
         // The PDU length field counts the 6-octet LDP Identifier plus
-        // the messages (§3.2).
+        // the messages (section 3.2).
         let max_body = (max_pdu_len as usize).saturating_sub(6);
         let mut scratch = core::mem::take(&mut self.enc_scratch);
         let mut pdus: Vec<Vec<u8>> = Vec::new();
@@ -2883,9 +2884,9 @@ impl LdpEngine {
                 continue;
             }
             if n > max_body {
-                // §3.5.3: a PDU longer than the negotiated Max PDU
+                // section 3.5.3: a PDU longer than the negotiated Max PDU
                 // Length is a fatal error at the receiver, and LDP
-                // has no message fragmentation — a message that
+                // has no message fragmentation - a message that
                 // cannot fit a whole PDU never goes out. The packing
                 // below would otherwise have sent it as a single
                 // over-limit PDU (the `!cur.is_empty()` close guard
@@ -2906,7 +2907,7 @@ impl LdpEngine {
             }
             if cur.is_empty() {
                 // PDU header: Version, length placeholder, sender LDP
-                // Id — mirroring `LdpCodec::encode` (§3.2).
+                // Id - mirroring `LdpCodec::encode` (section 3.2).
                 cur.extend_from_slice(&crate::pdu::LDP_VERSION.to_be_bytes());
                 cur.extend_from_slice(&[0u8, 0u8]);
                 cur.extend_from_slice(&self.cfg.local_id.as_bytes());
@@ -2937,7 +2938,7 @@ impl LdpEngine {
     }
 
     /// The effective outbound PDU cap for a session: the negotiated
-    /// Max PDU Length once known, the 4096 default otherwise (§3.5.3).
+    /// Max PDU Length once known, the 4096 default otherwise (section 3.5.3).
     fn effective_max_pdu(session: &crate::session::LdpSession) -> u16 {
         session
             .negotiated()
@@ -2945,15 +2946,14 @@ impl LdpEngine {
             .unwrap_or(crate::pdu::DEFAULT_MAX_PDU_LEN)
     }
 
-    /// RFC 5036 A.2.6 `Check_Received_Attributes` (§3.4.4.1 / §2.8):
-    /// when Loop Detection is configured, a received Label Mapping or
-    /// Label Request carrying a Hop Count over `hop_count_limit` (a
-    /// value of 0 means unknown and is never enforced), or a Path
-    /// Vector containing our own LSR Id or longer than
-    /// `path_vector_limit`, has traversed a loop. Returns the reason
-    /// for the event log when the message must be rejected, `None`
-    /// when it may be processed (also `None` when Loop Detection is
-    /// off — the TLVs are then informational only).
+    /// RFC 5036 A.2.6 `Check_Received_Attributes` (section 3.4.4.1 / section
+    /// 2.8): when Loop Detection is configured, a received Label Mapping or
+    /// Label Request carrying a Hop Count over `hop_count_limit` (a value of 0
+    /// means unknown and is never enforced), or a Path Vector containing our
+    /// own LSR Id or longer than `path_vector_limit`, has traversed a loop.
+    /// Returns the reason for the event log when the message must be rejected,
+    /// `None` when it may be processed (also `None` when Loop Detection is off
+    /// -- the TLVs are then informational only).
     fn check_received_attributes(
         &self,
         hop_count: Option<crate::tlv::HopCount>,
@@ -2964,7 +2964,7 @@ impl LdpEngine {
         }
         let own = u32::from_be_bytes(self.cfg.local_id.lsr_id);
         if let Some(hc) = hop_count {
-            // §3.4.4.1: a count of 0 is "unknown" — incrementing and
+            // section 3.4.4.1: a count of 0 is "unknown" - incrementing and
             // enforcing it would reject every mapping; the RFC treats
             // only known values over the maximum as a loop.
             if hc.0 != 0 && hc.0 > self.cfg.hop_count_limit {
@@ -2987,13 +2987,12 @@ fn peer_conn_of(sessions: &BTreeMap<LdpId, LdpSessionState>, peer: LdpId) -> u64
     sessions.get(&peer).map(|st| st.conn).unwrap_or(0)
 }
 
-/// §3.5.3 advertisement-discipline resolution and §3.5.7.1.3's rule:
-/// unsolicited label mappings ride only a session negotiated
-/// Downstream Unsolicited. A session negotiated Downstream On Demand
-/// must not be sent unsolicited mappings — the upstream peer requests
-/// and the §3.5.8.1 answer path serves it. A session not yet
-/// negotiated is never a mapping destination (nothing sends below
-/// OPERATIONAL), so the default is permissive.
+/// section 3.5.3 advertisement-discipline resolution and section 3.5.7.1.3's
+/// rule: unsolicited label mappings ride only a session negotiated Downstream
+/// Unsolicited. A session negotiated Downstream On Demand must not be sent
+/// unsolicited mappings - the upstream peer requests and the section 3.5.8.1
+/// answer path serves it. A session not yet negotiated is never a mapping
+/// destination (nothing sends below OPERATIONAL), so the default is permissive.
 fn unsolicited_advertisements_allowed(st: &LdpSessionState) -> bool {
     st.session
         .negotiated()
@@ -3001,7 +3000,7 @@ fn unsolicited_advertisements_allowed(st: &LdpSessionState) -> bool {
         .unwrap_or(true)
 }
 
-/// The wire form of a prefix FEC (§3.4.1.1): host bits beyond the
+/// The wire form of a prefix FEC (section 3.4.1.1): host bits beyond the
 /// prefix length are padding, so the codec layer keeps them off the
 /// wire in both directions. Normalize locally so state keyed by the
 /// FEC matches what the peers send back regardless of the spelling an
@@ -3049,7 +3048,7 @@ mod tests {
         // The reload twin of the startup `reserved_labels` seeding,
         // for the common shape a reload-added binding hits: a label
         // no live transit FEC holds. The reservation must actually
-        // land in the allocator — before the fix the `holder_of`
+        // land in the allocator - before the fix the `holder_of`
         // lookup failed, the `?` returned early, and the value stayed
         // available for a later transit allocation: one incoming
         // label, two FECs.
@@ -3077,9 +3076,9 @@ mod tests {
 
     #[test]
     fn a_message_that_cannot_fit_a_pdu_is_dropped_not_sent() {
-        // RFC 5036 §3.5.3: a PDU longer than the negotiated Max PDU
+        // RFC 5036 section 3.5.3: a PDU longer than the negotiated Max PDU
         // Length is a fatal error at the receiver, and LDP defines no
-        // message fragmentation — a single message whose encoded form
+        // message fragmentation - a single message whose encoded form
         // exceeds the PDU body budget must never go out. The old
         // packing only closed a PDU on overflow when one was already
         // open (the `!cur.is_empty()` guard), so an oversized first
@@ -3088,7 +3087,7 @@ mod tests {
         // wire and no event fired.
         let local = LdpId::new([1, 1, 1, 1], 0);
         let mut engine = LdpEngine::new(LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 1])));
-        // 300 IPv4 addresses ≈ 1.2 kB of Address List TLV — far past
+        // 300 IPv4 addresses ~ 1.2 kB of Address List TLV - far past
         // the 250-octet body a 256-octet negotiated cap allows.
         let addresses = (1..=300u32)
             .map(|i| IpAddr::V4([10, 0, (i >> 8) as u8, (i & 0xff) as u8]))
@@ -3141,7 +3140,7 @@ mod tests {
         );
         let wire = engine.out_bufs.get(&7).expect("the PDU was queued");
         // PDU header: version(2) | length(2) | LDP Id(6). The length
-        // field counts everything after itself (§3.2), so the buffer
+        // field counts everything after itself (section 3.2), so the buffer
         // is four octets longer; it must stay inside the cap.
         let len = u16::from_be_bytes([wire[2], wire[3]]);
         assert_eq!(wire[..2], LDP_VERSION.to_be_bytes());
@@ -3187,8 +3186,8 @@ mod tests {
 
     #[test]
     fn loop_check_gates_on_local_configuration() {
-        // RFC 5036 §2.8: the local configuration governs enforcement
-        // (A.2.6 "Is Loop Detection configured on LSR?") — the D bit
+        // RFC 5036 section 2.8: the local configuration governs enforcement
+        // (A.2.6 "Is Loop Detection configured on LSR?") - the D bit
         // is not negotiated.
         let local = LdpId::new([2, 2, 2, 2], 0);
         let mut cfg = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 2]));
@@ -3201,7 +3200,7 @@ mod tests {
         let other_pv = crate::tlv::PathVector(Vec::from([0x0101_0101]));
         let long_pv = crate::tlv::PathVector(Vec::from([0x0a0a_0a0a; 33]));
 
-        // Hop Count: over the limit is a loop; 0 is "unknown" (§3.4.4.1)
+        // Hop Count: over the limit is a loop; 0 is "unknown" (section 3.4.4.1)
         // and never enforced; within the limit is fine.
         assert_eq!(
             engine.check_received_attributes(Some(crate::tlv::HopCount(33)), None),
@@ -3235,7 +3234,7 @@ mod tests {
         assert_eq!(engine.check_received_attributes(None, None), None);
 
         // With Loop Detection off, the same looping attributes are
-        // informational only (§2.8: "MUST if configured").
+        // informational only (section 2.8: "MUST if configured").
         let plain = LdpEngine::new(LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 2])));
         assert_eq!(
             plain.check_received_attributes(Some(crate::tlv::HopCount(255)), Some(&own_pv)),
@@ -3266,14 +3265,14 @@ mod tests {
         assert!(engine.take_events().is_empty());
     }
 
-    // Regression for the two `SessionEvent` arms the engine used to
-    // silently drop: `AddressWithdrawReceived` and `LabelAbortReceived`
-    // (RFC 5036 §3.5.6 / §3.5.9). The engine itself owns no per-peer
-    // address database and no outstanding-Label-Request table, so the
-    // only correct action is to forward the event to the embedder so
-    // the §3.5.6 / §3.5.9 receiver-side bookkeeping can run there. The
-    // tests call `absorb_session_events` directly — the e2e wire
-    // harness in `tests/session_e2e.rs` covers the end-to-end path.
+    // Regression for the two `SessionEvent` arms the engine used to silently
+    // drop: `AddressWithdrawReceived` and `LabelAbortReceived` (RFC 5036
+    // section 3.5.6 / section 3.5.9). The engine itself owns no per-peer
+    // address database and no outstanding-Label-Request table, so the only
+    // correct action is to forward the event to the embedder so the section
+    // 3.5.6 / section 3.5.9 receiver-side bookkeeping can run there. The tests
+    // call `absorb_session_events` directly - the e2e wire harness in
+    // `tests/session_e2e.rs` covers the end-to-end path.
     fn engine_for_unit_test() -> LdpEngine {
         let local = LdpId::new([3, 3, 3, 3], 0);
         let cfg = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 3]));
@@ -3284,7 +3283,7 @@ mod tests {
     fn address_withdraw_surfaces_engine_event() {
         let mut engine = engine_for_unit_test();
         let peer = LdpId::new([4, 4, 4, 4], 0);
-        // §3.5.6 withdraw: the peer previously advertised 10.0.0.1 and
+        // section 3.5.6 withdraw: the peer previously advertised 10.0.0.1 and
         // 10.0.0.2 (via an Address message that arrived earlier); now
         // it withdraws both. The engine surfaces the verbatim list so
         // the embedder can drop them from its per-peer table.
@@ -3322,7 +3321,7 @@ mod tests {
     fn label_abort_surfaces_engine_event_with_request_message_id() {
         let mut engine = engine_for_unit_test();
         let peer = LdpId::new([4, 4, 4, 4], 0);
-        // §3.5.9 abort: the peer aborted the Label Request whose
+        // section 3.5.9 abort: the peer aborted the Label Request whose
         // `message_id` was 0x0001_1111, targeting 10.10.0.0/24 and
         // 10.20.0.0/24. The engine surfaces the abort with both the
         // wire's own `message_id` and the original Label Request's
@@ -3378,7 +3377,7 @@ mod tests {
 
     #[test]
     fn label_abort_with_wildcard_fec_surfaces_empty_prefix_list() {
-        // §3.5.9: a Wildcard FEC abort targets every FEC the peer
+        // section 3.5.9: a Wildcard FEC abort targets every FEC the peer
         // ever requested from us. The engine does not (yet) track
         // outgoing requests, so the event surfaces with an empty
         // `prefixes` list and the embedder walks its own table to
@@ -3424,7 +3423,7 @@ mod tests {
         }
     }
 
-    /// RFC 5036 §3.5.10.1: a Label Withdraw carrying a Label TLV
+    /// RFC 5036 section 3.5.10.1: a Label Withdraw carrying a Label TLV
     /// withdraws only the named label. A stale withdraw for a label
     /// that was superseded by a re-advertisement must not remove the
     /// live binding, and only the matching withdraw is surfaced.
@@ -3489,7 +3488,7 @@ mod tests {
     }
 
     /// `take_events_up_to(cap)` must leave the events beyond `cap`
-    /// queued at the front, order preserved — a caller draining into a
+    /// queued at the front, order preserved - a caller draining into a
     /// bounded buffer polls with a small `cap` and loses nothing.
     #[test]
     fn take_events_up_to_keeps_the_rest_queued_in_order() {
@@ -3545,7 +3544,7 @@ mod tests {
 
     /// An adjacency's hold-time expiry is part of the deadline set:
     /// a peer whose Hellos stop must expire exactly at `last_seen`
-    /// plus the negotiated hold time (§3.5.2.1), so the event loop
+    /// plus the negotiated hold time (section 3.5.2.1), so the event loop
     /// wakes for it instead of waiting out its sleep cap.
     #[test]
     fn next_timer_ms_tracks_adjacency_expiry() {
@@ -3602,7 +3601,7 @@ mod tests {
         // Elapsed past every deadline: due now.
         assert_eq!(engine.next_timer_ms(Instant::from_millis(8000)), Some(0));
     }
-    /// RFC 5036 §2.5.3: "An LSR MUST throttle its session setup retry
+    /// RFC 5036 section 2.5.3: "An LSR MUST throttle its session setup retry
     /// attempts with an exponential backoff in situations where
     /// Initialization messages are being NAK'd. ... The session
     /// establishment setup attempt following a NAK'd Initialization
@@ -3621,7 +3620,7 @@ mod tests {
     }
 
     /// A NAK'd Initialization throttles the re-dial: while the backoff
-    /// window is open the Hello cadence re-runs the §2.5.2 decision but
+    /// window is open the Hello cadence re-runs the section 2.5.2 decision but
     /// no `EstablishTransport` is emitted, the window doubles per NAK,
     /// and a session that reaches OPERATIONAL clears the throttle.
     #[test]
@@ -3630,7 +3629,7 @@ mod tests {
         use crate::tlv::{HelloParams, Status};
 
         // The speaker under test owns the higher transport address, so
-        // the §2.5.2 role decision makes it the active (dialing) side.
+        // the section 2.5.2 role decision makes it the active (dialing) side.
         let local = LdpId::new([9, 9, 9, 9], 0);
         let peer = LdpId::new([1, 1, 1, 1], 0);
         let local_addr = IpAddr::V4([10, 0, 0, 9]);
@@ -3643,7 +3642,7 @@ mod tests {
         let mut engine = LdpEngine::new(cfg);
 
         // A targeted Hello from the peer establishes the adjacency; the
-        // engine immediately dials (§2.5.2: the higher address is ours).
+        // engine immediately dials (section 2.5.2: the higher address is ours).
         let hello = LdpMessage::Hello(HelloMsg {
             message_id: 1,
             params: HelloParams {
@@ -3681,7 +3680,7 @@ mod tests {
         );
         let _ = engine.take_events();
 
-        // The peer NAKs the Initialization (§2.5.3: an Error
+        // The peer NAKs the Initialization (section 2.5.3: an Error
         // Notification while the session is OPENSENT).
         let nak = LdpMessage::Notification(NotificationMsg {
             message_id: 7,
@@ -3724,7 +3723,7 @@ mod tests {
         assert_eq!(backoff, 15_000, "the first retry waits 15 s");
 
         // While the 15 s window is open, the peer's Hellos keep the
-        // adjacency alive and re-run the establishment decision — but
+        // adjacency alive and re-run the establishment decision - but
         // no new EstablishTransport may leave.
         for t in [2_000u64, 5_000, 10_000, 14_999] {
             engine.feed_udp(Instant::from_millis(t), peer_addr, &hello_bytes);
@@ -3807,7 +3806,7 @@ mod tests {
         );
 
         // With the throttle gone, take the session down with a
-        // transport close instead — a non-NAK failure keeps the old
+        // transport close instead - a non-NAK failure keeps the old
         // cadence (the Hello-driven re-dial, no backoff armed).
         engine.on_closed(Instant::from_millis(48_000), 3);
         let _ = engine.take_events();
@@ -3825,10 +3824,10 @@ mod tests {
         );
     }
 
-    /// RFC 5036 §2.5.2: the transport-address comparison assigns the
+    /// RFC 5036 section 2.5.2: the transport-address comparison assigns the
     /// dial role, and the accepting side enforces it. A speaker whose
     /// address is the higher one (it dials) refuses an incoming
-    /// connection from the peer with `ConnectionRejected` — before
+    /// connection from the peer with `ConnectionRejected` - before
     /// the fix the out-of-turn connection was accepted as the first
     /// session, and a mid-flight dial of ours would then be closed by
     /// `on_connected`, leaving the session on the connection the
@@ -3839,7 +3838,7 @@ mod tests {
         use crate::tlv::{HelloParams, SessionParams};
 
         // The speaker under test owns the higher transport address, so
-        // the §2.5.2 role decision makes it the active (dialing) side.
+        // the section 2.5.2 role decision makes it the active (dialing) side.
         let local = LdpId::new([9, 9, 9, 9], 0);
         let peer = LdpId::new([1, 1, 1, 1], 0);
         let local_addr = IpAddr::V4([10, 0, 0, 9]);
@@ -3850,7 +3849,7 @@ mod tests {
         let mut engine = LdpEngine::new(cfg);
 
         // The peer's Hello establishes the adjacency; the engine dials
-        // (§2.5.2: the higher address is ours) — the role the refused
+        // (section 2.5.2: the higher address is ours) - the role the refused
         // connection must not displace.
         let hello = LdpMessage::Hello(HelloMsg {
             message_id: 1,
@@ -3937,7 +3936,7 @@ mod tests {
 
     /// The twin of the refusal test: a speaker whose transport
     /// address is the lower one (the peer dials) accepts the peer's
-    /// connection — the §2.5.2 guard must not refuse an in-turn dial.
+    /// connection - the section 2.5.2 guard must not refuse an in-turn dial.
     #[test]
     fn passive_accept_takes_the_in_turn_dial() {
         use crate::message::{HelloMsg, InitMsg, KeepAliveMsg};
@@ -4033,16 +4032,16 @@ mod tests {
     }
 }
 
-/// §3.5.1.2 on a connection that never got its first PDU: the
+/// section 3.5.1.2 on a connection that never got its first PDU: the
 /// awaiting-init passive session answers the fatal Notification
-/// before the connection drops, with no SessionDown event — no
+/// before the connection drops, with no SessionDown event - no
 /// session ever came up.
 #[test]
 fn framing_error_before_init_still_answers_the_notification() {
     let local = LdpId::new([3, 3, 3, 3], 0);
     let mut engine = LdpEngine::new(LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 3])));
     // A passive-role connection was accepted and is waiting for the
-    // peer's first PDU (§2.5.3).
+    // peer's first PDU (section 2.5.3).
     engine.on_accepted(1, IpAddr::V4([10, 0, 0, 4]));
 
     // A PDU with an unsupported protocol version.
@@ -4070,7 +4069,7 @@ fn framing_error_before_init_still_answers_the_notification() {
         "no session ever came up - no SessionDown event"
     );
     // The fatal Bad Protocol Version Notification was queued for
-    // the connection before the close: §3.5.1.2.1 requires it.
+    // the connection before the close: section 3.5.1.2.1 requires it.
     let out = engine.drain_tcp(1);
     let mut read = ReadBuf::new(&out);
     match engine_codec_decode(&mut read) {
@@ -4096,8 +4095,8 @@ fn engine_codec_decode<'a>(
     LdpCodec.decode(read)
 }
 
-/// The three ways a transit propagation can resolve (§3.4.4.1 /
-/// §3.5.3 PVLim / §A.1.1.2.3).
+/// The three ways a transit propagation can resolve (section 3.4.4.1 /
+/// section 3.5.3 PVLim / section A.1.1.2.3).
 #[test]
 fn transit_attributes_classify_the_propagation_outcomes() {
     let local = LdpId::new([2, 2, 2, 2], 0);
@@ -4127,8 +4126,8 @@ fn transit_attributes_classify_the_propagation_outcomes() {
         other => panic!("expected Attach, got {other:?}"),
     }
 
-    // The wire hop-count maximum cannot be incremented past — the
-    // §A.1.1.2.3 silent ceiling.
+    // The wire hop-count maximum cannot be incremented past - the
+    // section A.1.1.2.3 silent ceiling.
     let at_ceiling = PeerBinding {
         hop_count: Some(255),
         path_vector: Vec::new(),
@@ -4140,7 +4139,7 @@ fn transit_attributes_classify_the_propagation_outcomes() {
     );
 
     // A Path Vector at the configured limit: appending the local
-    // LSR Id would exceed it — §3.5.3 says behave as if a loop had
+    // LSR Id would exceed it - section 3.5.3 says behave as if a loop had
     // been detected for the FEC.
     let at_limit = PeerBinding {
         hop_count: Some(1),
@@ -4152,7 +4151,7 @@ fn transit_attributes_classify_the_propagation_outcomes() {
         TransitAttributes::LoopDetected
     );
 
-    // Without Loop Detection the same vector carries nothing — no
+    // Without Loop Detection the same vector carries nothing - no
     // verdict, just the hop count.
     let plain_cfg = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 2]));
     let plain_engine = LdpEngine::new(plain_cfg);
@@ -4254,8 +4253,8 @@ mod release_defect_tests {
         (engine, peer)
     }
 
-    /// RFC 5036 §3.5.11.1: a wildcard Label Release without a Label
-    /// TLV releases all bindings previously learned from us — one
+    /// RFC 5036 section 3.5.11.1: a wildcard Label Release without a Label
+    /// TLV releases all bindings previously learned from us - one
     /// `MappingReleased` per advertised FEC; with a Label TLV it
     /// releases that label for every FEC it is bound to.
     #[test]
@@ -4340,8 +4339,8 @@ mod release_defect_tests {
         );
     }
 
-    /// RFC 5036 §3.5.1.2.1: a message missing a mandatory parameter
-    /// is a non-fatal error — the session answers with a Missing
+    /// RFC 5036 section 3.5.1.2.1: a message missing a mandatory parameter
+    /// is a non-fatal error - the session answers with a Missing
     /// Message Parameters notification in-flow and stays up. Before
     /// the defect path existed the same PDU tore the session down
     /// with Malformed TLV Value.
@@ -4349,7 +4348,7 @@ mod release_defect_tests {
     fn defective_message_answers_a_notification_and_keeps_the_session() {
         let (mut engine, peer) = engine_with_operational_session();
         // Hand-build one PDU: an Address message carrying only its
-        // Message ID (no Address List TLV — §3.5.5's mandatory
+        // Message ID (no Address List TLV - section 3.5.5's mandatory
         // parameter), then a well-formed KeepAlive.
         let mut body: Vec<u8> = Vec::new();
         body.extend_from_slice(&0x0300u16.to_be_bytes());
@@ -4382,7 +4381,7 @@ mod release_defect_tests {
             Some(crate::session::SessionState::Operational)
         );
 
-        // The answer is the §3.5.1.2.1 notification, naming the
+        // The answer is the section 3.5.1.2.1 notification, naming the
         // message. (0x0300 is the Address message type.)
         let drained = engine.drain_tcp(1);
         let mut r = ReadBuf::new(&drained);

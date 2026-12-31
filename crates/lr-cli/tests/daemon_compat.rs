@@ -2,8 +2,8 @@
 //! --config` loading BIRD 2 and FRR configurations *natively* and
 //! exchanging real BGP routes with a regular lr-daemon peer.
 //!
-//! The dialect-loaded daemon is the connector (BIRD `neighbor … port`
-//! / FRR `neighbor … port` map onto its outbound `remote`); the peer
+//! The dialect-loaded daemon is the connector (BIRD `neighbor ... port`
+//! / FRR `neighbor ... port` map onto its outbound `remote`); the peer
 //! is spawned from plain CLI flags and listens. Both directions of
 //! route flow are asserted, plus the startup warnings that prove the
 //! compat path (and its dialect defaults) was taken, and the
@@ -199,7 +199,7 @@ protocol bgp peer {{
     wait_log_all(
         &bird_side.log,
         &[
-            "session #1 → Established",
+            "session #1 -> Established",
             "route installed 198.51.100.0/24",
         ],
     );
@@ -211,10 +211,10 @@ protocol bgp peer {{
 }
 
 /// An FRR configuration runs natively, keeping FRR's documented
-/// `bgp enforce-first-as` default and the `# lr: neighbor …`
+/// `bgp enforce-first-as` default and the `# lr: neighbor ...`
 /// per-peer directives. The policy-less peer carries FRR's own
 /// opt-out (`no bgp ebgp-requires-policy`): without it the
-/// traditional profile's default-deny holds and no route flows —
+/// traditional profile's default-deny holds and no route flows -
 /// the same behaviour an FRR box shows.
 #[test]
 fn frr_dialect_config_runs_end_to_end() {
@@ -276,7 +276,7 @@ fn frr_dialect_config_runs_end_to_end() {
     wait_log_all(
         &frr_side.log,
         &[
-            "session #1 → Established",
+            "session #1 -> Established",
             "route installed 198.51.100.0/24",
         ],
     );
@@ -338,14 +338,14 @@ fn non_bgp_stanzas_warn_but_do_not_block() {
     // mixed daemon is the outbound connector and starts trying to
     // connect as soon as config parse finishes. Without this gate the
     // first connect attempt hits a port that is not yet open, the
-    // connector's exponential backoff (1 s → 2 s → 4 s → 8 s → 16 s)
+    // connector's exponential backoff (1 s -> 2 s -> 4 s -> 8 s -> 16 s)
     // eats the 30 s `wait_log_all` budget on a loaded macOS runner
     // before the retry can land. The other two compat tests
     // (`bird_dialect_config_runs_end_to_end`,
     // `frr_dialect_config_runs_end_to_end`) already wait for
     // `"listening on"` on the peer's log before waiting for
-    // Established — this test was the outlier.
+    // Established - this test was the outlier.
     wait_log_all(&peer.log, &["listening on"]);
-    wait_log_all(&mixed.log, &["session #1 → Established"]);
+    wait_log_all(&mixed.log, &["session #1 -> Established"]);
     let _ = peer;
 }

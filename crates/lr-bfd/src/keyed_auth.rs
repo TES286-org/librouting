@@ -1,5 +1,5 @@
-//! Keyed MD5 and Keyed SHA1 authentication for BFD (RFC 5880 §4.3 / §4.4,
-//! §6.7.3 / §6.7.4).
+//! Keyed MD5 and Keyed SHA1 authentication for BFD (RFC 5880 section 4.3 /
+//! section 4.4, section 6.7.3 / section 6.7.4).
 //!
 //! The wire framing for the auth section lives in [`crate::auth`]; this
 //! module owns the digest computation, the per-session sequence-number
@@ -15,14 +15,14 @@
 //! every outbound packet and verifies every inbound packet through it,
 //! overriding any Simple Password configured on [`crate::session::BfdConfig`].
 //!
-//! # Algorithm (RFC 5880 §6.7.3 / §6.7.4)
+//! # Algorithm (RFC 5880 section 6.7.3 / section 6.7.4)
 //!
 //! Keyed MD5 and Keyed SHA1 are **not** HMAC constructions: the shared
 //! key is placed in the `Auth Key/Digest` field of the auth section
 //! (zero-padded to 16 bytes for MD5, 20 for SHA1), and the hash is
-//! computed over the **entire** BFD Control packet — including the auth
+//! computed over the **entire** BFD Control packet - including the auth
 //! section with the key in the digest field. The hash replaces the key
-//! before transmission; the key never rides the wire (RFC 5880 §6.7.3
+//! before transmission; the key never rides the wire (RFC 5880 section 6.7.3
 //! "the secret key, which MUST NOT be carried in the packet").
 //!
 //! On receive, the receiver replaces the digest field with its own copy
@@ -30,7 +30,7 @@
 //! digest carried in the packet. A match authenticates the packet; the
 //! key is the only material the hash folds in beyond the packet itself.
 //!
-//! # Anti-replay (RFC 5880 §6.7.3 / §6.7.4)
+//! # Anti-replay (RFC 5880 section 6.7.3 / section 6.7.4)
 //!
 //! The session tracks the last sequence number it accepted
 //! (`bfd.RcvAuthSeq`) and whether it has seen any packet yet
@@ -44,12 +44,12 @@
 //!   for the Meticulous types. Outside the range the packet MUST be
 //!   discarded.
 //!
-//! The 32-bit sequence space is circular (RFC 5880 §6.7.3: "an unsigned
+//! The 32-bit sequence space is circular (RFC 5880 section 6.7.3: "an unsigned
 //! 32-bit circular number space"). All arithmetic wraps modulo 2^32.
 //!
 //! # Sequence-number advancement on transmit
 //!
-//! The Meticulous types MUST increment on every packet (RFC 5880 §6.7.3
+//! The Meticulous types MUST increment on every packet (RFC 5880 section 6.7.3
 //! "bfd.XmitAuthSeq MUST be incremented in a circular fashion"). The
 //! non-Meticulous types MAY increment in a circular fashion and SHOULD
 //! increment when the session state changes or the packet contents
@@ -68,7 +68,7 @@ mod algo {
     use sha1 as sha1_;
 
     /// Compute MD5 over `data` and write the 16-byte digest into `out`.
-    /// The `md5` crate's API is the standalone `compute` function —
+    /// The `md5` crate's API is the standalone `compute` function -
     /// there is no `Md5` hasher type exposed.
     pub(crate) fn md5(data: &[u8], out: &mut [u8]) {
         let d = md5_::compute(data);
@@ -85,7 +85,8 @@ mod algo {
     }
 }
 
-/// The four keyed-hash authentication algorithms (RFC 5880 §4.3 / §4.4).
+/// The four keyed-hash authentication algorithms (RFC 5880 section 4.3 /
+/// section 4.4).
 ///
 /// Each variant carries the expected [`AuthType`] wire code, the digest
 /// length in bytes (16 for MD5, 20 for SHA1) and whether the Meticulous
@@ -93,26 +94,27 @@ mod algo {
 /// last seen, vs. greater-or-equal for the non-Meticulous variants).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum KeyedAuthAlgorithm {
-    /// Keyed MD5 (RFC 5880 §4.3, type 2). Digest length 16. The
+    /// Keyed MD5 (RFC 5880 section 4.3, type 2). Digest length 16. The
     /// sequence number MAY advance on every packet; the receiver
     /// accepts a sequence in `[last, last + 3*DetectMult]`.
     KeyedMd5,
-    /// Meticulous Keyed MD5 (RFC 5880 §4.3, type 3). Digest length 16.
+    /// Meticulous Keyed MD5 (RFC 5880 section 4.3, type 3). Digest length 16.
     /// The sequence number MUST advance on every packet; the receiver
     /// accepts a sequence in `[last + 1, last + 3*DetectMult]`.
     MeticulousKeyedMd5,
-    /// Keyed SHA1 (RFC 5880 §4.4, type 4). Digest length 20. The
+    /// Keyed SHA1 (RFC 5880 section 4.4, type 4). Digest length 20. The
     /// sequence number MAY advance on every packet; the receiver
     /// accepts a sequence in `[last, last + 3*DetectMult]`.
     KeyedSha1,
-    /// Meticulous Keyed SHA1 (RFC 5880 §4.4, type 5). Digest length 20.
+    /// Meticulous Keyed SHA1 (RFC 5880 section 4.4, type 5). Digest length 20.
     /// The sequence number MUST advance on every packet; the receiver
     /// accepts a sequence in `[last + 1, last + 3*DetectMult]`.
     MeticulousKeyedSha1,
 }
 
 impl KeyedAuthAlgorithm {
-    /// Wire-level `AuthType` code (RFC 5880 §4.3 / §4.4 / §8).
+    /// Wire-level `AuthType` code (RFC 5880 section 4.3 / section 4.4 / section
+    /// 8).
     pub const fn auth_type(self) -> AuthType {
         match self {
             Self::KeyedMd5 => AuthType::KeyedMd5,
@@ -122,7 +124,8 @@ impl KeyedAuthAlgorithm {
         }
     }
 
-    /// Digest length in bytes: 16 for MD5, 20 for SHA1 (RFC 5880 §4.3 / §4.4).
+    /// Digest length in bytes: 16 for MD5, 20 for SHA1 (RFC 5880 section 4.3 /
+    /// section 4.4).
     pub const fn digest_len(self) -> usize {
         match self {
             Self::KeyedMd5 | Self::MeticulousKeyedMd5 => 16,
@@ -136,19 +139,19 @@ impl KeyedAuthAlgorithm {
         matches!(self, Self::MeticulousKeyedMd5 | Self::MeticulousKeyedSha1)
     }
 
-    /// Maximum shared-key length the auth section's digest field can
-    /// carry before zero-padding kicks in: 16 for MD5, 20 for SHA1
-    /// (RFC 5880 §6.7.3 / §6.7.4 "binary string of up to N bytes").
+    /// Maximum shared-key length the auth section's digest field can carry
+    /// before zero-padding kicks in: 16 for MD5, 20 for SHA1 (RFC 5880 section
+    /// 6.7.3 / section 6.7.4 "binary string of up to N bytes").
     pub const fn max_key_len(self) -> usize {
         self.digest_len()
     }
 
     /// Build the auth section's `data` field for the pre-hash packet:
-    /// the shared key zero-padded to the digest length (RFC 5880 §6.7.3
-    /// / §6.7.4 "padded with trailing zero bytes as necessary"). Keys
+    /// the shared key zero-padded to the digest length (RFC 5880 section 6.7.3
+    /// / section 6.7.4 "padded with trailing zero bytes as necessary"). Keys
     /// longer than the digest length are folded by truncation to the
     /// digest length; the RFC bars longer keys ("MUST be from 1 to 16
-    /// bytes" for MD5, "1 to 20 bytes" for SHA1) — the embedder is
+    /// bytes" for MD5, "1 to 20 bytes" for SHA1) - the embedder is
     /// expected to validate length at install time.
     fn key_in_digest_field(self, key: &[u8]) -> Vec<u8> {
         let l = self.digest_len();
@@ -159,7 +162,8 @@ impl KeyedAuthAlgorithm {
     }
 }
 
-/// Per-session keyed-hash authentication state (RFC 5880 §6.7.3 / §6.7.4).
+/// Per-session keyed-hash authentication state (RFC 5880 section 6.7.3 /
+/// section 6.7.4).
 ///
 /// Carries the static configuration (`key_id`, algorithm, shared secret)
 /// and the dynamic per-session sequence-number state the RFC tracks as
@@ -172,8 +176,8 @@ impl KeyedAuthAlgorithm {
 /// configured on [`crate::session::BfdConfig::auth_key`].
 #[derive(Debug, Clone)]
 pub struct BfdKeyedAuth {
-    /// Auth Key ID (RFC 5880 §4.3 / §4.4). Allows multiple keys to be
-    /// active simultaneously; the receiver looks up its key by this ID.
+    /// Auth Key ID (RFC 5880 section 4.3 / section 4.4). Allows multiple keys
+    /// to be active simultaneously; the receiver looks up its key by this ID.
     pub key_id: u8,
     /// The keyed-hash algorithm (MD5 / Meticulous MD5 / SHA1 / Meticulous SHA1).
     pub algorithm: KeyedAuthAlgorithm,
@@ -181,27 +185,27 @@ pub struct BfdKeyedAuth {
     /// (16 bytes for MD5, 20 for SHA1); the constructor enforces this
     /// and zero-pads shorter keys at hash time.
     secret: Vec<u8>,
-    /// `bfd.XmitAuthSeq` (RFC 5880 §6.7.3 / §6.7.4): the sequence number
-    /// stamped on the next outbound packet. Advances circularly modulo
+    /// `bfd.XmitAuthSeq` (RFC 5880 section 6.7.3 / section 6.7.4): the sequence
+    /// number stamped on the next outbound packet. Advances circularly modulo
     /// 2^32 on every transmit.
     xmit_seq: u32,
-    /// `bfd.AuthSeqKnown` (RFC 5880 §6.7.3 / §6.7.4): 0 until the first
-    /// packet from the peer is processed, then 1 for the session's life.
+    /// `bfd.AuthSeqKnown` (RFC 5880 section 6.7.3 / section 6.7.4): 0 until the
+    /// first packet from the peer is processed, then 1 for the session's life.
     rcv_auth_seq_known: bool,
-    /// `bfd.RcvAuthSeq` (RFC 5880 §6.7.3 / §6.7.4): the last sequence
-    /// number accepted from the peer. The anti-replay check requires
-    /// the next packet's sequence to lie in `[rcv_auth_seq,
-    /// rcv_auth_seq + 3*DetectMult]` for non-Meticulous types, or
-    /// `[rcv_auth_seq + 1, rcv_auth_seq + 3*DetectMult]` for Meticulous.
+    /// `bfd.RcvAuthSeq` (RFC 5880 section 6.7.3 / section 6.7.4): the last
+    /// sequence number accepted from the peer. The anti-replay check requires
+    /// the next packet's sequence to lie in
+    /// `[rcv_auth_seq, rcv_auth_seq + 3*DetectMult]` for non-Meticulous types,
+    /// or `[rcv_auth_seq + 1, rcv_auth_seq + 3*DetectMult]` for Meticulous.
     rcv_auth_seq: u32,
 }
 
 impl BfdKeyedAuth {
-    /// Construct a new keyed-hash auth state. The secret is checked
-    /// against the algorithm's maximum key length (16 for MD5, 20 for
-    /// SHA1, RFC 5880 §6.7.3 / §6.7.4) and rejected with a `None` if it
-    /// is empty or too long; the embedder is expected to surface this as
-    /// a configuration error rather than silently truncating.
+    /// Construct a new keyed-hash auth state. The secret is checked against the
+    /// algorithm's maximum key length (16 for MD5, 20 for SHA1, RFC 5880
+    /// section 6.7.3 / section 6.7.4) and rejected with a `None` if it is empty
+    /// or too long; the embedder is expected to surface this as a configuration
+    /// error rather than silently truncating.
     pub fn new(key_id: u8, algorithm: KeyedAuthAlgorithm, secret: Vec<u8>) -> Option<Self> {
         if secret.is_empty() || secret.len() > algorithm.max_key_len() {
             return None;
@@ -242,12 +246,12 @@ impl BfdKeyedAuth {
         self.rcv_auth_seq
     }
 
-    /// Build the wire auth section to ride the next outbound packet:
-    /// the auth type, key ID, current transmit sequence and the
-    /// **shared key in the digest field** (the placeholder the hash is
-    /// computed over, RFC 5880 §6.7.3 / §6.7.4). The codec serialises
-    /// the section verbatim; [`sign_packet`] then replaces the key
-    /// bytes with the computed digest.
+    /// Build the wire auth section to ride the next outbound packet: the auth
+    /// type, key ID, current transmit sequence and the **shared key in the
+    /// digest field** (the placeholder the hash is computed over, RFC 5880
+    /// section 6.7.3 / section 6.7.4). The codec serialises the section
+    /// verbatim; [`sign_packet`] then replaces the key bytes with the computed
+    /// digest.
     ///
     /// Exposed publicly so an embedder that owns its own packet
     /// encoder (rather than driving the session's `tick` loop) can
@@ -272,11 +276,11 @@ impl BfdKeyedAuth {
         }
     }
 
-    /// Advance `bfd.XmitAuthSeq` circularly after a successful
-    /// transmit (RFC 5880 §6.7.3 / §6.7.4: MUST increment for Meticulous,
-    /// MAY increment for non-Meticulous; this implementation increments
-    /// unconditionally to match BIRD and to keep the anti-replay
-    /// contract symmetric across the four types).
+    /// Advance `bfd.XmitAuthSeq` circularly after a successful transmit (RFC
+    /// 5880 section 6.7.3 / section 6.7.4: MUST increment for Meticulous, MAY
+    /// increment for non-Meticulous; this implementation increments
+    /// unconditionally to match BIRD and to keep the anti-replay contract
+    /// symmetric across the four types).
     pub fn advance_xmit_seq(&mut self) {
         self.xmit_seq = self.xmit_seq.wrapping_add(1);
     }
@@ -286,10 +290,10 @@ impl BfdKeyedAuth {
     /// section's digest field carrying the **shared key** (as produced
     /// by [`auth_section_for_tx`] + `BfdCodec::encode`). The last
     /// `digest_len` bytes of the slice are replaced with the computed
-    /// digest (RFC 5880 §6.7.3 / §6.7.4).
+    /// digest (RFC 5880 section 6.7.3 / section 6.7.4).
     ///
     /// Does nothing if the slice is shorter than the digest length
-    /// (defensive — the caller has already encoded a valid section).
+    /// (defensive - the caller has already encoded a valid section).
     ///
     /// Public so an embedder that owns its own packet encoder can sign
     /// the encoded bytes the same way [`BfdSession`] does internally.
@@ -336,7 +340,7 @@ impl BfdKeyedAuth {
     /// digest field) by replacing the trailing `digest_len` bytes of
     /// `received_packet` with the shared key, then recomputes the hash
     /// over the full packet and compares against the received digest
-    /// (RFC 5880 §6.7.3 / §6.7.4).
+    /// (RFC 5880 section 6.7.3 / section 6.7.4).
     ///
     /// Public so an embedder that owns its own packet decoder can verify
     /// packets the same way [`BfdSession`] does internally.
@@ -349,18 +353,19 @@ impl BfdKeyedAuth {
         section: &AuthSection,
         detect_mult: u8,
     ) -> bool {
-        // §6.7.3 / §6.7.4: discard when the auth type is not the
+        // section 6.7.3 / section 6.7.4: discard when the auth type is not the
         // configured one.
         if section.auth_type != self.algorithm.auth_type() {
             return false;
         }
-        // §6.7.3 / §6.7.4: discard when the Auth Key ID does not match.
+        // section 6.7.3 / section 6.7.4: discard when the Auth Key ID does not
+        // match.
         if section.key_id != self.key_id {
             return false;
         }
         let l = self.algorithm.digest_len();
-        // §6.7.3 / §6.7.4: discard when Auth Len is wrong (the codec
-        // already validates this, but a defensive check is cheap).
+        // section 6.7.3 / section 6.7.4: discard when Auth Len is wrong (the
+        // codec already validates this, but a defensive check is cheap).
         if section.data.len() != l {
             return false;
         }
@@ -368,7 +373,7 @@ impl BfdKeyedAuth {
             return false;
         };
         let detect_mult = detect_mult.max(1) as u32;
-        // Anti-replay window (RFC 5880 §6.7.3 / §6.7.4).
+        // Anti-replay window (RFC 5880 section 6.7.3 / section 6.7.4).
         if self.rcv_auth_seq_known {
             let lo = if self.algorithm.is_meticulous() {
                 self.rcv_auth_seq.wrapping_add(1)
@@ -380,11 +385,11 @@ impl BfdKeyedAuth {
                 return false;
             }
         }
-        // Rebuild the pre-hash packet: copy the received bytes and
-        // overwrite the trailing digest with the shared key padded to
-        // the digest length (RFC 5880 §6.7.3 / §6.7.4 "Replace the
-        // contents of the Auth Key/Digest field with the authentication
-        // key selected by the received Auth Key ID field").
+        // Rebuild the pre-hash packet: copy the received bytes and overwrite
+        // the trailing digest with the shared key padded to the digest length
+        // (RFC 5880 section 6.7.3 / section 6.7.4 "Replace the contents of the
+        // Auth Key/Digest field with the authentication key selected by the
+        // received Auth Key ID field").
         if received_packet.len() < l {
             return false;
         }
@@ -402,13 +407,12 @@ impl BfdKeyedAuth {
                 algo::sha1(&scratch, d);
             }
         }
-        // §6.7.3 / §6.7.4: accept iff the computed hash equals the
-        // received Auth Key/Digest field. The comparison is
-        // constant-time: the digest is the only secret-derived value
-        // on the packet, and a bytewise early-exit compare would leak
-        // the length of the matching prefix — the classic timing
-        // oracle for a keyed digest (lr-babel's Babel-HMAC verify
-        // uses the same constant-time shape).
+        // section 6.7.3 / section 6.7.4: accept iff the computed hash equals
+        // the received Auth Key/Digest field. The comparison is constant-time:
+        // the digest is the only secret-derived value on the packet, and a
+        // bytewise early-exit compare would leak the length of the matching
+        // prefix - the classic timing oracle for a keyed digest (lr-babel's
+        // Babel-HMAC verify uses the same constant-time shape).
         if !constant_time_eq(&section.data, d) {
             return false;
         }
@@ -421,11 +425,10 @@ impl BfdKeyedAuth {
     }
 }
 
-/// Test whether `seq` lies in the inclusive circular range `[lo, hi]`
-/// over the 32-bit unsigned integer space (RFC 5880 §6.7.3 / §6.7.4:
-/// "an unsigned 32-bit circular number space"). The range wraps through
-/// 0; `lo > hi` (modulo 2^32) denotes a range that crosses the
-/// boundary.
+/// Test whether `seq` lies in the inclusive circular range `[lo, hi]` over the
+/// 32-bit unsigned integer space (RFC 5880 section 6.7.3 / section 6.7.4: "an
+/// unsigned 32-bit circular number space"). The range wraps through 0;
+/// `lo > hi` (modulo 2^32) denotes a range that crosses the boundary.
 #[cfg(feature = "keyed-auth")]
 fn in_circular_range(seq: u32, lo: u32, hi: u32) -> bool {
     let span = hi.wrapping_sub(lo);
@@ -448,7 +451,7 @@ mod tests {
 
     fn encode_with_key_in_digest(p: &BfdPacket, ka: &BfdKeyedAuth) -> Vec<u8> {
         // Build a packet carrying the shared key in the digest field,
-        // encode it, then sign in place — the result is the on-the-wire
+        // encode it, then sign in place - the result is the on-the-wire
         // packet a peer would receive.
         let mut p = p.clone();
         p.flags |= PacketFlags::AUTH;
@@ -510,7 +513,7 @@ mod tests {
         let decoded = codec.decode(&mut r).unwrap().unwrap();
         let section = decoded.auth.as_ref().unwrap().clone();
 
-        // First packet: AuthSeqKnown=0 → accept any sequence.
+        // First packet: AuthSeqKnown=0 -> accept any sequence.
         assert!(ka.verify_inbound(&wire, &section, 3));
         assert!(ka.rcv_auth_seq_known());
         assert_eq!(ka.rcv_auth_seq(), 0);
@@ -549,7 +552,7 @@ mod tests {
         let mut r = ReadBuf::new(&wire_dup);
         let decoded_dup = codec.decode(&mut r).unwrap().unwrap();
         let section_dup = decoded_dup.auth.as_ref().unwrap().clone();
-        // xmit_seq is still 0 here — verify rejects.
+        // xmit_seq is still 0 here - verify rejects.
         assert!(!ka.verify_inbound(&wire_dup, &section_dup, 3));
         // After advancing xmit_seq, the new sequence (1) is accepted.
         ka.advance_xmit_seq();
@@ -676,11 +679,11 @@ mod tests {
     #[test]
     fn key_in_digest_field_pads_short_key() {
         // A short key is zero-padded to the digest length when placed
-        // in the digest field (RFC 5880 §6.7.3 / §6.7.4).
+        // in the digest field (RFC 5880 section 6.7.3 / section 6.7.4).
         let ka = BfdKeyedAuth::new(1, KeyedAuthAlgorithm::KeyedMd5, b"abc".to_vec()).unwrap();
         let p = BfdPacket::heartbeat(1, 2);
         let wire = encode_with_key_in_digest(&p, &ka);
-        // The packet on the wire has the digest, not the key — verify
+        // The packet on the wire has the digest, not the key - verify
         // by checking that the last 16 bytes are NOT the key-padded
         // (they should be the actual MD5 of the pre-hash packet).
         let key_in_digest = ka.algorithm.key_in_digest_field(&b"abc"[..]);

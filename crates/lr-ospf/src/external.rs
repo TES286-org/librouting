@@ -1,21 +1,21 @@
 //! AS-external LSA origination and the external route calculation
-//! (RFC 2328 §12.4.3, §16.4, §16.5).
+//! (RFC 2328 section 12.4.3, section 16.4, section 16.5).
 //!
 //! An AS boundary router (ASBR) advertises routes learned from outside
 //! OSPF by originating type-5 AS-external-LSAs. Unlike area-scoped LSAs,
 //! type-5s flood across the whole AS: ABRs re-flood them into every
 //! attached (non-stub) area. Their link-state ID is the external
-//! destination's network address — the same collision semantics as
+//! destination's network address - the same collision semantics as
 //! summary-LSAs (see [`crate::abr`]).
 //!
-//! [`external_routes`] implements §16.4 for one area: for every type-5
-//! LSA it resolves the cost to the advertising ASBR — intra-area from the
-//! §16.1 SPF tree, inter-area from type-4 summary-ASBR-LSAs (§16.4 (b)) —
-//! validates the forwarding address against the §16.1/§16.2 routing
-//! table (§16.4 (c)) and produces [`ExternalRoute`] candidates with
-//! type-1/type-2 metric semantics.
+//! [`external_routes`] implements section 16.4 for one area: for every type-5
+//! LSA it resolves the cost to the advertising ASBR - intra-area from the
+//! section 16.1 SPF tree, inter-area from type-4 summary-ASBR-LSAs (section
+//! 16.4 (b)) - validates the forwarding address against the section
+//! 16.1/section 16.2 routing table (section 16.4 (c)) and produces
+//! [`ExternalRoute`] candidates with type-1/type-2 metric semantics.
 //!
-//! All helpers target OSPFv2 LSA encodings (RFC 2328 §A.4.5 bodies).
+//! All helpers target OSPFv2 LSA encodings (RFC 2328 section A.4.5 bodies).
 
 use std::collections::BTreeMap;
 
@@ -29,16 +29,16 @@ use crate::lsdb::Lsdb;
 use crate::spf::{summary_routes, SpfResult, VertexId};
 use lr_core::addr::{IpAddr, Prefix};
 
-/// LSInfinity — an external metric that means "unreachable" (§16.4 (1)).
+/// LSInfinity - an external metric that means "unreachable" (section 16.4 (1)).
 pub(crate) const LS_INFINITY: u32 = 0x00ff_ffff;
 
-/// External metric type (RFC 2328 §2.3).
+/// External metric type (RFC 2328 section 2.3).
 ///
 /// Type 1 metrics are comparable with internal OSPF costs: the route cost
 /// is the sum of the path to the ASBR and the external metric. Type 2
 /// metrics (E-bit set) are considered "much greater" than any intra-AS
-/// path — only the external metric counts, and the cost to the ASBR is a
-/// tie-breaker. Type 1 routes always win over type 2 (§16.4 (6)).
+/// path - only the external metric counts, and the cost to the ASBR is a
+/// tie-breaker. Type 1 routes always win over type 2 (section 16.4 (6)).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ExternalMetricType {
     /// Type 1: added to the internal cost (E-bit clear).
@@ -48,7 +48,7 @@ pub enum ExternalMetricType {
 }
 
 impl ExternalMetricType {
-    /// Whether the E-bit (RFC 2328 §A.4.5) must be set for this type.
+    /// Whether the E-bit (RFC 2328 section A.4.5) must be set for this type.
     pub fn e_bit(self) -> bool {
         self == Self::Type2
     }
@@ -62,17 +62,17 @@ impl ExternalMetricType {
     }
 }
 
-/// One externally redistributed destination (RFC 2328 §12.4.3).
+/// One externally redistributed destination (RFC 2328 section 12.4.3).
 ///
 /// The metric is capped just below LSInfinity (`0x00ff_ffff`), which is
 /// reserved to mean "unreachable". A forwarding address of `0.0.0.0`
 /// routes traffic to the ASBR itself; otherwise traffic is forwarded to
-/// that address, which must be reachable through OSPF (§16.4 (c)).
+/// that address, which must be reachable through OSPF (section 16.4 (c)).
 ///
 /// `p_bit` only matters when the destination is redistributed into an
-/// NSSA as a type-7 LSA (RFC 3101 §2.4): set means the originator asks
-/// border routers to translate the LSA into a type-5 — which then
-/// requires a non-zero `forwarding_addr` (§2.3).
+/// NSSA as a type-7 LSA (RFC 3101 section 2.4): set means the originator asks
+/// border routers to translate the LSA into a type-5 - which then
+/// requires a non-zero `forwarding_addr` (section 2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExternalDestination {
     pub prefix: Prefix,
@@ -82,7 +82,7 @@ pub struct ExternalDestination {
     pub forwarding_addr: u32,
     pub route_tag: u32,
     /// Ask NSSA border routers to translate the type-7 into a type-5
-    /// (RFC 3101 §2.4). Ignored for type-5 origination.
+    /// (RFC 3101 section 2.4). Ignored for type-5 origination.
     pub p_bit: bool,
 }
 
@@ -99,16 +99,16 @@ impl ExternalDestination {
     }
 }
 
-/// Originate a type-5 AS-external-LSA for `dest` (RFC 2328 §12.4.3).
+/// Originate a type-5 AS-external-LSA for `dest` (RFC 2328 section 12.4.3).
 ///
-/// `prev_seq` carries the sequence number of the router's current
-/// instance for this link-state ID (if any): the new LSA continues the
-/// sequence space, otherwise it starts at
-/// sequence number (RFC 2328 §12.1.2). The returned LSA is finalized — length
-/// fixed, RFC 2328 §C.4 checksum computed.
+/// `prev_seq` carries the sequence number of the router's current instance for
+/// this link-state ID (if any): the new LSA continues the sequence space,
+/// otherwise it starts at sequence number (RFC 2328 section 12.1.2). The
+/// returned LSA is finalized - length fixed, RFC 2328 section C.4 checksum
+/// computed.
 ///
 /// Returns `None` for non-IPv4 destinations or when the sequence space is
-/// exhausted (the caller must flush the LSA and re-originate, §12.1.2).
+/// exhausted (the caller must flush the LSA and re-originate, section 12.1.2).
 pub fn originate_external_lsa(
     router_id: u32,
     dest: &ExternalDestination,
@@ -149,13 +149,13 @@ pub fn originate_external_lsa(
 }
 
 /// Build the MaxAge instance that flushes a type-5 LSA from all databases
-/// (RFC 2328 §14.1). Delegates to [`Lsa::maxage_flush`].
+/// (RFC 2328 section 14.1). Delegates to [`Lsa::maxage_flush`].
 pub fn flush_external_lsa(existing: &Lsa) -> Option<Lsa> {
     existing.maxage_flush()
 }
 
 /// An ASBR whose location an ABR advertises into another area via a
-/// type-4 summary-ASBR-LSA (RFC 2328 §12.4.3): the ASBR's router ID plus
+/// type-4 summary-ASBR-LSA (RFC 2328 section 12.4.3): the ASBR's router ID plus
 /// the metric of the path to it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AsbrDestination {
@@ -172,10 +172,10 @@ impl AsbrDestination {
     }
 }
 
-/// Originate a type-4 summary-ASBR-LSA (RFC 2328 §12.4.3). ABRs
+/// Originate a type-4 summary-ASBR-LSA (RFC 2328 section 12.4.3). ABRs
 /// originate one per reachable ASBR into each area that cannot reach the
 /// ASBR intra-area, so that routers elsewhere in the AS can resolve the
-/// ASBR's location (§16.4 (b)). The body uses the summary-LSA format
+/// ASBR's location (section 16.4 (b)). The body uses the summary-LSA format
 /// with a zero mask; the link-state ID is the ASBR's router ID.
 pub fn originate_summary_asbr_lsa(
     router_id: u32,
@@ -201,11 +201,11 @@ pub fn originate_summary_asbr_lsa(
     Some(lsa)
 }
 
-/// One external route candidate produced by the §16.4 calculation.
+/// One external route candidate produced by the section 16.4 calculation.
 ///
 /// `#[non_exhaustive]` allows new fields (e.g. `route_tag`) to land
 /// on `main` between releases without forcing every literal
-/// `ExternalRoute { … }` site to add the new field at every minor.
+/// `ExternalRoute { ... }` site to add the new field at every minor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ExternalRoute {
@@ -219,35 +219,34 @@ pub struct ExternalRoute {
     /// Advertising router of the winning type-5 LSA.
     pub asbr: u32,
     /// Advertising border router when the ASBR was found through a
-    /// type-4 summary-ASBR-LSA (§16.4 (b)); `None` for intra-area paths.
+    /// type-4 summary-ASBR-LSA (section 16.4 (b)); `None` for intra-area paths.
     pub border_router: Option<u32>,
     /// Forwarding address from the type-5 LSA (0 = ASBR itself).
     pub forwarding_addr: u32,
     /// The resolved IPv4 first hop toward the route's internal leg:
     /// with no forwarding address, the next hop along the path to the
-    /// ASBR (the border router's for an inter-area type-4 leg, §16.4
+    /// ASBR (the border router's for an inter-area type-4 leg, section 16.4
     /// (b); the ASBR's own for an intra-area leg); with a forwarding
     /// address, the covering route's next hop toward that address,
     /// falling back to the forwarding address itself when the covering
-    /// route is connected (§16.4 (c) — the same resolution FRR's
+    /// route is connected (section 16.4 (c) - the same resolution FRR's
     /// `ospf_ase_calculate_new_route` plus `ospf_ase_complete_direct_
     /// routes` perform). `None` when the SPF tree recorded no first
     /// hop for the internal leg (a synthetic LSDB without usable Link
-    /// Data) — the route then installs blackhole-style.
+    /// Data) - the route then installs blackhole-style.
     pub next_hop: Option<IpAddr>,
-    /// External route tag carried in the type-5 / type-7 LSA body
-    /// (RFC 2328 §A.4.5 bullet h / RFC 3101 §2.3). The v2 LSA body
-    /// always carries a 4-byte tag field (zero is well-formed), so
-    /// this is a plain `u32` — `Some(tag)` at the route-computation
-    /// layer becomes `Route::tag = Some(route_tag)` on the resulting
-    /// RIB route. The OSPF daemon is the only producer for received
-    /// externals; the policy `SetTag` action overwrites it for
-    /// originated externals.
+    /// External route tag carried in the type-5 / type-7 LSA body (RFC 2328
+    /// section A.4.5 bullet h / RFC 3101 section 2.3). The v2 LSA body always
+    /// carries a 4-byte tag field (zero is well-formed), so this is a plain
+    /// `u32` - `Some(tag)` at the route-computation layer becomes
+    /// `Route::tag = Some(route_tag)` on the resulting RIB route. The OSPF
+    /// daemon is the only producer for received externals; the policy `SetTag`
+    /// action overwrites it for originated externals.
     pub route_tag: u32,
 }
 
 impl ExternalRoute {
-    /// §16.4 (6) candidate preference for identical prefixes: type 1
+    /// section 16.4 (6) candidate preference for identical prefixes: type 1
     /// beats type 2, then the lowest metric, then (type 2) the lowest
     /// internal cost, then the lowest ASBR router ID for determinism.
     pub(crate) fn beats(&self, prev: &Self) -> bool {
@@ -274,29 +273,29 @@ struct AsbrLeg {
     border_router: Option<u32>,
 }
 
-/// RFC 2328 §16.4: compute the external route candidates for one area.
+/// RFC 2328 section 16.4: compute the external route candidates for one area.
 ///
 /// For every type-5 LSA in `lsdb`:
 ///
-/// 1. skip metrics of LSInfinity (§16.4 (1));
-/// 2. resolve the cost to the advertising ASBR — intra-area from the
-///    §16.1 `spf_result`, else inter-area via type-4 summary-ASBR-LSAs
-///    whose border router is intra-area reachable (§16.4 (b));
+/// 1. skip metrics of LSInfinity (section 16.4 (1));
+/// 2. resolve the cost to the advertising ASBR - intra-area from the
+///    section 16.1 `spf_result`, else inter-area via type-4 summary-ASBR-LSAs
+///    whose border router is intra-area reachable (section 16.4 (b));
 /// 3. when the LSA carries a forwarding address, it must be covered by an
-///    intra-area route or a type-3 summary route (§16.4 (c)) — the
+///    intra-area route or a type-3 summary route (section 16.4 (c)) - the
 ///    covering route's metric becomes the internal leg;
-/// 4. build the candidate metric from the metric type (§2.3) and keep
-///    the best candidate per prefix (§16.4 (6)).
+/// 4. build the candidate metric from the metric type (section 2.3) and keep
+///    the best candidate per prefix (section 16.4 (6)).
 ///
 /// This legacy entry point does not filter self-originated LSAs: the
 /// historical route computation kept the local router's own type-5
 /// entries visible. Callers with a local Router-ID should use
-/// [`external_routes_excluding_self`] to apply §16.4 (2).
+/// [`external_routes_excluding_self`] to apply section 16.4 (2).
 pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute> {
     external_routes_mode(lsdb, spf_result, None)
 }
 
-/// RFC 2328 §16.4 (2): compute external route candidates like
+/// RFC 2328 section 16.4 (2): compute external route candidates like
 /// [`external_routes`], skipping type-5 LSAs originated by
 /// `local_router_id`. The intra-area routing table already carries
 /// the local router's redistributed prefixes, so re-installing the
@@ -326,7 +325,7 @@ fn external_routes_mode(
         return Vec::new();
     }
 
-    // §16.4 (b): inter-area ASBR legs from type-4 summary-ASBR-LSAs.
+    // section 16.4 (b): inter-area ASBR legs from type-4 summary-ASBR-LSAs.
     let mut asbr_legs: BTreeMap<u32, AsbrLeg> = BTreeMap::new();
     for (key, entry) in lsdb.iter() {
         if key.ls_type != LsaTypeV2::SummaryAsbrLsa as u16 {
@@ -360,12 +359,12 @@ fn external_routes_mode(
         }
     }
 
-    // §16.4 (c): forwarding-address validation needs the §16.1/§16.2
-    // routing table — intra-area prefixes plus type-3 summary routes,
-    // each entry carrying its next hop so the FA leg resolves a gateway
-    // (RFC 2328 §16.4 (c); FRR looks the forwarding address up in the
-    // routing table and takes the covering route's next hops the same
-    // way in `ospf_ase_calculate_route`).
+    // section 16.4 (c): forwarding-address validation needs the section
+    // 16.1/section 16.2 routing table - intra-area prefixes plus type-3 summary
+    // routes, each entry carrying its next hop so the FA leg resolves a gateway
+    // (RFC 2328 section 16.4 (c); FRR looks the forwarding address up in the
+    // routing table and takes the covering route's next hops the same way in
+    // `ospf_ase_calculate_route`).
     let mut covering: Vec<(Prefix, u64, Option<IpAddr>)> = spf_result
         .stub_routes
         .iter()
@@ -381,7 +380,7 @@ fn external_routes_mode(
         if key.ls_type != LsaTypeV2::AsExternalLsa as u16 {
             continue;
         }
-        // §16.4 (2): a type-5 originated by the calculating router is
+        // section 16.4 (2): a type-5 originated by the calculating router is
         // not installed as an external route.
         if exclude_router == Some(key.advertising_router) {
             continue;
@@ -392,16 +391,16 @@ fn external_routes_mode(
         let metric_type = ExternalMetricType::from_e_bit(body.external_type2());
         let external_metric = body.metric_value();
         if external_metric >= LS_INFINITY {
-            continue; // §16.4 (1)
+            continue; // section 16.4 (1)
         }
 
         // (2) Locate the ASBR (or the forwarding address) and its cost,
         // and resolve the first hop toward that internal leg.
         let (internal_cost, border_router, next_hop) = if body.forwarding_addr != 0 {
-            // §16.4 (c): the forwarding address must be covered by an
+            // section 16.4 (c): the forwarding address must be covered by an
             // intra-area or summary route; the covering route's metric
             // is the internal leg. The next hop follows the covering
-            // route — the forwarding address itself when the covering
+            // route - the forwarding address itself when the covering
             // route is connected (no gateway to inherit).
             let Some((_, cost, covering_nh)) =
                 longest_covering_nh(&covering, fa_prefix(body.forwarding_addr))
@@ -428,7 +427,7 @@ fn external_routes_mode(
                 ),
                 // (b) Inter-area path via a type-4 summary-ASBR-LSA: the
                 // first hop is toward the border router that advertised
-                // the leg (§16.4 (b)).
+                // the leg (section 16.4 (b)).
                 (None, Some(leg)) => (
                     leg.cost,
                     leg.border_router,
@@ -456,10 +455,10 @@ fn external_routes_mode(
             border_router,
             forwarding_addr: body.forwarding_addr,
             next_hop,
-            // RFC 2328 §A.4.5 bullet h: the 32-bit external route tag
+            // RFC 2328 section A.4.5 bullet h: the 32-bit external route tag
             // carried in the type-5 LSA body. The v2 LSA body always
             // carries a 4-byte tag field (zero is well-formed), so the
-            // OSPF route computation always surfaces it for externals —
+            // OSPF route computation always surfaces it for externals -
             // `Route::tag = Some(route_tag)` on the resulting RIB route,
             // and the policy DSL's `ospf.tag` field reads it via the
             // `lr_policy::ospf::tag` accessor.
@@ -503,9 +502,9 @@ pub(crate) fn longest_covering(table: &[(Prefix, u64)], prefix: Prefix) -> Optio
 
 /// Longest-prefix match that also returns the covering route's first
 /// next hop (`None` for a connected route). The v2 external paths use
-/// this to resolve the gateway toward a forwarding address — the
+/// this to resolve the gateway toward a forwarding address - the
 /// covering route's next hop, with the forwarding address itself left
-/// to the caller as the connected fallback (RFC 2328 §16.4 (c)).
+/// to the caller as the connected fallback (RFC 2328 section 16.4 (c)).
 pub(crate) fn longest_covering_nh(
     table: &[(Prefix, u64, Option<IpAddr>)],
     prefix: Prefix,
@@ -522,7 +521,7 @@ pub(crate) fn longest_covering_nh(
     best
 }
 
-/// The first hop the §16.1 SPF tree recorded toward `router` — the
+/// The first hop the section 16.1 SPF tree recorded toward `router` - the
 /// next hop an external route's internal leg inherits when it runs
 /// through that router (the ASBR for an intra-area leg, the border
 /// router for a type-4 inter-area leg).
@@ -534,19 +533,19 @@ fn router_next_hop(spf_result: &SpfResult, router: u32) -> Option<IpAddr> {
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv3 AS-external route calculation (RFC 5340 §4.8.5)
+// OSPFv3 AS-external route calculation (RFC 5340 section 4.8.5)
 // ---------------------------------------------------------------------------
 
 use crate::lsa::v3::{V3AsExternalBody, LS_TYPE_AS_EXTERNAL, LS_TYPE_INTER_ROUTER, PREFIX_OPT_NU};
 use crate::lsa::{LS_TYPE_E_AS_EXTERNAL, LS_TYPE_E_INTER_ROUTER};
 use crate::spf::{SpfResultV3, V3VertexId};
 
-/// One external route candidate produced by the v3 §4.8.5 calculation.
+/// One external route candidate produced by the v3 section 4.8.5 calculation.
 /// The v3 mirror of [`ExternalRoute`]: the forwarding address is a full
-/// IPv6 address gated by the F bit (§A.4.7) instead of a 0.0.0.0
+/// IPv6 address gated by the F bit (section A.4.7) instead of a 0.0.0.0
 /// sentinel.
 ///
-/// `#[non_exhaustive]` mirrors `ExternalRoute` — new fields (e.g.
+/// `#[non_exhaustive]` mirrors `ExternalRoute` - new fields (e.g.
 /// `route_tag`) land without forcing every literal site to add the
 /// new field at every minor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -562,24 +561,24 @@ pub struct ExternalRouteV3 {
     /// Advertising router of the winning 0x4005 LSA.
     pub asbr: u32,
     /// Advertising border router when the ASBR was found through an
-    /// inter-area-router-LSA (0x2004, §4.8.5 — the §16.4 (b) v3 form);
-    /// `None` for intra-area paths.
+    /// inter-area-router-LSA (0x2004, section 4.8.5 - the section 16.4 (b) v3
+    /// form); `None` for intra-area paths.
     pub border_router: Option<u32>,
     /// The global IPv6 forwarding address (F bit); `None` forwards to
     /// the ASBR.
     pub forwarding_addr: Option<IpAddr>,
-    /// The resolved link-local first hop along the ASBR path — the
+    /// The resolved link-local first hop along the ASBR path - the
     /// border router's for inter-area legs, else the ASBR's own (the
     /// v3 next-hop model). Installers override it with the forwarding
     /// address when the F bit is set (a global address needs no
     /// interface disambiguation).
     pub next_hop: Option<IpAddr>,
-    /// External route tag (RFC 5340 §A.4.7 T bit / RFC 8362 §3.6
+    /// External route tag (RFC 5340 section A.4.7 T bit / RFC 8362 section 3.6
     /// External-Prefix sub-TLV 3). `None` when the LSA carries no
     /// tag (the v3 T bit is clear, or the Extended-LSA External-Prefix
-    /// TLV carries no Route Tag sub-TLV) — `Route::tag = None` on the
+    /// TLV carries no Route Tag sub-TLV) - `Route::tag = None` on the
     /// resulting RIB route so `defined(ospf.tag)` is false. `Some(t)`
-    /// when the LSA carries a tag — `Route::tag = Some(t)` so the
+    /// when the LSA carries a tag - `Route::tag = Some(t)` so the
     /// policy DSL's `ospf.tag` accessor surfaces it. Unlike the v2
     /// form (which always carries a 4-byte tag field, zero being
     /// well-formed), the v3 form treats a missing tag and a tag of
@@ -589,7 +588,7 @@ pub struct ExternalRouteV3 {
 }
 
 impl ExternalRouteV3 {
-    /// §16.4 (6) candidate preference for identical prefixes — the same
+    /// section 16.4 (6) candidate preference for identical prefixes - the same
     /// order the v2 [`ExternalRoute::beats`] encodes: type 1 beats
     /// type 2, then the lowest metric, then (type 2) the lowest
     /// internal cost, then the lowest ASBR router ID for determinism.
@@ -617,9 +616,9 @@ struct AsbrLegV3 {
     border_router: Option<u32>,
 }
 
-/// The calculation-relevant projection of one external LSA body — the
-/// legacy 0x4005 shape (RFC 5340 §A.4.7) and the E-AS-External
-/// External-Prefix TLV (RFC 8362 §3.6) decode into this common form.
+/// The calculation-relevant projection of one external LSA body - the
+/// legacy 0x4005 shape (RFC 5340 section A.4.7) and the E-AS-External
+/// External-Prefix TLV (RFC 8362 section 3.6) decode into this common form.
 struct ExternalBodyV3 {
     /// 24-bit external metric (already masked).
     metric: u32,
@@ -627,39 +626,39 @@ struct ExternalBodyV3 {
     prefix: crate::lsa::v3::V3Prefix,
     /// The global IPv6 forwarding address (F bit / sub-TLV 1).
     forwarding_addr: Option<[u8; 16]>,
-    /// External route tag (RFC 5340 §A.4.7 T bit / RFC 8362 §3.6
+    /// External route tag (RFC 5340 section A.4.7 T bit / RFC 8362 section 3.6
     /// External-Prefix sub-TLV 3). `None` when the LSA carries no
     /// tag.
     route_tag: Option<u32>,
 }
 
-/// RFC 5340 §4.8.5: compute the external route candidates for one area
-/// — the v3 form of RFC 2328 §16.4.
+/// RFC 5340 section 4.8.5: compute the external route candidates for one area
+/// -- the v3 form of RFC 2328 section 16.4.
 ///
 /// For every 0x4005 LSA in `lsdb`:
 ///
-/// 1. skip metrics of LSInfinity and NU-marked prefixes (§4.8.5; FRR
+/// 1. skip metrics of LSInfinity and NU-marked prefixes (section 4.8.5; FRR
 ///    `ospf6_asbr_lsa_add` parity);
-/// 2. resolve the cost to the advertising ASBR — intra-area from the
-///    §4.8.1 v3 tree, else inter-area via 0x2004 inter-area-router-LSAs
-///    whose border router is intra-area reachable (§16.4 (b) v3 form:
+/// 2. resolve the cost to the advertising ASBR - intra-area from the
+///    section 4.8.1 v3 tree, else inter-area via 0x2004 inter-area-router-LSAs
+///    whose border router is intra-area reachable (section 16.4 (b) v3 form:
 ///    the destination ASBR travels in the 0x2004 body, not the LS ID);
 /// 3. when the F bit is set, the global forwarding address must be
 ///    covered by an intra-area route or a 0x2003 summary route
-///    (§16.4 (c) v3 form) — the covering route's metric becomes the
+///    (section 16.4 (c) v3 form) - the covering route's metric becomes the
 ///    internal leg;
-/// 4. build the candidate metric from the metric type (§2.3) and keep
-///    the best candidate per prefix (§16.4 (6)).
+/// 4. build the candidate metric from the metric type (section 2.3) and keep
+///    the best candidate per prefix (section 16.4 (6)).
 ///
 /// The destination ASBR's Router ID travels in the 0x2004 body; the LS
-/// ID has lost its addressing semantics (§4.4.3.5), so the ASBR legs
+/// ID has lost its addressing semantics (section 4.4.3.5), so the ASBR legs
 /// are keyed by the body field.
 pub fn external_routes_v3(lsdb: &Lsdb, spf_result: &SpfResultV3) -> Vec<ExternalRouteV3> {
     external_routes_v3_mode(lsdb, spf_result, false, None)
 }
 
-/// RFC 5340 §4.8.5 / RFC 2328 §16.4 (2) form of [`external_routes_v3`]:
-/// skip external LSAs originated by `local_router_id`.
+/// RFC 5340 section 4.8.5 / RFC 2328 section 16.4 (2) form of
+/// [`external_routes_v3`]: skip external LSAs originated by `local_router_id`.
 pub fn external_routes_v3_excluding_self(
     lsdb: &Lsdb,
     spf_result: &SpfResultV3,
@@ -669,7 +668,7 @@ pub fn external_routes_v3_excluding_self(
 }
 
 /// The full Extended-LSA mode of [`external_routes_v3`] (RFC 8362
-/// §6.1): E-AS-External-LSAs (0xC025) contribute external prefixes
+/// section 6.1): E-AS-External-LSAs (0xC025) contribute external prefixes
 /// alongside the legacy 0x4005s, E-Inter-Area-Router-LSAs (0xA024)
 /// inter-area ASBR legs alongside the 0x2004s, and the
 /// forwarding-address covering table admits E-Inter-Area-Prefix
@@ -678,7 +677,7 @@ pub fn external_routes_v3_extended(lsdb: &Lsdb, spf_result: &SpfResultV3) -> Vec
     external_routes_v3_mode(lsdb, spf_result, true, None)
 }
 
-/// The [`external_routes_v3_extended`] mode with the §16.4 (2)
+/// The [`external_routes_v3_extended`] mode with the section 16.4 (2)
 /// self-originated external filter for `local_router_id`.
 pub fn external_routes_v3_extended_excluding_self(
     lsdb: &Lsdb,
@@ -707,7 +706,7 @@ fn external_routes_v3_mode(
         return Vec::new();
     }
 
-    // §16.4 (b) v3 form: inter-area ASBR legs from 0x2004
+    // section 16.4 (b) v3 form: inter-area ASBR legs from 0x2004
     // inter-area-router-LSAs, keyed by the destination Router ID in the
     // body. The best (lowest-cost) leg per ASBR wins.
     let mut asbr_legs: BTreeMap<u32, AsbrLegV3> = BTreeMap::new();
@@ -750,8 +749,8 @@ fn external_routes_v3_mode(
         }
     }
 
-    // §16.4 (c) v3 form: forwarding-address validation needs the
-    // §4.8.1/§4.8.3 routing table — intra-area prefixes plus 0x2003
+    // section 16.4 (c) v3 form: forwarding-address validation needs the section
+    // 4.8.1/section 4.8.3 routing table - intra-area prefixes plus 0x2003
     // summary routes.
     let mut covering: Vec<(Prefix, u64)> = spf_result
         .routes
@@ -768,7 +767,7 @@ fn external_routes_v3_mode(
         if key.ls_type != LS_TYPE_AS_EXTERNAL && !(extended && e_ext) {
             continue;
         }
-        // §16.4 (2) / §4.8.5: skip self-originated external LSAs.
+        // section 16.4 (2) / section 4.8.5: skip self-originated external LSAs.
         if exclude_router == Some(key.advertising_router) {
             continue;
         }
@@ -779,7 +778,7 @@ fn external_routes_v3_mode(
                     e_bit: b.0.e_bit,
                     prefix: b.0.prefix,
                     forwarding_addr: b.0.ipv6_fwd_addr,
-                    // RFC 8362 §3.6 External-Prefix sub-TLV 3 —
+                    // RFC 8362 section 3.6 External-Prefix sub-TLV 3 -
                     // the Extended-LSA form of the external route
                     // tag. `None` when the sub-TLV is absent (the
                     // originator did not attach a tag).
@@ -794,7 +793,7 @@ fn external_routes_v3_mode(
                     e_bit: b.e_bit,
                     prefix: b.prefix,
                     forwarding_addr: b.forwarding_addr,
-                    // RFC 5340 §A.4.7 T bit — the legacy v3 form
+                    // RFC 5340 section A.4.7 T bit - the legacy v3 form
                     // of the external route tag. `None` when the
                     // T bit is clear (the originator did not attach
                     // a tag).
@@ -804,9 +803,9 @@ fn external_routes_v3_mode(
             }
         };
         if body.metric >= LS_INFINITY {
-            continue; // §16.4 (1)
+            continue; // section 16.4 (1)
         }
-        // §4.8.5: NU-marked prefixes are ignored (FRR
+        // section 4.8.5: NU-marked prefixes are ignored (FRR
         // `ospf6_asbr_lsa_add` parity).
         if body.prefix.options & PREFIX_OPT_NU != 0 {
             continue;
@@ -817,13 +816,13 @@ fn external_routes_v3_mode(
         // (2) Locate the ASBR (or the forwarding address) and its cost.
         let (internal_cost, border_router, asbr) = if let Some(fa) = body.forwarding_addr {
             // Unspecified and link-local forwarding addresses are
-            // illegal (§A.4.7) — treat them as no forwarding address
+            // illegal (section A.4.7) - treat them as no forwarding address
             // data rather than a crash/loop source.
             let unusable = fa == [0u8; 16] || (fa[0] == 0xfe && (fa[1] & 0xc0) == 0x80);
             if unusable {
                 continue;
             }
-            // §16.4 (c): the forwarding address must be covered by an
+            // section 16.4 (c): the forwarding address must be covered by an
             // intra-area or summary route; the covering route's metric
             // is the internal leg.
             let Some((_, cost)) = longest_covering(&covering, fa_prefix_v6(fa)) else {
@@ -868,14 +867,13 @@ fn external_routes_v3_mode(
             border_router,
             forwarding_addr: body.forwarding_addr.map(IpAddr::V6),
             next_hop,
-            // RFC 5340 §A.4.7 T bit / RFC 8362 §3.6 External-Prefix
-            // sub-TLV 3 — the v3 external route tag. `None` when the
-            // LSA carries no tag; `Some(t)` when it does. The OSPF
-            // route computation copies this through to
-            // `Route::tag` on the resulting RIB route so the policy
-            // DSL's `ospf.tag` accessor surfaces it. Unlike the v2
-            // form, a missing v3 tag stays `None` — the v3 T bit
-            // distinguishes "no tag" from "tag of zero".
+            // RFC 5340 section A.4.7 T bit / RFC 8362 section 3.6
+            // External-Prefix sub-TLV 3 - the v3 external route tag. `None`
+            // when the LSA carries no tag; `Some(t)` when it does. The OSPF
+            // route computation copies this through to `Route::tag` on the
+            // resulting RIB route so the policy DSL's `ospf.tag` accessor
+            // surfaces it. Unlike the v2 form, a missing v3 tag stays `None` -
+            // the v3 T bit distinguishes "no tag" from "tag of zero".
             route_tag: body.route_tag,
         };
         let replace = match best.get(&prefix) {
@@ -894,7 +892,7 @@ fn external_routes_v3_mode(
 mod tests;
 
 // ---------------------------------------------------------------------------
-// OSPFv3 §4.8.5 tests
+// OSPFv3 section 4.8.5 tests
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]

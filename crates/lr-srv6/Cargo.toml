@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
-description = "SRv6 data-plane primitives — SID, locator and Segment Routing Header codec (RFC 8754 / RFC 8402 / RFC 8986) for librouting"
+description = "SRv6 data-plane primitives - SID, locator and Segment Routing Header codec (RFC 8754 / RFC 8402 / RFC 8986) for librouting"
 
 # `cargo bench --workspace -- <criterion args>` passes the args to
 # every bench-enabled target; without this the lib unit tests
@@ -23,6 +23,6 @@ no_std = []
 
 [dependencies]
 # lr-srv6 models SRv6 SID, locator and behavior structures (RFC 8754,
-# RFC 8986) as pure byte / integer types — no lr-core types are
+# RFC 8986) as pure byte / integer types - no lr-core types are
 # referenced, so the `lr-core` dependency previously declared here
 # was never imported.

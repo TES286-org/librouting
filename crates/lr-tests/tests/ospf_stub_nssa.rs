@@ -1,7 +1,7 @@
-//! End-to-end OSPF stub/NSSA area tests (RFC 2328 §3.6, RFC 3101):
+//! End-to-end OSPF stub/NSSA area tests (RFC 2328 section 3.6, RFC 3101):
 //! stub-area LSA gating + summary-default injection, totally-stubby and
 //! totally-NSSA (`no_summary`) variants, NSSA type-7 origination with
-//! forwarding-address validation, type-7 → type-5 translation at the
+//! forwarding-address validation, type-7 -> type-5 translation at the
 //! elected border router, the type-7 default, the un-redistribute
 //! lifecycle and translator election between two border routers.
 //!
@@ -23,7 +23,7 @@ const STUB_NET: u8 = 3;
 
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`
 /// plus a raw flags byte (B-bit = 0x01 marks border routers, RFC 2328
-/// §A.4.2 — used by the translator-election test).
+/// section A.4.2 - used by the translator-election test).
 fn router_lsa(rid: u32, flags: u8, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
     let mut body = Vec::new();
     body.extend_from_slice(&(u16::from(flags) << 8).to_be_bytes());
@@ -74,7 +74,7 @@ fn lsu(sender: u32, area: u32, lsas: Vec<Lsa>) -> Vec<u8> {
         .encode_vec(&packet)
         .expect("encode LS-Update");
     // The codec zeroes the packet checksum; the router validates it on
-    // receive (RFC 2328 §8.2).
+    // receive (RFC 2328 section 8.2).
     assert!(lr_ospf::origination::finalize_v2_packet(&mut bytes));
     bytes
 }
@@ -228,8 +228,8 @@ fn rib_has(r: &DefaultRouter, p: Prefix) -> bool {
 }
 
 /// Z redistributes a type-2 external (metric 40) with the forwarding
-/// address on its own NSSA-internal stub network — translatable
-/// (P-bit + non-zero FA, RFC 3101 §2.3/§2.4).
+/// address on its own NSSA-internal stub network - translatable
+/// (P-bit + non-zero FA, RFC 3101 section 2.3/section 2.4).
 fn redistribute_from_z(t: &mut Topology, p_bit: bool) {
     let mut dest = ExternalDestination::new(external_net(), 40, ExternalMetricType::Type2);
     dest.p_bit = p_bit;
@@ -297,13 +297,13 @@ fn nssa_external_translated_to_type5_via_abr() {
     let mut t = Topology::new(OspfAreaType::nssa(10));
     redistribute_from_z(&mut t, true);
 
-    // RFC 3101 §2.5 / RFC 2328 §16.4 (2): the ASBR ignores its own
-    // type-7 in route calculation (the redistributed source route is
-    // what stays in its RIB, not an OSPF copy).
+    // RFC 3101 section 2.5 / RFC 2328 section 16.4 (2): the ASBR ignores its
+    // own type-7 in route calculation (the redistributed source route is what
+    // stays in its RIB, not an OSPF copy).
     assert!(!rib_has(&t.asbr, external_net()));
 
     // BR-Y resolves the same external through the ABR's translated
-    // type-5: same metric, same forwarding address (RFC 3101 §3.2).
+    // type-5: same metric, same forwarding address (RFC 3101 section 3.2).
     let y_snap = t.br_y.rib_snapshot();
     let y_ext = y_snap
         .iter()
@@ -332,7 +332,7 @@ fn nssa_p_bit_clear_stays_inside_the_nssa() {
     );
     assert!(
         !rib_has(&t.br_y, external_net()),
-        "P-bit-clear type-7s are never translated (RFC 3101 §3.2 step 1)"
+        "P-bit-clear type-7s are never translated (RFC 3101 section 3.2 step 1)"
     );
 }
 
@@ -341,7 +341,7 @@ fn nssa_blocks_type5_and_injects_type7_default() {
     let mut t = Topology::new(OspfAreaType::nssa(10));
 
     // An external redistributed by the backbone router must not reach the
-    // NSSA as a type-5 (RFC 3101 §2.1).
+    // NSSA as a type-5 (RFC 3101 section 2.1).
     assert!(t.br_y.ospf_redistribute(ExternalDestination::new(
         external_net(),
         40,
@@ -371,7 +371,7 @@ fn totally_nssa_area_gets_type3_default_only() {
     assert!(rib_has(&t.br_y, external_net()));
 
     // With summaries suppressed the border router's default is a type-3
-    // summary (RFC 3101 §2.7): Z's metric = 5 (to the ABR) + 10.
+    // summary (RFC 3101 section 2.7): Z's metric = 5 (to the ABR) + 10.
     assert_eq!(
         rib_metric(&t.asbr, default_route()),
         Some(15),
@@ -403,8 +403,8 @@ fn nssa_unredistribute_flushes_type7_and_translation() {
 #[test]
 fn nssa_translator_election_prevents_duplicate_translation() {
     // Two border routers attached to the NSSA (both with the B-bit set
-    // in their router-LSAs, RFC 2328 §A.4.2); only the one with the
-    // higher router ID translates (RFC 3101 §3.1).
+    // in their router-LSAs, RFC 2328 section A.4.2); only the one with the
+    // higher router ID translates (RFC 3101 section 3.1).
     const X2: u32 = 0x0404_0404;
 
     let mut abr1 = DefaultRouter::new();
@@ -448,7 +448,7 @@ fn nssa_translator_election_prevents_duplicate_translation() {
         )
         .unwrap();
 
-    // Area 0: X1—Y (3), X2—Y (4). Area 1 (NSSA): X1—Z (5), X2—Z (6);
+    // Area 0: X1-Y (3), X2-Y (4). Area 1 (NSSA): X1-Z (5), X2-Z (6);
     // Z carries the stub network hosting the type-7 forwarding address.
     // Border routers advertise the B-bit in the NSSA.
     let x1_bb_lsa = router_lsa(X, 0, vec![(Y, 0, P2P, 3)]);
@@ -659,7 +659,7 @@ fn nssa_translator_election_prevents_duplicate_translation() {
     // Y routes the external through exactly one translation.
     assert!(rib_has(&br_y, external_net()));
     // The elected translator (higher router ID X2) originated the type-5;
-    // X1 never did (RFC 3101 §3.1).
+    // X1 never did (RFC 3101 section 3.1).
     assert_eq!(
         count_type5_adv(&x1_bb_out, X),
         0,
@@ -671,15 +671,15 @@ fn nssa_translator_election_prevents_duplicate_translation() {
     );
 }
 
-/// RFC 3101 §3.1 reachability qualifier: when a border
+/// RFC 3101 section 3.1 reachability qualifier: when a border
 /// router is visible in the NSSA's LSDB but unreachable across the
 /// local AS's regular areas, the reachability-aware translator
 /// election drops it from the candidate set so it cannot steal the
 /// translator role from a reachable router.
 ///
-/// Topology: X1 (ABR, areas 0+1, router-id `X`) — Y (area 0 only);
-/// X1 — Z (area 1 / NSSA ASBR, router-id `Z`); X2 (router-id `X2`,
-/// a higher-ID border router that lives in the NSSA only — its
+/// Topology: X1 (ABR, areas 0+1, router-id `X`) - Y (area 0 only);
+/// X1 - Z (area 1 / NSSA ASBR, router-id `Z`); X2 (router-id `X2`,
+/// a higher-ID border router that lives in the NSSA only - its
 /// router-LSA carries the B-bit so X1 sees it as a candidate, but it
 /// is not in X1's area-0 LSDB and therefore not in X1's
 /// `ospf_as_reachable_routers` cache). Without the reachability
@@ -722,7 +722,7 @@ fn nssa_translator_election_drops_unreachable_candidate() {
         )
         .unwrap();
 
-    // Area 0: X1—Y (3). Area 1 (NSSA): X1—Z (5), X2—Z (6).
+    // Area 0: X1-Y (3). Area 1 (NSSA): X1-Z (5), X2-Z (6).
     // X2 is in area 1 only (no area-0 router-LSA for X2 reaches X1).
     // X2's router-LSA in area 1 carries the B-bit (0x01) so the NSSA
     // election sees it as a candidate; X1's area-0 LSDB does not carry
@@ -861,10 +861,10 @@ fn nssa_translator_election_drops_unreachable_candidate() {
         }
     }
 
-    // Y routes the external through X1's translation — X2 is
+    // Y routes the external through X1's translation - X2 is
     // unreachable across the AS so the reachability-aware election
     // drops X2 from the candidate set and X1 (the only reachable
-    // candidate) translates (RFC 3101 §3.1).
+    // candidate) translates (RFC 3101 section 3.1).
     assert!(
         rib_has(&br_y, external_net()),
         "the translated type-5 reaches the backbone"

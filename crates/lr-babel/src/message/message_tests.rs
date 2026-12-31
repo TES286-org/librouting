@@ -129,7 +129,7 @@ fn update_without_source_prefix() -> Update {
 
 #[test]
 fn update_with_corrupt_source_prefix_is_ignored() {
-    // RFC 9079 §7.1: the Source Prefix sub-TLV is mandatory, so a
+    // RFC 9079 section 7.1: the Source Prefix sub-TLV is mandatory, so a
     // Length below the Source Plen invalidates the whole Update
     // rather than silently turning it into an ordinary route.
     let mut enc = update_without_source_prefix().encode();
@@ -147,7 +147,7 @@ fn update_with_duplicate_source_prefix_is_ignored() {
 
 #[test]
 fn wildcard_update_with_source_prefix_is_ignored() {
-    // RFC 9079 §7.1: AE 0 (wildcard) must carry no Source Prefix.
+    // RFC 9079 section 7.1: AE 0 (wildcard) must carry no Source Prefix.
     let mut enc = Update {
         ae: 0,
         prefix_len: 0,
@@ -164,7 +164,7 @@ fn wildcard_update_with_source_prefix_is_ignored() {
 
 #[test]
 fn zero_length_source_prefix_is_ignored() {
-    // RFC 9079 §7.1: Source Plen MUST NOT be 0; a zero-length source
+    // RFC 9079 section 7.1: Source Plen MUST NOT be 0; a zero-length source
     // prefix is encoded as no sub-TLV at all.
     let mut enc = update_without_source_prefix().encode();
     enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 1, 0]);
@@ -181,7 +181,7 @@ fn source_prefix_wider_than_the_address_family_is_ignored() {
 
 #[test]
 fn source_prefix_extra_octets_are_ignored() {
-    // RFC 9079 §7.1: octets beyond ceil(Source Plen / 8) are ignored.
+    // RFC 9079 section 7.1: octets beyond ceil(Source Plen / 8) are ignored.
     let mut enc = update_without_source_prefix().encode();
     enc.extend_from_slice(&[SOURCE_PREFIX_SUBTLV, 3, 8, 10, 0xaa]);
     let dec = Update::decode(&enc).unwrap();
@@ -191,7 +191,7 @@ fn source_prefix_extra_octets_are_ignored() {
 
 #[test]
 fn v4_via_v6_source_prefix_is_ipv4_width() {
-    // RFC 9229 §4.1: an AE 4 prefix is encoded exactly like AE 1, so
+    // RFC 9229 section 4.1: an AE 4 prefix is encoded exactly like AE 1, so
     // its source prefix is an IPv4 prefix and a /32 is in range.
     let mut enc = Update {
         ae: 4,
@@ -240,16 +240,16 @@ fn route_request_rejects_wildcard_with_plen() {
 
 #[test]
 fn update_wildcard_retraction_with_nonzero_plen_is_rejected() {
-    // RFC 8966 §4.6.9: "If AE is 0, the Update TLV carries a wildcard
+    // RFC 8966 section 4.6.9: "If AE is 0, the Update TLV carries a wildcard
     // retraction. In that case, Plen MUST be 0 and Omitted MUST be 0,
     // and the prefix is empty." A malformed AE=0 Update with Plen > 0
     // must be rejected, not decoded into a route with no address
     // family but a non-empty prefix. The body carries the prefix
     // octets Plen implies so the bounds check does not reject the TLV
-    // first — the AE=0 shape check has to fire.
+    // first - the AE=0 shape check has to fire.
     let mut v = vec![0u8; 10 + 3]; // 10-byte header + 3 prefix octets
     v[0] = 0; // AE = wildcard
-    v[2] = 24; // Plen non-zero — illegal under AE=0
+    v[2] = 24; // Plen non-zero - illegal under AE=0
     v[10] = 203;
     v[11] = 0;
     v[12] = 113;
@@ -261,14 +261,14 @@ fn update_wildcard_retraction_with_nonzero_plen_is_rejected() {
 
 #[test]
 fn update_wildcard_retraction_with_nonzero_omitted_is_rejected() {
-    // AE=0, Plen=24, Omitted > 0 — illegal under RFC 8966 §4.6.9.
+    // AE=0, Plen=24, Omitted > 0 - illegal under RFC 8966 section 4.6.9.
     // Plen and Omitted together imply a non-empty in-band prefix
     // (ceil(24/8) - 1 = 2 octets), which we provide so the bounds
     // check does not fire first.
     let mut v = vec![0u8; 10 + 2];
     v[0] = 0; // AE = wildcard
     v[2] = 24; // Plen non-zero
-    v[3] = 1; // Omitted > 0 — illegal
+    v[3] = 1; // Omitted > 0 - illegal
     v[10] = 203;
     v[11] = 0;
     assert!(
@@ -279,7 +279,7 @@ fn update_wildcard_retraction_with_nonzero_omitted_is_rejected() {
 
 #[test]
 fn update_wildcard_retraction_with_zero_plen_and_omitted_decodes() {
-    // The matching positive case: AE=0, Plen=0, Omitted=0 — the only
+    // The matching positive case: AE=0, Plen=0, Omitted=0 - the only
     // legal shape for a wildcard retraction.
     let mut v = vec![0u8; 10];
     v[0] = 0; // AE = wildcard
@@ -295,9 +295,9 @@ fn update_wildcard_retraction_with_zero_plen_and_omitted_decodes() {
 
 #[test]
 fn update_wildcard_with_finite_metric_is_rejected() {
-    // RFC 8966 §4.6.9: "If the metric is finite, AE MUST NOT be 0;
+    // RFC 8966 section 4.6.9: "If the metric is finite, AE MUST NOT be 0;
     // Update TLVs with finite metric and AE equal to 0 MUST be
-    // ignored." A wildcard advertises nothing — it only retracts —
+    // ignored." A wildcard advertises nothing - it only retracts -
     // so a finite metric on AE 0 has no legal meaning. Left
     // undecoded it would surface as a route with no address family
     // but a finite metric.
@@ -355,8 +355,8 @@ fn hello_timestamp_roundtrip() {
 
 #[test]
 fn hello_timestamp_wrong_length_ignored() {
-    // A 5-octet Timestamp sub-TLV value is corrupt — the sub-TLV is
-    // ignored but the Hello itself stays valid (RFC 8966 §4.4).
+    // A 5-octet Timestamp sub-TLV value is corrupt - the sub-TLV is
+    // ignored but the Hello itself stays valid (RFC 8966 section 4.4).
     let mut enc = Hello::new(7, 100).encode();
     enc.extend_from_slice(&[3, 5, 1, 2, 3, 4, 5]);
     let h = Hello::decode(&enc).unwrap();
@@ -367,7 +367,7 @@ fn hello_timestamp_wrong_length_ignored() {
 #[test]
 fn hello_duplicate_timestamp_last_one_wins() {
     // A second Timestamp sub-TLV overwrites the first (babeld keeps
-    // the last one; no RFC gives the Timestamp the RFC 9079 §7.1
+    // the last one; no RFC gives the Timestamp the RFC 9079 section 7.1
     // duplicate-invalidates rule).
     let mut enc = Hello::new(7, 100).with_timestamp(1).encode();
     enc.extend_from_slice(&[3, 4, 0, 0, 0, 2]);
@@ -378,9 +378,9 @@ fn hello_duplicate_timestamp_last_one_wins() {
 
 #[test]
 fn hello_truncated_subtlv_invalidates_the_tlv() {
-    // The sub-TLV header claims 4 octets but carries none — the tail
+    // The sub-TLV header claims 4 octets but carries none - the tail
     // is truncated, so the whole Hello must be ignored (RFC 8966
-    // §4.4.2; babeld's parse_hello_subtlv returns -1 on the same
+    // section 4.4.2; babeld's parse_hello_subtlv returns -1 on the same
     // shape and parse_packet drops the TLV).
     let mut enc = Hello::new(7, 100).with_timestamp(1).encode();
     enc.extend_from_slice(&[3, 4]);
@@ -439,8 +439,8 @@ fn ihu_timestamp_wrong_length_ignored() {
 
 #[test]
 fn ihu_truncated_subtlv_invalidates_the_tlv() {
-    // The sub-TLV claims 8 octets but carries 3 — the tail is
-    // truncated, so the whole IHU must be ignored (RFC 8966 §4.4.2;
+    // The sub-TLV claims 8 octets but carries 3 - the tail is
+    // truncated, so the whole IHU must be ignored (RFC 8966 section 4.4.2;
     // babeld's parse_ihu_subtlv returns -1 on the same shape and
     // parse_packet drops the TLV).
     let mut enc = Ihu::new(96, 300).encode();
@@ -448,9 +448,9 @@ fn ihu_truncated_subtlv_invalidates_the_tlv() {
     assert!(Ihu::decode(&enc).is_none());
 }
 
-/// RFC 8966 §4.1.4: "AE 3: Link-local IPv6 address. Compression is not
+/// RFC 8966 section 4.1.4: "AE 3: Link-local IPv6 address. Compression is not
 /// allowed. The value is 8 octets long, a prefix of fe80::/64 is
-/// implied." The 8 wire octets are the interface identifier — bytes
+/// implied." The 8 wire octets are the interface identifier - bytes
 /// 8..16 of the reconstructed address. The old codec wrote/expected
 /// the first 8 bytes instead, so an AE-3 address round-tripped as
 /// `XXXX::` (the fe80 prefix dropped, the interface id lost) and never
@@ -461,7 +461,7 @@ fn ae3_ihu_roundtrips_with_implied_fe80_prefix() {
         ae: 3,
         rxcost: 96,
         interval_cs: 300,
-        // fe80::1 — the wire form is the interface id `...0001`.
+        // fe80::1 - the wire form is the interface id `...0001`.
         address: Some(IpAddr::V6([
             0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
         ])),
@@ -481,8 +481,8 @@ fn ae3_ihu_roundtrips_with_implied_fe80_prefix() {
     );
 }
 
-/// RFC 8966 §4.6.8 + §4.1.4: the Next Hop TLV's AE-3 form carries the
-/// same 8 interface-id octets.
+/// RFC 8966 section 4.6.8 + section 4.1.4: the Next Hop TLV's AE-3 form carries
+/// the same 8 interface-id octets.
 #[test]
 fn ae3_next_hop_roundtrips_with_implied_fe80_prefix() {
     let nh = NextHop {
@@ -503,10 +503,10 @@ fn ae3_next_hop_roundtrips_with_implied_fe80_prefix() {
     assert_eq!(NextHop::decode(&babeld_form).unwrap(), nh);
 }
 
-/// RFC 8966 §4.6.9: "if Plen is not a multiple of 8, then any bits
+/// RFC 8966 section 4.6.9: "if Plen is not a multiple of 8, then any bits
 /// beyond Plen (i.e., the low-order (8 - Plen MOD 8) bits of the last
 /// octet) are cleared". A speaker padding the last octet differently
-/// still names one route — the decoded prefix is the canonical
+/// still names one route - the decoded prefix is the canonical
 /// network, so the route table keys on one spelling.
 #[test]
 fn update_clears_bits_beyond_plen() {
@@ -562,7 +562,7 @@ fn update_clears_bits_beyond_plen() {
     assert_eq!(padded_high.prefix_value(), v6.prefix_value());
 }
 
-// ---- RFC 8966 §4.4.2: the mandatory bit of an unknown sub-TLV ----
+// ---- RFC 8966 section 4.4.2: the mandatory bit of an unknown sub-TLV ----
 //
 // A sub-TLV whose type carries the mandatory bit (128 through 255) the
 // receiver does not understand makes the whole enclosing TLV invalid;
@@ -587,7 +587,7 @@ fn ihu_unknown_mandatory_subtlv_invalidates_the_tlv() {
     assert!(
         Ihu::decode(&enc).is_none(),
         "the Source Prefix sub-TLV is unknown inside an IHU, and its \
-         mandatory bit is set — the whole IHU must be ignored"
+         mandatory bit is set - the whole IHU must be ignored"
     );
 }
 
@@ -609,7 +609,7 @@ fn ackreq_unknown_mandatory_subtlv_invalidates_the_tlv() {
 
 #[test]
 fn ack_accepts_legal_optional_subtlvs() {
-    // RFC 8966 §4.6.4 allows sub-TLVs in the Acknowledgment TLV; the
+    // RFC 8966 section 4.6.4 allows sub-TLVs in the Acknowledgment TLV; the
     // old decoder demanded exactly 2 octets and rejected every Ack
     // carrying one, mandatory or not.
     let enc = Ack { opaque: 9 }.encode();
@@ -623,13 +623,13 @@ fn ack_accepts_legal_optional_subtlvs() {
 
 #[test]
 fn router_id_advances_the_parser_state_despite_its_tail() {
-    // RFC 8966 §4.4.2: "the whole enclosing TLV MUST be silently
+    // RFC 8966 section 4.4.2: "the whole enclosing TLV MUST be silently
     // ignored (except for updating the parser state by a Router-Id,
-    // Next Hop, or Update TLV)" and §4.5: "parsing a TLV MUST update
+    // Next Hop, or Update TLV)" and section 4.5: "parsing a TLV MUST update
     // the parser state even if the TLV is otherwise ignored due to
     // an unknown mandatory sub-TLV". The Router-Id TLV's only effect
-    // is the parser state, so a tail — mandatory sub-TLV, truncated
-    // framing or plain padding — never stops the decode. BIRD's
+    // is the parser state, so a tail - mandatory sub-TLV, truncated
+    // framing or plain padding - never stops the decode. BIRD's
     // `babel_read_router_id` sets the state and returns PARSE_IGNORE
     // before any sub-TLV pass; babeld copies the id before
     // `parse_other_subtlv` runs.
@@ -647,7 +647,7 @@ fn router_id_advances_the_parser_state_despite_its_tail() {
     let mut with_optional = enc.to_vec();
     with_optional.extend_from_slice(&[9, 1, 0x01]);
     assert!(RouterId::decode(&with_optional).is_some());
-    // A truncated sub-TLV tail is framing damage in the tail only —
+    // A truncated sub-TLV tail is framing damage in the tail only -
     // the fixed part still establishes the router-id.
     let mut with_truncated = enc.to_vec();
     with_truncated.extend_from_slice(&[0xc0]);
@@ -658,9 +658,9 @@ fn router_id_advances_the_parser_state_despite_its_tail() {
 
 #[test]
 fn next_hop_advances_the_parser_state_despite_its_tail() {
-    // Same §4.4.2/§4.5 ordering for the per-family next hop: the
+    // Same section 4.4.2/section 4.5 ordering for the per-family next hop: the
     // address resolves first; the tail is uninterpreted bytes for a
-    // TLV that defines no sub-TLV of its own (§4.6.8).
+    // TLV that defines no sub-TLV of its own (section 4.6.8).
     let enc = NextHop {
         ae: 2,
         address: IpAddr::V6([0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2]),
@@ -724,11 +724,11 @@ fn seqno_request_unknown_mandatory_subtlv_invalidates_the_tlv() {
     assert!(SeqnoRequest::decode(&enc).is_none());
 }
 
-// ---- Source-specific Route/Seqno Requests (RFC 9079 §4/§5) ----
+// ---- Source-specific Route/Seqno Requests (RFC 9079 section 4/section 5) ----
 
 #[test]
 fn route_request_carries_the_source_prefix_subtlv() {
-    // RFC 9079 §4: a Route Request with a Source Prefix sub-TLV asks
+    // RFC 9079 section 4: a Route Request with a Source Prefix sub-TLV asks
     // for the routes of that source only. The sub-TLV must survive a
     // round-trip instead of being silently dropped with the tail.
     let r = RouteRequest {
@@ -779,7 +779,7 @@ fn seqno_request_carries_the_source_prefix_subtlv() {
 
 #[test]
 fn seqno_request_rejects_wildcard_ae() {
-    // RFC 8966 §4.6.11: the AE "MUST NOT be 0".
+    // RFC 8966 section 4.6.11: the AE "MUST NOT be 0".
     let mut v = vec![0u8; 14];
     v[0] = 0; // AE = wildcard
     v[2..4].copy_from_slice(&42u16.to_be_bytes());
@@ -790,7 +790,7 @@ fn seqno_request_rejects_wildcard_ae() {
 
 #[test]
 fn seqno_request_rejects_degenerate_router_ids() {
-    // RFC 8966 §4.6.11: the Router-Id "MUST NOT consist of all zeroes
+    // RFC 8966 section 4.6.11: the Router-Id "MUST NOT consist of all zeroes
     // or all ones".
     let mut v = vec![0u8; 14 + 1];
     v[0] = 2; // AE
@@ -807,13 +807,14 @@ fn seqno_request_rejects_degenerate_router_ids() {
     assert!(SeqnoRequest::decode(&v).is_some());
 }
 
-// ---- RFC 8966 §4.5: parser state advances before the mandatory rule ----
+// ---- RFC 8966 section 4.5: parser state advances before the mandatory rule
+// ----
 
 #[test]
 fn decode_update_advances_the_compression_state_of_an_ignored_tlv() {
     // A PREFIX-flagged Update carrying an unknown mandatory sub-TLV
-    // must NOT be applied — but its compression prefix still saves
-    // (§4.5: "parsing a TLV MUST update the parser state even if the
+    // must NOT be applied - but its compression prefix still saves
+    // (section 4.5: "parsing a TLV MUST update the parser state even if the
     // TLV is otherwise ignored"), so the compressed Update behind it
     // decodes against the state the ignored TLV left behind. babeld
     // applies the same ordering (the compression save happens before
@@ -855,7 +856,7 @@ fn decode_update_advances_the_compression_state_of_an_ignored_tlv() {
 
 #[test]
 fn decode_update_ignores_mandatory_subtlv_but_keeps_the_rid_state() {
-    // The R-flag router-id is parser state too (§4.5) — an Update
+    // The R-flag router-id is parser state too (section 4.5) - an Update
     // ignored for an unknown mandatory sub-TLV still establishes it.
     let mut u = Update {
         ae: 2,
@@ -920,8 +921,8 @@ fn decode_update_reports_a_truncated_head_as_corrupt() {
 
 #[test]
 fn update_v4_plen_beyond_the_family_is_rejected() {
-    // RFC 8966 §4.1.4: AE 1 names the IPv4 family, so Plen cannot
-    // exceed 32 — babeld's network_prefix refuses `pb > 4`, BIRD
+    // RFC 8966 section 4.1.4: AE 1 names the IPv4 family, so Plen cannot
+    // exceed 32 - babeld's network_prefix refuses `pb > 4`, BIRD
     // answers PARSE_ERROR. The body carries the 5 octets Plen=33
     // implies, so the framing check cannot reject the TLV first: the
     // family bound has to fire.
@@ -946,7 +947,7 @@ fn update_v4_plen_beyond_the_family_is_rejected() {
 
 #[test]
 fn update_v4_via_v6_plen_beyond_the_family_is_rejected() {
-    // RFC 9229 §2.4: AE 4 carries an IPv4 prefix, the same 32-bit
+    // RFC 9229 section 2.4: AE 4 carries an IPv4 prefix, the same 32-bit
     // ceiling as AE 1.
     let mut v = vec![0u8; 10 + 5];
     v[0] = 4; // AE = IPv4-via-IPv6
@@ -960,25 +961,25 @@ fn update_v4_via_v6_plen_beyond_the_family_is_rejected() {
 
 #[test]
 fn update_ae3_with_omitted_is_rejected() {
-    // RFC 8966 §4.6.9: "If AE is 3 (link-local IPv6), the Omitted
-    // field MUST be 0" — §4.1.4 allows no compression for AE 3. The
+    // RFC 8966 section 4.6.9: "If AE is 3 (link-local IPv6), the Omitted
+    // field MUST be 0" - section 4.1.4 allows no compression for AE 3. The
     // body carries the octets the in-band size implies (8 - 1 = 7).
     let mut v = vec![0u8; 10 + 7];
     v[0] = 3; // AE = link-local IPv6
     v[2] = 64; // Plen
-    v[3] = 1; // Omitted — illegal under AE 3
+    v[3] = 1; // Omitted - illegal under AE 3
     v[10..].copy_from_slice(&[1, 2, 3, 4, 5, 6, 7]);
     assert!(
         Update::decode(&v).is_none(),
-        "AE 3 with Omitted > 0 must be rejected (RFC 8966 §4.6.9)"
+        "AE 3 with Omitted > 0 must be rejected (RFC 8966 section 4.6.9)"
     );
 }
 
 #[test]
 fn update_ae3_with_omitted_zero_decodes() {
     // The matching positive case: an AE 3 Update with Omitted 0 is a
-    // well-formed TLV the codec decodes (the router side skips it —
-    // `DecodedUpdate::Skip` — because a link-local destination names
+    // well-formed TLV the codec decodes (the router side skips it -
+    // `DecodedUpdate::Skip` - because a link-local destination names
     // no route this receiver applies).
     let mut v = vec![0u8; 10 + 8];
     v[0] = 3;
@@ -1015,8 +1016,8 @@ fn decode_update_skips_ae3_and_unknown_ae_destinations() {
 
 #[test]
 fn skipped_ae_pflag_update_does_not_seed_the_v6_compression() {
-    // RFC 8966 §4.5.2: the omitted octets come from "a previous
-    // Update TLV ... with the same address encoding" — an AE 3 or
+    // RFC 8966 section 4.5.2: the omitted octets come from "a previous
+    // Update TLV ... with the same address encoding" - an AE 3 or
     // unknown-AE Update with the Prefix flag cannot seed the v6
     // slot. babeld's default-prefix switch skips both AEs; BIRD
     // ignores the TLVs whole. Without the gate, the AE 2 Update that
@@ -1046,11 +1047,11 @@ fn skipped_ae_pflag_update_does_not_seed_the_v6_compression() {
 
 #[test]
 fn route_request_v4_plen_beyond_the_family_is_rejected() {
-    // RFC 8966 §4.6.10 with §4.1.4: the AE names the family, so an
-    // AE 1 request cannot ask for a 33-bit prefix. BIRD answers
-    // PARSE_ERROR; babeld's network_prefix refuses `pb > 4`. The
-    // five prefix octets Plen=33 implies are all carried, so the
-    // framing check cannot reject first — the family bound has to.
+    // RFC 8966 section 4.6.10 with section 4.1.4: the AE names the family, so
+    // an AE 1 request cannot ask for a 33-bit prefix. BIRD answers PARSE_ERROR;
+    // babeld's network_prefix refuses `pb > 4`. The five prefix octets Plen=33
+    // implies are all carried, so the framing check cannot reject first - the
+    // family bound has to.
     let v = [1u8, 33, 203, 0, 113, 7, 7];
     assert!(RouteRequest::decode(&v).is_none());
 }
@@ -1066,7 +1067,7 @@ fn seqno_request_v4_plen_beyond_the_family_is_rejected() {
 #[test]
 fn route_request_ae3_is_rejected() {
     // AE 3 names no routable destination, and its prefix wire form is
-    // ambiguous (the §4.6.10 "Plen/8 rounded upwards" formula vs
+    // ambiguous (the section 4.6.10 "Plen/8 rounded upwards" formula vs
     // babeld's implied-fe80::/64 reading). BIRD answers PARSE_ERROR.
     let v = [3u8, 64, 1, 2, 3, 4, 5, 6, 7, 8];
     assert!(RouteRequest::decode(&v).is_none());

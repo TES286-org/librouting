@@ -1,26 +1,26 @@
 #!/usr/bin/env bash
 # BGP-LS interop lab (issue #60 daemon wiring): an lr-daemon running
 # OSPF + BGP exports its IGP topology to a BIRD 2 peer configured for
-# the BGP-LS address family (AFI=16388, SAFI=71, RFC 7752 §3.1).
+# the BGP-LS address family (AFI=16388, SAFI=71, RFC 7752 section 3.1).
 #
 #   netns r1: lr-daemon --protocol bgp,ospf --bgp-ls, router-id 1.1.1.1,
 #             AS64512, BGP-LS speaker (AS=64512, BGP-LS-ID=1).
 #             veth0: 10.99.1.1/24 (transit) + 10.99.2.1/24 (stub net A).
 #             BGP listener 10.99.1.1:179 (BIRD connects).
-#        ↑↓ OSPFv2 multicast 224.0.0.5 (ptp, hello 1 / dead 4)
-#        ↑↓ eBGP 64512 ↔ 64513 with the BGP-LS family
+#        <-> OSPFv2 multicast 224.0.0.5 (ptp, hello 1 / dead 4)
+#        <-> eBGP 64512 <-> 64513 with the BGP-LS family
 #   netns r2: BIRD 2.17+ router-id 2.2.2.2, AS64513.
 #             veth1: 10.99.1.2/24 (transit) + 10.99.3.1/24 (stub net B).
 #             BGP-LS channel listens for the family.
 #
 # Success criteria (the ROADMAP "done" gate for issue #60):
-#   1. OSPF Full adjacency on both sides (real DBD/LSR, RFC 2328 §7.2)
-#      — the projection input is the live LSDB.
+#   1. OSPF Full adjacency on both sides (real DBD/LSR, RFC 2328 section 7.2)
+#      - the projection input is the live LSDB.
 #   2. The BGP session establishes with the BGP-LS family negotiated
 #      in OPEN (visible in both daemons' logs).
 #   3. BIRD's `show route table ls` (or `show route protocol bgp1`)
 #      contains the projected Node NLRI for the lr-daemon's
-#      router-id 1.1.1.1 — the controller builds the same IGP graph
+#      router-id 1.1.1.1 - the controller builds the same IGP graph
 #      from our session that the lr-daemon holds in its OSPF LSDB.
 #   4. Incremental republish: when lr's OSPF LSDB changes (a stub
 #      network is added), BIRD sees an incremental UPDATE (a new
@@ -63,7 +63,7 @@ if ! command -v "$BIRD" >/dev/null 2>&1; then
     fi
 fi
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -86,7 +86,7 @@ LR_PID=""
 cleanup() {
     [ -n "$LR_PID" ] && kill "$LR_PID" 2>/dev/null || true
     # Never `kill 0` when the pid file is missing: pid 0 signals the
-    # whole process group — the script kills itself mid-trap.
+    # whole process group - the script kills itself mid-trap.
     bird_pid=$(cat "$OUT/bird.pid" 2>/dev/null || true)
     [ -n "$bird_pid" ] && kill "$bird_pid" 2>/dev/null || true
     kill "$R1" "$R2" 2>/dev/null || true
@@ -119,7 +119,7 @@ birdc_r2() { # <command...>
     nsenter -t "$R2" -n "$BIRDC" -s "$OUT/bird.ctl" "$@"
 }
 
-# Detect BIRD <2.17 — the `bgp_ls` channel is BIRD 2.17+ only. The
+# Detect BIRD <2.17 - the `bgp_ls` channel is BIRD 2.17+ only. The
 # syntax check below fails on older BIRD with a parser error, which
 # we turn into a SKIP so CI on runners with BIRD 2.14 installed does
 # not fail for a missing-feature reason.
@@ -139,7 +139,7 @@ if ! nsenter -t "$R2" -n "$BIRD" -c "$OUT/bird-probe.conf" -s "$OUT/bird-probe.c
     fi
 fi
 # Never `kill 0` when the pid file is missing: pid 0 signals the
-# whole process group — the script kills itself mid-trap.
+# whole process group - the script kills itself mid-trap.
 bird_pid=$(cat "$OUT/bird-probe.pid" 2>/dev/null || true)
 [ -n "$bird_pid" ] && kill "$bird_pid" 2>/dev/null || true
 rm -f "$OUT/bird-probe.ctl" "$OUT/bird-probe.pid" "$OUT/bird-probe.err"
@@ -192,7 +192,7 @@ wait_log "$OUT/r1.log" "bgp-ls:       on (AS=64512 BGP-LS-ID=1 areas=(all))"
 echo "== waiting for OSPF adjacency and BGP-LS session =="
 # OSPF Full on the lr side; BGP Established on both sides.
 wait_log "$OUT/r1.log" "OSPFv2 area 0: 1 neighbor(s), 1 full"
-wait_log "$OUT/r1.log" "session #1 → Established"
+wait_log "$OUT/r1.log" "session #1 -> Established"
 
 echo "== verifying BIRD built the IGP graph from our BGP-LS session =="
 # BIRD's `show route table ls` lists the BGP-LS NLRI database the
@@ -225,7 +225,7 @@ if [ "$ok_node" -ne 0 ]; then
 fi
 
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: BGP-LS interop — BIRD builds the same IGP graph from our session"
+    echo "PASS: BGP-LS interop - BIRD builds the same IGP graph from our session"
 fi
 exit "$fail"
 INNER

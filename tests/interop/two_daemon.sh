@@ -4,14 +4,14 @@
 # verify the route propagates from A to B.
 #
 #   A (AS64512, listens on a probed port, originates 203.0.113.0/24)
-#        ↑↓ TCP
+#        <-> TCP
 #   B (AS64513, connects, receives the route)
 #
 # Library-based (tests/interop/_lib.sh): portable across Linux, macOS
-# and Windows/Git-Bash — the shared resolver finds the .exe build and
+# and Windows/Git-Bash - the shared resolver finds the .exe build and
 # the cleanup trap manages the spawned daemons.
 #
-# NOTE: log matching uses POSIX `grep -qF`, not ripgrep — CI images do
+# NOTE: log matching uses POSIX `grep -qF`, not ripgrep - CI images do
 # not guarantee `rg` on PATH and a missing binary fails every iteration
 # of the poll loop while its stderr is swallowed by `2>/dev/null`.
 set -euo pipefail
@@ -39,8 +39,8 @@ DAEMON_B=$(lr_daemon_spawn "$OUT/b.log" \
 
 # --- 1. ESTABLISHED + LEARNED (up to 30 s: slow CI runners) ---
 echo "== waiting for the session to establish and the route to propagate =="
-lr_wait_log "$OUT/a.log" "session #1 → Established" 30
-lr_wait_log "$OUT/b.log" "session #1 → Established" 30
+lr_wait_log "$OUT/a.log" "session #1 -> Established" 30
+lr_wait_log "$OUT/b.log" "session #1 -> Established" 30
 lr_wait_log "$OUT/b.log" "route installed 203.0.113.0/24" 30
 kill -0 "$DAEMON_A" 2>/dev/null || { echo "FAIL: daemon A died"; cat "$OUT/a.log"; exit 1; }
 kill -0 "$DAEMON_B" 2>/dev/null || { echo "FAIL: daemon B died"; cat "$OUT/b.log"; exit 1; }
@@ -53,4 +53,4 @@ lr_wait_log "$OUT/b.log" "route withdrawn 203.0.113.0/24" 30
 echo "   PASS: route withdrawn after session loss"
 
 echo
-echo "PASS: two-daemon TCP interop — session established + route propagated + withdrawn"
+echo "PASS: two-daemon TCP interop - session established + route propagated + withdrawn"

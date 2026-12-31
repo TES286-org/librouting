@@ -5,18 +5,18 @@
 //! empty value). This module computes what a session should
 //! advertise and what it may consume after the OPEN exchange:
 //!
-//! - [`advertised`] — whether the local config opts the session into
+//! - [`advertised`] - whether the local config opts the session into
 //!   the capability.
-//! - [`peer_offered`] — whether the peer advertised the capability.
-//! - [`negotiated`] — whether both speakers advertised it, so the
-//!   codec may use the 65535-octet message ceiling (RFC 8654 §3).
+//! - [`peer_offered`] - whether the peer advertised the capability.
+//! - [`negotiated`] - whether both speakers advertised it, so the
+//!   codec may use the 65535-octet message ceiling (RFC 8654 section 3).
 //!
 //! # Negotiation posture
 //!
-//! RFC 8654 §3: a speaker that does not advertise the capability
+//! RFC 8654 section 3: a speaker that does not advertise the capability
 //! must continue to send and accept messages up to the RFC 4271
-//! §4.1 4096-octet limit. The codec's per-session message length
-//! ceiling gates on [`negotiated`] — both speakers must advertise
+//! section 4.1 4096-octet limit. The codec's per-session message length
+//! ceiling gates on [`negotiated`] - both speakers must advertise
 //! for the larger ceiling to apply, so a non-conforming peer never
 //! receives a message it cannot parse.
 
@@ -33,7 +33,7 @@ pub fn advertised(cfg: &PeerConfig) -> bool {
 }
 
 /// Whether the peer advertised the RFC 8654 capability in its OPEN.
-/// The value field is ignored on reception — RFC 8654 §3 defines the
+/// The value field is ignored on reception - RFC 8654 section 3 defines the
 /// capability with `Capability Length 0`; a peer that ships bytes
 /// anyway is in violation but not harmful (mirrors FRR's
 /// `bgp_capability_ext_message` which only checks the code).
@@ -44,7 +44,7 @@ pub fn peer_offered(peer_caps: &[Capability]) -> bool {
 }
 
 /// Whether *both* speakers advertised the RFC 8654 capability, so
-/// the codec may use the 65535-octet message ceiling (RFC 8654 §3).
+/// the codec may use the 65535-octet message ceiling (RFC 8654 section 3).
 /// `cfg.extended_message` is the local policy; `peer_offered` is the
 /// peer's posture read from its OPEN.
 pub fn negotiated(cfg: &PeerConfig, peer_caps: &[Capability]) -> bool {

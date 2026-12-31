@@ -1,6 +1,6 @@
-//! Tests for the BGP-LS NLRI codec (RFC 7752 §3.2-§3.3).
+//! Tests for the BGP-LS NLRI codec (RFC 7752 sections 3.2-3.3).
 //!
-//! The vectors here are derived from RFC 7752 §3.2-§3.3 figures and
+//! The vectors here are derived from RFC 7752 sections 3.2-3.3 figures and
 //! cross-checked against the FRR 10 `bgp_ls_nlri.c` encoder output. Each
 //! round-trip is asserted byte-for-byte so the codec cannot drift from
 //! the wire format BIRD/FRR expect.
@@ -22,7 +22,7 @@ where
     v
 }
 
-/// Build a Node NLRI matching RFC 7752 §3.3 Figure 7 with an OSPFv2
+/// Build a Node NLRI matching RFC 7752 section 3.3 Figure 7 with an OSPFv2
 /// Local Node Descriptor carrying AS, BGP-LS ID, OSPF Area-ID and IGP
 /// Router-ID.
 fn sample_node_nlri() -> BgpLsNlri {
@@ -135,7 +135,7 @@ fn ipv4_prefix_nlri_roundtrip() {
         NodeDescriptorSubTlv::OspfAreaId(0x0000_0001),
         NodeDescriptorSubTlv::IgpRouterId(vec![192, 0, 2, 1]),
     ]);
-    // 203.0.113.0/24 → prefix_len=24, prefix_bytes=[203, 0, 113].
+    // 203.0.113.0/24 -> prefix_len=24, prefix_bytes=[203, 0, 113].
     let prefix = PrefixDescriptor::new(vec![
         PrefixDescriptorSubTlv::OspfRouteType(OspfRouteType::IntraArea),
         PrefixDescriptorSubTlv::IpReachabilityInfo {
@@ -168,7 +168,7 @@ fn ipv6_prefix_nlri_roundtrip() {
         NodeDescriptorSubTlv::OspfAreaId(0x0000_0001),
         NodeDescriptorSubTlv::IgpRouterId(vec![1, 2, 3, 4]),
     ]);
-    // 2001:db8::/32 → prefix_len=32, prefix_bytes = 2001:0db8.
+    // 2001:db8::/32 -> prefix_len=32, prefix_bytes = 2001:0db8.
     let prefix = PrefixDescriptor::new(vec![PrefixDescriptorSubTlv::IpReachabilityInfo {
         prefix_len: 32,
         prefix_bytes: vec![0x20, 0x01, 0x0d, 0xb8],
@@ -249,7 +249,7 @@ fn unknown_subtlv_preserved_on_roundtrip() {
 
 #[test]
 fn unknown_nlri_type_passthrough() {
-    // NLRI Type 0x42 — not assigned by RFC 7752 / RFC 9514 / IANA at
+    // NLRI Type 0x42 - not assigned by RFC 7752 / RFC 9514 / IANA at
     // the time of writing. The codec must preserve it verbatim.
     let nlri = BgpLsNlri {
         route_distinguisher: None,
@@ -274,10 +274,10 @@ fn unknown_nlri_type_passthrough() {
 
 #[test]
 fn srv6_sid_nlri_roundtrip() {
-    // RFC 9514 §6 Figure 5: an SRv6 SID NLRI carries a Local Node
+    // RFC 9514 section 6 Figure 5: an SRv6 SID NLRI carries a Local Node
     // Descriptor wrapper followed by the bare SRv6 SID Descriptor TLV
     // stream. The stream MUST contain exactly one SRv6 SID Information
-    // TLV (§6.1, type 518, 16-byte SID). The codec now models the full
+    // TLV (section 6.1, type 518, 16-byte SID). The codec now models the full
     // NLRI shape; round-trip must be byte-exact.
     let local = NodeDescriptor::new(vec![
         NodeDescriptorSubTlv::As(64512),
@@ -330,9 +330,9 @@ fn srv6_sid_nlri_roundtrip() {
 
 #[test]
 fn srv6_sid_nlri_with_mt_id_roundtrip() {
-    // RFC 9514 §6: the SRv6 SID Descriptor stream MAY also carry a
-    // Multi-Topology ID TLV (type 263, RFC 7752 §3.2.1.5). The codec
-    // passes MT-IDs through verbatim — the topology context lives in
+    // RFC 9514 section 6: the SRv6 SID Descriptor stream MAY also carry a
+    // Multi-Topology ID TLV (type 263, RFC 7752 section 3.2.1.5). The codec
+    // passes MT-IDs through verbatim - the topology context lives in
     // the projection, not the codec.
     let local = NodeDescriptor::new(vec![
         NodeDescriptorSubTlv::As(64512),
@@ -443,7 +443,7 @@ fn srv6_sid_nlri_vpn_roundtrip() {
 fn srv6_sid_nlri_missing_local_node_rejected() {
     // The first outer TLV must be the LOCAL_NODE_DESCRIPTOR wrapper
     // (256). Anything else is malformed and must be rejected so the
-    // encode↔decode round-trip is byte-exact for any input the codec
+    // encode<->decode round-trip is byte-exact for any input the codec
     // accepts.
     let bad = &[
         0x00, 0x06, // NLRI Type = 6 (SRv6 SID)
@@ -460,7 +460,7 @@ fn srv6_sid_nlri_missing_local_node_rejected() {
 
 #[test]
 fn srv6_sid_nlri_missing_sid_information_rejected() {
-    // RFC 9514 §6: "This field MUST contain a single SRv6 SID
+    // RFC 9514 section 6: "This field MUST contain a single SRv6 SID
     // Information TLV (Section 6.1)". A stream with only an MT-ID TLV
     // and no 518 is malformed.
     let local = NodeDescriptor::new(vec![NodeDescriptorSubTlv::As(64512)]);
@@ -493,7 +493,7 @@ fn srv6_sid_nlri_missing_sid_information_rejected() {
 
 #[test]
 fn srv6_sid_nlri_two_sid_information_rejected() {
-    // RFC 9514 §6 mandates *exactly one* SRv6 SID Information TLV.
+    // RFC 9514 section 6 mandates *exactly one* SRv6 SID Information TLV.
     // Two 518s (each 16 bytes) is malformed.
     let local = NodeDescriptor::new(vec![NodeDescriptorSubTlv::As(64512)]);
     let local_bytes = encode_descriptor_value(|w| local.encode_value(w));
@@ -511,7 +511,7 @@ fn srv6_sid_nlri_two_sid_information_rejected() {
             value: vec![0x20; 16],
         };
         info1.encode(&mut w).unwrap();
-        // Second 518 — duplicates the mandatory TLV.
+        // Second 518 - duplicates the mandatory TLV.
         let info2 = Tlv {
             ty: tlv_type::SRV6_SID_INFORMATION,
             value: vec![0x21; 16],
@@ -530,9 +530,9 @@ fn srv6_sid_nlri_two_sid_information_rejected() {
 
 #[test]
 fn srv6_sid_nlri_malformed_518_length_rejected() {
-    // RFC 9514 §6.1 fixes the SRv6 SID Information TLV length at 16
+    // RFC 9514 section 6.1 fixes the SRv6 SID Information TLV length at 16
     // (a single 128-bit SRv6 SID). A TLV 518 with any other length
-    // is malformed — it falls through to `Unknown` in the descriptor
+    // is malformed - it falls through to `Unknown` in the descriptor
     // stream, so the "exactly one 518" structural check fails.
     let local = NodeDescriptor::new(vec![NodeDescriptorSubTlv::As(64512)]);
     let local_bytes = encode_descriptor_value(|w| local.encode_value(w));
@@ -544,7 +544,7 @@ fn srv6_sid_nlri_malformed_518_length_rejected() {
         w.put_u16_be(tlv_type::LOCAL_NODE_DESCRIPTOR).unwrap();
         w.put_u16_be(local_bytes.len() as u16).unwrap();
         w.put_bytes(&local_bytes).unwrap();
-        // 518 with a 4-byte value — wrong length per RFC 9514 §6.1.
+        // 518 with a 4-byte value - wrong length per RFC 9514 section 6.1.
         let bad_info = Tlv {
             ty: tlv_type::SRV6_SID_INFORMATION,
             value: vec![0xde, 0xad, 0xbe, 0xef],
@@ -591,7 +591,7 @@ fn srv6_sid_descriptor_subtlv_round_trip() {
 
 #[test]
 fn truncated_header_rejected() {
-    // 3 bytes — not even enough for the 4-byte NLRI header.
+    // 3 bytes - not even enough for the 4-byte NLRI header.
     assert!(BgpLsNlri::decode(false, &[0, 1, 2]).is_none());
 }
 
@@ -614,7 +614,7 @@ fn vpn_total_len_below_rd_size_rejected() {
     //
     // Byte 0 = 1 (is_vpn=true). NLRI Type = 0x05b1 = 1457 (unknown,
     // so the variant path is `Unknown`). Total NLRI Length = 5, which
-    // is < 8 — invalid for VPN.
+    // is < 8 - invalid for VPN.
     let bad = &[
         0x01, // is_vpn = true
         0x05, 0xb1, // NLRI Type = 1457 (unknown)
@@ -628,11 +628,11 @@ fn vpn_total_len_below_rd_size_rejected() {
 fn bad_descriptor_length_rejected() {
     // NLRI Type = 1 (Node), Total Length = 10. Value: Protocol-ID (1) +
     // Identifier (8) + Local Node Descriptor TLV header claims 4 bytes
-    // of value but only 1 byte follows. Decode must reject — the
+    // of value but only 1 byte follows. Decode must reject - the
     // truncated sub-TLV stream fails.
     let mut bad = vec![
         0x00, 0x01, // NLRI Type = Node
-        0x00, 0x0b, // Total NLRI Length = 11 (1 + 8 + 4 + 1 — wait)
+        0x00, 0x0b, // Total NLRI Length = 11 (1 + 8 + 4 + 1 - wait)
     ];
     // Rebuild: NLRI Type=1, Total=11. Value: 1 (proto-id) + 8 (id) + 4
     // (outer TLV header) + 2 (claimed value) but actual = 0.
@@ -683,7 +683,7 @@ fn protocol_id_round_trip() {
 
 #[test]
 fn bgp_ls_nlri_type_constants_match_iana() {
-    // RFC 7752 §3.3 Table 1 + RFC 9514 §3.
+    // RFC 7752 section 3.3 Table 1 + RFC 9514 section 3.
     assert_eq!(BgpLsNlriType::Node.to_u16(), 1);
     assert_eq!(BgpLsNlriType::Link.to_u16(), 2);
     assert_eq!(BgpLsNlriType::Ipv4Prefix.to_u16(), 3);
@@ -755,8 +755,8 @@ fn ipv6_link_descriptor_round_trip() {
 #[test]
 fn multi_topology_id_passthrough() {
     // MT-ID TLV value bytes are passed through verbatim by the codec
-    // — the codec does not unpack the 2-byte MT-IDs because the
-    // topology context lives in the projection (RFC 7752 §3.2.1.5).
+    // - the codec does not unpack the 2-byte MT-IDs because the
+    // topology context lives in the projection (RFC 7752 section 3.2.1.5).
     let local = NodeDescriptor::new(vec![
         NodeDescriptorSubTlv::As(64512),
         NodeDescriptorSubTlv::IgpRouterId(vec![1, 2, 3, 4]),
@@ -803,18 +803,18 @@ fn descriptor_accessors_return_the_right_subtlvs() {
     assert_eq!(local.igp_router_id(), Some(&[1u8, 2, 3, 4][..]));
 }
 
-// ===== RFC 9086 §3 Egress Peer Engineering Node Descriptor sub-TLV tests =====
+// ===== RFC 9086 section 3 Egress Peer Engineering Node Descriptor sub-TLV
+// tests =====
 //
-// RFC 9086 §3.1 / §3.2 define two new Node Descriptor sub-TLVs for
-// BGP-LS Link NLRIs that describe a BGP peering session (Protocol-ID
-// = Bgp). The codec carries them as `BgpRouterId` (TLV 516) and
-// `BgpConfederationMember` (TLV 517); both are 4-byte unsigned
-// integers, so they share the same wire shape as the base RFC 7752
-// fixed-width descriptors.
+// RFC 9086 section 3.1 / section 3.2 define two new Node Descriptor sub-TLVs
+// for BGP-LS Link NLRIs that describe a BGP peering session (Protocol-ID =
+// Bgp). The codec carries them as `BgpRouterId` (TLV 516) and
+// `BgpConfederationMember` (TLV 517); both are 4-byte unsigned integers, so
+// they share the same wire shape as the base RFC 7752 fixed-width descriptors.
 
 #[test]
 fn bgp_router_id_subtlv_round_trip() {
-    // RFC 9086 §3.1: TLV 516, 4-byte BGP Router-ID (RFC 6286 §4).
+    // RFC 9086 section 3.1: TLV 516, 4-byte BGP Router-ID (RFC 6286 section 4).
     let s = NodeDescriptorSubTlv::BgpRouterId(0x0102_0304);
     assert_eq!(s.ty(), 516);
     assert_eq!(s.wire_len(), 4 + 4);
@@ -837,7 +837,8 @@ fn bgp_router_id_subtlv_round_trip() {
 
 #[test]
 fn bgp_confederation_member_subtlv_round_trip() {
-    // RFC 9086 §3.2: TLV 517, 4-byte Member-AS Number (RFC 5065 §4).
+    // RFC 9086 section 3.2: TLV 517, 4-byte Member-AS Number (RFC 5065 section
+    // 4).
     let s = NodeDescriptorSubTlv::BgpConfederationMember(64512);
     assert_eq!(s.ty(), 517);
     assert_eq!(s.wire_len(), 4 + 4);
@@ -857,7 +858,7 @@ fn bgp_confederation_member_subtlv_round_trip() {
 
 #[test]
 fn bgp_router_id_wrong_length_falls_through_to_unknown() {
-    // A 3-byte TLV 516 value is malformed — fall through to Unknown
+    // A 3-byte TLV 516 value is malformed - fall through to Unknown
     // so the stream still round-trips byte-for-byte.
     let raw = Tlv {
         ty: 516,
@@ -871,7 +872,7 @@ fn bgp_router_id_wrong_length_falls_through_to_unknown() {
 
 #[test]
 fn bgp_confederation_member_wrong_length_falls_through_to_unknown() {
-    // A 5-byte TLV 517 value is malformed — fall through to Unknown.
+    // A 5-byte TLV 517 value is malformed - fall through to Unknown.
     let raw = Tlv {
         ty: 517,
         value: vec![0u8; 5],
@@ -884,10 +885,10 @@ fn bgp_confederation_member_wrong_length_falls_through_to_unknown() {
 
 #[test]
 fn bgp_epe_link_nlri_round_trip() {
-    // RFC 9086 §3 / §4: a BGP-LS Link NLRI describing a BGP peering
-    // session. Protocol-ID = 7 (BGP), and the Local / Remote Node
-    // Descriptors carry the BGP Router-ID (516) and Member-AS
-    // Number (517) sub-TLVs instead of the OSPF-specific sub-TLVs.
+    // RFC 9086 section 3 / section 4: a BGP-LS Link NLRI describing a BGP
+    // peering session. Protocol-ID = 7 (BGP), and the Local / Remote Node
+    // Descriptors carry the BGP Router-ID (516) and Member-AS Number (517)
+    // sub-TLVs instead of the OSPF-specific sub-TLVs.
     let local = NodeDescriptor::new(vec![
         NodeDescriptorSubTlv::As(64512),
         NodeDescriptorSubTlv::BgpLsId(0x0102_0304),

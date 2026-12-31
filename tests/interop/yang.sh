@@ -9,7 +9,7 @@
 #   phase 3: the ietf-key-chain (RFC 8177) instance data validates
 #            (hmac-sha256 key; the always-valid send-accept lifetime).
 #   phase 4: a blake2s key is rejected in the key-chain view (no RFC 8177
-#            crypto-algorithm identity exists) — fail closed.
+#            crypto-algorithm identity exists) - fail closed.
 #
 # Skips gracefully when yanglint is absent or too old to parse the
 # dependency modules (mirrors the tcp_ao.sh capability probe).
@@ -63,7 +63,7 @@ for m in ietf-babel@2024-10-10.yang ietf-key-chain@2017-06-15.yang; do
         exit 0
     fi
 done
-echo "PASS: phase 1 — shipped ietf-babel + ietf-key-chain modules parse"
+echo "PASS: phase 1 - shipped ietf-babel + ietf-key-chain modules parse"
 
 cat >"$OUT/cfg.lr" <<'EOF'
 babel {
@@ -85,7 +85,7 @@ $YLP -i "$OUT/ietf-babel@2024-10-10.yang" -t config "$OUT/babel.xml" >/dev/null
 grep -q "babel:hmac-sha256" "$OUT/babel.xml"
 grep -q "babel:blake2s" "$OUT/babel.xml"
 grep -q "b25l" "$OUT/babel.xml" # base64("one")
-echo "PASS: phase 2 — ietf-babel instance data validates (libyang)"
+echo "PASS: phase 2 - ietf-babel instance data validates (libyang)"
 
 # --- phase 3: ietf-key-chain instance data validates ---
 "$BIN" yang render "$OUT/cfg.lr" --model keychain >"$OUT/kc.xml" 2>"$OUT/kc.err" \
@@ -107,13 +107,13 @@ EOF
 $YLP -i "$OUT/ietf-key-chain@2017-06-15.yang" -t config "$OUT/kc.xml" >/dev/null
 grep -q "key-chain:hmac-sha-256" "$OUT/kc.xml"
 grep -q "send-accept-lifetime" "$OUT/kc.xml"
-echo "PASS: phase 3 — ietf-key-chain instance data validates (libyang)"
+echo "PASS: phase 3 - ietf-key-chain instance data validates (libyang)"
 
 # --- phase 4: blake2s is a hard error in the key-chain view ---
 if ! grep -qi "blake2s\|crypto-algorithm" "$OUT/kc.err"; then
     echo "FAIL: blake2s rejection did not explain itself"
     exit 1
 fi
-echo "PASS: phase 4 — blake2s keys fail closed in the key-chain view"
+echo "PASS: phase 4 - blake2s keys fail closed in the key-chain view"
 
 echo "== YANG surface gate complete: 9647 + 8177 instance data is libyang-clean =="

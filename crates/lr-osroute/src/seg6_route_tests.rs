@@ -2,7 +2,7 @@ use super::*;
 use core::str::FromStr;
 use lr_srv6::Sid;
 
-/// A `Seg6Netlink` with no live socket — enough to exercise
+/// A `Seg6Netlink` with no live socket - enough to exercise
 /// `build_request`, which only touches `seq`/`pid` (never `fd`).
 fn test_netlink() -> Seg6Netlink {
     Seg6Netlink {
@@ -86,14 +86,14 @@ fn seg6_route_build_request_shape() {
     // The SRH attribute payload is: 4-byte mode + SRH bytes.
     let mode = u32::from_ne_bytes([srh_attr[0], srh_attr[1], srh_attr[2], srh_attr[3]]);
     assert_eq!(mode, SEG6_IPTUN_MODE_ENCAP);
-    // The SRH starts at offset 4 — verify the routing type byte.
+    // The SRH starts at offset 4 - verify the routing type byte.
     assert_eq!(srh_attr[4 + 2], lr_srv6::SRH_ROUTING_TYPE);
 }
 
 #[test]
 fn seg6_route_srh_payload_matches_iproute2_wire_order() {
     // Byte-level iproute2/kernel parity for the SEG6_IPTUNNEL_SRH
-    // payload (issue #101, RFC 8754 §2). `ip -6 route add ...
+    // payload (issue #101, RFC 8754 section 2). `ip -6 route add ...
     // encap seg6 mode encap segs fcbb:bb00::1,fcbb:bb01::1` has
     // iproute2's parse_encap_seg6 REVERSE the user-given visit order
     // into the wire list: Segment List[0] carries the LAST segment of
@@ -101,7 +101,7 @@ fn seg6_route_srh_payload_matches_iproute2_wire_order() {
     // kernel's seg6_do_srh then arms the outer DA from
     // segments[segments_left] of the WIRE list. A payload emitted in
     // visit order is read by the kernel as "go straight to the final
-    // segment" — every intermediate hop skipped.
+    // segment" - every intermediate hop skipped.
     let first = Sid::from_str("fcbb:bb00:0:0:0:0:0:1").unwrap();
     let last = Sid::from_str("fcbb:bb01:0:0:0:0:0:1").unwrap();
     let srh = Srh::new(vec![first, last]).unwrap();
@@ -117,9 +117,12 @@ fn seg6_route_srh_payload_matches_iproute2_wire_order() {
     let srh_bytes = &srh_attr[4..];
     // Fixed header: routing type 4, SL = n-1 = 1, Last Entry = 1.
     assert_eq!(srh_bytes[2], lr_srv6::SRH_ROUTING_TYPE);
-    assert_eq!(srh_bytes[3], 1, "Segments Left = n - 1 (RFC 8754 §4.1)");
+    assert_eq!(
+        srh_bytes[3], 1,
+        "Segments Left = n - 1 (RFC 8754 section 4.1)"
+    );
     assert_eq!(srh_bytes[4], 1, "Last Entry = n - 1");
-    // The wire list: [last, first] — RFC 8754 §2.
+    // The wire list: [last, first] - RFC 8754 section 2.
     assert_eq!(
         &srh_bytes[8..24],
         last.as_bytes(),
@@ -169,15 +172,15 @@ fn seg6local_route_build_request_shape() {
     // Family / prefix length.
     assert_eq!(req[16], AF_INET6 as u8);
     assert_eq!(req[17], 128, "seg6local SIDs are always /128");
-    // RT_TABLE_LOCAL — seg6local routes live in the local table.
+    // RT_TABLE_LOCAL - seg6local routes live in the local table.
     assert_eq!(req[20], RT_TABLE_LOCAL);
     // RTA_DST = the SID's 16 bytes.
     let dst = find_attr(&req, RTA_DST).unwrap();
     assert_eq!(dst.len(), 16);
     assert_eq!(dst, sid.as_bytes());
-    // RTA_ENCAP_TYPE = LWTUNNEL_ENCAP_SEG6_LOCAL — the kernel's
+    // RTA_ENCAP_TYPE = LWTUNNEL_ENCAP_SEG6_LOCAL - the kernel's
     // uapi value is 7 (6 in that position is LWTUNNEL_ENCAP_BPF,
-    // whose parser rejects SEG6_LOCAL_ACTION with EINVAL — the
+    // whose parser rejects SEG6_LOCAL_ACTION with EINVAL - the
     // run-36153545939 failure).
     assert_eq!(LWTUNNEL_ENCAP_SEG6_LOCAL, 7);
     let encap_type = find_attr(&req, RTA_ENCAP_TYPE).unwrap();
@@ -187,8 +190,8 @@ fn seg6local_route_build_request_shape() {
     );
     // The SEG6_LOCAL_ACTION attribute lives directly inside
     // RTA_ENCAP (not nested inside another attribute), with a
-    // 4-byte u32 payload = the KERNEL action code (End: IANA 1 →
-    // kernel 1; the identity ONLY for End — see
+    // 4-byte u32 payload = the KERNEL action code (End: IANA 1 ->
+    // kernel 1; the identity ONLY for End - see
     // seg6local_end_x_encodes_the_kernel_action_code).
     let encap = find_attr(&req, RTA_ENCAP).unwrap();
     let action_attr = find_encap_attr(encap, SEG6LOCAL_ACTION).unwrap();
@@ -223,13 +226,13 @@ fn seg6local_request_matches_iproute2_wire() {
     //
     // Attribute ORDER differs (iproute2 emits DST, ENCAP,
     // ENCAP_TYPE, OIF; this builder emits DST, OIF, ENCAP_TYPE,
-    // ENCAP — the kernel's nla parser is order-insensitive) and
+    // ENCAP - the kernel's nla parser is order-insensitive) and
     // the flags differ by design (iproute2 `add` requests
     // CREATE|EXCL 0x0605; this builder requests CREATE|REPLACE
-    // 0x0505 so a re-install over an existing row replaces it —
-    // the same choice mpls_route makes). Everything else — the
+    // 0x0505 so a re-install over an existing row replaces it -
+    // the same choice mpls_route makes). Everything else - the
     // 76-byte length, the rtmsg, every attribute's type, length
-    // and payload — must match exactly.
+    // and payload - must match exactly.
     //
     // The expected buffer is built with `to_ne_bytes` for every
     // multi-byte netlink/NLA field (not hardcoded raw bytes) so the
@@ -314,14 +317,14 @@ fn seg6local_request_matches_iproute2_wire() {
     assert_eq!(
         req, expected,
         "seg6local wire bytes drifted from the \
-             iproute2-verified form — check LWTUNNEL_ENCAP_SEG6_LOCAL, the \
+             iproute2-verified form - check LWTUNNEL_ENCAP_SEG6_LOCAL, the \
              SEG6_LOCAL_* attribute numbers and the ACTION translation"
     );
 }
 
 #[test]
 fn seg6local_end_x_encodes_the_kernel_action_code() {
-    // End.X is IANA 5 but SEG6_LOCAL_ACTION_END_X is 2 — the two
+    // End.X is IANA 5 but SEG6_LOCAL_ACTION_END_X is 2 - the two
     // registries deliberately differ, and conflating them encodes
     // a different behavior than the caller asked for.
     assert_eq!(Behavior::EndX.wire_value(), 5);
@@ -341,7 +344,7 @@ fn seg6local_end_x_encodes_the_kernel_action_code() {
         action_attr[2],
         action_attr[3],
     ]);
-    assert_eq!(action, 2, "SEG6_LOCAL_ACTION_END_X — kernel numbering");
+    assert_eq!(action, 2, "SEG6_LOCAL_ACTION_END_X - kernel numbering");
 }
 
 #[test]
@@ -364,7 +367,7 @@ fn seg6local_rejects_stray_parameters() {
 
 #[test]
 fn seg6local_rejects_missing_required_parameters() {
-    // End.X mandates NH6 in the kernel's descriptor — an End.X
+    // End.X mandates NH6 in the kernel's descriptor - an End.X
     // route without it would install nothing and EINVAL at the
     // kernel instead.
     let sid = Sid::from_str("fcbb:bb00::1").unwrap();
@@ -383,11 +386,11 @@ fn seg6local_rejects_missing_required_parameters() {
 #[test]
 fn seg6local_rejects_kernel_unimplemented_behaviors() {
     // Flavor variants (End.PSP etc.) have no seg6_action_table
-    // descriptor — encoding them would be a guaranteed EINVAL.
+    // descriptor - encoding them would be a guaranteed EINVAL.
     // End.BM (IANA 15) maps to kernel action 11, but the kernel's
     // `seg6_action_table` has NO entry at action 11 (the kernel
     // implements End.B6/End.B6.Encaps/End.BPF/End.DT4/End.DT6/End.DT46
-    // but NOT End.BM) — encoding it would be a guaranteed EINVAL.
+    // but NOT End.BM) - encoding it would be a guaranteed EINVAL.
     // End.DX2V (IANA 22) is similarly absent from the kernel table.
     let sid = Sid::from_str("fcbb:bb00::1").unwrap();
     for behavior in [
@@ -412,9 +415,9 @@ fn seg6local_rejects_kernel_unimplemented_behaviors() {
 fn seg6local_end_dt4_encodes_vrftable_parameter() {
     // End.DT4 (IANA 19) maps to kernel action 8 and requires the
     // SEG6_LOCAL_VRFTABLE parameter (uapi 9). The kernel's
-    // `seg6_action_table` entry for End.DT4 — added in commit
+    // `seg6_action_table` entry for End.DT4 - added in commit
     // 664d6f86868b ("seg6: add support for the SRv6 End.DT4
-    // behavior") — sets `.attrs = SEG6_F_ATTR(SEG6_LOCAL_VRFTABLE)`,
+    // behavior") - sets `.attrs = SEG6_F_ATTR(SEG6_LOCAL_VRFTABLE)`,
     // so emitting SEG6_LOCAL_TABLE (uapi 3) instead would be a
     // guaranteed EINVAL on a real kernel.
     let sid = Sid::from_str("fcbb:bb00::1").unwrap();
@@ -427,10 +430,10 @@ fn seg6local_end_dt4_encodes_vrftable_parameter() {
     let vrf_attr = find_encap_attr(encap, SEG6_LOCAL_VRFTABLE).unwrap();
     assert_eq!(vrf_attr.len(), 4, "SEG6_LOCAL_VRFTABLE is a u32");
     assert_eq!(u32::from_ne_bytes(vrf_attr.try_into().unwrap()), 100);
-    // End.DT4: IANA 19 → SEG6_LOCAL_ACTION_END_DT4 (8).
+    // End.DT4: IANA 19 -> SEG6_LOCAL_ACTION_END_DT4 (8).
     let action_attr = find_encap_attr(encap, SEG6LOCAL_ACTION).unwrap();
     assert_eq!(u32::from_ne_bytes(action_attr.try_into().unwrap()), 8);
-    // SEG6_LOCAL_TABLE (type 3) MUST be absent — the End.DT4
+    // SEG6_LOCAL_TABLE (type 3) MUST be absent - the End.DT4
     // descriptor rejects a stray `table` parameter with EINVAL.
     assert!(
         find_encap_attr(encap, SEG6_LOCAL_TABLE).is_none(),
@@ -440,7 +443,7 @@ fn seg6local_end_dt4_encodes_vrftable_parameter() {
 
 #[test]
 fn seg6local_end_dt4_requires_vrftable_parameter() {
-    // The End.DT4 descriptor requires VRFTABLE — an End.DT4 route
+    // The End.DT4 descriptor requires VRFTABLE - an End.DT4 route
     // without it would install nothing and EINVAL at the kernel
     // instead.
     let sid = Sid::from_str("fcbb:bb00::1").unwrap();
@@ -494,7 +497,7 @@ fn seg6local_end_dt46_encodes_vrftable_parameter() {
     let vrf_attr = find_encap_attr(encap, SEG6_LOCAL_VRFTABLE).unwrap();
     assert_eq!(vrf_attr.len(), 4, "SEG6_LOCAL_VRFTABLE is a u32");
     assert_eq!(u32::from_ne_bytes(vrf_attr.try_into().unwrap()), 200);
-    // End.DT46: IANA 20 → SEG6_LOCAL_ACTION_END_DT46 (16).
+    // End.DT46: IANA 20 -> SEG6_LOCAL_ACTION_END_DT46 (16).
     let action_attr = find_encap_attr(encap, SEG6LOCAL_ACTION).unwrap();
     assert_eq!(u32::from_ne_bytes(action_attr.try_into().unwrap()), 16);
     // SEG6_LOCAL_TABLE (type 3) MUST be absent.
@@ -525,7 +528,7 @@ fn seg6local_end_dt46_requires_vrftable_parameter() {
 #[test]
 fn seg6local_end_b6_insert_encodes_srh_parameter() {
     // End.B6.Insert (IANA 13) maps to kernel action 9 and requires
-    // the SEG6_LOCAL_SRH parameter (uapi 2) — the SRv6 Routing
+    // the SEG6_LOCAL_SRH parameter (uapi 2) - the SRv6 Routing
     // Header the endpoint inserts into the packet. The kernel's
     // `seg6_action_table` entry for action 9 sets
     // `.attrs = SEG6_F_ATTR(SEG6_LOCAL_SRH)`.
@@ -540,8 +543,8 @@ fn seg6local_end_b6_insert_encodes_srh_parameter() {
     let encap = find_attr(&req, RTA_ENCAP).unwrap();
     assert_eq!(SEG6_LOCAL_SRH, 2, "uapi enum order: SRH is 2");
     let srh_attr = find_encap_attr(encap, SEG6_LOCAL_SRH).unwrap();
-    // The SEG6_LOCAL_SRH payload is the bare SRH bytes (RFC 8754 §2
-    // wire form) — no mode prefix, no IPv6 outer header, just the
+    // The SEG6_LOCAL_SRH payload is the bare SRH bytes (RFC 8754 section 2
+    // wire form) - no mode prefix, no IPv6 outer header, just the
     // SRH itself. The `seg6` encap form prepends a 4-byte mode
     // u32; this attribute does not.
     let expected_srh = srh.encode_vec().unwrap();
@@ -550,14 +553,14 @@ fn seg6local_end_b6_insert_encodes_srh_parameter() {
         &expected_srh[..],
         "SEG6_LOCAL_SRH payload must be the bare SRH wire bytes"
     );
-    // End.B6.Insert: IANA 13 → SEG6_LOCAL_ACTION_END_B6 (9).
+    // End.B6.Insert: IANA 13 -> SEG6_LOCAL_ACTION_END_B6 (9).
     let action_attr = find_encap_attr(encap, SEG6LOCAL_ACTION).unwrap();
     assert_eq!(u32::from_ne_bytes(action_attr.try_into().unwrap()), 9);
 }
 
 #[test]
 fn seg6local_end_b6_insert_requires_srh_parameter() {
-    // The End.B6.Insert descriptor requires SRH — an End.B6.Insert
+    // The End.B6.Insert descriptor requires SRH - an End.B6.Insert
     // route without it would install nothing and EINVAL at the
     // kernel instead.
     let sid = Sid::from_str("fcbb:bb00::1").unwrap();
@@ -576,7 +579,7 @@ fn seg6local_end_b6_insert_requires_srh_parameter() {
 #[test]
 fn seg6local_end_b6_encaps_encodes_srh_parameter() {
     // End.B6.Encaps (IANA 14) maps to kernel action 10 and requires
-    // the SEG6_LOCAL_SRH parameter (uapi 2) — the SRv6 Routing
+    // the SEG6_LOCAL_SRH parameter (uapi 2) - the SRv6 Routing
     // Header the endpoint wraps the packet with. Same parameter
     // contract as End.B6.Insert; the kernel additionally reserves
     // headroom for the outer IPv6 header on this action, but that
@@ -596,7 +599,7 @@ fn seg6local_end_b6_encaps_encodes_srh_parameter() {
         &expected_srh[..],
         "SEG6_LOCAL_SRH payload must be the bare SRH wire bytes"
     );
-    // End.B6.Encaps: IANA 14 → SEG6_LOCAL_ACTION_END_B6_ENCAP (10).
+    // End.B6.Encaps: IANA 14 -> SEG6_LOCAL_ACTION_END_B6_ENCAP (10).
     let action_attr = find_encap_attr(encap, SEG6LOCAL_ACTION).unwrap();
     assert_eq!(u32::from_ne_bytes(action_attr.try_into().unwrap()), 10);
 }
@@ -618,7 +621,7 @@ fn seg6local_end_b6_encaps_requires_srh_parameter() {
 
 #[test]
 fn seg6local_end_b6_insert_rejects_stray_table_parameter() {
-    // End.B6.Insert's descriptor accepts ONLY the SRH parameter — a
+    // End.B6.Insert's descriptor accepts ONLY the SRH parameter - a
     // route that also sets `table` would EINVAL on the kernel.
     let sid = Sid::from_str("fcbb:bb00::1").unwrap();
     let seg1 = Sid::from_str("fcbb:bb01::1").unwrap();
@@ -651,7 +654,7 @@ fn seg6local_route_attaches_nh4_for_end_dx4() {
     assert_eq!(SEG6_LOCAL_NH4, 4);
     let nh4_attr = find_encap_attr(encap, SEG6_LOCAL_NH4).unwrap();
     assert_eq!(nh4_attr, &nh4);
-    // End.DX4: IANA 17 → SEG6_LOCAL_ACTION_END_DX4 (6).
+    // End.DX4: IANA 17 -> SEG6_LOCAL_ACTION_END_DX4 (6).
     let action_attr = find_encap_attr(encap, SEG6LOCAL_ACTION).unwrap();
     assert_eq!(u32::from_ne_bytes(action_attr.try_into().unwrap()), 6);
 }
@@ -668,7 +671,7 @@ fn seg6local_route_attaches_nh6_for_end_dx6() {
     assert_eq!(SEG6_LOCAL_NH6, 5);
     let nh6_attr = find_encap_attr(encap, SEG6_LOCAL_NH6).unwrap();
     assert_eq!(nh6_attr, &nh6);
-    // End.DX6: IANA 16 → SEG6_LOCAL_ACTION_END_DX6 (5).
+    // End.DX6: IANA 16 -> SEG6_LOCAL_ACTION_END_DX6 (5).
     let action_attr = find_encap_attr(encap, SEG6LOCAL_ACTION).unwrap();
     assert_eq!(u32::from_ne_bytes(action_attr.try_into().unwrap()), 5);
 }
@@ -678,7 +681,7 @@ fn seg6local_end_dt6_requires_exactly_one_lookup_selector() {
     // Linux 6.6 `seg6_action_table[SEG6_LOCAL_ACTION_END_DT6]`
     // (CONFIG_NET_L3_MASTER_DEV) lists BOTH table and vrftable as
     // optional attributes and `seg6_end_dt6_build` then demands
-    // exactly one — "table or vrftable must be specified" — failing
+    // exactly one - "table or vrftable must be specified" - failing
     // when both are absent and when both are present. The encoder
     // surfaces that contract locally instead of a kernel round trip.
     let sid = Sid::from_str("fcbb:bb00::1").unwrap();
@@ -757,12 +760,12 @@ fn seg6local_route_attaches_table_for_end_dt6() {
         .unwrap();
     let encap = find_attr(&req, RTA_ENCAP).unwrap();
     // SEG6_LOCAL_TABLE is kernel uapi type 3 (the enum order is
-    // UNSPEC, ACTION, SRH, TABLE, NH4, NH6, IIF, OIF, …).
+    // UNSPEC, ACTION, SRH, TABLE, NH4, NH6, IIF, OIF, ...).
     assert_eq!(SEG6_LOCAL_TABLE, 3);
     let table_attr = find_encap_attr(encap, SEG6_LOCAL_TABLE).unwrap();
     let table = u32::from_ne_bytes([table_attr[0], table_attr[1], table_attr[2], table_attr[3]]);
     assert_eq!(table, 100);
-    // End.DT6: IANA 18 → SEG6_LOCAL_ACTION_END_DT6 (7).
+    // End.DT6: IANA 18 -> SEG6_LOCAL_ACTION_END_DT6 (7).
     let action_attr = find_encap_attr(encap, SEG6LOCAL_ACTION).unwrap();
     assert_eq!(u32::from_ne_bytes(action_attr.try_into().unwrap()), 7);
 }
@@ -792,7 +795,7 @@ fn seg6local_route_emits_rta_oif_for_the_egress_device() {
 fn rta_encap_carries_the_nested_flag_and_u16_encap_type() {
     // iproute2's rta_nest() marks RTA_ENCAP with NLA_F_NESTED and
     // sends RTA_ENCAP_TYPE as the policy's NLA_U16 (two-byte
-    // payload) — the canonical wire form the kernel's nested
+    // payload) - the canonical wire form the kernel's nested
     // parsers are written against.
     let sid = Sid::from_str("fcbb:bb00::1").unwrap();
     let route = Seg6LocalRoute::new(sid, Behavior::End).with_if_index(1);
@@ -927,7 +930,7 @@ fn extack_msg_handles_uncapped_echo() {
 fn add_flags_never_set_the_excl_bit() {
     // NLM_F_ACK_TLVS == NLM_F_EXCL == 0x200: the extack request
     // belongs on the SOCKET (NETLINK_EXT_ACK), never in the
-    // message flags — 0x200 on a route add silently demands
+    // message flags - 0x200 on a route add silently demands
     // exclusivity (run 36147424519's re-install EEXIST).
     assert_eq!(ADD_ROUTE_FLAGS & 0x200, 0, "adds must not set EXCL");
     assert_eq!(DEL_ROUTE_FLAGS & 0x200, 0, "deletes must not set EXCL");
@@ -984,7 +987,7 @@ fn check_ack_returns_error_on_nonzero_errno() {
 
 #[test]
 fn seg6_route_helpers_are_idempotent() {
-    // Build the same route twice — the requests should be byte-
+    // Build the same route twice - the requests should be byte-
     // identical (modulo the netlink sequence number).
     let sid1 = Sid::from_str("fcbb:bb00::1").unwrap();
     let sid2 = Sid::from_str("fcbb:bb01::1").unwrap();

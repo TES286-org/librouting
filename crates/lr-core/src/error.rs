@@ -310,7 +310,7 @@ pub enum FfiError {
     InvalidHandle,
     BadUtf8,
     PanicCaught,
-    /// SRv6 codec (SRH) encode/decode failure — mirrors `LrError::Codec`
+    /// SRv6 codec (SRH) encode/decode failure - mirrors `LrError::Codec`
     /// on the C ABI surface.
     Codec,
 }

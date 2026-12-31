@@ -3,10 +3,10 @@
 //!
 //! A ROA is a cryptographically signed statement that "AS X is authorized
 //! to originate prefix P, and the longest allowed sub-prefix of P is
-//! `max_length` bits long". RFC 6482 §3 defines the structure; RFC 6811
-//! §2 defines the validation algorithm applied here.
+//! `max_length` bits long". RFC 6482 section 3 defines the structure; RFC 6811
+//! section 2 defines the validation algorithm applied here.
 //!
-//! # Validation algorithm (RFC 6811 §2)
+//! # Validation algorithm (RFC 6811 section 2)
 //!
 //! Given a route `(prefix, origin_as)`:
 //!
@@ -20,8 +20,8 @@
 //!
 //! # Lookup structure
 //!
-//! The entries live in a flat, sorted `Vec<RoaEntry>` — the canonical
-//! store used by dumps, equality and determinism — while a
+//! The entries live in a flat, sorted `Vec<RoaEntry>` - the canonical
+//! store used by dumps, equality and determinism - while a
 //! path-compressed prefix trie ([`roa_trie::RoaTrie`]) indexes them by
 //! normalized prefix. `validate` walks the trie
 //! from the root following the route's bits: every trie node on that
@@ -31,7 +31,7 @@
 //!
 //! # Thread safety
 //!
-//! `RoaTable` is `Send + Sync` — `RoaEntry` is `Copy` and both the
+//! `RoaTable` is `Send + Sync` - `RoaEntry` is `Copy` and both the
 //! backing `Vec` and the trie index are read-only after construction.
 
 use core::str::FromStr;
@@ -43,21 +43,21 @@ use lr_core::addr::{Asn, Prefix};
 /// the origin AS may announce, and the origin AS itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RoaEntry {
-    /// Authorized prefix (RFC 6482 §3.1).
+    /// Authorized prefix (RFC 6482 section 3.1).
     pub prefix: Prefix,
     /// Maximum authorized prefix length. `max_length >= prefix.prefix_len`
     /// and bounded by the address family width (32 for v4, 128 for v6).
     /// When equal to `prefix.prefix_len` only the exact prefix is
     /// authorized.
     pub max_length: u8,
-    /// Authorized origin AS (RFC 6482 §3.2). AS 0 marks a ROA for the
-    /// "blackhole" range (RFC 6483 §4); it does not match any real AS.
+    /// Authorized origin AS (RFC 6482 section 3.2). AS 0 marks a ROA for the
+    /// "blackhole" range (RFC 6483 section 4); it does not match any real AS.
     pub asn: Asn,
 }
 
 impl RoaEntry {
     /// Build a ROA entry with `max_length = prefix.prefix_len` (only
-    /// the exact prefix is authorized — the common /24 case).
+    /// the exact prefix is authorized - the common /24 case).
     pub fn exact(prefix: Prefix, asn: Asn) -> Self {
         let max_length = prefix.prefix_len;
         Self {
@@ -68,7 +68,7 @@ impl RoaEntry {
     }
 
     /// Build a ROA entry with an explicit `max_length`. The constructor
-    /// enforces `max_length >= prefix.prefix_len` (RFC 6482 §3.3 — a
+    /// enforces `max_length >= prefix.prefix_len` (RFC 6482 section 3.3 - a
     /// ROA with `maxLength < prefix length` is malformed and never
     /// matches; we treat that as a build error here).
     pub fn with_max_length(prefix: Prefix, max_length: u8, asn: Asn) -> Result<Self, RoaError> {
@@ -93,12 +93,12 @@ impl RoaEntry {
     }
 }
 
-/// Validation outcome per RFC 6811 §2: `Valid`, `NotFound`, `Invalid`.
+/// Validation outcome per RFC 6811 section 2: `Valid`, `NotFound`, `Invalid`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RoaState {
     /// At least one ROA matches `(prefix, origin_as)` and authorizes it.
     Valid,
-    /// No ROA covers the prefix — PVS has no opinion.
+    /// No ROA covers the prefix - PVS has no opinion.
     NotFound,
     /// Some ROA covers the prefix but none authorizes `(prefix, origin_as)`,
     /// or the route's prefix length exceeds every matching ROA's
@@ -107,7 +107,7 @@ pub enum RoaState {
 }
 
 impl RoaState {
-    /// Lowercase RFC 6811 name (`valid`, `not-found`, `invalid`) — used by
+    /// Lowercase RFC 6811 name (`valid`, `not-found`, `invalid`) - used by
     /// the filter DSL (`roa.state == "valid"`) and operational output.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -118,7 +118,7 @@ impl RoaState {
     }
 
     /// Same as [`as_str`] but with the BIRD `roa_check` casing
-    /// (`RTE_VALID`, `RTE_UNKNOWN`, `RTE_INVALID`) — used in interop
+    /// (`RTE_VALID`, `RTE_UNKNOWN`, `RTE_INVALID`) - used in interop
     /// diagnostic strings to match BIRD's `show route` output.
     pub fn as_bird_str(self) -> &'static str {
         match self {
@@ -129,12 +129,12 @@ impl RoaState {
     }
 }
 
-/// Error variants for ROA construction. None of these are recoverable —
+/// Error variants for ROA construction. None of these are recoverable -
 /// they always mean a malformed configuration that the daemon should
 /// reject at startup (`fail closed`).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RoaError {
-    #[error("max_length {max_length} < prefix length {prefix_len} (RFC 6482 §3.3)")]
+    #[error("max_length {max_length} < prefix length {prefix_len} (RFC 6482 section 3.3)")]
     MaxLengthBelowPrefix { prefix_len: u8, max_length: u8 },
     #[error("max_length {max_length} exceeds the family width {family_max}")]
     MaxLengthAboveFamily { max_length: u8, family_max: u8 },
@@ -164,13 +164,13 @@ impl PartialEq for RoaTable {
 impl Eq for RoaTable {}
 
 impl RoaTable {
-    /// Empty table — every validation returns `NotFound`.
+    /// Empty table - every validation returns `NotFound`.
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Build a table from an entry list. Entries are deduplicated and
-    /// sorted so the same set always produces the same table — the
+    /// sorted so the same set always produces the same table - the
     /// [`crate::roa_store::RoaStore`] snapshot path uses this to make
     /// reloads byte-deterministic. The RFC 6482 per-entry invariants
     /// are *not* re-checked here (each entry is assumed to have been
@@ -194,15 +194,15 @@ impl RoaTable {
         self.entries.is_empty()
     }
 
-    /// Read-only access to the entries — used by tooling that wants
+    /// Read-only access to the entries - used by tooling that wants
     /// to dump the table (e.g. `lr roa list`).
     pub fn entries(&self) -> &[RoaEntry] {
         &self.entries
     }
 
-    /// Validate `(prefix, origin_as)` per RFC 6811 §2. A `None`
+    /// Validate `(prefix, origin_as)` per RFC 6811 section 2. A `None`
     /// `origin_as` (no AS_PATH, e.g. locally originated routes)
-    /// returns `NotFound` — a route without an origin AS is not
+    /// returns `NotFound` - a route without an origin AS is not
     /// covered by any ROA.
     ///
     /// The trie walk visits every covering ROA (those whose prefix
@@ -230,7 +230,7 @@ impl RoaTable {
 }
 
 /// Builder for [`RoaTable`] that enforces the RFC 6482 invariants at
-/// insertion time (max_length ≥ prefix length, max_length ≤ family
+/// insertion time (max_length >= prefix length, max_length <= family
 /// width, well-formed prefix). Failures are surfaced immediately so
 /// the daemon can fail-closed at startup.
 #[derive(Debug, Default)]
@@ -324,12 +324,12 @@ mod tests {
         let mut b = RoaTableBuilder::new();
         b.add("203.0.113.0/24", Some(26), 64512).unwrap();
         let t = b.build();
-        // /25 — authorized (≤ max_length 26)
+        // /25 - authorized (<= max_length 26)
         assert_eq!(
             t.validate(&p4([203, 0, 113, 128], 25), Some(Asn(64512))),
             RoaState::Valid
         );
-        // /27 — too specific (> max_length 26)
+        // /27 - too specific (> max_length 26)
         assert_eq!(
             t.validate(&p4([203, 0, 113, 0], 27), Some(Asn(64512))),
             RoaState::Invalid
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn local_origin_no_origin_as_returns_not_found() {
-        // Routes with no AS_PATH have no origin AS — RFC 6811 §2 says
+        // Routes with no AS_PATH have no origin AS - RFC 6811 section 2 says
         // no ROA covers them.
         let mut b = RoaTableBuilder::new();
         b.add("203.0.113.0/24", None, 64512).unwrap();
@@ -380,7 +380,7 @@ mod tests {
             40,
         );
         assert_eq!(t.validate(&covered, Some(Asn(64512))), RoaState::Valid);
-        // Same prefix, wrong origin → Invalid (covered, not authorized)
+        // Same prefix, wrong origin -> Invalid (covered, not authorized)
         assert_eq!(t.validate(&covered, Some(Asn(64513))), RoaState::Invalid);
     }
 
@@ -408,7 +408,7 @@ mod tests {
     fn multiple_roas_match_wins() {
         // Two ROAs cover 203.0.113.0/24: AS 64512 (exact) and
         // AS 64513 (max_length 26). A route from AS 64512 should be
-        // Valid — one matches even though the other would reject.
+        // Valid - one matches even though the other would reject.
         let mut b = RoaTableBuilder::new();
         b.add("203.0.113.0/24", None, 64512).unwrap();
         b.add("203.0.113.0/24", Some(26), 64513).unwrap();
@@ -417,7 +417,7 @@ mod tests {
             t.validate(&p4([203, 0, 113, 0], 24), Some(Asn(64512))),
             RoaState::Valid
         );
-        // A third AS not in either ROA — Invalid.
+        // A third AS not in either ROA - Invalid.
         assert_eq!(
             t.validate(&p4([203, 0, 113, 0], 24), Some(Asn(64514))),
             RoaState::Invalid

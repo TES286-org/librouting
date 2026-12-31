@@ -1,4 +1,4 @@
-//! `lr-daemon --protocol ospf` with `[ospf] version = "v3"` — OSPFv3
+//! `lr-daemon --protocol ospf` with `[ospf] version = "v3"` - OSPFv3
 //! daemon mode (RFC 5340).
 //!
 //! The v3 counterpart of [`daemon_ospf`](crate::daemon_ospf): the same
@@ -6,88 +6,84 @@
 //! FSMs, per-area LSDBs, flooding and SPF; this module owns everything
 //! the embedder must supply), with the v3 specifics:
 //!
-//! - **Transport** — one raw IPv6 socket per configured interface
+//! - **Transport** - one raw IPv6 socket per configured interface
 //!   ([`lr_osroute::ospf_transport::OspfV6Transport`]), multicasting to
-//!   ff02::5 (RFC 5340 §4.2.1). No interface address is required: the
+//!   ff02::5 (RFC 5340 section 4.2.1). No interface address is required: the
 //!   source is the link-local address (`interface_v6_addrs`), which the
-//!   daemon also advertises in its Link-LSA (§4.4.3.4).
-//! - **Interface IDs** — the kernel ifindex (FRR convention). The
+//!   daemon also advertises in its Link-LSA (section 4.4.3.4).
+//! - **Interface IDs** - the kernel ifindex (FRR convention). The
 //!   neighbor's Interface ID comes from its Hello's Interface ID field,
 //!   which is exactly what our Router-LSA's p2p link descriptions need
-//!   (§A.4.3).
-//! - **Self-origination** — a Router-LSA per area (p2p links per Full
-//!   adjacency, or the RFC 5340 §4.4.3.2 transit links on broadcast
-//!   segments), a Link-LSA per interface (the §4.4.3.4 MUST, carrying
+//!   (section A.4.3).
+//! - **Self-origination** - a Router-LSA per area (p2p links per Full
+//!   adjacency, or the RFC 5340 section 4.4.3.2 transit links on broadcast
+//!   segments), a Link-LSA per interface (the section 4.4.3.4 MUST, carrying
 //!   the link-local address and the interface's global prefixes), and
 //!   the Intra-Area-Prefix-LSAs attaching the global prefixes to the
-//!   Router-LSA (§4.4.3.5) — plus, as the elected DR of a broadcast
-//!   segment, the Network-LSA (§4.4.3.3) and the network-referenced
+//!   Router-LSA (section 4.4.3.5) - plus, as the elected DR of a broadcast
+//!   segment, the Network-LSA (section 4.4.3.3) and the network-referenced
 //!   Intra-Area-Prefix-LSA carrying the segment's prefixes.
-//! - **Broadcast segments** — `network_type = "broadcast"` runs the
-//!   RFC 5340 §4.1.2 interface FSM over the RFC 2328 §9.4 election
-//!   (Router-ID identity, [`lr_ospf::interface::elect_v3`]): Waiting
-//!   → DR/BDR/DR-Other, Hello DR/BDR fields (§A.3.2), the §10.4
-//!   adjacency gate pushed through `set_ospf_dr_state`, the §12.4.2
-//!   (v3 §4.4.3.3) Network-LSA lifecycle and the §4.4.3.5
-//!   network-referenced prefix split (the DR advertises the segment's
-//!   prefixes; transit-reported interfaces stay out of the router's
-//!   own Intra-Area-Prefix-LSA).
-//! - **Checksum egress** — every packet's IPv6 upper-layer checksum is
+//! - **Broadcast segments** - `network_type = "broadcast"` runs the RFC 5340
+//!   section 4.1.2 interface FSM over the RFC 2328 section 9.4 election
+//!   (Router-ID identity, [`lr_ospf::interface::elect_v3`]): Waiting ->
+//!   DR/BDR/DR-Other, Hello DR/BDR fields (section A.3.2), the section 10.4
+//!   adjacency gate pushed through `set_ospf_dr_state`, the section 12.4.2 (v3
+//!   section 4.4.3.3) Network-LSA lifecycle and the section 4.4.3.5
+//!   network-referenced prefix split (the DR advertises the segment's prefixes;
+//!   transit-reported interfaces stay out of the router's own
+//!   Intra-Area-Prefix-LSA).
+//! - **Checksum egress** - every packet's IPv6 upper-layer checksum is
 //!   finalized with the pseudo-header (source link-local, destination
-//!   ff02::5) right before the sendto (RFC 5340 §A.3.1); receive-side
+//!   ff02::5) right before the sendto (RFC 5340 section A.3.1); receive-side
 //!   verification is skipped like FRR's ospf6d.
-//! - **Next-hop bookkeeping for the kernel** — the link-local →
+//! - **Next-hop bookkeeping for the kernel** - the link-local ->
 //!   interface mapping learned from Hello sources feeds
 //!   [`crate::nexthop_oifs`], so the kernel mirror can attach the
 //!   RTA_OIF a link-local gateway needs.
-//! - **Graceful restart (RFC 5187)** — the v3 counterpart of the v2
-//!   daemon's RFC 3623 machinery: helper mode (§3 via
-//!   [`lr_ospf::gr::HelperEntry`], one per neighbour session — the
+//! - **Graceful restart (RFC 5187)** - the v3 counterpart of the v2
+//!   daemon's RFC 3623 machinery: helper mode (section 3 via
+//!   [`lr_ospf::gr::HelperEntry`], one per neighbour session - the
 //!   restarting router's Hellos stop, so the dead timer keeps the
 //!   neighbour while helper mode is active), the graceful-shutdown
-//!   Grace-LSA flood (§2.1 — LS type 0x000b, Link State ID = the
+//!   Grace-LSA flood (section 2.1 - LS type 0x000b, Link State ID = the
 //!   Interface ID, state-file-persisted deadline and sequence floor)
-//!   and the restarting router's recovery (§2.2/§2.3: origination
+//!   and the restarting router's recovery (section 2.2/section 2.3: origination
 //!   suppressed, pre-restart adjacencies re-established from the
 //!   retained Router-LSA's p2p links, Grace-LSA flush on exit). The
 //!   Interface IDs the retained LSAs are keyed by are the kernel
-//!   ifindexes — stable across the process restart (RFC 5187 §3.2's
+//!   ifindexes - stable across the process restart (RFC 5187 section 3.2's
 //!   preservation requirement holds structurally while the interface
 //!   stays up).
-//! - **Authentication (RFC 7166)** — the v3 counterpart of the v2
-//!   daemon's RFC 2328 §D strategies. OSPFv3 removed the
-//!   authentication fields from the header (RFC 5340 §A.3.1 replaced
-//!   them with the Instance ID), so the only cryptographic strategy
-//!   on v3 is the RFC 7166 Authentication Trailer, appended to every
-//!   packet after the body (and after the optional LLS data block,
-//!   which the daemon does not currently emit) and NOT covered by
-//!   the OSPF checksum. The daemon's `[ospf.auth] type = "crypto"`
-//!   block (the same `OspfAuthSpec` the v2 daemon uses) maps to the
-//!   trailer; the `key_id` widens to the v3 16-bit SA ID, the
-//!   algorithm defaults to HMAC-SHA-256 (RFC 5709 §2.2 — RFC 7166
-//!   §4.5 inherits the same algorithm set) with `algorithm =
-//!   "hmac-sha1"` override. `type = "simple"` is rejected at
-//!   finalize time under v3 (RFC 5340 §A.3.1 removed the auth_data
-//!   field). The send path (`pump_outbound`, `send_grace_lsas`,
-//!   `pump_hellos`) appends the trailer on every outgoing packet
-//!   with the interface's link-local as the source embedded in Apad
-//!   (RFC 7166 §2.3/§4.5); the receive path (`pump_inbound`) verifies
-//!   the trailer with the received packet's source IPv6 (the peer's
-//!   link-local) before any further processing — Hello tracking or
-//!   router `feed_input` — drops a packet whose trailer is missing,
-//!   malformed, fails the MAC check or fails the anti-replay check
-//!   (RFC 7166 §4.6).
+//! - **Authentication (RFC 7166)** - the v3 counterpart of the v2 daemon's RFC
+//!   2328 section D strategies. OSPFv3 removed the authentication fields from
+//!   the header (RFC 5340 section A.3.1 replaced them with the Instance ID), so
+//!   the only cryptographic strategy on v3 is the RFC 7166 Authentication
+//!   Trailer, appended to every packet after the body (and after the optional
+//!   LLS data block, which the daemon does not currently emit) and NOT covered
+//!   by the OSPF checksum. The daemon's `[ospf.auth] type = "crypto"` block
+//!   (the same `OspfAuthSpec` the v2 daemon uses) maps to the trailer; the
+//!   `key_id` widens to the v3 16-bit SA ID, the algorithm defaults to
+//!   HMAC-SHA-256 (RFC 5709 section 2.2 - RFC 7166 section 4.5 inherits the
+//!   same algorithm set) with `algorithm = "hmac-sha1"` override.
+//!   `type = "simple"` is rejected at finalize time under v3 (RFC 5340 section
+//!   A.3.1 removed the auth_data field). The send path (`pump_outbound`,
+//!   `send_grace_lsas`, `pump_hellos`) appends the trailer on every outgoing
+//!   packet with the interface's link-local as the source embedded in Apad (RFC
+//!   7166 section 2.3/section 4.5); the receive path (`pump_inbound`) verifies
+//!   the trailer with the received packet's source IPv6 (the peer's link-local)
+//!   before any further processing - Hello tracking or router `feed_input` -
+//!   drops a packet whose trailer is missing, malformed, fails the MAC check or
+//!   fails the anti-replay check (RFC 7166 section 4.6).
 //!
-//! Scope of slice 1 was point-to-point segments only; broadcast
-//! segments (DR election, Network-LSAs, network-referenced
-//! Intra-Area-Prefix-LSAs) are the current slice. Slice 3 adds the
-//! RFC 9513 SRv6 surface: with `[[ospf.srv6_locator]]` configuration
-//! the daemon originates the area-scoped Router Information LSA (the
-//! SRv6 Capabilities, SR-Algorithm and Node MSD TLVs, RFC 9513
-//! §2-§4) and the SRv6 Locator LSA (§7, with the §8 End SID and the
-//! optional §10 SID Structure) alongside the topology LSAs, and
-//! `[ospf] srv6_receive` opens the §5 locator-reception gate on the
-//! router pipeline.
+//! Scope of slice 1 was point-to-point segments only; broadcast segments (DR
+//! election, Network-LSAs, network-referenced Intra-Area-Prefix-LSAs) are the
+//! current slice. Slice 3 adds the RFC 9513 SRv6 surface: with
+//! `[[ospf.srv6_locator]]` configuration the daemon originates the area-scoped
+//! Router Information LSA (the SRv6 Capabilities, SR-Algorithm and Node MSD
+//! TLVs, RFC 9513 sections 2-4) and the SRv6 Locator LSA (section 7, with the
+//! section 8 End SID and the optional section 10 SID Structure) alongside the
+//! topology LSAs, and `[ospf] srv6_receive` opens the section 5
+//! locator-reception gate on the router pipeline.
 
 use crate::Component;
 use std::collections::BTreeMap;
@@ -151,27 +147,27 @@ fn iface_poll_fd(iface: &Ospf3Interface) -> i32 {
 }
 
 /// The v3 daemon's own drop reason on the shared [`DropWarnGate`]:
-/// a packet whose RFC 5340 §A.4.3.3 checksum did not verify. The
+/// a packet whose RFC 5340 section A.4.3.3 checksum did not verify. The
 /// numbers live in the v2 daemon's gate namespace (0 auth, 1 hello,
 /// 2 source); this one is v3-only and uses the v3-local slot.
 const DROP_WARN_CHECKSUM: u8 = 3;
 
 /// Delay before an adjacency-driven Router-LSA re-origination:
 /// receivers throttle new LSA instances by MinLSArrival (RFC 2328
-/// §14, 1 s) — mirrored from the v2 daemon.
+/// section 14, 1 s) - mirrored from the v2 daemon.
 const REORIGINATE_DELAY_MS: u64 = 1_500;
 
-/// RFC 2328 §14.1 (extended to v3 by §4.4.3): self-originated LSAs are
-/// refreshed before they reach half MaxAge — the v2 default cadence.
+/// RFC 2328 section 14.1 (extended to v3 by section 4.4.3): self-originated
+/// LSAs are refreshed before they reach half MaxAge - the v2 default cadence.
 const LS_REFRESH_MS: u64 = 1_800_000;
 
 /// Previous-sequence floor for one self-originated LSA: the in-memory
 /// lineage OR the instance currently in the area LSDB, whichever is
-/// newer. After a graceful-restart recovery (RFC 5187 §2.3 (1)/(2),
+/// newer. After a graceful-restart recovery (RFC 5187 section 2.3 (1)/(2),
 /// inheriting RFC 3623) the pre-restart instances the helpers
-/// re-delivered through the database exchange ARE the floor — a fresh
+/// re-delivered through the database exchange ARE the floor - a fresh
 /// 0x80000001 would be older than every neighbour's copy and silently
-/// ignored (RFC 2328 §12.1.2 signed comparison), so the LSA would never
+/// ignored (RFC 2328 section 12.1.2 signed comparison), so the LSA would never
 /// refresh and age out an hour later. A free function (not a method)
 /// because the call sites sit inside `&mut self.interfaces` walks.
 fn lsa_seq_floor(
@@ -188,12 +184,12 @@ fn lsa_seq_floor(
     crate::daemon_ospf::lsa_sequence_floor(memory, lsdb)
 }
 
-/// RFC 9513 §9.2: resolve the LAN End.X derivation base — the
+/// RFC 9513 section 9.2: resolve the LAN End.X derivation base - the
 /// configured prefix masked to its length (host bits cleared, so the
 /// derived `base | R` SIDs are pure functions of the base and the
 /// neighbor's Router-ID), with the covering locator's algorithm (0
 /// when the locator leaves it default). The finalize pass already
-/// fail-closed on containment and the ≤ /96 length.
+/// fail-closed on containment and the <= /96 length.
 fn mask_lan_base(text: &str, locators: &[OspfSrv6LocatorSpec]) -> Option<([u8; 16], u8)> {
     let p: lr_core::addr::Prefix = text.parse().ok()?;
     let lr_core::addr::IpAddr::V6(octets) = p.addr else {
@@ -214,10 +210,10 @@ fn mask_lan_base(text: &str, locators: &[OspfSrv6LocatorSpec]) -> Option<([u8; 1
 }
 
 /// The algorithm of the first `[[ospf.srv6_locator]]` whose prefix
-/// covers `sid` (RFC 9513 §9's containment requirement), or `None`
+/// covers `sid` (RFC 9513 section 9's containment requirement), or `None`
 /// when no locator covers it. The finalize pass fail-closes on
-/// uncovered SIDs; this is the resolve-time lookup shared by the §9.1
-/// SID and the §9.2 LAN base.
+/// uncovered SIDs; this is the resolve-time lookup shared by the section 9.1
+/// SID and the section 9.2 LAN base.
 fn covering_locator_algorithm(locators: &[OspfSrv6LocatorSpec], sid: &[u8; 16]) -> Option<u8> {
     locators.iter().find_map(|loc| {
         let p: lr_core::addr::Prefix = loc.prefix.as_deref()?.parse().ok()?;
@@ -237,25 +233,25 @@ fn covering_locator_algorithm(locators: &[OspfSrv6LocatorSpec], sid: &[u8; 16]) 
 }
 
 /// The Router-Link TLV form of a legacy link descriptor (RFC 8362
-/// §3.2) — the E-Router-LSA origination switch. p2p links on an
+/// section 3.2) - the E-Router-LSA origination switch. p2p links on an
 /// interface with a configured End.X SID (`[[ospf.interface]]
-/// srv6_end_x`, RFC 9513 §9.1) carry it in the sub-TLV region.
-/// Broadcast transit links carry the RFC 9513 §9 set: the plain
-/// §9.1 End.X for the DR adjacency (when we are not the DR) plus one
-/// §9.2 LAN End.X per Full BDR/DR-Other neighbor.
+/// srv6_end_x`, RFC 9513 section 9.1) carry it in the sub-TLV region.
+/// Broadcast transit links carry the RFC 9513 section 9 set: the plain
+/// section 9.1 End.X for the DR adjacency (when we are not the DR) plus one
+/// section 9.2 LAN End.X per Full BDR/DR-Other neighbor.
 ///
-/// The RFC 9513 §9 origination inputs for one broadcast interface.
+/// The RFC 9513 section 9 origination inputs for one broadcast interface.
 struct LanEndXSpec {
-    /// §9.1: the DR adjacency rides the plain End.X sub-TLV — `None`
+    /// section 9.1: the DR adjacency rides the plain End.X sub-TLV - `None`
     /// when we are the DR (no adjacency to ourselves), when the DR
     /// adjacency is not Full, or when `srv6_end_x` is not configured.
     dr_sid: Option<([u8; 16], u8)>,
-    /// §9.2: the masked `srv6_end_x_lan` base + the covering
+    /// section 9.2: the masked `srv6_end_x_lan` base + the covering
     /// locator's algorithm; each Full neighbor `R` in `neighbors`
     /// gets the SID `base | R`.
     base: Option<([u8; 16], u8)>,
     /// The Full neighbors the LAN End.X sub-TLVs cover: everyone but
-    /// the DR (the BDR + the DR-Others; RFC 2328 §A.4 keeps
+    /// the DR (the BDR + the DR-Others; RFC 2328 section A.4 keeps
     /// DR-Others at 2-Way with each other, so this is exactly our
     /// Full set minus the DR). Router-ID order (the neighbors
     /// BTreeMap's iteration order).
@@ -286,12 +282,12 @@ fn e_router_links(
                     }
                 }
                 LINK_TYPE_TRANSIT => {
-                    // RFC 9513 §9, broadcast segments: the plain §9.1
-                    // End.X covers the DR adjacency (a non-DR router's
-                    // view of the network vertex), and one §9.2 LAN
-                    // End.X per Full BDR/DR-Other neighbor — the
-                    // neighbor Router-ID field distinguishing the
-                    // per-neighbor SIDs riding the same link.
+                    // RFC 9513 section 9, broadcast segments: the plain section
+                    // 9.1 End.X covers the DR adjacency (a non-DR router's view
+                    // of the network vertex), and one section 9.2 LAN End.X per
+                    // Full BDR/DR-Other neighbor - the neighbor Router-ID field
+                    // distinguishing the per-neighbor SIDs riding the same
+                    // link.
                     if let Some(spec) = lan_end_x_by_if.get(&l.interface_id) {
                         if let Some((sid, algorithm)) = spec.dr_sid {
                             lr_ospf::lsa::Srv6EndXSidSubTlv {
@@ -342,7 +338,7 @@ fn e_router_links(
         .collect()
 }
 
-/// The Intra-Area-Prefix TLV form of legacy prefixes (RFC 8362 §3.7).
+/// The Intra-Area-Prefix TLV form of legacy prefixes (RFC 8362 section 3.7).
 fn e_prefix_tlvs(prefixes: Vec<V3Prefix>) -> Vec<EPrefixTlv> {
     prefixes
         .into_iter()
@@ -393,91 +389,91 @@ struct Ospf3Interface {
     dead_interval: u32,
     /// RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR
     /// `retransmit-interval`) in milliseconds. Resolved from the
-    /// per-interface `OspfIfSpec::rxmt_interval` (seconds) → global
-    /// `DaemonConfig::ospf_rxmt_interval` (seconds) → 5 s default,
+    /// per-interface `OspfIfSpec::rxmt_interval` (seconds) -> global
+    /// `DaemonConfig::ospf_rxmt_interval` (seconds) -> 5 s default,
     /// multiplied by 1_000 so the underlying `DbExchange::poll` clock
     /// reads the right gap. OSPFv3 carries the same per-interface
-    /// constant as v2 (RFC 5340 §4.2.1).
+    /// constant as v2 (RFC 5340 section 4.2.1).
     rxmt_interval_ms: u64,
-    /// The kernel ifindex — our OSPFv3 Interface ID on this link
+    /// The kernel ifindex - our OSPFv3 Interface ID on this link
     /// (FRR convention, and the value the kernel mirror needs).
     interface_id: u32,
     /// Our link-local source address on the link (the value peers use
     /// as their next hop toward us).
     link_local: Ipv6Addr,
-    /// Global IPv6 prefixes configured on the interface — the stub
+    /// Global IPv6 prefixes configured on the interface - the stub
     /// prefixes the Link-LSA and Intra-Area-Prefix-LSA advertise.
     prefixes: Vec<(Ipv6Addr, u8)>,
     transport: OspfV6Transport,
     /// The 24-bit Options word this interface's Hellos carry, derived
     /// from the area's type at resolution time
     /// ([`v3_area_hello_options`]: E-bit per the area's external
-    /// capability, N-bit for an NSSA — RFC 2328 §10.5 carried over
-    /// by RFC 5340's Options word, RFC 3101 §2.1).
+    /// capability, N-bit for an NSSA - RFC 2328 section 10.5 carried over
+    /// by RFC 5340's Options word, RFC 3101 section 2.1).
     hello_options: u32,
     /// Last Hello we sent (ms since daemon start).
     last_hello_ms: u64,
     /// Router-ids heard on this interface (from their Hellos).
     heard: BTreeMap<u32, HeardNeighbor>,
-    /// RFC 2328 §9.1 network type: p2p (default) or broadcast. Only
-    /// broadcast segments run the §9.4 DR/BDR election (RFC 5340
-    /// §4.1.2 keeps the v2 election on Router-ID identity).
+    /// RFC 2328 section 9.1 network type: p2p (default) or broadcast. Only
+    /// broadcast segments run the section 9.4 DR/BDR election (RFC 5340
+    /// section 4.1.2 keeps the v2 election on Router-ID identity).
     network_type: OspfNetworkType,
-    /// RFC 9513 §9.1: the local End.X SID
+    /// RFC 9513 section 9.1: the local End.X SID
     /// (`[[ospf.interface]] srv6_end_x`) with the algorithm of the
-    /// locator it is allocated from — rides the E-Router-LSA's p2p
+    /// locator it is allocated from - rides the E-Router-LSA's p2p
     /// Router-Link TLV sub-TLV region once the adjacency is Full; on
     /// broadcast segments it covers the adjacency to the DR.
     end_x_sid: Option<([u8; 16], u8)>,
-    /// RFC 9513 §9.2: the LAN End.X derivation base
+    /// RFC 9513 section 9.2: the LAN End.X derivation base
     /// (`[[ospf.interface]] srv6_end_x_lan`, masked to its prefix
-    /// length) with the covering locator's algorithm — one LAN End.X
+    /// length) with the covering locator's algorithm - one LAN End.X
     /// sub-TLV per Full BDR/DR-Other neighbor `R` on the broadcast
     /// segment, the SID derived as `base | R` (the Router-ID fills
     /// the low 32 bits, the RFC 8402 argument position).
     end_x_lan: Option<([u8; 16], u8)>,
-    /// Router Priority advertised in Hellos (§A.3.2; 0 = never DR/BDR).
+    /// Router Priority advertised in Hellos (section A.3.2; 0 = never DR/BDR).
     priority: u8,
-    /// RFC 5340 §A.3.1 Instance ID (`[[ospf.interface]] instance_id`,
+    /// RFC 5340 section A.3.1 Instance ID (`[[ospf.interface]] instance_id`,
     /// FRR `ipv6 ospf6 instance-id`, BIRD `instance id`): the
     /// community tag this interface's packets carry in the v3
-    /// header's byte 14 — 0 (the RFC 5340 §4.2.2 default) unless the
+    /// header's byte 14 - 0 (the RFC 5340 section 4.2.2 default) unless the
     /// operator split one link into several OSPF communities. The
     /// receive side matches every demultiplexed header against it
-    /// (§4.2.2: a mismatched instance is another community's
+    /// (section 4.2.2: a mismatched instance is another community's
     /// traffic and is discarded).
     instance_id: u8,
-    /// Interface FSM state (§9.1): Waiting until the WaitTimer or
+    /// Interface FSM state (section 9.1): Waiting until the WaitTimer or
     /// BackupSeen, then DR/Backup/DR-Other from the election. p2p
     /// interfaces stay PointToPoint.
     if_state: IfState,
-    /// Elected DR — its Router ID (the v3 §10.4 identity; 0 = none).
+    /// Elected DR - its Router ID (the v3 section 10.4 identity; 0 = none).
     dr: u32,
     /// Elected Backup Designated Router (Router ID; 0 = none).
     bdr: u32,
-    /// When the §9.3 WaitTimer fires (ms since daemon start).
+    /// When the section 9.3 WaitTimer fires (ms since daemon start).
     wait_deadline_ms: u64,
     /// Set when a received Hello changes the election input (a
     /// neighbor became bidirectional, or its DR/BDR declarations or
-    /// priority changed — §9.3 NeighborChange); the next pump
+    /// priority changed - section 9.3 NeighborChange); the next pump
     /// re-runs the election.
     election_dirty: bool,
     /// Sequence number of our current Network-LSA for this segment
-    /// (§4.4.3.3) and whether one is live in the area LSDB.
+    /// (section 4.4.3.3) and whether one is live in the area LSDB.
     net_lsa_seq: Option<u32>,
     net_lsa_active: bool,
     /// Sequence number of our current network-referenced
-    /// Intra-Area-Prefix-LSA (§4.4.3.5) and whether one is live.
+    /// Intra-Area-Prefix-LSA (section 4.4.3.5) and whether one is live.
     net_iap_seq: Option<u32>,
     net_iap_active: bool,
 }
 
 /// One neighbor heard on an interface. The v3-specific datum is the
 /// neighbor's Interface ID on the shared link, from its Hello's
-/// Interface ID field — the Neighbor Interface ID of our p2p link
-/// description (§A.4.3) and the key to its Link-LSA. On broadcast
-/// segments the Hello's DR/BDR fields (Router IDs, §A.3.2) and the
-/// Router Priority feed the §9.4 election.
+/// Interface ID field - the Neighbor Interface ID of our p2p link
+/// description (section A.4.3) and the key to its Link-LSA. On broadcast
+/// segments the Hello's DR/BDR fields (Router IDs, section A.3.2) and the
+/// Router Priority feed the section 9.4 election.
 #[derive(Debug, Clone, Copy)]
 struct HeardNeighbor {
     /// The neighbor's Interface ID on this link.
@@ -486,7 +482,7 @@ struct HeardNeighbor {
     /// The neighbor's link-local address (the Hello's source).
     link_local: Ipv6Addr,
     last_ms: u64,
-    /// The neighbor lists our router-id (state ≥ 2-Way, §10.1).
+    /// The neighbor lists our router-id (state >= 2-Way, section 10.1).
     bidirectional: bool,
     /// The DR the neighbor claims in its Hellos (Router ID; 0 = none).
     stated_dr: u32,
@@ -499,7 +495,7 @@ struct Neighbor {
     handle: SessionHandle,
     ifindex: u32,
     established: bool,
-    /// RFC 3623 §3 / RFC 5187 (the helper half): retains the
+    /// RFC 3623 section 3 / RFC 5187 (the helper half): retains the
     /// adjacency (dead-timer suspension in `pump_dead_timer`) while
     /// the restarting neighbour's Hellos are silent.
     helper: HelperEntry,
@@ -508,20 +504,20 @@ struct Neighbor {
 /// OSPFv3 authentication runtime state (RFC 7166).
 ///
 /// OSPFv3 removed the authentication fields from the header (they were
-/// replaced by the Instance ID, RFC 5340 §A.3.1), so the only
-/// cryptographic strategy on v3 is the RFC 7166 Authentication Trailer —
+/// replaced by the Instance ID, RFC 5340 section A.3.1), so the only
+/// cryptographic strategy on v3 is the RFC 7166 Authentication Trailer -
 /// appended to every packet after the body (and after the optional LLS
 /// data block), and NOT covered by the OSPF checksum.
 ///
-/// `None` (the default) is NullAuth — no per-packet work. `Crypto`
+/// `None` (the default) is NullAuth - no per-packet work. `Crypto`
 /// carries an `Arc<Mutex<V3Auth>>` so the send path can advance the
 /// `crypto_seq` (via `advance_seq`) and the receive path can update
 /// the anti-replay `last_peer_seq` (via `verify_with_source`).
 ///
 /// The anti-replay record is kept per sending neighbor and packet
-/// type (RFC 7166 §4.6: the sequence number "MUST be greater than the
+/// type (RFC 7166 section 4.6: the sequence number "MUST be greater than the
 /// sequence number in the last accepted OSPFv3 packet of the same
-/// OSPFv3 packet type" from that neighbor) — `verify_with_source`
+/// OSPFv3 packet type" from that neighbor) - `verify_with_source`
 /// keys the record by the packet's source IPv6 address and its packet
 /// type, so a shared key on a multi-access segment never lets one
 /// neighbor's sequence number make another's packets look like
@@ -529,7 +525,7 @@ struct Neighbor {
 /// prioritisation) never trips the check.
 ///
 /// The `source_v6` field on the inner [`V3Auth`] is left at the
-/// `[0;16]` default — the daemon sends from a per-interface
+/// `[0;16]` default - the daemon sends from a per-interface
 /// link-local source and receives from a per-packet peer source, so
 /// the field cannot hold the right value for every call. The send
 /// and verify paths pass the source explicitly through
@@ -537,7 +533,7 @@ struct Neighbor {
 /// (the additive variants that take the source as a parameter).
 #[derive(Debug, Clone, Default)]
 enum OspfV3AuthState {
-    /// No authentication (the default) — every packet is sent without
+    /// No authentication (the default) - every packet is sent without
     /// a trailer and every received packet is accepted.
     #[default]
     None,
@@ -549,8 +545,8 @@ enum OspfV3AuthState {
 }
 
 impl OspfV3AuthState {
-    /// RFC 7166 §4.6's record is per sending neighbor; the RFC 2328
-    /// §D.5.3 reset rule the v3 model inherits applies: the record is
+    /// RFC 7166 section 4.6's record is per sending neighbor; the RFC 2328
+    /// section D.5.3 reset rule the v3 model inherits applies: the record is
     /// set to zero whenever the neighbor's state transitions to
     /// "Down". No-op for the null strategy (no per-neighbor record).
     /// The dead-timer calls this in bulk for every neighbor that just
@@ -564,7 +560,7 @@ impl OspfV3AuthState {
         }
     }
 
-    /// True when the strategy is anything other than NullAuth — the
+    /// True when the strategy is anything other than NullAuth - the
     /// send path uses this to choose between "append trailer then
     /// finalize the checksum" (auth active) and "send the body as
     /// encoded" (NullAuth). The receive path uses it to gate the
@@ -576,12 +572,12 @@ impl OspfV3AuthState {
 }
 
 // ---------------------------------------------------------------------
-// Configuration reload — the interface set as units (issue #101).
+// Configuration reload - the interface set as units (issue #101).
 //
 // The v3 mirror of the v2 daemon's reload section: one configured
 // interface is one unit (add / remove / retune with only that
 // interface's adjacencies affected; an area or network-type change
-// restarts the unit), the RFC 7166 auth strategy and the RFC 5187 §3
+// restarts the unit), the RFC 7166 auth strategy and the RFC 5187 section 3
 // helper policy swap in place, and everything else is reported as
 // requiring a restart honestly. The v3-specific LSA lifecycle on
 // teardown: the interface's Link-LSA, Network-LSA (as DR) and
@@ -592,15 +588,15 @@ impl OspfV3AuthState {
 //
 // Threading matches the v2 shape: the reload closure (signal / API
 // thread) validates, resolves and queues; the engine pump applies on
-// its next pass (≤50 ms). Flush-before-close ordering: the MaxAge
+// its next pass (<=50 ms). Flush-before-close ordering: the MaxAge
 // instances are fed through the anchor and the wire drained BEFORE
 // the neighbour sessions close.
 // ---------------------------------------------------------------------
 
-/// The effective (resolved) parameters of one configured interface —
-/// the diff surface of the v3 interface-set reload. The pure half of
-/// [`resolve_interface`]: per-interface overrides over `[ospf]`
-/// globals over RFC 5340 defaults, plus the RFC 9513 §9.1/§9.2 End.X
+/// The effective (resolved) parameters of one configured interface - the diff
+/// surface of the v3 interface-set reload. The pure half of
+/// [`resolve_interface`]: per-interface overrides over `[ospf]` globals over
+/// RFC 5340 defaults, plus the RFC 9513 section 9.1/section 9.2 End.X
 /// resolutions against the fresh locator table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Ospf3IfEffective {
@@ -614,7 +610,7 @@ struct Ospf3IfEffective {
     priority: u8,
     end_x_sid: Option<([u8; 16], u8)>,
     end_x_lan: Option<([u8; 16], u8)>,
-    /// RFC 5340 §A.3.1 Instance ID — identity, not a timer: a change
+    /// RFC 5340 section A.3.1 Instance ID - identity, not a timer: a change
     /// restarts the interface (adjacencies re-form on the new
     /// community), the same reload semantic an area change carries.
     instance_id: u8,
@@ -688,8 +684,8 @@ impl Ospf3IfRetune {
 
     /// Whether the retune touches LSA content: a cost re-metrics the
     /// Router-LSA links; an End.X change re-shapes the E-Router-LSA's
-    /// sub-TLV region (RFC 9513 §9). Timers and priority are wire / FSM
-    /// parameters the next Hello and election pass carry — no LSA.
+    /// sub-TLV region (RFC 9513 section 9). Timers and priority are wire / FSM
+    /// parameters the next Hello and election pass carry - no LSA.
     fn lsa_relevant(&self) -> bool {
         self.cost.is_some() || self.end_x_sid.is_some() || self.end_x_lan.is_some()
     }
@@ -742,7 +738,7 @@ struct Ospf3ReloadPlan {
     gr_helper: Option<(bool, u32)>,
     /// Fresh stub/NSSA kinds (`[[ospf.area]]` tables resolved to
     /// `OspfAreaType`) for areas whose anchor the apply pass may
-    /// create — an interface added at reload can introduce a new
+    /// create - an interface added at reload can introduce a new
     /// area, and that area comes up with its configured kind, not
     /// Normal.
     area_kinds: BTreeMap<u32, lr_router::OspfAreaType>,
@@ -755,7 +751,7 @@ struct Ospf3ReloadCoord {
     target: Mutex<Vec<Ospf3IfEffective>>,
     target_auth: Mutex<crate::daemon_config::OspfAuthSpec>,
     target_gr_helper: Mutex<(bool, u32)>,
-    /// SPF-run pacing the daemon last applied — `(delay, hold,
+    /// SPF-run pacing the daemon last applied - `(delay, hold,
     /// max-hold)` in ms; the startup triple at construction, each
     /// live re-arm advances it. The v2 twin's contract.
     target_spf_throttle: Mutex<(u32, u32, u32)>,
@@ -771,7 +767,7 @@ struct Ospf3ReloadCoord {
 }
 
 /// The startup identity/origination snapshot behind
-/// [`Ospf3ReloadCoord::identity`] — a tuple alias so the field's type
+/// [`Ospf3ReloadCoord::identity`] - a tuple alias so the field's type
 /// stays a single name (a struct would buy nothing: every consumer
 /// destructures positionally).
 type Ospf3IdentitySnapshot = (
@@ -786,10 +782,10 @@ type Ospf3IdentitySnapshot = (
 );
 
 /// The RFC 9513 origination knobs outside the locator table: the
-/// §2 SRv6 Capabilities O-flag and the four Node MSD TLV values
-/// (RFC 8476 §2, 8-bit each) the Router-LSA advertises.
+/// section 2 SRv6 Capabilities O-flag and the four Node MSD TLV values
+/// (RFC 8476 section 2, 8-bit each) the Router-LSA advertises.
 /// `Srv6Origination` folds them once at startup, so a reload that
-/// edits them cannot apply in place — the receipt below says so
+/// edits them cannot apply in place - the receipt below says so
 /// instead of a silent no-op.
 type Srv6OriginationKnobs = (bool, Option<u8>, Option<u8>, Option<u8>, Option<u8>);
 
@@ -964,7 +960,7 @@ fn plan_ospf3_reload(
     }
 
     // SPF-run pacing is a live router-global: diff the fresh triple
-    // against the last applied one and re-arm the router in place —
+    // against the last applied one and re-arm the router in place -
     // the v2 twin's contract and report shape.
     let fresh_spf = (
         fresh.ospf_spf_delay_ms,
@@ -1002,7 +998,7 @@ fn plan_ospf3_reload(
     // The origination knobs beside the locator table: the O-flag and
     // the four Node MSD values are folded into `Srv6Origination` once
     // at startup, so a SIGHUP that flips the O-flag or re-tunes an
-    // MSD cannot re-originate the Router-LSA in place — the receipt
+    // MSD cannot re-originate the Router-LSA in place - the receipt
     // the reload contract owes every startup-only key.
     if *srv6_knobs
         != (
@@ -1015,7 +1011,7 @@ fn plan_ospf3_reload(
     {
         lines.push(
             "ospf: SRv6 origination knob changes require a restart \
-             (the O-flag and the Node MSD TLVs, RFC 9513 §2 / RFC 8476 §2)"
+             (the O-flag and the Node MSD TLVs, RFC 9513 section 2 / RFC 8476 section 2)"
                 .into(),
         );
     }
@@ -1031,14 +1027,14 @@ fn plan_ospf3_reload(
                 .into(),
         );
     }
-    // RFC 9513 §5 reception: the same startup-armed walk the v2
-    // `sr_receive` twin has — disarming mid-flight would leave the
-    // locator routes the §5 walk installed before the switch in the
+    // RFC 9513 section 5 reception: the same startup-armed walk the v2
+    // `sr_receive` twin has - disarming mid-flight would leave the
+    // locator routes the section 5 walk installed before the switch in the
     // table until their LSAs refresh, and arming it would miss every
     // Locator LSA already in the LSDB. The receipt lands instead.
     if *srv6_receive != fresh.ospf_srv6_receive {
         lines.push(
-            "ospf: srv6_receive changes require a restart (the RFC 9513 §5 walk is armed at startup)"
+            "ospf: srv6_receive changes require a restart (the RFC 9513 section 5 walk is armed at startup)"
                 .into(),
         );
     }
@@ -1075,17 +1071,17 @@ fn plan_ospf3_reload(
     *coord.target_auth.lock().unwrap() = fresh_auth;
     *coord.target_gr_helper.lock().unwrap() = fresh_gr;
     lines.push(format!(
-        "ospf: interface-set reload queued ({n_units} unit(s) — applied on the next engine pass)"
+        "ospf: interface-set reload queued ({n_units} unit(s) - applied on the next engine pass)"
     ));
     Ok(lines)
 }
 
-/// Encode one self-origination LSU (the reoriginate_area wire shape —
+/// Encode one self-origination LSU (the reoriginate_area wire shape -
 /// the v3 checksum is finalized per-packet at send time, so the
 /// encoded bytes feed the anchor directly). The header's Instance ID
-/// is 0: the bytes never reach the wire — the anchor session's
+/// is 0: the bytes never reach the wire - the anchor session's
 /// output is discarded and the flooding path re-encodes per-session
-/// LS-Updates with each session's own instance (RFC 5340 §A.3.1).
+/// LS-Updates with each session's own instance (RFC 5340 section A.3.1).
 fn v3_reload_lsu(rid: RouterId, area: u32, lsas: Vec<Lsa>) -> Option<Vec<u8>> {
     let packet = lr_ospf::packet::OspfPacket {
         header: lr_ospf::packet::OspfHeader {
@@ -1115,48 +1111,48 @@ struct Ospf3Daemon {
     /// the kernel-mirror thread subscribes (spawned with the ticker),
     /// applying the route events to the kernel FIB off the router
     /// lock. The ticker is the other publisher for tick-generated
-    /// events — each drained event is published exactly once, by
+    /// events - each drained event is published exactly once, by
     /// whichever thread drained it.
     event_bus: lr_router::event_bus::EventBus,
     interfaces: Vec<Ospf3Interface>,
     neighbors: BTreeMap<(u32, u32), Neighbor>,
-    /// Router-LSA re-origination due times (area → ms), MinLSArrival
+    /// Router-LSA re-origination due times (area -> ms), MinLSArrival
     /// spaced like the v2 daemon.
     pending_reorig: BTreeMap<u32, u64>,
-    /// Area → anchor session (registers the area; self-origination
+    /// Area -> anchor session (registers the area; self-origination
     /// rides it, output discarded).
     anchors: BTreeMap<u32, SessionHandle>,
-    /// Per-LSA sequence floors: area → Router-LSA, (area, ifindex) →
-    /// Link-LSA, (area, ls_id) → Intra-Area-Prefix-LSA, area →
-    /// SRv6 Router-Information-LSA, area → SRv6 Locator-LSA.
+    /// Per-LSA sequence floors: area -> Router-LSA, (area, ifindex) ->
+    /// Link-LSA, (area, ls_id) -> Intra-Area-Prefix-LSA, area ->
+    /// SRv6 Router-Information-LSA, area -> SRv6 Locator-LSA.
     router_lsa_seq: BTreeMap<u32, u32>,
-    /// Area → E-Router-LSA (the RFC 8362 carrier — shared by the
-    /// extended mode and the RFC 9513 §9 sparse-mode companion).
+    /// Area -> E-Router-LSA (the RFC 8362 carrier - shared by the
+    /// extended mode and the RFC 9513 section 9 sparse-mode companion).
     e_router_lsa_seq: BTreeMap<u32, u32>,
     link_lsa_seq: BTreeMap<(u32, u32), u32>,
     iap_lsa_seq: BTreeMap<(u32, u32), u32>,
     ri_lsa_seq: BTreeMap<u32, u32>,
     srv6_lsa_seq: BTreeMap<u32, u32>,
-    /// Last self-origination per area (ms) — the §14.1 refresh cadence.
+    /// Last self-origination per area (ms) - the section 14.1 refresh cadence.
     last_orig_ms: BTreeMap<u32, u64>,
-    /// RFC 9513 origination state (`None` = SRv6 off — the daemon stays
+    /// RFC 9513 origination state (`None` = SRv6 off - the daemon stays
     /// byte-identical to a pre-SRv6 one).
     srv6: Option<Srv6Origination>,
     /// RFC 8362 Extended-LSA mode (`[ospf] extended_lsas`): originate
     /// the E-Router/E-Network/E-Link/E-Intra-Area-Prefix LSAs instead
     /// of the legacy shapes (`ExtendedLSASupport`, Appendix A). Off by
-    /// default — byte-identical to a pre-E-LSA daemon.
+    /// default - byte-identical to a pre-E-LSA daemon.
     extended_lsas: bool,
     router_id: RouterId,
     /// Snapshot for the runtime API `status` command.
     status: Arc<Mutex<Vec<String>>>,
     // ---- Graceful restart (RFC 5187) ----
-    /// §3 helper policy (default on, `--ospf-no-gr-helper` refuses).
+    /// section 3 helper policy (default on, `--ospf-no-gr-helper` refuses).
     gr_helper_enabled: bool,
     /// FRR `supported_grace_time`: the grace ceiling this router
     /// honours as a helper (`--ospf-helper-grace-cap`, seconds).
     gr_helper_cap: u32,
-    /// The configured grace period (seconds) — advertised in the
+    /// The configured grace period (seconds) - advertised in the
     /// shutdown Grace-LSAs and persisted to the state file
     /// (`--ospf-grace-period`).
     gr_grace_period: u32,
@@ -1166,16 +1162,16 @@ struct Ospf3Daemon {
     /// newer than the instances the helpers hold).
     gr_seq_floor: u32,
     /// Where the graceful-restart state (deadline + grace period +
-    /// sequence floor) survives the restart — `--ospf-gr-state-file`,
+    /// sequence floor) survives the restart - `--ospf-gr-state-file`,
     /// defaulting to `<api-socket>.gr`.
     gr_state_file: Option<String>,
-    /// §2 recovery, per area: each tracker holds that area's
+    /// section 2 recovery, per area: each tracker holds that area's
     /// pre-restart adjacency set and latches its outcome. Non-empty
     /// while recovery is live.
     gr_recovery: BTreeMap<u32, RestartTracker>,
-    /// Area → last-seen LSDB topology version (the §3.2 (3) exit).
+    /// Area -> last-seen LSDB topology version (the section 3.2 (3) exit).
     gr_topology: BTreeMap<u32, u64>,
-    /// RFC 7166 OSPFv3 authentication trailer state — `None` (default)
+    /// RFC 7166 OSPFv3 authentication trailer state - `None` (default)
     /// for NullAuth, `Crypto(Arc<Mutex<V3Auth>>)` for the HMAC-SHA
     /// trailer. Built once from the daemon's `[ospf.auth]` config at
     /// startup ([`build_ospf_v3_auth`]); the send path appends the
@@ -1186,34 +1182,34 @@ struct Ospf3Daemon {
     auth: OspfV3AuthState,
     /// The reload coordination state shared with the reload closure
     /// (issue #101): the closure queues validated plans, the pump
-    /// drains them — see [`Ospf3ReloadCoord`].
+    /// drains them - see [`Ospf3ReloadCoord`].
     reload_coord: Arc<Ospf3ReloadCoord>,
     /// The engine loop's registration handle (unix, mio loop): a
     /// reload-added interface registers its raw fd through it so
-    /// its packets wake the loop immediately — the registration the
+    /// its packets wake the loop immediately - the registration the
     /// startup fds get. `None` off the mio loop (non-unix, or the
     /// poll-and-sleep fallback), where the pump's own sweep still
     /// services new interfaces at the timeout ceiling.
     poll_registry: Option<crate::ospf_engine_loop::PollRegistry>,
     /// Receive-boundary drop diagnostics gate: an auth failure or a
     /// Hello mismatch logs at `warn` once per peer per minute, and
-    /// at debug otherwise — see [`DropWarnGate`] (shared with the
+    /// at debug otherwise - see [`DropWarnGate`] (shared with the
     /// v2 daemon, which defines it).
     drop_warn_gate: DropWarnGate,
 }
 
-/// The resolved RFC 9513 origination state: what `reoriginate_area`
-/// advertises in every configured area. Built once from the validated
-/// config (§7.1 locators resolved to wire TLVs with their §8 End SIDs).
+/// The resolved RFC 9513 origination state: what `reoriginate_area` advertises
+/// in every configured area. Built once from the validated config (section 7.1
+/// locators resolved to wire TLVs with their section 8 End SIDs).
 struct Srv6Origination {
-    /// SRv6 Capabilities TLV flags (RFC 9513 §2; the O-flag).
+    /// SRv6 Capabilities TLV flags (RFC 9513 section 2; the O-flag).
     capabilities: u16,
-    /// SR-Algorithm TLV values (RFC 8665 §3.1): the distinct locator
+    /// SR-Algorithm TLV values (RFC 8665 section 3.1): the distinct locator
     /// algorithms, ascending.
     algorithms: Vec<u8>,
-    /// Node MSD TLV pairs (RFC 8476 §2), MSD-type order 41/42/44/45.
+    /// Node MSD TLV pairs (RFC 8476 section 2), MSD-type order 41/42/44/45.
     msds: Vec<NodeMsd>,
-    /// The §7.1 Locator TLVs, one per configured locator.
+    /// The section 7.1 Locator TLVs, one per configured locator.
     locators: Vec<Srv6LocatorTlv>,
 }
 
@@ -1240,11 +1236,11 @@ impl Srv6Origination {
             let lr_core::addr::IpAddr::V6(octets) = prefix.addr else {
                 continue;
             };
-            // §7.1: the locator prefix is advertised with the host
+            // section 7.1: the locator prefix is advertised with the host
             // bits zeroed (the crate's Prefix keeps them that way).
             let algorithm = spec.algorithm.unwrap_or(0);
             algorithms.insert(algorithm);
-            // §8: the End SID value defaults to the locator prefix
+            // section 8: the End SID value defaults to the locator prefix
             // itself (the RFC 8986 End behavior on the locator).
             let sid = match spec.sid.as_deref() {
                 Some(text) => match text.parse::<lr_core::addr::IpAddr>() {
@@ -1315,7 +1311,7 @@ impl Srv6Origination {
     }
 
     /// The origination gate: SRv6 state exists only when locators are
-    /// configured — reception alone never turns a daemon into an
+    /// configured - reception alone never turns a daemon into an
     /// SRv6 originator (fail-closed default).
     fn maybe_from_config(cfg: &DaemonConfig) -> Option<Self> {
         (!cfg.ospf_srv6_locators.is_empty()).then(|| Self::from_config(cfg))
@@ -1338,7 +1334,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
             Ok(iface) => {
                 log_info!(
                     Component::Ospfv3,
-                    "ospf3 interface {} area {} — ifindex {} (interface id), \
+                    "ospf3 interface {} area {} - ifindex {} (interface id), \
                      link-local {}, {} global prefix(es), cost {}, hello {}s dead {}s rxmt {}s, {}",
                     iface.name,
                     area_label(iface.area),
@@ -1364,7 +1360,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     }
     // Standalone: apply the cross-protocol config ([[static]],
     // [[aggregate]], [[redistribute]]) like the multi-protocol
-    // supervisor — a `--protocol ospf` daemon must not silently ignore
+    // supervisor - a `--protocol ospf` daemon must not silently ignore
     // its [[static]] table.
     let router: Arc<RwLock<DefaultRouter>> = match &host {
         Some(h) => Arc::clone(&h.runtime.router),
@@ -1433,7 +1429,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     if let Some(s) = &daemon.srv6 {
         log_info!(
             Component::Ospfv3,
-            "ospf3 SRv6 origination on — {} locator(s), algorithms {:?}, \
+            "ospf3 SRv6 origination on - {} locator(s), algorithms {:?}, \
              o-flag {}, {} MSD limit(s)",
             s.locators.len(),
             s.algorithms,
@@ -1441,13 +1437,13 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
             s.msds.len(),
         );
     }
-    // ---- Router: one anchor session per area (v3). ----
-    // RFC 5187 §2 (inherited from RFC 3623 §2): recovery is *resumed*,
-    // not assumed — the state file written by the pre-restart process
-    // carries the grace deadline. A fresh start (no file, or a deadline
-    // already past) runs normal OSPF; a resume keeps topology-LSA
-    // origination suppressed until §2.2 exits (every pre-restart
-    // adjacency Full, an inconsistent LSA, or the grace timeout).
+    // ---- Router: one anchor session per area (v3). ---- RFC 5187 section 2
+    // (inherited from RFC 3623 section 2): recovery is *resumed*, not assumed -
+    // the state file written by the pre-restart process carries the grace
+    // deadline. A fresh start (no file, or a deadline already past) runs normal
+    // OSPF; a resume keeps topology-LSA origination suppressed until section
+    // 2.2 exits (every pre-restart adjacency Full, an inconsistent LSA, or the
+    // grace timeout).
     if cfg.ospf_graceful_restart {
         let now_unix_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -1492,7 +1488,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                         let _ = daemon.gr_state_file.as_deref().map(std::fs::remove_file);
                         log_info!(
                             Component::Daemon,
-                            "ospf3 graceful restart state expired — fresh start"
+                            "ospf3 graceful restart state expired - fresh start"
                         );
                     }
                 }
@@ -1500,7 +1496,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
             _ => {
                 log_info!(
                     Component::Ospfv3,
-                    "ospf3 graceful restart enabled (no prior grace state — fresh start)"
+                    "ospf3 graceful restart enabled (no prior grace state - fresh start)"
                 );
             }
         }
@@ -1529,8 +1525,8 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
             cfg.ospf_spf_max_hold_ms,
         );
         if cfg.ospf_srv6_receive {
-            // RFC 9513 §5 reception: project learned Locator LSAs into
-            // the per-node SRv6 database and install the §5 locator
+            // RFC 9513 section 5 reception: project learned Locator LSAs into
+            // the per-node SRv6 database and install the section 5 locator
             // routes (fail-closed off by default, like `sr_receive`).
             router.set_ospf_srv6_receive(true);
         }
@@ -1566,16 +1562,16 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         }
         // The v2 twin's area-type pass: every declared `[[ospf.area]]`
         // with a live anchor gets its stub/NSSA policy applied to the
-        // router's area state (LSA admission, §16.1 table filtering,
+        // router's area state (LSA admission, section 16.1 table filtering,
         // ABR summaries). A declared area without interfaces has no
-        // anchor — nothing to type; its policy lands when an interface
+        // anchor - nothing to type; its policy lands when an interface
         // for it arrives at a reload (the reload anchor loop below).
         for area_spec in &cfg.ospf_areas {
             let Some(area) = area_spec.id else {
                 continue; // finalize() already rejected this
             };
             if !daemon.anchors.contains_key(&area) {
-                continue; // declared area without interfaces — nothing to type
+                continue; // declared area without interfaces - nothing to type
             }
             if let Some(kind) = area_kind(area_spec) {
                 if !router.ospf_set_area_type(area, kind) {
@@ -1591,7 +1587,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     }
     // ---- Signals + runtime API + ticker. ----
     // Signal installs are idempotent; the multi-protocol supervisor
-    // already did them (and owns dispatch — see signal::set_supervised).
+    // already did them (and owns dispatch - see signal::set_supervised).
     if let Err(sig) = crate::signal::init() {
         log_error!(
             Component::Daemon,
@@ -1609,7 +1605,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         Arc::new(move || {
             let mut lines = status.lock().map(|s| s.clone()).unwrap_or_default();
             if let Ok(router) = router.read() {
-                // The armed SPF-run pacing — one global row ahead of
+                // The armed SPF-run pacing - one global row ahead of
                 // the per-session detail (the v2 status view carries
                 // the same line).
                 let (d, h, m) = router.ospf_spf_throttle_ms();
@@ -1622,8 +1618,8 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                         s.handle.0, s.kind, s.state
                     ));
                 }
-                // RFC 9513 §9: the projected adjacency End.X SIDs, one
-                // line per (node, SID) — grep-friendly for the interop
+                // RFC 9513 section 9: the projected adjacency End.X SIDs, one
+                // line per (node, SID) - grep-friendly for the interop
                 // labs (`status | grep srv6-endx`).
                 for (area, db) in router.ospf_srv6_databases() {
                     for (rid, node) in &db.nodes {
@@ -1653,7 +1649,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     // origination + main loop below.
     // The engine-reload closure (issue #101, the v2 twin's shape):
     // validates the fresh configuration, resolves every new interface
-    // and queues the plan the pump applies. Registered twice —
+    // and queues the plan the pump applies. Registered twice -
     // standalone, wrapped in the config-file re-parse the
     // `runtime.reload` entry point needs; embedded, pushed onto the
     // supervisor's engine-reload registry (the supervisor loads and
@@ -1694,7 +1690,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                             &cfg.protocol_set(),
                         );
                     let reload_router = Arc::clone(&daemon.router);
-                    // The `[shutdown]` block the daemon booted with —
+                    // The `[shutdown]` block the daemon booted with -
                     // the drain controller the standalone path builds
                     // is a startup-only install, and the receipt the
                     // reload contract owes the block.
@@ -1733,7 +1729,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                         // startup used (a BIRD/FRR-loaded daemon
                         // re-parses as BIRD/FRR). No stamped dialect
                         // means detection, exactly like a startup
-                        // without `--config-dialect` — the same
+                        // without `--config-dialect` - the same
                         // contract the BGP/Babel and supervisor
                         // reloads follow. (This arm once forced the
                         // TOML dialect; with TOML removed it would
@@ -1779,7 +1775,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                         }
                         // The `[[static.route]]` tables the standalone
                         // daemon applied at startup re-apply on reload
-                        // — the same diff the shared reload path runs
+                        // - the same diff the shared reload path runs
                         // for the BGP and Babel daemons and the
                         // supervisor, so a `--protocol ospf` (v3)
                         // daemon's static table is not a startup-only
@@ -1833,7 +1829,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         }
     };
     let running = Arc::clone(&runtime.running);
-    // Standalone ticker handle — joined at shutdown so the final
+    // Standalone ticker handle - joined at shutdown so the final
     // drain's withdrawals were published before the bus closes; the
     // supervisor owns the shared ticker in embedded mode.
     let mut ticker: Option<std::thread::JoinHandle<()>> = None;
@@ -1845,7 +1841,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
             // reduced user. Embedded: the supervisor does the drop
             // before releasing this engine's startup gate. The drop is
             // a no-op when `--user` is unset, so unconditional invocation
-            // matches the BGP, LDP, and OSPFv2 shapes — previously the
+            // matches the BGP, LDP, and OSPFv2 shapes - previously the
             // v3 daemon silently kept root when `--user` was passed, so
             // the flag had no effect at all (defects.txt
             // `daemon_ospf.rs:L359-L366` neighbour gap; v3 had no early
@@ -1894,10 +1890,10 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     }
 
     // ---- Initial self-origination per area. ----
-    // RFC 5187 §2 (1) (inherited from RFC 3623): suppressed while
-    // graceful-restart recovery is live — the pre-restart instances
+    // RFC 5187 section 2 (1) (inherited from RFC 3623): suppressed while
+    // graceful-restart recovery is live - the pre-restart instances
     // (re-received from the helping neighbours) keep describing the
-    // topology until §2.2 exits.
+    // topology until section 2.2 exits.
     if daemon.gr_recovery.is_empty() {
         let router_arc = Arc::clone(&daemon.router);
         let mut router = router_arc.write().unwrap();
@@ -1915,7 +1911,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         "ospf3 main loop started ({} interface(s))",
         daemon.interfaces.len()
     );
-    // ---- Main loop: the engine runs on a mio event loop —
+    // ---- Main loop: the engine runs on a mio event loop -
     // `ospf_engine_loop`; a readable event on an interface socket
     // wakes the pump immediately instead of up to the old 50 ms sleep
     // later. ----
@@ -1931,7 +1927,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     let fds: Vec<i32> = Vec::new();
     // Build the loop here, not inside `run_engine_loop`, so the
     // daemon holds its registration handle before the first pump
-    // pass — a reload that lands inside the loop registers its
+    // pass - a reload that lands inside the loop registers its
     // new interface's fd through it.
     let built = crate::ospf_engine_loop::build_engine_loop(&fds, &running);
     daemon.poll_registry = built.as_ref().map(|l| l.registry_handle(fds.len()));
@@ -1939,14 +1935,14 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         let mut pump_pass = |now_ms: u64| daemon.pump(&mut recv_buf, now_ms);
         crate::ospf_engine_loop::run_engine_loop(built, &runtime, &running, &start, &mut pump_pass);
     }
-    // The loop is gone — no registration survives it, and the
+    // The loop is gone - no registration survives it, and the
     // graceful-restart flood below never reloads.
     daemon.poll_registry = None;
-    // Graceful shutdown. With graceful restart enabled (RFC 5187 §2.1,
-    // inheriting RFC 3623 §2.1) the teardown is replaced: originate a
+    // Graceful shutdown. With graceful restart enabled (RFC 5187 section 2.1,
+    // inheriting RFC 3623 section 2.1) the teardown is replaced: originate a
     // Grace-LSA per interface (LS type 0x000b, Link State ID = the
     // Interface ID, retransmitted a few times via the per-neighbor
-    // Link State Retransmission List, RFC 2328 §13.6) and exit
+    // Link State Retransmission List, RFC 2328 section 13.6) and exit
     // *without* closing sessions, so no Loc-RIB withdrawals fire and
     // the kernel FIB the forwarding plane relies on survives the
     // restart. Between flood rounds the daemon keeps servicing the
@@ -1964,7 +1960,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         );
         // Graceful exit keeps the LSAs (the helpers' retention) but
         // still owns the bus lifecycle: the ticker's final drain
-        // published the shutdown withdrawals — wait for the kernel
+        // published the shutdown withdrawals - wait for the kernel
         // mirror to apply them before the process exits. Standalone
         // only (the supervisor owns the shared bus in embedded mode).
         if let Some(t) = ticker.take() {
@@ -1982,7 +1978,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         for anchor in daemon.anchors.values() {
             router.close_session(*anchor);
         }
-        // Close sessions emit RouteWithdrawn events — publish them on
+        // Close sessions emit RouteWithdrawn events - publish them on
         // the bus so the kernel-mirror thread removes the routes on
         // shutdown, not leaving them dangling until the netns is torn
         // down.
@@ -2003,7 +1999,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
 
 /// Resolve one configured interface for v3: the IPv6 raw transport, the
 /// link-local source address and the global prefixes. No IPv4 address
-/// is needed (RFC 5340 §3.1: OSPFv3 runs per-link, not per-subnet).
+/// is needed (RFC 5340 section 3.1: OSPFv3 runs per-link, not per-subnet).
 fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Interface, String> {
     let name = spec.label().to_string();
     let v6addrs = interface_v6_addrs(&name).map_err(|e| e.to_string())?;
@@ -2021,7 +2017,7 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
         if e.is_permission_denied() {
             format!(
                 "{e} (raw OSPF sockets need root or a user/network namespace \
-                 — e.g. unshare -Urn)"
+                 - e.g. unshare -Urn)"
             )
         } else {
             e.to_string()
@@ -2040,7 +2036,7 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
         .unwrap_or(cfg.ospf_dead_interval)
         .max(u32::from(hello));
     // RFC 2328 Appendix B `RxmtInterval` (carried over by RFC 5340
-    // §4.2.1 for OSPFv3). BIRD/FRR expose the knob in seconds; the
+    // section 4.2.1 for OSPFv3). BIRD/FRR expose the knob in seconds; the
     // underlying `DbExchange::poll` clock is millisecond-grained so
     // multiply by 1_000. A 0 s value is clamped to 1 ms inside
     // `DbExchange::with_rxmt_interval` (matches the
@@ -2049,8 +2045,8 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
     // upstream so this is defense-in-depth only.
     let rxmt_secs = spec.rxmt_interval.unwrap_or(cfg.ospf_rxmt_interval).max(1);
     let rxmt_interval_ms = u64::from(rxmt_secs) * 1_000;
-    // RFC 2328 §9.1 network type (the §9.4 election applies only on
-    // broadcast segments; RFC 5340 §4.1.2 keeps the v2 algorithm).
+    // RFC 2328 section 9.1 network type (the section 9.4 election applies only
+    // on broadcast segments; RFC 5340 section 4.1.2 keeps the v2 algorithm).
     let network_type = match spec.network_type.as_deref() {
         None | Some("p2p") | Some("point-to-point") | Some("") => OspfNetworkType::PointToPoint,
         Some("broadcast") => OspfNetworkType::Broadcast,
@@ -2062,22 +2058,22 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
     };
     let priority = spec.priority.unwrap_or(1);
     let interface_id = transport.ifindex();
-    // RFC 9513 §9.1: resolve the configured End.X SID with its
+    // RFC 9513 section 9.1: resolve the configured End.X SID with its
     // locator's algorithm (the finalize pass already fail-closed on
     // containment; here we only need the covering locator's
-    // algorithm — 0 when the locator leaves it default).
+    // algorithm - 0 when the locator leaves it default).
     let end_x_sid = spec.srv6_end_x.as_deref().and_then(|text| {
         let sid: Ipv6Addr = text.parse().ok()?;
         let algorithm =
             covering_locator_algorithm(&cfg.ospf_srv6_locators, &sid.octets()).unwrap_or(0);
         Some((sid.octets(), algorithm))
     });
-    // RFC 9513 §9.2: resolve the LAN End.X derivation base — the
+    // RFC 9513 section 9.2: resolve the LAN End.X derivation base - the
     // configured prefix masked to its length (host bits cleared, so
     // the derived `base | R` SIDs are pure functions of the base and
     // the neighbor's Router-ID), with the covering locator's
     // algorithm. The finalize pass already fail-closed on
-    // containment and the ≤ /96 length.
+    // containment and the <= /96 length.
     let end_x_lan = spec
         .srv6_end_x_lan
         .as_deref()
@@ -2102,9 +2098,9 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
         end_x_lan,
         priority,
         instance_id: spec.instance_id.unwrap_or(0),
-        // §9.3: broadcast interfaces come up in Waiting and wait
+        // section 9.3: broadcast interfaces come up in Waiting and wait
         // RouterDeadInterval before electing (p2p has no election;
-        // priority-0 routers skip Waiting per §9.4 — never eligible,
+        // priority-0 routers skip Waiting per section 9.4 - never eligible,
         // BIRD/FRR go straight to DR-Other too).
         if_state: if network_type == OspfNetworkType::Broadcast && priority > 0 {
             IfState::Waiting
@@ -2113,7 +2109,7 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
         },
         dr: 0,
         bdr: 0,
-        // §9.3: the WaitTimer runs RouterDeadInterval from ifup. The
+        // section 9.3: the WaitTimer runs RouterDeadInterval from ifup. The
         // main-loop clock starts right after resolve, so the deadline
         // is the dead interval itself.
         wait_deadline_ms: if network_type == OspfNetworkType::Broadcast && priority > 0 {
@@ -2130,14 +2126,14 @@ fn resolve_interface(cfg: &DaemonConfig, spec: &OspfIfSpec) -> Result<Ospf3Inter
 }
 
 impl Ospf3Interface {
-    /// §10.5: fold one received Hello into the interface's neighbor
+    /// section 10.5: fold one received Hello into the interface's neighbor
     /// table. The v3 identity inputs are the neighbor's Interface ID
     /// (Hello Interface ID field) and its link-local source address.
     /// On broadcast segments the Hello's DR/BDR claims (Router IDs)
-    /// and Router Priority feed the §9.4 election: the interface is
+    /// and Router Priority feed the section 9.4 election: the interface is
     /// flagged election-dirty when the neighbor became bidirectional
     /// (the elector set grew) or its DR/BDR declarations or priority
-    /// changed (§9.3 NeighborChange — BIRD hello.c parity: only
+    /// changed (section 9.3 NeighborChange - BIRD hello.c parity: only
     /// declare-transitions matter, not every claim value change).
     fn track_hello(
         &mut self,
@@ -2185,7 +2181,7 @@ impl Ospf3Interface {
 
 impl Ospf3Daemon {
     /// Register a reload-added interface's fd with the engine loop's
-    /// poll (unix, mio loop) — the same registration the startup fds
+    /// poll (unix, mio loop) - the same registration the startup fds
     /// get, so the interface's readable events wake the pump at the
     /// packet instead of the next timeout ceiling. Off the mio loop
     /// (non-unix, or the registration-failure fallback) the handle is
@@ -2197,7 +2193,7 @@ impl Ospf3Daemon {
         }
     }
 
-    /// Deregister a to-be-removed interface's fd — call before the
+    /// Deregister a to-be-removed interface's fd - call before the
     /// transport closes it.
     fn deregister_reload_fd(&mut self, iface: &Ospf3Interface) {
         if let Some(pr) = self.poll_registry.as_mut() {
@@ -2292,9 +2288,9 @@ impl Ospf3Daemon {
     }
 
     /// Apply one validated reload plan. Ordering inside the pass
-    /// mirrors the v2 daemon: teardowns first — flushing the MaxAge
+    /// mirrors the v2 daemon: teardowns first - flushing the MaxAge
     /// instances through the anchor and draining the wire BEFORE the
-    /// sessions close, so the flushes actually reach the neighbours —
+    /// sessions close, so the flushes actually reach the neighbours -
     /// then retunes, then installs, then the daemon-wide policy swaps,
     /// and finally the re-origination scheduling for every touched
     /// area (the Router-LSA / E-Router-LSA link set changed with every
@@ -2328,15 +2324,15 @@ impl Ospf3Daemon {
                     // pass: `resolve_interface` assumed the clock
                     // starts at resolution time, but the engine clock
                     // has been running since daemon start (RFC 2328
-                    // §9.3 carried over by RFC 5340 §4.1.2: the
-                    // WaitTimer runs RouterDeadInterval from ifup —
+                    // section 9.3 carried over by RFC 5340 section 4.1.2: the
+                    // WaitTimer runs RouterDeadInterval from ifup -
                     // ifup is now).
                     if iface.if_state == IfState::Waiting {
                         iface.wait_deadline_ms = now_ms + u64::from(iface.dead_interval) * 1000;
                     }
                     log_info!(
                         Component::Ospfv3,
-                        "ospf3 interface {} area {} — ifindex {} (interface id), \
+                        "ospf3 interface {} area {} - ifindex {} (interface id), \
                          link-local {}, {} global prefix(es), cost {}, hello {}s dead {}s \
                          rxmt {}s, {} (reload)",
                         iface.name,
@@ -2386,7 +2382,7 @@ impl Ospf3Daemon {
                     .map(|i| i.rxmt_interval_ms)
                     .unwrap_or(5_000);
                 // A newly anchored area takes its configured kind at
-                // construction — the same `[[ospf.area]]` mapping
+                // construction - the same `[[ospf.area]]` mapping
                 // startup applies, so a stub area added at reload
                 // never comes up carrying the E-bit.
                 let kind = plan.area_kinds.get(area).copied();
@@ -2410,9 +2406,9 @@ impl Ospf3Daemon {
         }
         // Daemon-wide policy swaps.
         if let Some(auth) = plan.auth {
-            // RFC 7166 §4.6: the per-neighbour, per-type replay
+            // RFC 7166 section 4.6: the per-neighbour, per-type replay
             // records and the sending sequence are runtime state, not
-            // properties of the configured Security Association — a
+            // properties of the configured Security Association - a
             // crypto-to-crypto strategy swap carries them across. The
             // fresh instance restarts at zero otherwise, and every
             // peer keeps its replay records across our change, so
@@ -2439,7 +2435,7 @@ impl Ospf3Daemon {
                 self.schedule_reoriginate(area, now_ms);
             }
         }
-        // Publish whatever the teardown closed (route withdrawals) —
+        // Publish whatever the teardown closed (route withdrawals) -
         // the dead-neighbor path's pattern: the kernel-mirror thread
         // applies the withdrawals, a merely-logged drain would leave
         // the kernel routes installed forever.
@@ -2450,8 +2446,8 @@ impl Ospf3Daemon {
     /// The teardown half of one interface unit (the v2 twin's ordering
     /// contract): close its adjacencies, flush its Link-LSA, its
     /// Network-LSA (as a former DR) and its network-referenced
-    /// Intra-Area-Prefix-LSA, drop the transport and — when it was the
-    /// area's last interface — flush the area's Router-LSA, the
+    /// Intra-Area-Prefix-LSA, drop the transport and - when it was the
+    /// area's last interface - flush the area's Router-LSA, the
     /// sparse-mode E-Router-LSA companion, the router-referenced
     /// Intra-Area-Prefix-LSA and the SRv6 RI / Locator LSAs (MaxAge)
     /// and close the anchor session. Returns the affected area.
@@ -2463,19 +2459,19 @@ impl Ospf3Daemon {
         let rid = self.router_id.as_u32();
         log_info!(
             Component::Ospfv3,
-            "ospf3 interface {} removed (area {}) — closing adjacencies",
+            "ospf3 interface {} removed (area {}) - closing adjacencies",
             name,
             area_label(area)
         );
         // Drop the fd's poll registration while the transport still
-        // owns it — a deregister after the close has no fd to name.
+        // owns it - a deregister after the close has no fd to name.
         self.deregister_reload_fd(&iface);
         {
             let router_arc = Arc::clone(&self.router);
             let mut router = router_arc.write().unwrap();
             let mut flush: Vec<Lsa> = Vec::new();
             // The interface's own Link-LSA flushes with the unit
-            // (§4.4.3.9): a neighbour whose session survives on another
+            // (section 4.4.3.9): a neighbour whose session survives on another
             // interface of the same area purges it from its LSDB when
             // the MaxAge instance is re-flooded through the anchor.
             let link_lsa_type = if self.extended_lsas {
@@ -2534,8 +2530,8 @@ impl Ospf3Daemon {
                 }
             }
             // A removed DR's Network-LSA and network-referenced
-            // Intra-Area-Prefix-LSA flush (§4.4.3.3 / §4.4.3.5, §14.1
-            // MaxAge reflood — the reoriginate_area flush shape).
+            // Intra-Area-Prefix-LSA flush (section 4.4.3.3 / section 4.4.3.5,
+            // section 14.1 MaxAge reflood - the reoriginate_area flush shape).
             if iface.net_lsa_active {
                 if let Some(seq) = iface.net_lsa_seq {
                     let originated = if self.extended_lsas {
@@ -2593,13 +2589,13 @@ impl Ospf3Daemon {
                 }
             }
             // The area's topology LSAs flush when this was its last
-            // interface (the router leaves the area — the BIRD/FRR
+            // interface (the router leaves the area - the BIRD/FRR
             // area-removal behaviour).
             let area_emptied = !self.interfaces.iter().any(|i| i.area == area);
             if area_emptied {
                 let mut area_flush: Vec<Lsa> = Vec::new();
-                // Router-LSA (§4.4.3.2): premature-age the live
-                // instance; an empty-links body is fine — receivers
+                // Router-LSA (section 4.4.3.2): premature-age the live
+                // instance; an empty-links body is fine - receivers
                 // purge a MaxAge instance on sight.
                 let router_lsa_type = if self.extended_lsas {
                     LS_TYPE_E_ROUTER
@@ -2634,7 +2630,7 @@ impl Ospf3Daemon {
                 }
                 // The router-referenced Intra-Area-Prefix-LSA flushes
                 // with the Router-LSA it attaches prefixes to (the
-                // LS ID 1 instance; §4.4.3.5).
+                // LS ID 1 instance; section 4.4.3.5).
                 let iap_key = (area, 1u32);
                 let iap_lsa_type = if self.extended_lsas {
                     LS_TYPE_E_INTRA_PREFIX
@@ -2677,8 +2673,8 @@ impl Ospf3Daemon {
                         area_flush.push(lsa);
                     }
                 }
-                // The RFC 8362 §6.2 sparse-mode E-Router-LSA companion
-                // flushes when it was originated (the RFC 9513 §9
+                // The RFC 8362 section 6.2 sparse-mode E-Router-LSA companion
+                // flushes when it was originated (the RFC 9513 section 9
                 // End.X carrier).
                 let e_seq = lsa_seq_floor(
                     &router,
@@ -2702,7 +2698,7 @@ impl Ospf3Daemon {
                     }
                 }
                 // The SRv6 RI and Locator LSAs flush with the area
-                // (RFC 9513 §2-§4/§7 — the origination set is
+                // (RFC 9513 sections 2-4/section 7 - the origination set is
                 // daemon-wide, the LSAs are per-area).
                 let ri_seq = lsa_seq_floor(
                     &router,
@@ -2750,12 +2746,12 @@ impl Ospf3Daemon {
             }
         }
         // Drain the wire BEFORE the sessions close: the flushes above
-        // sit on the neighbour sessions' output queues — closing now
+        // sit on the neighbour sessions' output queues - closing now
         // would take the datagrams with them.
         self.pump_outbound();
         // Close every adjacency heard on the removed interface. A
         // neighbour that is also heard on a surviving interface keeps
-        // its (area, rid)-keyed session — pump_inbound re-anchors it
+        // its (area, rid)-keyed session - pump_inbound re-anchors it
         // on the next Hello (the interface id rides the Hello, and
         // the Router-LSA re-origination below re-describes the
         // surviving link).
@@ -2809,8 +2805,8 @@ impl Ospf3Daemon {
         if let Some(v) = retune.priority {
             iface.priority = v;
             // A priority change re-enters the election on broadcast
-            // segments (§9.3 NeighborChange on ourselves, carried over
-            // by RFC 5340 §4.1.2).
+            // segments (section 9.3 NeighborChange on ourselves, carried over
+            // by RFC 5340 section 4.1.2).
             iface.election_dirty = true;
         }
         if let Some(v) = retune.end_x_sid {
@@ -2823,9 +2819,9 @@ impl Ospf3Daemon {
         Some(area)
     }
 
-    /// Drive the interface FSM and the DR/BDR election on broadcast
-    /// segments (RFC 2328 §9.3/§9.4 over the RFC 5340 §4.1.2
-    /// Router-ID identity). p2p interfaces never elect (§9.4 does not
+    /// Drive the interface FSM and the DR/BDR election on broadcast segments
+    /// (RFC 2328 section 9.3/section 9.4 over the RFC 5340 section 4.1.2
+    /// Router-ID identity). p2p interfaces never elect (section 9.4 does not
     /// apply) and are skipped.
     fn pump_election(&mut self, now_ms: u64) {
         let mut changed_areas: Vec<u32> = Vec::new();
@@ -2836,14 +2832,14 @@ impl Ospf3Daemon {
             }
             let fire = match iface.if_state {
                 IfState::Waiting => {
-                    // §9.3 BackupSeen: a bidirectional neighbor declared
-                    // itself BDR, or declared itself DR with no BDR —
+                    // section 9.3 BackupSeen: a bidirectional neighbor declared
+                    // itself BDR, or declared itself DR with no BDR -
                     // track_hello flags both by dirtying the interface.
                     iface.election_dirty
                         || (iface.wait_deadline_ms != 0 && now_ms >= iface.wait_deadline_ms)
                 }
                 IfState::DrOther | IfState::Backup | IfState::Dr => {
-                    // §9.3 NeighborChange: the DR/BDR relationship of a
+                    // section 9.3 NeighborChange: the DR/BDR relationship of a
                     // neighbor (or the bidirectional set) changed.
                     iface.election_dirty
                 }
@@ -2853,8 +2849,8 @@ impl Ospf3Daemon {
                 iface.wait_deadline_ms = 0;
                 iface.election_dirty = false;
                 if Self::run_election(iface, &mut self.neighbors, &self.router, self_rid, now_ms) {
-                    // The transit-link set (§4.4.3.2) and the
-                    // Network-LSA membership (§4.4.3.3) may have
+                    // The transit-link set (section 4.4.3.2) and the
+                    // Network-LSA membership (section 4.4.3.3) may have
                     // changed.
                     if !changed_areas.contains(&iface.area) {
                         changed_areas.push(iface.area);
@@ -2868,12 +2864,12 @@ impl Ospf3Daemon {
         }
     }
 
-    /// One §9.4 election round on `iface`: the elector list is the
+    /// One section 9.4 election round on `iface`: the elector list is the
     /// bidirectional neighbors heard within the dead window plus this
-    /// router itself, keyed by Router IDs (the RFC 5340 §4.1.2
-    /// identity). The result lands in the Hello DR/BDR fields (§A.3.2)
-    /// and is pushed into every session on the segment, whose §10.4
-    /// adjacency gate the router re-runs (§9.4 step 7).
+    /// router itself, keyed by Router IDs (the RFC 5340 section 4.1.2
+    /// identity). The result lands in the Hello DR/BDR fields (section A.3.2)
+    /// and is pushed into every session on the segment, whose section 10.4
+    /// adjacency gate the router re-runs (section 9.4 step 7).
     ///
     /// Returns whether the elected pair (or our role) changed.
     fn run_election(
@@ -2895,7 +2891,7 @@ impl Ospf3Daemon {
                 stated_bdr: h.stated_bdr,
             })
             .collect();
-        // Router X itself is on the list (§9.4), claiming its current
+        // Router X itself is on the list (section 9.4), claiming its current
         // view of the segment.
         electors.push(V3Elector {
             router_id: self_rid,
@@ -2907,7 +2903,7 @@ impl Ospf3Daemon {
         let changed = dr != iface.dr || bdr != iface.bdr;
         iface.dr = dr;
         iface.bdr = bdr;
-        // §9.4 step 5: derive our interface state from the result.
+        // section 9.4 step 5: derive our interface state from the result.
         let next_state = if self_rid == dr {
             IfState::Dr
         } else if self_rid == bdr {
@@ -2917,8 +2913,8 @@ impl Ospf3Daemon {
         };
         let role_changed = next_state != iface.if_state;
         iface.if_state = next_state;
-        // §9.4 step 7: the AdjOK? event on every neighbor — pushed via
-        // set_ospf_dr_state, which re-runs the §10.4 decision per
+        // section 9.4 step 7: the AdjOK? event on every neighbor - pushed via
+        // set_ospf_dr_state, which re-runs the section 10.4 decision per
         // session (advance to ExStart or demote to 2-Way).
         let mut router = router.write().unwrap();
         for ((area, _rid), n) in neighbors.iter_mut() {
@@ -2933,7 +2929,7 @@ impl Ospf3Daemon {
         if changed || role_changed {
             log_info!(
                 Component::Ospfv3,
-                "ospf3 iface {} elected DR {} / BDR {} — we are {}",
+                "ospf3 iface {} elected DR {} / BDR {} - we are {}",
                 iface.name,
                 fmt_rid(dr),
                 fmt_rid(bdr),
@@ -2949,7 +2945,7 @@ impl Ospf3Daemon {
     /// receive boundary holds three integrity gates before any
     /// protocol processing (Hello tracking, router feed_input):
     /// RFC 7166 authentication (when configured, the trailer is
-    /// verified first — §4.5), the RFC 5340 §A.4.3.3 IPv6
+    /// verified first - section 4.5), the RFC 5340 section A.4.3.3 IPv6
     /// upper-layer checksum against the pseudo-header the kernel
     /// observed, and the per-interface Hello interval agreement
     /// (Appendix C.3). A packet failing a gate is dropped with the
@@ -2975,25 +2971,22 @@ impl Ospf3Daemon {
                                 src
                             );
                         }
-                        // RFC 7166 §4.5/§4.6: verify the authentication
-                        // trailer before any further processing (Hello
-                        // tracking, router feed_input). The peer's
-                        // link-local `src` is the IPv6 source embedded
-                        // in Apad (§2.3). A packet whose trailer is
-                        // missing, malformed, fails the MAC check or
-                        // fails the anti-replay check is dropped here —
-                        // the LSDB never sees it. The verified slice
-                        // excludes the trailer (the OSPF length field
-                        // counts header + body only), so the session's
-                        // streaming decoder never sees trailer bytes as
-                        // the next frame's header — the v2 counterpart
-                        // of the strip is
-                        // `authenticated_ospf_packet`. The drop log
-                        // mirrors the v2 daemon's pattern: the `warn`
-                        // fires once per peer per minute (a
-                        // misconfigured peer is an operator problem
-                        // the log must name) while a spoofer at line
-                        // rate cannot flood it; the `LR_OSPF_DEBUG`
+                        // RFC 7166 section 4.5/section 4.6: verify the
+                        // authentication trailer before any further processing
+                        // (Hello tracking, router feed_input). The peer's
+                        // link-local `src` is the IPv6 source embedded in Apad
+                        // (section 2.3). A packet whose trailer is missing,
+                        // malformed, fails the MAC check or fails the
+                        // anti-replay check is dropped here - the LSDB never
+                        // sees it. The verified slice excludes the trailer (the
+                        // OSPF length field counts header + body only), so the
+                        // session's streaming decoder never sees trailer bytes
+                        // as the next frame's header - the v2 counterpart of
+                        // the strip is `authenticated_ospf_packet`. The drop
+                        // log mirrors the v2 daemon's pattern: the `warn` fires
+                        // once per peer per minute (a misconfigured peer is an
+                        // operator problem the log must name) while a spoofer
+                        // at line rate cannot flood it; the `LR_OSPF_DEBUG`
                         // trace is the operator's per-packet view.
                         let Some(authed) =
                             authenticated_ospf_v3_packet(&mut self.auth, ospf, src.octets())
@@ -3016,8 +3009,8 @@ impl Ospf3Daemon {
                             }
                             continue;
                         };
-                        // RFC 5340 §A.4.3.3 (carried from RFC 2328
-                        // §8.2): the OSPFv3 checksum is the standard
+                        // RFC 5340 section A.4.3.3 (carried from RFC 2328
+                        // section 8.2): the OSPFv3 checksum is the standard
                         // IPv6 upper-layer checksum over the
                         // pseudo-header the kernel observed (source
                         // from the datagram, destination from the
@@ -3025,7 +3018,7 @@ impl Ospf3Daemon {
                         // FRR ospf6d holds the same gate
                         // (`ospf6_packet_checksum`, with a zlog_warn
                         // per failed packet); an authenticated packet
-                        // carries checksum 0 (RFC 7166 §4.2 — the
+                        // carries checksum 0 (RFC 7166 section 4.2 - the
                         // digest carries its integrity) and skips
                         // the check. A datagram without a reported
                         // destination cannot be verified and keeps
@@ -3044,7 +3037,7 @@ impl Ospf3Daemon {
                                 log_warn!(
                                     Component::Ospfv3,
                                     "ospf3 checksum: dropping packet from {src} on {} \
-                                     (RFC 5340 §A.4.3.3 verify failed)",
+                                     (RFC 5340 section A.4.3.3 verify failed)",
                                     iface.name
                                 );
                             } else if ospf_debug_enabled() {
@@ -3066,7 +3059,7 @@ impl Ospf3Daemon {
                             if hello_rid != self.router_id.as_u32() && hello_area == iface.area {
                                 if let Some(body) = parse_hello_body_v3(authed) {
                                     // RFC 5340 Appendix C.3 + RFC 2328
-                                    // §10.5 (see
+                                    // section 10.5 (see
                                     // `v3_hello_matches_interface`): a
                                     // mismatched peer must not form an
                                     // adjacency. The warn follows the
@@ -3150,12 +3143,12 @@ impl Ospf3Daemon {
             if area != *iface_area || rid == self.router_id.as_u32() {
                 continue;
             }
-            // RFC 5340 §4.2.2/§A.3.1: a packet whose Instance ID does
-            // not equal the receiving interface's is another OSPF
-            // community's traffic — discarded without a log (the same
-            // silent drop the area check above applies; a shared link
-            // legitimately carries foreign instances). The debug trace
-            // keeps the drop observable.
+            // RFC 5340 section 4.2.2/section A.3.1: a packet whose Instance ID
+            // does not equal the receiving interface's is another OSPF
+            // community's traffic - discarded without a log (the same silent
+            // drop the area check above applies; a shared link legitimately
+            // carries foreign instances). The debug trace keeps the drop
+            // observable.
             let iface_instance = self
                 .interfaces
                 .iter()
@@ -3191,15 +3184,14 @@ impl Ospf3Daemon {
         for (interface_id, area, rid, idx, mtu) in accepted {
             let key = (area, rid);
             if !self.neighbors.contains_key(&key) {
-                // RFC 2328 §8.2 (carried by RFC 5340 §4.2): only Hellos
-                // come from routers the Hello Protocol has not yet
-                // introduced — every other packet type is sent/received
-                // on adjacencies, and "Packets not matching any active
-                // neighbor are discarded". The `heard` map is that
-                // neighbor table: a DD/LSR/LSU/LSAck from an unknown
-                // router is dropped (the debug trace keeps it
-                // observable), not turned into a session that the dead
-                // timer — which scans `heard` — would never reap.
+                // RFC 2328 section 8.2 (carried by RFC 5340 section 4.2): only
+                // Hellos come from routers the Hello Protocol has not yet
+                // introduced - every other packet type is sent/received on
+                // adjacencies, and "Packets not matching any active neighbor
+                // are discarded". The `heard` map is that neighbor table: a
+                // DD/LSR/LSU/LSAck from an unknown router is dropped (the debug
+                // trace keeps it observable), not turned into a session that
+                // the dead timer - which scans `heard` - would never reap.
                 let kind = datagrams[idx].2.get(1).copied().unwrap_or(0);
                 let heard = self
                     .interfaces
@@ -3210,7 +3202,7 @@ impl Ospf3Daemon {
                     if ospf_debug_enabled() {
                         log_debug!(
                             Component::Ospfv3,
-                            "dbg-drop {} from {} (area {}) — not an active neighbor",
+                            "dbg-drop {} from {} (area {}) - not an active neighbor",
                             packet_kind_name(kind),
                             fmt_rid(rid),
                             area_label(area)
@@ -3219,13 +3211,13 @@ impl Ospf3Daemon {
                     continue;
                 }
                 // Broadcast segments carry the network type and the
-                // segment identities into the session: §10.4 gates
+                // segment identities into the session: section 10.4 gates
                 // adjacency on the elected DR/BDR, identified by
-                // Router ID (RFC 5340 §4.1.2 — the v3 Hello's DR/BDR
-                // fields are Router IDs, §A.3.2).
+                // Router ID (RFC 5340 section 4.1.2 - the v3 Hello's DR/BDR
+                // fields are Router IDs, section A.3.2).
                 // The area's live kind rides the per-neighbor session:
                 // a stub area's DD exchange must carry the E-bit-clear
-                // Options word (RFC 2328 §10.8 — the exchange driver
+                // Options word (RFC 2328 section 10.8 - the exchange driver
                 // derives its Options from the session's area type).
                 let area_kind_live = router
                     .ospf_area_type(area)
@@ -3299,16 +3291,16 @@ impl Ospf3Daemon {
             }
         }
         // Events are consumed (logged + kernel-mirrored) solely by the
-        // ticker thread — the daemon would race it here and steal
+        // ticker thread - the daemon would race it here and steal
         // RouteInstalled events before the mirror sees them.
     }
 
     /// Track Full transitions via session summaries (the v2 pattern)
     /// and schedule Router-LSA re-origination for the affected areas.
     /// Both directions matter: a newly Full adjacency adds a link to
-    /// the Router-LSA, and a Full → 2-Way demotion (the §10.4 gate
-    /// closing on an election change) removes it — without the
-    /// downward edge the stale link lingers until the §14.1 refresh.
+    /// the Router-LSA, and a Full -> 2-Way demotion (the section 10.4 gate
+    /// closing on an election change) removes it - without the
+    /// downward edge the stale link lingers until the section 14.1 refresh.
     fn pump_adjacency(&mut self, now_ms: u64) {
         let mut newly_full: Vec<(u32, u32)> = Vec::new();
         let mut dropped_full: Vec<(u32, u32)> = Vec::new();
@@ -3346,7 +3338,7 @@ impl Ospf3Daemon {
         for (area, rid) in dropped_full {
             log_info!(
                 Component::Ospfv3,
-                "ospf3 neighbor {} left Full (area {}) — adjacency demoted",
+                "ospf3 neighbor {} left Full (area {}) - adjacency demoted",
                 fmt_rid(rid),
                 area_label(area)
             );
@@ -3354,13 +3346,13 @@ impl Ospf3Daemon {
     }
 
     /// Tear sessions down after RouterDeadInterval without a packet.
-    /// Neighbours in graceful-restart helper mode (RFC 5187 §3 via
-    /// RFC 3623 §3) are exempt — FRR's ospf6d resets the inactivity
+    /// Neighbours in graceful-restart helper mode (RFC 5187 section 3 via
+    /// RFC 3623 section 3) are exempt - FRR's ospf6d resets the inactivity
     /// timer while helping (`inactivity_timer`): their `heard`
     /// entries and sessions are retained for the grace period; the
     /// helper exits re-evaluate.
     fn pump_dead_timer(&mut self, now_ms: u64) {
-        // RFC 3623 §3 retention set, computed up front so the
+        // RFC 3623 section 3 retention set, computed up front so the
         // interface loop below can stay a plain mutable walk.
         let retained: std::collections::BTreeSet<(u32, u32)> = self
             .neighbors
@@ -3370,12 +3362,12 @@ impl Ospf3Daemon {
             .collect();
         let mut expired: Vec<(u32, u32)> = Vec::new();
         // Broadcast interfaces that lost a heard neighbor: the
-        // bidirectional elector set shrank (§9.3 NeighborChange).
+        // bidirectional elector set shrank (section 9.3 NeighborChange).
         let mut election_dirty_ifaces: Vec<u32> = Vec::new();
-        // RFC 2328 §D.5.3 (the model RFC 7166 §4.6 inherits): a dying
-        // neighbor's anti-replay record resets with the adjacency —
-        // collect the sources' link-local addresses so the auth table
-        // forgets them below.
+        // RFC 2328 section D.5.3 (the model RFC 7166 section 4.6 inherits): a
+        // dying neighbor's anti-replay record resets with the adjacency -
+        // collect the sources' link-local addresses so the auth table forgets
+        // them below.
         let mut dead_sources: Vec<Ipv6Addr> = Vec::new();
         for iface in &mut self.interfaces {
             let dead_ms = u64::from(iface.dead_interval) * 1000;
@@ -3409,7 +3401,7 @@ impl Ospf3Daemon {
                 router.close_session(n.handle);
                 log_info!(
                     Component::Ospfv3,
-                    "ospf3 neighbor {} dead (area {}) — session closed",
+                    "ospf3 neighbor {} dead (area {}) - session closed",
                     fmt_rid(rid),
                     area_label(area)
                 );
@@ -3428,7 +3420,7 @@ impl Ospf3Daemon {
     }
 
     /// Re-originate the Router-LSA when scheduled (adjacency changes)
-    /// or when the §14.1 refresh cadence elapses.
+    /// or when the section 14.1 refresh cadence elapses.
     fn pump_reoriginate(&mut self, now_ms: u64) {
         let mut due: Vec<(u32, u64)> = self
             .pending_reorig
@@ -3460,9 +3452,9 @@ impl Ospf3Daemon {
     }
 
     fn schedule_reoriginate(&mut self, area: u32, now_ms: u64) {
-        // No-op while graceful-restart recovery is live: RFC 5187 §2
-        // (1) (inherited from RFC 3623 §2) — the pre-restart LSAs the
-        // helpers retained keep describing the topology until §2.2
+        // No-op while graceful-restart recovery is live: RFC 5187 section 2
+        // (1) (inherited from RFC 3623 section 2) - the pre-restart LSAs the
+        // helpers retained keep describing the topology until section 2.2
         // exits recovery (the exit path re-origination is driven
         // directly, not through here).
         if self.gr_recovery.contains_key(&area) {
@@ -3476,10 +3468,10 @@ impl Ospf3Daemon {
     }
 
     /// One pump pass of the graceful-restart machines (RFC 5187,
-    /// inheriting RFC 3623): the received Grace-LSA events (§3.1
-    /// helper entry / §3.2 (1) flush exit), the §3.2 (3)
-    /// topology-change exits for helpers, the §3.2 (2) grace
-    /// timeouts, and the §2.2 recovery evaluation for the restarting
+    /// inheriting RFC 3623): the received Grace-LSA events (section 3.1
+    /// helper entry / section 3.2 (1) flush exit), the section 3.2 (3)
+    /// topology-change exits for helpers, the section 3.2 (2) grace
+    /// timeouts, and the section 2.2 recovery evaluation for the restarting
     /// side.
     fn pump_gr(&mut self, now_ms: u64) {
         // The grace channel first: a flush event must be able to end
@@ -3500,18 +3492,18 @@ impl Ospf3Daemon {
             let router_arc = Arc::clone(&self.router);
             let router = router_arc.read().unwrap();
 
-            // §3.2 (3): topology changes terminate helpers. Per area,
+            // section 3.2 (3): topology changes terminate helpers. Per area,
             // the poll-side counterpart of FRR ospf6d's
             // `ospf6_helper_handle_topo_chg` walk (area granularity:
             // a p2p lab's area maps 1:1 to a segment; the
-            // flooding-allowed refinement of §3.2 (3)b is future
+            // flooding-allowed refinement of section 3.2 (3)b is future
             // work).
             for area in self.anchors.keys().copied().collect::<Vec<u32>>() {
                 let version = router.ospf_area_topology_version(area).unwrap_or(0);
                 let known = self.gr_topology.get(&area).copied();
                 match known {
                     None => {
-                        // First observation after startup — no change yet.
+                        // First observation after startup - no change yet.
                         self.gr_topology.insert(area, version);
                     }
                     Some(v) if v != version => {
@@ -3527,14 +3519,14 @@ impl Ospf3Daemon {
                     Some(_) => {}
                 }
             }
-            // §3.2 (2): grace-period deadlines.
+            // section 3.2 (2): grace-period deadlines.
             for ((area, rid), n) in self.neighbors.iter_mut() {
                 if let Some(exit) = n.helper.poll(now_ms) {
                     helper_exits.push((*area, *rid, exit));
                 }
             }
 
-            // §2.2: the restarting side. Feed adjacency observations,
+            // section 2.2: the restarting side. Feed adjacency observations,
             // verify back-links, poll the outcome.
             if !self.gr_recovery.is_empty() {
                 let our_rid = self.router_id.as_u32();
@@ -3545,9 +3537,9 @@ impl Ospf3Daemon {
                     };
                     // Seed the pre-restart adjacency set once our old
                     // Router-LSA (re-received from a helper through
-                    // database exchange) shows up in the LSDB — the
-                    // v3 §2.2 (1) yardstick is the p2p link set
-                    // (neighbor Router IDs, §A.4.3).
+                    // database exchange) shows up in the LSDB - the
+                    // v3 section 2.2 (1) yardstick is the p2p link set
+                    // (neighbor Router IDs, section A.4.3).
                     if let Some(lsa) = router.ospf_area_lsa(area, LS_TYPE_ROUTER, 0, our_rid) {
                         if let Some(body) = V3RouterLsaBody::decode(&lsa.body) {
                             let p2p: Vec<u32> = body
@@ -3559,16 +3551,16 @@ impl Ospf3Daemon {
                             tracker.set_pre_restart_adjacencies(p2p);
                         }
                     }
-                    // §2.2 (1) yardstick: every listed adjacency Full.
+                    // section 2.2 (1) yardstick: every listed adjacency Full.
                     let listed: Vec<u32> = tracker.adjacency_ids().collect();
                     for rid in listed {
                         let full = self.neighbors.get(&(area, rid)).map(|n| n.established);
                         tracker.observe_adjacency(rid, full);
-                        // §2.2 (2): back-link verification — a Full
+                        // section 2.2 (2): back-link verification - a Full
                         // neighbour whose Router-LSA no longer links
                         // back to us means it never helped (or
                         // stopped). The v3 back-link is the p2p
-                        // descriptor naming our Router ID (§A.4.3), or
+                        // descriptor naming our Router ID (section A.4.3), or
                         // a transit link onto a segment we describe.
                         if full == Some(true) {
                             if let Some(their) = router.ospf_area_lsa(area, LS_TYPE_ROUTER, 0, rid)
@@ -3595,7 +3587,7 @@ impl Ospf3Daemon {
                         }
                     }
                 }
-                // Global §2.2 (1): recovery succeeds when every area's
+                // Global section 2.2 (1): recovery succeeds when every area's
                 // tracker reports all adjacencies back.
                 if gr_recovery_done.is_none()
                     && !self.gr_recovery.is_empty()
@@ -3612,7 +3604,7 @@ impl Ospf3Daemon {
         for (area, rid, exit) in helper_exits {
             log_info!(
                 Component::Ospfv3,
-                "ospf3 neighbor {} (area {}): helper mode exited — {}",
+                "ospf3 neighbor {} (area {}): helper mode exited - {}",
                 fmt_rid(rid),
                 area_label(area),
                 exit.reason()
@@ -3625,13 +3617,12 @@ impl Ospf3Daemon {
         self.refresh_gr_status(now_ms);
     }
 
-    /// One received Grace-LSA (the router already decoded + deduped
-    /// it). RFC 5187 §2/§3 (via RFC 3623 §3.1): on a flush (MaxAge)
-    /// exit helper mode; on a fresh instance run the entry checks
-    /// against the neighbour session and the configured policy. The
-    /// v3 neighbour identity is the Advertising Router — RFC 5187 §1:
-    /// OSPFv3 neighbours are always Router-ID identified, no
-    /// router-address TLV indirection.
+    /// One received Grace-LSA (the router already decoded + deduped it). RFC
+    /// 5187 section 2/section 3 (via RFC 3623 section 3.1): on a flush (MaxAge)
+    /// exit helper mode; on a fresh instance run the entry checks against the
+    /// neighbour session and the configured policy. The v3 neighbour identity
+    /// is the Advertising Router - RFC 5187 section 1: OSPFv3 neighbours are
+    /// always Router-ID identified, no router-address TLV indirection.
     fn on_grace_lsa_event(&mut self, ev: &OspfGraceEvent, now_ms: u64) {
         let area = ev.area;
         let rid = ev.advertising_router;
@@ -3640,7 +3631,7 @@ impl Ospf3Daemon {
                 log_info!(
                     Component::Ospfv3,
                     "ospf3 grace-LSA from {} (area {}): no session, not helping \
-                     (RFC 3623 3.1 (1) — neighbour not Full)",
+                     (RFC 3623 3.1 (1) - neighbour not Full)",
                     fmt_rid(rid),
                     area_label(area)
                 );
@@ -3651,7 +3642,7 @@ impl Ospf3Daemon {
             if let Some(exit) = n.helper.on_flush() {
                 log_info!(
                     Component::Ospfv3,
-                    "ospf3 neighbor {} (area {}): helper mode exited — {}",
+                    "ospf3 neighbor {} (area {}): helper mode exited - {}",
                     fmt_rid(rid),
                     area_label(area),
                     exit.reason()
@@ -3682,7 +3673,7 @@ impl Ospf3Daemon {
                 log_info!(
                     Component::Ospfv3,
                     "ospf3 neighbor {} (area {}): helper mode entered (grace {}s, \
-                     reason {}) — adjacency and LSAs retained",
+                     reason {}) - adjacency and LSAs retained",
                     fmt_rid(rid),
                     area_label(area),
                     ev.grace_period_secs,
@@ -3698,7 +3689,7 @@ impl Ospf3Daemon {
             lr_ospf::gr::HelperTransition::Refused(why) => {
                 log_info!(
                     Component::Ospfv3,
-                    "ospf3 neighbor {} (area {}): not helping — {}",
+                    "ospf3 neighbor {} (area {}): not helping - {}",
                     fmt_rid(rid),
                     area_label(area),
                     why.reason()
@@ -3708,7 +3699,7 @@ impl Ospf3Daemon {
     }
 
     /// Re-evaluate a neighbour after its helper relationship ended
-    /// (§3.2, FRR ospf6d `ospf6_gr_helper_exit`): re-run the DR
+    /// (section 3.2, FRR ospf6d `ospf6_gr_helper_exit`): re-run the DR
     /// election inputs on broadcast segments, re-originate the area's
     /// self-described LSAs (the retained adjacency drops unless the
     /// neighbour is really back), and reap the session if it stayed
@@ -3737,7 +3728,7 @@ impl Ospf3Daemon {
                 let mut router = router_arc.write().unwrap();
                 router.close_session(n.handle);
                 // Publish the drained batch (log + bus): the
-                // kernel-mirror thread applies the withdrawals — a
+                // kernel-mirror thread applies the withdrawals - a
                 // merely-logged drain would leave the kernel route
                 // installed forever (the pre-wiring gap).
                 let events = router.poll_events();
@@ -3752,7 +3743,7 @@ impl Ospf3Daemon {
             }
             log_info!(
                 Component::Ospfv3,
-                "ospf3 neighbor {} dead (area {}) — session closed",
+                "ospf3 neighbor {} dead (area {}) - session closed",
                 fmt_rid(rid),
                 area_label(area)
             );
@@ -3760,7 +3751,7 @@ impl Ospf3Daemon {
         self.schedule_reoriginate(area, now_ms);
     }
 
-    /// §2.3: leave graceful restart (success or failure): flush the
+    /// section 2.3: leave graceful restart (success or failure): flush the
     /// Grace-LSAs this router originated (helpers exit on the MaxAge
     /// instance), re-enable origination and re-originate the area's
     /// self-described LSAs from current state.
@@ -3768,19 +3759,19 @@ impl Ospf3Daemon {
         let areas: Vec<u32> = self.gr_recovery.keys().copied().collect();
         log_info!(
             Component::Ospfv3,
-            "ospf3 graceful restart recovery ended — {}",
+            "ospf3 graceful restart recovery ended - {}",
             outcome.reason()
         );
         self.gr_recovery.clear();
         if let Some(state) = self.gr_state_file.as_deref() {
             let _ = std::fs::remove_file(state);
         }
-        // §2.3 (6): flush the Grace-LSAs — the MaxAge instances tell
-        // the helpers the restart finished (§3.2 (1)).
+        // section 2.3 (6): flush the Grace-LSAs - the MaxAge instances tell
+        // the helpers the restart finished (section 3.2 (1)).
         self.send_grace_lsas(true);
-        // §2.3 (1)/(2): re-originate the Router-/Link-/IAP-LSAs from
-        // current state — via the scheduled path so MinLSArrival
-        // (RFC 2328 §14) paces the instance the exchange just
+        // section 2.3 (1)/(2): re-originate the Router-/Link-/IAP-LSAs from
+        // current state - via the scheduled path so MinLSArrival
+        // (RFC 2328 section 14) paces the instance the exchange just
         // delivered. The sequence floors come from the retained
         // pre-restart LSAs inside reoriginate_area.
         for area in areas {
@@ -3802,28 +3793,28 @@ impl Ospf3Daemon {
 
     /// Build and (re)transmit the Grace-LSA of every interface inside
     /// one LS-Update per interface, directly on the transport (the
-    /// restarting router speaks before any adjacency exists; §2.1).
-    /// `flush` selects the §2.3 MaxAge flush form instead of the
+    /// restarting router speaks before any adjacency exists; section 2.1).
+    /// `flush` selects the section 2.3 MaxAge flush form instead of the
     /// shutdown announcement. The v3 shapes: LS type 0x000b, Link
-    /// State ID = the Interface ID (RFC 5187 §2.2), no address TLV
+    /// State ID = the Interface ID (RFC 5187 section 2.2), no address TLV
     /// (FRR's `ospf6_gr_lsa_originate` form).
     fn send_grace_lsas(&mut self, flush: bool) {
         let period_hint = lr_ospf::gr::clamp_grace_period(self.gr_grace_period);
         let our_rid = self.router_id.as_u32();
         // Sequence derivation: strictly newer than every instance this
-        // router ever sent — the wallclock base (which grows across
+        // router ever sent - the wallclock base (which grows across
         // restarts) OR the persisted floor + 1, whichever is larger.
         // Each originated LSA advances the floor, so a flush followed
         // by another shutdown (or a restart) can never emit an
         // older/equal instance.
         let mut floor = self.gr_seq_floor;
         for iface in &mut self.interfaces {
-            // The flush keeps a valid body (period ≥ 1, reason ≤ 3):
+            // The flush keeps a valid body (period >= 1, reason <= 3):
             // FRR ospf6d's grace-LSA extraction rejects a period of 0
             // or an unknown reason code even for the MaxAge instance
             // (ospf6_extract_grace_lsa_fields: "Wrong Grace LSA
             // packet"), and FRR's own purge (`ospf6_lsa_purge`) keeps
-            // the full TLV set — only the age and sequence differ from
+            // the full TLV set - only the age and sequence differ from
             // the announcement. BIRD and lr ignore the flush body, so
             // the richer shape is safe everywhere.
             let body = GraceLsaBody {
@@ -3854,8 +3845,8 @@ impl Ospf3Daemon {
                     router_id: our_rid,
                     area_id: iface.area,
                     checksum: 0,
-                    // RFC 5340 §A.3.1: the grace flush rides the
-                    // interface's Instance ID — the community the
+                    // RFC 5340 section A.3.1: the grace flush rides the
+                    // interface's Instance ID - the community the
                     // neighbours listen on.
                     au_type_or_instance: u16::from(iface.instance_id),
                     auth_data: 0,
@@ -3867,17 +3858,17 @@ impl Ospf3Daemon {
             };
             match OspfCodec::v3().encode_vec(&packet) {
                 Ok(mut bytes) => {
-                    // RFC 7166 §4.2 (see `pump_outbound` for the full
+                    // RFC 7166 section 4.2 (see `pump_outbound` for the full
                     // rationale): the authenticated path zeroes the
                     // checksum and appends the trailer; the NullAuth
                     // path finalizes the checksum with the IPv6
                     // pseudo-header. The `src` is read out of `iface`
                     // before the auth call so the borrow of
                     // `self.interfaces` (the for-loop iterator) does
-                    // not extend into the `&mut self.auth` call — the
+                    // not extend into the `&mut self.auth` call - the
                     // disjoint-borrow rule lets the two coexist. An
                     // active config that fails to apply (the packet is
-                    // shorter than the 16-byte v3 header — a defensive
+                    // shorter than the 16-byte v3 header - a defensive
                     // case the codec should never produce) skips the
                     // send rather than emit a trailer-less packet the
                     // peer would reject.
@@ -3903,11 +3894,11 @@ impl Ospf3Daemon {
                             e
                         );
                     }
-                    // RFC 2328 §13.5 direct flooding: every
+                    // RFC 2328 section 13.5 direct flooding: every
                     // bidirectional neighbour on this interface also
-                    // gets a unicast copy at its link-local — the
+                    // gets a unicast copy at its link-local - the
                     // helper entry must not hinge on one multicast
-                    // surviving a loaded scheduler (RFC 3623 §2.1:
+                    // surviving a loaded scheduler (RFC 3623 section 2.1:
                     // retransmit until received).
                     let heard: Vec<Ipv6Addr> = iface
                         .heard
@@ -3927,13 +3918,13 @@ impl Ospf3Daemon {
         self.gr_seq_floor = floor;
     }
 
-    /// The §2.1 shutdown flood: send the Grace-LSAs on every
+    /// The section 2.1 shutdown flood: send the Grace-LSAs on every
     /// interface, retransmitting a bounded number of times (the
     /// flood path is fire-and-forget; FRR ospf6d performs ack-tracked
     /// reliable flooding, we approximate with repeats). Also persists
     /// the grace state file so the restarted process knows to enter
-    /// recovery (deadline, grace period, sequence floor) — the
-    /// non-volatile-storage note of RFC 3623 §2.1 / FRR's
+    /// recovery (deadline, grace period, sequence floor) - the
+    /// non-volatile-storage note of RFC 3623 section 2.1 / FRR's
     /// `ospf6_gr_nvm_update`.
     fn graceful_shutdown_flood(&mut self, recv_buf: &mut [u8], start: &std::time::Instant) {
         let period = lr_ospf::gr::clamp_grace_period(self.gr_grace_period);
@@ -3949,7 +3940,7 @@ impl Ospf3Daemon {
                 // refuses helper mode until the ACK arrives. Pumping
                 // input between rounds sends that ACK, keeps our
                 // Hellos flowing so the peer's neighbour state stays
-                // Full (§3.1 (1)), and lets the next round's fresh
+                // Full (section 3.1 (1)), and lets the next round's fresh
                 // Grace-LSA instance re-run the helper checks.
                 while std::time::Instant::now() < next_round {
                     let now_ms = start.elapsed().as_millis() as u64;
@@ -3977,9 +3968,9 @@ impl Ospf3Daemon {
     /// Minimal protocol servicing during the graceful-shutdown flood
     /// window: receive (so in-flight peer LSAs get ACKed by the
     /// session machinery), Hellos (keep the peer's view of us Full,
-    /// §3.1 (1)), outbound. Everything that mutates the pre-restart
-    /// topology — re-origination, DR election, adjacency teardown — is
-    /// deliberately skipped: §2.1 wants the router's LSAs frozen while
+    /// section 3.1 (1)), outbound. Everything that mutates the pre-restart
+    /// topology - re-origination, DR election, adjacency teardown - is
+    /// deliberately skipped: section 2.1 wants the router's LSAs frozen while
     /// the Grace-LSAs are announced and acknowledged.
     fn pump_grace_quiet(&mut self, recv_buf: &mut [u8], now_ms: u64) {
         self.pump_inbound(recv_buf, now_ms);
@@ -3996,7 +3987,7 @@ impl Ospf3Daemon {
     /// lines); the per-helper "Xs grace left" line is the *remaining*
     /// grace, the deadline minus `now_ms`. A regression that drops
     /// `now_ms` from the call (the previous shape printed
-    /// `last_period_secs()`, the configured period — a constant)
+    /// `last_period_secs()`, the configured period - a constant)
     /// would show "60s grace left" forever, even when only 1 s
     /// actually remains.
     fn refresh_gr_status(&self, now_ms: u64) {
@@ -4030,7 +4021,7 @@ impl Ospf3Daemon {
     }
 
     /// Send one v3 Hello per interface whose interval elapsed,
-    /// listing the router-ids heard inside the dead window (§A.3.2).
+    /// listing the router-ids heard inside the dead window (section A.3.2).
     fn pump_hellos(&mut self, now_ms: u64) {
         for iface in self.interfaces.iter_mut() {
             let interval_ms = u64::from(iface.hello_interval) * 1000;
@@ -4052,9 +4043,9 @@ impl Ospf3Daemon {
                 options: iface.hello_options,
                 priority: iface.priority,
                 dead_interval: iface.dead_interval.min(u32::from(u16::MAX)),
-                // p2p segments elect no DR (§9.4 does not apply); on
+                // p2p segments elect no DR (section 9.4 does not apply); on
                 // broadcast segments the fields carry the elected
-                // Router IDs (§A.3.2, RFC 5340 §4.1.2).
+                // Router IDs (section A.3.2, RFC 5340 section 4.1.2).
                 dr: if iface.network_type == OspfNetworkType::Broadcast {
                     iface.dr
                 } else {
@@ -4075,8 +4066,8 @@ impl Ospf3Daemon {
                     router_id: self.router_id.as_u32(),
                     area_id: iface.area,
                     checksum: 0,
-                    // RFC 5340 §A.3.1: the Hello carries the
-                    // interface's Instance ID — the neighbours' §4.2.2
+                    // RFC 5340 section A.3.1: the Hello carries the
+                    // interface's Instance ID - the neighbours' section 4.2.2
                     // receive check matches against exactly this
                     // byte.
                     au_type_or_instance: u16::from(iface.instance_id),
@@ -4091,7 +4082,7 @@ impl Ospf3Daemon {
                     continue;
                 }
             };
-            // RFC 7166 §4.2 (see `pump_outbound` for the rationale):
+            // RFC 7166 section 4.2 (see `pump_outbound` for the rationale):
             // authenticated sends leave the checksum zero and append
             // the trailer; NullAuth sends finalize the checksum. A
             // truncated-header apply failure (defensive) skips the
@@ -4124,12 +4115,12 @@ impl Ospf3Daemon {
     /// the conversational ones). Anchor output is discarded (no wire
     /// neighbor).
     fn pump_outbound(&mut self) {
-        // (ifindex, destination, datagram). RFC 2328 §8.1 (inherited by
-        // RFC 5340 §4.2: "the IPv6 destination address is chosen from
+        // (ifindex, destination, datagram). RFC 2328 section 8.1 (inherited by
+        // RFC 5340 section 4.2: "the IPv6 destination address is chosen from
         // among the addresses AllSPFRouters, AllDRouters, and the
         // Neighbor IP address associated with the other end of the
         // adjacency"): on broadcast networks only Hello, LSU and LSAck
-        // ride multicast — the per-adjacency conversation packets (DD,
+        // ride multicast - the per-adjacency conversation packets (DD,
         // LSR) are unicast at the peer's link-local. Multicasting those
         // breaks segments with three or more speakers: every router
         // dispatches by header Router-ID, so the two independent
@@ -4145,7 +4136,7 @@ impl Ospf3Daemon {
                 if stream.is_empty() {
                     continue;
                 }
-                // The peer's link-local (Hello source). Unknown peer —
+                // The peer's link-local (Hello source). Unknown peer -
                 // fall back to multicast rather than dropping: the
                 // conversation is dead either way, but a multicast DD
                 // still reaches it if it lives.
@@ -4187,7 +4178,7 @@ impl Ospf3Daemon {
             else {
                 continue;
             };
-            // RFC 7166 §4.2: when the Authentication Trailer is in use
+            // RFC 7166 section 4.2: when the Authentication Trailer is in use
             // the OSPFv3 header checksum is omitted from the MAC
             // input AND from the wire (the receiver zeroes it before
             // verifying, so the wire value does not matter, but the
@@ -4197,7 +4188,7 @@ impl Ospf3Daemon {
             // the IPv6 pseudo-header as before.
             //
             // `apply_ospf_v3_auth` returns false in two cases: auth
-            // is `None` (no work to do — fall through to finalize) or
+            // is `None` (no work to do - fall through to finalize) or
             // auth is `Crypto` and the packet is too short to sign
             // (the daemon must drop the send rather than emit a
             // trailer-less packet the peer would reject). The
@@ -4240,7 +4231,7 @@ impl Ospf3Daemon {
     /// Originate the area's self-described LSAs and feed them to the
     /// anchor session so the router floods them to every neighbor:
     /// the Router-LSA (one p2p link per Full adjacency), a Link-LSA
-    /// per interface (the §4.4.3.4 MUST) and one Intra-Area-Prefix-LSA
+    /// per interface (the section 4.4.3.4 MUST) and one Intra-Area-Prefix-LSA
     /// carrying the global prefixes attached to the Router-LSA.
     fn reoriginate_area(&mut self, router: &mut DefaultRouter, area: u32, now_ms: u64) {
         let mut lsas: Vec<lr_ospf::lsa::Lsa> = Vec::new();
@@ -4310,14 +4301,15 @@ impl Ospf3Daemon {
                 ),
             }
         }
-        // Router-LSA links + the broadcast segment LSA set (§4.4.3.2
-        // transit links, §4.4.3.3 Network-LSA, §4.4.3.5 network IAP).
+        // Router-LSA links + the broadcast segment LSA set (section 4.4.3.2
+        // transit links, section 4.4.3.3 Network-LSA, section 4.4.3.5 network
+        // IAP).
         let mut links: Vec<lr_ospf::lsa::v3::V3RouterLink> = Vec::new();
         // Interfaces described as transit links: their global prefixes
         // ride the DR's network-referenced Intra-Area-Prefix-LSA, not
-        // our router-referenced one (§4.4.3.5).
+        // our router-referenced one (section 4.4.3.5).
         let mut transit_reported: BTreeMap<u32, ()> = BTreeMap::new();
-        // The Full neighbor set per interface — the RFC 9513 §9.2 LAN
+        // The Full neighbor set per interface - the RFC 9513 section 9.2 LAN
         // End.X inputs below need it alongside the link builder.
         let mut established_by_if: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
         for iface in &mut self.interfaces {
@@ -4355,7 +4347,7 @@ impl Ospf3Daemon {
                     // adjacent with the elected DR. Otherwise the
                     // interface is not transit yet and stays out of
                     // the Router-LSA (adjacencies cannot form before a
-                    // DR exists — §10.4 gates on the elected pair).
+                    // DR exists - section 10.4 gates on the elected pair).
                     let we_are_dr =
                         iface.if_state == IfState::Dr && iface.dr == self.router_id.as_u32();
                     let dr_reachable = !we_are_dr
@@ -4367,7 +4359,7 @@ impl Ospf3Daemon {
                         let (neighbor_interface_id, neighbor_router_id) = if we_are_dr {
                             // The DR describes itself: the network vertex's
                             // neighbor fields are its own (FRR keeps the
-                            // self-referential shape, §A.4.3 type 2).
+                            // self-referential shape, section A.4.3 type 2).
                             (iface.interface_id, self.router_id.as_u32())
                         } else {
                             (
@@ -4388,12 +4380,12 @@ impl Ospf3Daemon {
                         });
                         transit_reported.insert(iface.interface_id, ());
                     }
-                    // §4.4.3.3: as the DR with at least one Full
+                    // section 4.4.3.3: as the DR with at least one Full
                     // adjacency, originate the Network-LSA listing
                     // every fully adjacent router (ourselves included)
                     // with the Options OR'd from the fully adjacent
                     // neighbors' Link-LSAs. Anything else flushes the
-                    // instance we may still hold (§14.1 MaxAge).
+                    // instance we may still hold (section 14.1 MaxAge).
                     if we_are_dr && !established.is_empty() {
                         let mut options = OSPF_V3_OPTIONS_DEFAULT;
                         for rid in &established {
@@ -4454,7 +4446,7 @@ impl Ospf3Daemon {
                         }
                     } else if iface.net_lsa_active {
                         // A former DR flushes the Network-LSA it
-                        // originated (§14.1 MaxAge reflood, the v2
+                        // originated (section 14.1 MaxAge reflood, the v2
                         // daemon pattern).
                         if let Some(seq) = iface.net_lsa_seq {
                             let flushed = if self.extended_lsas {
@@ -4486,23 +4478,23 @@ impl Ospf3Daemon {
                 }
             }
         }
-        // RFC 5340 §A.4.3: the router-type byte carries B/E/V/Nt —
+        // RFC 5340 section A.4.3: the router-type byte carries B/E/V/Nt -
         // there is no V6 bit in it. The IPv6 capability rides the
         // 24-bit Options word, and both E (ASBR) and B (ABR) follow
-        // the actual router state — FRR `ospf6_router_lsa_originate`
+        // the actual router state - FRR `ospf6_router_lsa_originate`
         // sets E from IS_OSPF_ASBR, BIRD from `p->asbr`. Claiming E
         // unconditionally makes peers track a phantom ASBR; omitting
         // it while originating 0x4005s hides every external route
         // (the v2 wire form of this bug was caught by
         // tests/interop/redistribute_bird.sh). A stub area never
         // carries E even while the router redistributes elsewhere:
-        // RFC 2328 §3.6 keeps AS-external routing out of stub areas,
+        // RFC 2328 section 3.6 keeps AS-external routing out of stub areas,
         // and the router's own `ospf_router_lsa_flags` applies the
         // same gate to v2 (FRR clears ROUTER_LSA_EXTERNAL there too).
         // B rides the same word: more than one attached v3 area.
         // A plain router sets no type bits at all (an earlier
         // revision set the V bit here believing it was the V6
-        // capability — the value peers read as a virtual-link
+        // capability - the value peers read as a virtual-link
         // endpoint, marking the area transit-capable).
         let stub_area = router.ospf_area_type(area).is_some_and(|t| t.is_stub());
         let mut bits = 0u8;
@@ -4512,13 +4504,13 @@ impl Ospf3Daemon {
         if router.ospf_router_lsa_flags(area).border {
             bits |= ROUTER_BIT_B;
         }
-        // RFC 9513 §9: the interface End.X SIDs ride the E-Router-LSA's
-        // Router-Link TLV sub-TLVs — the §9.1 form on p2p links and on
-        // the broadcast DR adjacency, the §9.2 LAN form per Full
+        // RFC 9513 section 9: the interface End.X SIDs ride the E-Router-LSA's
+        // Router-Link TLV sub-TLVs - the section 9.1 form on p2p links and on
+        // the broadcast DR adjacency, the section 9.2 LAN form per Full
         // BDR/DR-Other broadcast neighbor. In extended mode the
         // E-Router-LSA is the topology carrier; in legacy mode
-        // (RFC 8362 §6.2 sparse-mode) a complete E-Router-LSA companion
-        // carries them alongside the legacy topology — receivers
+        // (RFC 8362 section 6.2 sparse-mode) a complete E-Router-LSA companion
+        // carries them alongside the legacy topology - receivers
         // ignore it for the SPF but the SRv6 database still projects
         // the SIDs.
         let end_x_by_if: BTreeMap<u32, ([u8; 16], u8)> = self
@@ -4533,13 +4525,13 @@ impl Ospf3Daemon {
             .filter_map(|i| {
                 let established = established_by_if.get(&i.interface_id)?;
                 let we_are_dr = i.if_state == IfState::Dr && i.dr == self.router_id.as_u32();
-                // §9.1 covers the DR adjacency: only a non-DR router
+                // section 9.1 covers the DR adjacency: only a non-DR router
                 // has one, and only once it is Full (the transit link
                 // carrying it is described under the same conditions).
                 let dr_sid = (!we_are_dr && i.dr != 0 && established.contains(&i.dr))
                     .then_some(i.end_x_sid)
                     .flatten();
-                // §9.2 covers everyone else we are Full with — the
+                // section 9.2 covers everyone else we are Full with - the
                 // BDR and the DR-Others (as the DR: every neighbor).
                 let neighbors: Vec<u32> = established
                     .iter()
@@ -4591,11 +4583,11 @@ impl Ospf3Daemon {
                 self.router_lsa_seq
                     .insert(area, lsa.header.ls_sequence_number);
                 // One Intra-Area-Prefix-LSA attaching every global
-                // prefix to our Router-LSA (§4.4.3.5; skip when the
+                // prefix to our Router-LSA (section 4.4.3.5; skip when the
                 // interfaces carry no global addresses). Interfaces
                 // reported as transit links are skipped: their
                 // prefixes ride the DR's network-referenced
-                // Intra-Area-Prefix-LSA instead (§4.4.3.5 — "prefixes
+                // Intra-Area-Prefix-LSA instead (section 4.4.3.5 - "prefixes
                 // that will be included in the intra-area-prefix-LSA
                 // for the link are skipped").
                 let mut prefixes: Vec<V3Prefix> = Vec::new();
@@ -4667,9 +4659,9 @@ impl Ospf3Daemon {
                 return;
             }
         }
-        // RFC 9513 §9 sparse-mode companion: with End.X SIDs configured
+        // RFC 9513 section 9 sparse-mode companion: with End.X SIDs configured
         // but extended mode off, the complete E-Router-LSA rides the
-        // same LSU as the legacy topology — legacy receivers store and
+        // same LSU as the legacy topology - legacy receivers store and
         // re-flood it (U-bit) without using it for the SPF, and the
         // SRv6 database projects the adjacency SIDs from it.
         if !self.extended_lsas && (!end_x_by_if.is_empty() || !lan_end_x_by_if.is_empty()) {
@@ -4700,9 +4692,9 @@ impl Ospf3Daemon {
                 ),
             }
         }
-        // §4.4.3.5, the DR half: on every broadcast segment where this
+        // section 4.4.3.5, the DR half: on every broadcast segment where this
         // router is the DR, originate the network-referenced
-        // Intra-Area-Prefix-LSA carrying the segment's prefixes — the
+        // Intra-Area-Prefix-LSA carrying the segment's prefixes - the
         // union of the Link-LSA prefixes of every fully adjacent
         // neighbor (ourselves included), NU/LA-marked prefixes and
         // link-locals excluded, duplicates merged with their options
@@ -4716,12 +4708,12 @@ impl Ospf3Daemon {
                 *n_area == area && n.ifindex == iface.interface_id && n.established
             });
             if we_are_dr && has_full {
-                // Dedup keyed (prefix length, address) → OR'd options
-                // (§4.4.3.5). BTreeMap keeps the wire order stable.
+                // Dedup keyed (prefix length, address) -> OR'd options
+                // (section 4.4.3.5). BTreeMap keeps the wire order stable.
                 let mut merged: BTreeMap<(u8, [u8; 16]), u8> = BTreeMap::new();
                 let mut collect = |prefixes: &[V3Prefix]| {
                     for p in prefixes {
-                        // §A.4.1: NU- and LA-marked prefixes are not
+                        // section A.4.1: NU- and LA-marked prefixes are not
                         // copied; link-locals are never advertised.
                         if p.options & (PREFIX_OPT_NU | PREFIX_OPT_LA) != 0 {
                             continue;
@@ -4772,7 +4764,7 @@ impl Ospf3Daemon {
                     })
                     .collect();
                 // Network-referenced IAPs use a distinct Link State ID
-                // space from the router-referenced one (§4.4.3.5: "a
+                // space from the router-referenced one (section 4.4.3.5: "a
                 // router may originate several Intra-Area-Prefix-LSAs
                 // per area, disambiguated by the Link State ID"). The
                 // ifindex with a marker bit keeps per-segment instances
@@ -4821,8 +4813,8 @@ impl Ospf3Daemon {
                 }
             } else if iface.net_iap_active {
                 // No longer the DR (or no Full adjacency left): flush
-                // the network-referenced IAP — the new DR advertises
-                // the segment's prefixes (§4.4.3.5).
+                // the network-referenced IAP - the new DR advertises
+                // the segment's prefixes (section 4.4.3.5).
                 if let Some(seq) = iface.net_iap_seq {
                     let flushed = if self.extended_lsas {
                         originate_v3_e_intra_area_prefix_lsa(
@@ -4856,11 +4848,11 @@ impl Ospf3Daemon {
             }
         }
         self.last_orig_ms.insert(area, now_ms);
-        // RFC 9513 slice 3: the SRv6 Router Information LSA (§2-§4,
-        // instance ID 0) and the Locator LSA (§7, all locators, Link
+        // RFC 9513 slice 3: the SRv6 Router Information LSA (sections 2-4,
+        // instance ID 0) and the Locator LSA (section 7, all locators, Link
         // State ID 1) ride the same LSU as the topology LSAs, so a
         // locator change refreshes through the normal re-origination
-        // and §14.1 cadences.
+        // and section 14.1 cadences.
         if let Some(s) = &self.srv6 {
             let ri_seq = lsa_seq_floor(
                 router,
@@ -4920,7 +4912,7 @@ impl Ospf3Daemon {
                 area_id: area,
                 checksum: 0,
                 // 0 for the same reason as `v3_reload_lsu`: the anchor
-                // feed never reaches the wire — flooding re-encodes
+                // feed never reaches the wire - flooding re-encodes
                 // per-session with each session's own instance.
                 au_type_or_instance: 0,
                 auth_data: 0,
@@ -4951,7 +4943,7 @@ fn ospf_debug_enabled() -> bool {
     *ENABLED.get_or_init(|| std::env::var_os("LR_OSPF_DEBUG").is_some())
 }
 
-/// Decode a received OSPFv3 Hello body (§A.3.2). Returns `None` for
+/// Decode a received OSPFv3 Hello body (section A.3.2). Returns `None` for
 /// short, non-v3 or non-Hello packets.
 fn parse_hello_body_v3(bytes: &[u8]) -> Option<HelloBody> {
     match OspfCodec::v3().decode_slice(bytes).ok()?? {
@@ -4979,7 +4971,7 @@ fn demux_header(bytes: &[u8]) -> Option<(u32, u32, u8, u16)> {
     Some((
         u32::from_be_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
         u32::from_be_bytes([bytes[8], bytes[9], bytes[10], bytes[11]]),
-        // RFC 5340 §A.3.1: byte 14 is the Instance ID; byte 15 is
+        // RFC 5340 section A.3.1: byte 14 is the Instance ID; byte 15 is
         // reserved 0.
         bytes[14],
         len,
@@ -4990,13 +4982,13 @@ fn fmt_rid(rid: u32) -> String {
     RouterId::from_u32(rid).to_string()
 }
 
-/// The 24-bit Options word (RFC 5340 §A.2) the v3 Hello of an
+/// The 24-bit Options word (RFC 5340 section A.2) the v3 Hello of an
 /// interface in `area` carries, derived from the area's type exactly
 /// the way the v2 twin `area_hello_options` derives its Options byte:
 /// the E-bit mirrors the area's `ExternalRoutingCapability` (set iff
-/// not a stub area — RFC 2328 §10.5 carried over by RFC 5340's
-/// Options word) and the N-bit marks an NSSA (RFC 3101 §2.1). An
-/// area without an `[[ospf.area]]` entry is a normal area — E-bit
+/// not a stub area - RFC 2328 section 10.5 carried over by RFC 5340's
+/// Options word) and the N-bit marks an NSSA (RFC 3101 section 2.1). An
+/// area without an `[[ospf.area]]` entry is a normal area - E-bit
 /// set. BIRD derives its v3 Hello Options from `oa->options` with
 /// the same mask (`hello.c`).
 fn v3_area_hello_options(cfg: &DaemonConfig, area: u32) -> u32 {
@@ -5017,9 +5009,9 @@ fn v3_area_hello_options(cfg: &DaemonConfig, area: u32) -> u32 {
 /// its HelloInterval and RouterDeadInterval. A mismatch drops the
 /// Hello before the neighbor table or the session FSM sees it (the
 /// same receive-boundary rule the v2 daemon enforces per RFC 2328
-/// §10.5; FRR ospf6d applies it on v3). The transmitted dead interval
+/// section 10.5; FRR ospf6d applies it on v3). The transmitted dead interval
 /// is clamped to the u16 wire field, so the comparison clamps the
-/// configured value the same way — an interval above 65535 s could
+/// configured value the same way - an interval above 65535 s could
 /// never arrive as itself.
 fn v3_hello_intervals_match(body: &HelloBody, hello_interval: u16, dead_interval: u32) -> bool {
     body.hello_interval == hello_interval
@@ -5027,8 +5019,8 @@ fn v3_hello_intervals_match(body: &HelloBody, hello_interval: u16, dead_interval
 }
 
 /// The full receive-side Hello gate for one interface: the intervals
-/// (RFC 5340 Appendix C.3) and the area's E/N option bits — RFC 2328
-/// §10.5 carried over by the v3 Options word (RFC 5340 §A.2): two
+/// (RFC 5340 Appendix C.3) and the area's E/N option bits - RFC 2328
+/// section 10.5 carried over by the v3 Options word (RFC 5340 section A.2): two
 /// routers that disagree on the area's external capability must not
 /// become neighbors, so a mismatch drops the Hello before the
 /// neighbor table or the session FSM sees it (BIRD `hello.c` applies
@@ -5043,14 +5035,14 @@ fn v3_hello_matches_interface(
         && (body.options ^ area_options) & (OSPF_V3_OPT_E | OSPF_V3_OPT_N) == 0
 }
 
-/// RFC 5340 §A.4.3.3 receive-side checksum gate: verify the IPv6
+/// RFC 5340 section A.4.3.3 receive-side checksum gate: verify the IPv6
 /// upper-layer checksum of a received packet against the
-/// pseudo-header observed on the wire — the source the datagram
+/// pseudo-header observed on the wire - the source the datagram
 /// arrived from plus the destination the kernel's `IPV6_PKTINFO`
 /// ancillary data reported.
 ///
-/// An authenticated packet (RFC 7166) carries checksum 0 by §4.2 — the
-/// MAC carries its integrity — and passes without a checksum check
+/// An authenticated packet (RFC 7166) carries checksum 0 by section 4.2 - the
+/// MAC carries its integrity - and passes without a checksum check
 /// (FRR ospf6d gates the same way, `oi->at_data.flags == 0`). A
 /// `None` destination (a transport that reported no `IPV6_PKTINFO`)
 /// cannot be verified: the packet keeps the remaining receive gates
@@ -5081,24 +5073,24 @@ fn v3_packet_checksum_gate_ok(
 }
 
 // ---------------------------------------------------------------------------
-// RFC 7166 OSPFv3 authentication trailer — daemon wiring
+// RFC 7166 OSPFv3 authentication trailer - daemon wiring
 // ---------------------------------------------------------------------------
 
 /// Build the v3 auth state from the daemon config (RFC 7166). Returns
 /// [`OspfV3AuthState::None`] for `null` (the default), and
 /// [`OspfV3AuthState::Crypto`] for `crypto` (alias `md5`,
 /// `message-digest`). `simple` is rejected at finalize time when
-/// `ospf_version = "v3"` (RFC 5340 §A.3.1 removed the auth_data field
-/// from the header, so SimplePassword is not a v3 strategy — see
+/// `ospf_version = "v3"` (RFC 5340 section A.3.1 removed the auth_data field
+/// from the header, so SimplePassword is not a v3 strategy - see
 /// `DaemonConfig::finalize_ospf`).
 ///
-/// The `key_id` (1 byte, RFC 2328 §D.3.1) is widened to the v3
-/// `sa_id` (2 bytes, RFC 7166 §4.1) — the 0..=255 range fits in a
-/// `u16`, and the wire field stays 16 bits so a future configuration
-/// surface that takes a full `u16` SA ID does not need to widen the
-/// OspfAuthSpec type. The algorithm defaults to HMAC-SHA-256
-/// (RFC 5709 §2.2 — RFC 7166 §4.5 inherits the same algorithm set);
-/// `algorithm = "hmac-sha1"` selects HMAC-SHA-1 for legacy interop.
+/// The `key_id` (1 byte, RFC 2328 section D.3.1) is widened to the v3 `sa_id`
+/// (2 bytes, RFC 7166 section 4.1) - the 0..=255 range fits in a `u16`, and the
+/// wire field stays 16 bits so a future configuration surface that takes a full
+/// `u16` SA ID does not need to widen the OspfAuthSpec type. The algorithm
+/// defaults to HMAC-SHA-256 (RFC 5709 section 2.2 - RFC 7166 section 4.5
+/// inherits the same algorithm set); `algorithm = "hmac-sha1"` selects
+/// HMAC-SHA-1 for legacy interop.
 fn build_ospf_v3_auth(cfg: &DaemonConfig) -> OspfV3AuthState {
     if cfg.ospf_auth.effective_type() != "crypto" {
         return OspfV3AuthState::None;
@@ -5129,10 +5121,10 @@ fn build_ospf_v3_auth(cfg: &DaemonConfig) -> OspfV3AuthState {
 /// is `None`) the packet is left untouched and `false` is returned.
 ///
 /// The OSPF length field at offset 2..4 stays at the body length
-/// (RFC 7166 §4.2: "the OSPFv3 Packet Length field MUST NOT include
+/// (RFC 7166 section 4.2: "the OSPFv3 Packet Length field MUST NOT include
 /// the length of the Authentication Trailer"); the trailer sits
 /// *after* the body in the wire bytes. The header checksum is zeroed
-/// before signing (RFC 7166 §4.2 omits the header checksum from the
+/// before signing (RFC 7166 section 4.2 omits the header checksum from the
 /// MAC input when the AT is used).
 fn apply_ospf_v3_auth(
     auth: &mut OspfV3AuthState,
@@ -5146,12 +5138,12 @@ fn apply_ospf_v3_auth(
                 return false;
             }
             let mut ca = arc.lock().unwrap();
-            // RFC 7166 §4.6: the crypto_seq is non-decreasing —
+            // RFC 7166 section 4.6: the crypto_seq is non-decreasing -
             // advance it on every packet so a receiver's anti-replay
             // window always sees a strictly larger value.
             ca.advance_seq();
             // Zero the OSPFv3 header checksum (offset 12..14) before
-            // signing — RFC 7166 §4.2 omits the header checksum from
+            // signing - RFC 7166 section 4.2 omits the header checksum from
             // the MAC input when the AT is used. The codec left it
             // zero on encode (the daemon's finalize_v3_packet call
             // patches the real checksum in for unauthenticated sends),
@@ -5167,10 +5159,10 @@ fn apply_ospf_v3_auth(
 }
 
 /// Verify a received OSPFv3 packet's authentication trailer (RFC 7166
-/// §4.5) and return the authenticated OSPF packet — the bytes the
+/// section 4.5) and return the authenticated OSPF packet - the bytes the
 /// session codec must decode.
 ///
-/// Returns the whole input under the `None` strategy (NullAuth — every
+/// Returns the whole input under the `None` strategy (NullAuth - every
 /// packet is accepted, matching RFC 5340's unauthenticated default).
 /// Under `Crypto`, returns `None` when the trailer is missing,
 /// malformed, the SA ID differs, the MAC mismatch, or the anti-replay
@@ -5179,8 +5171,8 @@ fn apply_ospf_v3_auth(
 /// `bytes` is the full datagram (OSPFv3 packet + trailer) as the raw
 /// socket delivered it; `source_v6` is the IPv6 source address the
 /// packet arrived from (the peer's link-local, embedded in Apad per
-/// RFC 7166 §2.3/§4.5). The OSPF length at offset 2..4 covers the
-/// body only — the trailer sits *after* that length, so the split is
+/// RFC 7166 section 2.3/section 4.5). The OSPF length at offset 2..4 covers the
+/// body only - the trailer sits *after* that length, so the split is
 /// `bytes[..ospf_len]` (packet) and `bytes[ospf_len..]` (trailer).
 /// The returned slice is `bytes[..ospf_len]`: the session's streaming
 /// decoder reads its next-frame length from the first bytes it sees,

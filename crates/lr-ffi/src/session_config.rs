@@ -1,4 +1,4 @@
-//! Session-config FFI — the boxed [`SessionConfig`] handle and its
+//! Session-config FFI - the boxed [`SessionConfig`] handle and its
 //! builder-style `with_*` mutators, mirroring `lr_router::SessionConfig`
 //! for C embedders that assemble a session's configuration in steps.
 
@@ -249,7 +249,7 @@ pub unsafe extern "C" fn lr_session_config_with_graceful_restart(
     )
 }
 
-/// Apply `with_graceful_restart_state` (RFC 4724 §4.1): declare that
+/// Apply `with_graceful_restart_state` (RFC 4724 section 4.1): declare that
 /// this speaker restarted with its forwarding state preserved, so the
 /// OPEN carries the R bit until every family's End-of-RIB
 /// re-advertisement finished. Returns the same handle.
@@ -337,7 +337,7 @@ pub unsafe extern "C" fn lr_session_config_with_mrai_ms(
     )
 }
 
-/// Apply `with_route_reflector_client` (RFC 4456 §3). Returns the
+/// Apply `with_route_reflector_client` (RFC 4456 section 3). Returns the
 /// same handle.
 ///
 /// # Safety
@@ -388,7 +388,7 @@ pub unsafe extern "C" fn lr_session_config_with_maximum_prefix(
     )
 }
 
-/// Apply `with_maximum_prefix_threshold` (0–100 percent). Returns
+/// Apply `with_maximum_prefix_threshold` (0-100 percent). Returns
 /// the same handle.
 ///
 /// # Safety
@@ -454,7 +454,7 @@ mod tests {
 
     #[test]
     fn ffi_session_config_bgp_with_graceful_restart_state() {
-        // RFC 4724 §4.1: the restart posture is a settable knob on the
+        // RFC 4724 section 4.1: the restart posture is a settable knob on the
         // C surface, not a post-hoc capability rewrite.
         let cfg = lr_session_config_bgp(64512, 64513, 0x0a000001);
         let cfg = unsafe { lr_session_config_with_graceful_restart(cfg, 90) };

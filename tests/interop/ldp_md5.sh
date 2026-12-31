@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# RFC 5036 §2.9.2 / RFC 2385 session-authentication interop for LDP:
+# RFC 5036 section 2.9.2 / RFC 2385 session-authentication interop for LDP:
 #
-#   phase 1: two lr-daemons, the same `md5_key` — session MUST
+#   phase 1: two lr-daemons, the same `md5_key` - session MUST
 #            establish and the FEC-label bindings MUST exchange
-#   phase 2: the same pair, a wrong key on the dialing side — the
+#   phase 2: the same pair, a wrong key on the dialing side - the
 #            adjacency (UDP discovery) stays up, but the session MUST
 #            NOT establish and the dial MUST keep failing
-#   phase 3: FRR ldpd with `neighbor <lsr-id> password` — the
+#   phase 3: FRR ldpd with `neighbor <lsr-id> password` - the
 #            authenticated binding exchange
 #
 # Phase 3 skips when the FRR LDP stack is not installed. LDP uses port
 # 646, which is privileged: the whole lab runs inside `unshare -Urn -m`
-# (user + network + mount namespace) where binding is allowed —
+# (user + network + mount namespace) where binding is allowed -
 # rootless, exactly what CI does; the mount namespace carries the FRR
 # phase's /etc/group, /etc/passwd and /run binds (the `ldp_frr.sh`
 # harness shape). Environments without unprivileged user namespaces
@@ -40,7 +40,7 @@ command -v nsenter >/dev/null 2>&1 || {
     exit 0
 }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no LDP port 646 bind"
+    echo "SKIP: unprivileged user namespaces unavailable - no LDP port 646 bind"
     exit 0
 }
 
@@ -75,7 +75,7 @@ wait_log() { # <file> <pattern> [timeout-seconds]
 
 # Negative wait: <seconds> must pass without <pattern> appearing in
 # <file>. A wrong-key dial retries every Hello, so a generous window
-# makes the negative a real one — the session had every chance.
+# makes the negative a real one - the session had every chance.
 wait_no_log() { # <seconds> <file> <pattern>
     local tmo=$1 file=$2 pat=$3
     local i
@@ -120,7 +120,7 @@ cleanup() {
 trap cleanup EXIT
 
 # ---------------------------------------------------------------------------
-# Phase 1: the same key on both daemons — session + bindings.
+# Phase 1: the same key on both daemons - session + bindings.
 # ---------------------------------------------------------------------------
 echo "== phase 1: two lr-daemons, the same md5_key =="
 read -r R1 R2 < <(build_pair)
@@ -150,11 +150,11 @@ echo "PASS: the authenticated binding exchange ran in both directions"
 kill "$(cat "$OUT/p1.r1.pid")" "$(cat "$OUT/p1.r2.pid")" 2>/dev/null || true
 
 # ---------------------------------------------------------------------------
-# Phase 2: a wrong key on the dialing side — the §2.9.2 refusal.
-# The transport-address comparison (RFC 5036 §2.5.2) makes 10.99.1.2
+# Phase 2: a wrong key on the dialing side - the section 2.9.2 refusal.
+# The transport-address comparison (RFC 5036 section 2.5.2) makes 10.99.1.2
 # the active opener, so r2's dials carry the wrong MAC and r1's armed
 # listener drops them with no response. Discovery rides unauthenticated
-# UDP, so the adjacency itself stays up — only the TCP gate refuses.
+# UDP, so the adjacency itself stays up - only the TCP gate refuses.
 # ---------------------------------------------------------------------------
 echo "== phase 2: a wrong key on the dialing side =="
 read -r R1 R2 < <(build_pair)
@@ -207,7 +207,7 @@ kill "$(cat "$OUT/p2.r1.pid")" "$(cat "$OUT/p2.r2.pid")" 2>/dev/null || true
 # Phase 3: FRR ldpd with `neighbor <lsr-id> password`.
 # ---------------------------------------------------------------------------
 if [ -z "$FRRDIR" ]; then
-    echo "SKIP: phase 3 — FRR (ldpd/zebra) not found"
+    echo "SKIP: phase 3 - FRR (ldpd/zebra) not found"
 else
     echo "== phase 3: lr-daemon (md5_key) x FRR ldpd (neighbor password) =="
 
@@ -400,5 +400,5 @@ PYEOF
     [ $ok_lr -eq 1 ] && [ $ok_frr -eq 1 ] || exit 1
 fi
 
-echo "PASS: LDP MD5 session auth — right key establishes, wrong key refuses, FRR interoperates"
+echo "PASS: LDP MD5 session auth - right key establishes, wrong key refuses, FRR interoperates"
 INNER

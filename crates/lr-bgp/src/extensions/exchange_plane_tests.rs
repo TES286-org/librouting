@@ -119,7 +119,7 @@ fn record_roundtrip_all_classes() {
         digest: [7; 32],
     }));
     // An unknown-class TLV the receiver of a newer version might
-    // add — class 200, value 4 bytes. The decoder must skip it.
+    // add - class 200, value 4 bytes. The decoder must skip it.
     let mut bytes = record.encode();
     bytes.extend_from_slice(&[200, 0, 4, 0xDE, 0xAD, 0xBE, 0xEF]);
     let decoded = ExchangeRecord::decode(&bytes).expect("decodes");
@@ -204,7 +204,7 @@ fn duplicate_tag_is_an_error() {
 
 #[test]
 fn attribute_is_optional_transitive() {
-    // O=1 T=1 (design §4): non-lr transit forwards with Partial set.
+    // O=1 T=1 (design section 4): non-lr transit forwards with Partial set.
     assert_eq!(ExchangeRecord::attribute_flags(), 0b1100_0000);
 }
 
@@ -317,7 +317,7 @@ fn build_record_set_originates_full_set() {
     // Scope carries the originator's budget.
     assert_eq!(out.record.scope, 8);
     // The tag verifies under the negotiated key and echoes the peer
-    // nonce (design §6).
+    // nonce (design section 6).
     assert_eq!(out.record.nonce_echo, [0xAA; NONCE_LEN]);
     assert!(out.record.verify(&session.keys[0]));
 }
@@ -343,7 +343,7 @@ fn build_record_set_skips_unenabled_classes() {
 #[test]
 fn build_record_set_gates_on_peer_flags() {
     // The peer did not advertise the provenance flag: no provenance
-    // records even though the local side is willing (design §5 —
+    // records even though the local side is willing (design section 5 -
     // every class is only meaningful with the receiver's consent).
     let local = config_a();
     let mut session = session_for(&local, [0xAA; NONCE_LEN]);
@@ -367,7 +367,7 @@ fn build_record_set_gates_on_peer_flags() {
 fn build_record_set_exhausted_scope_strips_provenance() {
     let local = config_a();
     let session = session_for(&local, [0xAA; NONCE_LEN]);
-    // A received set at scope 1 has no budget left (§7: scope 0
+    // A received set at scope 1 has no budget left (section 7: scope 0
     // strips the attribute entirely).
     let mut received = ExchangeRecord::new(1, 1, [0xAA; NONCE_LEN], 5);
     received.records.push(Record::Origin(OriginAttestation {
@@ -438,7 +438,7 @@ fn build_record_set_relays_and_re_signs_chain() {
     assert_eq!(segments.len(), 2);
     assert_eq!(segments[1].asn, 64512);
     // The whole chain verifies with both hops' keys (the receiver's
-    // validation walk, design §5.3).
+    // validation walk, design section 5.3).
     let keys = vec![
         (65000u32, upstream_session.keys[0].clone()),
         (64512u32, down_session.keys[0].clone()),
@@ -536,7 +536,7 @@ fn chain_verification_detects_tampering() {
 // defects.txt flagged `build_record_set` for hard-coding the
 // HintRecord's `igp_cost` and `damp_fom` to 0. The IGP cost is now
 // wired through `EgressInput::igp_metric` (the embedder-populated
-// private `LrIgpMetric` tag, RFC 4271 §9.1.2.2 step (e)). The damping
+// private `LrIgpMetric` tag, RFC 4271 section 9.1.2.2 step (e)). The damping
 // FoM field exists on `EgressInput` for a follow-up that wires the
 // daemon's `DampingTable` through a private attribute tag; the FSM
 // passes `None` for now and the hint records 0 (the documented "off"
@@ -557,8 +557,8 @@ fn hint_of(out: &EgressOutput) -> HintRecord {
 }
 
 /// `None` IGP metric (no `LrIgpMetric` tag on the route) flows through
-/// to `igp_cost = 0` — the documented "off" value (design §5.1). This
-/// matches the best-path comparator's "absent → u32::MAX" only in the
+/// to `igp_cost = 0` - the documented "off" value (design section 5.1). This
+/// matches the best-path comparator's "absent -> u32::MAX" only in the
 /// sense that both treat absent as a fixed sentinel; the hint's
 /// sentinel is 0 because the hint is advisory and a 0 cost reads as
 /// "no IGP information" rather than "infinite cost".
@@ -584,9 +584,9 @@ fn build_record_set_hint_igp_cost_zero_when_metric_absent() {
 
 /// `Some(N)` IGP metric flows through unchanged: the receiver sees the
 /// sender's actual IGP cost to the route's NEXT_HOP, the input the
-/// RFC 4271 §9.1.2.2 tie-break assumes "all the BGP speakers within an
+/// RFC 4271 section 9.1.2.2 tie-break assumes "all the BGP speakers within an
 /// autonomous system can ascertain" but inter-AS receivers otherwise
-/// cannot see (design §5.1).
+/// cannot see (design section 5.1).
 #[test]
 fn build_record_set_hint_igp_cost_carries_input_metric() {
     let local = config_a();
@@ -637,8 +637,8 @@ fn build_record_set_hint_damp_fom_carries_input_fom() {
 }
 
 /// Both fields together. The hint carries the sender's actual IGP
-/// cost and damping FoM for the prefix — the receiver's policy can
-/// prefer the path with the lower IGP cost (RFC 4271 §9.1.2.2 step
+/// cost and damping FoM for the prefix - the receiver's policy can
+/// prefer the path with the lower IGP cost (RFC 4271 section 9.1.2.2 step
 /// (e) input the receiver would otherwise have to approximate) and
 /// avoid a path the sender is actively damping (RFC 2439 advisory).
 #[test]
@@ -660,12 +660,12 @@ fn build_record_set_hint_carries_both_metric_and_fom() {
     assert_eq!(h.damp_fom, 750);
     assert_eq!(
         h.rank, 1,
-        "rank stays 1 — the decision process is untouched"
+        "rank stays 1 - the decision process is untouched"
     );
 }
 
 /// The hint's `igp_cost` round-trips through the wire codec when the
-/// input carries an IGP metric. This pins the encode → decode
+/// input carries an IGP metric. This pins the encode -> decode
 /// symmetry for the newly-wired field: a regression that changes the
 /// byte layout (e.g. truncating to u16) would be caught here, not
 /// just in the abstract record_roundtrip test above.
@@ -683,7 +683,7 @@ fn hint_igp_cost_round_trips_through_wire() {
         damp_fom: Some(0xABCD),
     };
     let out = build_record_set(&local, &session, &input, 1).expect("records");
-    // Round-trip the record set through encode → decode and verify
+    // Round-trip the record set through encode -> decode and verify
     // the hint's fields survive byte-for-byte.
     let wire = out.record.encode();
     let decoded = ExchangeRecord::decode(&wire).expect("decodes");

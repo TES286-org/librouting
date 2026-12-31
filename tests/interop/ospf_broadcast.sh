@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# OSPF broadcast-segment interop (RFC 2328 §9.4 DR/BDR election).
+# OSPF broadcast-segment interop (RFC 2328 section 9.4 DR/BDR election).
 #
-# Phase 1 — two lr-daemons on a broadcast segment (veth pair, one
+# Phase 1 - two lr-daemons on a broadcast segment (veth pair, one
 # netns per router, [[ospf.interface]] network_type = "broadcast"):
-#   * the §9.4 election runs: higher router-id wins DR, the other
+#   * the section 9.4 election runs: higher router-id wins DR, the other
 #     becomes Backup (both priority 1);
-#   * both reach Full (§10.4: DR ↔ BDR become adjacent);
-#   * the DR originates the §12.4.2 Network-LSA; the segment's own
+#   * both reach Full (section 10.4: DR <-> BDR become adjacent);
+#   * the DR originates the section 12.4.2 Network-LSA; the segment's own
 #     prefix (10.99.1.0/24) and both stub nets install on both sides;
 #   * SIGKILL of the peer re-runs the election and tears the session
 #     down on the dead timer.
 #
-# Phase 2 — lr-daemon ↔ BIRD 2 with BIRD's *default* interface type
-# (broadcast — the interop target real deployments hit): BIRD (higher
+# Phase 2 - lr-daemon <-> BIRD 2 with BIRD's *default* interface type
+# (broadcast - the interop target real deployments hit): BIRD (higher
 # router-id) becomes DR and originates the Network-LSA, lr becomes
 # Backup, and stub nets propagate in both directions (birdc verified).
 #
@@ -20,7 +20,7 @@
 # (rootless, exactly what CI does). Environments without unprivileged
 # user namespaces, iproute2 or BIRD SKIP gracefully.
 #
-# NOTE: log matching uses POSIX `grep -qF` — CI images do not guarantee
+# NOTE: log matching uses POSIX `grep -qF` - CI images do not guarantee
 # `rg` on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -42,7 +42,7 @@ command -v nsenter >/dev/null 2>&1 || {
     exit 0
 }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -50,7 +50,7 @@ REPO=$(pwd)
 BIRD=$(command -v bird || true)
 BIRDC=$(command -v birdc || true)
 if [ -z "$BIRD" ] && [ -x $HOME/opt/bird/root/usr/sbin/bird ]; then
-    # extracted (non-installed) BIRD — same convention as the other
+    # extracted (non-installed) BIRD - same convention as the other
     # interop scripts for environments without root
     BIRD=$HOME/opt/bird/root/usr/sbin/bird
     BIRDC=$HOME/opt/bird/root/usr/sbin/birdc
@@ -66,7 +66,7 @@ echo "== building the two-router lab (veth pair, one netns per router) =="
 ip link set lo up
 ip link add veth0 type veth peer name veth1
 # Holder processes keep the two router namespaces alive (the script
-# itself `wait`s only for the daemons — a bare `wait` would block here
+# itself `wait`s only for the daemons - a bare `wait` would block here
 # until the holders exit and destroy the namespaces).
 unshare -n sleep 420 &
 R1=$!
@@ -133,12 +133,12 @@ nsenter -t "$R2" -n "$BIN" --log-target rib=debug --log-target osroute=debug --p
 LR_PID2=$!
 disown "$LR_PID2"
 
-echo "== waiting for the §9.4 election (2.2.2.2 wins DR at priority 1) =="
+echo "== waiting for the section 9.4 election (2.2.2.2 wins DR at priority 1) =="
 wait_log "$OUT/r2.log" "we are DR" 25
 wait_log "$OUT/r1.log" "we are Backup" 25
 echo "   election: OK (r2 DR, r1 Backup)"
 
-echo "== waiting for Full adjacency (§10.4: DR ↔ BDR) =="
+echo "== waiting for Full adjacency (section 10.4: DR <-> BDR) =="
 wait_log "$OUT/r1.log" "ospf neighbor 2.2.2.2 Full (area" 60
 wait_log "$OUT/r2.log" "ospf neighbor 1.1.1.1 Full (area" 60
 echo "   adjacency: OK"
@@ -154,7 +154,7 @@ wait_log "$OUT/r1.log" "ospf neighbor 2.2.2.2 dead (area" 25
 echo "   dead timer: OK"
 
 kill "$LR_PID" 2>/dev/null || true
-# Wait ONLY for the daemon — a bare `wait` would also wait out the
+# Wait ONLY for the daemon - a bare `wait` would also wait out the
 # namespace holders (sleep N), leaving no namespaces for phase 2.
 wait "$LR_PID" 2>/dev/null || true
 sleep 0.5
@@ -162,8 +162,8 @@ echo "phase 1: PASS"
 
 if [ -z "$BIRD" ] || [ -z "$BIRDC" ]; then
     echo
-    echo "OSPF broadcast-segment interop: PASS (phase 1 only — bird/birdc not installed)"
-    echo "  - two lr-daemons elect DR/BDR (§9.4), become adjacent (§10.4),"
+    echo "OSPF broadcast-segment interop: PASS (phase 1 only - bird/birdc not installed)"
+    echo "  - two lr-daemons elect DR/BDR (section 9.4), become adjacent (section 10.4),"
     echo "    exchange Router-LSAs + Network-LSA, stub nets propagate both ways,"
     echo "    dead-timer teardown works"
     exit 0
@@ -173,12 +173,12 @@ fi
 kill -0 "$R1" 2>/dev/null || { echo "namespace holder r1 died"; exit 1; }
 kill -0 "$R2" 2>/dev/null || { echo "namespace holder r2 died"; exit 1; }
 
-echo "== phase 2: lr-daemon ↔ BIRD 2 on BIRD's default (broadcast) type =="
+echo "== phase 2: lr-daemon <-> BIRD 2 on BIRD's default (broadcast) type =="
 # Rebuild the lab: fresh addressing in the same two namespaces. BIRD
 # models one OSPF interface per address, so veth1 carries only the
 # segment address; its "remote" stub net is declared with a BIRD
 # `stubnet` (a second address would form a second broadcast segment on
-# the same wire — a different topology).
+# the same wire - a different topology).
 nsenter -t "$R1" -n ip link set veth0 down || true
 nsenter -t "$R2" -n ip link set veth1 down || true
 nsenter -t "$R1" -n ip addr flush dev veth0 || true
@@ -259,7 +259,7 @@ echo "   propagation: OK (lr knows 10.98.3.0/24, BIRD knows 10.98.2.0/24)"
 
 echo
 echo "OSPF broadcast-segment interop: PASS"
-echo "  - phase 1: two lr-daemons elect DR/BDR (§9.4), become adjacent (§10.4),"
+echo "  - phase 1: two lr-daemons elect DR/BDR (section 9.4), become adjacent (section 10.4),"
 echo "    exchange Router-LSAs + Network-LSA, stub nets propagate both ways,"
 echo "    dead-timer teardown works"
 echo "  - phase 2: lr reaches Full with BIRD 2 on BIRD's default broadcast"

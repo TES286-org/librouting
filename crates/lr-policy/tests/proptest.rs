@@ -16,7 +16,7 @@
 //!    also returns `true` from `evaluate`; when a deny matches, every
 //!    permitted prefix also returns `false`. Implicit deny holds for
 //!    every prefix that no entry covers.
-//! 4. The filter DSL parser never panics on arbitrary input — it
+//! 4. The filter DSL parser never panics on arbitrary input - it
 //!    must return `Ok(Filter)` or `Err(ParseError)`. The lexer and
 //!    parser are hand-rolled and process untrusted config strings,
 //!    so a panic is a security defect, not a test failure.
@@ -47,18 +47,18 @@ fn any_v6_prefix() -> impl Strategy<Value = Prefix> {
     (any::<[u8; 16]>(), 0u8..=128).prop_map(|(addr, pl)| Prefix::new_v6(addr, pl))
 }
 
-/// Strategy: a prefix of either family — picks v4 half the time
+/// Strategy: a prefix of either family - picks v4 half the time
 /// so the test exercises the more common path proportionally.
 fn any_prefix() -> impl Strategy<Value = Prefix> {
     prop_oneof![any_v4_prefix(), any_v6_prefix()]
 }
 
-/// Strategy: `n` prefixes of ONE family, coherently drawn — the family
+/// Strategy: `n` prefixes of ONE family, coherently drawn - the family
 /// is chosen once per case, so every operand matches without needing
 /// `prop_assume!`. (The containment properties need all their operands
 /// in one family; with a 50/50 v4/v6 mix per operand, `prop_assume!`
 /// burned 50-75% of every batch and tripped proptest's global reject
-/// budget (1024 aborts the run) once `PROPTEST_CASES` was raised — an
+/// budget (1024 aborts the run) once `PROPTEST_CASES` was raised - an
 /// abort with zero assertion signal, indistinguishable from a hang.)
 fn same_family_prefixes(n: usize) -> impl Strategy<Value = Vec<Prefix>> {
     any::<bool>().prop_flat_map(move |v4: bool| {
@@ -72,7 +72,7 @@ fn same_family_prefixes(n: usize) -> impl Strategy<Value = Vec<Prefix>> {
 }
 
 proptest! {
-    /// `Prefix::contains_prefix` is reflexive — every prefix contains
+    /// `Prefix::contains_prefix` is reflexive - every prefix contains
     /// itself. Trivially true by construction but cheap to assert and
     /// catches a future refactor that swaps the comparison direction.
     #[test]
@@ -93,8 +93,8 @@ proptest! {
         }
     }
 
-    /// Containment is transitive: if `a` ⊇ `b` and `b` ⊇ `c`, then
-    /// `a` ⊇ `c`. The SPF tree, ROA coverage and prefix-list
+    /// Containment is transitive: if `a` contains `b` and `b` contains `c`,
+    /// then `a` contains `c`. The SPF tree, ROA coverage and prefix-list
     /// matching all rely on this property.
     #[test]
     fn prefix_contains_transitive(
@@ -115,7 +115,7 @@ proptest! {
         prop_assert_eq!(n1, n2);
     }
 
-    /// The original prefix always contains its own network form —
+    /// The original prefix always contains its own network form -
     /// zeroing host bits cannot change the prefix bits, so the masked
     /// comparison in `contains` succeeds. This is the invariant the
     /// OSPF/BGP originators rely on: when they install
@@ -144,7 +144,7 @@ proptest! {
         for (prefix, permit) in &entries {
             list.push(PrefixListEntry::new(*prefix, *permit));
         }
-        // Manual first-match walk — mirrors `PrefixList::evaluate`
+        // Manual first-match walk - mirrors `PrefixList::evaluate`
         // but lives outside the crate so a bug in `evaluate` cannot
         // also live in the test oracle.
         let mut expected = false; // implicit deny
@@ -166,14 +166,14 @@ proptest! {
 
     /// The DSL parser must not panic on arbitrary input. Garbage
     /// bytes, partial tokens, and valid prefixes mixed with junk
-    /// must all return `Ok` or `Err(ParseError)` — never `panic!`.
+    /// must all return `Ok` or `Err(ParseError)` - never `panic!`.
     /// The lexer is the security boundary between operator config
     /// and the evaluator; a panic here is a defect of the same
     /// severity as a `BgpCodec::decode_slice` panic on the wire.
     #[test]
     fn filter_parser_never_panics(src in ".*") {
         let _ = compile("proptest", &src);
-        // No assertion on the result — only that we returned at all.
+        // No assertion on the result - only that we returned at all.
     }
 
     /// A filter compiled from a syntactically valid body must
@@ -190,8 +190,8 @@ proptest! {
             // The two compilations deliberately use DIFFERENT filter
             // names: `Filter::name` is the operator-facing key the
             // peers reference (`import_filter` / `export_filter`), not
-            // parse output, so the purity claim covers the AST — the
-            // body statement tree and the user-defined functions — and
+            // parse output, so the purity claim covers the AST - the
+            // body statement tree and the user-defined functions - and
             // those must be byte-equal. Comparing the whole `Filter`
             // debug form failed for every compilable input (the names
             // differ), which is the CI flake the input `a;` exposed.

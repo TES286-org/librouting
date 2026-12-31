@@ -7,7 +7,7 @@
 //! pre-finalize IR deterministically, and refuses input it cannot
 //! represent faithfully.
 //!
-//! Coverage: TOML → `.lr` conversion whose output passes `config
+//! Coverage: TOML -> `.lr` conversion whose output passes `config
 //! check` as the native dialect, byte-identical determinism across
 //! runs, filter bodies with quotes surviving the round trip, the
 //! shipped `templates/daemon.toml`, parse-warning refusal, and the
@@ -19,7 +19,7 @@ use std::process::{Command, Stdio};
 
 const BIN: &str = env!("CARGO_BIN_EXE_lr-daemon");
 
-/// Run `lr-daemon config to-dsl …`; return (exit_code, stdout, stderr).
+/// Run `lr-daemon config to-dsl ...`; return (exit_code, stdout, stderr).
 fn to_dsl(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(BIN)
         .args(args)
@@ -33,7 +33,7 @@ fn to_dsl(args: &[&str]) -> (i32, String, String) {
     )
 }
 
-/// Run `lr-daemon config check …`; return (exit_code, stdout, stderr).
+/// Run `lr-daemon config check ...`; return (exit_code, stdout, stderr).
 fn check(args: &[&str]) -> (i32, String, String) {
     let output = Command::new(BIN)
         .args(args)
@@ -169,7 +169,7 @@ fn the_shipped_lr_template_round_trips_idempotently() {
 fn both_shipped_templates_convert_identically() {
     // The golden cross-frontend property, end to end: daemon.lr
     // documents the same configuration as daemon.toml, so both
-    // templates must render the same .lr program — the standing
+    // templates must render the same .lr program - the standing
     // guarantee operators rely on when migrating with `config to-dsl`.
     let manifest = env!("CARGO_MANIFEST_DIR");
     let toml_template = format!("{manifest}/../../templates/daemon.toml");
@@ -202,7 +202,7 @@ fn refuses_configs_with_parse_warnings() {
 fn to_dsl_reads_toml_and_keeps_stderr_clean() {
     // The converter is the one TOML reader left (the load paths
     // refuse the dialect), and its stdout is consumed by redirection
-    // scripts — a deprecation notice or any other chatter on stderr
+    // scripts - a deprecation notice or any other chatter on stderr
     // must never appear on a successful conversion.
     let path = fixture(
         "quiet",
@@ -217,7 +217,7 @@ fn to_dsl_reads_toml_and_keeps_stderr_clean() {
 
 #[test]
 fn bgp_ls_instance_id_survives_the_round_trip() {
-    // `bgp_ls.instance_id` (RFC 9552 §3.2) parses on both frontends;
+    // `bgp_ls.instance_id` (RFC 9552 section 3.2) parses on both frontends;
     // the emitter used to drop it, so a converted config silently
     // lost the Instance-ID the operator configured. The round trip
     // must keep it and the result must check.
@@ -322,7 +322,7 @@ fn converts_bgp_roa_source_blocks_to_dsl() {
         stdout.contains("interval 3600"),
         "interval missing: {stdout}"
     );
-    // The jq program body survives verbatim — the converter does
+    // The jq program body survives verbatim - the converter does
     // not unescape the TOML literal string's `\(.prefix)`. The DSL
     // emitter quotes the program (it carries spaces and quotes),
     // with `\\` for the backslash and `\"` for the inner quotes.
@@ -370,7 +370,7 @@ fn filter_function_round_trips_through_config_to_dsl() {
         "filter-function block missing: {stdout}"
     );
     // `lp` is bare-safe (starts with a letter, only ASCII
-    // alphanumerics), so the emitter renders it without quotes —
+    // alphanumerics), so the emitter renders it without quotes -
     // `param "lp";` would not round-trip back through the lexer as
     // a single ident token.
     assert!(stdout.contains("param lp;"), "param line missing: {stdout}");
@@ -378,7 +378,7 @@ fn filter_function_round_trips_through_config_to_dsl() {
         stdout.contains("body \"bgp.local_pref = lp; return true;\";"),
         "body line missing or escaped wrong: {stdout}"
     );
-    // The converted file checks as the native dialect — a filter
+    // The converted file checks as the native dialect - a filter
     // block on its own defaults to the BIRD heuristic, so force the
     // LR dialect to exercise the `filter-function` block parser.
     let lr = fixture("filter-function-converted", &stdout, "lr");

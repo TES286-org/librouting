@@ -17,7 +17,7 @@ fn fe80(host: u8) -> [u8; 16] {
     a
 }
 
-/// 2001:db8:0:hn::/64 — a /64 whose significant bits fit the wire.
+/// 2001:db8:0:hn::/64 - a /64 whose significant bits fit the wire.
 fn net64(host: u8) -> V3Prefix {
     let mut a = [0u8; 16];
     a[0] = 0x20;
@@ -111,7 +111,7 @@ fn v3_external_intra_area_asbr() {
 }
 
 /// A v3 0x4005 LSA with the T-bit-set external route tag (RFC 5340
-/// §A.4.7) — the OSPF route computation surfaces the tag through
+/// section A.4.7) - the OSPF route computation surfaces the tag through
 /// `ExternalRouteV3::route_tag` so the resulting RIB `Route::tag`
 /// carries it and the policy DSL's `ospf.tag` accessor reads the
 /// value. Mirrors the v2 `type1_external_carries_nonzero_route_tag`
@@ -133,7 +133,7 @@ fn v3_external_intra_area_asbr_carries_route_tag() {
     assert_eq!(routes[0].route_tag, Some(0xdead_beef));
 }
 
-/// §16.4 (b) v3 form: the ASBR sits in another area — a 0x2004 from
+/// section 16.4 (b) v3 form: the ASBR sits in another area - a 0x2004 from
 /// the reachable border router r2 resolves r3's leg
 /// (dist(r2) + 0x2004 metric); the 0x4005's LS ID is irrelevant.
 #[test]
@@ -164,14 +164,14 @@ fn v3_external_inter_area_asbr_via_2004() {
     assert_eq!(r.asbr, r3);
 }
 
-/// §16.4 (c) v3 form: an F-bit forwarding address must be covered by
+/// section 16.4 (c) v3 form: an F-bit forwarding address must be covered by
 /// an intra-area or summary route; the covering route's metric is
 /// the internal leg. Link-local and uncovered FAs yield nothing.
 #[test]
 fn v3_external_forwarding_address_validation() {
     let (r1, r2) = (0x0a00_0001, 0x0a00_0002);
     let mut db = v3_p2p_lsdb(r1, r2);
-    // r2's own /64 — covers a FA inside it at metric 10.
+    // r2's own /64 - covers a FA inside it at metric 10.
     let p2 = net64(2);
     db.install(
         originate_v3_intra_area_prefix_lsa(
@@ -203,7 +203,7 @@ fn v3_external_forwarding_address_validation() {
         originate_v3_as_external_lsa(r2, 2, &dest_b, None).unwrap(),
         0,
     );
-    // (c) Link-local FA — illegal per §A.4.7, dropped.
+    // (c) Link-local FA - illegal per section A.4.7, dropped.
     let p_c = ext_prefix([0x20, 0x01, 0x0d, 0xb8, 0xcc, 0x00], 48);
     let mut dest_c = V3ExternalDestination::new(p_c, 30, true);
     dest_c.forwarding_addr = Some(fe80(9));
@@ -221,7 +221,7 @@ fn v3_external_forwarding_address_validation() {
     assert_eq!(routes[0].asbr, r2, "the LSA's advertising router");
 }
 
-/// §16.4 (1)/(6) filters: LSInfinity and NU-marked externals are
+/// section 16.4 (1)/(6) filters: LSInfinity and NU-marked externals are
 /// skipped; for identical prefixes type 1 beats type 2 and the
 /// lower external metric wins within a type.
 #[test]
@@ -229,7 +229,7 @@ fn v3_external_filters_and_preference() {
     let (r1, r2) = (0x0a00_0001, 0x0a00_0002);
     let mut db = v3_p2p_lsdb(r1, r2);
     let p = ext_prefix([0x20, 0x01, 0x0d, 0xb8, 0x0d, 0x00], 48);
-    // Type 1 metric 10 → 20; type 2 metric 300 (loses); type 2
+    // Type 1 metric 10 -> 20; type 2 metric 300 (loses); type 2
     // metric 50 (wins among type 2 but still loses to type 1).
     let t1 = V3ExternalDestination::new(p, 10, false);
     let t2_big = V3ExternalDestination::new(p, 300, true);
@@ -260,7 +260,7 @@ fn v3_external_filters_and_preference() {
     );
     db.install(originate_v3_as_external_lsa(r2, 5, &nu, None).unwrap(), 0);
     // Manually set the NU bit on the LSA's prefix (the originator
-    // always clears it — §4.4.3.6). A fresh instance with a higher
+    // always clears it - section 4.4.3.6). A fresh instance with a higher
     // sequence replaces the clean one.
     let key = crate::lsa::LsaKey {
         ls_type: crate::lsa::v3::LS_TYPE_AS_EXTERNAL,
@@ -284,7 +284,7 @@ fn v3_external_filters_and_preference() {
     assert_eq!(routes[0].internal_cost, 10);
 }
 
-/// RFC 8362 §4.5: an E-AS-External-LSA (0xC025) installs the
+/// RFC 8362 section 4.5: an E-AS-External-LSA (0xC025) installs the
 /// external route in extended mode (with the forwarding address as
 /// a sub-TLV); legacy mode ignores it.
 #[test]
@@ -323,7 +323,7 @@ fn v3_e_as_external_installs_in_extended_mode() {
     assert_eq!(r.next_hop, Some(lr_core::addr::IpAddr::V6(fe80(2))));
 }
 
-/// RFC 5340 §4.8.5 / RFC 2328 §16.4 (2): the v3 excluding-self
+/// RFC 5340 section 4.8.5 / RFC 2328 section 16.4 (2): the v3 excluding-self
 /// entry points drop external LSAs originated by the local router in
 /// both legacy and Extended-LSA modes.
 #[test]

@@ -1,36 +1,36 @@
-//! BFD session state machine (RFC 5880 §6).
+//! BFD session state machine (RFC 5880 section 6).
 //!
 //! Each session is uniquely identified by a 4-byte "discriminator" (the
 //! *local* discriminator). The session progresses through four states:
 //!
-//! - `AdminDown` — operator forced-down; received packets are discarded.
-//! - `Down` — link is down; packets are sent with `State=Down`.
-//! - `Init` — the peer has spoken; we wait for confirmation.
-//! - `Up` — link is up; both sides are exchanging packets.
+//! - `AdminDown` - operator forced-down; received packets are discarded.
+//! - `Down` - link is down; packets are sent with `State=Down`.
+//! - `Init` - the peer has spoken; we wait for confirmation.
+//! - `Up` - link is up; both sides are exchanging packets.
 //!
-//! Transitions follow §6.8.6 exactly. Two of them matter for
+//! Transitions follow section 6.8.6 exactly. Two of them matter for
 //! interoperability and were historically implemented wrong in many
 //! stacks: receiving `Init` while `Down` goes **straight to `Up`**, and
-//! receiving `Init` while `Init` also goes **straight to `Up`** —
+//! receiving `Init` while `Init` also goes **straight to `Up`** -
 //! otherwise two conforming peers deadlock in `Init` forever.
 //!
-//! Timing (§6.8.2-§6.8.4):
+//! Timing (sections 6.8.2-6.8.4):
 //!
 //! - Transmit interval = `max(DesiredMinTxInterval, RemoteMinRxInterval)`,
 //!   jittered down by 0-25% (75-90% when the local detect multiplier is
 //!   1, so a packet always arrives before the peer's detection timer
 //!   expires). While the session is not `Up` the desired interval is
-//!   floored at one second (§6.8.3).
-//! - Detection time = the *remote* system's Detect Mult ×
+//!   floored at one second (section 6.8.3).
+//! - Detection time = the *remote* system's Detect Mult x
 //!   `max(RequiredMinRxInterval, RemoteDesiredMinTxInterval)`. The timer
 //!   re-arms on every received (non-discarded) packet and only takes
-//!   the session down from `Init` or `Up` (§6.8.4).
+//!   the session down from `Init` or `Up` (section 6.8.4).
 //! - Interval changes while `Up` are confirmed with a Poll/Final
-//!   sequence (§6.5) carried on the regular periodic packets; increased
+//!   sequence (section 6.5) carried on the regular periodic packets; increased
 //!   TX / reduced RX values apply only after the peer's Final arrives
-//!   (§6.8.3).
+//!   (section 6.8.3).
 //!
-//! Reception applies the §6.8.6 MUST-discard rules in order (version
+//! Reception applies the section 6.8.6 MUST-discard rules in order (version
 //! and Length are enforced by the codec; this layer checks Detect Mult,
 //! the Multipoint bit, Poll+Final together, the discriminators and the
 //! Authentication bit).
@@ -47,8 +47,8 @@ use crate::keyed_auth::BfdKeyedAuth;
 use crate::packet::{BfdCodec, BfdPacket, Diagnostic, PacketFlags, State};
 
 /// Session role: Active side probes with `your_disc=0`; Passive side
-/// waits for the peer to fill it in (RFC 5880 §6.1). Single-hop BFD
-/// (RFC 5881 §3) requires BOTH sides to take the Active role.
+/// waits for the peer to fill it in (RFC 5880 section 6.1). Single-hop BFD
+/// (RFC 5881 section 3) requires BOTH sides to take the Active role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum SessionRole {
     /// Active: we initiate; we send with `your_disc=0` until we see a
@@ -63,7 +63,7 @@ pub enum SessionRole {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BfdConfig {
     /// Detection multiplier: how many peer packets may be missed
-    /// before the session is declared down (§6.8.4). Must be >= 1.
+    /// before the session is declared down (section 6.8.4). Must be >= 1.
     pub detect_mult: u8,
     /// Minimum interval we would like to transmit at.
     pub desired_min_tx_interval: u32,
@@ -71,17 +71,17 @@ pub struct BfdConfig {
     pub required_min_rx_interval: u32,
     /// Minimum echo interval we are prepared to receive at (0 = the
     /// echo function is disabled; it is not used over multihop paths,
-    /// RFC 5883 §3).
+    /// RFC 5883 section 3).
     pub required_min_echo_interval: u32,
     /// Active or Passive role (see [`SessionRole`]).
     pub role: SessionRole,
-    /// Optional Simple Password authentication key (RFC 5880 §4.2).
+    /// Optional Simple Password authentication key (RFC 5880 section 4.2).
     /// When set, outbound packets carry the auth section and inbound
     /// packets must carry a matching one. Keyed-hash authentication
-    /// (RFC 5880 §4.3 / §4.4) is installed separately through
+    /// (RFC 5880 section 4.3 / section 4.4) is installed separately through
     /// [`BfdSession::set_keyed_auth`]; when both are configured the
     /// keyed-hash auth takes precedence on the wire (the auth type
-    /// field selects one mechanism per packet, RFC 5880 §6.7).
+    /// field selects one mechanism per packet, RFC 5880 section 6.7).
     pub auth_key: Option<crate::auth::AuthKey>,
 }
 
@@ -99,11 +99,11 @@ impl Default for BfdConfig {
 }
 
 /// While the session is not Up, the transmit interval must be at
-/// least one second (RFC 5880 §6.8.3).
+/// least one second (RFC 5880 section 6.8.3).
 const IDLE_TX_INTERVAL_US: u32 = 1_000_000;
 
 /// Floor on the number of AdminDown Control packets sent after an
-/// administrative shutdown (RFC 5880 §6.8.16). The budget itself covers
+/// administrative shutdown (RFC 5880 section 6.8.16). The budget itself covers
 /// a Detection Time; the floor is the loss-tolerance margin FRR uses
 /// (`BFD_ADMIN_DOWN_TX_MIN`) so a few lost packets cannot hide the
 /// transition from the peer.
@@ -121,7 +121,7 @@ pub enum BfdSessionEvent {
     },
     /// The peer changed the diagnostic code it advertises.
     PeerDiagnostic(Diagnostic),
-    /// Detection time expired — the link is down.
+    /// Detection time expired - the link is down.
     Timeout,
     /// Auth check failed; the offending packet was discarded.
     AuthFailed,
@@ -135,7 +135,7 @@ pub mod timer_ids {
     /// Periodic control packet transmission timer.
     pub const TX: TimerId = TimerId(1);
     /// Detection-time timer (fires when peer is silent for
-    /// detect_mult × negotiated interval).
+    /// detect_mult x negotiated interval).
     pub const DETECT: TimerId = TimerId(2);
 }
 
@@ -150,7 +150,7 @@ pub struct BfdSession {
     state: State,
     my_disc: u32,
     remote_disc: u32,
-    /// Local diagnostic explaining the last transition (§4.1).
+    /// Local diagnostic explaining the last transition (section 4.1).
     local_diag: Diagnostic,
     remote_state: State,
     remote_diag: Diagnostic,
@@ -163,21 +163,21 @@ pub struct BfdSession {
     remote_min_rx: u32,
     /// Peer's Demand bit.
     remote_demand: bool,
-    /// Local Demand mode (§6.6), installed via
+    /// Local Demand mode (section 6.6), installed via
     /// [`set_demand`](Self::set_demand). While active (both systems
     /// Up) the peer ceases its periodic transmission at our request,
     /// so the receive-based detection timer is suspended and
-    /// liveness is verified by Poll Sequences instead (§6.8.4).
+    /// liveness is verified by Poll Sequences instead (section 6.8.4).
     demand: bool,
     /// Active timer values (what cadence/detection we run at now).
     desired_min_tx: u32,
     required_min_rx: u32,
     /// Pending values advertised during a Poll sequence; applied when
-    /// the peer's Final arrives (§6.8.3).
+    /// the peer's Final arrives (section 6.8.3).
     pending_tx: Option<u32>,
     pending_rx: Option<u32>,
     /// True while we are running a Poll sequence (P bit on our
-    /// periodic packets, §6.5).
+    /// periodic packets, section 6.5).
     poll_active: bool,
     out_buf: Vec<u8>,
     last_peer_diag: Diagnostic,
@@ -188,27 +188,26 @@ pub struct BfdSession {
     tx_armed: bool,
     /// AdminDown transmit budget: the number of slow-rate Control
     /// packets still to send after an administrative shutdown (RFC
-    /// 5880 §6.8.16 — "BFD Control packets SHOULD be transmitted for
+    /// 5880 section 6.8.16 - "BFD Control packets SHOULD be transmitted for
     /// at least a Detection Time after transitioning to AdminDown
     /// state in order to ensure that the remote system is aware of
     /// the state change"). Seeded on entering AdminDown, decremented
     /// per transmission, and cleared by `start` so a rapid
     /// shut/no-shut cannot leak stale state.
     admindown_tx_left: u32,
-    /// Logical time of the last transmission, in ms (§6.8.3: a
+    /// Logical time of the last transmission, in ms (section 6.8.3: a
     /// reduced interval must apply immediately).
     last_tx_ms: u64,
     /// xorshift32 state for tx jitter (deterministic per session).
     rng: u32,
     started: bool,
-    /// RFC 5880 §4.3 / §4.4 keyed-hash authentication state (Keyed MD5,
-    /// Meticulous Keyed MD5, Keyed SHA1, Meticulous Keyed SHA1).
-    /// Installed via [`BfdSession::set_keyed_auth`]; takes precedence
-    /// over `cfg.auth_key` (Simple Password) when present. Absent
-    /// without the `keyed-auth` feature: the digest computation is the
-    /// feature's entire purpose, so a build without it has no way to
-    /// sign or verify a keyed packet and does not expose the install
-    /// path at all.
+    /// RFC 5880 section 4.3 / section 4.4 keyed-hash authentication state
+    /// (Keyed MD5, Meticulous Keyed MD5, Keyed SHA1, Meticulous Keyed SHA1).
+    /// Installed via [`BfdSession::set_keyed_auth`]; takes precedence over
+    /// `cfg.auth_key` (Simple Password) when present. Absent without the
+    /// `keyed-auth` feature: the digest computation is the feature's entire
+    /// purpose, so a build without it has no way to sign or verify a keyed
+    /// packet and does not expose the install path at all.
     #[cfg(feature = "keyed-auth")]
     keyed_auth: Option<BfdKeyedAuth>,
 }
@@ -256,7 +255,7 @@ impl BfdSession {
         self.state
     }
     /// True between [`start`](Self::start) and
-    /// [`admin_down`](Self::admin_down) — a session that has not been
+    /// [`admin_down`](Self::admin_down) - a session that has not been
     /// started (or was operator-downed) ignores timers and packets.
     pub fn started_flag(&self) -> bool {
         self.started
@@ -283,13 +282,13 @@ impl BfdSession {
     pub fn remote_detect_mult(&self) -> u8 {
         self.remote_detect_mult
     }
-    /// True while a Poll sequence is being transmitted (§6.5).
+    /// True while a Poll sequence is being transmitted (section 6.5).
     pub fn poll_active(&self) -> bool {
         self.poll_active
     }
     /// The transmit interval currently in force, in microseconds
-    /// (before jitter) — `max(desired tx, remote required rx)` (§6.8.7),
-    /// floored at one second while not Up (§6.8.3).
+    /// (before jitter) - `max(desired tx, remote required rx)` (section 6.8.7),
+    /// floored at one second while not Up (section 6.8.3).
     pub fn tx_interval_us(&self) -> u32 {
         let base = if self.state == State::Up {
             self.desired_min_tx
@@ -298,22 +297,22 @@ impl BfdSession {
         };
         base.max(self.remote_min_rx).max(1)
     }
-    /// The detection time currently in force, in microseconds —
-    /// remote detect multiplier × `max(required rx, remote desired tx)`
-    /// (§6.8.4, Asynchronous mode).
+    /// The detection time currently in force, in microseconds -
+    /// remote detect multiplier x `max(required rx, remote desired tx)`
+    /// (section 6.8.4, Asynchronous mode).
     pub fn detection_time_us(&self) -> u64 {
         let interval = self.required_min_rx.max(self.remote_desired_tx).max(1) as u64;
         self.remote_detect_mult.max(1) as u64 * interval
     }
 
-    /// Local Demand mode's installed state (§6.6) — the value the
+    /// Local Demand mode's installed state (section 6.6) - the value the
     /// next packet's Demand (D) bit carries while both systems are
     /// Up. See [`set_demand`](Self::set_demand).
     pub fn demand(&self) -> bool {
         self.demand
     }
 
-    /// RFC 5880 §6.6's definition of "the local system has Demand
+    /// RFC 5880 section 6.6's definition of "the local system has Demand
     /// mode active": `bfd.DemandMode` is 1, the session is Up and the
     /// remote system last reported Up. Only in this state did the
     /// peer cease its periodic transmission at our request.
@@ -321,9 +320,9 @@ impl BfdSession {
         self.demand && self.state == State::Up && self.remote_state == State::Up
     }
 
-    /// The Demand-mode detection time, in microseconds — local detect
-    /// multiplier × `max(desired tx, remote required rx)`, the agreed
-    /// *local* transmit interval (§6.8.4). It bounds a Poll Sequence:
+    /// The Demand-mode detection time, in microseconds - local detect
+    /// multiplier x `max(desired tx, remote required rx)`, the agreed
+    /// *local* transmit interval (section 6.8.4). It bounds a Poll Sequence:
     /// no Final within this window of the poll's first packet and the
     /// session is declared Down, because in Demand mode the peer's
     /// silence is not itself a failure signal.
@@ -332,17 +331,17 @@ impl BfdSession {
         self.cfg.detect_mult.max(1) as u64 * interval
     }
 
-    /// Install or clear local Demand mode (§6.6). Demand mode is
+    /// Install or clear local Demand mode (section 6.6). Demand mode is
     /// requested by setting the Demand (D) bit in our Control
     /// packets; the peer receiving it ceases its periodic
     /// transmission, so while it is active our receive-based
     /// detection timer is suspended and liveness is verified by Poll
-    /// Sequences instead (§6.8.4 — the poll window runs on the local
+    /// Sequences instead (section 6.8.4 - the poll window runs on the local
     /// transmit interval).
     ///
-    /// §6.6: "When the transmitted value of the Demand (D) bit is to
+    /// section 6.6: "When the transmitted value of the Demand (D) bit is to
     /// be changed, the transmitting system MUST initiate a Poll
-    /// Sequence in conjunction with changing the bit" — both
+    /// Sequence in conjunction with changing the bit" - both
     /// directions of this call poll while the session is Up, and the
     /// bit only rides the wire once both systems are Up (the RFC
     /// forbids setting it earlier). Clearing Demand mode also
@@ -350,7 +349,7 @@ impl BfdSession {
     /// peer's periodic packets were suppressed and none will arrive
     /// to re-arm it, so waiting for one would leave the session
     /// unguarded. The peer learns of the clear through the poll's
-    /// packets — a Poll Sequence is exempt from the transmission
+    /// packets - a Poll Sequence is exempt from the transmission
     /// suppression our own D bit caused.
     pub fn set_demand(&mut self, now: Instant, demand: bool) -> Vec<BfdSessionEvent> {
         if self.demand == demand {
@@ -363,11 +362,11 @@ impl BfdSession {
             // posture to change.
             return core::mem::take(&mut self.pending_events);
         }
-        // §6.6: the bit change rides a Poll Sequence. While Demand
+        // section 6.6: the bit change rides a Poll Sequence. While Demand
         // mode is being installed the poll doubles as the liveness
-        // probe — arm the Demand-mode detection window so a peer
+        // probe - arm the Demand-mode detection window so a peer
         // that cannot answer brings the session Down (the window
-        // measures from this first P-bit packet, §6.8.4).
+        // measures from this first P-bit packet, section 6.8.4).
         self.poll_active = true;
         if self.tx_allowed() {
             self.enqueue_packet(now, false);
@@ -391,7 +390,7 @@ impl BfdSession {
     }
 
     /// Push inbound bytes; decode packets; feed the FSM. Invalid
-    /// packets are discarded (RFC 5880 §6.8.6 MUST-discard rules);
+    /// packets are discarded (RFC 5880 section 6.8.6 MUST-discard rules);
     /// processing of the remainder of the buffer stops after one
     /// malformed packet (one BFD Control packet per datagram).
     pub fn feed_bytes(&mut self, now: Instant, bytes: &[u8]) -> Vec<BfdSessionEvent> {
@@ -419,7 +418,7 @@ impl BfdSession {
 
     /// Drive the FSM forward in time. Emits `Timeout` (and takes the
     /// session to Down) when the detection time expires while the
-    /// session is Init or Up (§6.8.4).
+    /// session is Init or Up (section 6.8.4).
     pub fn tick(&mut self, now: Instant) -> Vec<BfdSessionEvent> {
         let mut events = core::mem::take(&mut self.pending_events);
         let expired = self.timers.tick(now);
@@ -442,7 +441,7 @@ impl BfdSession {
                         self.enqueue_packet(now, false);
                         events.push(BfdSessionEvent::OutboundQueued);
                         if self.state == State::AdminDown {
-                            // §6.8.16: the shutdown window is bounded —
+                            // section 6.8.16: the shutdown window is bounded -
                             // once the budget is spent the session
                             // goes silent until `start` re-arms it.
                             self.admindown_tx_left = self.admindown_tx_left.saturating_sub(1);
@@ -461,14 +460,14 @@ impl BfdSession {
         events
     }
 
-    /// Start the session (AdminDown → Down, arm timers, send an
+    /// Start the session (AdminDown -> Down, arm timers, send an
     /// initial control packet when we are allowed to transmit).
     pub fn start(&mut self, now: Instant) -> Vec<BfdSessionEvent> {
         if !self.started {
             self.started = true;
             // A leftover AdminDown transmit window from a rapid
             // shut/no-shut must not keep sending shutdown packets
-            // into the recovered session (§6.8.16 — the window is
+            // into the recovered session (section 6.8.16 - the window is
             // owned by the shutdown state).
             self.admindown_tx_left = 0;
             self.transition(State::Down);
@@ -480,19 +479,19 @@ impl BfdSession {
         core::mem::take(&mut self.pending_events)
     }
 
-    /// Operator-down: force the session to AdminDown (§6.8.16).
+    /// Operator-down: force the session to AdminDown (section 6.8.16).
     /// The detection timer stops and received packets are discarded
     /// until `start` again. `started` resets so a later `start`
-    /// actually re-arms the session — leaving it set made `start` a
+    /// actually re-arms the session - leaving it set made `start` a
     /// no-op and the session stayed wedged in AdminDown until it was
     /// destroyed and rebuilt.
     ///
-    /// §6.8.16: Control packets carrying the AdminDown state are
+    /// section 6.8.16: Control packets carrying the AdminDown state are
     /// transmitted for at least a Detection Time after the transition
     /// "in order to ensure that the remote system is aware of the
-    /// state change" — a peer that only learns from a detect-time
+    /// state change" - a peer that only learns from a detect-time
     /// expiry cannot distinguish an administrative shutdown from a
-    /// link failure. The window runs at the §6.8.3 idle floor (one
+    /// link failure. The window runs at the section 6.8.3 idle floor (one
     /// second) and covers the larger of the two directions'
     /// detection times (the peer's, computed from our multiplier
     /// over what the window packets advertise, and our own), with a
@@ -508,7 +507,7 @@ impl BfdSession {
         if was_started {
             // The peer's detection time for our packets: our detect
             // multiplier over what the window packets advertise
-            // (§6.8.4) — the idle-floored tx and the peer's required
+            // (section 6.8.4) - the idle-floored tx and the peer's required
             // rx. Our own detection time uses the multiplier the
             // peer advertises; cover both.
             let ours = self.cfg.detect_mult.max(1) as u64
@@ -529,27 +528,26 @@ impl BfdSession {
         core::mem::take(&mut self.pending_events)
     }
 
-    /// Install or clear keyed-hash authentication on this session
-    /// (RFC 5880 §4.3 / §4.4). When `Some(ka)` is installed, every
-    /// subsequent outbound control packet carries the keyed-hash auth
-    /// section with the shared key in the digest field, signed by the
-    /// computed MD5/SHA1 digest; every inbound packet is verified
-    /// against the configured key and the anti-replay window. Passing
-    /// `None` clears the keyed-hash auth and reverts to whatever
-    /// Simple Password (if any) is configured on
+    /// Install or clear keyed-hash authentication on this session (RFC 5880
+    /// section 4.3 / section 4.4). When `Some(ka)` is installed, every
+    /// subsequent outbound control packet carries the keyed-hash auth section
+    /// with the shared key in the digest field, signed by the computed MD5/SHA1
+    /// digest; every inbound packet is verified against the configured key and
+    /// the anti-replay window. Passing `None` clears the keyed-hash auth and
+    /// reverts to whatever Simple Password (if any) is configured on
     /// [`BfdConfig::auth_key`].
     ///
     /// The keyed-hash auth takes precedence over the Simple Password
-    /// on the wire when both are configured — the auth section carries
-    /// a single auth type per packet (RFC 5880 §6.7). The precedence
+    /// on the wire when both are configured - the auth section carries
+    /// a single auth type per packet (RFC 5880 section 6.7). The precedence
     /// matters only at install time; on receive the session accepts
     /// whichever auth type matches the active configuration.
     ///
     /// Sequence-number state (`bfd.XmitAuthSeq`, `bfd.RcvAuthSeq`,
     /// `bfd.AuthSeqKnown`) is reset when a new `BfdKeyedAuth` is
-    /// installed — installing a new key rotates the auth material, so
+    /// installed - installing a new key rotates the auth material, so
     /// the anti-replay window from the previous key must not carry
-    /// over (RFC 5880 §6.7.3 / §6.7.4 implicit on key rollover).
+    /// over (RFC 5880 section 6.7.3 / section 6.7.4 implicit on key rollover).
     #[cfg(feature = "keyed-auth")]
     pub fn set_keyed_auth(&mut self, ka: Option<BfdKeyedAuth>) {
         self.keyed_auth = ka;
@@ -577,23 +575,23 @@ impl BfdSession {
     /// event loop uses this to compute the poll timeout: sleeping until
     /// this instant (or until a readable event, whichever comes first)
     /// keeps an idle session off the CPU without missing the next TX
-    /// deadline or the detection-time expiry (§6.8.4).
+    /// deadline or the detection-time expiry (section 6.8.4).
     ///
     /// The instant is in the same logical clock `tick` and `feed_bytes`
-    /// consume — the embedder's monotonic milliseconds mapped to
+    /// consume - the embedder's monotonic milliseconds mapped to
     /// [`Instant`]. The queue stores absolute fire-at times, so the
     /// deadline is the queue's head, not `now + interval`.
     pub fn next_deadline(&self) -> Option<Instant> {
         self.timers.next_fire()
     }
 
-    /// Change timer parameters at runtime (§6.8.3). While the session
+    /// Change timer parameters at runtime (section 6.8.3). While the session
     /// is Up an interval change is confirmed with a Poll sequence
-    /// carried on the periodic packets (§6.5); an increased TX
+    /// carried on the periodic packets (section 6.5); an increased TX
     /// interval / reduced RX interval takes effect only after the
     /// peer's Final, everything else applies immediately.
     ///
-    /// The detect multiplier is not a negotiated interval: §6.8.4
+    /// The detect multiplier is not a negotiated interval: section 6.8.4
     /// derives the peer's detection time from the Detect Mult field
     /// of each received packet, so a new multiplier simply rides the
     /// next packet and never initiates a Poll sequence on its own.
@@ -611,7 +609,7 @@ impl BfdSession {
         let live = self.state == State::Up && self.remote_disc != 0;
         self.cfg.detect_mult = detect_mult.max(1);
 
-        // §6.8.3: defer application of an increased tx interval / a
+        // section 6.8.3: defer application of an increased tx interval / a
         // reduced rx interval until the poll completes; everything
         // else applies immediately.
         if live && desired_min_tx > old_tx {
@@ -627,12 +625,12 @@ impl BfdSession {
             self.pending_rx = None;
         }
 
-        // §6.8.3: a change to either interval MUST initiate a Poll
+        // section 6.8.3: a change to either interval MUST initiate a Poll
         // sequence (meaningful only with a live session).
         if live && (desired_min_tx != old_tx || required_min_rx != old_rx) {
             self.poll_active = true;
-            // §6.8.4 Demand mode: with the peer silent at our
-            // request, this poll is the only liveness probe — arm the
+            // section 6.8.4 Demand mode: with the peer silent at our
+            // request, this poll is the only liveness probe - arm the
             // Demand-mode detection window so a lost Final brings
             // the session Down instead of leaving the poll
             // outstanding forever. The window measures from the
@@ -649,7 +647,7 @@ impl BfdSession {
         }
 
         // Re-arm the tx timer: a reduced interval must be honored
-        // immediately (§6.8.3).
+        // immediately (section 6.8.3).
         if self.tx_allowed() {
             self.arm_tx_timer(now);
         } else if self.tx_armed {
@@ -661,7 +659,7 @@ impl BfdSession {
 
     /// The desired min tx interval currently advertised in packets
     /// (the pending value while a poll runs; floored at one second
-    /// while not Up, §6.8.3).
+    /// while not Up, section 6.8.3).
     fn advertised_tx(&self) -> u32 {
         let v = self.pending_tx.unwrap_or(self.desired_min_tx);
         if self.state == State::Up {
@@ -676,9 +674,9 @@ impl BfdSession {
         self.pending_rx.unwrap_or(self.required_min_rx)
     }
 
-    /// §6.8.7: no transmission when Passive with no remote
+    /// section 6.8.7: no transmission when Passive with no remote
     /// discriminator, when the remote demands silence, or when the
-    /// remote cannot receive. §6.8.16 is the one AdminDown exception:
+    /// remote cannot receive. section 6.8.16 is the one AdminDown exception:
     /// the shutdown transmit window is the only way packets leave
     /// that state, so it is budget-gated here.
     fn tx_allowed(&self) -> bool {
@@ -707,7 +705,7 @@ impl BfdSession {
         raw_bytes: &[u8],
         pkt: BfdPacket,
     ) -> Vec<BfdSessionEvent> {
-        // --- §6.8.6 MUST-discard rules, in order. ---
+        // --- section 6.8.6 MUST-discard rules, in order. ---
         // (Version and Length-field checks live in the codec.)
         if pkt.detect_mult == 0 {
             return Vec::new();
@@ -715,7 +713,7 @@ impl BfdSession {
         if pkt.flags.contains(PacketFlags::MULTIPOINT) {
             return Vec::new();
         }
-        // §6.5: a packet MUST NOT have both Poll and Final set.
+        // section 6.5: a packet MUST NOT have both Poll and Final set.
         if pkt.flags.contains(PacketFlags::POLL | PacketFlags::FINAL) {
             return Vec::new();
         }
@@ -723,7 +721,7 @@ impl BfdSession {
             return Vec::new();
         }
         if pkt.your_discriminator != 0 && pkt.your_discriminator != self.my_disc {
-            // Not addressed to us — the demultiplexer above us should
+            // Not addressed to us - the demultiplexer above us should
             // have routed it elsewhere; ignore defensively.
             return Vec::new();
         }
@@ -731,16 +729,16 @@ impl BfdSession {
         {
             return Vec::new();
         }
-        // Authentication (§6.7): the A bit must match our config and,
+        // Authentication (section 6.7): the A bit must match our config and,
         // when set, the section must validate. The keyed-hash types
-        // (RFC 5880 §4.3 / §4.4) need the raw packet bytes to
+        // (RFC 5880 section 4.3 / section 4.4) need the raw packet bytes to
         // recompute the digest; the Simple Password type compares the
         // parsed section only.
         if !self.check_auth(raw_bytes, &pkt) {
             return core::mem::take(&mut self.pending_events);
         }
 
-        // --- Update remote state variables (§6.8.6). ---
+        // --- Update remote state variables (section 6.8.6). ---
         self.remote_disc = pkt.my_discriminator;
         self.remote_state = pkt.state;
         self.remote_diag = pkt.diag;
@@ -758,7 +756,7 @@ impl BfdSession {
             }
         }
 
-        // --- Poll sequence bookkeeping (§6.5, §6.8.6). ---
+        // --- Poll sequence bookkeeping (section 6.5, section 6.8.6). ---
         if self.poll_active && pkt.flags.contains(PacketFlags::FINAL) {
             self.poll_active = false;
             if let Some(tx) = self.pending_tx.take() {
@@ -769,9 +767,9 @@ impl BfdSession {
             }
         }
 
-        // §6.8.6: the local-AdminDown discard sits here, after the
+        // section 6.8.6: the local-AdminDown discard sits here, after the
         // authentication check, the remote-state update and the poll
-        // bookkeeping — the procedure MUST be followed "in the order
+        // bookkeeping - the procedure MUST be followed "in the order
         // specified", and all three precede it. What must not run
         // while administratively down stays below: the state machine,
         // the detection timer, the transmit cadence.
@@ -779,7 +777,7 @@ impl BfdSession {
             return core::mem::take(&mut self.pending_events);
         }
 
-        // --- State machine (§6.8.6). ---
+        // --- State machine (section 6.8.6). ---
         let prev = self.state;
         if pkt.state == State::AdminDown {
             if self.state != State::Down {
@@ -817,17 +815,17 @@ impl BfdSession {
             }
         }
 
-        // --- Detection timer (§6.8.4). The Asynchronous-mode rule:
+        // --- Detection timer (section 6.8.4). The Asynchronous-mode rule:
         // every non-discarded packet re-arms it, anchored to arrival
-        // time — replace any pending entry, the queue has no
+        // time - replace any pending entry, the queue has no
         // re-schedule and a stale one would fire one detection-time
         // later and tear a healthy session down. The Demand-mode
         // rule: while local Demand mode is active the peer is silent
-        // at our request, so the timer must not run at all — a
+        // at our request, so the timer must not run at all - a
         // silent peer is not a failure signal. The one Demand-mode
         // deadline that exists bounds an outstanding Poll Sequence
         // (no Final within it and the session is Down), computed on
-        // the local transmit interval per §6.8.4's Demand-mode
+        // the local transmit interval per section 6.8.4's Demand-mode
         // formula and re-anchored to each received packet while the
         // poll runs (the peer in Demand mode speaks only to answer
         // polls, so those packets are the live proof the path
@@ -846,7 +844,7 @@ impl BfdSession {
                 .arm(now, timer_ids::DETECT, TimerSpec::once(detect_ms));
         }
 
-        // --- Transmit cadence bookkeeping (§6.8.7): recalculate when
+        // --- Transmit cadence bookkeeping (section 6.8.7): recalculate when
         // the peer's required rx changed; (re)start the timer when
         // transmission just became allowed or the session state (and
         // with it the idle floor) changed. ---
@@ -859,15 +857,15 @@ impl BfdSession {
             self.tx_armed = false;
         }
 
-        // --- Announce a state change immediately (§6.8.7 SHOULD:
+        // --- Announce a state change immediately (section 6.8.7 SHOULD:
         // "transmit when the contents would differ"). ---
         if prev != self.state && self.tx_allowed() {
             self.enqueue_packet(now, false);
             self.pending_events.push(BfdSessionEvent::OutboundQueued);
         }
 
-        // --- Respond to a Poll with Final "as soon as practicable"
-        // (§6.8.6, §6.8.7), independent of the periodic timer. ---
+        // --- Respond to a Poll with Final "as soon as practicable" (section
+        // 6.8.6, section 6.8.7), independent of the periodic timer. ---
         if pkt.flags.contains(PacketFlags::POLL) && self.state != State::AdminDown {
             self.enqueue_packet(now, true);
             self.pending_events.push(BfdSessionEvent::OutboundQueued);
@@ -875,18 +873,17 @@ impl BfdSession {
         core::mem::take(&mut self.pending_events)
     }
 
-    /// §6.7 A-bit / section validation. Returns false (and queues an
+    /// section 6.7 A-bit / section validation. Returns false (and queues an
     /// `AuthFailed` event) when the packet must be discarded.
     ///
-    /// The auth-type selection mirrors RFC 5880 §6.7: a BFD Control
-    /// packet carries exactly one auth section, so the receiver
-    /// matches it against whichever auth surface is installed. The
-    /// keyed-hash auth (RFC 5880 §4.3 / §4.4) takes precedence when
-    /// installed via [`BfdSession::set_keyed_auth`]; otherwise the
-    /// Simple Password auth from [`BfdConfig::auth_key`] is matched
-    /// (RFC 5880 §6.7.2). When neither is configured, any auth section
-    /// on the wire is rejected (the §6.7 contract: A-bit and config
-    /// must agree).
+    /// The auth-type selection mirrors RFC 5880 section 6.7: a BFD Control
+    /// packet carries exactly one auth section, so the receiver matches it
+    /// against whichever auth surface is installed. The keyed-hash auth (RFC
+    /// 5880 section 4.3 / section 4.4) takes precedence when installed via
+    /// [`BfdSession::set_keyed_auth`]; otherwise the Simple Password auth from
+    /// [`BfdConfig::auth_key`] is matched (RFC 5880 section 6.7.2). When
+    /// neither is configured, any auth section on the wire is rejected (the
+    /// section 6.7 contract: A-bit and config must agree).
     fn check_auth(&mut self, _raw_bytes: &[u8], pkt: &BfdPacket) -> bool {
         let mismatch = |events: &mut Vec<BfdSessionEvent>| {
             events.push(BfdSessionEvent::AuthFailed);
@@ -898,14 +895,14 @@ impl BfdSession {
                 mismatch(&mut self.pending_events);
                 return false;
             };
-            // §6.7.3 / §6.7.4: discard when the auth type does not
-            // match the configured keyed-hash type.
+            // section 6.7.3 / section 6.7.4: discard when the auth type does
+            // not match the configured keyed-hash type.
             if section.auth_type != ka.algorithm().auth_type() {
                 mismatch(&mut self.pending_events);
                 return false;
             }
-            // §6.7.3 / §6.7.4: discard when the Auth Key ID does not
-            // match the configured key.
+            // section 6.7.3 / section 6.7.4: discard when the Auth Key ID does
+            // not match the configured key.
             if section.key_id != ka.key_id() {
                 mismatch(&mut self.pending_events);
                 return false;
@@ -920,7 +917,7 @@ impl BfdSession {
             }
             return true;
         }
-        // Simple Password auth (RFC 5880 §6.7.2).
+        // Simple Password auth (RFC 5880 section 6.7.2).
         match (&self.cfg.auth_key, &pkt.auth) {
             (None, None) => true,
             (None, Some(_)) => {
@@ -934,8 +931,8 @@ impl BfdSession {
                 false
             }
             (Some(key), Some(section)) => {
-                // The password comparison runs in constant time — the
-                // same posture the keyed-hash digests hold — so the
+                // The password comparison runs in constant time - the
+                // same posture the keyed-hash digests hold - so the
                 // mismatch timing never narrows the candidate prefix.
                 if section.auth_type != AuthType::SimplePassword
                     || section.key_id != key.key_id
@@ -959,7 +956,7 @@ impl BfdSession {
         if from == State::Up {
             // Leaving Up cancels any in-flight Poll sequence; the
             // active values re-negotiate with the next transition to
-            // Up (§6.5, §6.8.3).
+            // Up (section 6.5, section 6.8.3).
             self.poll_active = false;
             self.pending_tx = None;
             self.pending_rx = None;
@@ -973,24 +970,25 @@ impl BfdSession {
 
     fn enqueue_packet(&mut self, now: Instant, final_bit: bool) {
         let mut flags = PacketFlags::empty();
-        // §6.8.7: a Final response clears P even during a local Poll sequence.
+        // section 6.8.7: a Final response clears P even during a local Poll
+        // sequence.
         if final_bit {
             flags |= PacketFlags::FINAL;
         } else if self.poll_active {
             flags |= PacketFlags::POLL;
         }
-        // §6.6: the Demand (D) bit is only transmitted once both
-        // systems perceive the session to be Up — the RFC forbids
+        // section 6.6: the Demand (D) bit is only transmitted once both
+        // systems perceive the session to be Up - the RFC forbids
         // setting it earlier.
         if self.local_demand_active() {
             flags |= PacketFlags::DEMAND;
         }
-        // RFC 5880 §6.7: the auth section carries one auth type per
-        // packet. The keyed-hash auth (§4.3 / §4.4) takes precedence
-        // over Simple Password (§4.2) when installed; the encode path
-        // produces the auth section with the shared key in the digest
-        // field, then `sign_packet` overwrites the key with the
-        // computed MD5/SHA1 digest in place.
+        // RFC 5880 section 6.7: the auth section carries one auth type per
+        // packet. The keyed-hash auth (section 4.3 / section 4.4) takes
+        // precedence over Simple Password (section 4.2) when installed; the
+        // encode path produces the auth section with the shared key in the
+        // digest field, then `sign_packet` overwrites the key with the computed
+        // MD5/SHA1 digest in place.
         #[cfg(feature = "keyed-auth")]
         let keyed = self.keyed_auth.is_some();
         #[cfg(feature = "keyed-auth")]
@@ -1037,12 +1035,12 @@ impl BfdSession {
     }
 
     /// Arm the periodic transmission timer at the negotiated interval
-    /// with per-packet jitter of 0-25% (§6.8.7). With a local detect
+    /// with per-packet jitter of 0-25% (section 6.8.7). With a local detect
     /// multiplier of 1 the interval is 75-90% of the negotiated value
     /// so the next packet always precedes the peer's detection time.
     /// A reduced interval is honored immediately: the next packet
     /// never waits longer than one new interval past the previous
-    /// transmission (§6.8.3).
+    /// transmission (section 6.8.3).
     fn arm_tx_timer(&mut self, now: Instant) {
         if !self.tx_allowed() {
             self.timers.cancel(timer_ids::TX);

@@ -1,4 +1,4 @@
-/* lr_harness.c — minimal C test that exercises the lr_ffi C ABI surface.
+/* lr_harness.c - minimal C test that exercises the lr_ffi C ABI surface.
  * Build (sources BEFORE -l: `ld --as-needed` drops libs that precede the
  * objects referencing them):
  *   cc -Iinclude tests/ffi/harness.c -Ltarget/release -llr_ffi \
@@ -33,7 +33,7 @@ static void check(int cond, const char *what) {
 }
 
 /* Trampoline for lr_adj_rib_out_paths_for: records each (path_id, route)
- * pair. The route handle is *borrowed* — we do NOT free it. */
+ * pair. The route handle is *borrowed* - we do NOT free it. */
 struct PathsForCtx { int count; uint32_t ids[8]; };
 static void paths_for_cb(uint32_t path_id, lr_route_t route, void *user) {
     (void)route;
@@ -70,7 +70,7 @@ static void adv_keys_cb(const lr_route_key_t *key,
 }
 
 /* Trampoline for lr_rib_mux_iter: counts each visited merged route.
- * The route handle is *borrowed* — we do NOT free it. */
+ * The route handle is *borrowed* - we do NOT free it. */
 struct MuxIterCtx { int count; };
 static void mux_iter_cb(lr_route_t route, void *user) {
     (void)route;
@@ -82,7 +82,7 @@ static void mux_iter_cb(lr_route_t route, void *user) {
 
 int main(void) {
     /* ABI version: the header's constant and the library's runtime
-     * value must agree — the header/library skew check an embedder
+     * value must agree - the header/library skew check an embedder
      * runs at startup (LR_ABI_VERSION is generated from
      * lr_core::ABI_VERSION). */
     uint32_t v = lr_abi_version();
@@ -92,7 +92,7 @@ int main(void) {
     /* ------------------------------------------------------------------
      * ABI correctness section (issue #101): surfaces whose header
      * declarations were previously broken. These compile against the
-     * header and run against the library — a regression in the
+     * header and run against the library - a regression in the
      * cbindgen emission (a dropped function, a struct-by-value where
      * the implementation takes a pointer, a wrong constant value)
      * fails here at compile or run time. */
@@ -118,8 +118,8 @@ int main(void) {
     check(LR_BABEL_MAGIC == 0x2A && LR_BABEL_VERSION == 2,
           "LR_BABEL_MAGIC/VERSION == 0x2A/2");
 
-    /* The LDP status constants must carry the RFC 5036 §3.9 / RFC 7552
-     * §5 wire values — the fatal codes with the E-bit, the advisory
+    /* The LDP status constants must carry the RFC 5036 section 3.9 / RFC 7552
+     * section 5 wire values - the fatal codes with the E-bit, the advisory
      * codes without: the engine writes the wire codes into
      * lr_ldp_engine_event_t.status_code. */
     check(LR_LDP_STATUS_SHUTDOWN == 0x8000000Au,
@@ -139,7 +139,7 @@ int main(void) {
     /* lr_bgp_ls_tlv_t is the opaque single-TLV handle (pointer); the
      * flat-array decode API fills lr_bgp_ls_tlv_entry_t arrays. The
      * header previously declared the handle functions with a 40-byte
-     * struct passed by value — these calls would not link/run. */
+     * struct passed by value - these calls would not link/run. */
     {
         lr_bgp_ls_tlv_t tl = lr_bgp_ls_tlv_new(1024, (const uint8_t*)"abcd", 4);
         check(tl != NULL, "lr_bgp_ls_tlv_new returns a handle");
@@ -254,7 +254,7 @@ int main(void) {
     rc = lr_router_tick(r, 0);
     check(rc == 0, "tick");
 
-    /* Keepalive encode — pass a lr_bytes_t storage struct, not a pointer. */
+    /* Keepalive encode - pass a lr_bytes_t storage struct, not a pointer. */
     lr_bytes_t b = {0};
     rc = lr_bgp_encode_keepalive(&b);
     check(rc == 0, "encode_keepalive");
@@ -324,7 +324,7 @@ int main(void) {
     rc = lr_bgp_encode_update_withdraw_v4(&v6p, 1, &enc);
     check(rc == -3, "withdraw rejects IPv6 in the legacy NLRI section");
 
-    /* Structured BGP message inspection — decode the encoded bytes
+    /* Structured BGP message inspection - decode the encoded bytes
      * back into an owned lr_bgp_message_t and read the variant
      * fields. Mirrors tests/ffi/harness.cpp's RAII test block. */
     {
@@ -341,7 +341,7 @@ int main(void) {
         check(ver == 4, "OPEN version 4");
         uint32_t asn = 0;
         check(lr_bgp_message_open_my_as(m, &asn) == 0, "open_my_as");
-        check(asn == 4200000000u, "OPEN my_as unwraps AS_TRANS → 4-byte AS");
+        check(asn == 4200000000u, "OPEN my_as unwraps AS_TRANS -> 4-byte AS");
         uint16_t hold = 0;
         check(lr_bgp_message_open_hold_time(m, &hold) == 0, "open_hold_time");
         check(hold == 180, "OPEN hold time 180");
@@ -349,7 +349,7 @@ int main(void) {
         check(lr_bgp_message_open_bgp_id(m, id) == 0, "open_bgp_id");
         check(id[0] == 10 && id[1] == 0 && id[2] == 0 && id[3] == 1,
               "OPEN bgp_id == 10.0.0.1");
-        /* Exactly one optional parameter — the capabilities TLV
+        /* Exactly one optional parameter - the capabilities TLV
          * carrying the Four-Octet-AS capability (code 65, len 4). */
         check(lr_bgp_message_open_param_count(m) == 1, "OPEN has one optional parameter");
         uint8_t ptype = 0;
@@ -427,7 +427,7 @@ int main(void) {
         lr_bytes_free(&enc);
     }
 
-    /* Drain output — should be empty since we didn't feed input */
+    /* Drain output - should be empty since we didn't feed input */
     lr_bytes_t out = {0};
     rc = lr_router_drain_output(r, h, &out);
     check(rc == 0, "drain_output");
@@ -571,7 +571,7 @@ int main(void) {
     check(n == 2, "rib_len == 2 after the withdraw lifecycle");
 
     /* D5.5 event polling: the whole originate/withdraw lifecycle
-     * surfaces as events. Drain in batches of 8 — the queue is longer
+     * surfaces as events. Drain in batches of 8 - the queue is longer
      * than one batch (4 installs + 2 withdraws + advertisements), which
      * exercises the requeue path implicitly. */
     {
@@ -690,7 +690,7 @@ int main(void) {
 
     /* soft_reconfig_inbound on a session with the flag off is a
      * no-op (returns 0). An unknown session is also a no-op (returns
-     * 0) — the pre-policy RIB is empty for that origin. */
+     * 0) - the pre-policy RIB is empty for that origin. */
     int64_t soft_n = lr_router_soft_reconfig_inbound(r, h);
     check(soft_n == 0, "soft_reconfig_inbound no-op when flag is off");
     soft_n = lr_router_soft_reconfig_inbound(r, 999);
@@ -724,7 +724,7 @@ int main(void) {
         check(rc == 0, "roa_store_replace_static");
         check(lr_roa_store_len(s) == 2, "roa_store_len == 2 after replace");
 
-        /* RFC 6811 §2 validation outcomes. */
+        /* RFC 6811 section 2 validation outcomes. */
         uint8_t v4a[4] = {198, 51, 100, 0};
         uint8_t v4b[4] = {203, 0, 113, 0};
         uint8_t state = 255;
@@ -743,7 +743,7 @@ int main(void) {
               "roa_validate without origin AS is not-found");
 
         /* RTR layer: one announce delta (192.0.2.0/24-24 AS64512) +
-         * a duplicate that must coalesce (RFC 8210 §5.6). */
+         * a duplicate that must coalesce (RFC 8210 section 5.6). */
         lr_roa_delta_t deltas[2];
         memset(deltas, 0, sizeof(deltas));
         deltas[0].announce = 1;
@@ -757,7 +757,7 @@ int main(void) {
         check(rc == 0, "roa_store_apply_deltas");
         check(lr_roa_store_len(s) == 3, "roa_store_len == 3 (2 static + 1 rtr)");
 
-        /* Data expiry (RFC 8210 §6): the cache layer goes, the
+        /* Data expiry (RFC 8210 section 6): the cache layer goes, the
          * static layer survives. */
         rc = lr_roa_store_clear_rtr(s);
         check(rc == 0, "roa_store_clear_rtr");
@@ -765,7 +765,7 @@ int main(void) {
 
         /* A malformed entry fails the whole batch atomically. */
         lr_roa_delta_t bad = deltas[0];
-        bad.entry.max_length = 4; /* < prefix_len 24 (RFC 6482 §3.3) */
+        bad.entry.max_length = 4; /* < prefix_len 24 (RFC 6482 section 3.3) */
         rc = lr_roa_store_apply_deltas(s, &bad, 1);
         check(rc != 0, "roa_store_apply_deltas rejects max_length < prefix_len");
         check(lr_roa_store_len(s) == 2, "roa_store unchanged after failed batch");
@@ -775,7 +775,7 @@ int main(void) {
         check(1, "roa_store_free");
     }
 
-    /* ===== D4.4 — redistribution / aggregation / damping ===== */
+    /* ===== D4.4 - redistribution / aggregation / damping ===== */
     {
         /* Redistribution pipe: OSPF -> BGP, fixed metric, tag, and
          * an allow-list covering 10.0.0.0/8. */
@@ -855,9 +855,9 @@ int main(void) {
                                             1, 0x0a000102u, 0, &ohx);
         check(rc == 0, "add_ospf_session_ext totally-NSSA + broadcast");
 
-        /* RFC 5340 §A.3.1: a v3 session through the ext entry point
+        /* RFC 5340 section A.3.1: a v3 session through the ext entry point
          * carries the Instance ID (header byte 14 of every packet it
-         * emits; 0 keeps the §4.2.2 default). */
+         * emits; 0 keeps the section 4.2.2 default). */
         uint64_t ohx3 = 0;
         rc = lr_router_add_ospf_session_ext(r, LR_OSPF_V3, 0x0a000001u, 4,
                                             LR_AREA_NORMAL, 0, 1500,
@@ -865,7 +865,7 @@ int main(void) {
                                             &ohx3);
         check(rc == 0, "add_ospf_session_ext v3 instance-id attaches");
 
-        /* RFC 2328 §3.6: the backbone can never be a stub. */
+        /* RFC 2328 section 3.6: the backbone can never be a stub. */
         rc = lr_router_add_ospf_session_ext(r, LR_OSPF_V2, 0x0a000001u, 0,
                                             LR_AREA_STUB, 1000, 1500, LR_NET_PTP,
                                             0, 0, 0, 0, 0, &ohbad);
@@ -907,8 +907,8 @@ int main(void) {
               "session dump lists ospf + babel");
         lr_bytes_free(&dump);
 
-        /* Babel AckReq / seqno-forward take surface (RFC 8966 §3.3 /
-         * §3.8.1.2): one frame with two AckReq TLVs must surface two
+        /* Babel AckReq / seqno-forward take surface (RFC 8966 section 3.3 /
+         * section 3.8.1.2): one frame with two AckReq TLVs must surface two
          * (peer, opaque) pairs and drain; a short read leaves the
          * remainder pending. */
         {
@@ -961,10 +961,10 @@ int main(void) {
             check(rc == -2, "take_ack_requests rejects a NULL router");
         }
 
-        /* RFC 8966 §3.8.2.2: an infeasible update generates a unicast
+        /* RFC 8966 section 3.8.2.2: an infeasible update generates a unicast
          * Seqno Request through the neighbour that delivered the
          * claim. Teach fd00::99/64 (router-id 172.23.10.97) at seqno
-         * 100 metric 0, re-announce the same claim at metric 200 —
+         * 100 metric 0, re-announce the same claim at metric 200 -
          * infeasible against the fd (100, 0), and the sender is the
          * incumbent: one generated request for seqno 101, hop 127. */
         {
@@ -992,7 +992,7 @@ int main(void) {
                 frame[n++] = 0; frame[n++] = 0;
                 frame[n++] = 0; frame[n++] = 1;
                 frame[n++] = 0; frame[n++] = 100;
-                /* IHU: type 5, len 6, AE(1)=0 (wildcard — no address),
+                /* IHU: type 5, len 6, AE(1)=0 (wildcard - no address),
                  * Reserved(1), Rxcost(2)=96, Interval(2)=300. */
                 frame[n++] = 5; frame[n++] = 6;
                 frame[n++] = 0; frame[n++] = 0;
@@ -1059,7 +1059,7 @@ int main(void) {
     }
     {
         /* OSPF runtime: DR/BDR election reporting + Router-LSA flags
-         * reader (RFC 2328 §9.4 step 7 / §A.4.2). Build an OSPFv2
+         * reader (RFC 2328 section 9.4 step 7 / section A.4.2). Build an OSPFv2
          * router with one area, exercise the DR/BDR setter (no-op +
          * first change + same-pair again), and read the V/E/B flags
          * before / after a redistribution that flips the E-bit. */
@@ -1096,21 +1096,21 @@ int main(void) {
         rc = lr_router_ospf_router_lsa_flags(NULL, 1, &v, &e, &b);
         check(rc == -2, "ospf_router_lsa_flags NULL router rc=-2");
 
-        /* DR/BDR setter: no-op (0/0) → changed=0. */
+        /* DR/BDR setter: no-op (0/0) -> changed=0. */
         uint8_t changed = 9;
         rc = lr_router_set_ospf_dr_state(r, session_h, 0, 0, &changed);
         check(rc == 0 && changed == 0, "set_ospf_dr_state(0,0) no-op");
 
-        /* First real DR/BDR pair → changed=1. */
+        /* First real DR/BDR pair -> changed=1. */
         rc = lr_router_set_ospf_dr_state(r, session_h, 0xc0a80001u,
                                          0xc0a80002u, &changed);
-        check(rc == 0 && changed == 1, "set_ospf_dr_state first real → changed=1");
-        /* Same pair again → changed=0. */
+        check(rc == 0 && changed == 1, "set_ospf_dr_state first real -> changed=1");
+        /* Same pair again -> changed=0. */
         rc = lr_router_set_ospf_dr_state(r, session_h, 0xc0a80001u,
                                          0xc0a80002u, &changed);
-        check(rc == 0 && changed == 0, "set_ospf_dr_state same again → changed=0");
+        check(rc == 0 && changed == 0, "set_ospf_dr_state same again -> changed=0");
 
-        /* Unknown session → -6 (LR_ERR_OTHER), *out_changed cleared. */
+        /* Unknown session -> -6 (LR_ERR_OTHER), *out_changed cleared. */
         changed = 9;
         rc = lr_router_set_ospf_dr_state(r, 999, 1, 2, &changed);
         check(rc == -6, "set_ospf_dr_state unknown session rc=-6");
@@ -1154,11 +1154,11 @@ int main(void) {
         rc = lr_router_set_enforce_first_as(r, 1);
         check(rc == 0, "set_enforce_first_as(1)");
         check(lr_router_enforce_first_as(r) == 1,
-              "enforce_first_as(1) → 1");
+              "enforce_first_as(1) -> 1");
         rc = lr_router_set_enforce_first_as(r, 0);
         check(rc == 0, "set_enforce_first_as(0)");
         check(lr_router_enforce_first_as(r) == 0,
-              "enforce_first_as(0) → 0");
+              "enforce_first_as(0) -> 0");
         /* NULL handle: reader returns 0. */
         check(lr_router_enforce_first_as(NULL) == 0,
               "enforce_first_as(NULL) = 0");
@@ -1169,7 +1169,7 @@ int main(void) {
         rc = lr_router_set_add_path_max_paths(r, 4);
         check(rc == 0, "set_add_path_max_paths(4)");
         check(lr_router_add_path_max_paths(r) == 4,
-              "add_path_max_paths(4) → 4");
+              "add_path_max_paths(4) -> 4");
         rc = lr_router_set_add_path_max_paths(r, 0);
         check(rc == 0, "set_add_path_max_paths(0)");
         check(lr_router_add_path_max_paths(r) == 1,
@@ -1184,11 +1184,11 @@ int main(void) {
         rc = lr_router_set_roa_validate(r, 1);
         check(rc == 0, "set_roa_validate(1)");
         check(lr_router_roa_validate_enabled(r) == 1,
-              "roa_validate_enabled(1) → 1");
+              "roa_validate_enabled(1) -> 1");
         rc = lr_router_set_roa_validate(r, 0);
         check(rc == 0, "set_roa_validate(0)");
         check(lr_router_roa_validate_enabled(r) == 0,
-              "roa_validate_enabled(0) → 0");
+              "roa_validate_enabled(0) -> 0");
         /* NULL handle: reader returns 0. */
         check(lr_router_roa_validate_enabled(NULL) == 0,
               "roa_validate_enabled(NULL) = 0");
@@ -1322,9 +1322,10 @@ int main(void) {
         lr_route_free(NULL);
     }
     {
-        /* Route attribute readers (D5.4 surface, RFC 4271 §5.1 /
-         * RFC 4456 §8 / RFC 6514 §5 / RFC 7311 / RFC 9231 §4 /
-         * RFC 8966 §3.2/§4.6.9 / RFC 2328 §16 / RFC 5340 §4.1):
+        /* Route attribute readers (D5.4 surface, RFC 4271 section 5.1 /
+         * RFC 4456 section 8 / RFC 6514 section 5 / RFC 7311 / RFC 9231 section
+         * 4 / RFC 8966 section 3.2/section 4.6.9 / RFC 2328 section 16 / RFC
+         * 5340 section 4.1):
          * a fresh route starts with every attribute absent; setting
          * one attribute and reading it back exercises the full
          * has_X / get_X matrix. */
@@ -1537,7 +1538,8 @@ int main(void) {
         lr_router_destroy(r2);
     }
 
-    /* ---- MPLS Label / LabelStack (RFC 3032 §2.1, RFC 8277 §2.2/§2.3) ---- */
+    /* ---- MPLS Label / LabelStack
+     * (RFC 3032 section 2.1, RFC 8277 section 2.2/section 2.3) ---- */
     {
         lr_mpls_label_t l = lr_mpls_label_new(100);
         check(l != NULL, "lr_mpls_label_new returns non-NULL");
@@ -1585,7 +1587,7 @@ int main(void) {
               "encode_4octet(100, bottom) = 00 06 41 40");
         lr_mpls_label_free(l4);
 
-        /* Stack from values — round-trip through 4-octet wire form. */
+        /* Stack from values - round-trip through 4-octet wire form. */
         uint32_t values[3] = {16, 240, 1048575};
         lr_mpls_label_stack_t s =
             lr_mpls_label_stack_from_values(values, 3);
@@ -1619,7 +1621,7 @@ int main(void) {
         lr_mpls_label_stack_free(s);
         lr_mpls_label_stack_free(dec);
 
-        /* Stack from labels — round-trip through 3-octet NLRI form. */
+        /* Stack from labels - round-trip through 3-octet NLRI form. */
         lr_mpls_label_spec_t specs[2] = {
             {16, 0, 0},
             {240, 0, 0},
@@ -1678,7 +1680,7 @@ int main(void) {
         lr_mpls_label_stack_free(s3);
     }
 
-    /* ---- BFD Control packet (RFC 5880 §4.1) ---- */
+    /* ---- BFD Control packet (RFC 5880 section 4.1) ---- */
     {
         lr_bfd_packet_t p = lr_bfd_packet_new();
         check(p != NULL, "lr_bfd_packet_new returns non-NULL");
@@ -1745,7 +1747,7 @@ int main(void) {
         check(bad_out == NULL, "decode sets *out to NULL on failure");
     }
 
-    /* ---- BFD AuthType readers (RFC 5880 §8 IANA codes) ---- */
+    /* ---- BFD AuthType readers (RFC 5880 section 8 IANA codes) ---- */
     {
         check(lr_bfd_auth_type_expected_digest_len(LR_BFD_AUTH_TYPE_KEYED_MD5) == 16,
               "MD5 expected digest length = 16");
@@ -1891,7 +1893,7 @@ int main(void) {
         check(lr_bfd_packet_set_auth(p, s) == 0, "set_auth consumes section");
         check(lr_bfd_packet_auth_present(p) == 1, "packet now carries auth");
 
-        /* Read it back — a NEW handle */
+        /* Read it back - a NEW handle */
         check(lr_bfd_packet_auth(p, &sec_out) == 0, "auth returns 0 on attached");
         check(sec_out != NULL, "auth writes non-NULL when attached");
         check(lr_bfd_auth_section_auth_type(sec_out) == LR_BFD_AUTH_TYPE_SIMPLE_PASSWORD,
@@ -1904,14 +1906,14 @@ int main(void) {
         check(lr_bfd_packet_set_auth(p, NULL) == 0, "set_auth(NULL) clears");
         check(lr_bfd_packet_auth_present(p) == 0, "auth now absent");
 
-        /* NULL safety — use a FRESH section since set_auth consumes its
+        /* NULL safety - use a FRESH section since set_auth consumes its
          * argument (the boxed AuthSection is moved into the packet). */
         uint8_t pw2[3] = "abc";
         lr_bfd_auth_section_t s2 = lr_bfd_auth_section_simple_password(pw2, 3, 1);
         check(s2 != NULL, "lr_bfd_auth_section_simple_password returns non-NULL (for NULL test)");
         check(lr_bfd_packet_set_auth(NULL, s2) == LR_ERR_NULL,
               "set_auth on NULL packet returns LR_ERR_NULL");
-        /* The packet was NULL so set_auth did NOT consume s2 — free it. */
+        /* The packet was NULL so set_auth did NOT consume s2 - free it. */
         lr_bfd_auth_section_free(s2);
         check(lr_bfd_packet_auth_present(NULL) == 0, "auth_present on NULL returns 0");
         check(lr_bfd_packet_auth(NULL, &sec_out) == LR_ERR_NULL,
@@ -2013,7 +2015,7 @@ int main(void) {
         lr_ospf_lsa_box_t lsa = lr_ospf_lsa_new(hdr, body, 4);
         check(lsa != NULL, "lr_ospf_lsa_new returns non-NULL");
 
-        /* Install — should be New (returns 1). */
+        /* Install - should be New (returns 1). */
         int rc = lr_ospf_lsdb_install(lsdb, lsa, 0);
         check(rc == 1, "lr_ospf_lsdb_install returns 1 (New)");
 
@@ -2071,15 +2073,15 @@ int main(void) {
 
         int st = lr_ospf_neighbor_step_hello_seen(n, 0, 0, 1);
         check(st == LR_OSPF_NEIGHBOR_STATE_INIT,
-              "HelloSeen transitions Down → Init");
+              "HelloSeen transitions Down -> Init");
 
         st = lr_ospf_neighbor_step_hello_seen(n, 0, 0, 1);
         check(st == LR_OSPF_NEIGHBOR_STATE_TWO_WAY,
-              "second HelloSeen transitions Init → TwoWay");
+              "second HelloSeen transitions Init -> TwoWay");
 
         st = lr_ospf_neighbor_step_adj_ok(n, 1);
         check(st == LR_OSPF_NEIGHBOR_STATE_EX_START,
-              "AdjOk { proceed } transitions TwoWay → ExStart");
+              "AdjOk { proceed } transitions TwoWay -> ExStart");
 
         st = lr_ospf_neighbor_step_kill(n);
         check(st == LR_OSPF_NEIGHBOR_STATE_DOWN,
@@ -2095,13 +2097,13 @@ int main(void) {
         check(lr_bgp_peer_state(p) == LR_BGP_STATE_IDLE, "fresh peer is Idle");
         check(lr_bgp_peer_is_established(p) == 0, "fresh peer not established");
 
-        /* ManualStart transitions Idle → Connect. */
+        /* ManualStart transitions Idle -> Connect. */
         int rc = lr_bgp_peer_step_manual_start(p);
         check(rc == 0, "step_manual_start returns 0");
         check(lr_bgp_peer_state(p) == LR_BGP_STATE_CONNECT,
-              "ManualStart transitions Idle → Connect");
+              "ManualStart transitions Idle -> Connect");
 
-        /* No OPEN received yet — peer_bgp_id returns 0 (absent). */
+        /* No OPEN received yet - peer_bgp_id returns 0 (absent). */
         uint32_t id = 0;
         check(lr_bgp_peer_peer_bgp_id(p, &id) == 0, "no peer_bgp_id yet");
 
@@ -2163,7 +2165,7 @@ int main(void) {
         lr_safety_net_t sn2 = lr_safety_net_with_local_addr(sn, v4, NULL);
         check(sn2 != NULL, "lr_safety_net_with_local_addr returns non-NULL");
         lr_safety_net_free(sn2);
-        /* The original handle was consumed by with_local_addr — do not
+        /* The original handle was consumed by with_local_addr - do not
          * free it. */
 
         /* NULL-handle check returns LR_ERR_NULL. */
@@ -2212,7 +2214,7 @@ int main(void) {
 
         lr_seg6_route_free(route);
 
-        /* IPv4 prefix should be rejected — srh_new returns NULL. */
+        /* IPv4 prefix should be rejected - srh_new returns NULL. */
         lr_prefix_t v4_prefix;
         memset(&v4_prefix, 0, sizeof(v4_prefix));
         v4_prefix.is_ipv6 = 0;
@@ -2276,7 +2278,7 @@ int main(void) {
         lr_seg6_netlink_t nl = lr_seg6_netlink_connect();
         if (nl == NULL) {
             /* On a CI runner without SRv6 enabled the connect call
-             * fails — the discriminant is recorded in the last-error
+             * fails - the discriminant is recorded in the last-error
              * string and must be either NotEnabled or Unsupported. */
             int32_t code = lr_seg6_route_err_code();
             check(code == LR_SEG6_ERR_NOT_ENABLED ||
@@ -2312,7 +2314,7 @@ int main(void) {
         lr_srv6_sid_free(sid);
     }
 
-    /* ---- RTR client (RFC 8210 §6-§8): construct, readers,
+    /* ---- RTR client (RFC 8210 sections 6-8): construct, readers,
      * intervals, on_connect, on_pdu_raw, step accessor for
      * roa_deltas/logs. Mirrors the FFI test in
      * crates/lr-ffi/src/rtr_client.rs. ---- */
@@ -2334,7 +2336,7 @@ int main(void) {
         check(lr_rtr_client_intervals(c, &refresh, &retry, &expire) == 0,
               "lr_rtr_client_intervals succeeds");
         check(refresh == 3600 && retry == 600 && expire == 7200,
-              "default intervals (RFC 8210 §6)");
+              "default intervals (RFC 8210 section 6)");
 
         check(lr_rtr_client_set_intervals(c, 100, 60, 600) == 0,
               "lr_rtr_client_set_intervals succeeds");
@@ -2344,7 +2346,7 @@ int main(void) {
         check(r2 == 100 && re2 == 60 && e2 == 600,
               "set_intervals round-trips the values");
 
-        /* on_connect emits a Reset Query (8 bytes, RFC 8210 §5.3). */
+        /* on_connect emits a Reset Query (8 bytes, RFC 8210 section 5.3). */
         lr_bytes_t out = {};
         check(lr_rtr_client_on_connect(c, &out) == 0,
               "lr_rtr_client_on_connect succeeds");
@@ -2464,7 +2466,7 @@ int main(void) {
         rc = lr_loc_rib_install_set(rib, &k, routes, 2);
         check(rc == 0, "lr_loc_rib_install_set");
         /* install_set consumed both handles (the documented
-         * ownership-transfer contract) — no lr_route_free here. */
+         * ownership-transfer contract) - no lr_route_free here. */
         check(lr_loc_rib_paths_len(rib) == 2, "LocRib paths_len == 2 after install_set");
         check(lr_loc_rib_len(rib) == 1, "LocRib len == 1 after install_set");
         check(lr_loc_rib_paths(rib, &k) == 2, "lr_loc_rib_paths == 2");
@@ -2556,7 +2558,7 @@ int main(void) {
         check(rc == 0, "lr_adj_rib_out_clear_for");
         check(lr_adj_rib_out_is_empty(out) == 1, "AdjRibOut empty after clear_for");
 
-        /* AdjRibOut::paths_for — callback fires once per (tx_path_id,
+        /* AdjRibOut::paths_for - callback fires once per (tx_path_id,
          * route) pair, ascending by tx_path_id. */
         {
             lr_route_t p1 = lr_route_new_v4((const uint8_t *)"\xcb\x00\x71\x01", 24, LR_PROTO_BGP);
@@ -2587,7 +2589,7 @@ int main(void) {
             check(pf_ctx.ids[0] == 1 && pf_ctx.ids[1] == 2 && pf_ctx.ids[2] == 3,
                   "paths_for path_ids ascending 1, 2, 3");
 
-            /* Unknown key → 0 visited. */
+            /* Unknown key -> 0 visited. */
             lr_route_key_t unk = {0};
             unk.prefix.prefix_len = 8;
             unk.prefix.addr.is_ipv6 = 0;
@@ -2598,7 +2600,7 @@ int main(void) {
             check(unk_n == 0, "lr_adj_rib_out_paths_for unknown key visited 0");
         }
 
-        /* AdjRibOut::advertised_keys — filter by (dest, family). */
+        /* AdjRibOut::advertised_keys - filter by (dest, family). */
         {
             /* Already populated by paths_for block above. The dest
              * `origin` has one v4 unicast key under tx_path_ids
@@ -2647,24 +2649,24 @@ int main(void) {
         check(lr_rib_mux_uninstall(mux, &p, 1, 1, NULL) == 0,
               "lr_rib_mux_uninstall returns 0 on no-op");
 
-        /* RibMux::iter — walk every merged route. */
+        /* RibMux::iter - walk every merged route. */
         {
-            /* Empty mux → 0 routes. */
+            /* Empty mux -> 0 routes. */
             struct MuxIterCtx empty_ctx = {0};
             int64_t empty_n = lr_rib_mux_iter(mux, mux_iter_cb, &empty_ctx);
             check(empty_n == 0, "lr_rib_mux_iter on empty mux returns 0");
             check(empty_ctx.count == 0, "lr_rib_mux_iter (empty) callback count 0");
 
-            /* NULL handle → -1. */
+            /* NULL handle -> -1. */
             int64_t null_n = lr_rib_mux_iter(NULL, mux_iter_cb, NULL);
             check(null_n == -1, "lr_rib_mux_iter NULL handle returns -1");
 
-            /* NULL cb → -1. */
+            /* NULL cb -> -1. */
             int64_t null_cb = lr_rib_mux_iter(mux, NULL, NULL);
             check(null_cb == -1, "lr_rib_mux_iter NULL cb returns -1");
 
             /* Install two routes under different keys, then iter.
-             * lr_rib_mux_install consumes the handle — do NOT free. */
+             * lr_rib_mux_install consumes the handle - do NOT free. */
             lr_route_t m1 = lr_route_new_v4((const uint8_t *)"\x0a\x00\x00\x01", 24, LR_PROTO_BGP);
             rc = lr_rib_mux_install(mux, m1);
             check(rc == 0, "lr_rib_mux_install (m1)");
@@ -2697,14 +2699,14 @@ int main(void) {
         check(idx_bgp == 0 || idx_bgp == 1, "lr_route_selector_select_bgp valid index");
         check(lr_route_selector_select(NULL, 0) == -1, "select empty == -1");
 
-        /* RouteSelector::compare — same admin distance + metric + age
-         * + protocol tie → 0. */
+        /* RouteSelector::compare - same admin distance + metric + age
+         * + protocol tie -> 0. */
         int32_t cmp = lr_route_selector_compare(s1, s2);
         check(cmp == 0, "lr_route_selector_compare identical routes tie");
         /* Anti-symmetric: swapping args mirrors the result. */
         int32_t cmp_swap = lr_route_selector_compare(s2, s1);
         check(cmp_swap == 0, "lr_route_selector_compare swapped identical routes tie");
-        /* NULL handle → LR_ERR_INVALID_HANDLE (-2). */
+        /* NULL handle -> LR_ERR_INVALID_HANDLE (-2). */
         int32_t cmp_null = lr_route_selector_compare(NULL, s2);
         check(cmp_null == -2, "lr_route_selector_compare NULL a returns LR_ERR_INVALID_HANDLE");
         int32_t cmp_null2 = lr_route_selector_compare(s1, NULL);
@@ -2713,7 +2715,7 @@ int main(void) {
         lr_route_free(s2);
 
         /* ------------------------------------------------------------
-         * Babel — RFC 8966 + RFC 8967. Mirrors the Python / Go / C++
+         * Babel - RFC 8966 + RFC 8967. Mirrors the Python / Go / C++
          * binding coverage of the same surface.
          * ------------------------------------------------------------ */
 

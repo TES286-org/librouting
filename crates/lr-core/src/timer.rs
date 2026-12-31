@@ -2,7 +2,7 @@
 //!
 //! A binary-heap-based wheel that the embedder drives by calling
 //! [`TimerQueue::tick`] with the current logical time. Expired timers fire
-//! their [`TimerId`] back. The library does not use real time — the embedder
+//! their [`TimerId`] back. The library does not use real time - the embedder
 //! pumps the queue at whatever cadence it wants.
 //!
 //! The queue stores `(fire_at, timer_id, period_ms)`. When a timer with a
@@ -40,7 +40,7 @@ impl Ord for Entry {
         // reverse the ordering. The id tie-break makes the order total
         // where two timers share a deadline: `Ord` and `PartialEq` then
         // agree on what "equal" means (the core::cmp contract requires
-        // it), and same-deadline firing order is deterministic — the
+        // it), and same-deadline firing order is deterministic - the
         // smaller id (the earlier-armed timer) fires first. Without the
         // tie-break the heap's order among equal deadlines was
         // unspecified and `eq`/`cmp` contradicted each other.
@@ -94,8 +94,8 @@ impl TimerQueue {
 
     /// Advance the clock; returns the list of timers that fired.
     ///
-    /// A periodic timer that missed more than one deadline — a clock
-    /// step or a long stall between pumps — fires once and rearms from
+    /// A periodic timer that missed more than one deadline - a clock
+    /// step or a long stall between pumps - fires once and rearms from
     /// `now`, not once per missed deadline: replaying the skipped
     /// periods doubles every callback for wall time the caller never
     /// observed and keeps this loop walking one period at a time (a
@@ -180,7 +180,7 @@ mod tests {
     #[test]
     fn periodic_timer_missing_many_periods_fires_once_and_rearms_from_now() {
         // A clock step or a long stall: the timer is many periods
-        // behind. It fires once — not once per skipped deadline —
+        // behind. It fires once - not once per skipped deadline -
         // and the next deadline is `now + period`.
         let mut q = TimerQueue::new();
         let id = TimerId(3);

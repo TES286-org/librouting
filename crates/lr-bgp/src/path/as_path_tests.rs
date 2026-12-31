@@ -104,9 +104,9 @@ fn roundtrip_4byte() {
 
 #[test]
 fn encode_splits_over_long_sequences_at_the_one_octet_bound() {
-    // RFC 4271 §4.3: the Path Segment Length field is one octet. A
+    // RFC 4271 section 4.3: the Path Segment Length field is one octet. A
     // 256-AS path written with a bare `as u8` count produced a
-    // zero-length segment — RFC 7606 §7.2 malformed, so the receiver
+    // zero-length segment - RFC 7606 section 7.2 malformed, so the receiver
     // treat-as-withdrew the entire UPDATE. The encoder splits at 255.
     let ases: Vec<Asn> = (1..=256).map(Asn).collect();
     let p = AsPath::from_sequence(ases.iter().copied());
@@ -149,8 +149,8 @@ fn encode_splits_over_long_sequences_at_the_one_octet_bound() {
 
 #[test]
 fn encode_splits_over_long_sets() {
-    // An AS_SET over the bound becomes consecutive AS_SETs — the
-    // union is the same set (RFC 4271 §4.3 unordered semantics), and
+    // An AS_SET over the bound becomes consecutive AS_SETs - the
+    // union is the same set (RFC 4271 section 4.3 unordered semantics), and
     // the loop check still sees every member.
     let members: Vec<Asn> = (1..=300).map(Asn).collect();
     let p = AsPath {
@@ -214,13 +214,13 @@ fn set_and_sequence() {
     let enc = p.encode_4();
     let dec = AsPath::decode_4(&enc).unwrap();
     assert_eq!(dec, p);
-    // RFC 4271 §9.1.2.2(a): an AS_SET counts as 1 regardless of size.
+    // RFC 4271 section 9.1.2.2(a): an AS_SET counts as 1 regardless of size.
     assert_eq!(p.length(), 3);
 }
 
 #[test]
 fn confed_segments_not_counted_by_default() {
-    // RFC 5065 §5.3(3): AS_CONFED_SEQUENCE / AS_CONFED_SET SHOULD NOT
+    // RFC 5065 section 5.3(3): AS_CONFED_SEQUENCE / AS_CONFED_SET SHOULD NOT
     // be counted when comparing AS_PATH length.
     let p = AsPath {
         segments: vec![
@@ -238,7 +238,7 @@ fn confed_segments_not_counted_by_default() {
     assert_eq!(p.length_with_confed(), 4);
 }
 
-/// RFC 6793 §4.2.3: when AS4_PATH is present and its AS count is
+/// RFC 6793 section 4.2.3: when AS4_PATH is present and its AS count is
 /// smaller than the wire AS_PATH's, the leading wire-path segments are
 /// prepended so the reconstructed path has the wire-path count.
 #[test]
@@ -261,8 +261,8 @@ fn reconcile_as4_prepends_leading_segments() {
     assert_eq!(merged.segments[1].ases, vec![Asn(70000)]);
 }
 
-/// RFC 6793 §4.2.3: an AS4_PATH with more ASes than the wire AS_PATH
-/// is ignored — the wire path wins.
+/// RFC 6793 section 4.2.3: an AS4_PATH with more ASes than the wire AS_PATH
+/// is ignored - the wire path wins.
 #[test]
 fn reconcile_as4_ignores_larger_as4() {
     let wire = AsPath {
@@ -280,7 +280,7 @@ fn reconcile_as4_ignores_larger_as4() {
     assert_eq!(reconcile_as4(&wire, Some(&as4)), wire);
 }
 
-/// RFC 6793 §4.2.3: equal counts → AS4_PATH alone is the answer.
+/// RFC 6793 section 4.2.3: equal counts -> AS4_PATH alone is the answer.
 #[test]
 fn reconcile_as4_equal_counts_uses_as4() {
     let wire = AsPath {
@@ -298,7 +298,7 @@ fn reconcile_as4_equal_counts_uses_as4() {
     assert_eq!(reconcile_as4(&wire, Some(&as4)), as4);
 }
 
-/// No AS4_PATH → the wire path passes through unchanged.
+/// No AS4_PATH -> the wire path passes through unchanged.
 #[test]
 fn reconcile_as4_without_as4_returns_wire() {
     let wire = AsPath {
@@ -310,8 +310,8 @@ fn reconcile_as4_without_as4_returns_wire() {
     assert_eq!(reconcile_as4(&wire, None), wire);
 }
 
-/// RFC 6793 §4.2.3: the `need` boundary can fall inside a wire
-/// segment. The split takes the head of the *next* segment — the
+/// RFC 6793 section 4.2.3: the `need` boundary can fall inside a wire
+/// segment. The split takes the head of the *next* segment - the
 /// previous implementation restarted the walk at the first segment
 /// and duplicated its ASes ([Seq(1), Seq(1)] instead of
 /// [Seq(1), Seq(2)]).
@@ -330,7 +330,7 @@ fn reconcile_as4_mid_segment_split_takes_continuation() {
         ],
     };
     let as4 = AsPath::from_sequence([Asn(4), Asn(5)]);
-    // wire_count 4, as4_count 2 → need 2: Seq(1) whole + the head of
+    // wire_count 4, as4_count 2 -> need 2: Seq(1) whole + the head of
     // Seq(2,3,4). The segments stay split; the AS sequence is
     // 1, 2, 4, 5.
     let merged = reconcile_as4(&wire, Some(&as4));
@@ -355,9 +355,9 @@ fn reconcile_as4_mid_segment_split_takes_continuation() {
     );
 }
 
-/// RFC 6793 §4.2.2: in a 2-byte AS_PATH a non-mappable AS number is
+/// RFC 6793 section 4.2.2: in a 2-byte AS_PATH a non-mappable AS number is
 /// represented by AS_TRANS (23456), never by truncating the value to
-/// its low 16 bits — the path length and the reconstruction anchor
+/// its low 16 bits - the path length and the reconstruction anchor
 /// both depend on the marker.
 #[test]
 fn encode_2_maps_non_mappable_to_as_trans() {
@@ -376,7 +376,7 @@ fn encode_2_maps_non_mappable_to_as_trans() {
     assert!(!p.all_mappable());
 }
 
-/// RFC 6793 §4.2.2: the AS4_PATH a NEW speaker constructs for an OLD
+/// RFC 6793 section 4.2.2: the AS4_PATH a NEW speaker constructs for an OLD
 /// peer excludes every AS_CONFED_* segment; the other segments stay
 /// verbatim.
 #[test]
@@ -403,7 +403,7 @@ fn without_confed_segments_keeps_external_path_verbatim() {
     );
 }
 
-/// RFC 5065 §4.1(b): advertising to a confederation-external peer
+/// RFC 5065 section 4.1(b): advertising to a confederation-external peer
 /// (another Member-AS) prepends the local AS into an
 /// AS_CONFED_SEQUENCE, extending the leftmost one when it exists.
 #[test]
@@ -436,7 +436,7 @@ fn prepend_confed_extends_or_creates_segment() {
     assert_eq!(p.length(), 1);
 }
 
-/// RFC 5065 §4.1(c)(1): AS_CONFED_SEQUENCE / AS_CONFED_SET segments
+/// RFC 5065 section 4.1(c)(1): AS_CONFED_SEQUENCE / AS_CONFED_SET segments
 /// are removed before a route leaves the confederation. The plain
 /// AS_SEQUENCE / AS_SET segments survive untouched.
 #[test]
@@ -472,7 +472,7 @@ fn strip_confed_removes_only_private_segments() {
 
 /// `has_confed` detects both confederation segment kinds so the
 /// ingress validator can flag a peer that is not a confederation
-/// member sending AS_CONFED_* (RFC 5065 §5).
+/// member sending AS_CONFED_* (RFC 5065 section 5).
 #[test]
 fn has_confed_detects_private_segments() {
     let plain = AsPath::from_sequence([Asn(100)]);
@@ -486,8 +486,8 @@ fn has_confed_detects_private_segments() {
     assert!(with_confed.has_confed());
 }
 
-/// RFC 4271 §9.1.2: loop detection scans the full AS path — an
-/// aggregate that folded the local AS into an AS_SET (§9.2.4.2) is a
+/// RFC 4271 section 9.1.2: loop detection scans the full AS path - an
+/// aggregate that folded the local AS into an AS_SET (section 9.2.4.2) is a
 /// loop too. The predecessor only scanned sequence segments, so the
 /// FFI-exported check returned a false negative for exactly the
 /// aggregate case the set form exists for.
@@ -593,7 +593,7 @@ fn origin_as_is_the_rightmost_as_of_the_final_sequence() {
 
 #[test]
 fn origin_as_is_none_for_an_aggregate_ending_in_a_set() {
-    // RFC 6811 §2 validates (prefix, origin AS); an aggregate whose
+    // RFC 6811 section 2 validates (prefix, origin AS); an aggregate whose
     // path ends in an AS_SET has no single origin. FRR's
     // `bgp_rpki.c` `rpki_validate_prefix` takes the same branch
     // ("Take distinguished value NONE as asn") and reports NOTFOUND.

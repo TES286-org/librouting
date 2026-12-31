@@ -1,24 +1,24 @@
-"""BGP Path Attributes — mirrors ``lr_bgp::path::PathAttributes``.
+"""BGP Path Attributes - mirrors ``lr_bgp::path::PathAttributes``.
 
 The :class:`BgpPathAttrs` class wraps the boxed ``lr_bgp_path_attrs_t``
 handle so a Python embedder can build, populate and read the full
-RFC 4271 §5.1 attribute set (ORIGIN, AS_PATH, NEXT_HOP, MULTI_EXIT_DISC,
+RFC 4271 section 5.1 attribute set (ORIGIN, AS_PATH, NEXT_HOP, MULTI_EXIT_DISC,
 LOCAL_PREF, ATOMIC_AGGREGATE, AGGREGATOR) plus the RFC 4456 / RFC 6793 /
 RFC 7311 / RFC 8097 / RFC 9655 / RFC 4760 / RFC 8277 extensions, the
-OSPF / Babel redistribution metadata (RFC 4577 §3 / RFC 7999 §3 +
+OSPF / Babel redistribution metadata (RFC 4577 section 3 / RFC 7999 section 3 +
 ``draft-ietf-babel-route-bgp-extensions``) and the IGP-metric /
 peer-source-address routing knobs the daemon uses for best-path
 selection.
 
 The companion :class:`BgpLargeCommunity` wraps the boxed
-``lr_bgp_large_community_t`` handle (RFC 8097 — three 32-bit fields:
+``lr_bgp_large_community_t`` handle (RFC 8097 - three 32-bit fields:
 global administrator + two local data words) just enough to drive
 :meth:`BgpPathAttrs.insert_large_community`. The full
 encode_set / decode_set surface is a separate follow-up.
 
 The companion :class:`BgpAsPath` is a minimal RAII wrapper around the
 opaque ``lr_bgp_as_path_t`` handle returned by :meth:`BgpPathAttrs.as_path`
-and friends — it frees the handle on collection. The full BgpAsPath
+and friends - it frees the handle on collection. The full BgpAsPath
 surface (decode / encode / prepend / segment iteration) is a separate
 follow-up.
 
@@ -29,7 +29,7 @@ C struct: 16-byte address octets plus a ``kind`` (0=IPv4, 1=IPv6,
 The :class:`PathAttr` value type mirrors the ``(flags, type, value)``
 triple returned by :meth:`BgpPathAttrs.at` and :meth:`BgpPathAttrs.get`.
 
-Resources are released via ``__del__`` finalizers — a Python-side
+Resources are released via ``__del__`` finalizers - a Python-side
 equivalent of the Go runtime.SetFinalizer and the C++ RAII wrapper.
 """
 
@@ -48,7 +48,7 @@ __all__ = [
     "BgpAsPath",
     "BgpNextHop",
     "PathAttr",
-    # ORIGIN attribute values (RFC 4271 §5.1.1).
+    # ORIGIN attribute values (RFC 4271 section 5.1.1).
     "ORIGIN_IGP",
     "ORIGIN_EGP",
     "ORIGIN_INCOMPLETE",
@@ -56,7 +56,7 @@ __all__ = [
     "NEXT_HOP_V4",
     "NEXT_HOP_V6",
     "NEXT_HOP_V4_OVER_V6",
-    # IANA BGP path attribute type codes (RFC 4271 §5.1 + extensions).
+    # IANA BGP path attribute type codes (RFC 4271 section 5.1 + extensions).
     # Mirrors `lr_bgp::path::AttrType` so a Python embedder can drive
     # `BgpPathAttrs.get` / `BgpPathAttrs.remove` / `BgpPathAttrs.at`
     # with the same constants the C ABI and the Rust crate use.
@@ -78,7 +78,7 @@ __all__ = [
     "BGP_ATTR_AIGP",
     "BGP_ATTR_LARGE_COMMUNITIES",
     "BGP_ATTR_OTC",
-    # librouting-private attribute tags — never transmitted on the
+    # librouting-private attribute tags - never transmitted on the
     # wire; used by the Loc-RIB / policy DSL to carry metadata the
     # best-path selector reads.
     "BGP_ATTR_OSPF_METRIC2",
@@ -90,7 +90,7 @@ __all__ = [
     "BGP_ATTR_LR_MPLS_LABEL_STACK",
 ]
 
-# ORIGIN attribute values (RFC 4271 §5.1.1).
+# ORIGIN attribute values (RFC 4271 section 5.1.1).
 ORIGIN_IGP = 0
 ORIGIN_EGP = 1
 ORIGIN_INCOMPLETE = 2
@@ -106,7 +106,7 @@ NEXT_HOP_V4_OVER_V6 = 2
 NEXT_HOP_V6_LINK_LOCAL = 3
 NEXT_HOP_V6_GLOBAL_LINK_LOCAL = 4
 
-# IANA BGP path attribute type codes (RFC 4271 §5.1 + extensions).
+# IANA BGP path attribute type codes (RFC 4271 section 5.1 + extensions).
 # Mirrors `lr_bgp::path::AttrType` so a Python embedder can drive
 # `BgpPathAttrs.get` / `BgpPathAttrs.remove` / `BgpPathAttrs.at`
 # with the same constants the C ABI and the Rust crate use.
@@ -129,7 +129,7 @@ BGP_ATTR_AIGP = 26
 BGP_ATTR_LARGE_COMMUNITIES = 32
 BGP_ATTR_OTC = 35
 
-# librouting-private attribute tags — never transmitted on the
+# librouting-private attribute tags - never transmitted on the
 # wire; used by the Loc-RIB / policy DSL to carry metadata the
 # best-path selector reads.
 BGP_ATTR_OSPF_METRIC2 = 253
@@ -147,7 +147,7 @@ def _check_rc(rc: int, what: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# BgpLargeCommunity — RFC 8097. Three 32-bit fields:
+# BgpLargeCommunity - RFC 8097. Three 32-bit fields:
 #   global_admin / local_data1 / local_data2.
 # The minimal surface exposed here is construct + read + free.
 # ---------------------------------------------------------------------------
@@ -220,7 +220,7 @@ class BgpLargeCommunity:
 
 
 # ---------------------------------------------------------------------------
-# BgpAsPath — minimal RAII wrapper. The full surface is a follow-up.
+# BgpAsPath - minimal RAII wrapper. The full surface is a follow-up.
 # ---------------------------------------------------------------------------
 class BgpAsPath:
     """A minimal RAII wrapper around an opaque ``lr_bgp_as_path_t``.
@@ -233,7 +233,7 @@ class BgpAsPath:
     """
 
     def __init__(self, _ptr=None) -> None:
-        # Internal use only — construct via BgpPathAttrs.as_path()
+        # Internal use only - construct via BgpPathAttrs.as_path()
         # or via the (forthcoming) dedicated BgpAsPath module.
         self._ptr = _ptr
 
@@ -258,14 +258,15 @@ class BgpAsPath:
 
 
 # ---------------------------------------------------------------------------
-# BgpNextHop — value type mirroring lr_bgp_next_hop_t.
+# BgpNextHop - value type mirroring lr_bgp_next_hop_t.
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class BgpNextHop:
-    """One IPv4/IPv6 next-hop value (RFC 4271 §5.1.3 / RFC 4760 §3 /
+    """One IPv4/IPv6 next-hop value (RFC 4271 section 5.1.3 / RFC 4760 section 3
+    /
     RFC 5549 IPv4-over-IPv6).
 
-    ``addr`` is always 16 bytes — the first 4 bytes are used for
+    ``addr`` is always 16 bytes - the first 4 bytes are used for
     kind == 0 (IPv4). ``kind`` is one of :data:`NEXT_HOP_V4`,
     :data:`NEXT_HOP_V6`, :data:`NEXT_HOP_V4_OVER_V6`. ``present`` is
     ``True`` when the attribute is set on the underlying PathAttributes.
@@ -292,13 +293,13 @@ class BgpNextHop:
 
 
 # ---------------------------------------------------------------------------
-# PathAttr — value type for the (flags, type, value) triple.
+# PathAttr - value type for the (flags, type, value) triple.
 # ---------------------------------------------------------------------------
 @dataclass(frozen=True)
 class PathAttr:
     """One raw BGP path attribute as returned by :meth:`BgpPathAttrs.at`
     and :meth:`BgpPathAttrs.get`. ``flags`` is the BGP attribute flags
-    byte (RFC 4271 §5.1 — well-known bit 0x40 transitive etc.),
+    byte (RFC 4271 section 5.1 - well-known bit 0x40 transitive etc.),
     ``type`` is the IANA attribute type code, ``value`` is the raw
     attribute payload bytes."""
 
@@ -308,10 +309,10 @@ class PathAttr:
 
 
 # ---------------------------------------------------------------------------
-# BgpPathAttrs — the main RAII class.
+# BgpPathAttrs - the main RAII class.
 # ---------------------------------------------------------------------------
 class BgpPathAttrs:
-    """An owned RFC 4271 §5.1 PathAttributes handle.
+    """An owned RFC 4271 section 5.1 PathAttributes handle.
 
     Wraps the boxed ``lr_bgp_path_attrs_t`` so a Python embedder can
     build, populate and read the full well-known + optional attribute
@@ -360,7 +361,7 @@ class BgpPathAttrs:
 
     def len(self) -> int:
         """Number of typed attribute readers wired on this set (the
-        ``PathAttributes::len`` counter — distinct from
+        ``PathAttributes::len`` counter - distinct from
         :meth:`count`, which is the raw attribute count including
         unknown / unparsed entries)."""
         if self._ptr is None or self._ptr == ffi.NULL:
@@ -375,7 +376,7 @@ class BgpPathAttrs:
         return bool(get_lib().lr_bgp_path_attrs_is_empty(self._ptr))
 
     def count(self) -> int:
-        """Raw attribute count — the number of entries in the
+        """Raw attribute count - the number of entries in the
         underlying ordered map, including unknown / unparsed
         attributes the typed readers do not surface. Returns 0 on
         a closed handle."""
@@ -441,10 +442,10 @@ class BgpPathAttrs:
         )
         _check_rc(rc, "lr_bgp_path_attrs_insert_raw")
 
-    # ---- RFC 4271 §5.1 — well-known mandatory + discretionary ----
+    # ---- RFC 4271 section 5.1 - well-known mandatory + discretionary ----
 
     def origin(self) -> Optional[int]:
-        """Read the ORIGIN attribute (RFC 4271 §5.1.1). Returns one of
+        """Read the ORIGIN attribute (RFC 4271 section 5.1.1). Returns one of
         :data:`ORIGIN_IGP` / :data:`ORIGIN_EGP` /
         :data:`ORIGIN_INCOMPLETE`, or ``None`` when absent."""
         if self._ptr is None or self._ptr == ffi.NULL:
@@ -455,7 +456,7 @@ class BgpPathAttrs:
         return None
 
     def med(self) -> Optional[int]:
-        """Read the MULTI_EXIT_DISC attribute (RFC 4271 §5.1.4)."""
+        """Read the MULTI_EXIT_DISC attribute (RFC 4271 section 5.1.4)."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
         out = ffi.new("uint32_t*")
@@ -464,7 +465,7 @@ class BgpPathAttrs:
         return None
 
     def local_pref(self) -> Optional[int]:
-        """Read the LOCAL_PREF attribute (RFC 4271 §5.1.5)."""
+        """Read the LOCAL_PREF attribute (RFC 4271 section 5.1.5)."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
         out = ffi.new("uint32_t*")
@@ -473,7 +474,7 @@ class BgpPathAttrs:
         return None
 
     def set_local_pref(self, value: int) -> None:
-        """Set the LOCAL_PREF attribute (RFC 4271 §5.1.5). The value
+        """Set the LOCAL_PREF attribute (RFC 4271 section 5.1.5). The value
         is a 32-bit unsigned int. Raises :class:`LrError` on FFI errors."""
         if self._ptr is None or self._ptr == ffi.NULL:
             raise LrError("BgpPathAttrs used after close()")
@@ -482,14 +483,14 @@ class BgpPathAttrs:
 
     def atomic_aggregate(self) -> bool:
         """``True`` when the ATOMIC_AGGREGATE attribute is present
-        (RFC 4271 §5.1.6 — the route was aggregated; the receiving
+        (RFC 4271 section 5.1.6 - the route was aggregated; the receiving
         speaker must NOT de-aggregate)."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return False
         return bool(get_lib().lr_bgp_path_attrs_atomic_aggregate(self._ptr))
 
     def aggregator(self) -> Optional[Tuple[int, int]]:
-        """Read the AGGREGATOR attribute (RFC 4271 §5.1.7). Returns
+        """Read the AGGREGATOR attribute (RFC 4271 section 5.1.7). Returns
         ``(asn, speaker)`` or ``None`` when absent."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
@@ -500,7 +501,7 @@ class BgpPathAttrs:
         return None
 
     def next_hop(self) -> Optional[BgpNextHop]:
-        """Read the NEXT_HOP attribute (RFC 4271 §5.1.3). Returns a
+        """Read the NEXT_HOP attribute (RFC 4271 section 5.1.3). Returns a
         :class:`BgpNextHop` with ``present=False`` when absent."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
@@ -509,10 +510,10 @@ class BgpPathAttrs:
             return _next_hop_from_c(out)
         return BgpNextHop(addr=b"\x00" * 16, kind=NEXT_HOP_V4, present=False)
 
-    # ---- RFC 4271 §5.1.2 + RFC 6793 — AS_PATH ----
+    # ---- RFC 4271 section 5.1.2 + RFC 6793 - AS_PATH ----
 
     def as_path(self) -> Optional[BgpAsPath]:
-        """Read the AS_PATH attribute (RFC 4271 §5.1.2). Returns a
+        """Read the AS_PATH attribute (RFC 4271 section 5.1.2). Returns a
         :class:`BgpAsPath` handle (caller frees via ``close()`` or
         scope exit), or ``None`` when absent."""
         if self._ptr is None or self._ptr == ffi.NULL:
@@ -524,7 +525,7 @@ class BgpPathAttrs:
 
     def as_path_wire(self, asn4: bool) -> Optional[BgpAsPath]:
         """Read the AS_PATH attribute in the explicit 2-byte or
-        4-byte AS form (RFC 6793 §4 — when ``asn4`` is True the path
+        4-byte AS form (RFC 6793 section 4 - when ``asn4`` is True the path
         carries 4-byte AS numbers). Returns ``None`` when absent."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
@@ -534,7 +535,7 @@ class BgpPathAttrs:
         return BgpAsPath(_ptr=ptr)
 
     def as4_path(self) -> Optional[BgpAsPath]:
-        """Read the AS4_PATH attribute (RFC 6793 §3 — the 4-byte AS
+        """Read the AS4_PATH attribute (RFC 6793 section 3 - the 4-byte AS
         form carried alongside the 2-byte AS_PATH for backward
         compatibility with speakers that did not negotiate 4-byte AS).
         Returns ``None`` when absent."""
@@ -545,10 +546,10 @@ class BgpPathAttrs:
             return None
         return BgpAsPath(_ptr=ptr)
 
-    # ---- RFC 4456 — Route Reflection ----
+    # ---- RFC 4456 - Route Reflection ----
 
     def originator_id(self) -> Optional[int]:
-        """Read the ORIGINATOR_ID attribute (RFC 4456 §5)."""
+        """Read the ORIGINATOR_ID attribute (RFC 4456 section 5)."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
         out = ffi.new("uint32_t*")
@@ -558,14 +559,14 @@ class BgpPathAttrs:
 
     def has_cluster_list(self) -> bool:
         """``True`` when the CLUSTER_LIST attribute is present
-        (RFC 4456 §8)."""
+        (RFC 4456 section 8)."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return False
         return bool(get_lib().lr_bgp_path_attrs_has_cluster_list(self._ptr))
 
     def cluster_list(self) -> bytes:
-        """Read the CLUSTER_LIST attribute (RFC 4456 §8) as the raw
-        byte stream — one 4-byte cluster-id per entry, in network
+        """Read the CLUSTER_LIST attribute (RFC 4456 section 8) as the raw
+        byte stream - one 4-byte cluster-id per entry, in network
         byte order. Returns ``b""`` when absent."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return b""
@@ -576,11 +577,11 @@ class BgpPathAttrs:
         free_bytes(out)
         return v
 
-    # ---- RFC 1997 / 4360 / 8097 — Communities ----
+    # ---- RFC 1997 / 4360 / 8097 - Communities ----
 
     def communities(self) -> List[int]:
         """Read the COMMUNITIES attribute (RFC 1997) as a list of u32
-        values — each ``asn << 16 | value``. Returns ``[]`` when absent."""
+        values - each ``asn << 16 | value``. Returns ``[]`` when absent."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return []
         out = alloc_bytes()
@@ -607,7 +608,7 @@ class BgpPathAttrs:
 
     def large_communities(self) -> List[BgpLargeCommunity]:
         """Read the LARGE COMMUNITIES attribute (RFC 8097) as a list
-        of :class:`BgpLargeCommunity` (each 12 bytes — three 32-bit
+        of :class:`BgpLargeCommunity` (each 12 bytes - three 32-bit
         values, big-endian). Returns ``[]`` when absent."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return []
@@ -661,7 +662,7 @@ class BgpPathAttrs:
         rc = get_lib().lr_bgp_path_attrs_insert_large_community(self._ptr, c._ptr)
         _check_rc(rc, "lr_bgp_path_attrs_insert_large_community")
 
-    # ---- RFC 7311 / 8124 — AIGP ----
+    # ---- RFC 7311 / 8124 - AIGP ----
 
     def has_aigp(self) -> bool:
         """``True`` when the AIGP attribute (RFC 7311) is present."""
@@ -679,7 +680,7 @@ class BgpPathAttrs:
             return int(out[0])
         return None
 
-    # ---- RFC 9655 — OTC (Only To Customer) ----
+    # ---- RFC 9655 - OTC (Only To Customer) ----
 
     def has_otc(self) -> bool:
         """``True`` when the OTC attribute (RFC 9655) is present."""
@@ -697,7 +698,7 @@ class BgpPathAttrs:
             return int(out[0])
         return None
 
-    # ---- RFC 6514 — PMSI Tunnel ----
+    # ---- RFC 6514 - PMSI Tunnel ----
 
     def has_pmsi_tunnel(self) -> bool:
         """``True`` when the PMSI_TUNNEL attribute (RFC 6514) is present."""
@@ -705,10 +706,10 @@ class BgpPathAttrs:
             return False
         return bool(get_lib().lr_bgp_path_attrs_has_pmsi_tunnel(self._ptr))
 
-    # ---- RFC 8277 — MPLS Label Stack ----
+    # ---- RFC 8277 - MPLS Label Stack ----
 
     def label_stack(self):
-        """Read the LrMplsLabelStack attribute (RFC 8277 §3 — the
+        """Read the LrMplsLabelStack attribute (RFC 8277 section 3 - the
         MPLS label stack for BGP labelled unicast). Returns a
         :class:`~librouting.mpls.LabelStack` (owned by the caller)
         or ``None`` when absent."""
@@ -725,7 +726,7 @@ class BgpPathAttrs:
         return s
 
     def set_label_stack(self, stack) -> None:
-        """Set the LrMplsLabelStack attribute (RFC 8277 §3). ``stack``
+        """Set the LrMplsLabelStack attribute (RFC 8277 section 3). ``stack``
         must be a :class:`~librouting.mpls.LabelStack` instance.
         Raises :class:`LrError` on FFI errors."""
         if self._ptr is None or self._ptr == ffi.NULL:
@@ -741,7 +742,7 @@ class BgpPathAttrs:
     # ---- MP-BGP (RFC 4760) ----
 
     def mp_reach(self) -> Optional[Tuple[int, int, BgpNextHop, bytes]]:
-        """Read the MP_REACH_NLRI attribute (RFC 4760 §3). Returns
+        """Read the MP_REACH_NLRI attribute (RFC 4760 section 3). Returns
         ``(family_afi, family_safi, next_hop, nlri_bytes)`` or
         ``None`` when absent. ``nlri_bytes`` is the raw byte stream
         after the next-hop field; the embedder parses the per-AFI/SAFI
@@ -763,7 +764,7 @@ class BgpPathAttrs:
         return (int(afi[0]), int(safi[0]), _next_hop_from_c(nh), v)
 
     def mp_unreach(self) -> Optional[Tuple[int, int, bytes]]:
-        """Read the MP_UNREACH_NLRI attribute (RFC 4760 §3). Returns
+        """Read the MP_UNREACH_NLRI attribute (RFC 4760 section 3). Returns
         ``(family_afi, family_safi, nlri_bytes)`` or ``None`` when
         absent."""
         if self._ptr is None or self._ptr == ffi.NULL:
@@ -781,10 +782,10 @@ class BgpPathAttrs:
         free_bytes(out)
         return (int(afi[0]), int(safi[0]), v)
 
-    # ---- OSPF redistrib (RFC 4577 §3) ----
+    # ---- OSPF redistrib (RFC 4577 section 3) ----
 
     def set_ospf_metric2(self, metric: int) -> None:
-        """Set the OSPF metric2 attribute (RFC 4577 §3 — second OSPF
+        """Set the OSPF metric2 attribute (RFC 4577 section 3 - second OSPF
         metric on a BGP route redistributed from OSPF). The value is
         a 32-bit unsigned int. Raises :class:`LrError` on FFI errors."""
         if self._ptr is None or self._ptr == ffi.NULL:
@@ -793,7 +794,7 @@ class BgpPathAttrs:
         _check_rc(rc, "lr_bgp_path_attrs_set_ospf_metric2")
 
     def ospf_metric2(self) -> Optional[int]:
-        """Read the OSPF metric2 attribute (RFC 4577 §3)."""
+        """Read the OSPF metric2 attribute (RFC 4577 section 3)."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
         out = ffi.new("uint32_t*")
@@ -808,7 +809,7 @@ class BgpPathAttrs:
         return bool(get_lib().lr_bgp_path_attrs_has_ospf_metric2(self._ptr))
 
     def set_ospf_router_id(self, router_id: int) -> None:
-        """Set the OSPF router-id attribute (RFC 4577 §3 — the OSPF
+        """Set the OSPF router-id attribute (RFC 4577 section 3 - the OSPF
         router-id of the speaker that redistributed the route into
         BGP). The value is a 32-bit unsigned int."""
         if self._ptr is None or self._ptr == ffi.NULL:
@@ -817,7 +818,7 @@ class BgpPathAttrs:
         _check_rc(rc, "lr_bgp_path_attrs_set_ospf_router_id")
 
     def ospf_router_id(self) -> Optional[int]:
-        """Read the OSPF router-id attribute (RFC 4577 §3)."""
+        """Read the OSPF router-id attribute (RFC 4577 section 3)."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
         out = ffi.new("uint32_t*")
@@ -834,7 +835,7 @@ class BgpPathAttrs:
     # ---- Babel redistrib (RFC 7999 + babel-ext) ----
 
     def set_babel_seqno(self, seqno: int) -> None:
-        """Set the Babel seqno attribute (RFC 7999 §3 + babel-ext —
+        """Set the Babel seqno attribute (RFC 7999 section 3 + babel-ext -
         the Babel sequence number carried on a Babel route
         redistributed into BGP). The value is a 16-bit unsigned int."""
         if self._ptr is None or self._ptr == ffi.NULL:
@@ -843,7 +844,7 @@ class BgpPathAttrs:
         _check_rc(rc, "lr_bgp_path_attrs_set_babel_seqno")
 
     def babel_seqno(self) -> Optional[int]:
-        """Read the Babel seqno attribute (RFC 7999 §3 + babel-ext)."""
+        """Read the Babel seqno attribute (RFC 7999 section 3 + babel-ext)."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
         out = ffi.new("uint16_t*")
@@ -858,8 +859,8 @@ class BgpPathAttrs:
         return bool(get_lib().lr_bgp_path_attrs_has_babel_seqno(self._ptr))
 
     def set_babel_router_id(self, router_id: int) -> None:
-        """Set the Babel router-id attribute (RFC 7999 §3 + babel-ext
-        — the 64-bit Babel router-id). The value is a 64-bit
+        """Set the Babel router-id attribute (RFC 7999 section 3 + babel-ext
+        - the 64-bit Babel router-id). The value is a 64-bit
         unsigned int."""
         if self._ptr is None or self._ptr == ffi.NULL:
             raise LrError("BgpPathAttrs used after close()")
@@ -867,7 +868,7 @@ class BgpPathAttrs:
         _check_rc(rc, "lr_bgp_path_attrs_set_babel_router_id")
 
     def babel_router_id(self) -> Optional[int]:
-        """Read the Babel router-id attribute (RFC 7999 §3 +
+        """Read the Babel router-id attribute (RFC 7999 section 3 +
         babel-ext)."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
@@ -882,11 +883,11 @@ class BgpPathAttrs:
             return False
         return bool(get_lib().lr_bgp_path_attrs_has_babel_router_id(self._ptr))
 
-    # ---- IGP metric (RFC 4271 §9.1.2.2 step (e)) ----
+    # ---- IGP metric (RFC 4271 section 9.1.2.2 step (e)) ----
 
     def set_igp_metric(self, metric: int) -> None:
-        """Set the IGP metric attribute (RFC 4271 §9.1.2.2
-        step (e) — the IGP metric to the NEXT_HOP). The value is a
+        """Set the IGP metric attribute (RFC 4271 section 9.1.2.2
+        step (e) - the IGP metric to the NEXT_HOP). The value is a
         32-bit unsigned int."""
         if self._ptr is None or self._ptr == ffi.NULL:
             raise LrError("BgpPathAttrs used after close()")
@@ -894,7 +895,7 @@ class BgpPathAttrs:
         _check_rc(rc, "lr_bgp_path_attrs_set_igp_metric")
 
     def igp_metric(self) -> Optional[int]:
-        """Read the IGP metric attribute (RFC 4271 §9.1.2.2
+        """Read the IGP metric attribute (RFC 4271 section 9.1.2.2
         step (e))."""
         if self._ptr is None or self._ptr == ffi.NULL:
             return None
@@ -909,10 +910,10 @@ class BgpPathAttrs:
             return False
         return bool(get_lib().lr_bgp_path_attrs_has_igp_metric(self._ptr))
 
-    # ---- Peer source address (RFC 4271 §6.3) ----
+    # ---- Peer source address (RFC 4271 section 6.3) ----
 
     def set_peer_source_address(self, addr: bytes, is_ipv6: bool) -> None:
-        """Set the peer-source-address attribute (RFC 4271 §6.3 — the
+        """Set the peer-source-address attribute (RFC 4271 section 6.3 - the
         IPv4 (4-byte) or IPv6 (16-byte) source address of the BGP
         peer that sent the route). Raises :class:`LrError` on FFI
         errors."""
@@ -930,7 +931,7 @@ class BgpPathAttrs:
         _check_rc(rc, "lr_bgp_path_attrs_set_peer_source_address")
 
     def peer_source_address(self) -> Optional[Tuple[bytes, bool]]:
-        """Read the peer-source-address attribute (RFC 4271 §6.3).
+        """Read the peer-source-address attribute (RFC 4271 section 6.3).
         Returns ``(addr, is_ipv6)`` where ``addr`` is the 4-byte
         (IPv4) or 16-byte (IPv6) address, or ``None`` when absent."""
         if self._ptr is None or self._ptr == ffi.NULL:

@@ -1,4 +1,4 @@
-//! BGP session reactor — one event loop for every established BGP
+//! BGP session reactor - one event loop for every established BGP
 //! session and the inbound listener.
 //!
 //! Before the reactor, each established BGP session ran on a *thread
@@ -17,12 +17,12 @@
 //!   ([`BgpReactor::attach_listener`]) and registered under its own
 //!   token: a readable event on it drains the accept queue, and each
 //!   accepted connection passes through the daemon's inbound gate
-//!   (source-address match, admin-down, busy guard, RFC 4271 §6.8
-//!   challenger rules) before the session registers — the same order
+//!   (source-address match, admin-down, busy guard, RFC 4271 section 6.8
+//!   challenger rules) before the session registers - the same order
 //!   the main thread's accept loop ran, on the reactor thread. The
 //!   accept loop's 1-to-100 ms exponential backoff poll is gone; an
 //!   inbound SYN that completes wakes the loop immediately;
-//! - registration starts the session in the router (`start_session` —
+//! - registration starts the session in the router (`start_session` -
 //!   the same call the session threads made), flushes the FSM's
 //!   initial output (the OPEN) and registers the socket READABLE;
 //! - a readable event drives the exact pump order the session thread
@@ -32,39 +32,39 @@
 //!   parks the remainder in the slot and adds WRITABLE interest; the
 //!   writable event flushes it. The session threads could afford
 //!   blocking `write_all` (one stalled peer stalled one session); the
-//!   reactor cannot — a stalled write on the reactor thread would
+//!   reactor cannot - a stalled write on the reactor thread would
 //!   stall every session;
 //! - a maintenance sweep every 50 ms of wall time (regardless of how
 //!   busy the event stream is) covers the sessions that have no
 //!   readable events: BFD Up-to-Down transitions, timer-generated
-//!   output (KEEPALIVEs, retransmissions — queued by the ticker
+//!   output (KEEPALIVEs, retransmissions - queued by the ticker
 //!   thread's `tick`), and router-side closes (collision resolution).
 //!
 //! OSPF and Babel transports wrap differently (raw sockets, the UDP
-//! and multicast pair) and run their own mio engine loops — one
+//! and multicast pair) and run their own mio engine loops - one
 //! thread per engine; the runtime API and the metrics endpoint accept
 //! through the shared mio accept reactor
 //! ([`crate::accept_reactor`]). Nothing in the
-//! library crates depends on this module — it is an implementation
+//! library crates depends on this module - it is an implementation
 //! detail of the `lr-daemon` BGP engine.
 //!
 //! # Teardown semantics
 //!
 //! The old `run_peer_session` distinguished two teardown paths and
-//! the reactor preserves them exactly (RFC 4486 §4.1):
+//! the reactor preserves them exactly (RFC 4486 section 4.1):
 //!
-//! - the daemon is shutting down (`running == false`) — the session
+//! - the daemon is shutting down (`running == false`) - the session
 //!   is a live one WE are ending, so `shutdown_session` queues the
 //!   Cease NOTIFICATION, the final drain flushes it to the wire and
 //!   only then the socket closes;
 //! - everything else (peer closed, read/write error, BFD down,
-//!   router-closed collision loss) — `close_session`; the peer keeps
+//!   router-closed collision loss) - `close_session`; the peer keeps
 //!   its RFC 4724/9494 retention window because the close is not
 //!   classified as a deliberate goodbye.
 //!
 //! The completion callback (`on_end`, supplied by the listener or
 //! the connector that submitted the session) receives the structured
-//! [`SessionEnd`] — the enum form of the strings the pump returned —
+//! [`SessionEnd`] - the enum form of the strings the pump returned -
 //! and owns the bookkeeping the session threads did: the inbound
 //! `busy` guard, the live-session counter, and the connector's
 //! backoff classification (an equality test on the `SessionEnd` enum,
@@ -114,7 +114,7 @@ fn listener_index(token: Token) -> Option<usize> {
     Some(usize::MAX - 1 - token.0)
 }
 
-/// Read buffer per session — the same size the session threads used.
+/// Read buffer per session - the same size the session threads used.
 const READ_BUF: usize = 8192;
 
 /// Minimum wall time between maintenance sweeps. Timer-generated
@@ -134,14 +134,14 @@ const POLL_TIMEOUT: Duration = SWEEP_INTERVAL;
 /// error (EMFILE, ENFILE, ENOBUFS): the old accept loop slept
 /// 100 ms in the same case. The listener stays registered and
 /// level-triggered, so its events are skipped until the deadline
-/// passes — without this guard a persistently failing `accept`
+/// passes - without this guard a persistently failing `accept`
 /// would spin the reactor.
 const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
 
 /// The write timeout the teardown path applies when it switches the
 /// stream back to blocking for the final NOTIFICATION flush. The
 /// peer's RFC 4724/9494 retention window opens the moment the Cease
-/// arrives (RFC 4486 §4.1), so the flush must reach the peer — a
+/// arrives (RFC 4486 section 4.1), so the flush must reach the peer - a
 /// non-blocking `write_all` would silently drop the bytes the moment
 /// the send buffer is full. The timeout bounds the wait so a peer
 /// that is not reading cannot stall the reactor's teardown path;
@@ -149,7 +149,7 @@ const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(100);
 /// `live_sessions` shutdown grace window the daemon waits on.
 const FINAL_FLUSH_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 
-/// Why a session ended — the structured form of the error strings the
+/// Why a session ended - the structured form of the error strings the
 /// old session pump returned. The connector's backoff ladder and the
 /// listener's error log key off this instead of string matching.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -157,32 +157,32 @@ pub(crate) enum SessionEnd {
     /// The peer closed the connection (`read` returned 0).
     PeerClosed,
     /// A transport or FSM-feed error; carries the pump's message
-    /// (`"read: …"`, `"write: …"`, `"feed_input: …"`).
+    /// (`"read: ..."`, `"write: ..."`, `"feed_input: ..."`).
     TransportError(String),
-    /// A BFD session transitioned Up to Down (RFC 5880 §6.8.4 — the
+    /// A BFD session transitioned Up to Down (RFC 5880 section 6.8.4 - the
     /// whole point of `--bfd`).
     BfdDown,
     /// The router closed the session while the TCP connection was
     /// alive (the FSM reached Idle from the router side).
     ClosedByRouter,
     /// The router closed this session as the loser of an RFC 4271
-    /// §6.8 connection-collision resolution.
+    /// section 6.8 connection-collision resolution.
     CollisionLost,
-    /// The daemon is shutting down (`running == false`) — the
+    /// The daemon is shutting down (`running == false`) - the
     /// session-thread equivalent of the pump's `Ok(())`.
     DaemonShutdown,
     /// A configuration reload administratively closed the session
     /// (`BgpReactor::close_session_admin`). Carries the RFC 4486
-    /// §4.1 Cease subcode the reload chose — Administrative Reset (4)
+    /// section 4.1 Cease subcode the reload chose - Administrative Reset (4)
     /// for a reconfigured peer, Peer De-configured (3) for a removed
-    /// one — so the teardown path queues the matching NOTIFICATION
+    /// one - so the teardown path queues the matching NOTIFICATION
     /// through `DefaultRouter::reset_session` /
     /// `deconfigure_session` instead of the shutdown flavour.
     AdminClose(u8),
 }
 
 impl SessionEnd {
-    /// The operator-facing message — the exact string the session
+    /// The operator-facing message - the exact string the session
     /// pump returned for the same condition, so log voices are
     /// unchanged.
     pub(crate) fn message(&self) -> &str {
@@ -191,7 +191,9 @@ impl SessionEnd {
             SessionEnd::TransportError(e) => e.as_str(),
             SessionEnd::BfdDown => "bfd session down",
             SessionEnd::ClosedByRouter => "session closed by the router (FSM Idle)",
-            SessionEnd::CollisionLost => "connection lost the RFC 4271 §6.8 collision resolution",
+            SessionEnd::CollisionLost => {
+                "connection lost the RFC 4271 section 6.8 collision resolution"
+            }
             SessionEnd::DaemonShutdown => "daemon shutdown",
             SessionEnd::AdminClose(_) => "session closed by a configuration reload",
         }
@@ -213,11 +215,11 @@ struct Slot {
     handle: SessionHandle,
     bfd: Option<BfdFlags>,
     /// Last-seen BFD state, so only a *transition* is fed to the
-    /// router (a BFD session that never came up must not kill BGP —
+    /// router (a BFD session that never came up must not kill BGP -
     /// BIRD parity). `None` while there is no BFD binding.
     bfd_state_seen: Option<BfdState>,
     /// Bytes the socket would not take in one write (send buffer full
-    /// mid-UPDATE). Non-empty tail ⇒ the slot also carries WRITABLE
+    /// mid-UPDATE). Non-empty tail => the slot also carries WRITABLE
     /// interest; the writable event flushes it.
     pending_out: Vec<u8>,
     /// Next write offset into `pending_out` (a partial flush of a
@@ -247,13 +249,13 @@ impl Slot {
 
     /// Push queued bytes into the socket. Returns `true` when the
     /// queue fully drained (WRITABLE interest can drop), `false` when
-    /// bytes remain parked (the send buffer is full — keep WRITABLE).
-    /// A hard write error is `Err` — the session ends.
+    /// bytes remain parked (the send buffer is full - keep WRITABLE).
+    /// A hard write error is `Err` - the session ends.
     fn flush(&mut self) -> std::io::Result<bool> {
         while self.pending_off < self.pending_out.len() {
             match self.stream.write(&self.pending_out[self.pending_off..]) {
                 // A zero-byte write on a non-blocking socket is a
-                // stall, not progress — keep the bytes parked.
+                // stall, not progress - keep the bytes parked.
                 Ok(0) => return Ok(false),
                 Ok(n) => self.pending_off += n,
                 Err(e) if e.kind() == ErrorKind::WouldBlock => return Ok(false),
@@ -267,8 +269,8 @@ impl Slot {
 
     /// Flush the queued bytes through a blocking stream. Used only
     /// from the teardown path where the stream has been switched back
-    /// to blocking with a bounded write timeout — the NOTIFICATION
-    /// (RFC 4486 §4.1 Cease / a queued error NOTIFICATION) MUST reach
+    /// to blocking with a bounded write timeout - the NOTIFICATION
+    /// (RFC 4486 section 4.1 Cease / a queued error NOTIFICATION) MUST reach
     /// the peer, and a non-blocking `write_all` would silently drop
     /// it the moment the send buffer is full. The bounded write
     /// timeout is the wall-clock cap; a non-reading peer cannot
@@ -316,11 +318,11 @@ pub(crate) enum Inbound {
 /// The daemon's accept policy as one closure the reactor calls per
 /// accepted connection, on the reactor thread: the source-address
 /// peer match, the admin-down refusal, the busy guard and the
-/// RFC 4271 §6.8 challenger rules. Keeping the policy in the daemon
+/// RFC 4271 section 6.8 challenger rules. Keeping the policy in the daemon
 /// keeps the reactor transport-only.
 pub(crate) type InboundGate = Box<dyn Fn(&std::net::SocketAddr) -> Inbound + Send>;
 
-/// A submission — what the connectors send through
+/// A submission - what the connectors send through
 /// [`BgpReactor::submit`] (a connected socket) and what the daemon
 /// sends through [`BgpReactor::attach_listener`] (the listener plus
 /// its gate). Both land in the reactor through the same channel and
@@ -338,11 +340,11 @@ enum Submission {
         /// Fires after the reactor registered the socket (or with the
         /// registration error), so the submitter records the listener
         /// only once the reactor actually serves it. The success value
-        /// is the listener's slot id — the handle a later
+        /// is the listener's slot id - the handle a later
         /// [`Submission::ListenerDetach`] removes it by.
         done: std::sync::mpsc::Sender<Result<usize, String>>,
     },
-    /// Close every slot carrying `handle` with the RFC 4486 §4.1
+    /// Close every slot carrying `handle` with the RFC 4486 section 4.1
     /// Cease subcode (configuration reload). `done` fires once the
     /// matching slots are torn down (or immediately when none
     /// matched), so the sender can `remove_session` only after the
@@ -368,7 +370,7 @@ struct ListenerSlot {
     gate: InboundGate,
 }
 
-/// One session about to join the reactor — the registration parts
+/// One session about to join the reactor - the registration parts
 /// beyond the reactor state itself.
 struct SessionParts {
     stream: MioTcpStream,
@@ -414,7 +416,7 @@ impl BgpReactor {
     ///
     /// `on_end` runs exactly once, on the reactor thread, when the
     /// session ends (peer close, transport error, BFD down,
-    /// router-closed collision loss, or daemon shutdown) — after the
+    /// router-closed collision loss, or daemon shutdown) - after the
     /// router state is closed and after the socket's final bytes are
     /// flushed. It must be quick (atomics, a channel send): the whole
     /// reactor stalls behind it.
@@ -438,11 +440,11 @@ impl BgpReactor {
 
     /// Attach one of the daemon's TCP listeners for event-driven
     /// accepting. The listener must already be bound and armed (auth,
-    /// GTSM); the reactor registers it under its own token —
-    /// [`listener_token`] — and calls `gate` for every accepted
+    /// GTSM); the reactor registers it under its own token -
+    /// [`listener_token`] - and calls `gate` for every accepted
     /// connection. Replaces the main thread's non-blocking accept
     /// loop, whose 1-to-100 ms exponential backoff sleep was the idle
-    /// wakeup cadence — an inbound connection that completes the
+    /// wakeup cadence - an inbound connection that completes the
     /// handshake now wakes the loop immediately.
     ///
     /// The listener is *added* to the set the reactor serves (the
@@ -454,7 +456,7 @@ impl BgpReactor {
     /// registers the socket and only then releases the caller with
     /// the slot id, so the return value carries a registration failure
     /// instead of leaving the daemon recording a listener the reactor
-    /// never registered — the same acknowledgement contract
+    /// never registered - the same acknowledgement contract
     /// [`BgpReactor::detach_listener`] keeps.
     pub(crate) fn attach_listener(
         &self,
@@ -480,16 +482,16 @@ impl BgpReactor {
         }
     }
 
-    /// Gracefully close every live slot carrying `handle` — the
+    /// Gracefully close every live slot carrying `handle` - the
     /// configuration-reload teardown. The reactor queues the RFC 4486
-    /// §4.1 Cease NOTIFICATION for the subcode the caller chose
+    /// section 4.1 Cease NOTIFICATION for the subcode the caller chose
     /// ([`SessionEnd::AdminClose`]), flushes it to the wire and only
     /// then closes the socket. Returns once every matching slot is
     /// gone (or immediately when the session has no live slot), so
     /// the caller can safely `remove_session` afterwards; the bounded
     /// wait (a few seconds, far above the 500 ms final-flush write
     /// timeout) gives up on a wedged reactor rather than blocking the
-    /// reload forever — the teardown still runs, just later.
+    /// reload forever - the teardown still runs, just later.
     pub(crate) fn close_session_admin(
         &self,
         handle: SessionHandle,
@@ -510,7 +512,7 @@ impl BgpReactor {
         }
     }
 
-    /// Drop the listener at slot `id` and release its port — one
+    /// Drop the listener at slot `id` and release its port - one
     /// half of a listener replacement (the fresh socket is bound
     /// while the old one still serves, then the old one detaches) or
     /// a removal. Returns once the socket is deregistered and closed.
@@ -553,12 +555,12 @@ fn reactor_main(
     let mut last_sweep = Instant::now() - SWEEP_INTERVAL;
     let mut read_buf = [0u8; READ_BUF];
     // The reactor's logical clock anchor. `now_ms` is recomputed
-    // after each `poll.poll(...)` returns — the datagrams a readable
+    // after each `poll.poll(...)` returns - the datagrams a readable
     // event reports arrived during the poll, so their arrival time
     // is the post-poll instant. Passing a pre-poll `now_ms` to
     // `feed_input_at` would latch KEEPALIVE-arrival timestamps
     // up to `POLL_TIMEOUT`
-    // early — the same timing rule the BFD mio loop's detection
+    // early - the same timing rule the BFD mio loop's detection
     // timer follows. The Babel and OSPF mio loops apply
     // the same pattern (`daemon.rs` Babel section,
     // `ospf_engine_loop.rs`).
@@ -579,7 +581,7 @@ fn reactor_main(
 
         // Waker first: a connector handed us a socket, or the daemon
         // handed us the listener. The registrations are processed
-        // before the event pass — the submission is itself the event.
+        // before the event pass - the submission is itself the event.
         for event in events.iter() {
             if event.token() == WAKER_TOKEN {
                 while let Ok(sub) = rx.try_recv() {
@@ -661,7 +663,7 @@ fn reactor_main(
                                     // The socket is dropped (closed) here;
                                     // the empty slot goes back on the free
                                     // list. Every other listener keeps
-                                    // serving — the submitter hears the
+                                    // serving - the submitter hears the
                                     // failure instead of recording a
                                     // listener the reactor never
                                     // registered.
@@ -677,7 +679,7 @@ fn reactor_main(
                             done,
                         } => {
                             // Tear every slot carrying the handle down
-                            // with the reload's RFC 4486 §4.1 subcode,
+                            // with the reload's RFC 4486 section 4.1 subcode,
                             // then confirm so the sender can
                             // `remove_session` only after the pump
                             // stopped feeding the handle. A handle with
@@ -712,7 +714,7 @@ fn reactor_main(
                             // closes the socket and releases the port
                             // for a replacement bind, and the empty
                             // slot goes back on the free list. A stale
-                            // id (already detached) confirms — the
+                            // id (already detached) confirms - the
                             // caller wants the port released, and it
                             // is.
                             if let Some(mut ls) = listeners.get_mut(id).and_then(|slot| slot.take())
@@ -782,7 +784,7 @@ fn reactor_main(
                     Ok(true) => {}
                     Ok(false) => {}
                     Err(e) => {
-                        // A hard write failure ends the session — the
+                        // A hard write failure ends the session - the
                         // peer is unreachable at the transport level.
                         teardown(
                             &mut slots,
@@ -802,7 +804,7 @@ fn reactor_main(
             let _ = registry.reregister(&mut slot.stream, Token(index), interest);
         }
 
-        // Maintenance sweep — at most one per SWEEP_INTERVAL of wall
+        // Maintenance sweep - at most one per SWEEP_INTERVAL of wall
         // time, event-driven or timeout, so a busy event stream never
         // starves it. Covers the sessions without events: BFD
         // transitions, timer-generated output, router-side closes.
@@ -813,7 +815,7 @@ fn reactor_main(
 
         // Daemon shutdown: tear every live session down with the
         // Cease path (shutdown_session) so the peers see the RFC 4486
-        // §4.1 notification, then exit the loop. The completion
+        // section 4.1 notification, then exit the loop. The completion
         // callbacks release the live-session counter the daemon's
         // shutdown grace window waits on.
         if !running.load(Ordering::Relaxed) {
@@ -852,10 +854,10 @@ enum PumpOutcome {
 ///
 /// The scope id of a connected IPv6 socket is the interface index on
 /// every supported kernel (a link-local destination is unreachable
-/// without one — the dialer's `resolve` accepts the `%zone` spelling
+/// without one - the dialer's `resolve` accepts the `%zone` spelling
 /// and the accepted peer's sockaddr carries the zone the SYN arrived
 /// on). A platform that reports neither the peer-side nor the local
-/// zone gets no pin — the mirror's kernel-side resolution stays in
+/// zone gets no pin - the mirror's kernel-side resolution stays in
 /// charge rather than pinning a guess.
 fn pin_peer_link_local_egress(stream: &MioTcpStream) {
     let (peer, local) = (stream.peer_addr().ok(), stream.local_addr().ok());
@@ -870,7 +872,7 @@ fn pin_peer_link_local_egress(stream: &MioTcpStream) {
 /// platform that leaves it at zero falls back to the socket's own
 /// link-local side (a session whose peer is link-local runs on one
 /// link, so the local zone names the same interface). `None` for a
-/// non-link-local peer, a missing zone, or a v4 session — the kernel
+/// non-link-local peer, a missing zone, or a v4 session - the kernel
 /// mirror's own resolution stays in charge for those.
 fn link_local_egress_pin(
     peer: Option<&std::net::SocketAddr>,
@@ -919,32 +921,32 @@ fn register_session(
     // Pin the peer's link-local address to the session's egress
     // interface before any route can be learned: routes this session
     // installs carry the peer's address as NEXT_HOP when the UPDATE
-    // uses the link-local form (RFC 2545 §3 — the link-local next hop
+    // uses the link-local form (RFC 2545 section 3 - the link-local next hop
     // names the sender itself on the shared link), and the kernel
     // mirror needs the interface for those (`NEXTHOP_OIFS`; see
-    // `daemon.rs`). Without the pin the mirror's fallback — a
-    // scope-less `RTM_GETROUTE` for a fe80::/10 gateway — resolves
+    // `daemon.rs`). Without the pin the mirror's fallback - a
+    // scope-less `RTM_GETROUTE` for a fe80::/10 gateway - resolves
     // against whichever connected link-local route the kernel picks,
     // which may be a different interface entirely.
     pin_peer_link_local_egress(&mio_stream);
     // Snapshot the BFD liveness exactly once, before the router lock:
     // the same snapshot must feed the router's seed and the slot's
     // sweep baseline. Two independent reads race a transition that
-    // lands between them — the router would be seeded the old state
+    // lands between them - the router would be seeded the old state
     // while the baseline records the new one, and every later sweep
     // would compare against a state the router never received, so
     // the transition is never delivered and an Established session
     // survives a dead probe until the hold timer expires (issue
     // #192's silent fast-fail loss).
     let bfd_now = bfd.as_ref().map(bfd_state_of);
-    // start_session, then the initial drain — the same order the old
+    // start_session, then the initial drain - the same order the old
     // session thread ran before its first pump iteration.
     let out = {
         let mut r = router.write().unwrap();
-        // The transport's actual remote address — the ground truth for
-        // the session's peer address — read off the connected socket,
+        // The transport's actual remote address - the ground truth for
+        // the session's peer address - read off the connected socket,
         // the same place an accept loop or a dial site would learn it.
-        // It feeds the BMP per-peer header (RFC 7854 §3.3) and the
+        // It feeds the BMP per-peer header (RFC 7854 section 3.3) and the
         // best-path comparator's step-8 stamping, including sessions
         // with no configured peer address.
         let transport_peer = mio_stream.peer_addr().ok().map(|sa| match sa.ip() {
@@ -954,11 +956,11 @@ fn register_session(
         r.set_session_peer_address(handle, transport_peer);
         // Seed the BFD liveness before the FSM emits its OPEN: the
         // strict-mode gate must see the current state when the peer's
-        // OPEN arrives (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5).
+        // OPEN arrives (draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5).
         r.set_bfd_state(handle, bfd_now);
         if let Err(e) = r.start_session(handle) {
             // The old path: run_peer_session's `?` returned the error
-            // before any pump work — no close call ran at all (the
+            // before any pump work - no close call ran at all (the
             // session was never started; the connector retries and
             // calls start_session again on the next dial). Match it
             // exactly: close the socket, report, return.
@@ -983,7 +985,7 @@ fn register_session(
         bfd,
         // The baseline is the same snapshot the router was seeded
         // with above, so only a *transition* reaches the router
-        // later — the first sweep must not replay the state the
+        // later - the first sweep must not replay the state the
         // OPEN already saw, and the router must never miss one.
         bfd_state_seen: bfd_now,
         pending_out: Vec::new(),
@@ -994,7 +996,7 @@ fn register_session(
     match slot.flush() {
         Ok(_) => {}
         Err(e) => {
-            // The OPEN could not be written — the transport is dead
+            // The OPEN could not be written - the transport is dead
             // before the session ever ran. Teardown through the slot
             // so the completion and close path run exactly once.
             slots[index] = Some(slot);
@@ -1026,7 +1028,7 @@ fn register_session(
     // Edge-trigger fix: the peer's bytes (its OPEN, on a fast
     // loopback or a loaded host) can arrive between connect()/accept()
     // and this registration. mio arms READABLE edge-triggered, and an
-    // EPOLL_CTL_ADD does not fire for data that is already queued —
+    // EPOLL_CTL_ADD does not fire for data that is already queued -
     // the session would sit in OpenSent until the hold timer kills
     // it. One pump pass right after registration drains any pending
     // bytes; the common case costs one immediately-EGAIN read.
@@ -1041,7 +1043,7 @@ fn register_session(
 /// Drain the listener's accept queue: accept until `WouldBlock`, and
 /// for every accepted connection run the daemon's inbound gate and
 /// register the session it approves. A hard `accept` error backs the
-/// queue off for [`ACCEPT_ERROR_BACKOFF`] — the listener stays
+/// queue off for [`ACCEPT_ERROR_BACKOFF`] - the listener stays
 /// registered and level-triggered, so its events are simply skipped
 /// until the deadline passes, without spinning the reactor.
 #[allow(clippy::too_many_arguments)]
@@ -1064,7 +1066,7 @@ fn accept_batch(
     loop {
         match ls.mio.accept() {
             Ok((stream, peer_sockaddr)) => {
-                // The accepted stream is non-blocking — mio's accept
+                // The accepted stream is non-blocking - mio's accept
                 // arms it (`accept4(SOCK_NONBLOCK)` where available).
                 // TCP_NODELAY is transport shaping, not policy: set it
                 // here, through the borrowed-socket reference, the
@@ -1118,8 +1120,8 @@ fn accept_batch(
 /// `now_ms` is the post-poll logical clock the reactor computed for
 /// this iteration (see [`reactor_main`]). It threads through to
 /// `feed_input_at` so the router latches KEEPALIVE-arrival timestamps
-/// at the post-poll instant — the arrival time the readable event
-/// reports — instead of a pre-poll `now_ms` that would age the
+/// at the post-poll instant - the arrival time the readable event
+/// reports - instead of a pre-poll `now_ms` that would age the
 /// timestamp by up to `POLL_TIMEOUT`.
 fn pump_readable(
     slot: &mut Slot,
@@ -1127,7 +1129,7 @@ fn pump_readable(
     read_buf: &mut [u8],
     now_ms: u64,
 ) -> PumpOutcome {
-    // 1. Read peer bytes → feed_input_at. Loop until WouldBlock so the
+    // 1. Read peer bytes -> feed_input_at. Loop until WouldBlock so the
     //    readable event drains the kernel buffer fully. `now_ms` is
     //    the post-poll arrival time for every byte this iteration
     //    delivered.
@@ -1147,8 +1149,8 @@ fn pump_readable(
         }
     }
 
-    // 2. Drain router output → write to peer, and check the
-    //    router-side close / collision latch — one write-lock
+    // 2. Drain router output -> write to peer, and check the
+    //    router-side close / collision latch - one write-lock
     //    acquisition, the pump's step order.
     let (out, closed, lost) = {
         let mut r = router.write().unwrap();
@@ -1205,14 +1207,14 @@ fn check_bfd_transition(
             SessionEnd::ClosedByRouter
         });
     }
-    // A Down edge the FSM did not act on: the §8.3.2/§8.4.2/§8.5/§8.6.2
-    // arms only *record* it in the states that do not tear the session
-    // down (an Established session always acts; OpenSent/OpenConfirm
-    // act only under the strict-mode negotiation, Idle/Connect/Active
-    // never). The record is not lost — the OpenConfirm entry check
-    // re-evaluates it at the Established transition — but before this
-    // log the delivery was silent, and a fast-fail firing while the
-    // FSM re-handshakes looked exactly like "nothing happened".
+    // A Down edge the FSM did not act on: the section 8.3.2/section
+    // 8.4.2/section 8.5/section 8.6.2 arms only *record* it in the states that
+    // do not tear the session down (an Established session always acts;
+    // OpenSent/OpenConfirm act only under the strict-mode negotiation,
+    // Idle/Connect/Active never). The record is not lost - the OpenConfirm
+    // entry check re-evaluates it at the Established transition - but before
+    // this log the delivery was silent, and a fast-fail firing while the FSM
+    // re-handshakes looked exactly like "nothing happened".
     if state == BfdState::Down {
         log_info!(
             crate::Component::Bgp,
@@ -1228,7 +1230,7 @@ fn check_bfd_transition(
 /// Map the shared BFD liveness flags to the FSM's event state.
 /// AdminDown is distinct from Down: the strict-mode gate accepts it
 /// while Established sessions ignore it
-/// (draft-ietf-idr-bgp-bfd-strict-mode-19 §8.5.1, §8.7.1).
+/// (draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5.1, section 8.7.1).
 fn bfd_state_of(flags: &BfdFlags) -> BfdState {
     if flags.admin_down.load(Ordering::Relaxed) {
         BfdState::AdminDown
@@ -1303,9 +1305,9 @@ fn sweep(
     }
 }
 
-/// Tear one session down — the reactor's transcription of
+/// Tear one session down - the reactor's transcription of
 /// `run_peer_session`'s exit path. `reason` selects the RFC 4486
-/// §4.1 classification: only the daemon shutdown gets the
+/// section 4.1 classification: only the daemon shutdown gets the
 /// `shutdown_session` Cease queue; every other end is a
 /// `close_session`, so a crash is not reclassified as a deliberate
 /// goodbye (which would cost the peer its RFC 4724/9494 retention
@@ -1319,16 +1321,16 @@ fn sweep(
 /// `write_all` returns `WouldBlock` immediately when the send buffer
 /// is full (exactly the partial-write-park condition the rest of the
 /// reactor is built around), which would silently drop the RFC 4486
-/// §4.1 Cease NOTIFICATION the peer needs for its retention window.
+/// section 4.1 Cease NOTIFICATION the peer needs for its retention window.
 ///
 /// An empty queue is the common close: the socket shutdown costs no
 /// blocking syscall, so the completion runs inline. A parked queue is
-/// the one part of the teardown that can block — a non-reading peer
-/// parks the flush for the whole [`FINAL_FLUSH_WRITE_TIMEOUT`] — so
+/// the one part of the teardown that can block - a non-reading peer
+/// parks the flush for the whole [`FINAL_FLUSH_WRITE_TIMEOUT`] - so
 /// that flush runs on a detached short-lived thread that owns the
 /// socket and the completion, and the reactor moves to the next
 /// session instead of serialising every KEEPALIVE, BFD poll and
-/// accept behind N × [`FINAL_FLUSH_WRITE_TIMEOUT`] worth of writes to
+/// accept behind N x [`FINAL_FLUSH_WRITE_TIMEOUT`] worth of writes to
 /// peers that are not reading. A thread that cannot be spawned
 /// (RLIMIT_NPROC, memory pressure) falls back to the inline flush,
 /// keeping the single-session bound the write timeout already
@@ -1336,10 +1338,10 @@ fn sweep(
 /// lock, on whichever thread did the flush.
 ///
 /// Returns the drainer's join handle when the flush was offloaded:
-/// the reactor drops the handle (the thread runs detached — the
+/// the reactor drops the handle (the thread runs detached - the
 /// event loop must move on, and the daemon's shutdown grace waits on
 /// the completion callbacks the drainer fires), while tests join it
-/// so no thread outlives the test that spawned it — the coverage
+/// so no thread outlives the test that spawned it - the coverage
 /// leg runs the binaries under a tracer, and a thread blocked in
 /// its final flush at process exit keeps the traced process from
 /// reporting a clean exit. `None` for the inline paths.
@@ -1361,7 +1363,7 @@ fn teardown(
         // close. When the FSM's BFD latch is set the Idle came from
         // `bfd_down_close` (the Established-edge arm, or the
         // OpenConfirm entry check that re-evaluates a Down recorded
-        // during the handshake) — classify the session end as the BFD
+        // during the handshake) - classify the session end as the BFD
         // teardown it is, so the operator-facing close reason keeps
         // naming the fast-fail path. The latch survives the
         // `TransportClose` step below; `reset()` clears it at the next
@@ -1375,7 +1377,7 @@ fn teardown(
         match &reason {
             SessionEnd::AdminClose(subcode) => {
                 // A configuration reload closed this session: queue the
-                // reload's RFC 4486 §4.1 Cease subcode — Peer
+                // reload's RFC 4486 section 4.1 Cease subcode - Peer
                 // De-configured for a removed peer, Administrative
                 // Shutdown for a `shutdown` toggle, Administrative
                 // Reset for any other reconfiguration. Mapping every
@@ -1407,7 +1409,7 @@ fn teardown(
     if slot.pending_out.is_empty() {
         // Nothing queued: no write can block, so the socket close and
         // the completion stay on the reactor thread (the common close
-        // — every orderly end drains its NOTIFICATION in the
+        // - every orderly end drains its NOTIFICATION in the
         // non-blocking `flush` above, and a mid-UPDATE partial write
         // that has since fully drained lands here too).
         let _ = slot.stream.shutdown(std::net::Shutdown::Both);
@@ -1421,8 +1423,8 @@ fn teardown(
     // A parked queue is the one part of the teardown that can block.
     // The drainer thread receives the slot over a channel because
     // `Builder::spawn` consumes its closure: had the closure captured
-    // the slot, a failed spawn would drop the slot — and the final
-    // NOTIFICATION with it — before the reactor could fall back to
+    // the slot, a failed spawn would drop the slot - and the final
+    // NOTIFICATION with it - before the reactor could fall back to
     // the inline flush. With the channel, the slot stays with the
     // caller until the thread provably exists; the send below cannot
     // fail (the receiver is alive inside the thread), and a failed
@@ -1433,7 +1435,7 @@ fn teardown(
         .name("lr-bgp-final-flush".into())
         .spawn(move || {
             let Ok(slot) = drain_rx.recv() else {
-                // The sender went away before handing the slot over —
+                // The sender went away before handing the slot over -
                 // only a failed spawn (then this thread never ran) or
                 // a dropped reactor (then the socket goes with the
                 // slot) can reach here. Nothing to flush.
@@ -1444,7 +1446,7 @@ fn teardown(
     match drainer {
         Ok(handle) => {
             // The thread exists; hand it the slot. The send cannot
-            // fail — the receiver lives inside the thread.
+            // fail - the receiver lives inside the thread.
             let _ = drain_tx.send(slot);
             Some(handle)
         }
@@ -1452,7 +1454,7 @@ fn teardown(
             // No thread could be created: degrade to the inline
             // bounded flush rather than dropping the queue. This is
             // the same single-session stall the write timeout has
-            // always bounded — just paid inline instead of
+            // always bounded - just paid inline instead of
             // off-thread, and logged so the degradation is
             // observable.
             log_warn!(
@@ -1496,7 +1498,7 @@ mod tests {
     use std::sync::mpsc::Receiver;
 
     /// A connected loopback TCP pair (the "peer" end plus the socket
-    /// the reactor will own). Works on every platform — no BGP peer
+    /// the reactor will own). Works on every platform - no BGP peer
     /// needed, just transport semantics.
     fn loopback_pair() -> (StdTcpStream, StdTcpStream) {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1517,7 +1519,7 @@ mod tests {
             .unwrap()
     }
 
-    /// The pump's exact message strings — the connector's backoff
+    /// The pump's exact message strings - the connector's backoff
     /// classification matches the collision marker by equality, and
     /// the log voices must stay unchanged.
     #[test]
@@ -1534,11 +1536,11 @@ mod tests {
         );
         assert_eq!(
             SessionEnd::CollisionLost.message(),
-            "connection lost the RFC 4271 §6.8 collision resolution"
+            "connection lost the RFC 4271 section 6.8 collision resolution"
         );
     }
 
-    /// Only the daemon shutdown takes the non-error teardown path —
+    /// Only the daemon shutdown takes the non-error teardown path -
     /// every other end is a `close_session`, preserving the peer's
     /// RFC 4724/9494 retention window.
     #[test]
@@ -1606,11 +1608,11 @@ mod tests {
     /// reactor reports the peer-gone end through the completion
     /// callback. The exact shape is kernel-dependent: a clean FIN
     /// (POSIX `drop`, or a Windows close with no unread data) reads
-    /// back as EOF — `PeerClosed` — while a Windows close that leaves
+    /// back as EOF - `PeerClosed` - while a Windows close that leaves
     /// the reactor's just-written OPEN unread in the peer's receive
     /// buffer aborts the connection (RST), which surfaces as a
     /// `read:` transport error instead. Both are the same session
-    /// event — the peer went away — and both take the error-path
+    /// event - the peer went away - and both take the error-path
     /// teardown the old pump used for the same inputs.
     #[test]
     fn peer_close_ends_the_session() {
@@ -1645,7 +1647,7 @@ mod tests {
 
     /// Daemon shutdown: the reactor tears the live session down with
     /// the `shutdown_session` Cease path and reports
-    /// `DaemonShutdown` — the pump's `Ok(())` equivalent.
+    /// `DaemonShutdown` - the pump's `Ok(())` equivalent.
     #[test]
     fn daemon_shutdown_tears_the_session_down_with_cease() {
         let router = Arc::new(RwLock::new(DefaultRouter::new()));
@@ -1671,10 +1673,10 @@ mod tests {
         assert_eq!(end, SessionEnd::DaemonShutdown);
     }
 
-    /// The reload's RFC 4486 §4.1 subcode must reach the wire: a
+    /// The reload's RFC 4486 section 4.1 subcode must reach the wire: a
     /// `shutdown = true` toggle closes through
     /// `close_session_admin(handle, AdministrativeShutdown)` and the
-    /// peer must read Cease/2 — the subcode
+    /// peer must read Cease/2 - the subcode
     /// `docs/lr-daemon.md`'s reload table documents. The teardown
     /// used to map every request other than Peer De-configured onto
     /// `reset_session`, putting Cease/4 on the wire instead.
@@ -1732,7 +1734,7 @@ mod tests {
     /// Attach a listener whose gate accepts every connection: the
     /// inbound client dials, the accept queue drains on the readable
     /// event, the gate approves the session and the reactor registers
-    /// it — proven by the OPEN the client reads back (registration
+    /// it - proven by the OPEN the client reads back (registration
     /// flushes the FSM's initial output) and by the FSM leaving Idle.
     #[test]
     fn attached_listener_accepts_and_runs_the_session() {
@@ -1762,7 +1764,7 @@ mod tests {
         let n = read_with_timeout(&client, &mut open);
         assert!(n > 0, "the accepted session's OPEN reached the client");
 
-        // The session is live — `start_session` moved the FSM out of
+        // The session is live - `start_session` moved the FSM out of
         // Idle and queued the OPEN the client just read.
         let state = router.read().unwrap().session_peer_state(handle);
         assert_ne!(state, Some("Idle"), "the accepted session is running");
@@ -1795,11 +1797,11 @@ mod tests {
 
         let client = StdTcpStream::connect(addr).unwrap();
         // Read to EOF with a bound: the refusal must close the socket
-        // without a session — no payload on the wire.
+        // without a session - no payload on the wire.
         let mut buf = [0u8; 8];
         let n = read_with_timeout(&client, &mut buf);
         assert_eq!(n, 0, "the refused connection closes without payload");
-        // No session ever started — the FSM stays in Idle.
+        // No session ever started - the FSM stays in Idle.
         let state = router.read().unwrap().session_peer_state(handle);
         assert_eq!(state, Some("Idle"), "no session was started");
 
@@ -1807,8 +1809,8 @@ mod tests {
     }
 
     /// `flush_blocking` drains a small body through a blocking stream
-    /// — the contract the teardown path relies on for the final
-    /// NOTIFICATION (RFC 4486 §4.1 Cease / a queued error
+    /// -- the contract the teardown path relies on for the final
+    /// NOTIFICATION (RFC 4486 section 4.1 Cease / a queued error
     /// NOTIFICATION) to reach the peer. The stream is switched back
     /// to blocking with a bounded write timeout; the flush is
     /// blocking, so the bytes reach the peer even when the steady-
@@ -1873,7 +1875,7 @@ mod tests {
     /// `flush_blocking` returns `Err` so the teardown's caller (and
     /// a future test harness) can observe the failure. The teardown
     /// path itself discards the result because the socket closes
-    /// either way — the contract is that the flush is *attempted*,
+    /// either way - the contract is that the flush is *attempted*,
     /// not that it always succeeds.
     #[test]
     fn flush_blocking_returns_err_on_a_closed_socket() {
@@ -1892,20 +1894,20 @@ mod tests {
             on_end: None,
         };
         // Force the slot to carry bytes and then try to flush
-        // blocking — the closed peer surfaces as an `Err`.
+        // blocking - the closed peer surfaces as an `Err`.
         slot.enqueue(b"final NOTIFICATION bytes".as_ref());
         let _ = SockRef::from(&slot.stream).set_nonblocking(false);
         let _ = SockRef::from(&slot.stream).set_write_timeout(Some(Duration::from_millis(100)));
         // Try to flush: either the write fails outright (broken
         // pipe / connection reset) or it succeeds and a subsequent
-        // write fails. Either way, the result is observable — the
+        // write fails. Either way, the result is observable - the
         // pre-fix path's `let _ =` discarded it silently.
         let res = slot.flush_blocking();
-        // The closed peer surfaces the flush as `Err` — the
+        // The closed peer surfaces the flush as `Err` - the
         // contract the teardown path's `let _ =` honours by closing
         // the socket either way. If the flush happens to succeed
         // (the kernel accepted the bytes into its queue before the
-        // peer closed), the test still passes — the assertion is
+        // peer closed), the test still passes - the assertion is
         // that the function returns a `Result`, not that it always
         // fails. Either outcome is correct behaviour; the contract
         // is observability.
@@ -1929,7 +1931,7 @@ mod tests {
     /// The link-local egress pin: a scoped fe80:: peer sockaddr yields
     /// the pin, the peer scope wins over the local one, and a zero peer
     /// scope falls back to the local link-local side. Non-link-local
-    /// peers and zone-less sockaddrs yield no pin — the kernel mirror's
+    /// peers and zone-less sockaddrs yield no pin - the kernel mirror's
     /// own resolution stays in charge for those.
     #[test]
     fn link_local_egress_pin_decides_from_the_sockaddrs() {
@@ -1976,7 +1978,7 @@ mod tests {
     }
 
     /// Handshake two `DefaultRouter`s to Established and flip the BFD
-    /// state to Down — the FSM latches its BFD-down teardown and goes
+    /// state to Down - the FSM latches its BFD-down teardown and goes
     /// Idle. The reactor's teardown path must re-classify the bare
     /// "closed by the router" end as the BFD teardown the FSM made, so
     /// the operator-facing close reason keeps naming the fast-fail
@@ -2020,7 +2022,7 @@ mod tests {
             Some("Established")
         );
 
-        // BFD drops: the FSM queues Cease / BFD Down and goes Idle —
+        // BFD drops: the FSM queues Cease / BFD Down and goes Idle -
         // the reactor's sweep would observe exactly "Idle" here.
         router
             .write()
@@ -2071,18 +2073,18 @@ mod tests {
         );
         assert!(
             inline.is_none(),
-            "a session whose queue drained closes inline — no drainer"
+            "a session whose queue drained closes inline - no drainer"
         );
     }
 
     /// The reclassification is keyed on the latch, not on the reason:
     /// a router-initiated close on a session whose FSM never tore down
     /// over BFD keeps the generic close. The BFD flag on the slot is
-    /// inert on its own — the latch lives in the FSM.
+    /// inert on its own - the latch lives in the FSM.
     ///
     /// The teardown's final drain carries the session's queued OPEN
     /// bytes, so the flush runs on the drainer thread and the
-    /// completion arrives asynchronously — `recv_timeout` is the
+    /// completion arrives asynchronously - `recv_timeout` is the
     /// post-fix completion contract.
     #[test]
     fn teardown_keeps_the_generic_close_without_the_bfd_latch() {
@@ -2139,7 +2141,7 @@ mod tests {
     /// before the bounded flush has finished, and the completion
     /// fires from the drainer thread once the write timeout expires.
     /// A teardown that blocks inline for the full
-    /// [`FINAL_FLUSH_WRITE_TIMEOUT`] fails the elapsed assertion —
+    /// [`FINAL_FLUSH_WRITE_TIMEOUT`] fails the elapsed assertion -
     /// that is the defect this test pins.
     #[test]
     fn teardown_offloads_a_parked_flush_and_returns_promptly() {
@@ -2160,7 +2162,7 @@ mod tests {
         let stream = MioTcpStream::from_std(server);
         let (tx, rx) = std::sync::mpsc::channel::<SessionEnd>();
         // Consume the queued OPEN so the parked queue is exactly the
-        // 64 MiB below — nothing else rides in the final drain.
+        // 64 MiB below - nothing else rides in the final drain.
         let _ = router.write().unwrap().drain_output(handle);
         let parked: Vec<u8> = vec![0u8; 64 * 1024 * 1024];
         let mut slots = vec![Some(Slot {
@@ -2191,13 +2193,13 @@ mod tests {
         assert!(slots[0].is_none(), "the slot left the table");
         assert!(
             teardown_took < FINAL_FLUSH_WRITE_TIMEOUT,
-            "teardown returned in {:?} — the parked flush must leave \
+            "teardown returned in {:?} - the parked flush must leave \
              the calling thread before the write timeout",
             teardown_took
         );
         // The drainer is parked in its first blocking write over a
         // 64 MiB queue with no reader: the completion cannot have
-        // fired yet. This is the structural off-thread claim — a
+        // fired yet. This is the structural off-thread claim - a
         // synchronous flush would still be inside the write here.
         assert!(
             rx.try_recv().is_err(),
@@ -2207,7 +2209,7 @@ mod tests {
         // Join before reading the channel: the join waits out the
         // write timeout and guarantees the drainer is gone before
         // this test ends. No thread may outlive the test that spawned
-        // it — the coverage leg runs the binary under a tracer, and a
+        // it - the coverage leg runs the binary under a tracer, and a
         // thread blocked mid-flush at process exit keeps the traced
         // binary from reporting a clean exit.
         drainer
@@ -2227,7 +2229,7 @@ mod tests {
 
     /// A slot whose queue is parked but whose peer *is* reading still
     /// delivers every parked byte through the drainer thread, then
-    /// fires the completion — the off-thread flush must not lose the
+    /// fires the completion - the off-thread flush must not lose the
     /// queue the way a dropped socket would.
     #[test]
     fn teardown_delivers_a_parked_queue_to_a_reading_peer() {
@@ -2241,8 +2243,8 @@ mod tests {
         let (client, server) = loopback_pair();
         server.set_nonblocking(true).unwrap();
         let stream = MioTcpStream::from_std(server);
-        // Consume the queued OPEN so the parked queue — and the
-        // reader's expected stream below — is exactly the body.
+        // Consume the queued OPEN so the parked queue - and the
+        // reader's expected stream below - is exactly the body.
         let _ = router.write().unwrap().drain_output(handle);
         let body: Vec<u8> = (0u8..=255).cycle().take(256 * 1024).collect::<Vec<u8>>();
         let (tx, rx) = std::sync::mpsc::channel::<SessionEnd>();
@@ -2262,7 +2264,7 @@ mod tests {
         let registry = poll.registry();
 
         // The peer reads everything the drainer writes, on its own
-        // thread — a blocking reader cannot live in this thread while
+        // thread - a blocking reader cannot live in this thread while
         // the assertions wait on the completion.
         let expected = body.clone();
         let reader = thread::Builder::new()
@@ -2304,7 +2306,7 @@ mod tests {
     }
 
     /// Read one BGP message off a raw stream: the 19-byte header
-    /// (RFC 4271 §4.1 — the 16-byte marker, the 2-byte length, the
+    /// (RFC 4271 section 4.1 - the 16-byte marker, the 2-byte length, the
     /// 1-byte type) then the body the length names. Registration
     /// flushes the FSM's OPEN to the peer socket, so the handshake
     /// test below needs the framed bytes back.
@@ -2327,20 +2329,20 @@ mod tests {
     /// the router's BFD seed and the slot's sweep baseline were two
     /// independent reads of the shared liveness flags, so a transition
     /// landing between them left the baseline ahead of what the
-    /// router had been told — every later sweep compared against a
+    /// router had been told - every later sweep compared against a
     /// state the router never received, and the transition was never
     /// delivered. This pins the whole pipeline through the real
     /// registration path: one snapshot seeds both the router and the
     /// baseline, a session established over a live probe, and the
     /// first Down transition after registration reaches the FSM and
-    /// ends the slot with the BFD close reason — once, never twice.
+    /// ends the slot with the BFD close reason - once, never twice.
     #[test]
     fn registration_snapshot_feeds_the_bfd_seed_and_the_sweep_baseline() {
         let router = Arc::new(RwLock::new(DefaultRouter::new()));
         let mut peer_router = DefaultRouter::new();
 
         // The probe is Up before the session registers (and has been
-        // Up at least once — `bfd_was_up` feeds the OpenConfirm entry
+        // Up at least once - `bfd_was_up` feeds the OpenConfirm entry
         // check).
         let flags = BfdFlags {
             up: Arc::new(AtomicBool::new(true)),

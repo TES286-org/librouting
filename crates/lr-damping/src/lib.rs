@@ -9,38 +9,38 @@
 //! ## Algorithm
 //!
 //! - **Per-prefix FoM**: float in the range `[0, upper_limit]`.
-//! - **On withdraw** (RFC 2439 §4.8.2): decay the FoM to now with the
+//! - **On withdraw** (RFC 2439 section 4.8.2): decay the FoM to now with the
 //!   factor for the state that held since the last update (the route
 //!   was reachable), then `FoM += additive_incr` and cap at
 //!   `upper_limit`. The route becomes unreachable.
-//! - **On re-announce** (RFC 2439 §4.8.3): if no damping structure
-//!   exists, none is created — the route is used. Otherwise decay the
+//! - **On re-announce** (RFC 2439 section 4.8.3): if no damping structure
+//!   exists, none is created - the route is used. Otherwise decay the
 //!   FoM to now with the unreachable factor, then: below the suppress
 //!   threshold (unsuppressed) or the reuse threshold (suppressed),
-//!   the route is used — a suppressed route whose FoM decayed below
+//!   the route is used - a suppressed route whose FoM decayed below
 //!   reuse transitions back to unsuppressed on the announcement, not
 //!   only on the ticker.
 //! - **On decay (per `decay_interval_s`)**: `FoM *= decay_factor` for
 //!   the entry's reachability state. A suppressed entry that drops
 //!   below `reuse_threshold` is reactivated.
-//! - **Penalties land only on the reachable → unreachable transition**
-//!   (RFC 2439 §5: "Penalties for instability should only be applied
+//! - **Penalties land only on the reachable -> unreachable transition**
+//!   (RFC 2439 section 5: "Penalties for instability should only be applied
 //!   when a route is removed or replaced and not when a route is
-//!   added") — one `additive_incr` per flap, none on advertisement
+//!   added") - one `additive_incr` per flap, none on advertisement
 //!   and none on a route's first announcement.
-//! - **Suppress** when `FoM >= suppress_threshold` (§4.8.3's
-//!   "figure-of-merit < cut → use the route" — equality suppresses).
+//! - **Suppress** when `FoM >= suppress_threshold` (section 4.8.3's
+//!   "figure-of-merit < cut -> use the route" - equality suppresses).
 //! - **Reuse** when `FoM < reuse_threshold` (after being suppressed).
 //!
-//! Default constants — the FRR `bgp dampening` scale (penalty 1000,
+//! Default constants - the FRR `bgp dampening` scale (penalty 1000,
 //! reuse 750, suppress 2000, max-suppress 60 min with a 15-minute
-//! half-life) with the §4.7 sample's equal reachable/unreachable
+//! half-life) with the section 4.7 sample's equal reachable/unreachable
 //! decay of 15 minutes, expressed per 30-second tick:
 //!
 //! - `additive_incr          = 1000`
 //! - `suppress_threshold     = 2000`
 //! - `reuse_threshold        = 750`
-//! - `upper_limit            = 12000`  (FRR ceiling: reuse × 2^(60/15))
+//! - `upper_limit            = 12000`  (FRR ceiling: reuse x 2^(60/15))
 //! - `decay_interval_s       = 30`
 //! - `decay_factor_active    = 0.977160` (2^(-30/900))
 //! - `decay_factor_withdrawn = 0.977160`
@@ -64,21 +64,21 @@
 use lr_core::addr::Prefix;
 
 /// Default damping constants (FRR `bgp dampening` scale; RFC 2439
-/// §4.2 parameter semantics).
+/// section 4.2 parameter semantics).
 pub const DEFAULT_ADDITIVE_INCR: u32 = 1000;
 pub const DEFAULT_SUPPRESS_THRESHOLD: u32 = 2000;
 pub const DEFAULT_REUSE_THRESHOLD: u32 = 750;
-/// FRR's ceiling: `reuse × 2^(max-suppress-time / half-life)` with the
-/// 60-minute max-suppress and 15-minute half-life defaults —
-/// 750 × 16. The RFC 2439 §4.5 formula for the same quantities has a
+/// FRR's ceiling: `reuse x 2^(max-suppress-time / half-life)` with the
+/// 60-minute max-suppress and 15-minute half-life defaults -
+/// 750 x 16. The RFC 2439 section 4.5 formula for the same quantities has a
 /// known typographical defect (the parenthesization), and the FRR
 /// computation is the operative one.
 pub const DEFAULT_UPPER_LIMIT: u32 = 12000;
 pub const DEFAULT_DECAY_INTERVAL_S: u64 = 30;
 /// 2^(-30/900): a 15-minute half-life per 30-second tick (RFC 2439
-/// §4.7 sample: decay-ok = 15 minutes).
+/// section 4.7 sample: decay-ok = 15 minutes).
 pub const DEFAULT_DECAY_FACTOR_ACTIVE: f64 = 0.977160;
-/// RFC 2439 §4.7 sample: decay-ng = 15 minutes as well. The §4.2
+/// RFC 2439 section 4.7 sample: decay-ng = 15 minutes as well. The section 4.2
 /// default for an unspecified decay-ng is no decay at all while
 /// unreachable, which would leave withdrawn entries pinned forever;
 /// the sample's equal decay keeps the table draining.
@@ -118,16 +118,16 @@ pub struct DampingEntry {
     pub figure_of_merit: f64,
     pub suppressed: bool,
     /// Whether the route is currently announced (reachable). RFC
-    /// 2439 §4.2 keys the decay rate on reachability — "reduced by
+    /// 2439 section 4.2 keys the decay rate on reachability - "reduced by
     /// half if the route is considered reachable (whether suppressed
-    /// or not)" — not on suppression.
+    /// or not)" - not on suppression.
     pub reachable: bool,
     /// Wall-clock seconds of the last decay tick.
     pub last_decay_s: u64,
     /// Wall-clock seconds of the last flap.
     pub last_flap_s: u64,
-    /// Number of historical flaps — one per reachable → unreachable
-    /// transition (RFC 2439 §4.3), i.e. per withdraw, not per event.
+    /// Number of historical flaps - one per reachable -> unreachable
+    /// transition (RFC 2439 section 4.3), i.e. per withdraw, not per event.
     pub flap_count: u32,
 }
 
@@ -145,7 +145,7 @@ impl DampingEntry {
     }
 }
 
-/// Per-instance damping table. Owns a BTreeMap of prefix → entry.
+/// Per-instance damping table. Owns a BTreeMap of prefix -> entry.
 #[derive(Debug, Clone)]
 pub struct DampingTable {
     cfg: DampingConfig,
@@ -153,7 +153,7 @@ pub struct DampingTable {
 }
 
 impl DampingConfig {
-    /// Check the RFC 2439 §4.2 parameter constraints the table
+    /// Check the RFC 2439 section 4.2 parameter constraints the table
     /// enforces: `reuse < suppress` (an inverted suppress curve
     /// toggles suppression on every tick), `upper_limit >=
     /// suppress_threshold`, decay factors in `(0.0, 1.0]` (a factor
@@ -208,7 +208,7 @@ impl DampingTable {
     }
 
     /// Replace the tuning parameters, keeping the figure-of-merit
-    /// history (the SIGHUP reload path — the daemon re-points the
+    /// history (the SIGHUP reload path - the daemon re-points the
     /// live table instead of rebuilding it so a re-tune does not
     /// reset accumulated flaps). Every future `on_withdraw` /
     /// `on_announce` / `decay_all` call reads the new parameters; the
@@ -229,14 +229,14 @@ impl DampingTable {
         Ok(())
     }
 
-    /// Record a withdrawal (the reachable → unreachable transition,
-    /// RFC 2439 §4.8.2). Returns `true` if the route should be
+    /// Record a withdrawal (the reachable -> unreachable transition,
+    /// RFC 2439 section 4.8.2). Returns `true` if the route should be
     /// suppressed (i.e. dropped from the Loc-RIB) as a result.
     ///
     /// A withdraw for a route the table already holds as
-    /// unreachable is not a flap — RFC 2439 §5 applies a penalty
+    /// unreachable is not a flap - RFC 2439 section 5 applies a penalty
     /// "when a route is removed or replaced", and a route that was
-    /// already removed has no reachable → unreachable transition to
+    /// already removed has no reachable -> unreachable transition to
     /// penalize (an Adj-RIB-In duplicate withdraw, a re-fed
     /// session). Such a call is a no-op that reports the current
     /// suppression, so an embedder cannot over-penalize by re-sending
@@ -250,15 +250,15 @@ impl DampingTable {
         if !entry.reachable {
             return entry.suppressed;
         }
-        // §4.8.2: decay with the array for the state that held over
+        // section 4.8.2: decay with the array for the state that held over
         // the elapsed span (the route was reachable), then increment.
         Self::decay_to_now(entry, &cfg, now_s);
         entry.figure_of_merit += cfg.additive_incr as f64;
         // The figure of merit is a float the whole way down (the
         // decay factors are fractions); rounding it to integers here
         // would discard the fractional part of every decay below the
-        // ceiling — the floor of the FoM model in this crate's
-        // header — so the clamp stays in float space.
+        // ceiling - the floor of the FoM model in this crate's
+        // header - so the clamp stays in float space.
         entry.figure_of_merit = entry.figure_of_merit.min(cfg.upper_limit as f64);
         entry.last_flap_s = now_s;
         entry.flap_count = entry.flap_count.saturating_add(1);
@@ -270,17 +270,17 @@ impl DampingTable {
         suppress
     }
 
-    /// Record a re-announcement (the unreachable → reachable
-    /// transition, RFC 2439 §4.8.3). Returns `true` if the route
+    /// Record a re-announcement (the unreachable -> reachable
+    /// transition, RFC 2439 section 4.8.3). Returns `true` if the route
     /// remains suppressed.
     ///
     /// A route with no damping structure is used and no structure is
-    /// created (§4.8.3 step 1-2). No penalty lands on advertisement
-    /// (§5: "Penalties for instability should only be applied when a
+    /// created (section 4.8.3 step 1-2). No penalty lands on advertisement
+    /// (section 5: "Penalties for instability should only be applied when a
     /// route is removed or replaced and not when a route is added").
     /// A suppressed route whose FoM has decayed below the reuse
-    /// threshold transitions back to unsuppressed here (§4.8.3
-    /// step 3) — the reuse decision is not deferred to the ticker.
+    /// threshold transitions back to unsuppressed here (section 4.8.3
+    /// step 3) - the reuse decision is not deferred to the ticker.
     pub fn on_announce(&mut self, prefix: &Prefix, now_s: u64) -> bool {
         let cfg = self.cfg.clone();
         let Some(entry) = self.inner.get_mut(prefix) else {
@@ -288,7 +288,7 @@ impl DampingTable {
         };
         Self::decay_to_now(entry, &cfg, now_s);
         entry.reachable = true;
-        // §4.8.3 step 3.
+        // section 4.8.3 step 3.
         if !entry.suppressed && entry.figure_of_merit < cfg.suppress_threshold as f64 {
             return false;
         }
@@ -308,13 +308,13 @@ impl DampingTable {
             .unwrap_or(false)
     }
 
-    /// The prefix's current figure of merit (RFC 2439 §4.1.2 — the
+    /// The prefix's current figure of merit (RFC 2439 section 4.1.2 - the
     /// accumulated, decaying flap penalty). `0.0` when the prefix
     /// carries no damping structure (never flapped, or fully
     /// decayed and reaped by [`Self::decay_all`]).
     ///
     /// Read by embedders that export the FoM as advisory data
-    /// — the daemon stamps it onto each imported route under a
+    /// -- the daemon stamps it onto each imported route under a
     /// private attribute tag so the egress path can report it
     /// without another table lock.
     pub fn figure_of_merit(&self, prefix: &Prefix) -> f64 {
@@ -329,12 +329,12 @@ impl DampingTable {
     /// un-suppressed prefixes (so the embedder can re-inject them).
     ///
     /// Entries whose figure of merit has decayed to zero and that are
-    /// not suppressed are reaped: RFC 2439 §4.8.1 treats such a route
+    /// not suppressed are reaped: RFC 2439 section 4.8.1 treats such a route
     /// as one "down long enough that the figure of merit reached zero
-    /// and the damping structure was deleted" — the next transition
+    /// and the damping structure was deleted" - the next transition
     /// allocates a fresh structure instead of reusing the stale one.
     /// Without the reap, every prefix that ever flapped kept its entry
-    /// (the key plus the structure) for the lifetime of the table —
+    /// (the key plus the structure) for the lifetime of the table -
     /// a slow, unbounded growth on a churning view, since the only
     /// removal path was the operator's `forget`.
     pub fn decay_all(&mut self, now_s: u64) -> Vec<Prefix> {
@@ -348,7 +348,7 @@ impl DampingTable {
             }
         }
         // Reap after the decay pass: a fully-decayed entry carries no
-        // state worth keeping (FoM 0, not suppressed — an entry that
+        // state worth keeping (FoM 0, not suppressed - an entry that
         // just reactivated still has 0 < FoM < reuse_threshold and
         // survives with its history).
         self.inner
@@ -367,7 +367,7 @@ impl DampingTable {
     }
 
     /// Decay a single entry to `now_s`, selecting the decay factor by
-    /// the entry's reachability (RFC 2439 §4.2: the half-life "while
+    /// the entry's reachability (RFC 2439 section 4.2: the half-life "while
     /// reachable" applies "whether suppressed or not"; the
     /// unreachable half-life applies while the route is withdrawn).
     fn decay_to_now(entry: &mut DampingEntry, cfg: &DampingConfig, now_s: u64) {
@@ -413,8 +413,8 @@ mod tests {
     fn three_rapid_flaps_suppress() {
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
         // Three flaps in rapid succession (each adds 1000, threshold 2000).
-        // A flap is the reachable → unreachable transition, so each
-        // withdraw needs a re-announce before it (RFC 2439 §5).
+        // A flap is the reachable -> unreachable transition, so each
+        // withdraw needs a re-announce before it (RFC 2439 section 5).
         t.on_withdraw(&p("10.0.0.0/8"), 0);
         t.on_announce(&p("10.0.0.0/8"), 0);
         t.on_withdraw(&p("10.0.0.0/8"), 0);
@@ -426,8 +426,8 @@ mod tests {
 
     #[test]
     fn duplicate_withdraw_is_not_a_flap() {
-        // RFC 2439 §5: a penalty lands "when a route is removed or
-        // replaced" — a withdraw for a route already removed is not
+        // RFC 2439 section 5: a penalty lands "when a route is removed or
+        // replaced" - a withdraw for a route already removed is not
         // a transition and must not re-penalize (an Adj-RIB-In
         // duplicate withdraw, a re-fed session).
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
@@ -452,10 +452,10 @@ mod tests {
     #[test]
     fn a_withdraw_keeps_the_fractional_part_of_the_decay() {
         // The figure of merit is a float the whole way down: one
-        // decay interval leaves 1000 × 0.977160 = 977.16, and the
+        // decay interval leaves 1000 x 0.977160 = 977.16, and the
         // next withdraw adds 1000 onto that. Clamping through an
         // integer cast would floor every below-ceiling figure by up
-        // to one — the FoM model in the crate header says float.
+        // to one - the FoM model in the crate header says float.
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
         t.on_withdraw(&p("10.0.0.0/8"), 0);
         // One interval of the withdrawn decay rate.
@@ -479,7 +479,7 @@ mod tests {
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
         // Three rapid flaps to suppress, then the route is re-announced
         // (reachable) and the ticker decays the FoM at the reachable
-        // rate (RFC 2439 §4.2: "reduced by half if the route is
+        // rate (RFC 2439 section 4.2: "reduced by half if the route is
         // considered reachable (whether suppressed or not)").
         t.on_withdraw(&p("10.0.0.0/8"), 0);
         t.on_announce(&p("10.0.0.0/8"), 0);
@@ -544,7 +544,7 @@ mod tests {
         // The new increment applies: a 4th flap adds 500, not 1000
         // (FoM was 3000 at t=0; no decay in between). The entry was
         // left unreachable by the 3rd flap, so the re-announce that
-        // opens the 4th flap costs nothing (§4.8.3).
+        // opens the 4th flap costs nothing (section 4.8.3).
         let fom_before = entry.figure_of_merit;
         t.on_announce(&p("10.0.0.0/8"), 0);
         t.on_withdraw(&p("10.0.0.0/8"), 0);
@@ -603,17 +603,17 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // Audit H65 batch: RFC 2439 §4.8 semantics — no announce penalty, no
+    // Audit H65 batch: RFC 2439 section 4.8 semantics - no announce penalty, no
     // entry on first announcement, reuse on announcement, decay keyed on
     // reachability, flaps counted per withdraw.
     // -----------------------------------------------------------------------
 
     #[test]
     fn first_announcement_creates_no_entry_and_costs_nothing() {
-        // RFC 2439 §4.8.1/§4.8.3: "if there is no damping structure,
-        // ... don't create a new damping structure ... use the route",
-        // and §5: "Penalties for instability should only be applied
-        // when a route is removed or replaced and not when a route is
+        // RFC 2439 section 4.8.1/section 4.8.3: "if there is no damping
+        // structure, ... don't create a new damping structure ... use the
+        // route", and section 5: "Penalties for instability should only be
+        // applied when a route is removed or replaced and not when a route is
         // added."
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
         assert!(!t.on_announce(&p("203.0.113.0/24"), 0));
@@ -624,7 +624,7 @@ mod tests {
     #[test]
     fn re_announcement_adds_no_penalty() {
         // One flap (withdraw + re-announce): the FoM must be exactly
-        // the withdraw penalty afterwards — the pre-correction code
+        // the withdraw penalty afterwards - the pre-correction code
         // added `reuse * (1 - decay_withdrawn)` on every announce.
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
         t.on_withdraw(&p("198.51.100.0/24"), 0);
@@ -640,7 +640,7 @@ mod tests {
 
     #[test]
     fn suppressed_route_reuses_on_announcement_below_reuse() {
-        // RFC 2439 §4.8.3 step 3: "if (suppressed and
+        // RFC 2439 section 4.8.3 step 3: "if (suppressed and
         // figure-of-merit < reuse) { set state to not suppressed ...
         // use the route }". Suppress the prefix, let the FoM decay
         // below reuse while the peer stays quiet, then announce: the
@@ -669,9 +669,9 @@ mod tests {
 
     #[test]
     fn decay_uses_the_reachable_factor_while_suppressed() {
-        // RFC 2439 §4.2: the reachable half-life applies "whether
+        // RFC 2439 section 4.2: the reachable half-life applies "whether
         // suppressed or not". A suppressed but re-announced route must
-        // decay at the ACTIVE factor — the pre-correction code keyed
+        // decay at the ACTIVE factor - the pre-correction code keyed
         // the factor on the suppression flag, shrinking a 15-minute
         // half-life to 30 seconds and making suppression collapse in
         // a few ticks.
@@ -698,7 +698,7 @@ mod tests {
     #[test]
     fn withdrawn_route_decays_at_the_unreachable_factor() {
         // A route that flapped and stayed withdrawn decays at the
-        // unreachable rate (§4.2 decay-ng).
+        // unreachable rate (section 4.2 decay-ng).
         let mut t = DampingTable::new(DampingConfig {
             decay_factor_active: 0.9,
             decay_factor_withdrawn: 0.5,
@@ -780,7 +780,7 @@ mod reap_tests {
 
     #[test]
     fn decay_all_reaps_fully_decayed_unsuppressed_entries() {
-        // RFC 2439 §4.8.1: a route "down long enough that the figure
+        // RFC 2439 section 4.8.1: a route "down long enough that the figure
         // of merit reached zero" has its damping structure deleted and
         // is treated as a new route on the next transition. One flap
         // (FoM 1000), then enough intervals for the withdrawn decay
@@ -801,7 +801,7 @@ mod reap_tests {
         assert_eq!(
             t.entries().count(),
             0,
-            "a fully-decayed entry is reaped (RFC 2439 §4.8.1)"
+            "a fully-decayed entry is reaped (RFC 2439 section 4.8.1)"
         );
         // The prefix is gone but behaves as a new route: the next
         // withdraw allocates a fresh structure with one penalty.
@@ -813,7 +813,7 @@ mod reap_tests {
 
     #[test]
     fn decay_all_keeps_entries_that_still_carry_history() {
-        // A route with FoM still above zero keeps its structure — the
+        // A route with FoM still above zero keeps its structure - the
         // history (flap count, remaining penalty) survives.
         let mut t = DampingTable::new(DampingConfig {
             decay_factor_active: 0.9,
@@ -832,7 +832,7 @@ mod reap_tests {
         assert_eq!(entry.flap_count, 3, "the live history survives the reap");
         assert!(entry.figure_of_merit > 0.0);
         // A suppressed entry keeps its structure even at the moment
-        // its FoM crosses the reuse threshold — the caller re-injects
+        // its FoM crosses the reuse threshold - the caller re-injects
         // it from the returned list.
         let reactivated = t.decay_all(30 * 40);
         assert!(

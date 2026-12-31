@@ -4,22 +4,22 @@
 # enabled through `graceful-restart helper enable`) retains lr's
 # adjacencies and LSAs across the restart.
 #
-#   netns r1: lr-daemon 1.1.1.1 — veth0 fd00:10::1/64 + fd00:20::1/64
-#        ↑↓ OSPFv3 multicast (ff02::5), link-local sources, p2p network
-#   netns r2: FRR zebra + ospf6d 2.2.2.2 — veth1 fd00:10::2/64 + fd00:30::1/64
+#   netns r1: lr-daemon 1.1.1.1 - veth0 fd00:10::1/64 + fd00:20::1/64
+#        <-> OSPFv3 multicast (ff02::5), link-local sources, p2p network
+#   netns r2: FRR zebra + ospf6d 2.2.2.2 - veth1 fd00:10::2/64 + fd00:30::1/64
 #
 # Success criteria:
 #   1. Full adjacency both ways + both stub nets propagated.
-#   2. SIGTERM lr → graceful shutdown floods the v3 Grace-LSAs
-#      (LS type 0x000b, LS ID = the Interface ID, TLVs 1+2) →
+#   2. SIGTERM lr -> graceful shutdown floods the v3 Grace-LSAs
+#      (LS type 0x000b, LS ID = the Interface ID, TLVs 1+2) ->
 #      ospf6d enters helper mode ("Number of Active neighbours in
 #      graceful restart: 1" in `show ipv6 ospf6 graceful-restart
 #      helper`).
-#   3. lr silent past ospf6d's dead interval → ospf6d STILL carries
-#      lr's fd00:20::/64 (the helper retention — FRR resets the
+#   3. lr silent past ospf6d's dead interval -> ospf6d STILL carries
+#      lr's fd00:20::/64 (the helper retention - FRR resets the
 #      neighbour's inactivity timer while helping).
-#   4. lr restarts (grace state file found) → recovery: DB exchange
-#      against the helper, adjacency Full again, Grace-LSA flush →
+#   4. lr restarts (grace state file found) -> recovery: DB exchange
+#      against the helper, adjacency Full again, Grace-LSA flush ->
 #      ospf6d exits helper mode ("Last Helper exit Reason :
 #      Completed") and the route never left its table.
 #
@@ -41,7 +41,7 @@ command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not ins
 command -v unshare >/dev/null 2>&1 || { echo "SKIP: unshare (util-linux) not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -297,7 +297,7 @@ wait_log "$OUT/r1.log" "graceful shutdown complete" 15
 sleep 1
 # The per-neighbour detail lines are the stable surface across FRR
 # versions ("Routerid : <id>" for every active helper; the JSON keys
-# differ between releases — FRR 8.1 spells them differently and has no
+# differ between releases - FRR 8.1 spells them differently and has no
 # activeRestarterCnt at all).
 helper_view=""
 for i in $(seq 1 40); do
@@ -331,7 +331,7 @@ printf '%s\n' "$helper_still" | grep -qF 'Routerid : 1.1.1.1' || {
     printf '%s\n' "$helper_still"
     exit 1
 }
-echo "PASS: helper retention — fd00:20::/64 still in ospf6d's table"
+echo "PASS: helper retention - fd00:20::/64 still in ospf6d's table"
 
 echo "== restarting lr: recovery against the FRR helper (RFC 5187 2.2) =="
 nsenter -t "$R1" -n "$BIN" --log-target rib=debug --log-target osroute=debug --protocol ospf --ospf-version 3 --router-id 1.1.1.1 \
@@ -343,7 +343,7 @@ LR_PID=$!
 disown "$LR_PID"
 wait_log "$OUT/r1b.log" "graceful restart recovery started" 10
 wait_log "$OUT/r1b.log" "ospf3 neighbor 2.2.2.2 Full (area" 30
-wait_log "$OUT/r1b.log" "recovery ended — all adjacencies re-established" 30
+wait_log "$OUT/r1b.log" "recovery ended - all adjacencies re-established" 30
 echo "PASS: lr's recovery re-established the adjacency through the helper"
 # ospf6d must have left helper mode on the flush (the plain-text
 # exit-reason line is byte-identical from FRR 8.1 through 10.3).

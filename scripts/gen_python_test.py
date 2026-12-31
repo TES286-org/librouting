@@ -8,7 +8,7 @@ easy to get wrong mechanically:
 - a handle-returning entry point wraps its return with the owning
   `__wrap__` exactly when the C side hands over ownership;
 - a borrowed return (the C side keeps ownership) wraps with
-  `__wrap_borrowed__`, whose `__del__` does not free the handle —
+  `__wrap_borrowed__`, whose `__del__` does not free the handle -
   otherwise the RAII teardown would free a handle the owner still
   holds and free it a second time on the owner's own free;
 - every generated class carries the `_owns` slot, the borrowing
@@ -176,7 +176,7 @@ def test_class_free_resolves_the_destroy_spelling():
     )
     assert "_lib.lr_osroute_destroy(self._ptr)" in text, text
     assert "def free(self)" in text, text
-    # The verb method disappears — it IS the free function now, and a
+    # The verb method disappears - it IS the free function now, and a
     # second spelling would free twice.
     assert text.count("_lib.lr_osroute_destroy(self._ptr)") == 1, text
 
@@ -242,7 +242,7 @@ def test_every_session_config_chainer_is_registered_borrowed():
     """Invariant stronger than the render check: EVERY
     `lr_session_config_with_*` entry point in the ABI is a
     same-handle chainer (the Rust implementation returns the receiver),
-    so each one must be registered in BORROWED_RETURNS — an unregistered
+    so each one must be registered in BORROWED_RETURNS - an unregistered
     chainer wraps owning and double-frees the receiver's handle once
     both wrappers are collected."""
     _reset_globals()

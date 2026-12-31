@@ -1,13 +1,13 @@
 //! End-to-end tests for the cross-protocol redistribution engine.
 //!
 //! The redistribution engine bridges routes between protocols:
-//! - BGP → OSPF (via type-5 AS-external LSAs)
-//! - OSPF → BGP (re-originated as locally originated BGP routes)
-//! - Babel → BGP
+//! - BGP -> OSPF (via type-5 AS-external LSAs)
+//! - OSPF -> BGP (re-originated as locally originated BGP routes)
+//! - Babel -> BGP
 //! - Metric policy (inherit / fixed / add)
 //! - Prefix-list filtering
 //!
-//! These tests use the in-process byte pump — the same pattern as
+//! These tests use the in-process byte pump - the same pattern as
 //! `route_propagation.rs` and `bgp_session_modes.rs`.
 
 use lr_core::addr::{Asn, IpAddr, Prefix, RouterId};
@@ -44,11 +44,11 @@ const V4_A: RouterId = RouterId::from_v4([10, 0, 0, 1]);
 const V4_B: RouterId = RouterId::from_v4([10, 0, 0, 2]);
 
 // ===========================================================================
-// BGP → BGP redistribution (re-originate)
+// BGP -> BGP redistribution (re-originate)
 // ===========================================================================
 
 /// A pipe from BGP to BGP re-originates learned routes as locally
-/// originated. This is the simplest case — the route's protocol stays
+/// originated. This is the simplest case - the route's protocol stays
 /// BGP, but `origin.proto` becomes 2 (locally originated).
 #[test]
 fn bgp_to_bgp_redistribution_re_originates() {
@@ -70,7 +70,7 @@ fn bgp_to_bgp_redistribution_re_originates() {
     b.start_session(hb).unwrap();
     pump(&mut a, ha, &mut b, hb);
 
-    // Add a BGP → BGP pipe before the route arrives.
+    // Add a BGP -> BGP pipe before the route arrives.
     a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Bgp));
 
     // B originates a route; A learns it via BGP.
@@ -100,7 +100,7 @@ fn bgp_to_bgp_redistribution_re_originates() {
 // Metric policy: fixed
 // ===========================================================================
 
-/// A BGP → BGP pipe with `MetricPolicy::Fixed(100)` overrides the
+/// A BGP -> BGP pipe with `MetricPolicy::Fixed(100)` overrides the
 /// route's metric to 100.
 #[test]
 fn redistribution_fixed_metric() {
@@ -145,7 +145,7 @@ fn redistribution_fixed_metric() {
 // Prefix-list filter
 // ===========================================================================
 
-/// A BGP → BGP pipe with an allow-list only redistributes matching
+/// A BGP -> BGP pipe with an allow-list only redistributes matching
 /// prefixes. Non-matching prefixes pass through unchanged.
 #[test]
 fn redistribution_prefix_filter() {
@@ -314,7 +314,7 @@ fn redistribution_add_metric() {
     let snap = a.rib_snapshot();
     assert_eq!(snap.len(), 1);
     // The source metric for a locally originated route with empty AS_PATH
-    // is 1 (AS_PATH length); Add(50) → metric = 51.
+    // is 1 (AS_PATH length); Add(50) -> metric = 51.
     assert_eq!(snap[0].preference.metric, 51, "metric must be 1 + 50 = 51");
 }
 
@@ -322,7 +322,7 @@ fn redistribution_add_metric() {
 // IPv6 redistribution
 // ===========================================================================
 
-/// BGP → BGP redistribution works for IPv6 prefixes too.
+/// BGP -> BGP redistribution works for IPv6 prefixes too.
 #[test]
 fn redistribution_ipv6() {
     let mut a = DefaultRouter::new();
@@ -378,11 +378,11 @@ fn redistribution_ipv6() {
 }
 
 // ===========================================================================
-// Tag propagation: pipe.tag → redistributed route's tag slot
+// Tag propagation: pipe.tag -> redistributed route's tag slot
 // ===========================================================================
 
-/// A BGP → BGP pipe with `with_tag(N)` propagates N to the redistributed
-/// BGP route's `tag` slot. The route struct carries the tag verbatim —
+/// A BGP -> BGP pipe with `with_tag(N)` propagates N to the redistributed
+/// BGP route's `tag` slot. The route struct carries the tag verbatim -
 /// a BGP `bgp.tag` filter-DSL accessor does not yet exist, so the value
 /// is only observable via the route struct today (embedders reading the
 /// Loc-RIB programmatically). Mirrors how the OSPF paths feed `pipe.tag`
@@ -427,7 +427,7 @@ fn bgp_to_bgp_redistribution_applies_nonzero_tag() {
 }
 
 /// `pipe.tag == 0` collapses to `None` on the redistributed BGP route.
-/// This keeps the absence-of-tag and tag-zero cases distinct — an OSPF
+/// This keeps the absence-of-tag and tag-zero cases distinct - an OSPF
 /// route with no `route_tag` reads as `defined(ospf.tag) == false`, the
 /// same shape the BGP side adopts here.
 #[test]
@@ -450,7 +450,7 @@ fn bgp_to_bgp_redistribution_zero_tag_collapses_to_none() {
     b.start_session(hb).unwrap();
     pump(&mut a, ha, &mut b, hb);
 
-    // Default-constructed pipe carries `tag = 0` — the same shape
+    // Default-constructed pipe carries `tag = 0` - the same shape
     // `with_tag(0)` would produce.
     a.add_redistribution_pipe(RedistributionPipe::new(Protocol::Bgp, Protocol::Bgp));
 
@@ -469,11 +469,11 @@ fn bgp_to_bgp_redistribution_zero_tag_collapses_to_none() {
 }
 
 // ===========================================================================
-// BGP → OSPF withdrawal propagation (RFC 2328 §12.4.3)
+// BGP -> OSPF withdrawal propagation (RFC 2328 section 12.4.3)
 // ===========================================================================
 
 /// One BGP feed peer plus one OSPF area on the redistributing router
-/// (`rid`, area 0) — the minimum a `bgp -> ospf` pipe needs to originate
+/// (`rid`, area 0) - the minimum a `bgp -> ospf` pipe needs to originate
 /// a type-5 into an LSDB. Returns `(feed router, feed session handle,
 /// redistributing session handle)`; the caller drives both routers.
 fn ospf_redistribution_topology(
@@ -502,7 +502,7 @@ fn ospf_redistribution_topology(
 }
 
 /// The type-5 AS-external LSA one of these tests' routers originates
-/// for `203.0.113.0/24` — present while the pipe's source route holds,
+/// for `203.0.113.0/24` - present while the pipe's source route holds,
 /// absent once the withdrawal flushes it.
 fn type5_lsa(r: &DefaultRouter, rid: u32) -> Option<lr_ospf::lsa::Lsa> {
     let net = u32::from_be_bytes([203, 0, 113, 0]);
@@ -511,8 +511,8 @@ fn type5_lsa(r: &DefaultRouter, rid: u32) -> Option<lr_ospf::lsa::Lsa> {
 
 /// When the BGP route a `bgp -> ospf` pipe redistributed disappears,
 /// the type-5 AS-external LSA the pipe originated is withdrawn from
-/// the OSPF LSDB — the LSA must not outlive the route that fed the
-/// pipe (RFC 2328 §12.4.3: the externals a router advertises are the
+/// the OSPF LSDB - the LSA must not outlive the route that fed the
+/// pipe (RFC 2328 section 12.4.3: the externals a router advertises are the
 /// externals its redistribution sources hold).
 #[test]
 fn bgp_to_ospf_withdrawal_flushes_the_type5() {
@@ -584,7 +584,7 @@ fn removing_an_ospf_target_pipe_flushes_the_type5() {
 /// A type-5 fed by a *different* source protocol outlives one source's
 /// disappearance: with `bgp -> ospf` and `static -> ospf` pipes on the
 /// same prefix, the BGP route's withdrawal re-ranks the static and the
-/// reselect re-feeds it through its own pipe — the LSA stays (with the
+/// reselect re-feeds it through its own pipe - the LSA stays (with the
 /// static's metric), the same attribution discipline the BGP copies
 /// follow.
 #[test]
@@ -613,7 +613,7 @@ fn a_static_fed_type5_survives_a_bgp_withdrawal() {
     assert!(type5_lsa(&a, RID).is_some());
 
     // B withdraws the BGP route: the static survives, re-ranks and
-    // re-feeds its own pipe — the type-5 must still stand.
+    // re-feeds its own pipe - the type-5 must still stand.
     b.unoriginate(&key);
     pump(&mut a, ha, &mut b, hb);
     assert!(
@@ -627,7 +627,7 @@ fn a_static_fed_type5_survives_a_bgp_withdrawal() {
 /// because the stale scan reads the entry's plane (a v4 prefix rides
 /// the v2 external plane, a v6 one the v3 plane) and not just its
 /// source protocol. The source-only filter flushed both planes'
-/// entries whenever the removed pipe's source matched — the v6
+/// entries whenever the removed pipe's source matched - the v6
 /// external went with it even though its own pipe stayed configured.
 #[test]
 fn removing_a_v2_pipe_spares_the_v3_fed_externals() {
@@ -705,8 +705,8 @@ fn removing_a_v2_pipe_spares_the_v3_fed_externals() {
     );
 }
 
-/// A route originated after a pipe was configured — with no peer path
-/// competing for the key — still reaches the pipe: the origination
+/// A route originated after a pipe was configured - with no peer path
+/// competing for the key - still reaches the pipe: the origination
 /// fast path runs the same redistribution pass the decision process
 /// runs (the daemon's `--network` on a fresh daemon takes exactly this
 /// path, and before the fix the route sat in the Loc-RIB without ever

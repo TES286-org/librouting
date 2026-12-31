@@ -5,12 +5,12 @@
 //! daemon to its own loopback alias (BIRD's `bgp_test` harness and
 //! every `tests/interop` two-daemon lab do this): the peer listens on
 //! 127.0.0.2, the dialer connects there, and Linux sources the dial
-//! from 127.0.0.1 — the loopback interface's primary address. The
+//! from 127.0.0.1 - the loopback interface's primary address. The
 //! self-connect guard exists for the opposite shape (a non-loopback
 //! destination whose SYN the kernel delivered to the daemon's own
 //! listener via loopback), but its destination test used to demand
 //! exactly 127.0.0.1, so every alias peer was refused as a
-//! self-connect with a doubling backoff — the session could never
+//! self-connect with a doubling backoff - the session could never
 //! establish. This test pins the fixed rule: a loopback destination is
 //! a peer, whatever address inside 127/8 (or ::1) the kernel picked as
 //! the source.
@@ -103,13 +103,13 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 /// A peer listening on the loopback alias 127.0.0.2 is a real peer:
 /// the dialer (whose kernel-chosen source is 127.0.0.1) must run the
 /// BGP OPEN exchange, not the self-connect abort. The dialer sets no
-/// `--local-address`, so the source is whatever the kernel picks —
+/// `--local-address`, so the source is whatever the kernel picks -
 /// exactly the shape the guard used to refuse.
 #[test]
 fn loopback_alias_peer_session_establishes() {
     // Linux treats the whole 127/8 as local: a bind inside it needs
     // no privileges and no address assignment. macOS and the BSDs
-    // only bind addresses assigned to the loopback interface — a
+    // only bind addresses assigned to the loopback interface - a
     // 127.0.0.2 bind fails with EADDRNOTAVAIL until an operator adds
     // the alias (`ifconfig lo0 alias 127.0.0.2`). The lab topology
     // this test pins is exactly the aliased shape, so the test runs
@@ -162,8 +162,8 @@ fn loopback_alias_peer_session_establishes() {
     );
 
     // The session must come up on both sides.
-    let a_log = wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    let a_log = wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
 
     // And the guard must never have fired: the dialer's log shows the
     // outbound TCP line and no self-connect abort.

@@ -1,8 +1,8 @@
 //! End-to-end route propagation tests over the full stack:
-//! codec → FSM → Adj-RIB-In → decision → Loc-RIB → egress → wire.
+//! codec -> FSM -> Adj-RIB-In -> decision -> Loc-RIB -> egress -> wire.
 //!
 //! The harness wires two (or three) `DefaultRouter`s together with a
-//! synchronous byte pump — the same byte-stream contract an embedder uses
+//! synchronous byte pump - the same byte-stream contract an embedder uses
 //! with real TCP sockets (see `tcp_smoke.rs` for the socket variant).
 
 use lr_core::addr::{Asn, IpAddr, Prefix, RouterId};
@@ -77,7 +77,7 @@ fn ebgp_route_propagates_end_to_end() {
         Prefix::new_v4([203, 0, 113, 0], 24),
         Some(IpAddr::V4([192, 0, 2, 1])),
     );
-    // Pump A → B (the UPDATE) and back (nothing expected).
+    // Pump A -> B (the UPDATE) and back (nothing expected).
     pump(&mut a, ha, &mut b, hb);
 
     let snapshot = b.rib_snapshot();
@@ -185,7 +185,7 @@ fn ebgp_transit_three_routers() {
     assert_eq!(path.as_sequence(), vec![Asn(64513), Asn(64512)]);
 }
 
-/// Import hook that drops a specific prefix — the route never reaches
+/// Import hook that drops a specific prefix - the route never reaches
 /// B's Loc-RIB.
 #[test]
 fn import_hook_filters_route() {
@@ -225,7 +225,7 @@ fn import_hook_filters_route() {
     );
 }
 
-/// Export hook that rewrites the community — B sees the modified attribute.
+/// Export hook that rewrites the community - B sees the modified attribute.
 #[test]
 fn export_hook_rewrites_route() {
     use lr_bgp::path::{AttrType, PathAttrFlags, PathAttribute};
@@ -275,7 +275,7 @@ fn export_hook_rewrites_route() {
 }
 
 /// Safety net: a route whose AS_PATH already contains B's AS is rejected
-/// (classic loop prevention, RFC 4271 §9.1.2.2).
+/// (classic loop prevention, RFC 4271 section 9.1.2.2).
 #[test]
 fn safety_net_rejects_as_loop() {
     let (mut a, mut b, ha, hb) = ebgp_pair();
@@ -284,7 +284,7 @@ fn safety_net_rejects_as_loop() {
 
     // Originate on A, but pre-poison the AS path with B's AS by crafting the
     // route via a second session. Simpler: A advertises a route it learned
-    // "from B" — modelled by injecting a route whose path contains 64513.
+    // "from B" - modelled by injecting a route whose path contains 64513.
     // We do that by hand-crafting the originate attributes:
     let key = {
         use lr_bgp::path::{AsPath, AttrType, PathAttrFlags, PathAttribute, PathAttributes};
@@ -323,7 +323,7 @@ fn safety_net_rejects_as_loop() {
         prefix
     };
     let _ = key;
-    // No further pumping needed — the bytes went directly to B.
+    // No further pumping needed - the bytes went directly to B.
     assert!(
         b.rib_snapshot().is_empty(),
         "B must reject a route containing its own AS"
@@ -438,7 +438,7 @@ fn hold_timer_expiry_resets_session() {
     a.tick(lr_core::time::Instant(200_000));
     let out = a.drain_output(ha);
     // The output stream may contain a queued KEEPALIVE followed by the
-    // NOTIFICATION — scan complete frames for a type-3 message.
+    // NOTIFICATION - scan complete frames for a type-3 message.
     let mut saw_notification = false;
     let mut i = 0usize;
     while i + 19 <= out.len() {
@@ -463,8 +463,8 @@ fn hold_timer_expiry_resets_session() {
 }
 
 // ===========================================================================
-// Best-path step 8 (lr's tiebreak past the RFC 4271 §9.1.2.2
-// (a)-(g) list) — daemon wiring
+// Best-path step 8 (lr's tiebreak past the RFC 4271 section 9.1.2.2
+// (a)-(g) list) - daemon wiring
 // ===========================================================================
 
 /// `SessionConfig::with_peer_address` propagates the peer transport
@@ -472,8 +472,8 @@ fn hold_timer_expiry_resets_session() {
 /// address onto every route learned from the session under the private
 /// `LrPeerSourceAddress` attribute tag at `BgpAction::InstallRoute`
 /// time. The best-path comparator's step 8 (lr's tiebreak past the
-/// RFC 4271 §9.1.2.2 (a)-(g) list) then compares the route's
-/// `next_hop` to the peer source — a route whose NEXT_HOP matches its
+/// RFC 4271 section 9.1.2.2 (a)-(g) list) then compares the route's
+/// `next_hop` to the peer source - a route whose NEXT_HOP matches its
 /// peer source is the route the peer originated (IGP cost zero by
 /// construction).
 ///
@@ -507,8 +507,8 @@ fn learned_route_carries_peer_source_address_matching_next_hop() {
     let _ = a.poll_events();
     let _ = b.poll_events();
 
-    // A originates a route with NEXT_HOP = 192.0.2.1 — its own
-    // transport source — so the route is "originated by A". A's
+    // A originates a route with NEXT_HOP = 192.0.2.1 - its own
+    // transport source - so the route is "originated by A". A's
     // egress rewrites the next-hop to its local_address per
     // next-hop-self, so B sees NEXT_HOP = 192.0.2.1.
     a.originate(
@@ -536,7 +536,7 @@ fn learned_route_carries_peer_source_address_matching_next_hop() {
         "LrPeerSourceAddress tag is physically present"
     );
     // Step 8 fires for the matched path: the comparator's step 8 sees
-    // `next_hop == peer_source_address` — the route's matched-flag is
+    // `next_hop == peer_source_address` - the route's matched-flag is
     // true, so it wins over a hypothetical unmatched competitor. The
     // test pins that the daemon's wiring stamps the attribute; the
     // comparator-level behavior is pinned separately in
@@ -544,7 +544,7 @@ fn learned_route_carries_peer_source_address_matching_next_hop() {
 }
 
 /// Without `with_peer_address`, the router instance does not stamp the
-/// `LrPeerSourceAddress` tag — the comparator's step 8 then ties
+/// `LrPeerSourceAddress` tag - the comparator's step 8 then ties
 /// through to the remaining tiebreakers (no route has a match). This
 /// pins the wire shape: the tag is opt-in via `SessionConfig`.
 #[test]
@@ -582,7 +582,7 @@ fn learned_route_without_peer_address_carries_no_tag() {
     assert_eq!(
         attrs.peer_source_address(),
         None,
-        "no with_peer_address call → no LrPeerSourceAddress tag"
+        "no with_peer_address call -> no LrPeerSourceAddress tag"
     );
     assert!(
         !attrs.has_peer_source_address(),

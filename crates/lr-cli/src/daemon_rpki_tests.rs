@@ -89,7 +89,7 @@ fn reconnect_backoff_retains_unexpired_cache_roas() {
 
 /// Build an `RpkiLoop` with a connected control channel (the
 /// `disconnected_state` helper drops the sender, so `try_recv`
-/// returns `Err(Disconnected)` — fine for the backoff tests but
+/// returns `Err(Disconnected)` - fine for the backoff tests but
 /// not for the shutdown tests, which need to actually push a
 /// `RpkiCommand` through the channel).
 fn state_with_channel(age: Duration) -> (RpkiLoop, Sender<RpkiCommand>) {
@@ -164,7 +164,7 @@ fn shutdown_command_drains_as_control_stop() {
 fn shutdown_clears_rtr_roas_preserves_static_drops_transport_and_latches_stopped() {
     let (mut state, tx) = state_with_channel(Duration::from_secs(0));
     // Pretend the transport is up (the reload path can fire while a
-    // sync is in flight — the loop drops the stream on the floor
+    // sync is in flight - the loop drops the stream on the floor
     // inside `handle_shutdown`).
     let stream = TcpStream::connect("127.0.0.1:1").ok();
     state.stream = stream;
@@ -220,7 +220,7 @@ fn shutdown_during_read_burst_exits_the_loop() {
     let (mut state, tx) = state_with_channel(Duration::from_secs(0));
     tx.send(RpkiCommand::Shutdown).unwrap();
     // No stream installed: `read_available` returns false on the
-    // first iteration when self.stream is None — but the control
+    // first iteration when self.stream is None - but the control
     // drain runs first and consumes the Shutdown.
     let cont = state.read_available();
     assert!(
@@ -254,7 +254,7 @@ fn shutdown_during_backoff_exits_the_backoff() {
 fn handle_shutdown_idempotent_on_repeated_calls() {
     // A second SIGHUP after the cache was already removed must not
     // panic (the channel still has the receiver alive until the
-    // loop exits — but `handle_shutdown` is safe to call twice).
+    // loop exits - but `handle_shutdown` is safe to call twice).
     let (mut state, _) = state_with_channel(Duration::from_secs(0));
     state.handle_shutdown();
     let first_status_phase = state.status.lock().unwrap().phase;
@@ -270,7 +270,7 @@ fn rpki_handle_shutdown_sends_command_and_returns_log_line() {
     // Construct a handle directly so we do not have to spawn a
     // thread: `RpkiHandle::shutdown` only needs to push a
     // `RpkiCommand::Shutdown` into the channel and return the log
-    // line. The receiver is dropped unused — the unit test asserts
+    // line. The receiver is dropped unused - the unit test asserts
     // the message arrived and the channel state after.
     let (tx, rx) = mpsc::channel();
     let handle = RpkiHandle {

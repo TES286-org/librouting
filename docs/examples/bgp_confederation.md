@@ -68,11 +68,11 @@ Two behaviours to know before you rely on confederations:
 
 - `AsPath::prepend` always prepends into an `AS_SEQUENCE` segment. Use
   [`AsPath::prepend_confed`](../../crates/lr-bgp/src/path/as_path.rs)
-  when you need an `AS_CONFED_SEQUENCE` hop (RFC 5065 §4.1(b)): an
+  when you need an `AS_CONFED_SEQUENCE` hop (RFC 5065 section 4.1(b)): an
   existing leftmost `AS_CONFED_SEQUENCE` is extended in place so the
   path keeps one confed segment.
 - `BgpPeer::advertise` re-encodes the AS_PATH it was handed and applies
-  the full RFC 5065 §4.1(b)/(c)(1)/(5) rules:
+  the full RFC 5065 section 4.1(b)/(c)(1)/(5) rules:
   when advertising into a confederation-internal peer the local AS is
   prepended as an `AS_CONFED_SEQUENCE`; when advertising to a peer
   outside the confederation every `AS_CONFED_*` segment is stripped
@@ -82,7 +82,7 @@ Two behaviours to know before you rely on confederations:
   BIRD and FRR.
 
 Confederation segments are **not** counted in the AS_PATH length by
-default, per RFC 5065 §5.3(3). To opt into FRR's
+default, per RFC 5065 section 5.3(3). To opt into FRR's
 `bgp bestpath as-path confed` behaviour, set
 `BestPathConfig::count_confed_in_path_len = true`; the comparator then
 uses `AsPath::length_with_confed`.
@@ -103,7 +103,7 @@ is also what RFC 8212's deny-in/deny-out default keys off.
 
 ## Reference
 
-- RFC 6793 — BGP Support for Four-Octet AS Number Space (confederations)
-- RFC 5065 §5.3 — AS_PATH length rules
-- [`bgp_route_reflector.md`](bgp_route_reflector.md) — iBGP without
+- RFC 6793 - BGP Support for Four-Octet AS Number Space (confederations)
+- RFC 5065 section 5.3 - AS_PATH length rules
+- [`bgp_route_reflector.md`](bgp_route_reflector.md) - iBGP without
   sub-ASes

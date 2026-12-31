@@ -41,11 +41,11 @@ Every mutating call takes `&mut self`, so one thread drives the router.
 refresh and MaxAge removal, and Babel garbage collection all happen
 there. `close_session` and `shutdown_session` end a session gracefully;
 `remove_session` drops it. `requeue_events` puts events back if a consumer
-must stop early — the daemon uses it when a downstream channel is full.
+must stop early - the daemon uses it when a downstream channel is full.
 
 A BGP feed error propagates out of `feed_input`. The OSPF and Babel
-paths cannot resynchronize after a broken frame — neither RFC 2328/5340
-nor RFC 8966 defines a restart marker — so a decode failure drops the
+paths cannot resynchronize after a broken frame - neither RFC 2328/5340
+nor RFC 8966 defines a restart marker - so a decode failure drops the
 rest of that batch and returns `Ok(())`: the session's error stats take
 `SessionErrorKind::ParseError` and `poll_events` yields a `Log` event
 naming the session and the parse error.
@@ -118,7 +118,7 @@ let paths: Vec<lr_core::rib::Route> = r.rib_paths_snapshot(); // Add-Path
 
 `session_summaries` is the data plane behind the daemon's `sessions`
 command and the FFI's `lr_router_sessions_dump`; `rib_snapshot` backs
-the route dumps. Both are read-only views — the snapshots are owned
+the route dumps. Both are read-only views - the snapshots are owned
 copies cloned out of the Loc-RIB's per-family shard locks, so a caller
 never holds a borrow of router internals. For the same reason the
 router hands out the RIB itself:
@@ -127,12 +127,12 @@ router hands out the RIB itself:
 let rib: std::sync::Arc<lr_rib::LocRib> = r.rib_handle();
 // Reads take the per-family shard locks, never the router's RwLock.
 for route in rib.iter_best() {
-    // …
+    // ...
 }
 ```
 
 Embedders running the RIB next to a busy writer share the handle the
-same way the daemon's runtime API and metrics endpoint do — an IPv6
+same way the daemon's runtime API and metrics endpoint do - an IPv6
 walk never waits for an IPv4 writer.
 
 `snapshot_paths()` returns the owned whole-table path snapshot that
@@ -148,8 +148,8 @@ route of every key more specific than a covering prefix, and
 `has_more_specific(prefix, family)` answers that question at the first
 match. `Prefix::network()` and `Prefix::last_address()` (lr-core)
 bracket the covered address range the walk descends into. For the
-exact-prefix query — the shape behind the runtime API's
-`routes <prefix>` and `show route <prefix>` —
+exact-prefix query - the shape behind the runtime API's
+`routes <prefix>` and `show route <prefix>` -
 `sets_for_prefix(prefix)` returns every ranked set that names the
 prefix (source-specific keys and every family included) and
 `paths_for_prefix(prefix)` its paths, each through one range seek per
@@ -158,7 +158,7 @@ family shard rather than a table walk.
 For counting, the shards keep running per-protocol totals beside the
 map: `len()` and `paths_len()` answer in O(families), and
 `len_by_protocol()` / `paths_len_by_protocol()` group the keys /
-paths by the BIRD-style protocol name without walking the table —
+paths by the BIRD-style protocol name without walking the table -
 the surface behind `show routes count` and the daemon's
 per-protocol metrics gauges, so a count on a full table costs the
 same as a count on an empty one.
@@ -166,7 +166,7 @@ same as a count on an empty one.
 ## Event bus
 
 Read this section if you drain `poll_events` on one thread and apply
-the events somewhere slower — the kernel FIB, a BMP collector, a
+the events somewhere slower - the kernel FIB, a BMP collector, a
 scraper. `lr_router::EventBus` is a bounded broadcast channel for
 `RouterEvent`: the draining thread publishes, every consumer that
 subscribed before the publish receives its own copy on its own
@@ -199,21 +199,21 @@ The contract:
   `RecvTimeoutError` types).
 - `close` is the shutdown handshake: after the last publish, `close`
   refuses further publishes and every subscriber drains its queue,
-  then observes `Disconnected` — joining the subscriber threads
+  then observes `Disconnected` - joining the subscriber threads
   guarantees every accepted event was applied.
 - `dropped_total` counts publishes that dropped on at least one
   subscriber; a non-zero rate means a consumer is stuck.
   `published_total` counts every publish call. The daemon's ticker
   logs a rise in `dropped_total` at a bounded rate, so a stuck
-  subscriber is visible without a metrics scraper — see
+  subscriber is visible without a metrics scraper - see
   [`../lr-cli-internals.md`](../lr-cli-internals.md).
 
 Each subscriber's queue is a lock-free MPMC ring
 (`lr_router::event_bus::ring`): the publisher walks the subscriber
 list under a shared read lock and pushes through a CAS retry loop,
-so publishing never blocks on a consumer. The daemon's own wiring —
+so publishing never blocks on a consumer. The daemon's own wiring -
 the ticker that publishes and the kernel-mirror thread that
-subscribes — is described in
+subscribes - is described in
 [`../ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 ## Configuration
@@ -223,12 +223,12 @@ subscribes — is described in
 | `SessionConfig` | required | Kind plus the per-protocol knobs (see [`bgp.md`](bgp.md)) |
 | `set_mrai(h, ms)` | 0 (off) | Per-session advertisement batching |
 | `MetricPolicy::Inherit` | yes | Keep the source metric |
-| `MetricPolicy::Fixed(n)` | — | Advertise exactly `n` |
-| `MetricPolicy::Add(n)` | — | Add `n`, saturating at `u32::MAX` |
+| `MetricPolicy::Fixed(n)` | - | Advertise exactly `n` |
+| `MetricPolicy::Add(n)` | - | Add `n`, saturating at `u32::MAX` |
 | `RedistributionPipe::with_tag(n)` | 0 | Protocol tag carried through |
 | `RedistributionPipe::with_allow_prefixes(v)` | all | `Prefix` allow list |
-| `add_blackhole_route(prefix)` | — | Kernel discard route |
-| `RouterEvent::Log(String)` | — | Diagnostics surface, including policy rejections |
+| `add_blackhole_route(prefix)` | - | Kernel discard route |
+| `RouterEvent::Log(String)` | - | Diagnostics surface, including policy rejections |
 
 `RouterEvent` also carries `PeerStateChange`, `RouteInstalled`,
 `RouteWithdrawn`, `SendBytes`, `TimerFired`, `ProtocolError`,
@@ -237,19 +237,19 @@ subscribes — is described in
 
 ## RFCs
 
-- RFC 4271 §9.2.1.1 — MRAI, the reason `set_mrai` exists.
-- RFC 2328 §14 — OSPF LSA refresh and MaxAge, driven from `tick`.
-- RFC 4724 — graceful-restart expiry, also on the `tick` path.
-- RFC 2439 §4.2 — the damping decay a ticker must drive (see
+- RFC 4271 section 9.2.1.1 - MRAI, the reason `set_mrai` exists.
+- RFC 2328 section 14 - OSPF LSA refresh and MaxAge, driven from `tick`.
+- RFC 4724 - graceful-restart expiry, also on the `tick` path.
+- RFC 2439 section 4.2 - the damping decay a ticker must drive (see
   [`policy.md`](policy.md)).
 - Redistribution itself is a BIRD/FRR concept rather than a wire
   protocol; there is no RFC for the pipe.
 
 ## See also
 
-- [`README.md`](README.md) — `RouterInstance` versus `DefaultRouter`,
+- [`README.md`](README.md) - `RouterInstance` versus `DefaultRouter`,
   error and thread-safety rules.
-- [`bgp.md`](bgp.md), [`ospf.md`](ospf.md), [`babel.md`](babel.md) —
+- [`bgp.md`](bgp.md), [`ospf.md`](ospf.md), [`babel.md`](babel.md) -
   the per-protocol knobs `SessionConfig` carries.
-- [`policy.md`](policy.md) — `hooks_mut` and `set_safety_net`.
-- [`../lr-cli.md`](../lr-cli.md) — the daemon built on this API.
+- [`policy.md`](policy.md) - `hooks_mut` and `set_safety_net`.
+- [`../lr-cli.md`](../lr-cli.md) - the daemon built on this API.

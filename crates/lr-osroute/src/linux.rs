@@ -1,13 +1,13 @@
 //! Linux `rtnetlink` route table reference implementation.
 //!
-//! rtnetlink (RFC 3549 §2, the Linux AF_NETLINK family) is the primary
+//! rtnetlink (RFC 3549 section 2, the Linux AF_NETLINK family) is the primary
 //! mechanism for reading and modifying the kernel routing table from
 //! userspace. It exposes a UDP-like socket (`AF_NETLINK`, `NETLINK_ROUTE`)
 //! through which the kernel sends and receives the following message types:
 //!
-//! - `RTM_NEWROUTE` — add a route.
-//! - `RTM_DELROUTE` — delete a route.
-//! - `RTM_GETROUTE` — list routes.
+//! - `RTM_NEWROUTE` - add a route.
+//! - `RTM_DELROUTE` - delete a route.
+//! - `RTM_GETROUTE` - list routes.
 //!
 //! Each message has a fixed header (`struct rtmsg`, 12 bytes) followed by a
 //! set of RTA attributes (TLV-style: `rta_type:2`, `rta_len:2`,
@@ -59,7 +59,7 @@ const RTA_DST: u16 = 1;
 const RTA_GATEWAY: u16 = 5;
 const RTA_OIF: u16 = 4;
 const RTA_PRIORITY: u16 = 6;
-/// Preferred source address of the route — the BIRD `krt_prefsrc`
+/// Preferred source address of the route - the BIRD `krt_prefsrc`
 /// attribute (`ip krt_prefsrc` in BIRD's `protocol kernel`). Used by
 /// the kernel's source-address selection for outgoing packets on the
 /// route; it has to be one of the router's own addresses.
@@ -75,21 +75,21 @@ const RTA_VIA: u16 = 18;
 
 // Route types (RTN_* in `uapi/linux/rtnetlink.h`).
 const RTN_UNICAST: u8 = 1;
-/// RTN_UNSPEC (0) — the wildcard route type. On RTM_DELROUTE the
+/// RTN_UNSPEC (0) - the wildcard route type. On RTM_DELROUTE the
 /// kernel's IPv4 fib matcher treats it as "any type": a delete that
 /// names a specific type (unicast) never matches an RTN_BLACKHOLE
 /// row and fails with ESRCH, so the blackhole survives the daemon's
 /// teardown/reload. iproute2's plain `ip route del PREFIX` relies on
 /// exactly this wildcard.
 const RTN_UNSPEC: u8 = 0;
-/// "Drop" route — packets matching the destination are silently discarded.
-/// Used for the `next_hop = blackhole` static-route form (RFC 4271 §9.1.2
+/// "Drop" route - packets matching the destination are silently discarded. Used
+/// for the `next_hop = blackhole` static-route form (RFC 4271 section 9.1.2
 /// "Unreachable" BGP routes commonly map to this in the kernel FIB).
 const RTN_BLACKHOLE: u8 = 6;
 
 // Route scopes (RT_SCOPE_*).
 const RT_SCOPE_UNIVERSE: u8 = 0;
-/// Scope `nowhere` (255) — the kernel's `lo` table convention for
+/// Scope `nowhere` (255) - the kernel's `lo` table convention for
 /// blackhole / reject routes when no output interface is given.
 const RT_SCOPE_NOWHERE: u8 = 255;
 
@@ -107,11 +107,11 @@ const RTPROT_STATIC: u8 = 4;
 const RTPROT_BGP: u8 = 186;
 // uapi/linux/rtnetlink.h: 10 is RTPROT_MRT, 188 is RTPROT_OSPF (in the
 // uapi headers since 4.20; FRR also installs with 188), 42 is
-// RTPROT_BABEL (babeld — in the kernel headers since 4.12).
+// RTPROT_BABEL (babeld - in the kernel headers since 4.12).
 const RTPROT_OSPF: u8 = 188;
 const RTPROT_BABEL: u8 = 42;
 
-/// Map the library's route origin to the kernel `RTPROT_*` tag — what
+/// Map the library's route origin to the kernel `RTPROT_*` tag - what
 /// `ip route show` (and `lr routes list`) print as the route origin.
 /// Tagging every install RTPROT_BGP made babel-learned routes and static
 /// blackholes all show up as `proto bgp` in the operator's FIB.
@@ -268,9 +268,9 @@ impl RtNetlink {
     /// echoes both on every reply (it fills `nlmsg_pid` with the
     /// requester's port ID and `nlmsg_seq` with the request's), the
     /// same correlation iproute2 and libnl apply. A datagram from any
-    /// other source — a local process that discovered the port ID
+    /// other source - a local process that discovered the port ID
     /// through `/proc/net/netlink` or netlink_diag and unicast a
-    /// forged ACK or dump entry — is skipped, up to
+    /// forged ACK or dump entry - is skipped, up to
     /// [`CORRELATION_SKIP_LIMIT`] of them, and the failure is a typed
     /// error rather than a silently accepted forgery.
     fn sendmsg_and_recv(&self, buf: &[u8]) -> Result<Vec<u8>, OsRouteError> {
@@ -279,7 +279,7 @@ impl RtNetlink {
         })?;
         self.sendmsg(buf)?;
         // Read response. Allocate a generous buffer. Every read waits
-        // for readability first under [`ACK_TIMEOUT_MS`] — a kernel
+        // for readability first under [`ACK_TIMEOUT_MS`] - a kernel
         // that lost the request (or never had a reply to send) fails
         // with a typed error instead of parking the calling thread on
         // a blocking `recv`, the bound OS-INTEGRATION.md guideline 5
@@ -325,7 +325,7 @@ impl RtNetlink {
         self.sendmsg(buf)?;
         let mut out = Vec::with_capacity(8192);
         // Datagrams that fail the seq/pid correlation are dropped, not
-        // accumulated — a forged NLMSG_DONE or RTM_NEWROUTE entry must
+        // accumulated - a forged NLMSG_DONE or RTM_NEWROUTE entry must
         // not terminate or poison the dump. A source that keeps
         // sending them (or a kernel that never finishes the dump)
         // exhausts the budget and the dump fails loudly instead of
@@ -359,7 +359,7 @@ impl RtNetlink {
             let chunk = unsafe { recv_datagram(self.fd) }.map_err(OsRouteError)?;
             if chunk.is_empty() {
                 // Netlink has no EOF semantics; a zero-length datagram is
-                // malformed — bail rather than spin.
+                // malformed - bail rather than spin.
                 return Err(OsRouteError(
                     "recv: zero-length netlink datagram".to_string(),
                 ));
@@ -451,7 +451,7 @@ impl RtNetlink {
     /// Linux types `RTA_GATEWAY` by the route's `rtm_family`: the IPv4
     /// FIB reads it with `nla_get_in_addr()` (4 bytes), so a 16-byte
     /// IPv6 next hop placed there is interpreted as the first four
-    /// bytes of the IPv6 address — ordinarily an unreachable IPv4
+    /// bytes of the IPv6 address - ordinarily an unreachable IPv4
     /// address, and `RTM_NEWROUTE` fails with `ENETUNREACH`. A next hop
     /// in the other family travels as `RTA_VIA` (`struct rtvia`), which
     /// is exactly what iproute2 emits for `ip route add PREFIX via
@@ -470,7 +470,7 @@ impl RtNetlink {
         }
         // `struct rtvia`: 2-byte `sa_family_t` in host byte order, then
         // the raw address. `nla_put_via()` / `nla_get_via()` assign and
-        // compare the family directly — no `ntohs()` on either side —
+        // compare the family directly - no `ntohs()` on either side -
         // and iproute2 encodes it the same way.
         let mut via = Vec::with_capacity(2 + addr.len());
         via.extend_from_slice(&u16::from(next_hop_family).to_ne_bytes());
@@ -480,7 +480,7 @@ impl RtNetlink {
 
     /// The `RTA_*` attribute vector for an `RTM_NEWROUTE` install:
     /// `RTA_DST`, the gateway (`RTA_GATEWAY` for a same-family next hop,
-    /// `RTA_VIA` for a cross-family one — see
+    /// `RTA_VIA` for a cross-family one - see
     /// [`RtNetlink::build_gateway_attribute`]), `RTA_OIF` when
     /// `if_index` is nonzero (0 would be rejected with EINVAL; the
     /// kernel then resolves the gateway against the table), and
@@ -517,7 +517,7 @@ impl RtNetlink {
         attrs
     }
 
-    /// The `RTA_*` attribute vector for an `RTM_BLACKHOLE` install —
+    /// The `RTA_*` attribute vector for an `RTM_BLACKHOLE` install -
     /// `RTA_DST` plus `RTA_PREFSRC` when `prefsrc` is set. There is no
     /// gateway and no interface: RTN_BLACKHOLE carries neither, the
     /// kernel drops packets matching the destination at the input
@@ -646,7 +646,7 @@ impl OsRouteTable for RtNetlink {
         // rtm_type MUST be the RTN_UNSPEC wildcard: the IPv4 fib
         // delete matcher compares the requested type against every
         // candidate row's type, and a delete naming RTN_UNICAST never
-        // matches an installed RTN_BLACKHOLE (add_blackhole_route) —
+        // matches an installed RTN_BLACKHOLE (add_blackhole_route) -
         // the withdrawal is refused with ESRCH and the blackhole
         // stays in the kernel after the operator removed the static
         // route or shut the daemon down. IPv6's fib6 ignores the type
@@ -673,7 +673,7 @@ impl OsRouteTable for RtNetlink {
     /// Recursive protocol next hops (an iBGP next hop reachable only
     /// through an IGP route, or an IPv4 prefix over an IPv6 gateway)
     /// need the resolved underlay gateway and output interface before
-    /// `RTM_NEWROUTE` can succeed — the kernel's add-time recursive
+    /// `RTM_NEWROUTE` can succeed - the kernel's add-time recursive
     /// lookup only covers a directly reachable gateway.
     fn resolve_nexthop(&mut self, addr: IpAddr) -> Result<Option<ResolvedNexthop>, Self::Error> {
         let (family, dst, dst_len) = match addr {
@@ -718,7 +718,7 @@ impl OsRouteTable for RtNetlink {
 pub(crate) const CORRELATION_SKIP_LIMIT: usize = 8;
 
 /// Upper bound on one wait for a correlated reply on the ACK-style
-/// paths (add/delete/MPLS/seg6/source probes) — the same budget the
+/// paths (add/delete/MPLS/seg6/source probes) - the same budget the
 /// dump path polls under. A kernel that has not answered by then has
 /// lost the request (or never had a reply to send); the caller fails
 /// with a typed error instead of blocking forever.
@@ -793,13 +793,13 @@ unsafe fn recv_retrying_eintr(
 /// would arrive with its tail silently cut: the parser would then walk
 /// into a partial `nlmsghdr` and either return a short table or wait
 /// for a message tail that never comes. iproute2's `__rtnl_recv` and
-/// libnl's `nl_recv` size the buffer the same way — `MSG_PEEK |
+/// libnl's `nl_recv` size the buffer the same way - `MSG_PEEK |
 /// MSG_TRUNC` reports the datagram's real length without consuming it
 /// (the read that follows then takes the whole datagram), and a length
 /// beyond the [`RECV_CEILING`] cap is refused as a protocol error
 /// rather than an allocation.
 ///
-/// Every netlink receive in the crate reads through here — the
+/// Every netlink receive in the crate reads through here - the
 /// rtnetlink backend's ACK and dump paths in this file, and the
 /// sibling sockets' one-shot replies (`source_check`, `seg6_route`,
 /// `mpls_route`): a datagram longer than the floor truncates on every
@@ -845,7 +845,7 @@ pub(crate) unsafe fn recv_datagram(fd: i32) -> Result<Vec<u8>, String> {
 
 /// The `nlmsg_seq` carried by a request buffer's `nlmsghdr`, or
 /// `None` when the buffer is shorter than a header (a programming
-/// error on the caller's side — every request is built by
+/// error on the caller's side - every request is built by
 /// `build_request`).
 pub(crate) fn request_seq(buf: &[u8]) -> Option<u32> {
     if buf.len() < 16 {
@@ -861,8 +861,8 @@ pub(crate) fn request_seq(buf: &[u8]) -> Option<u32> {
 /// (`netlink_ack` and the dump path both derive them from the request
 /// skb), which is exactly the pair iproute2's `__rtnl_recv` consumers
 /// and libnl's `nl_recv` match before accepting a datagram. A
-/// datagram from any other source — or one for a different, stale
-/// request — fails this check and is dropped by the callers.
+/// datagram from any other source - or one for a different, stale
+/// request - fails this check and is dropped by the callers.
 pub(crate) fn reply_is_correlated(resp: &[u8], pid: u32, seq: u32) -> bool {
     if resp.len() < 16 {
         return false;
@@ -885,7 +885,7 @@ fn dump_contains_done(buf: &[u8]) -> bool {
             buf[cursor + 3],
         ]) as usize;
         if nlmsg_len < 16 || cursor + nlmsg_len > buf.len() {
-            break; // incomplete message — wait for more data
+            break; // incomplete message - wait for more data
         }
         let nlmsg_type = u16::from_ne_bytes([buf[cursor + 4], buf[cursor + 5]]);
         if nlmsg_type == NLMSG_DONE {
@@ -916,7 +916,7 @@ fn parse_dump_response(resp: &[u8]) -> Result<Vec<KernelRoute>, OsRouteError> {
         }
         let nlmsg_type = u16::from_ne_bytes([resp[cursor + 4], resp[cursor + 5]]);
         match nlmsg_type {
-            // Skip (the advance below still runs — a `continue` here would
+            // Skip (the advance below still runs - a `continue` here would
             // spin forever on the same message).
             NLMSG_NOOP => {}
             NLMSG_ERROR => {
@@ -960,7 +960,7 @@ fn parse_dump_response(resp: &[u8]) -> Result<Vec<KernelRoute>, OsRouteError> {
 /// (the kernel sizes that attribute by the lookup family). `RTA_VIA`
 /// carries a cross-family gateway and its payload names its own
 /// family. A negative `NLMSG_ERROR` (e.g. ENETUNREACH) means the
-/// kernel has no route — reported as `Ok(None)` so the caller can
+/// kernel has no route - reported as `Ok(None)` so the caller can
 /// fall back to its pre-resolution behaviour.
 fn parse_getroute_response(
     resp: &[u8],
@@ -1058,13 +1058,13 @@ fn check_ack(resp: &[u8]) -> Result<(), OsRouteError> {
     Ok(())
 }
 
-/// [`check_ack`] for RTM_DELROUTE: ESRCH ("no such route") is success —
+/// [`check_ack`] for RTM_DELROUTE: ESRCH ("no such route") is success -
 /// the delete is idempotent and the target's absence is the requested
 /// end state. The kernel answers ESRCH both for a prefix never installed
 /// and for one already withdrawn; without this mapping every redundant
 /// withdrawal (a peer's retraction racing our own, a reload diffing an
-/// empty static table) logs a spurious failure. The Windows backend —
-/// which treats ERROR_NOT_FOUND as success for exactly this reason —
+/// empty static table) logs a spurious failure. The Windows backend -
+/// which treats ERROR_NOT_FOUND as success for exactly this reason -
 /// and this mapping keep the trait's contract platform-uniform.
 fn check_ack_idempotent_delete(resp: &[u8]) -> Result<(), OsRouteError> {
     if resp.len() < 20 {
@@ -1160,7 +1160,7 @@ fn parse_route_message(buf: &[u8]) -> Option<KernelRoute> {
             }
             Prefix::new_v6(b, rtm_dst_len)
         }
-        // The kernel omits RTA_DST entirely when dst_len == 0 —
+        // The kernel omits RTA_DST entirely when dst_len == 0 -
         // iproute2's `ip route` prints those as the default route and
         // never encodes the attribute (fib_dump skips zero-length
         // destinations). Treat the missing attribute with a zero
@@ -1175,8 +1175,8 @@ fn parse_route_message(buf: &[u8]) -> Option<KernelRoute> {
         RTPROT_KERNEL => Protocol::Connected,
         RTPROT_STATIC => Protocol::Static,
         RTPROT_BGP => Protocol::Bgp,
-        // The kernel tag does not distinguish OSPFv2 from OSPFv3 — one
-        // value, one OSPF admin distance — so both read back as the v2
+        // The kernel tag does not distinguish OSPFv2 from OSPFv3 - one
+        // value, one OSPF admin distance - so both read back as the v2
         // variant, the same reduction FRR's zebra makes on a kernel dump.
         RTPROT_OSPF => Protocol::Ospfv2,
         RTPROT_BABEL => Protocol::Babel,
@@ -1369,10 +1369,10 @@ mod tests {
         None
     }
 
-    /// `RTA_PREFSRC` is the BIRD `krt_prefsrc` attribute — the
+    /// `RTA_PREFSRC` is the BIRD `krt_prefsrc` attribute - the
     /// preferred source of the FIB row the install produces. The
     /// daemon selects the value family-matched to the row
-    /// ([`KernelPrefsrc::for_prefix`] — daemon.rs); this pins the
+    /// ([`KernelPrefsrc::for_prefix`] - daemon.rs); this pins the
     /// encoding.
     #[test]
     fn route_attributes_carry_prefsrc() {
@@ -1401,7 +1401,7 @@ mod tests {
 
     /// With no preferred source the vector must carry no `RTA_PREFSRC`
     /// and no `RTA_OIF` when `if_index == 0` (the kernel's "resolve the
-    /// gateway against the table" form — passing 0 explicitly is
+    /// gateway against the table" form - passing 0 explicitly is
     /// rejected with EINVAL).
     #[test]
     fn route_attributes_omit_prefsrc_and_oif_when_unset() {
@@ -1427,7 +1427,7 @@ mod tests {
         );
     }
 
-    /// Blackhole installs carry the preferred source too — BIRD sets
+    /// Blackhole installs carry the preferred source too - BIRD sets
     /// `krt_prefsrc` on every FIB row it exports, and a static
     /// `route P reject;` becomes one.
     #[test]
@@ -1549,14 +1549,14 @@ mod tests {
         }
     }
 
-    /// RTPROT_BGP is 186 in uapi/linux/rtnetlink.h — 14 is RTPROT_XORP.
+    /// RTPROT_BGP is 186 in uapi/linux/rtnetlink.h - 14 is RTPROT_XORP.
     #[test]
     fn rtprot_bgp_is_186() {
         assert_eq!(RTPROT_BGP, 186);
         assert_ne!(RTPROT_BGP, 14); // 14 = RTPROT_XORP
     }
 
-    /// RTPROT_OSPF is 188 in uapi/linux/rtnetlink.h — 10 is RTPROT_MRT.
+    /// RTPROT_OSPF is 188 in uapi/linux/rtnetlink.h - 10 is RTPROT_MRT.
     /// The original constant used 10 from a misread header, so every
     /// OSPF install left the building tagged as Merit MRT and
     /// `ip route` printed `proto mrt` on the operator's FIB.
@@ -1574,7 +1574,7 @@ mod tests {
     fn protocol_tags_round_trip_through_a_dump() {
         // (install-side Protocol, emitted tag, expected dump-side
         // Protocol). OSPFv2 and OSPFv3 share one kernel tag, so the
-        // dump side cannot distinguish them — one tag, one OSPF
+        // dump side cannot distinguish them - one tag, one OSPF
         // admin distance.
         let cases = [
             (Protocol::Bgp, RTPROT_BGP, Protocol::Bgp),
@@ -1601,7 +1601,7 @@ mod tests {
         assert_ne!(flags & NLM_F_REPLACE, 0);
     }
 
-    /// The parse loop must advance past NLMSG_NOOP — a `continue` before
+    /// The parse loop must advance past NLMSG_NOOP - a `continue` before
     /// the cursor advance spun forever on any NOOP in a dump.
     #[test]
     fn parse_dump_advances_past_noop() {
@@ -1627,7 +1627,7 @@ mod tests {
 
     /// The kernel omits RTA_DST entirely when dst_len == 0 (iproute2
     /// prints those as the default route and never encodes the
-    /// attribute) — a dump of a default route carries only the
+    /// attribute) - a dump of a default route carries only the
     /// gateway. Pre-fix the missing attribute fell into the reject
     /// arm and the FIB mirror never saw 0.0.0.0/0 or ::/0.
     #[test]
@@ -1635,7 +1635,7 @@ mod tests {
         fn default_msg(family: u8) -> Vec<u8> {
             let mut payload = vec![0u8; 12];
             payload[0] = family; // rtm_family
-            payload[1] = 0; // rtm_dst_len — the default route
+            payload[1] = 0; // rtm_dst_len - the default route
             payload[5] = RTPROT_STATIC;
             payload[7] = 1; // RTN_UNICAST
             match family {
@@ -1648,7 +1648,7 @@ mod tests {
                     &[0xfd, 0, 0, 0x99, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
                 )),
             }
-            // No RTA_DST — that is the whole point.
+            // No RTA_DST - that is the whole point.
             nlmsg(RTM_NEWROUTE, &payload)
         }
 
@@ -1720,10 +1720,10 @@ mod tests {
     }
 
     /// A reply whose header echoes the request's seq and this
-    /// socket's pid correlates; any other combination — a wrong
+    /// socket's pid correlates; any other combination - a wrong
     /// sequence (a stale or foreign reply), a wrong port ID (a
     /// datagram from another socket or a local forger) or a short
-    /// buffer — must not.
+    /// buffer - must not.
     #[test]
     fn reply_correlation_matches_only_the_request() {
         let req = nlmsg(RTM_GETROUTE, &[]);
@@ -1748,7 +1748,7 @@ mod tests {
         wrong_pid[12..16].copy_from_slice(&(pid + 1).to_ne_bytes());
         assert!(!reply_is_correlated(&wrong_pid, pid, seq));
 
-        // A buffer shorter than a header correlates with nothing —
+        // A buffer shorter than a header correlates with nothing -
         // `recv` can return a datagram as short as one malformed
         // message.
         assert!(!reply_is_correlated(&[0u8; 12], pid, seq));
@@ -1772,7 +1772,7 @@ mod tests {
             other => panic!("expected Timeout on a silent socket, got {other:?}"),
         }
         // The budget was honoured (it may wake earlier only if a
-        // stray datagram arrives — which would have failed the match
+        // stray datagram arrives - which would have failed the match
         // above, so reaching here means the full wait ran).
         assert!(
             started.elapsed() >= std::time::Duration::from_millis(100),
@@ -1782,7 +1782,7 @@ mod tests {
     }
 
     /// `recv_datagram` reads a datagram larger than the floor buffer
-    /// whole — the shape a kernel dump chunk takes (iproute2 and libnl
+    /// whole - the shape a kernel dump chunk takes (iproute2 and libnl
     /// size their reads the same way). The read must return every byte
     /// of the datagram, not the floor-sized prefix a plain `recv` would
     /// hand back with the tail silently discarded.
@@ -1802,8 +1802,8 @@ mod tests {
         unsafe { libc_close(b) };
     }
 
-    /// A datagram under the floor buffer reads whole too — the common
-    /// ACK case — and back-to-back reads take back-to-back datagrams
+    /// A datagram under the floor buffer reads whole too - the common
+    /// ACK case - and back-to-back reads take back-to-back datagrams
     /// (the peek does not consume).
     #[test]
     fn recv_datagram_reads_short_datagrams_in_order() {
@@ -1848,7 +1848,7 @@ mod tests {
             msg_controllen: 0,
             msg_flags: 0,
         };
-        // SAFETY: `msg` borrows `iov`, which borrows `buf` — both
+        // SAFETY: `msg` borrows `iov`, which borrows `buf` - both
         // outlive the call; the fd is a valid connected socket.
         let sent = unsafe { libc_sendmsg(fd, &msg, 0) };
         assert_eq!(sent as usize, buf.len(), "the whole datagram must send");

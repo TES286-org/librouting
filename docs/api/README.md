@@ -55,7 +55,7 @@ The router's management surface is deliberately different.
 other setters. The `String` is an operator-readable message
 (`"BGP session 7 not found"`), not a typed error, because the callers
 are config parsers and management front ends; match on it only in tests.
-Nothing on that surface carries a wire-level failure — a malformed
+Nothing on that surface carries a wire-level failure - a malformed
 message travels to the peer as a NOTIFICATION.
 
 Individual crates add their own error enums next to the API that raises
@@ -124,7 +124,7 @@ lr-mpls = { version = "<version>", default-features = false }
 ```
 
 They still need `alloc`: the codec buffers are `Vec`-backed and the
-timer queue is heap-based. `lr-core` says so itself — some helpers, the
+timer queue is heap-based. `lr-core` says so itself - some helpers, the
 timer queue among them, require `alloc`.
 
 The other crates require `std`: `lr-bgp`, `lr-ospf`, `lr-babel`,
@@ -136,8 +136,8 @@ The other crates require `std`: `lr-bgp`, `lr-ospf`, `lr-babel`,
 `RouterInstance`, in `lr-router`, is the trait that owns the session
 lifecycle: `add_session`, `start_session`, `feed_input`, `drain_output`,
 `tick`, `poll_events`, `rib_snapshot`. The methods a host may not be
-able to implement carry defaults — `babel_egress_nexthops` returns
-`None`, `flush_rib_for_shutdown` and the `babel_*` setters do nothing —
+able to implement carry defaults - `babel_egress_nexthops` returns
+`None`, `flush_rib_for_shutdown` and the `babel_*` setters do nothing -
 so a mock or a host without a Babel runtime implements only what it
 needs and the trait still works as `Box<dyn RouterInstance>`.
 
@@ -151,7 +151,7 @@ Reach for the trait when you inject your own host; reach for
 
 ## See also
 
-- [`../tutorial.md`](../tutorial.md) — a first working program.
-- [`../ARCHITECTURE.md`](../ARCHITECTURE.md) — how the pieces fit.
-- [`../examples/`](../examples/) — per-scenario walkthroughs.
-- [`../RFC_MAP.md`](../RFC_MAP.md) — RFC-by-RFC coverage, by crate.
+- [`../tutorial.md`](../tutorial.md) - a first working program.
+- [`../ARCHITECTURE.md`](../ARCHITECTURE.md) - how the pieces fit.
+- [`../examples/`](../examples/) - per-scenario walkthroughs.
+- [`../RFC_MAP.md`](../RFC_MAP.md) - RFC-by-RFC coverage, by crate.

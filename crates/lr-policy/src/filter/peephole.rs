@@ -6,22 +6,22 @@
 //! contain constants the compiler can pre-compute. Four passes run
 //! in sequence after the AST-to-bytecode compiler emits the code:
 //!
-//! * **Constant propagation + literal folding** — a forward pass
+//! * **Constant propagation + literal folding** - a forward pass
 //!   that tracks `let`-bound constants and folds `Push; Push; Bin`
 //!   (and `Push; Not` / `Push; Neg`) sequences into a single `Push`
 //!   when the result is statically known and cannot error at
 //!   runtime. The pass also rewrites `LoadVar(name)` to `Push(v)`
-//!   when `name` is a known constant — turning a hash-map lookup
+//!   when `name` is a known constant - turning a hash-map lookup
 //!   into a literal push. Constant tracking is invalidated at every
-//!   control-flow join — when the walk processes a branch (`Jump`,
+//!   control-flow join - when the walk processes a branch (`Jump`,
 //!   `JumpIfFalse`, `JumpIfTrue`, `BranchFieldIntCmp`, `PushScope`,
 //!   `PopScope`) and at every instruction a branch lands on (a
 //!   `let` bound on the fall-through path is not bound on the paths
-//!   that jumped past it) — and at every side-effecting instruction
+//!   that jumped past it) - and at every side-effecting instruction
 //!   (`Call`, `Method`, `EvalTree`, `AssignField`, `AppendField`,
 //!   `Defined`, `AssignVar`) so the analysis is a single forward
 //!   walk, not a full data-flow fixpoint.
-//! * **Instruction fusion** (P6) — collapses the four-instruction
+//! * **Instruction fusion** (P6) - collapses the four-instruction
 //!   pattern `LoadField(int_field); Push(Int(c)); Bin(Cmp);
 //!   JumpIf*(t)` into a single `BranchFieldIntCmp { .. }` that reads
 //!   the field, compares against the constant, and branches without
@@ -30,16 +30,16 @@
 //!   one where the VM lost 17 % to the tree walker pre-P6); the
 //!   fused instruction makes the four-instruction sequence cost one
 //!   cache-line fetch + zero stack traffic.
-//! * **Dead-branch elimination** — after folding produces
+//! * **Dead-branch elimination** - after folding produces
 //!   `Push(Bool(c)); JumpIfFalse(X)` or `Push(Bool(c));
 //!   JumpIfTrue(X)`, the branch direction is known at compile time.
 //!   `Push(Bool(true)); JumpIfFalse(X)` always falls through (drop
 //!   both); `Push(Bool(false)); JumpIfFalse(X)` always jumps
 //!   (replace with `Jump(X)`). The branch body that becomes
 //!   unreachable stays in the code array (the VM never executes
-//!   it) — pruning unreachable instructions is a separate
+//!   it) - pruning unreachable instructions is a separate
 //!   reachability analysis left for a later phase.
-//! * **Jump threading** — `Jump(X)` where `code[X]` is `Jump(Y)`
+//! * **Jump threading** - `Jump(X)` where `code[X]` is `Jump(Y)`
 //!   can be rewritten to `Jump(Y)`. Same for `JumpIfFalse(X)` and
 //!   `JumpIfTrue(X)` when `code[X]` is an unconditional `Jump`, and
 //!   for `BranchFieldIntCmp` (its target is also an unconditional
@@ -62,12 +62,12 @@
 //! The passes are conservative on purpose: every fold checks the
 //! interpreter's `eval_binary` semantics (overflow, division by
 //! zero, shift range) and refuses to fold when the runtime would
-//! error — the error must surface at runtime exactly as the
+//! error - the error must surface at runtime exactly as the
 //! unoptimised code surfaces it, otherwise the Fallthrough-on-error
 //! contract diverges. See `safe_fold` for the exact rules. The
 //! fusion pass is conservative in the same way: it only fires when
 //! every instruction in the pattern is in canonical order and no
-//! jump targets the middle of the sequence — see
+//! jump targets the middle of the sequence - see
 //! `pass_fuse_branches` for the safety predicates.
 
 use std::collections::HashMap;
@@ -83,7 +83,7 @@ use crate::filter::span::Span;
 /// The passes iterate to a fixed point: constant propagation can
 /// expose new fold patterns, and folding can expose new
 /// dead-branches, so the outer loop runs until no pass reports a
-/// change. Instruction fusion (P6) runs in the same fixpoint loop —
+/// change. Instruction fusion (P6) runs in the same fixpoint loop -
 /// folding can produce the `Push(Int(c))` operand a fuse candidate
 /// needs (rare in practice, but the loop makes it correct).
 pub fn optimize(code: Vec<Instr>) -> Vec<Instr> {
@@ -115,7 +115,7 @@ pub fn optimize_with_spans(code: Vec<Instr>, spans: Vec<Span>) -> (Vec<Instr>, V
     let (next, next_spans, _) = pass_dead_branch(&current, &current_spans);
     current = next;
     current_spans = next_spans;
-    // Jump threading rewrites targets in place — index order (and
+    // Jump threading rewrites targets in place - index order (and
     // therefore the span table) is unchanged.
     pass_thread_jumps(&mut current);
     debug_assert_eq!(current.len(), current_spans.len());
@@ -128,7 +128,7 @@ pub fn optimize_with_spans(code: Vec<Instr>, spans: Vec<Span>) -> (Vec<Instr>, V
 /// instruction (`Jump`, `JumpIfFalse`, `JumpIfTrue`,
 /// `BranchFieldIntCmp`). The peephole passes use this to skip
 /// optimizations that would consume an instruction that is a jump
-/// target — collapsing such an instruction would change the stack
+/// target - collapsing such an instruction would change the stack
 /// state seen by the jump.
 fn collect_jump_targets(code: &[Instr]) -> Vec<bool> {
     let mut targets = vec![false; code.len()];
@@ -154,7 +154,7 @@ fn collect_jump_targets(code: &[Instr]) -> Vec<bool> {
 /// the rewritten code and a flag indicating whether any change was
 /// made (so the caller can iterate to a fixed point).
 fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<Span>, bool) {
-    // Compute the set of indices that are jump targets — these
+    // Compute the set of indices that are jump targets - these
     // cannot be consumed by the fold (a jump into the middle of
     // `Push; Push; Bin` would land on a different stack state
     // after the fold collapses the three instructions into one).
@@ -185,7 +185,7 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
         // populated the map (a bare `then` statement binds its
         // `let` in the enclosing scope, so the false path never
         // executes the store). The fall-through constants do not
-        // describe those paths — nothing is known at block entry.
+        // describe those paths - nothing is known at block entry.
         if jump_targets[i] {
             var_map.clear();
         }
@@ -226,7 +226,7 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
             }
             Instr::Not => {
                 // Try to fold `Push(Bool(b)); Not` into `Push(Bool(!b))`.
-                // Skip when `i` (the Not) is a jump target — a jump
+                // Skip when `i` (the Not) is a jump target - a jump
                 // to the Not would skip the Push and operate on a
                 // different stack value.
                 if last_is_push_bool && !jump_targets[i] {
@@ -274,13 +274,13 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
                 }
             }
             Instr::StoreVar(name) => {
-                // `let name = expr;` — record the constant when the
+                // `let name = expr;` - record the constant when the
                 // value being stored is a known literal (the previous
                 // `out` instruction is a `Push`) and the store is not
                 // itself a join point: a jump landing on the store
                 // brings the value from another block, which the
                 // fall-through literal does not describe (the map is
-                // empty there — block entry cleared it — so there is
+                // empty there - block entry cleared it - so there is
                 // nothing to drop either). Otherwise the name is now
                 // bound to a dynamic value: drop it so future
                 // LoadVars cannot propagate.
@@ -294,7 +294,7 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
                 (Instr::StoreVar(name.clone()), 1)
             }
             Instr::AssignVar(name) => {
-                // `name = expr;` — the assignment may change `name`'s
+                // `name = expr;` - the assignment may change `name`'s
                 // value. Drop it from the constant map; if the new
                 // value is also a known literal, re-add it. The
                 // short-circuit operators compile `name = a && b;`
@@ -315,7 +315,7 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
             // Control-flow joins and side-effecting instructions
             // invalidate the entire constant map. P6 adds
             // `BranchFieldIntCmp` here because it is a conditional
-            // branch — the same way `JumpIfFalse`/`JumpIfTrue` are.
+            // branch - the same way `JumpIfFalse`/`JumpIfTrue` are.
             Instr::Jump(_)
             | Instr::JumpIfFalse(_)
             | Instr::JumpIfTrue(_)
@@ -342,8 +342,8 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
     // Rewrite jump targets through the index mapping. Any jump
     // that targeted a consumed instruction now targets the fold
     // result (or, for instructions past the end, the end of the
-    // code — clamped defensively). P6 adds `BranchFieldIntCmp`
-    // here — its `target` is also a jump target the mapping must
+    // code - clamped defensively). P6 adds `BranchFieldIntCmp`
+    // here - its `target` is also a jump target the mapping must
     // preserve.
     let out_len = out.len();
     for instr in out.iter_mut() {
@@ -376,7 +376,7 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
 /// `LoadField(int_field); Push(Int(c)); Bin(Cmp); JumpIf*(t)` into a
 /// single `Instr::BranchFieldIntCmp { .. }`. The fused instruction
 /// reads the integer route field directly, compares against the
-/// constant, and branches — no stack pushes, no stack pops, no
+/// constant, and branches - no stack pushes, no stack pops, no
 /// intermediate `Value` allocation. The pattern is the
 /// `#19`-documented hotspot: `if_local_pref` (the canonical import
 /// policy shape `if bgp.local_pref OP N then accept;`) compiles to
@@ -388,26 +388,26 @@ fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<S
 /// Safety predicates:
 ///
 /// * `LoadField`'s kind must be one of the integer-typed route
-///   fields (`BgpLocalPref`, `BgpMed`, `BgpOrigin`, `Source`) —
+///   fields (`BgpLocalPref`, `BgpMed`, `BgpOrigin`, `Source`) -
 ///   `read_route_field` returns `Value::Int(_)` for these with the
 ///   `unwrap_or(0)` semantics the fused instruction preserves.
 ///   Other kinds (Net, Proto, BgpNextHop, BgpAsPath, BgpCommunities,
 ///   BgpLargeCommunities, BgpExtCommunities, RoaState) return non-int
 ///   `Value` variants and the comparison would not typecheck at
-///   runtime — refuse to fuse.
-/// * `Bin`'s operator must be in `{Eq, Ne, Lt, Le, Gt, Ge}` —
+///   runtime - refuse to fuse.
+/// * `Bin`'s operator must be in `{Eq, Ne, Lt, Le, Gt, Ge}` -
 ///   these are the only operators whose semantics the fused
 ///   instruction implements in its `match op { .. }` body. Arithmetic
 ///   ops (`Add`, `Mul`, ...) are not branch directions; refuse.
 /// * None of the four instructions in the pattern may be the target
-///   of an external jump — collapsing the middle of the pattern
+///   of an external jump - collapsing the middle of the pattern
 ///   would leave a jump landing on a different stack state than the
 ///   unfused sequence would have at that label. The
 ///   `collect_jump_targets` table covers `BranchFieldIntCmp`'s own
 ///   `target`, so fusing is only blocked when an *external* jump
 ///   lands inside the pattern.
 /// * The fused instruction's `target` is preserved verbatim from
-///   the original `JumpIfFalse` / `JumpIfTrue` — the jump-target
+///   the original `JumpIfFalse` / `JumpIfTrue` - the jump-target
 ///   remapping at the end of the pass rewrites it through the
 ///   old-to-new index map exactly like `Jump`/`JumpIfFalse`/
 ///   `JumpIfTrue` targets are rewritten.
@@ -426,7 +426,7 @@ fn pass_fuse_branches(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<Span>,
         // The four instructions must be contiguous, none of
         // indices i+1..i+3 may be an external jump target, and
         // `Bin`'s operator must be a comparison op on an int-typed
-        // field — see the safety predicates in the doc comment.
+        // field - see the safety predicates in the doc comment.
         if i + 3 < code.len()
             && !jump_targets[i + 1]
             && !jump_targets[i + 2]
@@ -468,7 +468,7 @@ fn pass_fuse_branches(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<Span>,
                         jump_if_true,
                     });
                     // The fused instruction stands in for the whole
-                    // four-instruction pattern — it carries the span
+                    // four-instruction pattern - it carries the span
                     // of the pattern's head (the `LoadField`).
                     out_spans.push(spans[i]);
                     i += 4;
@@ -482,7 +482,7 @@ fn pass_fuse_branches(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<Span>,
         i += 1;
     }
 
-    // Rewrite jump targets through the index map — same shape as
+    // Rewrite jump targets through the index map - same shape as
     // the constant-propagation pass's remap, applied to the new
     // `BranchFieldIntCmp.target` field too.
     let out_len = out.len();
@@ -512,7 +512,7 @@ fn pass_fuse_branches(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<Span>,
 
 /// `read_route_field` returns `Value::Int(_)` for these field kinds
 /// (with `unwrap_or(0)` semantics for absent attributes). The
-/// fused `BranchFieldIntCmp` only fires on this set — see the
+/// fused `BranchFieldIntCmp` only fires on this set - see the
 /// safety predicates in `pass_fuse_branches`.
 fn is_int_field(kind: RouteFieldKind) -> bool {
     matches!(
@@ -558,7 +558,7 @@ fn is_int_cmp_op(op: &BinaryOp) -> bool {
 /// the `JumpIfFalse` directly (skipping the `Push(Bool(false))`),
 /// so the `JumpIfFalse` sees a different stack value depending on
 /// the path. Eliminating the branch in that case would change
-/// semantics — see the `vm_matches_interpreter_on_policy_table`
+/// semantics - see the `vm_matches_interpreter_on_policy_table`
 /// equivalence table for the `&&` / `||` cases that pin this.
 ///
 /// Like the fold pass, this builds a new `out` array and tracks an
@@ -658,9 +658,9 @@ fn pass_dead_branch(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<Span>, b
 /// conditional pops a stack value (or reads the route field, for the
 /// fused `BranchFieldIntCmp`), so redirecting would skip the read
 /// and corrupt the comparison. Only `Jump` is a safe thread target
-/// — it has no precondition on the stack or route state.
+/// -- it has no precondition on the stack or route state.
 fn pass_thread_jumps(code: &mut [Instr]) {
-    // Compute the new targets first, then apply — this avoids
+    // Compute the new targets first, then apply - this avoids
     // borrow-checker conflicts between `code.iter()` and
     // `code.iter_mut()`.
     let code_len = code.len();
@@ -685,7 +685,7 @@ fn pass_thread_jumps(code: &mut [Instr]) {
                 match &code[cur] {
                     Instr::Jump(n) => {
                         if *n == cur {
-                            // Self-loop — stop, don't infinite-loop.
+                            // Self-loop - stop, don't infinite-loop.
                             break;
                         }
                         cur = *n;
@@ -715,7 +715,7 @@ fn pass_thread_jumps(code: &mut [Instr]) {
 // ----- constant folding (mirrors eval_binary's semantics) ----------------
 
 /// Fold `op(l, r)` to a `Value` when both operands are known
-/// constants and the fold is *semantically exact* — i.e. the
+/// constants and the fold is *semantically exact* - i.e. the
 /// folded value matches what the interpreter's `eval_binary`
 /// would produce, including not folding when the runtime would
 /// error (division by zero, overflow, bad shift). Returns `None`
@@ -725,30 +725,30 @@ fn pass_thread_jumps(code: &mut [Instr]) {
 /// equality are folded. The interpreter's `as_int` accepts `Bool`
 /// for arithmetic, but folding `Bool(true) + Int(1)` would
 /// silently change the value's type (`Int(2)` vs the runtime's
-/// `Int(2)` — same value, but we'd diverge from the
+/// `Int(2)` - same value, but we'd diverge from the
 /// tree-walker's `Value::Bool` provenance for any downstream
 /// `value_eq` that distinguishes them). Conservatively refuse to
 /// cross types.
 fn safe_fold(op: &BinaryOp, l: &Value, r: &Value) -> Option<Value> {
     use BinaryOp::*;
     match (op, l, r) {
-        // Integer arithmetic — match eval_binary's checked semantics.
+        // Integer arithmetic - match eval_binary's checked semantics.
         (Add, Value::Int(a), Value::Int(b)) => a.checked_add(*b).map(Value::Int),
         (Sub, Value::Int(a), Value::Int(b)) => a.checked_sub(*b).map(Value::Int),
         (Mul, Value::Int(a), Value::Int(b)) => a.checked_mul(*b).map(Value::Int),
-        // Division by zero is a runtime error — do NOT fold.
+        // Division by zero is a runtime error - do NOT fold.
         (Div, Value::Int(a), Value::Int(b)) if *b != 0 => a.checked_div(*b).map(Value::Int),
-        // Modulo by zero is a runtime error — do NOT fold. The
+        // Modulo by zero is a runtime error - do NOT fold. The
         // interpreter's `checked_rem` returns `None` only for
         // `MIN % -1` (overflow), which it maps to `0`; mirror that.
         (Mod, Value::Int(a), Value::Int(b)) if *b != 0 => {
             Some(Value::Int(a.checked_rem(*b).unwrap_or(0)))
         }
-        // Bitwise ops — no overflow possible.
+        // Bitwise ops - no overflow possible.
         (BitAnd, Value::Int(a), Value::Int(b)) => Some(Value::Int(a & b)),
         (BitOr, Value::Int(a), Value::Int(b)) => Some(Value::Int(a | b)),
         (BitXor, Value::Int(a), Value::Int(b)) => Some(Value::Int(a ^ b)),
-        // Shifts — `BadShift` (shift amount out of 0..=63) is a
+        // Shifts - `BadShift` (shift amount out of 0..=63) is a
         // runtime error, do NOT fold.
         (Shl, Value::Int(a), Value::Int(b)) if (0..=63).contains(b) => Some(Value::Int(a << b)),
         (Shr, Value::Int(a), Value::Int(b)) if (0..=63).contains(b) => Some(Value::Int(a >> b)),

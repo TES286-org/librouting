@@ -1,5 +1,5 @@
-//! `lr-daemon config to-dsl <file>` — the deterministic
-//! [`DaemonConfig`] → `.lr` renderer.
+//! `lr-daemon config to-dsl <file>` - the deterministic
+//! [`DaemonConfig`] -> `.lr` renderer.
 //!
 //! Contract (see `docs/config_dsl_grammar.md`):
 //!
@@ -10,19 +10,19 @@
 //! - **Never silent.** Parse warnings (unknown sections/keys the TOML
 //!   frontend tolerated) make the conversion fail: the emitted file
 //!   would mean less than the input. A `[[filter]]` carrying a
-//!   `description` fails too — the DSL has no spelling for it yet.
-//! - **Round-trip.** `parse(TOML) → to-dsl → parse(lr)` is an IR
+//!   `description` fails too - the DSL has no spelling for it yet.
+//! - **Round-trip.** `parse(TOML) -> to-dsl -> parse(lr)` is an IR
 //!   equality (`PartialEq`) identity for every file the converter
 //!   accepts; the golden tests pin it, including against the shipped
 //!   template.
 //!
 //! Emission rule for scalars: a field is emitted when its value
-//! differs from [`DaemonConfig::with_defaults`] — the same defaults
+//! differs from [`DaemonConfig::with_defaults`] - the same defaults
 //! the daemon itself seeds its parse with (`parse_args`), and the
 //! seed `config to-dsl` and `lr translate` hand the loader. An
 //! omitted key therefore re-parses to the shipped default, and an
 //! explicit off/zero posture (`hold_time = 0`,
-//! `graceful_shutdown = false`, …) differs from that default and is
+//! `graceful_shutdown = false`, ...) differs from that default and is
 //! emitted rather than silently reverting to it. The caller must seed
 //! the parse with `with_defaults()` for the contract to hold; the
 //! round-trip tests pin it. Load bookkeeping (`config_path`,
@@ -216,20 +216,20 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
     for filter in &cfg.filters {
         let Some(body) = &filter.body else {
             return Err(format!(
-                "refusing to convert: filter '{}' has no body — the DSL has no \
+                "refusing to convert: filter '{}' has no body - the DSL has no \
                  spelling for a body-less filter",
                 filter.name.as_deref().unwrap_or("<unnamed>")
             ));
         };
-        // The body is emitted verbatim between the braces — the
-        // header gets no newline of its own — so the DSL parser
+        // The body is emitted verbatim between the braces - the
+        // header gets no newline of its own - so the DSL parser
         // slices it back byte-identical (grammar spec: "Filter
         // blocks").
         e.filter_block(filter.name.as_deref().map(fmt_string).as_deref(), body);
     }
 
     // --- filter functions -------------------------------------
-    // Shared functions are emitted as `filter-function "name" { … }`
+    // Shared functions are emitted as `filter-function "name" { ... }`
     // blocks. The body is a quoted string (with `\"` and `\\` escapes)
     // matching the TOML form, so the DSL parser's string lexer reads
     // it back identically. Params are emitted as repeated `param "x";`
@@ -289,8 +289,8 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
             e.kv(1, "prefix", &fmt_string(v));
         }
         // `summary-only` / `as-set` (FRR `aggregate-address`
-        // qualifiers, RFC 4271 §9.2.2.2): both default to `false`, so
-        // they are emitted only when set — an unset row round-trips
+        // qualifiers, RFC 4271 section 9.2.2.2): both default to `false`, so
+        // they are emitted only when set - an unset row round-trips
         // to the same defaults.
         if agg.summary_only {
             e.kv(1, "summary_only", "true");
@@ -302,8 +302,8 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
     }
     // `[[bgp.network_route_map]]`: FRR
     // `network PREFIX route-map NAME` qualifier. Emitted as a flat
-    // top-level `bgp.network_route_map { prefix = …; route_map = … }`
-    // block — mirrors the TOML shape (no enclosing `bgp { … }`).
+    // top-level `bgp.network_route_map { prefix = ...; route_map = ... }`
+    // block - mirrors the TOML shape (no enclosing `bgp { ... }`).
     for nr in &cfg.network_route_maps {
         e.open(0, "bgp.network_route_map", None);
         if let Some(v) = &nr.prefix {
@@ -315,7 +315,7 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
         e.close(0);
     }
     // `[[bgp.roa_source]]`. Emitted
-    // as a flat top-level `bgp.roa_source { … }` block, mirroring the
+    // as a flat top-level `bgp.roa_source { ... }` block, mirroring the
     // `bgp.network_route_map` shape. The `program` / `program_file`
     // keys appear only when the source's format is a transform format
     // (`jq` / `awk`); the round-trip equality contract holds because
@@ -378,13 +378,13 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
         e.close(0);
     }
 
-    // --- ospf_auth (RFC 2328 §D authentication, single-table block) -----------
-    // Emitted as a top-level `ospf_auth { ... }` block — the same shape
-    // the parser accepts (the parser dispatches on ("", "ospf_auth")).
+    // --- ospf_auth (RFC 2328 section D authentication, single-table block)
+    // ----------- Emitted as a top-level `ospf_auth { ... }` block - the same
+    // shape the parser accepts (the parser dispatches on ("", "ospf_auth")).
     // The TOML form is `[ospf.auth]`; both frontends lower to the same
-    // `OspfAuthSpec` field. Only emit when the auth strategy is non-
-    // default (NullAuth with no key/password set) so a fresh config
-    // round-trips to an empty file.
+    // `OspfAuthSpec` field. Only emit when the auth strategy is non- default
+    // (NullAuth with no key/password set) so a fresh config round-trips to an
+    // empty file.
     let ospf_auth = ospf_auth_block(cfg, &base);
     if !ospf_auth.is_empty() {
         e.open(0, "ospf_auth", None);
@@ -517,7 +517,7 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
 
     // --- bgp-ls ------------------------------------
     // Emitted only when `enabled` is set OR the operator configured any
-    // of the speaker identity / area subset — matches the `safety`
+    // of the speaker identity / area subset - matches the `safety`
     // block's "emit when set" posture so a daemon that explicitly
     // disabled BGP-LS still shows the `enabled = false` line (mirrors
     // `safety.enabled = false`).
@@ -577,7 +577,7 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
 }
 
 // ---------------------------------------------------------------------------
-// Block builders — each returns ordered (key, rendered-value) pairs.
+// Block builders - each returns ordered (key, rendered-value) pairs.
 // ---------------------------------------------------------------------------
 
 fn bgp_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Result<Vec<(String, String)>, String> {
@@ -612,7 +612,7 @@ fn bgp_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Result<Vec<(String, Str
             cfg.gr_restart_time.to_string(),
         ));
     }
-    // The §4.1 recovery-run posture: never defaulted on, so a set
+    // The section 4.1 recovery-run posture: never defaulted on, so a set
     // flag must survive the migration or the recovery run silently
     // announces R=0.
     if cfg.gr_restart_state {
@@ -772,9 +772,9 @@ fn bgp_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Result<Vec<(String, Str
     if cfg.enforce_first_as != base.enforce_first_as {
         v.push(("enforce_first_as".into(), cfg.enforce_first_as.to_string()));
     }
-    // RFC 4456 §10: the local speaker's route-reflector cluster id.
+    // RFC 4456 section 10: the local speaker's route-reflector cluster id.
     // `None` is the default (falls back to the BGP identifier), so it
-    // is emitted only when the operator set one — a `None` re-parses
+    // is emitted only when the operator set one - a `None` re-parses
     // identically because the key is absent.
     if let Some(x) = &cfg.route_reflector_cluster_id {
         v.push(("route_reflector_cluster_id".into(), fmt_string(x)));
@@ -888,7 +888,7 @@ fn rpki_block(cfg: &DaemonConfig) -> Vec<(String, String)> {
     v
 }
 
-/// `bgp { peer-health { … } }` body. Emitted only when accounting is on
+/// `bgp { peer-health { ... } }` body. Emitted only when accounting is on
 /// or a tuning key moved off the default; `rollout` is then always
 /// present so an explicit `off` round-trips.
 fn peer_health_block(cfg: &DaemonConfig) -> Vec<(String, String)> {
@@ -1055,7 +1055,7 @@ fn peer_block(peer: &crate::daemon_config::PeerSpec) -> Result<Vec<(String, Stri
         ));
     }
     if let Some((h, d)) = &peer.fqdn {
-        // Round-trip the pair as `"hostname,domain"` — the form
+        // Round-trip the pair as `"hostname,domain"` - the form
         // `parse_peer_key`'s `"fqdn"` arm decodes. Either side may
         // be empty.
         v.push(("fqdn".into(), fmt_string(&format!("{h},{d}"))));
@@ -1113,13 +1113,13 @@ fn peer_block(peer: &crate::daemon_config::PeerSpec) -> Result<Vec<(String, Stri
     if let Some(x) = peer.bfd_multihop {
         v.push(("bfd_multihop".into(), x.to_string()));
     }
-    // RFC 4456 §3: this peer is a route-reflector client. `None` (the
+    // RFC 4456 section 3: this peer is a route-reflector client. `None` (the
     // default) emits nothing; `Some(false)` (an explicit unset) emits
     // `false` so the IR survives the round-trip exactly.
     if let Some(x) = peer.route_reflector_client {
         v.push(("route_reflector_client".into(), x.to_string()));
     }
-    // RFC 4486 §3 administrative shutdown. Same emit-when-set
+    // RFC 4486 section 3 administrative shutdown. Same emit-when-set
     // posture: `None` (inherit `false`) emits nothing, `Some(false)`
     // (an explicit `no neighbor X shutdown`) emits `false`.
     if let Some(x) = peer.shutdown {
@@ -1128,7 +1128,7 @@ fn peer_block(peer: &crate::daemon_config::PeerSpec) -> Result<Vec<(String, Stri
     if let Some(x) = peer.exchange_plane {
         v.push(("exchange_plane".into(), x.to_string()));
     }
-    // RFC 9234 §3.1 policy role for the exchange-plane session.
+    // RFC 9234 section 3.1 policy role for the exchange-plane session.
     if let Some(x) = &peer.exchange_plane_policy_role {
         v.push(("exchange_plane_policy_role".into(), fmt_string(x)));
     }
@@ -1152,7 +1152,7 @@ fn ospf_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, String)> 
     if cfg.ospf_dead_interval != base.ospf_dead_interval {
         v.push(("dead_interval".into(), cfg.ospf_dead_interval.to_string()));
     }
-    // RFC 2328 §C.3 RxmtInterval: the global default the per-interface
+    // RFC 2328 section C.3 RxmtInterval: the global default the per-interface
     // `rxmt_interval` inherits. Without this line a TOML migration
     // silently dropped a retransmit tuning the operator set globally.
     if cfg.ospf_rxmt_interval != base.ospf_rxmt_interval {
@@ -1182,9 +1182,9 @@ fn ospf_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, String)> 
     if let Some(x) = &cfg.ospf_gr_state_file {
         v.push(("gr_state_file".into(), fmt_string(x)));
     }
-    // SPF pacing (RFC 2328 §12.4 the "spf hold time" ladder): the three
+    // SPF pacing (RFC 2328 section 12.4 the "spf hold time" ladder): the three
     // legs of the delay/hold/max-hold throttle. A migration that lost
-    // them reset the pacing to the defaults mid-churn — the exact
+    // them reset the pacing to the defaults mid-churn - the exact
     // tuning the operator set them for.
     if cfg.ospf_spf_delay_ms != base.ospf_spf_delay_ms {
         v.push(("spf_delay_ms".into(), cfg.ospf_spf_delay_ms.to_string()));
@@ -1271,7 +1271,7 @@ fn ospf_sub_blocks(cfg: &DaemonConfig) -> Result<Vec<SubBlock>, String> {
         if let Some(x) = iface.dead_interval {
             body.push(("dead_interval".into(), x.to_string()));
         }
-        // RFC 2328 §C.3 RxmtInterval — the emitter gap this closed was
+        // RFC 2328 section C.3 RxmtInterval - the emitter gap this closed was
         // found by the converter's DSL round-trip (BIRD `retransmit` /
         // FRR `ip ospf retransmit-interval`).
         if let Some(x) = iface.rxmt_interval {
@@ -1292,7 +1292,7 @@ fn ospf_sub_blocks(cfg: &DaemonConfig) -> Result<Vec<SubBlock>, String> {
         if let Some(x) = &iface.srv6_end_x_lan {
             body.push(("srv6_end_x_lan".into(), fmt_string(x)));
         }
-        // RFC 5340 §A.3.1 Instance ID (FRR `ipv6 ospf6 instance-id`,
+        // RFC 5340 section A.3.1 Instance ID (FRR `ipv6 ospf6 instance-id`,
         // BIRD `instance id`).
         if let Some(x) = iface.instance_id {
             body.push(("instance_id".into(), x.to_string()));
@@ -1375,14 +1375,14 @@ fn ospf_sub_blocks(cfg: &DaemonConfig) -> Result<Vec<SubBlock>, String> {
     Ok(v)
 }
 
-/// `ospf_auth { ... }` block (RFC 2328 §D authentication strategy).
-/// Mirrors the `ospf_auth { … }` DSL block — only emits the keys that
+/// `ospf_auth { ... }` block (RFC 2328 section D authentication strategy).
+/// Mirrors the `ospf_auth { ... }` DSL block - only emits the keys that
 /// differ from `base` (the default config), so a fresh config round-
 /// trips to an empty block (and a `config to-dsl` of a config with
 /// `type = "null"` only emits when an override was explicit).
 fn ospf_auth_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, String)> {
     let mut v = Vec::new();
-    // `type` — the strategy selection. The default is `null`
+    // `type` - the strategy selection. The default is `null`
     // (NullAuth); emit only when the operator picked a different
     // strategy. The reader accepts the alias `auth_type` for
     // `type` (the historical spelling); the emitted DSL uses `type`.
@@ -1391,7 +1391,7 @@ fn ospf_auth_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, Stri
             v.push(("type".into(), fmt_string(t)));
         }
     }
-    // `password` — SimplePassword secret (RFC 2328 §D.2). Emitted
+    // `password` - SimplePassword secret (RFC 2328 section D.2). Emitted
     // only when set; the daemon truncates to 8 bytes at apply time,
     // so the emitted value is the operator's original input.
     if cfg.ospf_auth.password != base.ospf_auth.password {
@@ -1399,19 +1399,20 @@ fn ospf_auth_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, Stri
             v.push(("password".into(), fmt_string(p)));
         }
     }
-    // `key` — CryptoAuth HMAC secret (RFC 2328 §D.3 / RFC 5709 §3.3).
+    // `key` - CryptoAuth HMAC secret (RFC 2328 section D.3 / RFC 5709 section
+    // 3.3).
     if cfg.ospf_auth.key != base.ospf_auth.key {
         if let Some(k) = &cfg.ospf_auth.key {
             v.push(("key".into(), fmt_string(k)));
         }
     }
-    // `key_id` — CryptoAuth Key ID (RFC 2328 §D.3.1, 0..=255).
+    // `key_id` - CryptoAuth Key ID (RFC 2328 section D.3.1, 0..=255).
     if cfg.ospf_auth.key_id != base.ospf_auth.key_id {
         if let Some(id) = cfg.ospf_auth.key_id {
             v.push(("key_id".into(), id.to_string()));
         }
     }
-    // `algorithm` — CryptoAuth MAC algorithm (RFC 5709 §2). The
+    // `algorithm` - CryptoAuth MAC algorithm (RFC 5709 section 2). The
     // daemon's `effective_algorithm` falls back to `hmac-sha256`
     // when unset; emit only the explicit override.
     if cfg.ospf_auth.algorithm != base.ospf_auth.algorithm {
@@ -1691,7 +1692,7 @@ fn damping_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Option<Vec<(String,
 /// Format a string value: a bare word when it re-lexes as a single
 /// ident, otherwise a quoted, escaped string. Bare-safe excludes
 /// `true`/`false` (they would lex as booleans) and anything starting
-/// with a digit (numbers, addresses — quoted for clarity).
+/// with a digit (numbers, addresses - quoted for clarity).
 fn fmt_string(s: &str) -> String {
     fn bare_safe(s: &str) -> bool {
         let mut chars = s.chars();
@@ -1733,7 +1734,7 @@ fn fmt_float(f: f64) -> String {
 
 /// Render a string array in the TOML-channel form the shared dispatch
 /// expects. Elements that the channel cannot round-trip (embedded
-/// commas, quotes, backslashes, surrounding whitespace) fail loudly —
+/// commas, quotes, backslashes, surrounding whitespace) fail loudly -
 /// the converter never emits a list that would parse back differently.
 fn list_value(items: &[String]) -> Result<String, String> {
     for item in items {
@@ -1854,7 +1855,7 @@ impl Emitter {
         }
     }
 
-    /// `filter [NAME] {BODY}` — the body lands verbatim between the
+    /// `filter [NAME] {BODY}` - the body lands verbatim between the
     /// braces with no extra whitespace, keeping the round-trip byte
     /// exact.
     fn filter_block(&mut self, identity: Option<&str>, body: &str) {

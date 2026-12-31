@@ -5,12 +5,12 @@
 //! [`crate::path::mp_nlri`]. This module computes what a session should
 //! actually *do* after the OPEN exchange:
 //!
-//! - [`advertised_families`] — what our OPEN advertises (send + receive
+//! - [`advertised_families`] - what our OPEN advertises (send + receive
 //!   for every family the session speaks).
-//! - [`negotiated_directions`] — the effective directions per family once
+//! - [`negotiated_directions`] - the effective directions per family once
 //!   the peer's AddPath capability is known.
 //!
-//! Direction semantics (RFC 7911 §4.4): a speaker's *Send* bit offers to
+//! Direction semantics (RFC 7911 section 4.4): a speaker's *Send* bit offers to
 //! transmit multiple paths; its *Receive* bit offers to accept them. So
 //! we transmit Add-Path to a peer when the peer offered to receive, and
 //! we expect Add-Path from a peer when the peer offered to send.
@@ -45,9 +45,9 @@ pub fn advertised_families(cfg: &PeerConfig) -> Vec<NlriFamily> {
 /// for which this speaker may transmit (peer advertised Receive) and
 /// receive (peer advertised Send) multiple paths.
 ///
-/// Both sides must have advertised the capability for the family — ours
-/// via [`advertised_families`], the peer's via its OPEN — otherwise the
-/// family stays single-path (RFC 7911 §4.4: "if a speaker does not
+/// Both sides must have advertised the capability for the family - ours
+/// via [`advertised_families`], the peer's via its OPEN - otherwise the
+/// family stays single-path (RFC 7911 section 4.4: "if a speaker does not
 /// advertise the AddPath capability, it must not receive multiple paths").
 pub fn negotiated_directions(
     cfg: &PeerConfig,
@@ -67,11 +67,11 @@ pub fn negotiated_directions(
         if !ours.contains(&family) {
             continue;
         }
-        // The peer is willing to receive → we may transmit.
+        // The peer is willing to receive -> we may transmit.
         if *peer_recv && !tx.contains(&family) {
             tx.push(family);
         }
-        // The peer is willing to send → we may receive.
+        // The peer is willing to send -> we may receive.
         if *peer_send && !rx.contains(&family) {
             rx.push(family);
         }
@@ -105,7 +105,7 @@ mod tests {
         assert_eq!(families.len(), 2);
     }
 
-    /// Both directions require both sides to offer them (RFC 7911 §4.4):
+    /// Both directions require both sides to offer them (RFC 7911 section 4.4):
     /// peer receive bit enables our transmit, peer send bit our receive.
     #[test]
     fn negotiation_requires_both_sides() {

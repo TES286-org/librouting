@@ -1,12 +1,12 @@
 //! End-to-end tests for daemon BFD fast-fail (W1.3, RFC 5880/5881).
 //!
-//! Two daemons on distinct loopback addresses (127.0.0.2 / 127.0.0.3 —
+//! Two daemons on distinct loopback addresses (127.0.0.2 / 127.0.0.3 -
 //! both bind the RFC 5881 port 3784 on their own address), each with
-//! BFD at 100 ms × 3 and a long hold time. The test:
+//! BFD at 100 ms x 3 and a long hold time. The test:
 //!
-//! 1. BFD sessions reach Up on both sides (`bfd: peer … -> Up`) and
+//! 1. BFD sessions reach Up on both sides (`bfd: peer ... -> Up`) and
 //!    BGP establishes with the originated route propagated.
-//! 2. Freezes daemon B with SIGSTOP — the TCP connection stays open
+//! 2. Freezes daemon B with SIGSTOP - the TCP connection stays open
 //!    (no FIN/RST, no keepalives) so the 60 s hold timer is the ONLY
 //!    other thing that could tear the session down.
 //! 3. Asserts daemon A's BFD detection (~300 ms) tears the BGP session
@@ -78,7 +78,7 @@ impl Drop for Daemon {
         // Preserve the capture log when the test is unwinding so the
         // daemon's stderr/stdout tail is available for triage on a
         // remote CI runner. On a clean exit the file is removed as
-        // before — keeping temp-dir hygiene tight for the green run.
+        // before - keeping temp-dir hygiene tight for the green run.
         if !std::thread::panicking() {
             let _ = std::fs::remove_file(&self.log);
         }
@@ -192,7 +192,7 @@ fn bfd_fast_fail_beats_hold_time() {
     );
 
     // B listens and matches A by source address; its BFD session needs
-    // A's address, which the implicit listen-mode peer cannot express —
+    // A's address, which the implicit listen-mode peer cannot express -
     // an explicit inbound [[peer]] with `address` provides it.
     let b_config = std::env::temp_dir().join(format!("lr-daemon-bfd-b-{}.lr", std::process::id()));
     std::fs::write(
@@ -220,20 +220,23 @@ fn bfd_fast_fail_beats_hold_time() {
     .expect("write b config");
     let b = Daemon::spawn(&["--config", b_config.to_str().unwrap()], "b");
 
-    // BFD sessions come up on both sides... (any transition to Up —
-    // the FSM may go Down -> Up directly per RFC 5880 §6.8.6).
+    // BFD sessions come up on both sides... (any transition to Up -
+    // the FSM may go Down -> Up directly per RFC 5880 section 6.8.6).
     // Use the sibling-dumping variant for A's bring-up wait so a
     // failure on the s390x runner (where BFD packets may not cross
     // the loopback the same way as x86_64) is triageable from the
-    // panic message alone — B's log tail reveals whether B's BFD
+    // panic message alone - B's log tail reveals whether B's BFD
     // listener ever started and whether B received A's BFD packet.
     wait_log_all_with_sibling(&a.log, &["[bfd]", "-> Up"], &b.log, "B");
     wait_log_all_with_sibling(&b.log, &["[bfd]", "-> Up"], &a.log, "A");
     // ...and BGP establishes with the route propagated to B.
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
     wait_log_all(
         &b.log,
-        &["session #1 → Established", "route installed 203.0.113.0/24"],
+        &[
+            "session #1 -> Established",
+            "route installed 203.0.113.0/24",
+        ],
     );
 
     // Freeze B: TCP stays open (kernel holds the connection, no FIN),
@@ -244,11 +247,11 @@ fn bfd_fast_fail_beats_hold_time() {
     }
 
     // A must log the BFD Down transition and tear the BGP session down
-    // with reason "bfd session down" — well within any hold-time
+    // with reason "bfd session down" - well within any hold-time
     // horizon (5 s generously; hold would be 60 s).
     //
     // The sibling-dumping variant (issue #192): when this wait fails,
-    // B's frozen log is the missing half of the picture — the CI
+    // B's frozen log is the missing half of the picture - the CI
     // failure that opened the issue showed A tearing down via the
     // hold-time path instead of BFD, and whether B ever processed
     // packets after its last pre-freeze exchange is the fact that
@@ -262,7 +265,7 @@ fn bfd_fast_fail_beats_hold_time() {
     let elapsed = froze.elapsed();
     assert!(
         elapsed < Duration::from_secs(5),
-        "BFD fast-fail took {elapsed:?} — hold time was 60 s, BFD detection should be ~0.3 s"
+        "BFD fast-fail took {elapsed:?} - hold time was 60 s, BFD detection should be ~0.3 s"
     );
     assert!(a_text.contains("bfd session down"));
 

@@ -1,5 +1,5 @@
-"""Tests for the SRv6 netlink route-table binding (RFC 8754 §2 +
-RFC 8986 §4). Mirrors the Rust-side
+"""Tests for the SRv6 netlink route-table binding (RFC 8754 section 2 +
+RFC 8986 section 4). Mirrors the Rust-side
 `crates/lr-ffi/src/seg6_route.rs` unit tests.
 
 Covers the Python class surface `Seg6Route` / `Seg6LocalRoute` /

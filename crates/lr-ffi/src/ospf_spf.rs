@@ -1,4 +1,4 @@
-//! OSPF SPF (Dijkstra) FFI — `lr_ospf_spf_*` / `lr_ospf_spf_route_*`.
+//! OSPF SPF (Dijkstra) FFI - `lr_ospf_spf_*` / `lr_ospf_spf_route_*`.
 //!
 //! Mirrors the public Rust API of `lr_ospf::spf::{run_spf, run_spf_v3,
 //! run_spf_v3_extended, summary_routes, summary_routes_v3,
@@ -10,17 +10,17 @@
 //!
 //! # Surface
 //!
-//! - `lr_ospf_spf_run` — RFC 2328 §16.1 intra-area SPF on a v2 LSDB.
-//! - `lr_ospf_spf_v3_run` / `_v3_extended_run` — RFC 5340 §4.8 SPF on
+//! - `lr_ospf_spf_run` - RFC 2328 section 16.1 intra-area SPF on a v2 LSDB.
+//! - `lr_ospf_spf_v3_run` / `_v3_extended_run` - RFC 5340 section 4.8 SPF on
 //!   a v3 LSDB (standard + Extended-LSA forms per RFC 8362).
-//! - `lr_ospf_spf_route_count` / `_route_at` — read one intra-area
+//! - `lr_ospf_spf_route_count` / `_route_at` - read one intra-area
 //!   stub or transit route from a v2 `SpfResult`.
-//! - `lr_ospf_spf_summary_count` / `_summary_at` — read one
+//! - `lr_ospf_spf_summary_count` / `_summary_at` - read one
 //!   inter-area route derived from summary-LSAs.
-//! - `lr_ospf_spf_v3_route_count` / `_v3_route_at` — v3 form.
-//! - `lr_ospf_spf_v3_locator_count` / `_v3_locator_at` — v3 SRv6
-//!   locator routes (RFC 9513 §5).
-//! - `lr_ospf_spf_result_free` / `_v3_result_free` — drop the result.
+//! - `lr_ospf_spf_v3_route_count` / `_v3_route_at` - v3 form.
+//! - `lr_ospf_spf_v3_locator_count` / `_v3_locator_at` - v3 SRv6
+//!   locator routes (RFC 9513 section 5).
+//! - `lr_ospf_spf_result_free` / `_v3_result_free` - drop the result.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the
@@ -86,7 +86,7 @@ unsafe fn unbox_v3_result(r: lr_ospf_spf_v3_result_t) -> Option<Box<SpfResultV3>
 }
 
 // ---- Common: route projection (used by both v2 stub/transit/summary
-// and v3 routes — the SpfRoute shape is shared). ----
+// and v3 routes - the SpfRoute shape is shared). ----
 
 /// The maximum number of ECMP next-hops a single SPF route can carry
 /// through the C ABI. The route projection (`lr_ospf_spf_route_t`)
@@ -99,7 +99,7 @@ unsafe fn unbox_v3_result(r: lr_ospf_spf_v3_result_t) -> Option<Box<SpfResultV3>
 /// ceiling.
 pub const LR_OSPF_MAX_NEXTHOPS: usize = 16;
 
-/// RFC 9513 §7.1 Route Type constants — the value carried by the
+/// RFC 9513 section 7.1 Route Type constants - the value carried by the
 /// SRv6 Locator TLV's Route Type byte and by
 /// [`lr_ospf_spf_v3_locator_route_type_at`]. The constants mirror
 /// `lr_ospf::lsa::srv6::locator_route_type` so an embedder drives
@@ -114,7 +114,7 @@ pub const LR_OSPF_LOCATOR_ROUTE_TYPE_NSSA_2: u8 = 6;
 /// One SPF route projection. Used by `lr_ospf_spf_route_at`,
 /// `_summary_at`, `_v3_route_at` to surface one route to C. The
 /// `next_hops` array carries every ECMP next-hop the SPF computation
-/// discovered for this prefix (RFC 2328 §16.1 (4) — equal-cost paths
+/// discovered for this prefix (RFC 2328 section 16.1 (4) - equal-cost paths
 /// install distinct first hops); `next_hop_count` is the number of
 /// valid entries (0 when the route has no resolved next hop, e.g. a
 /// directly connected stub network or an unnumbered p2p link the
@@ -131,7 +131,7 @@ pub struct lr_ospf_spf_route_t {
     pub prefix_is_ipv6: u8,
     /// Prefix length (0..=32 v4, 0..=128 v6).
     pub prefix_len: u8,
-    /// SPF distance to this prefix (RFC 2328 §16.1).
+    /// SPF distance to this prefix (RFC 2328 section 16.1).
     pub metric: u64,
     /// Number of valid next-hops in `next_hops` (0..=
     /// `LR_OSPF_MAX_NEXTHOPS`). 0 means the route is reachable but
@@ -182,7 +182,7 @@ fn spf_route_to_c(r: &SpfRoute) -> lr_ospf_spf_route_t {
     out.prefix_len = r.prefix.prefix_len;
     out.metric = r.metric;
     // The SPF's ECMP next-hop set, copied into the inline array in
-    // discovery order. Saturate at LR_OSPF_MAX_NEXTHOPS — the ECMP set
+    // discovery order. Saturate at LR_OSPF_MAX_NEXTHOPS - the ECMP set
     // can in principle exceed 16 on pathological LSDBs (a 16-way ECMP
     // route is already extreme; BIRD's default ceiling is 16, the
     // Linux kernel's IP_ROUTE_MULTIPATH default is 32). The overflowed
@@ -194,7 +194,7 @@ fn spf_route_to_c(r: &SpfRoute) -> lr_ospf_spf_route_t {
         match nh {
             lr_core::addr::IpAddr::V4(b) => {
                 // lr_ip_addr_t carries v4 as an IPv4-mapped IPv6
-                // (last 4 bytes of `octets`, first 12 zeroed) — the
+                // (last 4 bytes of `octets`, first 12 zeroed) - the
                 // same convention `lr_ip_addr_v4` constructs and
                 // `lr_ip_addr_octets` reads back.
                 slot.octets = [0; 16];
@@ -217,7 +217,7 @@ fn spf_route_to_c(r: &SpfRoute) -> lr_ospf_spf_route_t {
 
 // ---- v2 SpfResult surface ----
 
-/// Run the RFC 2328 §16.1 intra-area SPF on `lsdb` rooted at
+/// Run the RFC 2328 section 16.1 intra-area SPF on `lsdb` rooted at
 /// `router_id`. Returns a new `lr_ospf_spf_result_t` on success, NULL
 /// on a NULL LSDB.
 ///
@@ -260,7 +260,7 @@ pub unsafe extern "C" fn lr_ospf_spf_result_free(r: lr_ospf_spf_result_t) {
     )
 }
 
-/// Total route count in a v2 `SpfResult` — stub networks plus transit
+/// Total route count in a v2 `SpfResult` - stub networks plus transit
 /// networks. Returns 0 on a NULL handle.
 ///
 /// # Safety
@@ -320,7 +320,7 @@ pub unsafe extern "C" fn lr_ospf_spf_route_at(
 }
 
 /// Number of inter-area summary routes derived from summary-LSAs
-/// (RFC 2328 §16.2 — computed on top of an intra-area SPF result).
+/// (RFC 2328 section 16.2 - computed on top of an intra-area SPF result).
 /// Returns 0 on a NULL handle.
 ///
 /// # Safety
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn lr_ospf_spf_summary_at(
 
 // ---- v3 SpfResult surface ----
 
-/// Run the RFC 5340 §4.8 intra-area SPF on a v3 LSDB rooted at
+/// Run the RFC 5340 section 4.8 intra-area SPF on a v3 LSDB rooted at
 /// `router_id`. Returns a new `lr_ospf_spf_v3_result_t` on success,
 /// NULL on a NULL LSDB.
 ///
@@ -412,7 +412,7 @@ pub unsafe extern "C" fn lr_ospf_spf_v3_run(
     )
 }
 
-/// Run the RFC 8362 Extended-LSA form of the v3 SPF (RFC 8362 §4).
+/// Run the RFC 8362 Extended-LSA form of the v3 SPF (RFC 8362 section 4).
 ///
 /// # Safety
 /// See [`lr_ospf_spf_v3_run`].
@@ -495,7 +495,7 @@ pub unsafe extern "C" fn lr_ospf_spf_v3_route_at(
 }
 
 /// Number of inter-area summary routes on a v3 result (RFC 5340
-/// §4.8 — computed on top of an intra-area v3 SPF result).
+/// section 4.8 - computed on top of an intra-area v3 SPF result).
 ///
 /// # Safety
 /// `lsdb` and `r` must be valid handles.
@@ -558,7 +558,7 @@ pub unsafe extern "C" fn lr_ospf_spf_v3_summary_at(
     )
 }
 
-/// Number of SRv6 locator routes on a v3 result (RFC 9513 §5 —
+/// Number of SRv6 locator routes on a v3 result (RFC 9513 section 5 -
 /// locator routes projected from the LSDB alongside the regular
 /// intra-area SPF).
 ///
@@ -574,20 +574,20 @@ pub unsafe extern "C" fn lr_ospf_spf_v3_locator_count(r: lr_ospf_spf_v3_result_t
 
 /// Read one v3 SRv6 locator route by index. The route carries the
 /// locator prefix + the algorithm + the metric + the next hop + the
-/// advertising router (RFC 9513 §5.1). The locator route is exposed
+/// advertising router (RFC 9513 section 5.1). The locator route is exposed
 /// through the same `lr_ospf_spf_route_t` shape, with `metric` and
 /// `next_hop` populated from the locator projection.
 ///
 /// The `metric` field follows the per-route-type rules from RFC 9513
-/// §5: intra-area reports the SPF distance to the advertising router;
+/// section 5: intra-area reports the SPF distance to the advertising router;
 /// inter-area, AS-external type 1 and NSSA type 1 add the TLV metric
 /// to the SPF distance; AS-external type 2 and NSSA type 2 report the
-/// TLV metric only (the type-2 ordering rule — the SPF distance to
-/// the ASBR is the §16.4 (6) tie-break, exposed by
+/// TLV metric only (the type-2 ordering rule - the SPF distance to
+/// the ASBR is the section 16.4 (6) tie-break, exposed by
 /// [`lr_ospf_spf_v3_locator_internal_cost_at`]). An embedder that
 /// installs locator FIB entries without consulting the route type
 /// and `internal_cost` may pick the wrong entry across locators
-/// covering the same prefix — the dedicated accessors below give
+/// covering the same prefix - the dedicated accessors below give
 /// the embedder the data the type-2 tie-break needs.
 ///
 /// # Safety
@@ -617,7 +617,7 @@ pub unsafe extern "C" fn lr_ospf_spf_v3_locator_at(
             // Project the locator route through the same SpfRoute
             // shape so the embedder reuses one struct. The
             // `from_locator` constructor is the public API; the
-            // literal `SpfRoute { … }` form is not available across
+            // literal `SpfRoute { ... }` form is not available across
             // crate boundaries because `SpfRoute` is `#[non_exhaustive]`.
             let route = SpfRoute::from_locator(
                 loc.prefix,
@@ -632,12 +632,12 @@ pub unsafe extern "C" fn lr_ospf_spf_v3_locator_at(
     )
 }
 
-/// Read one v3 SRv6 locator's RFC 9513 §7.1 Route Type byte by index.
+/// Read one v3 SRv6 locator's RFC 9513 section 7.1 Route Type byte by index.
 /// The value is one of the `LR_OSPF_LOCATOR_ROUTE_TYPE_*` constants
 /// (1 = intra-area, 2 = inter-area, 3 = AS-external type 1, 4 =
 /// AS-external type 2, 5 = NSSA type 1, 6 = NSSA type 2). 0 is
 /// returned when `index` is out of range (after recording the
-/// last-error string) or when `r` is null — 0 is never a valid
+/// last-error string) or when `r` is null - 0 is never a valid
 /// route type, so an embedder can distinguish the error path from
 /// any real route type without a separate return code.
 ///
@@ -674,14 +674,14 @@ pub unsafe extern "C" fn lr_ospf_spf_v3_locator_route_type_at(
 
 /// Read one v3 SRv6 locator's SPF distance to its advertising router
 /// by index (the ABR / ASBR / NSSA ASBR for non-intra-area locators).
-/// This is the §16.4 (6) tie-breaker for type-2 locators
+/// This is the section 16.4 (6) tie-breaker for type-2 locators
 /// (`LR_OSPF_LOCATOR_ROUTE_TYPE_AS_EXTERNAL_2` /
 /// `LR_OSPF_LOCATOR_ROUTE_TYPE_NSSA_2`) and is informational for
 /// intra-area / type-1 locators (it is folded into the `metric`
 /// exposed by [`lr_ospf_spf_v3_locator_at`]).
 ///
 /// `u64::MAX` is returned when `index` is out of range (after
-/// recording the last-error string) or when `r` is null — the value
+/// recording the last-error string) or when `r` is null - the value
 /// matches `LR_ERR_INVALID_HANDLE` shape used elsewhere so the
 /// embedder's error check stays uniform.
 ///
@@ -711,7 +711,7 @@ pub unsafe extern "C" fn lr_ospf_spf_v3_locator_internal_cost_at(
 }
 
 // Keep this import out of the unused-import warning by referencing it
-// in a doc test surface — the lr_bytes_t handle is used by future
+// in a doc test surface - the lr_bytes_t handle is used by future
 // encode/decode helpers in this module (none yet).
 #[allow(dead_code)]
 fn _link_bytes_type() -> lr_bytes_t {
@@ -779,7 +779,7 @@ mod tests {
         install_router_lsa(lsdb, 0x01020304, vec![(0x0a0a0a00, 0xffff_ff00, 3, 10)]);
 
         // Verify the LSDB accepted the LSA (sanity check on the test
-        // helper — if this fails the SPF run below trivially has
+        // helper - if this fails the SPF run below trivially has
         // nothing to compute).
         assert_eq!(unsafe { crate::ospf_lsdb::lr_ospf_lsdb_len(lsdb) }, 1);
 
@@ -838,7 +838,7 @@ mod tests {
         );
         // The v3 locator route-type and internal-cost accessors
         // mirror the existing null-safety contract: 0 / u64::MAX on a
-        // NULL handle (0 is never a valid RFC 9513 §7.1 route type;
+        // NULL handle (0 is never a valid RFC 9513 section 7.1 route type;
         // u64::MAX matches the LR_ERR_INVALID_HANDLE shape used
         // elsewhere). The last-error string carries the diagnostic
         // for `lr_last_error()`.
@@ -854,7 +854,7 @@ mod tests {
 
     /// The v3 locator route-type and internal-cost accessors return
     /// their error sentinels (0 / u64::MAX) on an out-of-range index
-    /// — matching the C ABI contract documented on each entry point.
+    /// -- matching the C ABI contract documented on each entry point.
     /// `lr_last_error()` carries the "out of range (len=N)" string
     /// so an embedder that polls the diagnostic gets a precise
     /// message; the sentinel values let a hot embedder skip the
@@ -884,9 +884,9 @@ mod tests {
 
     /// ECMP at the C ABI: a route whose SPF computation discovers two
     /// equal-cost first-hops surfaces them through `next_hop_count`
-    /// and the `next_hops[0..next_hop_count]` array (RFC 2328 §16.1
+    /// and the `next_hops[0..next_hop_count]` array (RFC 2328 section 16.1
     /// (4)). The struct fields `next_hop`/`next_hop_is_ipv6`/
-    /// `has_next_hop` from the previous single-hop shape are gone —
+    /// `has_next_hop` from the previous single-hop shape are gone -
     /// the count + inline array is the new contract.
     ///
     /// Topology: root (1.1.1.1) has two p2p neighbours R2 (2.2.2.2) and
@@ -937,7 +937,7 @@ mod tests {
             vec![
                 (0x02020202, 0x0a000101, 1, 10),
                 (0x03030303, 0x0a000102, 1, 10),
-                // Stub network 192.0.2.0/24 — surfaces as a route
+                // Stub network 192.0.2.0/24 - surfaces as a route
                 // whose next-hop set carries both R2's and R3's
                 // first hops (the path toward R4's stub is the path
                 // toward R4 itself, ECMP across R2 and R3).
@@ -948,7 +948,7 @@ mod tests {
         let r = unsafe { lr_ospf_spf_run(lsdb, 0x01010101) };
         assert!(!r.is_null());
 
-        // Find the stub route for 192.0.2.0/24 — its next-hop set
+        // Find the stub route for 192.0.2.0/24 - its next-hop set
         // is the ECMP pair {10.0.0.1, 10.0.0.2}.
         let count = unsafe { lr_ospf_spf_route_count(r) };
         assert!(count >= 1, "SPF produced at least one stub route");

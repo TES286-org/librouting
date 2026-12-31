@@ -1,4 +1,4 @@
-//! OSPF Interface FSM + DR/BDR election C ABI (RFC 2328 §9).
+//! OSPF Interface FSM + DR/BDR election C ABI (RFC 2328 section 9).
 //! Exposes lr_ospf::interface::{OspfInterface, IfState, IfEvent,
 //! Elector, V3Elector, elect, elect_v3}.
 

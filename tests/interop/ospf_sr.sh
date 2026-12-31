@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 # OSPF Segment Routing reception (RFC 8665 slice 2): two lr-daemons
 # over a veth pair, both sides Segment Routing. This is the receiver
-# half of the ospf_sr_frr.sh lab — srdb + SPF label attach — verified
+# half of the ospf_sr_frr.sh lab - srdb + SPF label attach - verified
 # end-to-end through real raw sockets without needing kernel MPLS (the
 # Loc-RIB labels are asserted via the runtime API; the kernel encap
 # route is the ospf_sr_frr.sh phase-2 gate).
 #
 #   netns r1: lr-daemon 1.1.1.1, SRGB 16000/8000,
 #             prefix-SID 10.99.2.0/24 index 100 (node, no-php)
-#        ↑↓ OSPFv2 multicast over the veth pair
+#        <-> OSPFv2 multicast over the veth pair
 #   netns r2: lr-daemon 2.2.2.2, SRGB 16000/8000,
 #             prefix-SID 10.99.3.0/24 index 300 (node, no-php)
 #
 # Success criteria:
 #   1. Full adjacency (both logs).
 #   2. r2's Loc-RIB carries 10.99.2.0/24 with label=16100 (base + SID)
-#      via 10.99.1.1 — NP set, so the adjacent originator still pushes.
+#      via 10.99.1.1 - NP set, so the adjacent originator still pushes.
 #   3. r1's Loc-RIB carries 10.99.3.0/24 with label=16300 symmetrically.
 #
 # Rootless: runs inside `unshare -Urn` (CAP_NET_RAW); skips gracefully
@@ -35,7 +35,7 @@ command -v ip >/dev/null 2>&1 || { echo "SKIP: iproute2 (ip) not installed"; exi
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed (API queries)"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -157,7 +157,7 @@ wait_log "$OUT/r1.log" "route installed 10.99.3.0/24" 20
 wait_log "$OUT/r2.log" "route installed 10.99.2.0/24" 20
 echo "   propagation: OK"
 
-echo "== SRDB → Loc-RIB labels (RFC 8665 §5 + §5 NP rule) =="
+echo "== SRDB -> Loc-RIB labels (RFC 8665 section 5 + section 5 NP rule) =="
 # Give the SR LSAs one flooding beat beyond the stub routes.
 sleep 2
 api_cmd "$OUT/r2.ctl" "routes" >"$OUT/r2.routes"

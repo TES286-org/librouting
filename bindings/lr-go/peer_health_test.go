@@ -1,5 +1,5 @@
 // Package librouting tests for the PeerHealthTable generated wrapper
-// (issue #99 — peer-level BGP flap suppression).
+// (issue #99 - peer-level BGP flap suppression).
 //
 // The peer-health C ABI surface (lr_peer_health_table_t handle, 9 entry
 // points) was added as part of issue #99. The generic generated_test.go

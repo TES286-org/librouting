@@ -5,7 +5,7 @@
 //! test is the contract: every snippet the doc claims *parses* must
 //! compile to `Ok`, and every snippet the doc claims is a *parse
 //! error* must fail with the documented `ParseErrorKind`. If a future
-//! grammar change drifts from the doc, this test fails first —
+//! grammar change drifts from the doc, this test fails first -
 //! silently shipping a doc/source mismatch is worse than failing CI.
 //!
 //! Each test references the section number from the grammar doc so a
@@ -17,7 +17,7 @@
 use lr_policy::filter::compile;
 use lr_policy::filter::parser::ParseErrorKind;
 
-/// §7.1 — accept-on-prefix, reject-otherwise.
+/// section 7.1 - accept-on-prefix, reject-otherwise.
 #[test]
 fn s7_1_accept_on_prefix() {
     let body = "if net ~ 10.0.0.0/8 then accept; reject;";
@@ -25,14 +25,14 @@ fn s7_1_accept_on_prefix() {
     assert_eq!(f.body.stmts.len(), 2);
 }
 
-/// §7.2 — prefix-set range membership (BIRD `{ge,le}` syntax).
+/// section 7.2 - prefix-set range membership (BIRD `{ge,le}` syntax).
 #[test]
 fn s7_2_prefix_set_range_membership() {
     let body = "if net ~ [ 10.0.0.0/8{16,24} ] then accept; reject;";
     compile("s7_2", body).expect("must compile");
 }
 
-/// §7.3 — LOCAL_PREF policy with arithmetic and short-circuit AND.
+/// section 7.3 - LOCAL_PREF policy with arithmetic and short-circuit AND.
 #[test]
 fn s7_3_local_pref_arithmetic() {
     let body = r#"
@@ -48,7 +48,7 @@ fn s7_3_local_pref_arithmetic() {
     compile("s7_3", body).expect("must compile");
 }
 
-/// §7.4 — ROA-gated import.
+/// section 7.4 - ROA-gated import.
 #[test]
 fn s7_4_roa_gated_import() {
     let body = r#"
@@ -62,7 +62,7 @@ fn s7_4_roa_gated_import() {
     compile("s7_4", body).expect("must compile");
 }
 
-/// §7.5 — `case` over BGP ORIGIN.
+/// section 7.5 - `case` over BGP ORIGIN.
 #[test]
 fn s7_5_case_over_origin() {
     let body = r#"
@@ -75,7 +75,7 @@ fn s7_5_case_over_origin() {
     compile("s7_5", body).expect("must compile");
 }
 
-/// §7.6 — user-defined function with optional `=> type` annotation.
+/// section 7.6 - user-defined function with optional `=> type` annotation.
 #[test]
 fn s7_6_user_defined_function() {
     let body = r#"
@@ -91,7 +91,7 @@ fn s7_6_user_defined_function() {
     compile("s7_6", body).expect("must compile");
 }
 
-/// §7.6 negative — the C-style `->` arrow is NOT a DSL token; the
+/// section 7.6 negative - the C-style `->` arrow is NOT a DSL token; the
 /// return-type annotation uses `=>` (same token as `case` arms).
 #[test]
 fn s7_6_arrow_must_be_fat_arrow() {
@@ -112,7 +112,7 @@ fn s7_6_arrow_must_be_fat_arrow() {
     );
 }
 
-/// §7.7 — community-set mutation via `delete` and `filter` plus
+/// section 7.7 - community-set mutation via `delete` and `filter` plus
 /// `empty()` check.
 #[test]
 fn s7_7_community_set_mutation() {
@@ -125,9 +125,9 @@ fn s7_7_community_set_mutation() {
     compile("s7_7", body).expect("must compile");
 }
 
-/// §7.8 — AS-path membership via comma-separated set.
+/// section 7.8 - AS-path membership via comma-separated set.
 ///
-/// The matcher is flat set-membership, not BIRD regex — `_` is parsed
+/// The matcher is flat set-membership, not BIRD regex - `_` is parsed
 /// by the lexer but does not yet carry meaning inside `~` patterns.
 #[test]
 fn s7_8_as_path_membership() {
@@ -135,7 +135,7 @@ fn s7_8_as_path_membership() {
     compile("s7_8", body).expect("must compile");
 }
 
-/// §7.8 negative — bare `_` between items inside a `[ … ]` set literal
+/// section 7.8 negative - bare `_` between items inside a `[ ... ]` set literal
 /// is a parse error. Set literals are comma-separated.
 #[test]
 fn s7_8_underscore_in_set_literal_rejected() {
@@ -151,9 +151,9 @@ fn s7_8_underscore_in_set_literal_rejected() {
     );
 }
 
-/// §7.9 — extended-community tuple `(rt, asn, value)`.
+/// section 7.9 - extended-community tuple `(rt, asn, value)`.
 ///
-/// The local part is a concrete integer — there is no `*` wildcard
+/// The local part is a concrete integer - there is no `*` wildcard
 /// for extended-community locals (unlike community pairs).
 #[test]
 fn s7_9_extended_community_tuple() {
@@ -165,7 +165,7 @@ fn s7_9_extended_community_tuple() {
     compile("s7_9", body).expect("must compile");
 }
 
-/// §7.9 negative — `*` is NOT a valid extended-community local part.
+/// section 7.9 negative - `*` is NOT a valid extended-community local part.
 /// Only community pairs accept the `*` wildcard.
 #[test]
 fn s7_9_wildcard_local_part_rejected() {
@@ -181,7 +181,7 @@ fn s7_9_wildcard_local_part_rejected() {
     );
 }
 
-/// §7.10 — large-community triple `g:d1:d2`.
+/// section 7.10 - large-community triple `g:d1:d2`.
 #[test]
 fn s7_10_large_community_triple() {
     let body = r#"
@@ -192,7 +192,7 @@ fn s7_10_large_community_triple() {
     compile("s7_10", body).expect("must compile");
 }
 
-/// §7.11 — empty body is a parse error.
+/// section 7.11 - empty body is a parse error.
 #[test]
 fn s7_11_empty_body_rejected() {
     let err = compile("s7_11", "{}").unwrap_err();
@@ -203,7 +203,7 @@ fn s7_11_empty_body_rejected() {
     );
 }
 
-/// §7.12 — undeclared function call is a parse error.
+/// section 7.12 - undeclared function call is a parse error.
 #[test]
 fn s7_12_undeclared_function_call_rejected() {
     let body = "if typo_function(net) then accept; reject;";
@@ -215,7 +215,7 @@ fn s7_12_undeclared_function_call_rejected() {
     );
 }
 
-/// §7.13 — `+=` on a scalar field is a parse error.
+/// section 7.13 - `+=` on a scalar field is a parse error.
 #[test]
 fn s7_13_plus_eq_on_scalar_field_rejected() {
     let body = "bgp.local_pref += 1;";
@@ -228,7 +228,7 @@ fn s7_13_plus_eq_on_scalar_field_rejected() {
     }
 }
 
-/// §7.14 — deep nesting exceeds `MAX_EXPR_DEPTH = 128`.
+/// section 7.14 - deep nesting exceeds `MAX_EXPR_DEPTH = 128`.
 ///
 /// 200 unclosed `[` characters must be rejected as
 /// `RecursionLimitExceeded`. The exact fuzzer crasher is pinned in
@@ -245,7 +245,7 @@ fn s7_14_recursion_limit_exceeded() {
     );
 }
 
-/// §4 — operator precedence: `*` binds tighter than `+`, which binds
+/// section 4 - operator precedence: `*` binds tighter than `+`, which binds
 /// tighter than `==`, which binds tighter than `&&`, which binds
 /// tighter than `||`. Encoded in `BinaryOp::precedence`.
 #[test]
@@ -264,7 +264,7 @@ fn s4_operator_precedence_chain() {
     compile("s4", body).expect("must compile");
 }
 
-/// §3.2 — every built-in function name is accepted by the call
+/// section 3.2 - every built-in function name is accepted by the call
 /// validator. Arity / type errors are runtime concerns; the parser
 /// must accept each name with one argument.
 #[test]
@@ -275,7 +275,7 @@ fn s3_2_builtin_function_names_compile() {
     }
 }
 
-/// §3.4 — a bare prefix-set item covers the prefix and every
+/// section 3.4 - a bare prefix-set item covers the prefix and every
 /// more-specific; `{len,len}` pins the exact length (the divergence
 /// from BIRD's own plain item, which is exact).
 #[test]
@@ -287,7 +287,7 @@ fn s3_4_prefix_set_item_bounds() {
     compile("s3_4_exact", exact).expect("must compile");
 }
 
-/// §3.4 — a bare prefix on the RHS (no set literal) is a plain
+/// section 3.4 - a bare prefix on the RHS (no set literal) is a plain
 /// net-in-net test in both languages.
 #[test]
 fn s3_4_bare_prefix_rhs() {
@@ -295,7 +295,7 @@ fn s3_4_bare_prefix_rhs() {
     compile("s3_4_bare", body).expect("must compile");
 }
 
-/// §3.2 — `defined()` and `exists()` accept exactly one argument;
+/// section 3.2 - `defined()` and `exists()` accept exactly one argument;
 /// zero or two is a parse error.
 #[test]
 fn s3_2_defined_and_exists_arity_enforced() {
@@ -318,8 +318,8 @@ fn s3_2_defined_and_exists_arity_enforced() {
     }
 }
 
-/// §2.3 — set literal element forms. Every kind the grammar lists
-/// must compile inside a `[ … ]` set.
+/// section 2.3 - set literal element forms. Every kind the grammar lists
+/// must compile inside a `[ ... ]` set.
 #[test]
 fn s2_3_set_literal_forms_compile() {
     let body = r#"
@@ -337,7 +337,7 @@ fn s2_3_set_literal_forms_compile() {
     compile("s2_3", body).expect("must compile");
 }
 
-/// §2.3 — extended community with IPv6 administrator is a parse
+/// section 2.3 - extended community with IPv6 administrator is a parse
 /// error (`InvalidCommunity`).
 #[test]
 fn s2_3_ext_community_ipv6_administrator_rejected() {
@@ -350,7 +350,7 @@ fn s2_3_ext_community_ipv6_administrator_rejected() {
     );
 }
 
-/// §2.4 — every route field the grammar lists must compile.
+/// section 2.4 - every route field the grammar lists must compile.
 /// Read-only fields used in expression position; settable fields on
 /// the left of `=`; community-set fields on the left of `+=`.
 #[test]
@@ -372,7 +372,7 @@ fn s2_4_route_fields_compile() {
     compile("s2_4", body).expect("must compile");
 }
 
-/// §2.4 — assigning to a read-only field is a parse error.
+/// section 2.4 - assigning to a read-only field is a parse error.
 #[test]
 fn s2_4_readonly_field_assignment_rejected() {
     let body = "net = 10.0.0.0/8;";
@@ -384,7 +384,7 @@ fn s2_4_readonly_field_assignment_rejected() {
     );
 }
 
-/// §1.3 — `function` is a contextual keyword: recognised at filter
+/// section 1.3 - `function` is a contextual keyword: recognised at filter
 /// top level only, usable as a variable name inside an expression.
 #[test]
 fn s1_3_function_is_contextual_keyword() {
@@ -396,7 +396,7 @@ fn s1_3_function_is_contextual_keyword() {
     compile("s1_3_ctx", body).expect("must compile");
 }
 
-/// §1.3 — `return` is a contextual keyword at statement position.
+/// section 1.3 - `return` is a contextual keyword at statement position.
 /// Inside an expression it is an ordinary identifier (a variable
 /// reference).
 #[test]
@@ -409,13 +409,13 @@ fn s1_3_return_is_contextual_keyword() {
     compile("s1_3_ret", body).expect("must compile");
 }
 
-/// §1.4 — the string escape set is `\\`, `\"`, `\n`, `\t`, `\r`, `\0`.
+/// section 1.4 - the string escape set is `\\`, `\"`, `\n`, `\t`, `\r`, `\0`.
 /// Unknown escapes (e.g. `\x41`) are fatal lexer errors.
 ///
 /// Implementation note: `Parser::new` swallows the lexer error and
 /// substitutes a single `[Eof]` token stream, so the parser surfaces
 /// it as `EmptyFilterBody` rather than wrapping the original
-/// `LexerError`. The grammar doc §7.14 records this limitation; a
+/// `LexerError`. The grammar doc section 7.14 records this limitation; a
 /// follow-up may surface the original lexer error for better UX.
 #[test]
 fn s1_4_unknown_string_escape_rejected() {
@@ -435,9 +435,9 @@ fn s1_4_unknown_string_escape_rejected() {
     );
 }
 
-/// §1.5 — `!~` is one token; `! ~` (with whitespace) is two tokens
-/// and produces a different parse. The doc's §1.5 specifies
-/// "longest match wins" — the lexer test in `lexer.rs::tests`
+/// section 1.5 - `!~` is one token; `! ~` (with whitespace) is two tokens
+/// and produces a different parse. The doc's section 1.5 specifies
+/// "longest match wins" - the lexer test in `lexer.rs::tests`
 /// already pins this at the token level; here we pin it at the
 /// parser level.
 #[test]
@@ -448,7 +448,7 @@ fn s1_5_bang_tilde_is_one_token() {
     assert_eq!(f.body.stmts.len(), 2);
 }
 
-/// §6 — `MAX_EXPR_DEPTH = 108`. The parser's `enter()` increments
+/// section 6 - `MAX_EXPR_DEPTH = 108`. The parser's `enter()` increments
 /// depth on every statement descent (`parse_stmt`) and every
 /// expression descent (`parse_unary`); the bound is checked with
 /// `> MAX_EXPR_DEPTH` (so depth exactly 108 is allowed, 109 errors).
@@ -459,12 +459,13 @@ fn s1_5_bang_tilde_is_one_token() {
 /// depth exactly 108 (allowed) and `N = 107` lands at 109 (rejected).
 #[test]
 fn s6_max_expr_depth_boundary() {
-    // 106 nested parens around `1` inside a `let` statement → depth = 108 (allowed).
+    // 106 nested parens around `1` inside a `let` statement -> depth = 108
+    // (allowed).
     let body = format!("let x = {}1{}; accept;", "(".repeat(106), ")".repeat(106));
     compile("s6_boundary", &body).expect("depth == MAX_EXPR_DEPTH must compile");
 }
 
-/// §6 — `MAX_EXPR_DEPTH = 108`. A 107-deep nesting must fail.
+/// section 6 - `MAX_EXPR_DEPTH = 108`. A 107-deep nesting must fail.
 #[test]
 fn s6_max_expr_depth_exceeded() {
     let body = format!("let x = {}1{}; accept;", "(".repeat(107), ")".repeat(107));

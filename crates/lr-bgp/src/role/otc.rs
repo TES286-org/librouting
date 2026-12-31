@@ -7,8 +7,8 @@
 //! except to other customers (otherwise the local AS would carry traffic
 //! between its providers for free).
 //!
-//! Behavior matrix (RFC 9234 §5; the role column is the local role
-//! relative to the peer — "Customer" means the peer is our customer):
+//! Behavior matrix (RFC 9234 section 5; the role column is the local role
+//! relative to the peer - "Customer" means the peer is our customer):
 //!
 //! | Direction                | Local role   | OTC action                          |
 //! |--------------------------|--------------|-------------------------------------|
@@ -19,7 +19,7 @@
 //! | Outbound to peer         | Peer         | Stamp OTC=local_as if absent        |
 //! | Outbound to RS client    | RouteServer  | Stamp OTC=local_as if absent        |
 //! | Outbound to provider/peer/RS | any upstream | Reject if OTC set               |
-//! | Outbound, no role configured | Unset    | No OTC procedure (§5 rules are      |
+//! | Outbound, no role configured | Unset    | No OTC procedure (section 5 rules are      |
 //! |                          |              | stated relative to a configured     |
 //! |                          |              | role; the attribute passes through) |
 //!
@@ -31,10 +31,10 @@
 
 use lr_core::addr::Asn;
 
-/// Path attribute type code for OTC (RFC 9234 §3.1, IANA registry).
+/// Path attribute type code for OTC (RFC 9234 section 3.1, IANA registry).
 pub const OTC_ATTR_TYPE: u8 = 35;
 
-/// Topological role of a peer (RFC 9234 §3).
+/// Topological role of a peer (RFC 9234 section 3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum OtcRole {
     /// No role configured. The OTC attribute is neither honored nor set.
@@ -63,7 +63,8 @@ impl OtcRole {
         matches!(self, OtcRole::RouteServer | OtcRole::RsClient)
     }
 
-    /// Encode the role as a 1-byte wire value (RFC 9234 §3.1, IANA registry).
+    /// Encode the role as a 1-byte wire value (RFC 9234 section 3.1, IANA
+    /// registry).
     pub fn to_u8(self) -> u8 {
         match self {
             OtcRole::Unset => 0,
@@ -89,7 +90,7 @@ impl OtcRole {
     }
 
     /// Encode the role as the wire value the BGP Role capability
-    /// (RFC 9234 §3, capability code 9) carries. The capability's
+    /// (RFC 9234 section 3, capability code 9) carries. The capability's
     /// wire values differ from the OTC attribute's enum indices
     /// (`to_u8`): the capability uses 0 = Provider, 1 = RS,
     /// 2 = RS-Client, 3 = Customer, 4 = Peer, matching the IANA
@@ -135,7 +136,7 @@ impl core::str::FromStr for OtcRole {
     /// Parse the operator-facing role vocabulary (the same set
     /// `parse_exchange_plane_policy_role` accepts in `daemon_config`):
     /// `"provider"`, `"customer"`, `"rs"`, `"rs-client"`, `"peer"`.
-    /// The `"unset"` spelling is rejected here — it is the explicit
+    /// The `"unset"` spelling is rejected here - it is the explicit
     /// "no claim" form, not a role the BGP Role capability carries;
     /// the daemon uses `Option<OtcRole>` for the absence case.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
@@ -170,7 +171,7 @@ impl Otc {
 
 /// Compute the OTC handling when receiving a route from a peer with
 /// `local_role` (the local speaker's role relative to that peer), per RFC
-/// 9234 §5 ingress rules:
+/// 9234 section 5 ingress rules:
 ///
 /// 1. A route that already carries OTC received from a Customer or an
 ///    RS-Client is a route leak and MUST be considered ineligible.
@@ -180,7 +181,7 @@ impl Otc {
 /// 3. A route received from a Provider, a Peer, or an RS without OTC MUST
 ///    have OTC added with the remote AS number.
 ///
-/// Returns `Err(OtcLeak)` for cases 1–2; otherwise `Ok(otc)` is the value
+/// Returns `Err(OtcLeak)` for cases 1-2; otherwise `Ok(otc)` is the value
 /// the route must carry (the existing value, or the newly-added one).
 pub fn otc_on_receive(
     existing: Option<Otc>,
@@ -208,22 +209,22 @@ pub fn otc_on_receive(
     }
 }
 
-/// A route received in violation of RFC 9234 §5 ingress rules 1–2.
+/// A route received in violation of RFC 9234 section 5 ingress rules 1-2.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OtcLeak;
 
 /// Whether a route with `route_otc` may be advertised to a peer with
 /// `local_role` (the local speaker's role relative to that peer), per RFC
-/// 9234 §5 egress rule 2: a route that already contains OTC MUST NOT be
+/// 9234 section 5 egress rule 2: a route that already contains OTC MUST NOT be
 /// propagated to Providers, Peers, or RSes. It may go to Customers and to
 /// RS-clients (rule 1).
 ///
-/// The rule is stated relative to a *configured* role — RFC 9234 §4
+/// The rule is stated relative to a *configured* role - RFC 9234 section 4
 /// defines the Provider/Peer/RS relationships as something the local AS
-/// configures per session, and §5 conditions each rule on one. A session
+/// configures per session, and section 5 conditions each rule on one. A session
 /// with no configured role has no such relationship, so a route carrying
 /// OTC passes through untouched (the attribute is optional transitive and
-/// §5 requires it be preserved unchanged once set). FRR's
+/// section 5 requires it be preserved unchanged once set). FRR's
 /// `bgp_otc_egress` gates the whole procedure on `PEER_FLAG_ROLE` the
 /// same way, and BIRD's `local_role` matching no configured role runs no
 /// OTC procedure.
@@ -235,7 +236,7 @@ pub fn otc_can_advertise(route_otc: Otc, local_role: OtcRole) -> bool {
         // The target is our customer or an RS-client.
         OtcRole::Provider | OtcRole::RouteServer => true,
         // No role configured: no Providers/Peers/RSes relationship
-        // exists on this session, so the §5 egress rule does not
+        // exists on this session, so the section 5 egress rule does not
         // apply.
         OtcRole::Unset => true,
         _ => false,
@@ -257,7 +258,8 @@ mod tests {
         assert!(!Otc(0).is_set());
     }
 
-    /// RFC 9234 §5 ingress rule 1: OTC from a Customer / RS-Client is a leak.
+    /// RFC 9234 section 5 ingress rule 1: OTC from a Customer / RS-Client is a
+    /// leak.
     #[test]
     fn otc_from_customer_is_a_leak() {
         assert_eq!(
@@ -275,7 +277,7 @@ mod tests {
         );
     }
 
-    /// RFC 9234 §5 ingress rule 2: a Peer must tag with its own AS.
+    /// RFC 9234 section 5 ingress rule 2: a Peer must tag with its own AS.
     #[test]
     fn otc_from_peer_with_wrong_as_is_a_leak() {
         assert_eq!(
@@ -293,7 +295,7 @@ mod tests {
         );
     }
 
-    /// RFC 9234 §5 ingress rule 3: from a Provider / RS without OTC, add
+    /// RFC 9234 section 5 ingress rule 3: from a Provider / RS without OTC, add
     /// the remote AS number.
     #[test]
     fn otc_added_on_provider_and_rs_reception() {
@@ -307,7 +309,7 @@ mod tests {
         );
     }
 
-    /// RFC 9234 §5 egress rule 2: OTC routes go only to Customers and
+    /// RFC 9234 section 5 egress rule 2: OTC routes go only to Customers and
     /// RS-clients.
     #[test]
     fn otc_advertise_only_to_customer_or_rs_client() {
@@ -321,12 +323,12 @@ mod tests {
         assert!(otc_can_advertise(Otc(0), OtcRole::Peer));
     }
 
-    /// RFC 9234 §5 states every egress rule relative to a configured
-    /// role (§4: the role is what the local AS configures per session);
+    /// RFC 9234 section 5 states every egress rule relative to a configured
+    /// role (section 4: the role is what the local AS configures per session);
     /// FRR's `bgp_otc_egress` returns early when `PEER_FLAG_ROLE` is
     /// not set. A session with no configured role passes an
-    /// OTC-carrying route through untouched — the attribute is
-    /// optional transitive and §5 requires it be preserved unchanged.
+    /// OTC-carrying route through untouched - the attribute is
+    /// optional transitive and section 5 requires it be preserved unchanged.
     #[test]
     fn otc_advertise_without_configured_role_passes_through() {
         assert!(
@@ -355,7 +357,7 @@ mod tests {
             bytes in prop::collection::vec(0u8..=255, 0..=64)
         ) {
             // The decoder must either return Some (4-byte input) or
-            // None (any other width) — never panic.
+            // None (any other width) - never panic.
             let decoded = Otc::decode(&bytes);
             if let Some(otc) = decoded {
                 // Round-trip contract: encode is the inverse of
@@ -375,13 +377,13 @@ mod tests {
     /// `PathAttributes::otc` reads by tag through the typed accessor
     /// and stays `None` on the absent and malformed cases. The
     /// accessor is the codec half of the `bgp.otc` filter DSL field
-    /// (RFC 9234 §3.1).
+    /// (RFC 9234 section 3.1).
     #[test]
     fn path_attributes_otc_accessor_round_trips() {
         use crate::path::{AttrType, PathAttrFlags, PathAttribute, PathAttributes};
 
         let mut attrs = PathAttributes::new();
-        // Absent — None on both `otc()` and `has_otc()`.
+        // Absent - None on both `otc()` and `has_otc()`.
         assert!(attrs.otc().is_none());
         assert!(!attrs.has_otc());
 
@@ -396,7 +398,7 @@ mod tests {
         assert!(o.is_set());
         assert!(attrs.has_otc());
 
-        // Present, value 0 — "set but zero". `otc()` returns
+        // Present, value 0 - "set but zero". `otc()` returns
         // `Some(Otc(0))`; `has_otc()` reports presence; `is_set()`
         // reports false. This is the case `defined(bgp.otc)` in the
         // filter DSL must distinguish from "absent".
@@ -410,7 +412,7 @@ mod tests {
         assert!(attrs_zero.has_otc());
         assert!(!attrs_zero.otc().unwrap().is_set());
 
-        // Malformed width — None on `otc()`, but `has_otc()` still
+        // Malformed width - None on `otc()`, but `has_otc()` still
         // reports presence (the attribute is on the route; only the
         // value is unreadable). Mirrors the `cluster_list()` accessor's
         // behaviour on a partial tail.

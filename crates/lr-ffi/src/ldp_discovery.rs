@@ -1,6 +1,6 @@
-//! lr-ldp gap-closure FFI — mirrors `lr_ldp::discovery` pub API.
+//! lr-ldp gap-closure FFI - mirrors `lr_ldp::discovery` pub API.
 //!
-//! Issue #92 — gap closure: the entire `lr_ldp::discovery` module
+//! Issue #92 - gap closure: the entire `lr_ldp::discovery` module
 //! (LdpDiscovery, LdpDiscoveryConfig, HelloAdjacency, DiscoveryKind,
 //! DiscoveryEvent, OutgoingHello) had no C ABI exposure. The session
 //! engine and TLV surface were covered; this batch adds the
@@ -24,7 +24,7 @@
 //! reuses the existing lr_ldp_decode entry point to parse the PDU
 //! bytes, then the new lr_ldp_discovery_feed_decoded helper feeds
 //! the parsed Hello into the discovery state machine. Outbound
-//! Hellos are drained via the existing lr_ldp_engine_drain_udp — the
+//! Hellos are drained via the existing lr_ldp_engine_drain_udp - the
 //! discovery surface here exposes only the count + next-dest
 //! reader (the bytes go through the same engine path).
 
@@ -44,7 +44,7 @@ const LR_ERR_NULL: i32 = LrError::Null as i32;
 
 // ---- DiscoveryKind enum ----
 
-/// Link Hello (RFC 5036 §3.5.2 — multicast on a shared segment).
+/// Link Hello (RFC 5036 section 3.5.2 - multicast on a shared segment).
 pub const LR_LDP_DISCOVERY_KIND_LINK: u8 = 0;
 /// Targeted Hello (extended discovery, unicast).
 pub const LR_LDP_DISCOVERY_KIND_TARGETED: u8 = 1;
@@ -104,14 +104,14 @@ unsafe fn borrow_config_mut(
 /// One Hello adjacency projected to C. Mirrors
 /// `lr_ldp::discovery::HelloAdjacency`. The transport_addr fields
 /// are 16 bytes each (IPv4 in the low 4 + 12 zero pad) so a single
-/// struct layout covers both families — call `is_ipv6` to know which
+/// struct layout covers both families - call `is_ipv6` to know which
 /// half to read.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct lr_ldp_hello_adjacency_t {
-    /// LSR ID (4 bytes, big-endian) — first half of LdpId.
+    /// LSR ID (4 bytes, big-endian) - first half of LdpId.
     pub peer_lsr_id: u32,
-    /// Label space (2 bytes) — second half of LdpId.
+    /// Label space (2 bytes) - second half of LdpId.
     pub peer_label_space: u16,
     /// One of `LR_LDP_DISCOVERY_KIND_*`.
     pub kind: u8,
@@ -259,7 +259,7 @@ pub unsafe extern "C" fn lr_ldp_discovery_config_set_transport_v6(
     )
 }
 
-/// Set the Link Hello hold time (seconds, 0 → 15 s default).
+/// Set the Link Hello hold time (seconds, 0 -> 15 s default).
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_discovery_config_set_link_hello_hold(
     cfg: lr_ldp_discovery_config_t,
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn lr_ldp_discovery_config_set_link_hello_hold(
     )
 }
 
-/// Set the Targeted Hello hold time (seconds, 0 → 45 s default).
+/// Set the Targeted Hello hold time (seconds, 0 -> 45 s default).
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_discovery_config_set_targeted_hello_hold(
     cfg: lr_ldp_discovery_config_t,
@@ -295,8 +295,8 @@ pub unsafe extern "C" fn lr_ldp_discovery_config_set_targeted_hello_hold(
     )
 }
 
-/// Set the dual-stack preference (`prefer_ipv6 != 0` → prefer
-/// LDPoIPv6 per RFC 7552 §6.1.1 default).
+/// Set the dual-stack preference (`prefer_ipv6 != 0` -> prefer
+/// LDPoIPv6 per RFC 7552 section 6.1.1 default).
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_discovery_config_set_prefer_ipv6(
     cfg: lr_ldp_discovery_config_t,
@@ -482,7 +482,7 @@ pub unsafe extern "C" fn lr_ldp_discovery_remove_adjacencies_for_peer(
 /// Advance timers: expire adjacencies whose hold timer ran out and
 /// schedule due outbound Hellos. Returns the number of
 /// `DiscoveryEvent`s produced (the events themselves are not
-/// surfaced across the C ABI — the embedder observes state changes
+/// surfaced across the C ABI - the embedder observes state changes
 /// via `adjacency_at` / `adjacency_count` before/after the call).
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_discovery_tick(d: lr_ldp_discovery_t, now_ms: u64) -> usize {
@@ -498,7 +498,7 @@ pub unsafe extern "C" fn lr_ldp_discovery_tick(d: lr_ldp_discovery_t, now_ms: u6
 }
 
 /// Number of outbound Hellos queued (drained via the engine's
-/// `lr_ldp_engine_drain_udp` — the discovery surface exposes only
+/// `lr_ldp_engine_drain_udp` - the discovery surface exposes only
 /// the count + the next destination reader).
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_discovery_outgoing_count(d: lr_ldp_discovery_t) -> usize {
@@ -506,7 +506,7 @@ pub unsafe extern "C" fn lr_ldp_discovery_outgoing_count(d: lr_ldp_discovery_t) 
         || unsafe {
             // The outgoing Vec is private; the count is observable
             // only via the engine that owns the discovery. Return 0
-            // for the standalone case — the embedder should use
+            // for the standalone case - the embedder should use
             // lr_ldp_engine_drain_udp instead.
             let _ = borrow_discovery(d);
             0

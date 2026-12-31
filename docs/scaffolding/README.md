@@ -2,8 +2,8 @@
 
 How to start a project on the librouting crates: a decoder that stops at the
 wire codec, a partial daemon that runs some protocols, or a full daemon. Each
-protocol crate exposes three layers — stateless codec, peer FSM, orchestrator
-— described in [`ARCHITECTURE.md`](../ARCHITECTURE.md).
+protocol crate exposes three layers - stateless codec, peer FSM, orchestrator
+-- described in [`ARCHITECTURE.md`](../ARCHITECTURE.md).
 
 [`templates/`](../../templates/README.md) holds working starting points
 (analyzer, route reflector, OS integration, BFD); copy one rather than
@@ -28,11 +28,11 @@ A production router looks like:
 
 ```text
 my-router/
-├── Cargo.toml                  # workspace root
-└── crates/
-    ├── my-router-daemon/       # the binary
-    ├── my-router-config/       # config parsing (TOML/JSON/YANG)
-    └── my-router-extensions/   # vendor-specific policy hooks
++-- Cargo.toml                  # workspace root
++-- crates/
+    +-- my-router-daemon/       # the binary
+    +-- my-router-config/       # config parsing (TOML/JSON/YANG)
+    +-- my-router-extensions/   # vendor-specific policy hooks
 ```
 
 `crates/my-router-daemon/src/main.rs` drives the router through the
@@ -62,18 +62,18 @@ fn main() {
 | Drive a protocol FSM yourself | 2 | + the protocol FSM |
 | Run a router daemon | 3 | + lr-router, lr-rib, lr-policy |
 | Add BFD, kernel routes or damping | 3 | + lr-bfd, lr-osroute, lr-damping |
-| Embed from C, C++, Go or Python | — | lr-ffi and [`bindings/`](../bindings/) |
+| Embed from C, C++, Go or Python | - | lr-ffi and [`bindings/`](../bindings/) |
 
 ## Extension points
 
 These need no fork:
 
-1. **Hooks** — implement `ImportHook` / `SelectionHook` / `ExportHook`
+1. **Hooks** - implement `ImportHook` / `SelectionHook` / `ExportHook`
    (`crates/lr-policy/src/hooks.rs`).
-2. **Safety net** — toggle individual checks via `SafetyConfig`.
-3. **OS integration** — implement `OsRouteTable` for a non-Linux platform.
-4. **BGP roles** — `PeerConfig::role_override`, `otc_role`, `confederation`.
-5. **Best-path tuning** — `BestPathConfig`: `always_compare_med`,
+2. **Safety net** - toggle individual checks via `SafetyConfig`.
+3. **OS integration** - implement `OsRouteTable` for a non-Linux platform.
+4. **BGP roles** - `PeerConfig::role_override`, `otc_role`, `confederation`.
+5. **Best-path tuning** - `BestPathConfig`: `always_compare_med`,
    `multipath`, `deterministic_router_id`.
 
 The workspace `[profile.release]` in `Cargo.toml` already sets

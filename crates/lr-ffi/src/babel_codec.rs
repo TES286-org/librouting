@@ -1,4 +1,4 @@
-//! Babel TLV-frame codec FFI — `lr_babel_codec_*` exposes the
+//! Babel TLV-frame codec FFI - `lr_babel_codec_*` exposes the
 //! standalone `lr_babel::BabelCodec` (RFC 8966) so an embedder can
 //! drive encode/decode without going through the daemon.
 
@@ -139,7 +139,7 @@ pub unsafe extern "C" fn lr_babel_codec_free(c: lr_babel_codec_t) {
 /// An opaque handle to an array of `lr_babel_frame_t` returned by
 /// [`lr_babel_codec_pack_frames`]. The array is heap-allocated by
 /// the Rust allocator; free it with
-/// [`lr_babel_frame_array_free`] when the caller is done — that call
+/// [`lr_babel_frame_array_free`] when the caller is done - that call
 /// frees every element. [`lr_babel_frame_array_at`] returns a
 /// *borrow* of an element (the array keeps ownership), so elements
 /// are never freed individually.
@@ -179,8 +179,8 @@ pub(crate) unsafe fn take_frame_array(
 }
 
 /// Split one logical announcement into packet-sized frames, each
-/// whose encoded body fits in `max_body_len` octets (RFC 8966 §4
-/// caps a Babel datagram body at 1500 − 4 = 1496). The Hello and
+/// whose encoded body fits in `max_body_len` octets (RFC 8966 section 4
+/// caps a Babel datagram body at 1500 - 4 = 1496). The Hello and
 /// IHU stay in the first frame; every trailing frame whose first
 /// payload TLV is an Update re-emits the most recent Router-Id and
 /// family-matching NextHop so the receiver applies the Update with
@@ -189,7 +189,7 @@ pub(crate) unsafe fn take_frame_array(
 /// `out_array` receives an opaque array handle. Query its length
 /// with [`lr_babel_frame_array_len`] and borrow element `i` with
 /// [`lr_babel_frame_array_at`]. Pass `max_body_len = 1496` for the
-/// RFC 8966 §4 default.
+/// RFC 8966 section 4 default.
 ///
 /// Returns `0` on success, `LR_ERR_NULL` on a NULL pointer.
 #[no_mangle]
@@ -231,7 +231,7 @@ pub unsafe extern "C" fn lr_babel_frame_array_len(array: lr_babel_frame_array_t)
 
 /// Borrow element `index` of a frame array returned by
 /// [`lr_babel_codec_pack_frames`]. The returned `lr_babel_frame_t`
-/// is still owned by the array — do not free it separately. Returns
+/// is still owned by the array - do not free it separately. Returns
 /// NULL if `array` is NULL or `index` is out of bounds.
 #[no_mangle]
 pub unsafe extern "C" fn lr_babel_frame_array_at(

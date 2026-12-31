@@ -116,10 +116,10 @@ pub struct Capability {
 }
 
 /// A capability whose value exceeds the one-octet length field
-/// (255 octets) of the RFC 5492 §3 wire form.
+/// (255 octets) of the RFC 5492 section 3 wire form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error(
-    "capability {} value is {} octets; the RFC 5492 §3 length field caps it at 255",
+    "capability {} value is {} octets; the RFC 5492 section 3 length field caps it at 255",
     self.code,
     self.len
 )]
@@ -170,17 +170,17 @@ impl Capability {
         Some((afi, safi))
     }
 
-    /// Extended Next-Hop capability (RFC 5549 §4, RFC 8950 §4). The
-    /// value is a sequence of 6-byte tuples `<NLRI AFI:2, NLRI SAFI:2,
-    /// Nexthop AFI:2>`. A tuple `(1, 1, 2)` says "IPv4 unicast NLRI may be
-    /// resolved over an IPv6 next-hop."
+    /// Extended Next-Hop capability (RFC 5549 section 4, RFC 8950 section 4).
+    /// The value is a sequence of 6-byte tuples
+    /// `<NLRI AFI:2, NLRI SAFI:2, Nexthop AFI:2>`. A tuple `(1, 1, 2)` says
+    /// "IPv4 unicast NLRI may be resolved over an IPv6 next-hop."
     pub fn extended_next_hop(tuples: &[(u16, u8, u16)]) -> Self {
         let mut v = Vec::with_capacity(tuples.len() * 6);
         for (nlri_afi, nlri_safi, nh_afi) in tuples {
             v.extend_from_slice(&nlri_afi.to_be_bytes());
-            // RFC 5549 §4 encodes the SAFI as 2 octets; real SAFI values
+            // RFC 5549 section 4 encodes the SAFI as 2 octets; real SAFI values
             // are < 256 so the high byte is zero. BIRD writes a reserved
-            // zero byte in the same position — the two forms are
+            // zero byte in the same position - the two forms are
             // wire-identical.
             v.extend_from_slice(&(*nlri_safi as u16).to_be_bytes());
             v.extend_from_slice(&nh_afi.to_be_bytes());
@@ -190,8 +190,8 @@ impl Capability {
 
     /// Decode the RFC 5549 Extended Next-Hop capability value into its
     /// `(NLRI AFI, NLRI SAFI, Nexthop AFI)` tuples. Returns `None` when
-    /// the value length is not a multiple of 6 — the RFC 5549 §4 /
-    /// RFC 8950 §4 wire form `<AFI:2, SAFI:2, Nexthop-AFI:2>`, which is
+    /// the value length is not a multiple of 6 - the RFC 5549 section 4 /
+    /// RFC 8950 section 4 wire form `<AFI:2, SAFI:2, Nexthop-AFI:2>`, which is
     /// also what BIRD 2.x and FRR encode and the only length both accept
     /// (each rejects non-multiples of 6 with an OPEN error).
     pub fn as_extended_next_hop(&self) -> Option<Vec<(u16, u8, u16)>> {
@@ -221,7 +221,7 @@ impl Capability {
         Self::new(CapabilityCode::RouteRefresh, Vec::new())
     }
 
-    /// AddPath capability (RFC 7911 §4.4). Value = repeated
+    /// AddPath capability (RFC 7911 section 4.4). Value = repeated
     /// `<AFI:2, SAFI:1, Send/Receive:1>` tuples where the Send/Receive
     /// field is 1 = receive (willing to receive multiple paths),
     /// 2 = send, 3 = both.
@@ -243,10 +243,10 @@ impl Capability {
     /// Decode the RFC 7911 AddPath capability (code 69): a sequence of
     /// `<AFI:2, SAFI:1, Send/Receive:1>` tuples. The Send/Receive field is
     /// 1 = receive (the sender is willing to receive multiple paths),
-    /// 2 = send, 3 = both (RFC 7911 §4.4). Returns `(afi, safi, send,
+    /// 2 = send, 3 = both (RFC 7911 section 4.4). Returns `(afi, safi, send,
     /// recv)` per family.
     pub fn as_add_path(&self) -> Option<Vec<(u16, u8, bool, bool)>> {
-        // RFC 7911 §4.4 fixes each tuple at four octets. A trailing
+        // RFC 7911 section 4.4 fixes each tuple at four octets. A trailing
         // partial tuple is malformed; ignoring it would silently
         // negotiate a direction the peer never advertised.
         if self.code != CapabilityCode::AddPath
@@ -265,11 +265,11 @@ impl Capability {
         Some(out)
     }
 
-    /// Graceful Restart capability (RFC 4724 §3). `restart_flags` is a
+    /// Graceful Restart capability (RFC 4724 section 3). `restart_flags` is a
     /// 4-bit field (bit 0x8 = Restart State, R); `restart_time_secs` is a
     /// 12-bit field. `families` lists `(afi, safi, forwarding_state)`
-    /// tuples — a family is only listed when the speaker can preserve its
-    /// state; per RFC 4724 §4.2 the receiving speaker retains routes
+    /// tuples - a family is only listed when the speaker can preserve its
+    /// state; per RFC 4724 section 4.2 the receiving speaker retains routes
     /// exactly for the listed families.
     pub fn graceful_restart(
         restart_flags: u8,
@@ -287,7 +287,7 @@ impl Capability {
         Self::new(CapabilityCode::GracefulRestart, v)
     }
 
-    /// AF flags bit (RFC 4724 §3): forwarding state preserved for the
+    /// AF flags bit (RFC 4724 section 3): forwarding state preserved for the
     /// address family.
     const GR_AF_FLAG_F: u8 = 0x80;
 
@@ -302,9 +302,9 @@ impl Capability {
 
     /// Decode the RFC 4724 per-address-family tuples: `(afi, safi,
     /// forwarding_state)`. An empty list means GR was negotiated without
-    /// retaining any family (RFC 4724 §4.2: nothing is retained).
+    /// retaining any family (RFC 4724 section 4.2: nothing is retained).
     pub fn as_graceful_restart_families(&self) -> Option<Vec<(u16, u8, bool)>> {
-        // RFC 4724 §3: two octets of restart flags/time followed by
+        // RFC 4724 section 3: two octets of restart flags/time followed by
         // four-octet per-family tuples. Reject a partial tail rather
         // than silently retaining fewer families than advertised.
         if self.code != CapabilityCode::GracefulRestart
@@ -321,10 +321,10 @@ impl Capability {
         Some(out)
     }
 
-    /// Long-Lived Graceful Restart capability (RFC 9494 §3.1). The value is
-    /// a sequence of `<AFI:2, SAFI:1, Flags:1, LLST:3>` tuples, where the
-    /// flags field carries the F bit (0x80) and LLST is a 24-bit stale time
-    /// in seconds.
+    /// Long-Lived Graceful Restart capability (RFC 9494 section 3.1). The value
+    /// is a sequence of `<AFI:2, SAFI:1, Flags:1, LLST:3>` tuples, where the
+    /// flags field carries the F bit (0x80) and LLST is a 24-bit stale time in
+    /// seconds.
     pub fn long_lived_gr(families: &[(u16, u8, bool, u32)]) -> Self {
         let mut v = Vec::with_capacity(families.len() * 7);
         for (afi, safi, forwarding, stale_time) in families {
@@ -336,7 +336,7 @@ impl Capability {
         Self::new(CapabilityCode::LongLivedGracefulRestart, v)
     }
 
-    /// F bit (RFC 9494 §3.1): forwarding state preserved during restart.
+    /// F bit (RFC 9494 section 3.1): forwarding state preserved during restart.
     const LLGR_FLAG_F: u8 = 0x80;
 
     fn llgr_flags(forwarding: bool) -> u8 {
@@ -364,7 +364,7 @@ impl Capability {
 
     /// Encode all capabilities as the OPEN optional-parameter value
     /// (param_type=2). Each capability is encoded as
-    /// `(code:1, len:1, value:0..)` per RFC 5492 §3.
+    /// `(code:1, len:1, value:0..)` per RFC 5492 section 3.
     ///
     /// Capabilities whose value exceeds the one-octet length field (255
     /// octets) are omitted rather than truncated. Use
@@ -386,7 +386,7 @@ impl Capability {
 
     /// Like [`Capability::encode_set`], but returns
     /// [`CapabilityLengthError`] for the first capability whose value
-    /// exceeds the one-octet length field of RFC 5492 §3.
+    /// exceeds the one-octet length field of RFC 5492 section 3.
     pub fn try_encode_set(set: &[Capability]) -> Result<Vec<u8>, CapabilityLengthError> {
         let mut out = Vec::new();
         for c in set {
@@ -402,14 +402,14 @@ impl Capability {
     }
 
     /// Decode the value field of an OPEN optional parameter of type 2
-    /// (RFC 5492 §3). The chain must be internally consistent: a
+    /// (RFC 5492 section 3). The chain must be internally consistent: a
     /// capability header or value that overruns the parameter's value
-    /// is a malformed OPEN (RFC 4271 §6.2), not a cue to stop
+    /// is a malformed OPEN (RFC 4271 section 6.2), not a cue to stop
     /// parsing. FRR's `bgp_capability_parse` rejects the session on
     /// the same input; the old lenient decode dropped the truncated
     /// capability and every capability behind it, so one corrupt
     /// length could hide the Four-Octet-AS capability and silently
-    /// downgrade the session to 2-byte AS_PATH (RFC 6793 §4.2.2).
+    /// downgrade the session to 2-byte AS_PATH (RFC 6793 section 4.2.2).
     pub fn decode_set(value: &[u8]) -> Result<Vec<Capability>, CapabilityDecodeError> {
         let mut out = Vec::new();
         let mut i = 0;
@@ -464,7 +464,7 @@ impl CapabilityDecodeError {
 mod tests {
     use super::*;
 
-    /// RFC 5492 §3 fixes the capability length at one octet. An
+    /// RFC 5492 section 3 fixes the capability length at one octet. An
     /// oversized value cannot be represented: `encode_set` must drop
     /// it rather than write a wrapped length and corrupt the OPEN.
     #[test]
@@ -483,14 +483,14 @@ mod tests {
     }
 
     /// A capability chain that is internally inconsistent is a
-    /// malformed OPEN (RFC 4271 §6.2), not a cue to stop parsing:
+    /// malformed OPEN (RFC 4271 section 6.2), not a cue to stop parsing:
     /// FRR's `bgp_capability_parse` and BIRD's `bgp_read_capabilities`
     /// both answer an Open Message Error NOTIFICATION for a truncated
     /// header or an overrun value. The decoder must reject, never
-    /// truncate — the old lenient decode hid the truncated capability
+    /// truncate - the old lenient decode hid the truncated capability
     /// and every capability behind it (a corrupt Four-Octet-AS length
     /// silently downgraded the session to 2-byte AS_PATH, RFC 6793
-    /// §4.2.2).
+    /// section 4.2.2).
     #[test]
     fn decode_set_rejects_a_malformed_chain() {
         // A value length that overruns the chain: the Four-Octet-AS
@@ -557,8 +557,8 @@ mod tests {
         assert_eq!(dec[0].as_multiprotocol(), Some((2, 1)));
     }
 
-    /// RFC 5549 §4 / RFC 8950 §4: capability code 5, value = repeated
-    /// 6-byte tuples `<NLRI AFI:2, NLRI SAFI:2, Nexthop AFI:2>`.
+    /// RFC 5549 section 4 / RFC 8950 section 4: capability code 5, value =
+    /// repeated 6-byte tuples `<NLRI AFI:2, NLRI SAFI:2, Nexthop AFI:2>`.
     #[test]
     fn extended_next_hop_roundtrip() {
         let cap = Capability::extended_next_hop(&[(1, 1, 2)]);
@@ -607,7 +607,7 @@ mod tests {
     /// SAFIs that do not fit the 1-octet model.
     #[test]
     fn extended_next_hop_rejects_malformed_value() {
-        // 5 bytes — the legacy librouting encoding; rejected exactly like
+        // 5 bytes - the legacy librouting encoding; rejected exactly like
         // BIRD/FRR reject it.
         let cap = Capability::new(
             CapabilityCode::ExtendedNextHop,
@@ -619,7 +619,7 @@ mod tests {
         let cap = Capability::new(CapabilityCode::ExtendedNextHop, vec![1, 2, 3, 4]);
         assert!(cap.as_extended_next_hop().is_none());
 
-        // 6 bytes but a SAFI > 255 — cannot be represented.
+        // 6 bytes but a SAFI > 255 - cannot be represented.
         let cap = Capability::new(
             CapabilityCode::ExtendedNextHop,
             vec![0x00, 0x01, 0x01, 0x00, 0x00, 0x02],
@@ -629,7 +629,7 @@ mod tests {
 
     #[test]
     fn long_lived_gr_roundtrip() {
-        // RFC 9494 §3.1: capability code 71, 7-byte tuples.
+        // RFC 9494 section 3.1: capability code 71, 7-byte tuples.
         let cap = Capability::long_lived_gr(&[(1, 1, true, 3600), (2, 1, false, 0xffffff)]);
         let v = Capability::encode_set(&[cap]);
         let dec = Capability::decode_set(&v).unwrap();
@@ -644,7 +644,7 @@ mod tests {
     #[test]
     fn long_lived_gr_capability_code_is_71() {
         // RFC 9494 / IANA: 71 = Long-Lived Graceful Restart. (72 is
-        // Routing Policy Distribution — a historical mix-up.)
+        // Routing Policy Distribution - a historical mix-up.)
         let cap = Capability::long_lived_gr(&[(1, 1, true, 10)]);
         assert_eq!(cap.code.to_u8(), 71);
         assert_eq!(
@@ -659,9 +659,9 @@ mod tests {
         assert!(cap.as_long_lived_gr().is_none());
     }
 
-    /// RFC 4724 §3: the GR capability carries per-address-family tuples
+    /// RFC 4724 section 3: the GR capability carries per-address-family tuples
     /// with the Forwarding State (F) bit; receivers retain routes exactly
-    /// for the listed families (§4.2).
+    /// for the listed families (section 4.2).
     #[test]
     fn graceful_restart_lists_address_families() {
         let cap = Capability::graceful_restart(0, 120, &[(1, 1, true), (2, 1, false)]);

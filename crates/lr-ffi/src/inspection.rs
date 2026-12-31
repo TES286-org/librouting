@@ -1,4 +1,4 @@
-//! Structured inspection FFI — `lr_router_session_*`, `lr_router_ospf_area_*`,
+//! Structured inspection FFI - `lr_router_session_*`, `lr_router_ospf_area_*`,
 //! `lr_router_drain_ospf_grace_events`. Mirrors the Rust pub API of
 //! `DefaultRouter::session_summaries`, `ospf_area_ids`, `ospf_area_topology_version`,
 //! `ospf_area_lsa`, `bgp_session_identity_hash`, and `drain_ospf_grace_events`
@@ -7,16 +7,16 @@
 //!
 //! Layer-3 inspection surface:
 //!
-//! - `lr_session_summary_t` — fixed-layout projection of one
+//! - `lr_session_summary_t` - fixed-layout projection of one
 //!   [`lr_router::SessionSummary`] (handle / kind / local_as / peer_as /
 //!   state / established / peer_bgp_id / negotiated_hold_time /
 //!   adj_rib_in_len / updates_received / updates_sent).
-//! - `lr_ospf_lsa_t` — fixed-layout projection of one
+//! - `lr_ospf_lsa_t` - fixed-layout projection of one
 //!   [`lr_ospf::lsa::LsaHeader`] (ls_age / options / ls_type / ls_id /
 //!   advertising_router / ls_seq / ls_checksum / length) plus the body
 //!   bytes (`lr_bytes_t`-owned) so the embedder can re-decode the LSA
 //!   with the same library that produced it.
-//! - `lr_ospf_grace_event_t` — projection of one
+//! - `lr_ospf_grace_event_t` - projection of one
 //!   [`lr_router::OspfGraceEvent`] (area / advertising_router /
 //!   grace_period_secs / reason / interface_addr_v4 / interface_addr_v6
 //!   / ls_age_secs / purged).
@@ -32,7 +32,7 @@ use crate::handle::{lock_router, lr_bytes_t, lr_router_t};
 
 /// Maximum text length for the `kind` and `state` strings in
 /// [`lr_session_summary_t`]. RFC 2328 / RFC 5340 / RFC 8966 never use
-/// names longer than "Established" (11 chars) / "Loading" (7 chars) —
+/// names longer than "Established" (11 chars) / "Loading" (7 chars) -
 /// 32 is comfortably above any plausible state name. NUL-terminated.
 pub const LR_SESSION_TEXT_MAX: usize = 32;
 
@@ -102,7 +102,7 @@ impl Default for lr_session_summary_t {
     }
 }
 
-/// One OSPF LSA projection — fixed-layout header + owned body bytes.
+/// One OSPF LSA projection - fixed-layout header + owned body bytes.
 ///
 /// The header mirrors [`lr_ospf::lsa::LsaHeader`] exactly. The body
 /// is the LSA's payload bytes, owned by the caller through
@@ -115,17 +115,17 @@ pub struct lr_ospf_lsa_t {
     pub options: u8,
     /// LSA type: OSPFv2 8-bit type (1..=11) or OSPFv3 16-bit type.
     pub ls_type: u16,
-    /// Link State ID (RFC 2328 §A.4.1).
+    /// Link State ID (RFC 2328 section A.4.1).
     pub link_state_id: u32,
-    /// Advertising router (RFC 2328 §A.4.1).
+    /// Advertising router (RFC 2328 section A.4.1).
     pub advertising_router: u32,
-    /// LSA sequence number (RFC 2328 §A.4.1 — uses 0x80000001 floor).
+    /// LSA sequence number (RFC 2328 section A.4.1 - uses 0x80000001 floor).
     pub ls_sequence_number: u32,
-    /// Fletcher-16 checksum over the LSA body (RFC 2328 §A.4.1).
+    /// Fletcher-16 checksum over the LSA body (RFC 2328 section A.4.1).
     pub ls_checksum: u16,
     /// Total LSA length, header included, in bytes.
     pub length: u16,
-    /// Owned body bytes — caller frees with `lr_bytes_free`.
+    /// Owned body bytes - caller frees with `lr_bytes_free`.
     pub body: lr_bytes_t,
 }
 
@@ -149,7 +149,7 @@ impl Default for lr_ospf_lsa_t {
     }
 }
 
-/// One OSPF Graceful-Restart event (RFC 3623 §3 / RFC 5187 §2).
+/// One OSPF Graceful-Restart event (RFC 3623 section 3 / RFC 5187 section 2).
 ///
 /// Mirrors [`lr_router::OspfGraceEvent`] so the embedder's GR driver
 /// no longer has to wire through the daemon's event channel to learn
@@ -173,13 +173,13 @@ pub struct lr_ospf_grace_event_t {
     /// 1 when `interface_addr_v6` carries a value, 0 otherwise.
     pub interface_addr_v6_present: u8,
     /// Restarting router's IPv6 interface address (TLV 3 16-octet form,
-    /// RFC 5187 §2.2). Not required for v3 — neighbours are
+    /// RFC 5187 section 2.2). Not required for v3 - neighbours are
     /// Router-ID identified.
     pub interface_addr_v6: [u8; 16],
     /// LS age of the received instance (grace already elapsed).
     pub ls_age_secs: u16,
-    /// 1 when the instance carries MaxAge — restart ended, helpers exit
-    /// (RFC 3623 §3.2 (1)).
+    /// 1 when the instance carries MaxAge - restart ended, helpers exit
+    /// (RFC 3623 section 3.2 (1)).
     pub purged: u8,
 }
 
@@ -287,7 +287,7 @@ pub extern "C" fn lr_router_session_count(r: lr_router_t) -> usize {
 /// `LR_ERR_NULL` (-1) on a NULL `out`, `LR_ERR_INVALID_HANDLE` (-2)
 /// on a NULL or poisoned router, `LR_ERR_OTHER` (-6) when `index` is
 /// out of range (the sessions vector was snapshotted at a smaller
-/// size — call [`lr_router_session_count`] for the current bound).
+/// size - call [`lr_router_session_count`] for the current bound).
 ///
 /// Mirrors `DefaultRouter::session_summaries()[index]`. The order is
 /// stable for the lifetime of one router instance (insertion order
@@ -394,7 +394,7 @@ pub unsafe extern "C" fn lr_router_ospf_area_id_at(
     )
 }
 
-/// OSPF area topology version — a monotonic counter bumped on every
+/// OSPF area topology version - a monotonic counter bumped on every
 /// *content* change of a topology LSA (types 1-5, 7). Returns 0 on
 /// success and writes the version to `*out`; returns `LR_ERR_NULL` (-1)
 /// on a NULL `out`, `LR_ERR_INVALID_HANDLE` (-2) on a NULL or
@@ -404,7 +404,7 @@ pub unsafe extern "C" fn lr_router_ospf_area_id_at(
 /// Mirrors `DefaultRouter::ospf_area_topology_version`. The
 /// graceful-restart restarting-router poll loop calls this once per
 /// main-loop pass and exits helping when the counter moves (RFC 3623
-/// §3.2 (3)).
+/// section 3.2 (3)).
 ///
 /// # Safety
 /// `out` must point to a writable `u64` slot.
@@ -448,8 +448,8 @@ pub unsafe extern "C" fn lr_router_ospf_area_topology_version(
 ///
 /// Mirrors `DefaultRouter::ospf_area_lsa`. The graceful-restart
 /// restarting router uses this to fetch its own pre-restart
-/// router-LSA — re-received from helping neighbours through database
-/// exchange (RFC 3623 §2.2 (1)) — and walk the adjacencies it used
+/// router-LSA - re-received from helping neighbours through database
+/// exchange (RFC 3623 section 2.2 (1)) - and walk the adjacencies it used
 /// to carry.
 ///
 /// # Safety
@@ -518,8 +518,8 @@ pub extern "C" fn lr_router_bgp_session_identity_hash(r: lr_router_t) -> u64 {
     )
 }
 
-/// Drain pending OSPF Graceful-Restart events (RFC 3623 §3 / RFC
-/// 5187 §2). Returns the number of events written into `out` (up to
+/// Drain pending OSPF Graceful-Restart events (RFC 3623 section 3 / RFC
+/// 5187 section 2). Returns the number of events written into `out` (up to
 /// `cap`; events past `cap` stay queued for the next call). Returns
 /// `LR_ERR_NULL` (-1) on a NULL `out` (when `cap > 0`),
 /// `LR_ERR_INVALID_HANDLE` (-2) on a NULL or poisoned router.
@@ -544,7 +544,7 @@ pub unsafe extern "C" fn lr_router_drain_ospf_grace_events(
             }
             // The frozen header: "cap == 0 with out == NULL is a
             // no-op". A zero-capacity call must not disturb the
-            // queue — the previous shape drained unconditionally and
+            // queue - the previous shape drained unconditionally and
             // dropped everything it took.
             if cap == 0 {
                 return 0;
@@ -559,7 +559,7 @@ pub unsafe extern "C" fn lr_router_drain_ospf_grace_events(
                 unsafe { *out.add(i) = grace_to_c(e) };
             }
             // The frozen header: "events past cap stay queued for
-            // the next call" — the same drain + serialize + requeue
+            // the next call" - the same drain + serialize + requeue
             // shape `lr_router_poll_events` pins for the general
             // event poll. The overflow keeps its arrival order at
             // the front of the queue.
@@ -741,7 +741,7 @@ mod tests {
     /// `lr_router_poll_events` pins for the general event poll:
     /// events past `cap` stay queued for the next call, and
     /// `cap == 0` with `out == NULL` is a no-op. The previous shape
-    /// drained unconditionally and dropped the overflow — a
+    /// drained unconditionally and dropped the overflow - a
     /// zero-capacity probe call destroyed every pending event.
     #[test]
     fn drain_ospf_grace_events_requeues_overflow_and_cap0_is_noop() {
@@ -752,7 +752,7 @@ mod tests {
         let r = crate::router::lr_router_new();
         // The FFI session constructor is BGP-only, so the OSPFv2
         // session and its Grace-LSAs ride the Rust surface behind the
-        // same handle — the queue the drain reads is the queue either
+        // same handle - the queue the drain reads is the queue either
         // way.
         let peer = 0x02020202u32;
         unsafe {

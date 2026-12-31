@@ -1,8 +1,9 @@
-//! lr-osroute helper FFI surface — fills the gaps in the existing
+//! lr-osroute helper FFI surface - fills the gaps in the existing
 //! `crates/lr-ffi/src/osroute.rs` module. Mirrors the stateless `pub
 //! fn`s in:
 //!
-//! - `lr_osroute::source_check::check_source_compatibility` (RFC 7552 §6.1)
+//! - `lr_osroute::source_check::check_source_compatibility` (RFC 7552 section
+//!   6.1)
 //! - `lr_osroute::tcp_bind::connect_bound`
 //! - `lr_osroute::ospf_transport::{prefix_mask, ipv6_ifindex_of,
 //!    ifindex_of, interface_v4_addrs, interface_v6_addrs,
@@ -16,7 +17,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -34,7 +35,7 @@ const LR_ERR_NULL: i32 = -1;
 
 // ---- Stateless helpers (work on every platform) ----
 
-/// The dotted-quad mask for a prefix length (RFC 2328 §A.4 — invalid
+/// The dotted-quad mask for a prefix length (RFC 2328 section A.4 - invalid
 /// lengths saturate: >32 becomes /32, the wire encoder rejects them
 /// earlier anyway).
 #[no_mangle]
@@ -44,7 +45,7 @@ pub extern "C" fn lr_osroute_prefix_mask(prefix_len: u8) -> u32 {
 
 /// Ask the kernel what source address it would use for an outbound
 /// connection to `peer`, and compare it with the configured `local`
-/// (RFC 7552 §6.1 — the LDP transport-address sanity check). The
+/// (RFC 7552 section 6.1 - the LDP transport-address sanity check). The
 /// result is written to `*out_kind`:
 ///
 /// - 0 = `Ok` (the configured `local` is usable)
@@ -53,7 +54,7 @@ pub extern "C" fn lr_osroute_prefix_mask(prefix_len: u8) -> u32 {
 /// - 3 = `NoRoute` (the kernel has no route to `peer`)
 ///
 /// On platforms that do not implement the diagnostic (Linux today),
-/// the result is `Ok` (0) — same as the Rust API.
+/// the result is `Ok` (0) - same as the Rust API.
 ///
 /// # Safety
 /// `local` must point to 4 (v4) or 16 (v6) readable bytes; `peer`
@@ -109,14 +110,14 @@ pub unsafe extern "C" fn lr_osroute_check_source_compatibility(
 
 // ---- Linux-gated helpers (interface enumeration, MPLS/SRv6 status) ----
 
-// Shared type definitions — declared ONCE here so cbindgen emits a
+// Shared type definitions - declared ONCE here so cbindgen emits a
 // single typedef per type in `include/lr_ffi.h`. Both the Linux
 // helpers module and the non-Linux stubs module consume these via
 // `use super::*`; the previous shape (declaring the struct in BOTH
 // modules) caused cbindgen to emit duplicate typedefs in the header,
 // breaking every C consumer's compile.
 
-/// One IPv4 interface address (RFC 2328 §A.3.2 — addr + prefix_len).
+/// One IPv4 interface address (RFC 2328 section A.3.2 - addr + prefix_len).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct lr_osroute_interface_v4_addr_t {
@@ -124,8 +125,8 @@ pub struct lr_osroute_interface_v4_addr_t {
     pub prefix_len: u8,
 }
 
-/// One IPv6 interface address (RFC 2328 §A.3.2 + RFC 5340 §A.3.2.1 —
-/// addr + prefix_len + scope_id).
+/// One IPv6 interface address (RFC 2328 section A.3.2 + RFC 5340 section
+/// A.3.2.1 - addr + prefix_len + scope_id).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct lr_osroute_interface_v6_addr_t {
@@ -151,7 +152,7 @@ mod linux_helpers {
     // non-Linux stubs return 0 / success for every entry point, in
     // lockstep with `lr_osroute::stub::StubRouteTable`). Declaring
     // the constant at the parent scope triggered `-D warnings` /
-    // `dead_code` on Windows and macOS — keep it next to its only
+    // `dead_code` on Windows and macOS - keep it next to its only
     // callers so the unused-on-non-Linux path stays compile-clean.
     const LR_ERR_OTHER: i32 = -6;
 
@@ -177,7 +178,7 @@ mod linux_helpers {
         )
     }
 
-    /// Resolve an interface name to its IPv6 scope id (RFC 4291 — the
+    /// Resolve an interface name to its IPv6 scope id (RFC 4291 - the
     /// sin6_scope_id, may differ from the ifindex on Windows). Returns
     /// 0 when the interface is not found.
     ///
@@ -288,7 +289,7 @@ mod linux_helpers {
 
     /// Enumerate every IPv6 address on `interface`. Same shape as the
     /// v4 helper but the address is 16 bytes and the struct carries a
-    /// `scope_id` (RFC 4291 — non-zero for link-local).
+    /// `scope_id` (RFC 4291 - non-zero for link-local).
     ///
     /// # Safety
     /// See [`lr_osroute_interface_v4_addrs`].
@@ -382,7 +383,7 @@ mod linux_helpers {
     }
 
     /// True when the BFD receive-side TTL check is enforced by the
-    /// platform (RFC 5881 §5 — Linux yes, BSD/macOS/Windows no).
+    /// platform (RFC 5881 section 5 - Linux yes, BSD/macOS/Windows no).
     #[no_mangle]
     pub extern "C" fn lr_osroute_ttl_check_enforced() -> u8 {
         guarded(|| ttl_check_enforced() as u8, 0)
@@ -490,7 +491,7 @@ pub use non_linux_stubs::*;
 pub extern "C" fn lr_gtsm_error_is_kernel_unsupported(err_code: i32) -> u8 {
     guarded(
         || {
-            // The error code is the i32 representation of GtsmError —
+            // The error code is the i32 representation of GtsmError -
             // reconstruct via the variant name. The actual mapping is
             // kept in lr-osroute; we approximate by treating
             // "unsupported" codes (negative range -10..-19) as
@@ -515,7 +516,7 @@ pub extern "C" fn lr_tcp_auth_error_is_kernel_unsupported(err_code: i32) -> u8 {
 }
 
 // Convenience: convert GtsmError to a stable i32 code for FFI.
-// (Internal — not exported as extern "C".)
+// (Internal - not exported as extern "C".)
 #[allow(dead_code)]
 fn gtsm_error_to_i32(e: &GtsmError) -> i32 {
     match e {
@@ -536,7 +537,7 @@ fn tcp_auth_error_to_i32(e: &TcpAuthError) -> i32 {
         TcpAuthError::Os { .. } => -2,
         TcpAuthError::ConnectTimeout => -3,
         // The partial-TCP-AO-backport case: the keys installed but the
-        // ao_required hardening is unavailable — same kernel-unsupported
+        // ao_required hardening is unavailable - same kernel-unsupported
         // range (-10..-19) as `Unsupported` above.
         TcpAuthError::AoRequiredUnavailable { .. } => -10,
     }
@@ -646,7 +647,7 @@ mod tests {
             unsafe { lr_osroute_interface_v4_addrs(name.as_ptr(), &raw mut count, &raw mut arr) };
         // The `lo` interface exists on every Linux host; it carries
         // 127.0.0.1/8 by default. If getifaddrs failed for some
-        // reason we get rc != 0 — assert that didn't happen, then free
+        // reason we get rc != 0 - assert that didn't happen, then free
         // the array regardless.
         assert_eq!(rc, 0, "lr_osroute_interface_v4_addrs should succeed on lo");
         if !arr.is_null() && count > 0 {

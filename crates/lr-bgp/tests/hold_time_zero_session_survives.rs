@@ -1,15 +1,15 @@
-//! RFC 4271 §8 + §4.4 hold-time-0 survival test.
+//! RFC 4271 section 8 + section 4.4 hold-time-0 survival test.
 //!
-//! A session whose negotiated hold time is zero runs without a HoldTimer
-//! or KeepaliveTimer (§4.4: "If the negotiated Hold Time interval is
-//! zero, then periodic KEEPALIVE messages MUST NOT be sent"; §8:
-//! "the HoldTimer and KeepaliveTimer are not started"). The OpenSent
-//! entry arms a four-minute HoldTimer (RFC 4271 §8.2.1.5 + §10.2) to
-//! bound the OPEN wait; the OPEN handler must cancel it before the
-//! session enters OpenConfirm, or the four-minute entry survives into
-//! Established — `TimerQueue::arm` is pure push, not replace — and
-//! fires `(Established, TimerHoldExpired)` exactly 240 seconds after
-//! transport open, tearing the session down in direct violation of §8.
+//! A session whose negotiated hold time is zero runs without a HoldTimer or
+//! KeepaliveTimer (section 4.4: "If the negotiated Hold Time interval is zero,
+//! then periodic KEEPALIVE messages MUST NOT be sent"; section 8: "the
+//! HoldTimer and KeepaliveTimer are not started"). The OpenSent entry arms a
+//! four-minute HoldTimer (RFC 4271 section 8.2.1.5 + section 10.2) to bound the
+//! OPEN wait; the OPEN handler must cancel it before the session enters
+//! OpenConfirm, or the four-minute entry survives into Established -
+//! `TimerQueue::arm` is pure push, not replace - and fires
+//! `(Established, TimerHoldExpired)` exactly 240 seconds after transport open,
+//! tearing the session down in direct violation of section 8.
 //!
 //! This test drives the timer queue past the four-minute ceiling with
 //! periodic KEEPALIVE traffic in both directions and asserts the
@@ -90,9 +90,9 @@ fn hold_time_zero_session_survives_past_opensent_hold_ceiling() {
         apply_timers(&b.feed_bytes(&a_out).unwrap(), &mut qb, now);
         assert!(
             a.is_established() && b.is_established(),
-            "hold-time-0 session tore down at now = {now} ms — the \
+            "hold-time-0 session tore down at now = {now} ms - the \
              OpenSent four-minute HoldTimer was not cancelled on OPEN \
-             receipt (RFC 4271 §8: 'If the negotiated hold time value \
+             receipt (RFC 4271 section 8: 'If the negotiated hold time value \
              is zero, then the HoldTimer and KeepaliveTimer are not \
              started')"
         );

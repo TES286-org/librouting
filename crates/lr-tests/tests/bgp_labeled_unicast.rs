@@ -5,7 +5,7 @@
 //!   1. `originate_labeled` injects a route with an MPLS label stack into
 //!      router A's Loc-RIB.
 //!   2. The eBGP egress path encodes the label stack into MP_REACH_NLRI
-//!      (AFI=1/SAFI=4) using the RFC 8277 §3.2 wire form.
+//!      (AFI=1/SAFI=4) using the RFC 8277 section 3.2 wire form.
 //!   3. Router B's FSM decodes the labelled NLRI, restores the label stack
 //!      onto the route via the private `LrMplsLabelStack` attribute, and
 //!      installs the route in its Loc-RIB.
@@ -148,7 +148,7 @@ fn ebgp_labeled_multi_label_stack() {
     assert_eq!(decoded.labels()[2].value, 300);
 }
 
-/// The implicit-null label (value 3) round-trips — it is the canonical
+/// The implicit-null label (value 3) round-trips - it is the canonical
 /// "pop the label and forward the IP packet" marker.
 #[test]
 fn ebgp_labeled_implicit_null() {

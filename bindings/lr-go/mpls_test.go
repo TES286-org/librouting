@@ -1,4 +1,5 @@
-// MPLS Label / LabelStack tests (RFC 3032 §2.1, RFC 8277 §2.2/§2.3).
+// MPLS Label / LabelStack tests (RFC 3032 section 2.1, RFC 8277 section
+// 2.2/section 2.3).
 package librouting
 
 import (
@@ -189,7 +190,7 @@ func TestMPLSStackPushPop(t *testing.T) {
 		t.Fatalf("At(0).Value = %d, want 100", spec.Value)
 	}
 
-	// Pop the top — pops 100.
+	// Pop the top - pops 100.
 	popped, err := s.Pop()
 	if err != nil {
 		t.Fatalf("Pop: %v", err)
@@ -210,7 +211,7 @@ func TestMPLSStackPushPop(t *testing.T) {
 		t.Fatalf("At(0).Value = %d, want 200", spec.Value)
 	}
 
-	// Pop again — pops 200.
+	// Pop again - pops 200.
 	popped, err = s.Pop()
 	if err != nil {
 		t.Fatalf("Pop: %v", err)

@@ -1,6 +1,6 @@
 //! Fuzz target: `RoaTable::validate` (ROADMAP-v3 D6.4).
 //!
-//! RPKI-RTR (RFC 8210) is the future source of ROA data — the
+//! RPKI-RTR (RFC 8210) is the future source of ROA data - the
 //! daemon will receive arbitrary prefix / max_length / ASN
 //! triples from the RPKI cache and feed them into the
 //! `RoaTableBuilder`. A panic here is a cache-reconnect
@@ -8,9 +8,9 @@
 //!
 //! The contract is: `RoaTableBuilder::add` accepts arbitrary
 //! `(prefix_str, max_length, asn)` triples and returns
-//! `Ok(RoaEntry)` or `Err(RoaBuildError)` — never panics.
+//! `Ok(RoaEntry)` or `Err(RoaBuildError)` - never panics.
 //! `RoaTable::validate` then accepts any `(Prefix, Option<Asn>)`
-//! and returns a `RoaState` — never panics.
+//! and returns a `RoaState` - never panics.
 //!
 //! The fuzzer exercises both paths: it synthesizes random
 //! `(prefix_str, max_length, asn)` tuples, builds a small table,
@@ -39,7 +39,7 @@ fuzz_target!(|data: &[u8]| {
     let mut i = 0;
     while i + 9 <= data.len() / 2 {
         let addr = [data[i], data[i + 1], data[i + 2], data[i + 3]];
-        let max_len = data[i + 4] % 33; // 0..=32 — valid IPv4 prefix length
+        let max_len = data[i + 4] % 33; // 0..=32 - valid IPv4 prefix length
         let asn = u32::from_be_bytes([
             data[i + 5],
             data[i + 6],
@@ -47,7 +47,7 @@ fuzz_target!(|data: &[u8]| {
             data[i + 8],
         ]);
         let prefix_str = format!("{}.{}.{}.{}/{}", addr[0], addr[1], addr[2], addr[3], max_len);
-        // Builder enforces the RFC 6482 invariants — errors are
+        // Builder enforces the RFC 6482 invariants - errors are
         // expected and ignored; the contract is "never panic".
         let _ = builder.add(&prefix_str, Some(max_len), asn);
         i += 9;

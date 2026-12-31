@@ -1,4 +1,4 @@
-# Seeds for failing cases from proptest — do not delete!
+# Seeds for failing cases from proptest - do not delete!
 # The CI failure this pins: `filter_compile_is_pure` compared the whole
 # `Filter` debug form (including the operator-facing `name`), so every
 # compilable input failed the purity assertion. The input below was the

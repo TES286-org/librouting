@@ -1,7 +1,7 @@
 //! End-to-end tests for FRR `bgp default ipv4-unicast` on the
 //! real `lr-daemon` binary.
 //!
-//! FRR's default is `bgp default ipv4-unicast` (on) — every BGP peer is
+//! FRR's default is `bgp default ipv4-unicast` (on) - every BGP peer is
 //! implicitly activated for IPv4 unicast. The `no bgp default
 //! ipv4-unicast` posture requires explicit per-peer activation. The
 //! daemon wires this through `[bgp] default_ipv4_unicast = bool` and
@@ -16,7 +16,7 @@
 //!      (the family is not active for either peer).
 //!   3. With `--no-default-ipv4-unicast` AND an explicit
 //!      `--mp-family ipv4-unicast` on both peers, IPv4 routes flow
-//!      again — the explicit activation matches FRR
+//!      again - the explicit activation matches FRR
 //!      `address-family ipv4 unicast` / `neighbor X activate`.
 
 #![cfg(unix)]
@@ -118,7 +118,7 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 }
 
 /// Wait until the log stops growing for 1s (convergence), then return
-/// it — used for negative assertions (the route must NOT appear).
+/// it - used for negative assertions (the route must NOT appear).
 fn wait_quiet(path: &std::path::Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(8);
     let mut last = String::new();
@@ -181,13 +181,13 @@ fn default_on_propagates_v4_routes() {
     );
 
     wait_log_all(&a.log, &["ipv4-unicast: default=true"]);
-    wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
 }
 
 /// With `--no-default-ipv4-unicast` and no `mp_families` configured on
-/// either side, IPv4 unicast is NOT active for either peer — no IPv4
+/// either side, IPv4 unicast is NOT active for either peer - no IPv4
 /// routes flow (the originating daemon refuses to advertise IPv4 NLRI
 /// and the receiving daemon refuses to install it).
 #[test]
@@ -233,8 +233,8 @@ fn no_default_ipv4_unicast_suppresses_v4_routes() {
     );
 
     wait_log_all(&a.log, &["ipv4-unicast: default=false"]);
-    wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
     // Convergence without the prefix: neither side is active for IPv4
     // unicast, so A does not advertise and B does not install.
     let _ = wait_quiet(&b.log);
@@ -294,7 +294,7 @@ fn explicit_mp_family_reactivates_v4() {
         "explicit-b",
     );
 
-    wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
 }

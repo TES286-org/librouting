@@ -1,5 +1,5 @@
 //! The Adj-RIB-Out steady-state footprint, measured: populates N
-//! prefixes with one advertised path each (the common case — a
+//! prefixes with one advertised path each (the common case - a
 //! pre-Add-Path peer, or an Add-Path peer's one-path prefixes) and
 //! reports the process RSS delta per entry.
 //!

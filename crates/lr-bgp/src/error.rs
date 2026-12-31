@@ -1,4 +1,4 @@
-//! BGP error codes per RFC 4271 §4.5 and RFC 4486 (Cease subcodes).
+//! BGP error codes per RFC 4271 section 4.5 and RFC 4486 (Cease subcodes).
 //!
 //! These map directly to the wire values carried in NOTIFICATION messages.
 
@@ -7,19 +7,19 @@ use core::fmt;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum BgpErrorCode {
-    /// RFC 4271 §6.1 — Message Header Error
+    /// RFC 4271 section 6.1 - Message Header Error
     Header = 1,
-    /// RFC 4271 §6.2 — OPEN Message Error
+    /// RFC 4271 section 6.2 - OPEN Message Error
     Open = 2,
-    /// RFC 4271 §6.3 — UPDATE Message Error
+    /// RFC 4271 section 6.3 - UPDATE Message Error
     Update = 3,
-    /// RFC 4271 §6.4 — Hold Timer Expired
+    /// RFC 4271 section 6.4 - Hold Timer Expired
     HoldTimerExpired = 4,
-    /// RFC 4271 §6.5 — Finite State Machine Error
+    /// RFC 4271 section 6.5 - Finite State Machine Error
     FsmError = 5,
-    /// RFC 4271 §6.6 — Cease / RFC 4486 subcodes
+    /// RFC 4271 section 6.6 - Cease / RFC 4486 subcodes
     Cease = 6,
-    /// RFC 2918 — Route Refresh
+    /// RFC 2918 - Route Refresh
     RouteRefresh = 7,
 }
 
@@ -52,7 +52,7 @@ impl fmt::Display for BgpErrorCode {
     }
 }
 
-/// OPEN subcodes (RFC 4271 §6.2).
+/// OPEN subcodes (RFC 4271 section 6.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum BgpOpenErrorSubcode {
@@ -63,16 +63,16 @@ pub enum BgpOpenErrorSubcode {
     AuthenticationFailure = 5,
     UnacceptableHoldTime = 6,
     UnsupportedCapability = 7,
-    /// Deprecated subcode 8 — the registry (RFC 9234's cleanup) retired
+    /// Deprecated subcode 8 - the registry (RFC 9234's cleanup) retired
     /// the draft-era values 8-10, so this implementation never sends
     /// it: an OPEN whose optional-parameters region is internally
-    /// inconsistent carries subcode 0 (Unspecific) per RFC 4271 §4.5.
+    /// inconsistent carries subcode 0 (Unspecific) per RFC 4271 section 4.5.
     /// The variant stays for decoding a received NOTIFICATION that
-    /// still names it — a tolerant passthrough, not an endorsement. A
+    /// still names it - a tolerant passthrough, not an endorsement. A
     /// Length field below the 29-octet OPEN minimum is a Header/Bad
-    /// Message Length error instead (RFC 4271 §6.1).
+    /// Message Length error instead (RFC 4271 section 6.1).
     BadOpenLength = 8,
-    /// RFC 9234 §4.2 — the BGP Role capabilities do not pair, a
+    /// RFC 9234 section 4.2 - the BGP Role capabilities do not pair, a
     /// strict-mode peer omitted the capability, or the peer sent
     /// conflicting role values.
     RoleMismatch = 11,
@@ -95,10 +95,10 @@ impl BgpOpenErrorSubcode {
     }
 }
 
-/// UPDATE subcodes (RFC 4271 §4.5 / §6.3, values 1-11; RFC 7606
+/// UPDATE subcodes (RFC 4271 section 4.5 / section 6.3, values 1-11; RFC 7606
 /// revises the handling of 1-5).
 ///
-/// The registry order below mirrors RFC 4271 §4.5 exactly:
+/// The registry order below mirrors RFC 4271 section 4.5 exactly:
 /// 8 = Invalid NEXT_HOP, 9 = Optional Attribute Error,
 /// 10 = Invalid Network Field, 11 = Malformed AS_PATH. Subcode 7 is
 /// deprecated (RFC 4271 Appendix A); nothing beyond 11 is assigned,
@@ -112,7 +112,7 @@ pub enum BgpUpdateErrorSubcode {
     AttributeFlagsError = 4,
     AttributeLengthError = 5,
     InvalidOriginAttribute = 6,
-    /// Deprecated by RFC 7606 §6.
+    /// Deprecated by RFC 7606 section 6.
     AttributeDiscontinuedDeprecated = 7,
     InvalidNextHop = 8,
     OptionalAttributeError = 9,
@@ -139,7 +139,7 @@ impl BgpUpdateErrorSubcode {
     }
 }
 
-/// Header subcodes (RFC 4271 §6.1).
+/// Header subcodes (RFC 4271 section 6.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum BgpHeaderErrorSubcode {
@@ -171,10 +171,10 @@ pub enum BgpCeaseSubcode {
     OtherConfigurationChange = 6,
     ConnectionCollision = 7,
     OutOfResources = 8,
-    /// RFC 8538 §5: hard reset of a peer whose graceful-restart
+    /// RFC 8538 section 5: hard reset of a peer whose graceful-restart
     /// procedures failed.
     HardReset = 9,
-    /// RFC 9384 §3: the BFD session covering this peer went down and
+    /// RFC 9384 section 3: the BFD session covering this peer went down and
     /// the BGP connection is being torn down as a result.
     BfdDown = 10,
 }
@@ -197,7 +197,7 @@ impl BgpCeaseSubcode {
     }
 }
 
-/// A parsed NOTIFICATION message (RFC 4271 §4.5).
+/// A parsed NOTIFICATION message (RFC 4271 section 4.5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BgpNotification {
     pub error_code: u8,
@@ -250,18 +250,18 @@ pub enum BgpError {
     /// Wire parse failed for a non-protocol reason (codec bug).
     Codec(String),
     /// The UPDATE's path-attribute list carries a framing error that
-    /// RFC 7606 §4 answers with treat-as-withdraw instead of a session
+    /// RFC 7606 section 4 answers with treat-as-withdraw instead of a session
     /// reset: the last attribute's length exceeds the Total Attribute
     /// Length, or fewer than three (four with the Extended Length bit)
     /// octets remain for an attribute header. The Total Attribute
     /// Length still locates the NLRI field, so the message is
     /// salvaged and every route it advertises is withdrawn
-    /// (RFC 7606 §2) while the session stays up.
+    /// (RFC 7606 section 2) while the session stays up.
     ///
-    /// The payload is the salvaged message — the Withdrawn Routes
+    /// The payload is the salvaged message - the Withdrawn Routes
     /// section, the attributes parsed before the defect, and the NLRI
-    /// located through the declared lengths — the log reason
-    /// (RFC 7606 §6 asks for one), and `consumed`: the whole frame's
+    /// located through the declared lengths - the log reason
+    /// (RFC 7606 section 6 asks for one), and `consumed`: the whole frame's
     /// byte count including the 19-octet header. Streaming decoders
     /// drop that many bytes so the message after the defective one
     /// still parses; an embedder reading from its own buffer does the

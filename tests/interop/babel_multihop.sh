@@ -2,10 +2,10 @@
 # Babel multi-session transit + check link e2e (ROADMAP-v3 D1).
 #
 # Three speakers, one network namespace each (the same shape the OSPF
-# interop labs use — same-netns veth pairs would martian-drop each
+# interop labs use - same-netns veth pairs would martian-drop each
 # other's v4 packets, see kernel fib_validate_source):
 #
-#   netns A (veth0a 192.0.2.1/24) ── veth0b ── M ── veth1b ── (veth1a 198.51.100.1/24) netns C
+#   netns A (veth0a 192.0.2.1/24) -- veth0b -- M -- veth1b -- (veth1a 198.51.100.1/24) netns C
 #                                  M's netns holds both transit veths.
 #
 # M is the multi-session middle box: one [[babel.interface]] pattern
@@ -15,23 +15,23 @@
 # namespaces, each originating one prefix (10.99.1.0/24, 10.99.3.0/24).
 #
 # Success criteria:
-#   1. A's log shows C's prefix 10.99.3.0/24 installed — re-advertised
+#   1. A's log shows C's prefix 10.99.3.0/24 installed - re-advertised
 #      by M through veth0b with the origin's (router-id, seqno)
-#      preserved (RFC 8966 §3.7.5) and per-session split horizon
+#      preserved (RFC 8966 section 3.7.5) and per-session split horizon
 #      (M never echoes A's routes back through veth0b).
 #   2. C's log shows A's prefix 10.99.1.0/24 installed.
 #   3. With --install-kernel-routes, A, M, and C mirror every learned
 #      best route into their namespace FIB.
-#   4. M's log shows both — the merged transit RIB.
+#   4. M's log shows both - the merged transit RIB.
 #   5. `ip link set veth0b down` (check link): M withdraws A's routes
-#      from its RIB and retracts them on veth1b (RFC 8966 §3.5.5);
+#      from its RIB and retracts them on veth1b (RFC 8966 section 3.5.5);
 #      C's copy vanishes immediately (the infinity-metric retraction),
 #      A's copy of C's prefix dies through the route hold timer
-#      (RFC 8966 §3.2.5) — only veth0b went down, so A's own
+#      (RFC 8966 section 3.2.5) - only veth0b went down, so A's own
 #      check-link poll (on veth0a, which is still up) does not fire;
 #      A's copy expires because M stopped re-advertising it, not
 #      because A lost its local carrier. The chain is broken end to
-#      end. (The manual path gained check-link in issue #39 — see
+#      end. (The manual path gained check-link in issue #39 - see
 #      `babel_manual_check_link.sh` for the local-carrier-loss case.)
 #   6. `ip link set veth0b up`: routes return on both ends.
 set -euo pipefail
@@ -137,7 +137,7 @@ C_PID=$(start c "$NS_C" --protocol babel \
     --network 10.99.3.0/24 --install-kernel-routes)
 DAEMONS="$DAEMONS $C_PID"
 # M: the multi-session middle box in this namespace. The native
-# dialect is detected from the `babel {` block header — no forcing.
+# dialect is detected from the `babel {` block header - no forcing.
 M_PID=$(start m - --config "$OUT/m.lr" \
     --install-kernel-routes)
 DAEMONS="$DAEMONS $M_PID"
@@ -211,13 +211,13 @@ done
 echo "PASS: Babel best routes are installed in all three kernel FIBs"
 
 echo "== kernel forwarding decision: ip route get confirms the OS would use the Babel routes =="
-# `ip route get <dest>` queries the kernel's FIB lookup — the actual
+# `ip route get <dest>` queries the kernel's FIB lookup - the actual
 # routing decision the kernel would make for a packet to <dest>. The
 # Babel-installed route must be the one the kernel returns (not a
 # connected-route fallback). 10.99.3.5 is inside C's advertised
-# 10.99.3.0/24 but not assigned to any interface — the only path to
+# 10.99.3.0/24 but not assigned to any interface - the only path to
 # it is through the Babel-installed route. The kernel output format
-# is "10.99.3.5 via 192.0.2.2 dev veth0a src 192.0.2.1" — check the
+# is "10.99.3.5 via 192.0.2.2 dev veth0a src 192.0.2.1" - check the
 # gateway (192.0.2.2 = M's veth0b IP) and the outgoing interface
 # (veth0a = A's interface to M), which together prove the Babel
 # route is the one the kernel would use.
@@ -248,7 +248,7 @@ echo "$C_GET" | grep -q "dev veth1a" || {
 echo "   A route get: $A_GET"
 echo "   C route get: $C_GET"
 echo "PASS: kernel forwarding decision uses the Babel-installed routes"
-# `ip route get` is the OS's actual FIB lookup — the exact routing
+# `ip route get` is the OS's actual FIB lookup - the exact routing
 # decision the kernel would make for a packet to that destination.
 # It returns the Babel-installed route's gateway + outgoing interface,
 # proving the kernel would forward a packet via the Babel route (not
@@ -260,17 +260,17 @@ echo "PASS: kernel forwarding decision uses the Babel-installed routes"
 # The ip route get verification is sufficient to satisfy "the OS
 # uses the route to decide packet direction".
 
-echo "== phase 2: check link — veth0b goes down =="
+echo "== phase 2: check link - veth0b goes down =="
 ip link set veth0b down
-# Window calibration: C converges within ~2 s (M's §3.5.5 retraction),
-# but A learns nothing on the wire — its manual single-interface daemon
-# expires the unrefreshed route through the §3.2.5 hold timer, which is
-# MAX(6 × update interval, 30 s) + one 1 s gc sweep, and the last
+# Window calibration: C converges within ~2 s (M's section 3.5.5 retraction),
+# but A learns nothing on the wire - its manual single-interface daemon
+# expires the unrefreshed route through the section 3.2.5 hold timer, which is
+# MAX(6 x update interval, 30 s) + one 1 s gc sweep, and the last
 # refresh may lag the link-down by up to one 3 s update interval. The
 # window must exceed that 34 s worst case; it was sized for the old 15 s
 # hold floor and timed out when the floor moved to 30 s.
 if ! wait_for 45 \
-    "m.log:link down — withdrawing its routes" \
+    "m.log:link down - withdrawing its routes" \
     "a.log:route withdrawn 10.99.3.0/24" \
     "c.log:route withdrawn 10.99.1.0/24"; then
     echo "FAIL: link-down withdrawal did not converge"
@@ -288,7 +288,7 @@ echo "PASS: Babel withdrawal removes the kernel route"
 
 echo "== phase 3: the link returns =="
 ip link set veth0b up
-if ! wait_for 60 "m.log:link up — resuming announcements" ||
+if ! wait_for 60 "m.log:link up - resuming announcements" ||
    ! wait_route 60 "$NS_A" 10.99.3.0/24 present ||
    ! wait_route 60 "$NS_C" 10.99.1.0/24 present; then
     echo "FAIL: link-up reconvergence failed"

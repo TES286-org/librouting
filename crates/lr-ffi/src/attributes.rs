@@ -10,27 +10,27 @@
 //!
 //! # Surface
 //!
-//! - `lr_attributes_new` — empty attribute set.
-//! - `lr_attributes_insert(attrs, tag, flags, value, value_len)` —
+//! - `lr_attributes_new` - empty attribute set.
+//! - `lr_attributes_insert(attrs, tag, flags, value, value_len)` -
 //!   insert / replace one attribute by tag.
 //! - `lr_attributes_get(attrs, tag, out_flags, out_value, out_value_len)`
-//!   — read one attribute by tag (caller-allocates the value buffer).
-//! - `lr_attributes_get_u32_be / _u64_be / _u8` — typed readers for
+//!   -- read one attribute by tag (caller-allocates the value buffer).
+//! - `lr_attributes_get_u32_be / _u64_be / _u8` - typed readers for
 //!   the common 4-byte / 8-byte / 1-byte big-endian shapes.
-//! - `lr_attributes_remove(attrs, tag)` — drop one attribute by tag.
-//! - `lr_attributes_len / _is_empty` — readers.
+//! - `lr_attributes_remove(attrs, tag)` - drop one attribute by tag.
+//! - `lr_attributes_len / _is_empty` - readers.
 //! - `lr_attributes_at(attrs, index, out_tag, out_flags, out_value,
-//!   out_value_len)` — read one attribute by index (caller-allocates
+//!   out_value_len)` - read one attribute by index (caller-allocates
 //!   the value buffer; returns the total length even if larger than
 //!   cap).
-//! - `lr_attributes_free` — drop the boxed set (safe on NULL).
+//! - `lr_attributes_free` - drop the boxed set (safe on NULL).
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]); a panic returns `LR_ERR_PANIC` and sets the
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -181,7 +181,7 @@ pub unsafe extern "C" fn lr_attributes_get(
 
 /// Read a 4-byte big-endian unsigned integer attribute. Returns 0
 /// when the tag is absent or the value is not exactly 4 bytes long
-/// (the caller cannot distinguish "absent" from "value is 0" — use
+/// (the caller cannot distinguish "absent" from "value is 0" - use
 /// [`lr_attributes_get`] when the distinction matters).
 ///
 /// # Safety
@@ -454,7 +454,7 @@ mod tests {
         let n =
             unsafe { lr_attributes_at(a, 1, &raw mut tag, &raw mut flags, out.as_mut_ptr(), 4) };
         assert_eq!(n, 4);
-        // BTreeMap ordering: tag 5 before tag 7 — index 1 is tag 7.
+        // BTreeMap ordering: tag 5 before tag 7 - index 1 is tag 7.
         assert_eq!(tag, 7);
         assert_eq!(flags, 0x80);
         assert_eq!(out, v2);
@@ -502,7 +502,7 @@ mod tests {
             lr_attributes_insert(a, 5, 0, v1.as_ptr(), 4);
             lr_attributes_insert(a, 5, 0x40, v2.as_ptr(), 4);
         }
-        assert_eq!(unsafe { lr_attributes_len(a) }, 1, "same tag → replace");
+        assert_eq!(unsafe { lr_attributes_len(a) }, 1, "same tag -> replace");
         let v = unsafe { lr_attributes_get_u32_be(a, 5) };
         assert_eq!(v, 2, "latest value wins");
         let mut flags = 0u8;

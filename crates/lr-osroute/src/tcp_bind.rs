@@ -1,4 +1,4 @@
-//! Source-bound TCP connect — sourcing an outbound connection from a
+//! Source-bound TCP connect - sourcing an outbound connection from a
 //! configured local address.
 //!
 //! BGP daemons on multihomed (or loopback-lab) systems need the TCP
@@ -7,14 +7,14 @@
 //! source matching, `neighbor <ip>` style configs) and so BFD peers
 //! agree on the address pair. `std::net::TcpStream` cannot bind before
 //! connecting, so this module does it the classic way on Linux:
-//! `socket()` → `bind(local)` → non-blocking `connect()` → poll →
+//! `socket()` -> `bind(local)` -> non-blocking `connect()` -> poll ->
 //! `SO_ERROR`.
 //!
 //! ## Platform support
 //!
 //! | Platform | Status |
 //! |----------|--------|
-//! | Linux    | yes — full bind + connect + poll |
+//! | Linux    | yes - full bind + connect + poll |
 //! | other    | fallback: plain `connect_timeout` without the bind (the connection is sourced by the kernel's default choice) |
 
 use std::net::{SocketAddr, TcpStream};
@@ -97,7 +97,7 @@ mod imp {
 
     // bind lives in linux.rs with this exact signature; redeclaring
     // it differently would be UB at link time, so route through it.
-    // socklen_t is u32 on Linux — keep the declaration in sync with
+    // socklen_t is u32 on Linux - keep the declaration in sync with
     // linux.rs.
     extern "C" {
         fn bind(fd: i32, addr: *const core::ffi::c_void, len: u32) -> i32;
@@ -276,11 +276,11 @@ mod imp {
     /// egress interface before `bind()` + `connect()`. This caused a
     /// race condition: at daemon startup (before Babel converges),
     /// `GetBestRoute2` returns the DEFAULT route's interface or the
-    /// BLACKHOLE route's discard interface — not the Babel tunnel.
+    /// BLACKHOLE route's discard interface - not the Babel tunnel.
     /// `IP_UNICAST_IF` is pinned to the wrong interface, `bind()` to
     /// the configured `local_address` fails with `WSAEADDRNOTAVAIL`,
     /// and the daemon's fallback to kernel-chosen source produces a
-    /// loopback source (`127.0.0.1`) — a self-connect that loops
+    /// loopback source (`127.0.0.1`) - a self-connect that loops
     /// forever with Cease/7 collision resolution.
     ///
     /// The fix: REMOVE `IP_UNICAST_IF` entirely. The operator has
@@ -290,7 +290,7 @@ mod imp {
     /// succeeds regardless of the egress interface, and the kernel
     /// routes the packet via the route table's chosen interface. The
     /// `IP_UNICAST_IF` socket option was "belt and suspenders" that
-    /// turned into a noose — it's not needed when Weak Host Send is
+    /// turned into a noose - it's not needed when Weak Host Send is
     /// enabled, and it CAUSES the bind failure when the route table is
     /// in flux (Babel convergence, route flapping).
     ///
@@ -411,7 +411,7 @@ mod tests {
     fn bound_connection_sources_from_local() {
         // 127.0.0.9 is a valid loopback alias on Linux. On macOS it
         // is NOT configured on lo0 by default (only 127.0.0.1 is),
-        // so binding to it returns EADDRNOTAVAIL — the test must
+        // so binding to it returns EADDRNOTAVAIL - the test must
         // skip cleanly without leaving a background thread blocked
         // on `listener.accept()` (which never returns because no
         // connection ever arrives).
@@ -429,7 +429,7 @@ mod tests {
         // The kernel queues any inbound connection in the listener's
         // accept backlog, so the accept thread dequeues it later
         // without a race. If connect_bound fails (the macOS
-        // EADDRNOTAVAIL path), the test skips here — no thread is
+        // EADDRNOTAVAIL path), the test skips here - no thread is
         // spawned, no `t.join()` blocks forever, no 5-minute
         // slow-timeout from nextest's `.config/nextest.toml`.
         let stream = match connect_bound(local, peer, Duration::from_secs(3)) {
@@ -469,12 +469,12 @@ mod tests {
     }
 
     /// `connect_bound` must not panic when the local address is not
-    /// assigned to any interface — the daemon's caller handles the
+    /// assigned to any interface - the daemon's caller handles the
     /// `AddrNotAvailable` error with a fallback. This pins the
     /// "hint, not a gate" contract on every platform.
     #[test]
     fn connect_bound_unassigned_address_returns_error_not_panic() {
-        // 192.0.2.1 is TEST-NET-1 (RFC 5737) — never assigned to any
+        // 192.0.2.1 is TEST-NET-1 (RFC 5737) - never assigned to any
         // interface. The bind must fail cleanly with AddrNotAvail
         // (or similar), not panic.
         let local = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::new(192, 0, 2, 1)), 0);
@@ -490,7 +490,7 @@ mod tests {
         match connect_bound(local, peer, Duration::from_secs(1)) {
             Ok(_) => {
                 // On some platforms the bind may succeed (IP_FREEBIND
-                // equivalent) — that's fine, the contract is "no panic".
+                // equivalent) - that's fine, the contract is "no panic".
             }
             Err(e) => {
                 // Expected: bind fails with AddrNotAvail or similar.

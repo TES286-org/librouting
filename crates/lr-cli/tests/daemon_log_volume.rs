@@ -2,7 +2,7 @@
 //! per-route records (route installed / route withdrawn, the kernel
 //! mirror's per-route lines) sit at Debug severity, so the default
 //! Info level carries session-level events only. A full-table peer
-//! sync pushes one event per route — at Info severity that is one
+//! sync pushes one event per route - at Info severity that is one
 //! log line per route, burying every session-level message a
 //! operator actually reads.
 //!
@@ -107,7 +107,7 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 
 /// One speaker pair: A originates `203.0.113.0/24` and listens, B
 /// dials. Returns both daemons once B's session is Established and
-/// its End-of-RIB has arrived — the point at which the initial table
+/// its End-of-RIB has arrived - the point at which the initial table
 /// dump is fully imported, so any per-route record the daemon emits
 /// has had its chance to land in the log.
 fn converged_pair(b_extra: &[&str], tag: &str) -> (Daemon, Daemon) {
@@ -150,7 +150,7 @@ fn converged_pair(b_extra: &[&str], tag: &str) -> (Daemon, Daemon) {
     }
     let b_args: Vec<&str> = b_args.iter().map(String::as_str).collect();
     let b = Daemon::spawn(&b_args, &format!("{tag}-b"));
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
     wait_log_all(&b.log, &["received End-of-RIB"]);
     // Let any would-be per-route record land before reading the log.
     thread::sleep(Duration::from_millis(1500));
@@ -174,7 +174,7 @@ fn default_level_carries_session_events_only() {
         "a per-route withdrawal record must not appear at the default level"
     );
     assert!(
-        text.contains("session #1 → Established"),
+        text.contains("session #1 -> Established"),
         "the session-level line is the default level's content"
     );
     let info_lines = text.lines().filter(|l| l.contains(" INFO ")).count();
@@ -185,7 +185,7 @@ fn default_level_carries_session_events_only() {
 }
 
 /// `--log-target rib=debug` lifts the per-route records back per
-/// route — the opt-in an operator tracing one prefix uses.
+/// route - the opt-in an operator tracing one prefix uses.
 #[test]
 fn debug_target_lifts_per_route_records() {
     let (_a, b) = converged_pair(&["--log-target", "rib=debug"], "optin");

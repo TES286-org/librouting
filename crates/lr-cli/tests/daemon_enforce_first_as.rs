@@ -3,7 +3,7 @@
 //! binary.
 //!
 //! The router's egress always prepends the local AS to AS_PATH, so a
-//! well-formed eBGP UPDATE keeps flowing under `--enforce-first-as` —
+//! well-formed eBGP UPDATE keeps flowing under `--enforce-first-as` -
 //! the check only rejects *forged* UPDATEs (a malformed peer that did
 //! not prepend its own AS), which a real lr-daemon cannot produce. We
 //! therefore verify:
@@ -170,8 +170,8 @@ fn enforce_first_as_keeps_well_formed_route_flowing() {
 
     // The session establishes and the route propagates (legit traffic
     // must not regress under the new posture).
-    wait_log_all(&a.log, &["session #1 → Established"]);
-    wait_log_all(&b.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
+    wait_log_all(&b.log, &["session #1 -> Established"]);
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
 }
 
@@ -224,5 +224,5 @@ fn defaults_show_up_in_status_printout() {
     );
     // The session establishes regardless of the knobs (transport is
     // independent of the import-time safety check).
-    wait_log_all(&a.log, &["session #1 → Established"]);
+    wait_log_all(&a.log, &["session #1 -> Established"]);
 }

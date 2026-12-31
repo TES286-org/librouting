@@ -4,7 +4,7 @@
 # exchanges real BGP with FRR's bgpd.
 #
 #   lr-daemon from frr.conf (AS64512, connector, network 203.0.113.0/24)
-#        ↑↓ TCP on 127.0.0.1
+#        <-> TCP on 127.0.0.1
 #   FRR bgpd (AS64514, listener, network 198.51.100.0/24)
 #
 # bgpd runs standalone (no zebra, no kernel) on unprivileged ports, so
@@ -13,7 +13,7 @@
 #
 # Address notes (as in frr.sh): FRR rejects loopback next hops as
 # martian, so lr's config pins its egress next hop via
-# `neighbor … update-source 192.0.2.1` and FRR pins its export next
+# `neighbor ... update-source 192.0.2.1` and FRR pins its export next
 # hop to 192.0.2.20 via a route-map. Neither needs to be assigned to
 # an interface.
 #
@@ -85,7 +85,7 @@ line vty
 !
 EOF
 
-# The subject: lr-daemon runs the FRR-shaped config DIRECTLY — no
+# The subject: lr-daemon runs the FRR-shaped config DIRECTLY - no
 # conversion step. FRR's own defaults (enforce-first-as on) carry over
 # through the compat surface; `no bgp ebgp-requires-policy` mirrors the
 # bgpd side's opt-out (the traditional profile's default-deny would
@@ -241,6 +241,6 @@ if [ $ok_compat -ne 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: FRR compat interop — lr-daemon ran the FRR config natively and exchanged routes with bgpd"
+    echo "PASS: FRR compat interop - lr-daemon ran the FRR config natively and exchanged routes with bgpd"
 fi
 exit $fail

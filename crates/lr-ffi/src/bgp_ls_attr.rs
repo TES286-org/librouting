@@ -1,11 +1,11 @@
 //! BGP-LS Attribute (`BgpLsAttr`) opaque handle + readers (issue #92 gap
 //! closure).
 //!
-//! Mirrors the public Rust API of `lr_bgp::path::bgp_ls_attr::BgpLsAttr`
-//! (RFC 7752 §3.3 + RFC 9514 §7-§8) so an embedder can build, inspect
-//! and round-trip the BGP-LS Attribute that accompanies every BGP-LS
-//! NLRI. Previously only the inner `BgpLsAttrTlv` was wrapped; the
-//! outer attribute container was unreachable from C.
+//! Mirrors the public Rust API of `lr_bgp::path::bgp_ls_attr::BgpLsAttr` (RFC
+//! 7752 section 3.3 + RFC 9514 sections 7-8) so an embedder can build, inspect
+//! and round-trip the BGP-LS Attribute that accompanies every BGP-LS NLRI.
+//! Previously only the inner `BgpLsAttrTlv` was wrapped; the outer attribute
+//! container was unreachable from C.
 
 #![allow(unused_unsafe)]
 
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn lr_bgp_ls_attr_decode(
 /// (and writes the index to `*out_index`), 0 when the type is
 /// absent, `LR_ERR_NULL` on a NULL handle.
 ///
-/// Read the found TLV through the same `lr_bgp_ls_attr_t` handle —
+/// Read the found TLV through the same `lr_bgp_ls_attr_t` handle -
 /// [`lr_bgp_ls_attr_tlv_type_at`], [`lr_bgp_ls_attr_tlv_len_at`] and
 /// [`lr_bgp_ls_attr_encode_tlv_at`] all take the index this call
 /// writes. The `lr_bgp_ls_tlv_vec_at` accessor belongs to a different
@@ -226,7 +226,7 @@ pub unsafe extern "C" fn lr_bgp_ls_attr_tlv_count(a: lr_bgp_ls_attr_t) -> usize 
 }
 
 /// The type code of the TLV at `index`. Returns 0 on a NULL handle
-/// or an out-of-range `index` — the registered BGP-LS TLV type space
+/// or an out-of-range `index` - the registered BGP-LS TLV type space
 /// starts at 256, so 0 names no real TLV. Compare against the
 /// `LR_BGP_LS_TLV_*` constants the header exports.
 ///

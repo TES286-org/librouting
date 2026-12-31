@@ -2,7 +2,7 @@
 //! the `Behavior` / `Locator` / `Sid` type-level surface.
 //!
 //! Stateless. Accepts raw byte slices / SIDs; returns `lr_bytes_t`
-//! carrying the SRH wire bytes (RFC 8754 §2). The C surface is
+//! carrying the SRH wire bytes (RFC 8754 section 2). The C surface is
 //! documented in `include/lr_ffi.h` (cbindgen-generated).
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
@@ -10,7 +10,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -23,7 +23,7 @@ use crate::handle::lr_bytes_t;
 
 /// Encode an SRH from a list of SID bytes. Each SID is 16 bytes; the
 /// caller passes a flat `data` of `len = n * 16` bytes. The encoded
-/// SRH (RFC 8754 §2 wire form) is written to `*out`.
+/// SRH (RFC 8754 section 2 wire form) is written to `*out`.
 ///
 /// Returns 0 on success, negative on error:
 /// - `-1`: null pointer, `len` not a multiple of 16, or more SID
@@ -43,7 +43,7 @@ pub extern "C" fn lr_srv6_encode_srh(data: *const u8, len: usize, out: *mut lr_b
             }
             // `len / 16` above the wire maximum would abort inside
             // `Vec::with_capacity` before `Srh::new` could answer its
-            // own too-many-segments error — an abort under
+            // own too-many-segments error - an abort under
             // `panic = "abort"` that defeats the error contract. The
             // caller takes `len` straight from C.
             if len / 16 > crate::srv6_constants::LR_SRV6_MAX_SEGMENTS {
@@ -79,7 +79,7 @@ pub extern "C" fn lr_srv6_encode_srh(data: *const u8, len: usize, out: *mut lr_b
     )
 }
 
-/// Decode an SRH from `data` (RFC 8754 §2 wire form). On success,
+/// Decode an SRH from `data` (RFC 8754 section 2 wire form). On success,
 /// writes a freshly-allocated `lr_bytes_t` to `*out` carrying the
 /// segment list bytes (16 octets per SID, concatenated in wire
 /// order). The TLV bytes are appended after the segment list so the
@@ -121,7 +121,7 @@ pub extern "C" fn lr_srv6_decode_srh(data: *const u8, len: usize, out: *mut lr_b
 
 // ---- Behavior (RFC 8986 endpoint behavior registry) ----
 
-/// Look up a `Behavior` by its 16-bit wire value (RFC 8986 §9.2,
+/// Look up a `Behavior` by its 16-bit wire value (RFC 8986 section 9.2,
 /// IANA registry). Returns 1 when the value maps to a known behavior,
 /// 0 when it is unassigned. The 16-bit wire value is written to
 /// `*out_value` and the behavior's mnemonic name (e.g. `"End"`,
@@ -167,7 +167,7 @@ pub unsafe extern "C" fn lr_srv6_behavior_from_wire(
 }
 
 /// Get the 16-bit wire value of a `Behavior`. The behavior is identified
-/// by its wire value `wire` — invalid values return 0.
+/// by its wire value `wire` - invalid values return 0.
 #[no_mangle]
 pub extern "C" fn lr_srv6_behavior_wire_value(wire: u16) -> u16 {
     guarded(
@@ -181,7 +181,7 @@ pub extern "C" fn lr_srv6_behavior_wire_value(wire: u16) -> u16 {
 }
 
 /// True when `wire` is one of the PSP-flavored End.* behaviors (PSP =
-/// Penultimate Segment Pop, RFC 8986 §4.16). Returns 0 for unknown
+/// Penultimate Segment Pop, RFC 8986 section 4.16). Returns 0 for unknown
 /// values.
 #[no_mangle]
 pub extern "C" fn lr_srv6_behavior_is_psp(wire: u16) -> u8 {
@@ -196,7 +196,7 @@ pub extern "C" fn lr_srv6_behavior_is_psp(wire: u16) -> u8 {
 }
 
 /// True when `wire` is one of the USP-flavored End.* behaviors (USP =
-/// Ultimate Segment Pop, RFC 8986 §4.16).
+/// Ultimate Segment Pop, RFC 8986 section 4.16).
 #[no_mangle]
 pub extern "C" fn lr_srv6_behavior_is_usp(wire: u16) -> u8 {
     guarded(
@@ -210,7 +210,7 @@ pub extern "C" fn lr_srv6_behavior_is_usp(wire: u16) -> u8 {
 }
 
 /// True when `wire` is one of the USD-flavored End.* behaviors (USD =
-/// Ultimate Segment Decap, RFC 8986 §4.16).
+/// Ultimate Segment Decap, RFC 8986 section 4.16).
 #[no_mangle]
 pub extern "C" fn lr_srv6_behavior_is_usd(wire: u16) -> u8 {
     guarded(
@@ -223,7 +223,7 @@ pub extern "C" fn lr_srv6_behavior_is_usd(wire: u16) -> u8 {
     )
 }
 
-/// True when `wire` is a decap behavior (End.D*, RFC 8986 §4.5-§4.13).
+/// True when `wire` is a decap behavior (End.D*, RFC 8986 sections 4.5-4.13).
 #[no_mangle]
 pub extern "C" fn lr_srv6_behavior_is_decap(wire: u16) -> u8 {
     guarded(
@@ -236,7 +236,7 @@ pub extern "C" fn lr_srv6_behavior_is_decap(wire: u16) -> u8 {
     )
 }
 
-/// True when `wire` is a cross-connect behavior (End.X*, RFC 8986 §4.2).
+/// True when `wire` is a cross-connect behavior (End.X*, RFC 8986 section 4.2).
 #[no_mangle]
 pub extern "C" fn lr_srv6_behavior_is_cross_connect(wire: u16) -> u8 {
     guarded(
@@ -250,7 +250,7 @@ pub extern "C" fn lr_srv6_behavior_is_cross_connect(wire: u16) -> u8 {
 }
 
 /// True when `wire` is a table-lookup behavior (End.DT*, RFC 8986
-/// §4.7-§4.9).
+/// sections 4.7-4.9).
 #[no_mangle]
 pub extern "C" fn lr_srv6_behavior_is_table_lookup(wire: u16) -> u8 {
     guarded(
@@ -297,7 +297,7 @@ pub unsafe extern "C" fn lr_srv6_behavior_name(
     )
 }
 
-// ---- Sid (RFC 8754 §3) ----
+// ---- Sid (RFC 8754 section 3) ----
 
 /// Construct a `Sid` from 16 raw octets.
 ///
@@ -387,7 +387,7 @@ pub unsafe extern "C" fn lr_srv6_sid_free(sid: lr_srv6_sid_t) {
     )
 }
 
-// ---- Locator (RFC 8754 §3.1) ----
+// ---- Locator (RFC 8754 section 3.1) ----
 
 /// Opaque `Locator` handle.
 #[repr(C)]
@@ -531,7 +531,7 @@ pub unsafe extern "C" fn lr_srv6_locator_sid_with_tail(
 }
 
 /// Construct a locator from a SID and a block-bits count (RFC 8754
-/// §3.1). Returns NULL on a NULL `sid` handle or when the SID cannot
+/// section 3.1). Returns NULL on a NULL `sid` handle or when the SID cannot
 /// host a locator of the requested width.
 ///
 /// # Safety
@@ -576,7 +576,7 @@ pub unsafe extern "C" fn lr_srv6_locator_block_bytes(loc: lr_srv6_locator_t) -> 
 }
 
 /// Build a SID by combining this locator with a 32-bit function
-/// index (RFC 8754 §3.2). The index is placed in the function-bits
+/// index (RFC 8754 section 3.2). The index is placed in the function-bits
 /// portion of the SID. Returns NULL when the locator cannot host
 /// the index (e.g. the locator's block width leaves no room).
 ///
@@ -642,7 +642,7 @@ pub unsafe extern "C" fn lr_srv6_sid_locator_slice(
 /// string, given the locator's block-bits count. The locator and tail
 /// lengths are passed explicitly so the C ABI mirrors the Rust
 /// `Sid::from_locator_tail(locator: &[u8], tail: &[u8], block_bits)`
-/// shape — the caller does not have to remember a "16-byte buffer"
+/// shape - the caller does not have to remember a "16-byte buffer"
 /// contract. Returns NULL when the widths are inconsistent
 /// (`locator.len() != block_bits / 8` or `tail.len() + loc_bytes != 16`).
 ///
@@ -676,7 +676,7 @@ pub unsafe extern "C" fn lr_srv6_sid_from_locator_tail(
 /// True when the SID lives inside the locator byte string of width
 /// `locator_block_bits`. The `locator` pointer must point to
 /// `locator_len` readable bytes; `locator_len` MUST equal
-/// `block_bits / 8` (the Rust API enforces this — a mismatched length
+/// `block_bits / 8` (the Rust API enforces this - a mismatched length
 /// returns `false` rather than reading past the buffer).
 ///
 /// # Safety
@@ -785,7 +785,7 @@ mod tests {
     use core::str::FromStr;
 
     /// Reclaim a `lr_bytes_t` into a Rust `Vec<u8>` for assertions.
-    /// Takes ownership — the caller must not use the handle afterwards.
+    /// Takes ownership - the caller must not use the handle afterwards.
     unsafe fn bytes_to_vec(b: &mut lr_bytes_t) -> Vec<u8> {
         if b.ptr.is_null() {
             return Vec::new();
@@ -851,7 +851,7 @@ mod tests {
     }
 
     /// `len` comes straight from C. A length above the wire maximum's
-    /// byte width used to reach `Vec::with_capacity(len / 16)` — the
+    /// byte width used to reach `Vec::with_capacity(len / 16)` - the
     /// capacity overflow aborts the process before `Srh::new` can
     /// answer its own too-many-segments error. The gate answers -1
     /// with the length named in the last-error string; `data` points
@@ -1126,7 +1126,7 @@ mod tests {
             },
             0
         );
-        // Mismatched length: must be 4 for block_bits=32; pass 3 → reject.
+        // Mismatched length: must be 4 for block_bits=32; pass 3 -> reject.
         assert_eq!(
             unsafe { lr_srv6_sid_is_inside_locator(sid, loc_prefix.as_ptr(), 3, 32) },
             0

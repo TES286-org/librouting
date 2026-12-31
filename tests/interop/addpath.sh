@@ -3,10 +3,10 @@
 # TCP socket negotiate the Add-Path capability and exchange a route whose
 # NLRI carries a 4-octet path identifier.
 #
-#   phase 1: A (--add-path) ↔ B (--add-path) — the route arrives at B
+#   phase 1: A (--add-path) <-> B (--add-path) - the route arrives at B
 #            carrying the transmitter-assigned path identifier 1,
 #            observable through B's runtime API `routes` dump.
-#   phase 2: A (--add-path) ↔ B' (plain)      — the peer did not offer
+#   phase 2: A (--add-path) <-> B' (plain)      - the peer did not offer
 #            Add-Path, so the session stays single-path and the route
 #            carries no identifier (path-id=0).
 #
@@ -14,14 +14,14 @@
 # negotiation in OPEN, Add-Path NLRI framing on the wire, per-path
 # Adj-RIB-In keying and selection.
 #
-# NOTE: log matching uses POSIX `grep -qF`, not ripgrep — CI images do not
+# NOTE: log matching uses POSIX `grep -qF`, not ripgrep - CI images do not
 # guarantee `rg` on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 BIN=$(./tests/interop/_lr_daemon.sh)
 # The path-id assertion needs the runtime API socket via python3 +
-# AF_UNIX — skip gracefully on runners without python3 (e.g. Git Bash
+# AF_UNIX - skip gracefully on runners without python3 (e.g. Git Bash
 # for Windows where the default Python invocation is `python`).
 command -v python3 >/dev/null 2>&1 || {
     echo "SKIP: python3 not installed (Add-Path path-id needs API socket)"
@@ -120,11 +120,11 @@ elif [ "$path_id" != "1" ]; then
     echo "FAIL: expected path-id=1 at B, got '${path_id:-none}'"
     fail=1
 else
-    echo "PASS: phase 1 — add-path negotiated, route carried path-id=1"
+    echo "PASS: phase 1 - add-path negotiated, route carried path-id=1"
 fi
 
 # ---------------------------------------------------------------------------
-# Phase 2: only A offers Add-Path; B' stays single-path (RFC 7911 §4.4:
+# Phase 2: only A offers Add-Path; B' stays single-path (RFC 7911 section 4.4:
 # both speakers must advertise the capability).
 # ---------------------------------------------------------------------------
 echo "== phase 2: add-path offered, peer declines =="
@@ -179,7 +179,7 @@ elif [ "$path_id" != "0" ]; then
     echo "FAIL: expected plain path-id=0 at B', got '${path_id:-none}'"
     fail=1
 else
-    echo "PASS: phase 2 — peer without add-path stays single-path (path-id=0)"
+    echo "PASS: phase 2 - peer without add-path stays single-path (path-id=0)"
 fi
 
 if [ "$fail" -eq 0 ]; then

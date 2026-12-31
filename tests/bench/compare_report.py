@@ -9,13 +9,13 @@ table. Each input file is the JSONL output of `sample_metrics.py`:
 
 The report computes, per speaker:
 
-- **routes_final** — the last non-null route count.
-- **convergence_s** — elapsed time of the last observed route-count
+- **routes_final** - the last non-null route count.
+- **convergence_s** - elapsed time of the last observed route-count
   change, including the transition from no routes to the first count.
-- **routes_per_sec** — `routes_final / convergence_s` when
+- **routes_per_sec** - `routes_final / convergence_s` when
   `convergence_s > 0`, else `null`.
-- **rss_peak_kb** — the maximum non-null `rss_kb` across the series.
-- **rss_final_kb** — the last non-null `rss_kb`.
+- **rss_peak_kb** - the maximum non-null `rss_kb` across the series.
+- **rss_final_kb** - the last non-null `rss_kb`.
 
 The report also reads online soft-reload measurements when given
 `--reload-dir` and includes them in the table and JSON.

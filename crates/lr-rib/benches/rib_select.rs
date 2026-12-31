@@ -1,11 +1,11 @@
-//! `cargo bench -p lr-rib --bench rib_select` — measure Loc-RIB
+//! `cargo bench -p lr-rib --bench rib_select` - measure Loc-RIB
 //! install + best-path throughput.
 //!
 //! Three scales:
 //!
-//! * 100 routes  — small enterprise / lab router.
-//! * 1 000 routes — medium edge router.
-//! * 10 000 routes — large enterprise / IXP edge.
+//! * 100 routes  - small enterprise / lab router.
+//! * 1 000 routes - medium edge router.
+//! * 10 000 routes - large enterprise / IXP edge.
 //!
 //! Each iteration installs a fresh batch of routes (one per prefix)
 //! into an empty Loc-RIB, then iterates `iter_best()` once to scan
@@ -14,7 +14,7 @@
 //! the `iter_best` path is O(n).
 //!
 //! The bench is the basis for the D15 sharded-RIB refactor: when
-//! per-AFI sharding lands, the same bench should show ~2× throughput
+//! per-AFI sharding lands, the same bench should show ~2x throughput
 //! on mixed v4/v6 workloads.
 
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
@@ -26,7 +26,7 @@ use lr_rib::LocRib;
 use std::hint::black_box;
 
 fn make_route(i: u32) -> Route {
-    // Build 10.{i/256}.{i%256}.0/24 prefixes — covers 65k distinct
+    // Build 10.{i/256}.{i%256}.0/24 prefixes - covers 65k distinct
     // /24s in the 10/8 space, more than enough for the largest bench.
     let a = (i >> 8) as u8;
     let b = (i & 0xff) as u8;
@@ -64,7 +64,7 @@ fn bench_rib_install_and_scan(c: &mut Criterion) {
                     for r in routes {
                         rib.install(r);
                     }
-                    // Walk the best paths — black_box forces the
+                    // Walk the best paths - black_box forces the
                     // compiler to actually execute the iteration.
                     let count = black_box(rib.iter_best().count());
                     assert_eq!(count, size as usize, "all installs must land in the RIB");

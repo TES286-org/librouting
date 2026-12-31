@@ -11,7 +11,7 @@ description = "cargo-fuzz targets for librouting wire codecs and parsers"
 [package.metadata]
 cargo-fuzz = true
 
-# Standalone workspace — the fuzz crate must NOT be a member of the
+# Standalone workspace - the fuzz crate must NOT be a member of the
 # librouting workspace because cargo-fuzz injects its own
 # RUSTFLAGS (`-Zsanitizer=address`, coverage instrumentation) that
 # are incompatible with the workspace's `panic = "abort"` release
@@ -22,7 +22,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 
-# Path deps — fuzz against the in-tree workspace crates so a fuzz
+# Path deps - fuzz against the in-tree workspace crates so a fuzz
 # regression catches bugs in the *current* code, not a published
 # snapshot.
 lr-core = { path = "../crates/lr-core" }
@@ -31,7 +31,7 @@ lr-bfd = { path = "../crates/lr-bfd", features = ["keyed-auth"] }
 lr-policy = { path = "../crates/lr-policy" }
 
 # Each `[[bin]]` below is one cargo-fuzz target. cargo-fuzz runs them
-# with `cargo +nightly fuzz run <name>` — see README.md for usage.
+# with `cargo +nightly fuzz run <name>` - see README.md for usage.
 
 [[bin]]
 name = "bgp_decode"

@@ -1,4 +1,4 @@
-//! End-to-end OSPF virtual-link tests (RFC 2328 §15): backbone repair
+//! End-to-end OSPF virtual-link tests (RFC 2328 section 15): backbone repair
 //! for an ABR without a physical backbone attachment, inter-area
 //! summaries flowing over the virtual adjacency, and the link lifecycle
 //! (up via transit-area reachability, down when the transit area is
@@ -24,8 +24,8 @@ const TRANSIT_COST: u16 = 4; // R1 -- R2 through area 1
 const BACKBONE_COST: u16 = 3; // R2 -- R3 in area 0
 
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`.
-/// The returned instance is finalized — a wire-faithful peer LSA,
-/// which the RFC 2328 §13(1) receive gate requires.
+/// The returned instance is finalized - a wire-faithful peer LSA,
+/// which the RFC 2328 section 13(1) receive gate requires.
 fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
     let mut body = Vec::new();
     body.extend_from_slice(&0u16.to_be_bytes()); // flags
@@ -75,15 +75,15 @@ fn lsu(sender: u32, area: u32, lsas: Vec<Lsa>) -> Vec<u8> {
         .encode_vec(&packet)
         .expect("encode LS-Update");
     // The codec zeroes the packet checksum; the router validates it on
-    // receive (RFC 2328 §8.2).
+    // receive (RFC 2328 section 8.2).
     assert!(lr_ospf::origination::finalize_v2_packet(&mut bytes));
     bytes
 }
 
 /// Router-LSAs of the topology. The transit-area LSAs carry the V-bit
-/// (flags 0x04, RFC 2328 §12.4.1); the backbone LSAs describe the
+/// (flags 0x04, RFC 2328 section 12.4.1); the backbone LSAs describe the
 /// virtual link as a type-4 link whose metric is the transit-area path
-/// cost (§15).
+/// cost (section 15).
 fn transit_lsa_r1() -> Lsa {
     // V-bit set: active virtual-link endpoint.
     let mut body = Vec::new();
@@ -288,7 +288,7 @@ impl Topology {
 
     /// Pump every wired link to quiescence (bounded), including the
     /// virtual-link tunnels. The virtual sessions are re-looked-up
-    /// every round — they appear and disappear with the link state
+    /// every round - they appear and disappear with the link state
     /// (asymmetrically on the two endpoints while LSAs age out).
     fn pump(&mut self) {
         for _ in 0..24 {
@@ -308,7 +308,7 @@ impl Topology {
                 && v2_out.is_empty();
             if !r1_to_r2.is_empty() {
                 // Tolerant feeds: sessions removed mid-test (torn-down
-                // links) must not abort the pump — the peer's output is
+                // links) must not abort the pump - the peer's output is
                 // simply dropped, like a dead wire.
                 let _ = self.r2.feed_input(self.r2_transit, &r1_to_r2);
             }
@@ -322,7 +322,7 @@ impl Topology {
                 self.r2.feed_input(self.r2_bb, &r3_to_r2).unwrap();
             }
             // The virtual link: R1's backbone output tunnels to R2 and
-            // vice versa (RFC 2328 §15 — the transport rides through the
+            // vice versa (RFC 2328 section 15 - the transport rides through the
             // transit area; in-process the direct wiring is equivalent).
             if !v1_out.is_empty() {
                 if let Some(h) = v2 {
@@ -347,7 +347,7 @@ fn virtual_link_repairs_the_backbone_partition() {
 
     // Before the virtual link: R1 has no backbone attachment, is not an
     // ABR and area 2 stays invisible to the backbone (R1 already sees
-    // the backbone's networks through R2's area-1 summaries — that is
+    // the backbone's networks through R2's area-1 summaries - that is
     // plain multi-area behaviour, not virtual-link dependent).
     assert!(!rib_has(&t.r3, r1_area2_net()));
 
@@ -387,7 +387,7 @@ fn virtual_link_down_when_transit_area_is_lost() {
         "the virtual link must fall with its transit area"
     );
     assert!(!rib_has(&t.r1, r3_stub_net()));
-    // A disconnected originator cannot flush its LSAs (RFC 2328 §14):
+    // A disconnected originator cannot flush its LSAs (RFC 2328 section 14):
     // R3 keeps the stale summary until it ages out at MaxAge.
     assert_eq!(rib_metric(&t.r3, r1_area2_net()), Some(9));
     for r in [&mut t.r1, &mut t.r2, &mut t.r3] {
@@ -410,7 +410,7 @@ fn virtual_link_refused_through_stub_area_and_bad_endpoints() {
         .add_session(SessionConfig::ospfv2(rid, 7).with_ospf_area_type(OspfAreaType::stub(10)))
         .unwrap();
     let _normal_area = r.add_session(SessionConfig::ospfv2(rid, 8)).unwrap();
-    // RFC 2328 §15: virtual links cannot cross stub areas.
+    // RFC 2328 section 15: virtual links cannot cross stub areas.
     assert!(!r.ospf_add_virtual_link(7, R2));
     // Unknown transit areas and self-endpoints are refused too.
     assert!(!r.ospf_add_virtual_link(9, R2));
@@ -431,7 +431,7 @@ fn backbone_cannot_be_configured_stub() {
     assert!(
         r.add_session(SessionConfig::ospfv2(rid, 0).with_ospf_area_type(OspfAreaType::stub(10)),)
             .is_err(),
-        "the backbone must never become a stub area (RFC 2328 §3.6)"
+        "the backbone must never become a stub area (RFC 2328 section 3.6)"
     );
     // Runtime conversion is refused as well.
     let mut r2 = DefaultRouter::new();

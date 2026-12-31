@@ -2,29 +2,29 @@
 # OSPF Graceful Restart interop test (RFC 3623): two lr-daemons over a
 # veth pair; one gracefully restarts, the other helps.
 #
-# Topology — same lab as ospf.sh (one netns per router, raw sockets,
+# Topology - same lab as ospf.sh (one netns per router, raw sockets,
 # rootless via `unshare -Urn`):
 #
 #   netns r1: lr-daemon 1.1.1.1, --ospf-graceful-restart (grace 10 s)
 #             veth0: 10.99.1.1/24 + 10.99.2.1/24 (stub net A)
-#        ↑↓ OSPFv2
+#        <-> OSPFv2
 #   netns r2: lr-daemon 2.2.2.2 (helper, default on)
 #             veth1: 10.99.1.2/24 + 10.99.3.1/24 (stub net B)
 #
-# Phase 1 — planned restart, retention + recovery:
+# Phase 1 - planned restart, retention + recovery:
 #   1. Full adjacency + stub-net routes both ways.
-#   2. SIGTERM r1 → Grace-LSA flood → r2 enters helper mode.
-#   3. r1 stays silent past r2's dead interval → r2 KEEPS the route
-#      to 10.99.2.0/24 (RFC 3623 §3: the adjacency is retained).
-#   4. r1 restarts → recovery (§2): re-syncs, adjacency Full again,
-#      exits recovery (§2.2 (1)), flushes the Grace-LSA (§2.3 (6)) →
-#      r2 exits helper mode on the flush (§3.2 (1)).
+#   2. SIGTERM r1 -> Grace-LSA flood -> r2 enters helper mode.
+#   3. r1 stays silent past r2's dead interval -> r2 KEEPS the route
+#      to 10.99.2.0/24 (RFC 3623 section 3: the adjacency is retained).
+#   4. r1 restarts -> recovery (section 2): re-syncs, adjacency Full again,
+#      exits recovery (section 2.2 (1)), flushes the Grace-LSA (section 2.3 (6))
+#      -> r2 exits helper mode on the flush (section 3.2 (1)).
 #   5. Routes still present on both sides; the network never lost
 #      r2's path to 10.99.2.0/24.
 #
-# Phase 2 — grace-period timeout (§3.2 (2)):
-#   6. SIGTERM r1 again (grace 5 s) → r2 helps.
-#   7. r1 never comes back → the grace period expires → r2 exits
+# Phase 2 - grace-period timeout (section 3.2 (2)):
+#   6. SIGTERM r1 again (grace 5 s) -> r2 helps.
+#   7. r1 never comes back -> the grace period expires -> r2 exits
 #      helper mode, tears the adjacency, withdraws the route.
 #
 # Environments without unprivileged user namespaces / iproute2 /
@@ -53,7 +53,7 @@ command -v python3 >/dev/null 2>&1 || {
     exit 0
 }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no CAP_NET_RAW for OSPF"
+    echo "SKIP: unprivileged user namespaces unavailable - no CAP_NET_RAW for OSPF"
     exit 0
 }
 
@@ -182,7 +182,7 @@ fi
 echo "   retention: OK (10.99.2.0/24 still installed while 1.1.1.1 restarts)"
 
 echo "-- restarting r1: recovery, re-sync, exit (RFC 3623 2.2 (1)) --"
-# Same configuration as before the restart — including the API socket
+# Same configuration as before the restart - including the API socket
 # path, so the grace state file (<api-socket>.gr) written at shutdown
 # is found and recovery is resumed (exactly how an operator restarts
 # the daemon with its config).
@@ -196,15 +196,15 @@ disown "$DAEMON_A"
 wait_log "$OUT/r1b.log" "graceful restart recovery started" 10
 wait_log "$OUT/r1b.log" "ospf neighbor 2.2.2.2 Full (area" 25
 wait_log "$OUT/r1b.log" "recovery ended" 25
-if ! grep -qF "recovery ended — all adjacencies re-established" "$OUT/r1b.log"; then
+if ! grep -qF "recovery ended - all adjacencies re-established" "$OUT/r1b.log"; then
     echo "FAIL: r1's recovery exited without success:"
     grep -F "recovery ended" "$OUT/r1b.log"
     exit 1
 fi
 echo "   recovery: OK (adjacency re-established, recovery exited)"
 wait_log "$OUT/r2.log" "helper mode exited" 25
-if grep -qF "helper mode exited — grace period expired" "$OUT/r2.log"; then
-    echo "FAIL: r2's helper exit was a timeout, not the flush — the restart missed the grace window"
+if grep -qF "helper mode exited - grace period expired" "$OUT/r2.log"; then
+    echo "FAIL: r2's helper exit was a timeout, not the flush - the restart missed the grace window"
     exit 1
 fi
 echo "   flush: OK (r2 exited helper mode on the flushed Grace-LSA, 3.2 (1))"
@@ -222,7 +222,7 @@ echo "   routes: OK (no route was ever withdrawn through the restart)"
 echo "== phase 2: grace-period timeout (RFC 3623 3.2 (2)) =="
 # r1 (grace 15 s) asks for retention again and never returns: after
 # the grace period r2 must exit helper mode on the TIMEOUT (the
-# phase-1 flush exit must not satisfy this — count the entries).
+# phase-1 flush exit must not satisfy this - count the entries).
 # Sample the count BEFORE the kill: the event loop picks the
 # Grace-LSA up the moment it lands, so a post-kill sample can already
 # include the new entry and miss the re-entry entirely.
@@ -241,7 +241,7 @@ if [ "$entries_after" -le "$entries_before" ]; then
     exit 1
 fi
 echo "   helper re-entry: OK (r2 helping again, r1 will not return)"
-wait_log "$OUT/r2.log" "helper mode exited — grace period expired" 25
+wait_log "$OUT/r2.log" "helper mode exited - grace period expired" 25
 wait_log "$OUT/r2.log" "ospf neighbor 1.1.1.1 dead" 20
 echo "   timeout: OK (helper exited, adjacency torn down)"
 # The route must be gone from r2's Loc-RIB.

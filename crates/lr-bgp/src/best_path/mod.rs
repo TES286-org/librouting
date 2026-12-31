@@ -1,4 +1,5 @@
-//! Best-path selection (RFC 4271 §9.1.2 + RFC 5004 / RFC 7911 / multipath
+//! Best-path selection (RFC 4271 section 9.1.2 + RFC 5004 / RFC 7911 /
+//! multipath
 //! + RFC 8326 graceful shutdown).
 //!
 //! The BGP decision process is a deterministic 14-step comparison. The
@@ -8,7 +9,7 @@
 //! MED across AS boundaries, which is *non-default* and a frequent knob).
 //! Locally originated paths (network origination, aggregates,
 //! redistribution copies) are preferred over learned ones right after
-//! LOCAL_PREF — FRR's bestpath step 3; BIRD's architecture never lets a
+//! LOCAL_PREF - FRR's bestpath step 3; BIRD's architecture never lets a
 //! locally originated route into the peer comparison, so the step only
 //! exists in the FRR-shaped model lr implements.
 //!
@@ -19,18 +20,18 @@
 //!   strict win, the ranking entry points insert before the first ranked
 //!   path a candidate strictly beats, and ties keep input order. This is
 //!   the incumbent rule FRR's `bgp_best_selection` and BIRD's
-//!   `rte_recalculate` apply per arrival — the stability RFC 5004 asks
+//!   `rte_recalculate` apply per arrival - the stability RFC 5004 asks
 //!   for.
 //! - **Tiebreaks, not arrival time.** A tie between comparable paths is
 //!   broken by ORIGINATOR_ID / BGP Identifier (step 10), CLUSTER_LIST
 //!   length (step 11) and the peer's transport address (step 12), so
 //!   the outcome does not depend on which path happened to arrive
 //!   first *among comparable paths*. Paths from different neighbor ASes
-//!   are not MED-comparable (RFC 4271 §9.1.2.2 (c)), so the pairwise
-//!   comparator is deliberately not a total order across candidates —
+//!   are not MED-comparable (RFC 4271 section 9.1.2.2 (c)), so the pairwise
+//!   comparator is deliberately not a total order across candidates -
 //!   the latitude that RFC 3345 turns into oscillation under route
 //!   reflection, and that FRR's `bgp deterministic-med` exists to
-//!   remove. `docs/research/BGP-DEFECTS.md` §7 records the analysis.
+//!   remove. `docs/research/BGP-DEFECTS.md` section 7 records the analysis.
 //!   Because of it, the ranking entry points order candidates with
 //!   [`BestPath::stable_rank`] (FRR's list-maintenance shape) and never
 //!   hand the comparator to `sort_by`, which Rust aborts on once it
@@ -38,8 +39,8 @@
 //!
 //! Two public entry points:
 //!
-//! - [`BestPath::select`] — pure function over a slice of routes.
-//! - [`BestPath::multipath`] — equal-cost multipath extraction.
+//! - [`BestPath::select`] - pure function over a slice of routes.
+//! - [`BestPath::multipath`] - equal-cost multipath extraction.
 
 use core::cmp::Ordering;
 
@@ -53,14 +54,14 @@ use crate::path::{AttrType, Community, LocalPref, Med, Origin};
 ///
 /// Every step of [`BestPath::compare`] reads a scalar out of the
 /// route's [`Attributes`]; the previous shape rebuilt a
-/// `PathAttributes` — one `Vec` allocation per attribute of the bag
-/// — for each side of each pair compared, so ranking a candidate
+/// `PathAttributes` - one `Vec` allocation per attribute of the bag
+/// -- for each side of each pair compared, so ranking a candidate
 /// set paid one bag per pair. `stable_rank` compares each candidate
 /// against the ranked prefix once per insert, and a full-table
 /// convergence runs one ranking per imported route, which put the
 /// conversion at the centre of the selection hot path. The readers
-/// below decode the value bytes in place — the same fixed-width
-/// decodes the typed accessors run — and walk the AS_PATH segment
+/// below decode the value bytes in place - the same fixed-width
+/// decodes the typed accessors run - and walk the AS_PATH segment
 /// headers directly (the route bag holds the canonical 4-byte form;
 /// the FSM's normalize step merges AS4_PATH into AS_PATH before the
 /// route reaches the RIB).
@@ -112,12 +113,12 @@ mod read {
             .map(|o| o.0 as u8)
     }
 
-    /// The AS_PATH length per RFC 4271 §9.1.2.2(a): every member of an
+    /// The AS_PATH length per RFC 4271 section 9.1.2.2(a): every member of an
     /// AS_SEQUENCE counts one, an AS_SET counts one, confederation
     /// segments count only under
-    /// [`BestPathConfig::count_confed_in_path_len`] (RFC 5065 §5.3).
+    /// [`BestPathConfig::count_confed_in_path_len`] (RFC 5065 section 5.3).
     /// A malformed segment makes the whole path read as absent
-    /// (length 0) — the same `unwrap_or(0)` a failed
+    /// (length 0) - the same `unwrap_or(0)` a failed
     /// [`AsPath::decode_4`] took.
     pub(super) fn as_path_len(attrs: &Attributes, count_confed: bool) -> usize {
         let Some(v) = value(attrs, AttrType::AsPath) else {
@@ -126,9 +127,9 @@ mod read {
         let mut i = 0usize;
         let mut len = 0usize;
         while i < v.len() {
-            // The segment header and its members must fit — the same
+            // The segment header and its members must fit - the same
             // validation `AsPath::decode_4` runs, and a Path Segment
-            // Length of zero is malformed (RFC 7606 §7.2).
+            // Length of zero is malformed (RFC 7606 section 7.2).
             if i + 2 > v.len() {
                 return 0;
             }
@@ -150,7 +151,7 @@ mod read {
         len
     }
 
-    /// The first AS of the first segment — `same_neighbor`'s notion of
+    /// The first AS of the first segment - `same_neighbor`'s notion of
     /// the neighboring AS (FRR's `aspath_cmp_left`). A path without
     /// an AS_PATH, or with a malformed one, has no first AS.
     pub(super) fn as_path_first_as(attrs: &Attributes) -> Option<Asn> {
@@ -191,7 +192,7 @@ mod read {
     }
 
     /// The route's identifier for the step-10 tiebreak (RFC 5004
-    /// deterministic mode, RFC 4456 §9): the ORIGINATOR_ID when the
+    /// deterministic mode, RFC 4456 section 9): the ORIGINATOR_ID when the
     /// route carries one, otherwise the advertising peer's BGP
     /// Identifier, otherwise 0.
     pub(super) fn originator_id(attrs: &Attributes) -> u32 {
@@ -226,7 +227,7 @@ mod read {
 ///
 /// `#[non_exhaustive]` allows new knobs (e.g. `compare_igp_metric`,
 /// `prefer_next_hop_self`) to land on `main` between releases without
-/// forcing every existing literal `BestPathConfig { … }` site to add
+/// forcing every existing literal `BestPathConfig { ... }` site to add
 /// the new field at every minor. The `Default` impl stays the source
 /// of truth for new fields; the FFI surface constructs via
 /// `BestPathConfig { ..Default::default() }` so unknown fields pick
@@ -235,10 +236,10 @@ mod read {
 #[non_exhaustive]
 pub struct BestPathConfig {
     /// Compare MED across AS boundaries (default false; RFC 4271
-    /// §9.1.2.2 (c) restricts the comparison to the same
+    /// section 9.1.2.2 (c) restricts the comparison to the same
     /// neighboring AS).
     pub always_compare_med: bool,
-    /// Treat missing MED as infinity (default false — missing MED is treated
+    /// Treat missing MED as infinity (default false - missing MED is treated
     /// as 0). Setting this avoids preferring paths that suppress MED.
     pub missing_med_as_infinity: bool,
     /// Compare router-id to break ties (RFC 5004). Default true; disabling it
@@ -248,42 +249,42 @@ pub struct BestPathConfig {
     /// is equal (default true; aligns with FRR's "external route preference").
     pub prefer_externals: bool,
     /// Count AS_CONFED_SEQUENCE / AS_CONFED_SET members in the AS_PATH
-    /// length (default false — RFC 5065 §5.3(3) says they SHOULD NOT be
+    /// length (default false - RFC 5065 section 5.3(3) says they SHOULD NOT be
     /// counted; FRR's `bgp bestpath as-path confed` opts in).
     pub count_confed_in_path_len: bool,
     /// Whether multipath load-balancing is enabled and how many equal-cost
     /// paths may be installed. Default 1 (no multipath).
     pub multipath: u32,
     /// Whether multipath may include paths from different neighboring ASes.
-    /// Default false, which is the conservative reading of RFC 4271 §9.1.2.2:
-    /// two paths to the same prefix are only comparable when they were learned
-    /// from the same neighbor AS. FRR exposes the relaxation as
+    /// Default false, which is the conservative reading of RFC 4271 section
+    /// 9.1.2.2: two paths to the same prefix are only comparable when they were
+    /// learned from the same neighbor AS. FRR exposes the relaxation as
     /// `bgp bestpath as-path multipath-relax`; there is no RFC for it.
     pub multipath_relax: bool,
-    /// RFC 8326 §4: a route carrying the `GRACEFUL_SHUTDOWN` community
+    /// RFC 8326 section 4: a route carrying the `GRACEFUL_SHUTDOWN` community
     /// (`0xFFFF:0000`) is the least preferred amongst all other routes
-    /// for the same prefix. Default true — the community's whole purpose
+    /// for the same prefix. Default true - the community's whole purpose
     /// is to signal "de-preference me before the session goes away", so
     /// an untagged path always beats a tagged one while two tagged paths
     /// fall back to the normal tiebreakers. Disabling this restores the
     /// plain RFC 4271 decision process (the community is then inert for
     /// selection, and the operator is expected to implement RFC 8326
-    /// §4.1 as an explicit inbound policy instead).
+    /// section 4.1 as an explicit inbound policy instead).
     pub graceful_shutdown_least_preferred: bool,
-    /// RFC 4271 §9.1.2.2 step (e): the path with the lowest interior
+    /// RFC 4271 section 9.1.2.2 step (e): the path with the lowest interior
     /// cost to the NEXT_HOP wins. The metric is read from the route's
     /// private [`crate::path::AttrType::LrIgpMetric`] tag (the embedder
-    /// injects it at route learn time from its IGP RIB — the daemon's
+    /// injects it at route learn time from its IGP RIB - the daemon's
     /// `lr-osroute` FIB lookup, or an out-of-band OSPF/Babel route
     /// table walk). Absent tag is treated as `u32::MAX` (worst), so a
     /// route with no IGP metric never beats a route with a real metric.
-    /// Default true — the RFC mandates the step; operators can disable
+    /// Default true - the RFC mandates the step; operators can disable
     /// it for test scenarios without an IGP (e.g. an FFI-driven
     /// two-router test that does not run OSPF/Babel and so cannot
     /// supply the metric).
     pub compare_igp_metric: bool,
     /// Prefer the path whose NEXT_HOP equals the peer's source
-    /// address — lr's own tiebreak, past the RFC 4271 §9.1.2.2
+    /// address - lr's own tiebreak, past the RFC 4271 section 9.1.2.2
     /// (a)-(g) list: a route whose NEXT_HOP is
     /// the peer's own transport source is the route the peer
     /// originated (interior cost zero by construction), winning over a
@@ -326,8 +327,8 @@ impl BestPath {
     /// is the incumbent rule FRR's `bgp_best_selection` and BIRD's
     /// `rte_recalculate` apply as each path arrives, and the stability
     /// RFC 5004 asks for (keep the existing route on a tie).
-    /// `min_by` would return the *last* of the equally-best paths —
-    /// making the winner depend on iteration order — so the scan is
+    /// `min_by` would return the *last* of the equally-best paths -
+    /// making the winner depend on iteration order - so the scan is
     /// explicit.
     pub fn select<'a>(routes: &'a [Route], cfg: &BestPathConfig) -> Option<&'a Route> {
         let mut best = routes.first()?;
@@ -348,7 +349,7 @@ impl BestPath {
     /// The ranking is insertion-based ([`Self::stable_rank`]), not a
     /// `sort_by` call: the pairwise comparator is not a total order
     /// across candidates (the same-neighbor MED rule of RFC 4271
-    /// §9.1.2.2 (c) skips the MED step for paths from different
+    /// section 9.1.2.2 (c) skips the MED step for paths from different
     /// neighbor ASes, so a three-path set can compare A < B, B < C,
     /// C < A), and Rust's `sort_by` aborts on inconsistent
     /// comparators. `stable_rank` is the list maintenance FRR's
@@ -364,16 +365,16 @@ impl BestPath {
     /// that is allowed to violate a total order.
     ///
     /// Each item, in input order, is inserted before the first ranked
-    /// item it strictly beats and appended after all the rest — the
+    /// item it strictly beats and appended after all the rest - the
     /// insertion FRR's `bgp_best_selection` performs for each arriving
     /// path. Two items the comparator calls equal keep their input
     /// order (the same stability `Vec::sort_by` guarantees, without
     /// the total-order requirement). A `sort_by` call must never see
     /// this kind of comparator: the same-neighbor MED rule of
-    /// RFC 4271 §9.1.2.2 (c) makes [`Self::compare`] non-total across
+    /// RFC 4271 section 9.1.2.2 (c) makes [`Self::compare`] non-total across
     /// candidates (A < B, B < C, C < A is reachable with three paths
     /// from two neighbor ASes), and Rust's `sort_by` aborts once it
-    /// detects an inconsistent comparator — which is why the ranking
+    /// detects an inconsistent comparator - which is why the ranking
     /// entry points all route through this helper instead.
     pub fn stable_rank<T, F>(items: &mut [T], mut better: F)
     where
@@ -381,7 +382,7 @@ impl BestPath {
     {
         for i in 1..items.len() {
             // Walk the ranked prefix from its head and place the item
-            // before the first entry it strictly beats — FRR's
+            // before the first entry it strictly beats - FRR's
             // `bgp_best_selection` insertion. An item beats no ranked
             // entry only when nothing before it loses, which is
             // exactly the append case; the rotation preserves the
@@ -402,23 +403,23 @@ impl BestPath {
     /// Select the best route and all equal-cost paths up to `cfg.multipath`.
     /// "Equal cost" means the decision steps through the cluster-list tie
     /// (LOCAL_PREF, local origination, AS_PATH length, ORIGIN, MED,
-    /// eBGP/iBGP, IGP metric, NEXT_HOP self, cluster-list) — FRR's
+    /// eBGP/iBGP, IGP metric, NEXT_HOP self, cluster-list) - FRR's
     /// `paths_eq` determination, which its route
     /// selection computes at the maximum-path step (its step 12) while the
     /// router-id and peer-address steps run after and only ORDER the
     /// candidates. Both of those last tiebreakers are therefore allowed to
     /// differ: two different peers by definition have different
     /// peer-ids, and two different advertising routers have different
-    /// BGP Identifiers — neither difference may deny multipath
+    /// BGP Identifiers - neither difference may deny multipath
     /// eligibility or eBGP ECMP would never form across a dual-homed
     /// pair.
     ///
-    /// The members come back **best-first** — the same full `compare`
-    /// order [`rank`](Self::rank) produces — and the first member is
+    /// The members come back **best-first** - the same full `compare`
+    /// order [`rank`](Self::rank) produces - and the first member is
     /// always the path [`select`](Self::select) picks. The members tie
     /// on every multipath step, so the order is decided by the
     /// tiebreakers that survive them (ORIGINATOR_ID, CLUSTER_LIST,
-    /// peer id) — a consumer that installs, exports or just displays
+    /// peer id) - a consumer that installs, exports or just displays
     /// the set may treat the first member as the best path without
     /// re-running the selection. This mirrors FRR's multipath walk:
     /// its path list is kept best-first and `bgp_maximum_pathes`
@@ -432,8 +433,8 @@ impl BestPath {
         }
         // Collect every equal-cost member first, then order and cap.
         // Collecting under the cap could stop the walk before `best`
-        // itself was reached — the input order is arbitrary, and `best`
-        // is only guaranteed to be *somewhere* in it — so the capped
+        // itself was reached - the input order is arbitrary, and `best`
+        // is only guaranteed to be *somewhere* in it - so the capped
         // set could miss the very path `select` picked and install an
         // inferior member in its place.
         let mut out: Vec<&Route> = Vec::new();
@@ -450,7 +451,7 @@ impl BestPath {
         // Best-first: the collection pass walks the input order, and
         // nothing in it tracks the selection order. `compare` is not
         // a total order (the same-neighbor MED rule of RFC 4271
-        // §9.1.2.2 (c) can make three collected members cycle —
+        // section 9.1.2.2 (c) can make three collected members cycle -
         // `multipath_relax` admits paths from different neighbor
         // ASes), so the ordering goes through `stable_rank`, never
         // `sort_by`: the first member is the same route `select`
@@ -461,7 +462,7 @@ impl BestPath {
         Some(out)
     }
 
-    /// The lowest health tier present in `routes` (L0 when empty —
+    /// The lowest health tier present in `routes` (L0 when empty -
     /// the tier restriction is a no-op then). Routes without a tier
     /// attribute are treated as L0.
     fn min_health_tier(routes: &[Route]) -> u8 {
@@ -524,7 +525,7 @@ impl BestPath {
         Some(best)
     }
 
-    /// Multipath with tiering and stale exclusion (issue #99 §Recovery:
+    /// Multipath with tiering and stale exclusion (issue #99 section Recovery:
     /// 'Stale paths are excluded from ECMP until re-admitted').
     /// The members come back best-first like [`Self::multipath`]; a
     /// stale best path is excluded from the walk, so the first member
@@ -538,7 +539,7 @@ impl BestPath {
             return Some(vec![best]);
         }
         // Collect every non-stale equal-cost member first, then order
-        // and cap — same shape as [`Self::multipath`], so the cap
+        // and cap - same shape as [`Self::multipath`], so the cap
         // keeps the best members rather than whichever tied first in
         // input order.
         let mut out: Vec<&Route> = Vec::new();
@@ -568,13 +569,13 @@ impl BestPath {
     /// Like [`Self::compare`] but stops before the peer-address and
     /// router-id tiebreakers: two paths from the same peer are the same
     /// path, and FRR's multipath equality is decided before its router-id
-    /// step (its step 12 sets `paths_eq`; steps 14–17 only order), so a
-    /// BGP-Identifier difference must not deny multipath candidacy either —
+    /// step (its step 12 sets `paths_eq`; steps 14-17 only order), so a
+    /// BGP-Identifier difference must not deny multipath candidacy either -
     /// every learned route carries the advertising peer's identifier under
     /// the private `LrPeerBgpId` tag, and two different peers have different
     /// identifiers by construction.
     pub fn compare_multipath(a: &Route, b: &Route, cfg: &BestPathConfig) -> Ordering {
-        // RFC 9494 §4.4 applies ahead of every multipath-eligible step.
+        // RFC 9494 section 4.4 applies ahead of every multipath-eligible step.
         let stale_a = read::has_community(&a.attributes, Community::LLGR_STALE);
         let stale_b = read::has_community(&b.attributes, Community::LLGR_STALE);
         if stale_a != stale_b {
@@ -585,7 +586,7 @@ impl BestPath {
             };
         }
 
-        // RFC 8326 §4: the same least-preferred treatment for paths
+        // RFC 8326 section 4: the same least-preferred treatment for paths
         // carrying the GRACEFUL_SHUTDOWN community.
         if cfg.graceful_shutdown_least_preferred {
             let gshut_a = read::has_community(&a.attributes, Community::GRACEFUL_SHUTDOWN);
@@ -601,9 +602,9 @@ impl BestPath {
 
         let internal_a = a.protocol == lr_core::rib::Protocol::Bgp && a.origin.proto == 1;
         let internal_b = b.protocol == lr_core::rib::Protocol::Bgp && b.origin.proto == 1;
-        // 2. LOCAL_PREF (higher wins) — compared for EVERY route, with
+        // 2. LOCAL_PREF (higher wins) - compared for EVERY route, with
         //    100 as the value only when the attribute is absent.
-        //    RFC 4271 §9.1.1 does not gate the degree of preference
+        //    RFC 4271 section 9.1.1 does not gate the degree of preference
         //    on where the route was learned: an eBGP route defaults to
         //    100 (FRR's bgp_default_local_pref, BIRD's equivalent)
         //    and an inbound `set local-pref` policy overrides it, so
@@ -619,7 +620,7 @@ impl BestPath {
         // 2b. Locally originated paths win over learned paths (FRR
         //     bestpath step 3: BGP_ROUTE_STATIC / BGP_ROUTE_AGGREGATE
         //     / BGP_ROUTE_REDISTRIBUTE). lr marks them with
-        //     `RouteOrigin::proto == 2` — network origination,
+        //     `RouteOrigin::proto == 2` - network origination,
         //     aggregation and redistribution copies. Without this
         //     step a local route whose route-map prepended an AS_PATH,
         //     or an aggregate carrying an AS_SET (path length 1),
@@ -681,7 +682,7 @@ impl BestPath {
             }
         }
 
-        // RFC 4271 §9.1.2.2 step (e) — interior cost to NEXT_HOP. Same
+        // RFC 4271 section 9.1.2.2 step (e) - interior cost to NEXT_HOP. Same
         // shape as `compare`'s step 7; see that step for the rationale.
         if cfg.compare_igp_metric {
             let igp_a = read::igp_metric(&a.attributes).unwrap_or(u32::MAX);
@@ -692,8 +693,8 @@ impl BestPath {
             }
         }
 
-        // NEXT_HOP equals peer's source — `compare`'s step 8, lr's
-        // own tiebreak past the RFC 4271 §9.1.2.2 (a)-(g) list.
+        // NEXT_HOP equals peer's source - `compare`'s step 8, lr's
+        // own tiebreak past the RFC 4271 section 9.1.2.2 (a)-(g) list.
         if cfg.prefer_next_hop_self {
             let nh_a_matches = a
                 .next_hop
@@ -713,8 +714,8 @@ impl BestPath {
         // No router-id comparison here: FRR's multipath equality
         // (`paths_eq`) is set at its maximum-path step and the router-id
         // step (15) runs after it, ordering candidates without denying
-        // multipath eligibility. Including it here — with the
-        // `LrPeerBgpId` fallback every learned route carries — reduced
+        // multipath eligibility. Including it here - with the
+        // `LrPeerBgpId` fallback every learned route carries - reduced
         // eBGP ECMP across two peers to a single path.
         let cl_a = read::cluster_list_len(&a.attributes);
         let cl_b = read::cluster_list_len(&b.attributes);
@@ -729,8 +730,8 @@ impl BestPath {
     /// Compare two routes per the configured decision process. Returns
     /// `Ordering::Less` if `a` is preferred over `b`.
     pub fn compare(a: &Route, b: &Route, cfg: &BestPathConfig) -> Ordering {
-        // 0. RFC 9494 §4.4: a route marked LLGR_STALE is the least
-        //    preferred — any non-stale route beats it; between two stale
+        // 0. RFC 9494 section 4.4: a route marked LLGR_STALE is the least
+        //    preferred - any non-stale route beats it; between two stale
         //    routes the normal tiebreakers below apply.
         let stale_a = read::has_community(&a.attributes, Community::LLGR_STALE);
         let stale_b = read::has_community(&b.attributes, Community::LLGR_STALE);
@@ -742,12 +743,12 @@ impl BestPath {
             };
         }
 
-        // 0b. RFC 8326 §4: a route carrying the GRACEFUL_SHUTDOWN
-        //     community is likewise the least preferred — the sender
+        // 0b. RFC 8326 section 4: a route carrying the GRACEFUL_SHUTDOWN
+        //     community is likewise the least preferred - the sender
         //     attached it precisely so receivers move traffic onto
         //     alternatives before the session goes away. Step 2 below
         //     compares LOCAL_PREF unconditionally (absent = 100), so an
-        //     RFC §4.1 low-LOCAL_PREF inbound policy on the tagged eBGP
+        //     RFC section 4.1 low-LOCAL_PREF inbound policy on the tagged eBGP
         //     path also de-preferences it; the explicit step ahead of
         //     LOCAL_PREF keeps an untagged-policy deployment working
         //     (FRR keeps the same belt-and-braces shape).
@@ -764,9 +765,9 @@ impl BestPath {
         }
 
         // 1. Weight (vendor-specific; treated as 0; embedder injects via policy).
-        // 2. LOCAL_PREF (higher wins) — compared for every route, with
+        // 2. LOCAL_PREF (higher wins) - compared for every route, with
         //    100 only as the absent-attribute default. RFC 4271
-        //    §9.1.1 does not gate the degree of preference on where
+        //    section 9.1.1 does not gate the degree of preference on where
         //    the route was learned; FRR and BIRD compare LOCAL_PREF for
         //    eBGP routes too (default 100, overridable by an inbound
         //    `set local-pref` policy), so pinning eBGP routes at 100
@@ -780,14 +781,14 @@ impl BestPath {
             return cmp;
         }
 
-        // 2b. Locally originated paths win over learned paths — FRR
+        // 2b. Locally originated paths win over learned paths - FRR
         //     bestpath step 3 (`bgp_path_info_cmp`: network,
         //     redistribute, aggregate). The marker is
         //     `RouteOrigin::proto == 2`: network origination,
         //     aggregates and redistribution copies. A local path
         //     whose route-map prepended AS numbers, or an aggregate
         //     whose AS_SET gives it path length 1, must still beat a
-        //     learned path — before AS_PATH length can demote it.
+        //     learned path - before AS_PATH length can demote it.
         //     LOCAL_PREF stays ahead, matching FRR's order.
         let local_a = a.protocol == lr_core::rib::Protocol::Bgp && a.origin.proto == 2;
         let local_b = b.protocol == lr_core::rib::Protocol::Bgp && b.origin.proto == 2;
@@ -815,7 +816,7 @@ impl BestPath {
             return cmp;
         }
 
-        // 5. MED (lower wins) — only when AS paths' first hop matches,
+        // 5. MED (lower wins) - only when AS paths' first hop matches,
         //    unless `always_compare_med` is set.
         let med_a = read::med(&a.attributes);
         let med_b = read::med(&b.attributes);
@@ -850,12 +851,12 @@ impl BestPath {
             }
         }
 
-        // 7. Lowest IGP metric to NEXT_HOP (RFC 4271 §9.1.2.2 step (e)).
+        // 7. Lowest IGP metric to NEXT_HOP (RFC 4271 section 9.1.2.2 step (e)).
         //    The metric is the embedder's IGP RIB distance to the
         //    route's NEXT_HOP, stored under the private `LrIgpMetric`
         //    tag. An absent tag is treated as `u32::MAX` (worst) so a
         //    route with no IGP metric never beats a route with a real
-        //    metric — when both are absent they tie through to step 8.
+        //    metric - when both are absent they tie through to step 8.
         if cfg.compare_igp_metric {
             let igp_a = read::igp_metric(&a.attributes).unwrap_or(u32::MAX);
             let igp_b = read::igp_metric(&b.attributes).unwrap_or(u32::MAX);
@@ -866,10 +867,10 @@ impl BestPath {
         }
 
         // 8. Prefer paths where NEXT_HOP equals the peer's source
-        //    address — lr's tiebreak past the RFC 4271 §9.1.2.2
+        //    address - lr's tiebreak past the RFC 4271 section 9.1.2.2
         //    (a)-(g) list. The peer's transport
         //    source is stored under the private `LrPeerSourceAddress`
-        //    tag — a route whose `next_hop` matches its peer's source
+        //    tag - a route whose `next_hop` matches its peer's source
         //    is the route the peer originated (IGP cost zero by
         //    construction), winning over a route the peer re-advertises
         //    (NEXT_HOP points elsewhere). The asymmetry (`true > false`
@@ -890,7 +891,7 @@ impl BestPath {
             }
         }
 
-        // 9. Oldest route wins — disabled when deterministic_router_id is on
+        // 9. Oldest route wins - disabled when deterministic_router_id is on
         //    (RFC 5004 deterministic comparison replaces it).
 
         // 10. Lower ORIGINATOR_ID wins (RFC 4456 + RFC 5004).
@@ -917,14 +918,14 @@ impl BestPath {
         }
 
         // 12. Lowest peer address / lowest peer-id wins (last resort).
-        //    RFC 4271 §9.1.2.2 (g) prefers the route received from
+        //    RFC 4271 section 9.1.2.2 (g) prefers the route received from
         //    the lowest peer address: the peer's transport source,
         //    which the daemon stamps on every learned route under the
         //    private `LrPeerSourceAddress` tag. FRR's
         //    `bgp_path_info_cmp` compares the neighbor address the
         //    same way, as its final tiebreak. A route without the
         //    tag (FFI-constructed, redistributed copies) falls
-        //    back to the session handle — stable within one process
+        //    back to the session handle - stable within one process
         //    run, unlike the address, but the fallback never applies
         //    to a pair of daemon-learned routes.
         let pa = read::peer_source_address(&a.attributes);
@@ -943,12 +944,12 @@ impl BestPath {
         Ordering::Equal
     }
 
-    /// Whether two paths were learned from the same neighboring AS —
-    /// RFC 4271 §9.1.2.2 (c) compares MED only then. The neighbor is
+    /// Whether two paths were learned from the same neighboring AS -
+    /// RFC 4271 section 9.1.2.2 (c) compares MED only then. The neighbor is
     /// the leftmost AS of each path's AS_PATH (FRR's `aspath_cmp_left`).
     /// Two paths with no AS_PATH at all (iBGP-learned, or
     /// FFI/embedder-constructed) count as the same neighbor: FRR's
-    /// `internal_as_route` clause (`bgp_route.c` — both paths have
+    /// `internal_as_route` clause (`bgp_route.c` - both paths have
     /// zero AS-path hops) compares MED between two such paths for the
     /// same reason, and a path with an AS_PATH never compares against
     /// one without (the leftmost ASes differ).
@@ -994,7 +995,7 @@ mod tests {
             },
             {
                 // Confederation segments beside a sequence: not
-                // counted by default (RFC 5065 §5.3(3)), counted when
+                // counted by default (RFC 5065 section 5.3(3)), counted when
                 // the operator opts in.
                 let mut p = AsPath::new();
                 p.segments.push(AsPathSegment {
@@ -1029,8 +1030,8 @@ mod tests {
         }
     }
 
-    /// A malformed AS_PATH — truncated members, an unknown segment
-    /// type, a zero Path Segment Length — reads as absent (length 0),
+    /// A malformed AS_PATH - truncated members, an unknown segment
+    /// type, a zero Path Segment Length - reads as absent (length 0),
     /// the same failure a failed `AsPath::decode_4` produced.
     #[test]
     fn read_as_path_len_reads_malformed_as_absent() {
@@ -1040,7 +1041,7 @@ mod tests {
         // Unknown segment kind (RFC 9072 reuses none of 1..=4 here).
         let route = route_with_attr(2, vec![9, 1, 0, 0, 0, 10], 1);
         assert_eq!(read::as_path_len(&route.attributes, false), 0);
-        // Zero member count (RFC 7606 §7.2 malformed).
+        // Zero member count (RFC 7606 section 7.2 malformed).
         let route = route_with_attr(2, vec![2, 0], 1);
         assert_eq!(read::as_path_len(&route.attributes, false), 0);
         // Truncated header.
@@ -1090,7 +1091,7 @@ mod tests {
         }
     }
 
-    /// The fixed-width reads take exactly the wire width — LOCAL_PREF,
+    /// The fixed-width reads take exactly the wire width - LOCAL_PREF,
     /// MED and ORIGIN of another length read as absent, matching the
     /// typed decoders.
     #[test]
@@ -1168,8 +1169,8 @@ mod tests {
     }
 
     /// FRR bestpath step 3 (`bgp_path_info_cmp` "Local route check"):
-    /// a locally originated path — network origination, an aggregate, a
-    /// redistribution copy, all marked `RouteOrigin::proto == 2` — is
+    /// a locally originated path - network origination, an aggregate, a
+    /// redistribution copy, all marked `RouteOrigin::proto == 2` - is
     /// preferred over a learned path. Before the step existed, a local
     /// route whose route-map prepended AS numbers lost to any shorter
     /// learned path: the empty-AS_PATH side effect of most originated
@@ -1212,15 +1213,15 @@ mod tests {
         );
     }
 
-    /// An aggregate's AS_SET gives it path length 1 — the same length
+    /// An aggregate's AS_SET gives it path length 1 - the same length
     /// as a single-AS learned path. The locally-originated step decides
     /// the winner, not the peer-id tiebreaker that the old comparator
     /// fell through to (the redistributed-copy shape keeps the source
     /// peer, so the local route can carry the higher peer id).
     #[test]
     fn locally_originated_as_set_beats_same_length_learned_path() {
-        // AS_SET {100, 200} (segment type 1) — length 1 by the
-        // AS_SET-counts-as-1 rule, RFC 4271 §9.1.2.2(a).
+        // AS_SET {100, 200} (segment type 1) - length 1 by the
+        // AS_SET-counts-as-1 rule, RFC 4271 section 9.1.2.2(a).
         let local = locally_originated_with_attrs(&[(2, vec![1, 2, 0, 0, 100, 0, 0, 200])], 2);
         let learned = route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 1);
         let cfg = BestPathConfig::default();
@@ -1253,7 +1254,7 @@ mod tests {
             "a locally originated path must not ECMP with a learned path"
         );
         assert_eq!(paths[0].origin.proto, 2);
-        // Two learned paths with the same shape still ECMP — the
+        // Two learned paths with the same shape still ECMP - the
         // exclusion comes from the local step, not from the
         // multipath plumbing.
         let other = route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 3);
@@ -1276,7 +1277,7 @@ mod tests {
             multipath_relax: true,
             ..BestPathConfig::default()
         };
-        // Three equal-cost learned paths from peers 3, 1 and 2 — the
+        // Three equal-cost learned paths from peers 3, 1 and 2 - the
         // input order is deliberately not the selection order.
         let routes = [
             route_with_attrs_many(&[(2, vec![2, 1, 0, 0, 100])], 3),
@@ -1331,11 +1332,11 @@ mod tests {
         );
     }
 
-    /// RFC 4271 §9.1.1: the degree of preference comes from
+    /// RFC 4271 section 9.1.1: the degree of preference comes from
     /// LOCAL_PREF for every route, not only iBGP-learned ones. An
     /// eBGP route that carries the
     /// attribute (an inbound `set local-pref` policy attaches it) wins
-    /// over the absent-attribute default of 100 — the comparator used
+    /// over the absent-attribute default of 100 - the comparator used
     /// to pin eBGP routes at 100 and silently ignore the policy.
     #[test]
     fn local_pref_compares_for_ebgp_routes() {
@@ -1385,7 +1386,7 @@ mod tests {
         assert_eq!(best.origin.peer, 1);
     }
 
-    /// RFC 4456 §9 / RFC 5004 step 10: a route without ORIGINATOR_ID
+    /// RFC 4456 section 9 / RFC 5004 step 10: a route without ORIGINATOR_ID
     /// compares on the advertising peer's BGP Identifier (the
     /// FRR/BIRD substitution, carried as the `LrPeerBgpId` private
     /// tag). Without the substitution every such route compared as
@@ -1477,11 +1478,11 @@ mod tests {
 
     /// The MED triangle: three paths from two neighbor ASes whose
     /// pairwise comparisons cycle. A and C share neighbor AS 1 (their
-    /// MEDs compare — C wins), B comes from AS 2 (its MED never
+    /// MEDs compare - C wins), B comes from AS 2 (its MED never
     /// compares against A or C, so the peer tiebreak orders both
     /// pairs), and the handle order makes A < B and B < C while
-    /// C < A. RFC 4271 §9.1.2.2 (c) allows exactly this shape, so the
-    /// comparator stays as-is — but `sort_by` aborts on inconsistent
+    /// C < A. RFC 4271 section 9.1.2.2 (c) allows exactly this shape, so the
+    /// comparator stays as-is - but `sort_by` aborts on inconsistent
     /// comparators, which is why `rank` orders through `stable_rank`.
     /// This test pins the cycle (so a future change that breaks the
     /// same-neighbor rule can't silently pass) and proves the ranking
@@ -1501,7 +1502,7 @@ mod tests {
         assert_eq!(BestPath::compare(&b, &c, &cfg), Ordering::Less);
         assert_eq!(BestPath::compare(&c, &a, &cfg), Ordering::Less);
         // Every permutation must rank (a `sort_by` fed this comparator
-        // aborts) and agree with `select` on the winner — the
+        // aborts) and agree with `select` on the winner - the
         // insertion walk keeps the head equal to the incumbent scan.
         for set in [
             [a.clone(), b.clone(), c.clone()],
@@ -1524,7 +1525,7 @@ mod tests {
 
     /// `select` keeps the incumbent on a full tie: two Add-Path paths
     /// from one peer that tie through every step compare `Equal`, and
-    /// the first-seen path keeps the slot (RFC 5004 stability — the
+    /// the first-seen path keeps the slot (RFC 5004 stability - the
     /// existing route wins). `min_by` returned the *last* of the
     /// equally-best paths, flipping the winner with iteration order.
     #[test]
@@ -1544,8 +1545,8 @@ mod tests {
     }
 
     /// Step 12 breaks the final tie on the peer's transport source
-    /// address (RFC 4271 §9.1.2.2 (g)'s last resort), not on the session
-    /// handle — a per-run counter whose order depends on which
+    /// address (RFC 4271 section 9.1.2.2 (g)'s last resort), not on the session
+    /// handle - a per-run counter whose order depends on which
     /// session was configured first. Two paths identical through
     /// every other step: the lower address wins regardless of handle
     /// order and regardless of input order.
@@ -1600,7 +1601,7 @@ mod tests {
     /// peers always present different identifiers. The router-id step
     /// orders the best-path selection but never gates multipath
     /// eligibility (FRR's `paths_eq` is set at its maximum-path step,
-    /// before its router-id step 15) — otherwise eBGP ECMP across a
+    /// before its router-id step 15) - otherwise eBGP ECMP across a
     /// dual-homed pair could never form. The two routes below carry the
     /// same AS_PATH, origin and (absent) MED with different peer BGP
     /// Identifiers; both must join the multipath set.
@@ -1669,16 +1670,16 @@ mod tests {
         assert_eq!(mp.len(), 1, "cluster-list length still gates multipath");
     }
 
-    /// RFC 9494 §4.4: an LLGR_STALE route is least preferred — it loses to
-    /// any non-stale candidate regardless of the other attributes, and
-    /// only survives selection when no fresh route exists.
+    /// RFC 9494 section 4.4: an LLGR_STALE route is least preferred - it loses
+    /// to any non-stale candidate regardless of the other attributes, and only
+    /// survives selection when no fresh route exists.
     #[test]
     fn llgr_stale_route_is_least_preferred() {
         let llgr_stale = Community::LLGR_STALE.0.to_be_bytes().to_vec();
         let path_2as = vec![2, 2, 0, 0, 0, 100, 0, 0, 0, 200]; // sequence: AS100, AS200
         let path_1as = vec![2, 1, 0, 0, 0, 100]; // sequence: AS100
 
-        // The stale route has a *shorter* AS path; without §4.4 it would
+        // The stale route has a *shorter* AS path; without section 4.4 it would
         // win. The fresh route must still be selected.
         let fresh = route_with_attrs_many(&[(2, path_2as.clone())], 1);
         let stale = route_with_attrs_many(&[(2, path_1as.clone()), (8, llgr_stale)], 2);
@@ -1708,8 +1709,8 @@ mod tests {
         assert_eq!(best.origin.peer, 3);
     }
 
-    /// RFC 8326 §4: a route carrying GRACEFUL_SHUTDOWN is the least
-    /// preferred — it loses to any untagged candidate regardless of the
+    /// RFC 8326 section 4: a route carrying GRACEFUL_SHUTDOWN is the least
+    /// preferred - it loses to any untagged candidate regardless of the
     /// other attributes, and only survives selection when every
     /// candidate carries the community (the normal tiebreakers then
     /// decide between them).
@@ -1719,7 +1720,7 @@ mod tests {
         let path_2as = vec![2, 2, 0, 0, 0, 100, 0, 0, 0, 200]; // sequence: AS100, AS200
         let path_1as = vec![2, 1, 0, 0, 0, 100]; // sequence: AS100
 
-        // The shutdown route has a *shorter* AS path; without the §4
+        // The shutdown route has a *shorter* AS path; without the section 4
         // step it would win. The fresh route must be selected.
         let fresh = route_with_attrs_many(&[(2, path_2as.clone())], 1);
         let shutdown = route_with_attrs_many(&[(2, path_1as.clone()), (8, gshut.clone())], 2);
@@ -1746,7 +1747,7 @@ mod tests {
         assert_eq!(best.origin.peer, 3);
     }
 
-    /// RFC 8326 §4 de-preference is a SHOULD: `BestPathConfig` lets an
+    /// RFC 8326 section 4 de-preference is a SHOULD: `BestPathConfig` lets an
     /// embedder opt out, restoring the plain RFC 4271 decision process
     /// where the community is inert for selection.
     #[test]
@@ -1766,7 +1767,7 @@ mod tests {
         );
     }
 
-    /// RFC 8326 §4 in the multipath comparator: a GS-tagged path never
+    /// RFC 8326 section 4 in the multipath comparator: a GS-tagged path never
     /// joins an equal-cost set alongside a fresh path (it only ties with
     /// another GS-tagged path when `multipath_relax` bridges the neighbor
     /// check).
@@ -1787,13 +1788,14 @@ mod tests {
     }
 
     // ===========================================================================
-    // Step 7 — Lowest IGP metric to NEXT_HOP (RFC 4271 §9.1.2.2 step (e))
+    // Step 7 - Lowest IGP metric to NEXT_HOP (RFC 4271 section 9.1.2.2 step
+    // (e))
     // ===========================================================================
 
     /// Helper: build a route carrying the same AS_PATH but a different
     /// private `LrIgpMetric` tag. The metric is encoded as a 4-byte
     /// big-endian u32 (matching `PathAttributes::set_igp_metric`'s wire
-    /// shape — the test goes through the same `Attributes` insert so
+    /// shape - the test goes through the same `Attributes` insert so
     /// `PathAttributes::igp_metric()` decodes it back symmetrically).
     fn route_with_igp_metric(as_path: Vec<u8>, metric: Option<u32>, peer: u64) -> Route {
         let mut attrs = Attributes::new();
@@ -1822,7 +1824,7 @@ mod tests {
         }
     }
 
-    /// RFC 4271 §9.1.2.2 step (e): a path whose IGP metric to NEXT_HOP
+    /// RFC 4271 section 9.1.2.2 step (e): a path whose IGP metric to NEXT_HOP
     /// is lower wins over one whose metric is higher. Both routes carry
     /// the same AS_PATH so the upstream steps (LOCAL_PREF / AS_PATH
     /// length / ORIGIN / MED / eBGP-over-iBGP) all tie; step 7 is the
@@ -1856,11 +1858,11 @@ mod tests {
         );
     }
 
-    /// Disabling `compare_igp_metric` skips the step entirely — both
+    /// Disabling `compare_igp_metric` skips the step entirely - both
     /// routes tie at step 7 and fall through to step 8 and beyond; the
     /// tiebreaker (router-id / peer-id) picks the lower peer-id (peer 1).
     /// This mirrors FRR's `bgp bestpath as-path ignore-igp-metric` knob
-    /// (there is no RFC for the skip — the RFC mandates the step, the
+    /// (there is no RFC for the skip - the RFC mandates the step, the
     /// skip is a test-scenario opt-out).
     #[test]
     fn compare_igp_metric_can_be_disabled() {
@@ -1874,18 +1876,18 @@ mod tests {
         let best = BestPath::select(&routes, &cfg).unwrap();
         assert_eq!(
             best.origin.peer, 1,
-            "step 7 skipped — lower peer-id wins via step 12's tiebreaker"
+            "step 7 skipped - lower peer-id wins via step 12's tiebreaker"
         );
     }
 
     // ===========================================================================
-    // Step 8 — Prefer paths whose NEXT_HOP equals the peer's source address
-    // (lr's tiebreak past the RFC 4271 §9.1.2.2 (a)-(g) list)
+    // Step 8 - Prefer paths whose NEXT_HOP equals the peer's source address
+    // (lr's tiebreak past the RFC 4271 section 9.1.2.2 (a)-(g) list)
     // ===========================================================================
 
     /// Helper: build a route with the same AS_PATH but a different
     /// private `LrPeerSourceAddress` tag and `next_hop`. The peer source
-    /// is encoded as a 4-byte (IPv4) or 16-byte (IPv6) raw `IpAddr` —
+    /// is encoded as a 4-byte (IPv4) or 16-byte (IPv6) raw `IpAddr` -
     /// matching `PathAttributes::set_peer_source_address`'s wire shape.
     fn route_with_peer_source(
         as_path: Vec<u8>,
@@ -1925,13 +1927,13 @@ mod tests {
 
     /// lr's step-8 tiebreak (past the RFC list): a path whose NEXT_HOP
     /// equals its peer's source address wins over one whose NEXT_HOP
-    /// points elsewhere — the matched path is the route the peer
+    /// points elsewhere - the matched path is the route the peer
     /// originated (interior cost zero by construction); the unmatched
     /// path is one the peer re-advertises.
     #[test]
     fn next_hop_equal_to_peer_source_wins() {
         // Peer 1's transport source is 192.0.2.1; the route's NEXT_HOP
-        // matches it — peer 1 originated the route.
+        // matches it - peer 1 originated the route.
         let originated = route_with_peer_source(
             vec![2, 1, 0, 0, 100],
             Some(lr_core::addr::IpAddr::V4([192, 0, 2, 1])),
@@ -1939,7 +1941,7 @@ mod tests {
             1,
         );
         // Peer 2's transport source is 192.0.2.2; the route's NEXT_HOP
-        // is 192.0.2.254 — peer 2 re-advertises a route whose NEXT_HOP
+        // is 192.0.2.254 - peer 2 re-advertises a route whose NEXT_HOP
         // points at a different router.
         let re_advertised = route_with_peer_source(
             vec![2, 1, 0, 0, 100],
@@ -1990,7 +1992,7 @@ mod tests {
     }
 
     /// An absent `LrPeerSourceAddress` tag makes the match check
-    /// false for both routes — neither matches, so step 8 ties
+    /// false for both routes - neither matches, so step 8 ties
     /// through to the remaining tiebreakers. The lower peer-id (peer
     /// 1) wins via step 12's last-resort tiebreaker.
     #[test]
@@ -2012,11 +2014,11 @@ mod tests {
         let best = BestPath::select(&routes, &cfg).unwrap();
         assert_eq!(
             best.origin.peer, 1,
-            "absent peer source on both routes — step 8 ties; lower peer-id wins"
+            "absent peer source on both routes - step 8 ties; lower peer-id wins"
         );
     }
 
-    /// Disabling `prefer_next_hop_self` skips step 8 entirely — both
+    /// Disabling `prefer_next_hop_self` skips step 8 entirely - both
     /// routes tie at step 8 and fall through to step 9+, where the
     /// lower peer-id wins (peer 1).
     #[test]
@@ -2041,7 +2043,7 @@ mod tests {
         let best = BestPath::select(&routes, &cfg).unwrap();
         assert_eq!(
             best.origin.peer, 2,
-            "step 8 disabled — the tie falls to step 12, and the lower \
+            "step 8 disabled - the tie falls to step 12, and the lower \
              peer address (192.0.2.1 on the matched path) outranks the \
              lower session handle"
         );
@@ -2076,7 +2078,7 @@ mod tests {
         assert_eq!(mp[0].origin.peer, 1);
     }
 
-    // ===== issue #99 — peer-health tiering =====
+    // ===== issue #99 - peer-health tiering =====
 
     fn route_with_tier(tier: Option<u8>, peer: u64) -> Route {
         let mut attrs = Attributes::new();
@@ -2167,7 +2169,7 @@ mod tests {
     }
 
     /// `tiered_retain` answers exactly the set `tiered_candidates`
-    /// does — the in-place and borrowed forms of one restriction.
+    /// does - the in-place and borrowed forms of one restriction.
     #[test]
     fn tiered_retain_matches_tiered_candidates() {
         let routes = vec![

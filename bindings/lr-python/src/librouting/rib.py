@@ -1,17 +1,17 @@
-"""RIB storage — Loc-RIB, Adj-RIB-In, Adj-RIB-Out, cross-protocol mux.
+"""RIB storage - Loc-RIB, Adj-RIB-In, Adj-RIB-Out, cross-protocol mux.
 
 Mirrors the public Rust API of ``lr_rib::{LocRib, AdjRibIn, AdjRibOut,
 RibMux, RouteSelector}`` and the C ABI surface in ``crates/lr-ffi/src/rib.rs``
 (``lr_loc_rib_*``, ``lr_adj_rib_in_*``, ``lr_adj_rib_out_*``,
 ``lr_rib_mux_*``, ``lr_route_selector_*``).
 
-Resources are released via ``__del__`` finalizers — the Python-side
+Resources are released via ``__del__`` finalizers - the Python-side
 equivalent of the Go runtime.SetFinalizer and the C++ RAII wrapper.
 
 RFC references:
-  * RFC 4271 §9 — the RIB model (Adj-RIB-In, Loc-RIB, Adj-RIB-Out).
-  * RFC 7911 — Add-Path keeps more than one path per prefix in Loc-RIB.
-  * RFC 8277 — labeled-unicast uses a source-prefix in the key.
+  * RFC 4271 section 9 - the RIB model (Adj-RIB-In, Loc-RIB, Adj-RIB-Out).
+  * RFC 7911 - Add-Path keeps more than one path per prefix in Loc-RIB.
+  * RFC 8277 - labeled-unicast uses a source-prefix in the key.
 """
 
 from __future__ import annotations
@@ -143,9 +143,9 @@ class RibDiff:
 
     Counts of routes added / modified / removed since the requested
     generation. The full per-route delta is not currently surfaced
-    through the C ABI — only the three counts. ``history_lost`` marks
+    through the C ABI - only the three counts. ``history_lost`` marks
     a ``since_gen`` older than the 16-generation history ring
-    retains: the counts are zero and describe nothing — resynchronize
+    retains: the counts are zero and describe nothing - resynchronize
     with a full walk (:meth:`LocRib.iter_best`) and take a fresh
     generation instead of reading "no changes".
     """
@@ -175,7 +175,7 @@ def _route_from_borrowed(ptr):
 
 
 class LocRib:
-    """Owned Loc-RIB handle (RFC 4271 §9.1).
+    """Owned Loc-RIB handle (RFC 4271 section 9.1).
 
     The Loc-RIB holds the routes after import policy and best-path
     selection. Routes are keyed by :class:`RouteKey`; under RFC 7911
@@ -232,10 +232,10 @@ class LocRib:
         return int(rc)
 
     def install_set(self, key: RouteKey, routes: Sequence) -> None:
-        """Install a ranked set of paths for a key (RFC 7911 — Add-Path
+        """Install a ranked set of paths for a key (RFC 7911 - Add-Path
         keeps more than one path per prefix; the first element is the
         best path non-Add-Path consumers see). The handles are
-        *consumed* — the caller must not free them afterwards.
+        *consumed* - the caller must not free them afterwards.
         """
         if not routes:
             raise LrError("install_set requires at least one route")
@@ -265,7 +265,7 @@ class LocRib:
         return bool(get_lib().lr_loc_rib_is_empty(self._ptr))
 
     def generation(self) -> int:
-        """Monotonic generation counter — callers can ask "what
+        """Monotonic generation counter - callers can ask "what
         changed since generation X?"."""
         return int(get_lib().lr_loc_rib_generation(self._ptr))
 
@@ -311,7 +311,7 @@ class LocRib:
     def iter_best(self) -> Iterator:
         """Walk every best route in the Loc-RIB.
 
-        Yields owned :class:`Route` snapshots — each route is cloned
+        Yields owned :class:`Route` snapshots - each route is cloned
         out of the Loc-RIB during the walk, so the yielded routes stay
         valid after the iteration ends and after the Loc-RIB mutates.
         """
@@ -346,7 +346,7 @@ class LocRib:
 
         Yields ``((addr, prefix_len, is_ipv6), path_count)`` tuples.
         ``addr`` is the first 4 bytes (for IPv4) or all 16 bytes (for
-        IPv6) — the Loc-RIB iterator returns the IPv4 address in the
+        IPv6) - the Loc-RIB iterator returns the IPv4 address in the
         first 4 bytes of a 16-byte buffer (zero-padded).
         """
         results: List[Tuple[Tuple[bytes, int, bool], int]] = []
@@ -366,7 +366,7 @@ class LocRib:
         its state at generation ``since_gen``. The diff is computed
         against the Loc-RIB's history ring (16 entries deep); a
         ``since_gen`` older than the ring retains sets
-        ``history_lost`` on the reply with all three counts 0 —
+        ``history_lost`` on the reply with all three counts 0 -
         resynchronize with a full walk instead of reading
         "no changes".
         """
@@ -386,7 +386,7 @@ class LocRib:
 
 
 class AdjRibIn:
-    """Owned Adj-RIB-In handle (RFC 4271 §9).
+    """Owned Adj-RIB-In handle (RFC 4271 section 9).
 
     The Adj-RIB-In holds the pre-policy routes received from each
     peer, keyed by ``(origin, RouteKey, path_id)``. Withdrawals
@@ -509,7 +509,7 @@ class AdjRibIn:
     def iter_all(self) -> Iterator:
         """Walk every route in the Adj-RIB-In, regardless of origin.
 
-        Yields owned :class:`Route` snapshots — each route is cloned
+        Yields owned :class:`Route` snapshots - each route is cloned
         out of the Adj-RIB-In during the walk, so the yielded routes
         stay valid after the iteration ends and after the Adj-RIB-In
         mutates.
@@ -543,7 +543,7 @@ class AdjRibIn:
 
 
 class AdjRibOut:
-    """Owned Adj-RIB-Out handle (RFC 4271 §9).
+    """Owned Adj-RIB-Out handle (RFC 4271 section 9).
 
     The Adj-RIB-Out holds the routes advertised to each peer, keyed
     by ``(dest, RouteKey, tx_path_id)``. Suppressions remove by the
@@ -573,7 +573,7 @@ class AdjRibOut:
 
     def advertise(self, dest: RouteOrigin, route, tx_path_id: int = 0) -> None:
         """Advertise one route to a destination. The route handle is
-        *not* consumed — the Adj-RIB-Out stores a clone."""
+        *not* consumed - the Adj-RIB-Out stores a clone."""
         rc = get_lib().lr_adj_rib_out_advertise(
             self._ptr, int(dest.peer), int(dest.protocol), route._ptr, int(tx_path_id)
         )
@@ -724,11 +724,11 @@ class AdjRibOut:
 
 
 class RibMux:
-    """Cross-protocol mux handle (RFC 4271 §9 + the admin-distance
+    """Cross-protocol mux handle (RFC 4271 section 9 + the admin-distance
     model the daemon uses to merge BGP / OSPF / Babel routes into one
     FIB).
 
-    Routes are keyed by :class:`RouteKey` only — the mux discards the
+    Routes are keyed by :class:`RouteKey` only - the mux discards the
     origin metadata, keeping the route with the lowest administrative
     distance.
     """
@@ -800,7 +800,7 @@ class RibMux:
 
     def iter(self) -> Iterator:
         """Walk every merged route in the mux. Yields owned
-        :class:`Route` snapshots — each route is cloned out of the mux
+        :class:`Route` snapshots - each route is cloned out of the mux
         during the walk, so the yielded routes stay valid after the
         iteration ends and after the mux mutates.
         """
@@ -817,14 +817,14 @@ class RibMux:
 
 
 class RouteSelector:
-    """BIRD/FRR best-path selector (RFC 4271 §9.1)."""
+    """BIRD/FRR best-path selector (RFC 4271 section 9.1)."""
 
     @staticmethod
     def select(routes: Sequence) -> int:
         """Apply the BIRD/FRR best-path selector to a flat array of
         route handles. Returns the index of the winning route, or -1
         when the array is empty / every handle is NULL. The handles
-        are *not* consumed — the caller keeps ownership."""
+        are *not* consumed - the caller keeps ownership."""
         if not routes:
             return -1
         arr = ffi.new(f"lr_route_t[{len(routes)}]")
@@ -837,7 +837,7 @@ class RouteSelector:
 
     @staticmethod
     def select_bgp(routes: Sequence) -> int:
-        """Apply the BGP-specific best-path selector (RFC 4271 §9.1).
+        """Apply the BGP-specific best-path selector (RFC 4271 section 9.1).
         Same contract as :meth:`select`."""
         if not routes:
             return -1

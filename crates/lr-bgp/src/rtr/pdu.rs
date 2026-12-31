@@ -1,32 +1,32 @@
-//! RPKI-Router (RTR) protocol PDU codec — RFC 8210 versions 0-2,
+//! RPKI-Router (RTR) protocol PDU codec - RFC 8210 versions 0-2,
 //! ASPA PDU per the SIDROPS ASPA profile (BIRD `proto/rpki` parity).
 //!
 //! The RTR protocol (RFC 8210, successor of RFC 6810) lets a router
-//! pull validated RPKI payload — ROAs, Router Keys, ASPA records —
+//! pull validated RPKI payload - ROAs, Router Keys, ASPA records -
 //! from a caching server over a TCP session (default port 8282).
-//! This module is the wire layer: the 11-variant [`RtrPdu`] enum — the
-//! ten PDU types RFC 8210 §5 defines plus the ASPA PDU — and the
+//! This module is the wire layer: the 11-variant [`RtrPdu`] enum - the
+//! ten PDU types RFC 8210 section 5 defines plus the ASPA PDU - and the
 //! framing-aware [`decode`] / [`encode`]. The client state machine
-//! (§6: Serial Query, session ID/serial tracking, cache reset
+//! (section 6: Serial Query, session ID/serial tracking, cache reset
 //! handling) layers on top; the daemon wires it to a live cache in
 //! `lr-cli`.
 //!
-//! # PDU set (RFC 8210 §5)
+//! # PDU set (RFC 8210 section 5)
 //!
 //! | Type | PDU | Versions | Direction |
 //! |------|-----|----------|-----------|
-//! | 0 | Serial Notify | 0+ | cache → router |
-//! | 1 | Serial Query | 0+ | router → cache |
-//! | 2 | Reset Query | 0+ | router → cache |
-//! | 3 | Cache Response | 0+ | cache → router |
-//! | 4 | IPv4 Prefix | 0+ | cache → router |
-//! | 5 | *reserved* | — | — |
-//! | 6 | IPv6 Prefix | 0+ | cache → router |
-//! | 7 | End of Data | 0 (12 B) / 1+ (24 B) | cache → router |
-//! | 8 | Cache Reset | 0+ | cache → router |
-//! | 9 | Router Key | 1+ | cache → router |
+//! | 0 | Serial Notify | 0+ | cache -> router |
+//! | 1 | Serial Query | 0+ | router -> cache |
+//! | 2 | Reset Query | 0+ | router -> cache |
+//! | 3 | Cache Response | 0+ | cache -> router |
+//! | 4 | IPv4 Prefix | 0+ | cache -> router |
+//! | 5 | *reserved* | - | - |
+//! | 6 | IPv6 Prefix | 0+ | cache -> router |
+//! | 7 | End of Data | 0 (12 B) / 1+ (24 B) | cache -> router |
+//! | 8 | Cache Reset | 0+ | cache -> router |
+//! | 9 | Router Key | 1+ | cache -> router |
 //! | 10 | Error Report | 0+ | both |
-//! | 11 | ASPA | 2+ | cache → router |
+//! | 11 | ASPA | 2+ | cache -> router |
 //!
 //! Every PDU starts with the 8-byte header
 //! `ver(1) | type(1) | flags_or_session_id_or_error_code(2) |
@@ -37,21 +37,21 @@
 //!
 //! # Validation performed on decode
 //!
-//! * version-gated PDU types: Router Key requires version ≥ 1
-//!   (RFC 8210 §5.10), ASPA requires version ≥ 2 — the same gating
+//! * version-gated PDU types: Router Key requires version >= 1
+//!   (RFC 8210 section 5.10), ASPA requires version >= 2 - the same gating
 //!   BIRD applies in `rpki_check_pdu` (`proto/rpki/packets.c`);
 //! * minimum PDU lengths per type, plus exact lengths for the
 //!   fixed-size PDUs the RFC pins byte-for-byte;
-//! * prefix invariants: `prefix_len ≤ family width`, `max_len ≥
-//!   prefix_len`, `max_len ≤ family width` (RFC 8210 §5.1 "Max
+//! * prefix invariants: `prefix_len <= family width`, `max_len >=
+//!   prefix_len`, `max_len <= family width` (RFC 8210 section 5.1 "Max
 //!   Length ... MUST NOT be less than the Prefix Length");
 //!   host bits beyond `prefix_len` are masked, mirroring BIRD's
 //!   `ipa_and(addr, ipa_mkmask(len))`;
 //! * Error Report and ASPA internal length consistency (encapsulated
 //!   PDU length and provider-ASN count must divide the body exactly);
-//! * announced/withdrawn flags: only bit 0 is meaningful (§5.1); the
+//! * announced/withdrawn flags: only bit 0 is meaningful (section 5.1); the
 //!   reserved bits MUST be zero on transmission and are ignored on
-//!   receipt — the codec normalizes them away on decode.
+//!   receipt - the codec normalizes them away on decode.
 //!
 //! The overall PDU length is bounded by [`RTR_PDU_MAX_LEN`] (BIRD's
 //! `RPKI_PDU_MAX_LEN`); anything larger is rejected as corrupt so a
@@ -61,14 +61,14 @@ use lr_core::addr::Prefix;
 
 /// RTR protocol version 0 (RFC 6810).
 pub const RTR_VERSION_0: u8 = 0;
-/// RTR protocol version 1 (RFC 8210) — adds Router Key PDUs and the
+/// RTR protocol version 1 (RFC 8210) - adds Router Key PDUs and the
 /// End-of-Data timing intervals.
 pub const RTR_VERSION_1: u8 = 1;
-/// RTR protocol version 2 — adds the ASPA PDU (SIDROPS ASPA profile;
+/// RTR protocol version 2 - adds the ASPA PDU (SIDROPS ASPA profile;
 /// BIRD `RPKI_VERSION_2`).
 pub const RTR_VERSION_2: u8 = 2;
 /// The highest version this codec speaks (offered on connect, then
-/// downgraded per §7 negotiation).
+/// downgraded per section 7 negotiation).
 pub const RTR_VERSION_MAX: u8 = RTR_VERSION_2;
 
 /// Fixed header size: `ver | type | flags/session/error | length`.
@@ -77,10 +77,10 @@ pub const RTR_HEADER_LEN: usize = 8;
 pub const RTR_PDU_MAX_LEN: usize = 65536;
 
 /// Announce/withdraw bit of the Prefix/Router Key/ASPA Flags field
-/// (RFC 8210 §5.1): 1 = announcement, 0 = withdrawal.
+/// (RFC 8210 section 5.1): 1 = announcement, 0 = withdrawal.
 pub const RTR_FLAG_ANNOUNCE: u8 = 0x01;
 
-/// PDU type codes (RFC 8210 §5.1.2 / BIRD `pdu_type`).
+/// PDU type codes (RFC 8210 section 5.1.2 / BIRD `pdu_type`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum RtrPduType {
@@ -100,7 +100,7 @@ pub enum RtrPduType {
 
 impl RtrPduType {
     /// Convert a wire type byte to the canonical [`RtrPduType`], or
-    /// `None` for the reserved type 5 or any type ≥ 12.
+    /// `None` for the reserved type 5 or any type >= 12.
     pub const fn from_u8(v: u8) -> Option<Self> {
         Some(match v {
             0 => Self::SerialNotify,
@@ -159,7 +159,7 @@ impl RtrPduType {
     }
 }
 
-/// Error codes (RFC 8210 §12). Fatal codes should drop the session;
+/// Error codes (RFC 8210 section 12). Fatal codes should drop the session;
 /// No Data Available is the documented exception.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
@@ -178,7 +178,7 @@ pub enum RtrErrorCode {
 impl RtrErrorCode {
     /// Convert a wire error code to the canonical
     /// [`RtrErrorCode`], or `None` when the code is not in the
-    /// RFC §12 table.
+    /// RFC section 12 table.
     pub const fn from_u16(v: u16) -> Option<Self> {
         Some(match v {
             0 => Self::CorruptData,
@@ -194,7 +194,7 @@ impl RtrErrorCode {
         })
     }
 
-    /// RFC §12: everything except NoDataAvailable is fatal.
+    /// RFC section 12: everything except NoDataAvailable is fatal.
     pub const fn is_fatal(self) -> bool {
         !matches!(self, Self::NoDataAvailable)
     }
@@ -232,7 +232,7 @@ pub enum RtrDecodeError {
     /// Length below the 8-byte header or above [`RTR_PDU_MAX_LEN`].
     #[error("invalid PDU length {len}")]
     InvalidLength { len: u32 },
-    /// PDU type ≥ 12 or the reserved type 5 (RFC §5.1.2).
+    /// PDU type >= 12 or the reserved type 5 (RFC section 5.1.2).
     #[error("unsupported PDU type {ty}")]
     UnsupportedPduType { ty: u8 },
     /// Router Key on version 0, or ASPA on version < 2.
@@ -241,7 +241,7 @@ pub enum RtrDecodeError {
     /// Fixed-size PDU with a length that does not match the RFC form.
     #[error("corrupt {pdu} PDU: length {len} does not match the wire form")]
     BadFixedLength { pdu: &'static str, len: u32 },
-    /// Prefix invariants violated (RFC §5.6/§5.7).
+    /// Prefix invariants violated (RFC section 5.6/section 5.7).
     #[error("corrupt {pdu} PDU: {reason}")]
     BadPrefix {
         pdu: &'static str,
@@ -259,38 +259,38 @@ pub enum RtrDecodeError {
 
 /// One RTR PDU, decoded from (or destined for) the wire. Version-
 /// dependent shapes are carried explicitly: End-of-Data keeps the
-/// timing intervals as `Option` (v0 omits them, §5.8) and the flags
+/// timing intervals as `Option` (v0 omits them, section 5.8) and the flags
 /// normalize to the announce/withdraw bit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RtrPdu {
-    /// Type 0 (§5.2): the cache has new data at `serial`. The only
+    /// Type 0 (section 5.2): the cache has new data at `serial`. The only
     /// cache-initiated PDU.
     SerialNotify { session_id: u16, serial: u32 },
-    /// Type 1 (§5.3): ask for all changes since `serial`.
+    /// Type 1 (section 5.3): ask for all changes since `serial`.
     SerialQuery { session_id: u16, serial: u32 },
-    /// Type 2 (§5.4): ask for the full current database.
+    /// Type 2 (section 5.4): ask for the full current database.
     ResetQuery,
-    /// Type 3 (§5.5): the payload PDUs that follow answer a query.
+    /// Type 3 (section 5.5): the payload PDUs that follow answer a query.
     /// In response to a Reset Query every payload PDU carries the
     /// announce flag.
     CacheResponse { session_id: u16 },
-    /// Type 4 (§5.6): one ROA for the v4 space.
+    /// Type 4 (section 5.6): one ROA for the v4 space.
     Ipv4Prefix {
         announce: bool,
         prefix: Prefix,
         max_length: u8,
         asn: u32,
     },
-    /// Type 6 (§5.7): one ROA for the v6 space.
+    /// Type 6 (section 5.7): one ROA for the v6 space.
     Ipv6Prefix {
         announce: bool,
         prefix: Prefix,
         max_length: u8,
         asn: u32,
     },
-    /// Type 7 (§5.8): end of a Cache Response batch. The timing
+    /// Type 7 (section 5.8): end of a Cache Response batch. The timing
     /// intervals are v1+; v0 decodes with `None` and the client then
-    /// applies its configured defaults (RFC 8210 §6: "A cache
+    /// applies its configured defaults (RFC 8210 section 6: "A cache
     /// ... version 0 ... MAY omit these values").
     EndOfData {
         session_id: u16,
@@ -299,10 +299,10 @@ pub enum RtrPdu {
         retry_interval: Option<u32>,
         expire_interval: Option<u32>,
     },
-    /// Type 8 (§5.9): the cache cannot serve a Serial Query
-    /// incrementally — the client should Reset Query.
+    /// Type 8 (section 5.9): the cache cannot serve a Serial Query
+    /// incrementally - the client should Reset Query.
     CacheReset,
-    /// Type 9 (§5.10, v1+): a BGPsec router key. The SPKI is the full
+    /// Type 9 (section 5.10, v1+): a BGPsec router key. The SPKI is the full
     /// DER `subjectPublicKeyInfo` (tag + length + value).
     RouterKey {
         announce: bool,
@@ -310,7 +310,7 @@ pub enum RtrPdu {
         asn: u32,
         subject_public_key_info: Vec<u8>,
     },
-    /// Type 10 (§5.11): error report, either direction. The
+    /// Type 10 (section 5.11): error report, either direction. The
     /// encapsulated PDU is the raw bytes of the PDU that caused the
     /// error (empty when the error is not PDU-specific).
     ErrorReport {
@@ -329,7 +329,7 @@ pub enum RtrPdu {
 }
 
 impl RtrPdu {
-    /// The RFC §5.1.2 type code of this PDU.
+    /// The RFC section 5.1.2 type code of this PDU.
     pub const fn pdu_type(&self) -> RtrPduType {
         match self {
             Self::SerialNotify { .. } => RtrPduType::SerialNotify,
@@ -358,11 +358,11 @@ impl RtrPdu {
 }
 
 /// Encode `pdu` at protocol `version` and append the wire bytes to
-/// `out`. The version must satisfy [`RtrPdu::min_version`] —
+/// `out`. The version must satisfy [`RtrPdu::min_version`] -
 /// otherwise the wire form would be a cache-side protocol violation.
 ///
 /// The End-of-Data shape follows the version: 24 bytes with the
-/// timing intervals on v1+, 12 bytes without on v0 (§5.8).
+/// timing intervals on v1+, 12 bytes without on v0 (section 5.8).
 pub fn encode(pdu: &RtrPdu, version: u8, out: &mut Vec<u8>) {
     assert!(
         version >= pdu.min_version(),
@@ -382,7 +382,7 @@ pub fn encode(pdu: &RtrPdu, version: u8, out: &mut Vec<u8>) {
             out.extend_from_slice(&serial.to_be_bytes());
         }
         RtrPdu::ResetQuery => {
-            // §5.4: the 16-bit field after the type is zero.
+            // section 5.4: the 16-bit field after the type is zero.
             out.push(version);
             out.push(ty);
             out.extend_from_slice(&0u16.to_be_bytes());
@@ -525,7 +525,7 @@ pub fn encode_vec(pdu: &RtrPdu, version: u8) -> Vec<u8> {
     out
 }
 
-/// The Flags byte with only the announce bit (§5.1: reserved bits
+/// The Flags byte with only the announce bit (section 5.1: reserved bits
 /// MUST be zero on transmission).
 const fn flags_byte(announce: bool) -> u8 {
     if announce {
@@ -536,7 +536,7 @@ const fn flags_byte(announce: bool) -> u8 {
 }
 
 /// The v4 bytes of a prefix (zero-padded from the family-agnostic
-/// `IpAddr` when malformed input reaches the encoder — the decoder
+/// `IpAddr` when malformed input reaches the encoder - the decoder
 /// guarantees family/type agreement).
 fn v4_bytes(prefix: &Prefix) -> [u8; 4] {
     match prefix.addr {
@@ -562,7 +562,7 @@ fn v6_bytes(prefix: &Prefix) -> [u8; 16] {
 /// Returns `Ok(None)` while fewer bytes are buffered than the PDU
 /// header/body announce (the framing layer reads more and retries),
 /// `Ok(Some((version, pdu, consumed)))` on success. The protocol
-/// version is returned alongside the PDU — the §7 version
+/// version is returned alongside the PDU - the section 7 version
 /// negotiation needs the version of *every* received PDU, not just
 /// the first. A version a full `decode` pass rejects as
 /// [`RtrDecodeError::UnsupportedVersion`] is one where the PDU *type*
@@ -583,7 +583,7 @@ pub fn decode(buf: &[u8]) -> Result<Option<(u8, RtrPdu, usize)>, RtrDecodeError>
     }
     let body = &buf[..len as usize];
 
-    // Type validation (§5.1.2): 5 is reserved, 0-11 are the defined
+    // Type validation (section 5.1.2): 5 is reserved, 0-11 are the defined
     // set. The version gates mirror BIRD's rpki_check_pdu (Router
     // Key needs v1+, ASPA v2+); a gated-out type is reported as
     // unsupported rather than corrupt so the client can send the
@@ -667,9 +667,9 @@ pub fn decode(buf: &[u8]) -> Result<Option<(u8, RtrPdu, usize)>, RtrDecodeError>
             }
         }
         RtrPduType::EndOfData => {
-            // §5.8: v0 = 12 bytes (session + serial only); v1+ = 24
+            // section 5.8: v0 = 12 bytes (session + serial only); v1+ = 24
             // bytes with the three timing intervals. Validate the
-            // length before reading any field — every other PDU branch
+            // length before reading any field - every other PDU branch
             // checks first; an 8..11-byte End-of-Data used to read the
             // serial past the buffer before the check rejected it.
             if version >= RTR_VERSION_1 {
@@ -704,7 +704,7 @@ pub fn decode(buf: &[u8]) -> Result<Option<(u8, RtrPdu, usize)>, RtrDecodeError>
             }
         }
         RtrPduType::RouterKey => {
-            // §5.10: header + 20-octet SKI + 4-octet ASN + variable
+            // section 5.10: header + 20-octet SKI + 4-octet ASN + variable
             // SPKI.
             if (len as usize) < 32 {
                 return Err(RtrDecodeError::BadFixedLength {
@@ -725,7 +725,7 @@ pub fn decode(buf: &[u8]) -> Result<Option<(u8, RtrPdu, usize)>, RtrDecodeError>
             }
         }
         RtrPduType::ErrorReport => {
-            // §5.11: error code (u16) | len | len_enc_pdu (u32) |
+            // section 5.11: error code (u16) | len | len_enc_pdu (u32) |
             // erroneous PDU | len_text (u32) | text.
             if (len as usize) < 12 {
                 return Err(RtrDecodeError::BadFixedLength {
@@ -745,8 +745,8 @@ pub fn decode(buf: &[u8]) -> Result<Option<(u8, RtrPdu, usize)>, RtrDecodeError>
                 7 => RtrErrorCode::DuplicateAnnouncementReceived,
                 8 => RtrErrorCode::UnexpectedProtocolVersion,
                 other => {
-                    // §12: the registry may grow; carry unknown codes
-                    // through as Corrupt Data is wrong — but the enum
+                    // section 12: the registry may grow; carry unknown codes
+                    // through as Corrupt Data is wrong - but the enum
                     // is closed. A cache sending an unknown code is
                     // still speaking a valid protocol frame, so map
                     // to the closest diagnostic-preserving error.
@@ -839,7 +839,7 @@ fn expect_len(pdu: RtrPduType, len: u32, expected: u32) -> Result<(), RtrDecodeE
     Ok(())
 }
 
-/// Prefix invariant check (§5.6/§5.7).
+/// Prefix invariant check (section 5.6/section 5.7).
 fn check_prefix(
     pdu: RtrPduType,
     prefix_len: u8,

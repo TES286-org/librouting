@@ -7,16 +7,16 @@
 //! advertise and what the codec may consume after the OPEN
 //! exchange:
 //!
-//! - [`advertised`] — whether the local config opts the session
+//! - [`advertised`] - whether the local config opts the session
 //!   into the capability.
-//! - [`peer_offered`] — whether the peer advertised the capability.
-//! - [`negotiated`] — whether both speakers advertised it, so the
+//! - [`peer_offered`] - whether the peer advertised the capability.
+//! - [`negotiated`] - whether both speakers advertised it, so the
 //!   codec accepts a link-local IPv6 next-hop in MP_REACH_NLRI for
 //!   IPv6 NLRI.
 //!
 //! # Negotiation posture
 //!
-//! The draft defines the capability with `Capability Length 0` —
+//! The draft defines the capability with `Capability Length 0` -
 //! presence alone signals that the speaker can accept a
 //! link-local IPv6 next-hop. The actual next-hop data rides
 //! MP_REACH_NLRI's Next Hop field with the length the draft
@@ -61,14 +61,14 @@ pub fn open_capability(cfg: &PeerConfig) -> Option<Capability> {
 }
 
 /// True when `addr` is an IPv6 link-local address (fe80::/10,
-/// RFC 4291 §2.5.6). The draft classifies a 16-octet MP_REACH next
-/// hop by this test (§3).
+/// RFC 4291 section 2.5.6). The draft classifies a 16-octet MP_REACH next
+/// hop by this test (section 3).
 pub fn is_link_local(addr: &[u8; 16]) -> bool {
     addr[0] == 0xfe && (addr[1] & 0xc0) == 0x80
 }
 
 /// True for the unspecified address (::), which the draft treats as
-/// "use the second next-hop slot" in a 32-octet field (§6).
+/// "use the second next-hop slot" in a 32-octet field (section 6).
 pub fn is_unspecified(addr: &[u8; 16]) -> bool {
     addr.iter().all(|b| *b == 0)
 }

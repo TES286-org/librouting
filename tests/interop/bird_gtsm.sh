@@ -2,7 +2,7 @@
 # BIRD interop test: RFC 5082 GTSM (TTL security).
 #
 #   lr-daemon (AS64512, listener, TTL=255 both directions)
-#        ↑↓ TCP on 127.0.0.1
+#        <-> TCP on 127.0.0.1
 #   BIRD 2     (AS64513, connector, `ttl security` on the BGP channel)
 #
 # Success criteria:
@@ -66,7 +66,7 @@ protocol bgp lr {
     local 127.0.0.1 port $BIRDPORT as 64513;
     neighbor 127.0.0.1 port $PORT as 64512;
     multihop 2;
-    ttl security;     # RFC 5082 — require TTL=255 on inbound
+    ttl security;     # RFC 5082 - require TTL=255 on inbound
     ipv4 {
         import all;
         export filter export_to_lr;
@@ -130,6 +130,6 @@ if [ $ok_lr -ne 0 ]; then
     fail=1
 fi
 if [ "$fail" -eq 0 ]; then
-    echo "PASS: BIRD GTSM interop — TTL=255 session established, routes exchanged"
+    echo "PASS: BIRD GTSM interop - TTL=255 session established, routes exchanged"
 fi
 exit $fail

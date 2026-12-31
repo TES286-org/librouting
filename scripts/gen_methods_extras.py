@@ -8,7 +8,7 @@ either as a class method OR called inside another method's body. Emit
 idiomatic wrappers for those methods.
 
 Output:
-- Python: ``bindings/lr-python/src/librouting/_extras.py`` — patches
+- Python: ``bindings/lr-python/src/librouting/_extras.py`` - patches
   the hand-written classes via ``setattr`` at import time.
 
 The generator is conservative: when a method's signature is too complex
@@ -195,7 +195,7 @@ def render_python_method(cls_name: str, handle: str, fn: dict) -> str | None:
 
     # Detect array-output patterns: a `*` parameter followed by a
     # capacity parameter (`cap`, `count`, `len`, `max_count`, etc.) is
-    # an array output, not a single-value output. Skip these — they
+    # an array output, not a single-value output. Skip these - they
     # need a hand-written wrapper that allocates the right buffer size.
     # The capacity parameter is a NON-pointer primitive (just `uintptr_t
     # cap`), so we only flag pairs where the next param is a primitive
@@ -213,7 +213,7 @@ def render_python_method(cls_name: str, handle: str, fn: dict) -> str | None:
                 # Capacity hints are non-pointer primitives
                 if not next_ptype.endswith("*") and any(h == next_pname or h in next_pname
                                                        for h in ("cap", "count", "len", "max")):
-                    return None  # array output — skip
+                    return None  # array output - skip
 
     for i, p in param_pairs:
         kind = classify_param(p)
@@ -239,13 +239,13 @@ def render_python_method(cls_name: str, handle: str, fn: dict) -> str | None:
             body_pre.append(f"    _b{i} = {pname}.encode('utf-8') if isinstance({pname}, str) else {pname}")
             call_args.append(f"_b{i}")
         elif kind == "handle":
-            # Passing another handle — skip for now (complex)
+            # Passing another handle - skip for now (complex)
             return None
         elif kind == "value_struct":
-            # Passing a value struct — skip (complex)
+            # Passing a value struct - skip (complex)
             return None
         elif kind == "bytes":
-            # bytes input — complex
+            # bytes input - complex
             return None
 
     # Build the call
@@ -308,7 +308,7 @@ def main() -> int:
     lines.append("Re-run: ``python3 scripts/gen_methods_extras.py``.")
     lines.append("")
     lines.append("Each function patches the corresponding hand-written class via")
-    lines.append("``setattr`` at import time. The generator is conservative — methods")
+    lines.append("``setattr`` at import time. The generator is conservative - methods")
     lines.append("with callback parameters, opaque output arrays, or value-struct")
     lines.append("returns are skipped (a human can hand-write them).")
     lines.append('"""')
@@ -398,7 +398,7 @@ def main() -> int:
     final_lines.append("Re-run: ``python3 scripts/gen_methods_extras.py``.")
     final_lines.append("")
     final_lines.append("Each function patches the corresponding hand-written class via")
-    final_lines.append("``setattr`` at import time. The generator is conservative — methods")
+    final_lines.append("``setattr`` at import time. The generator is conservative - methods")
     final_lines.append("with callback parameters, opaque output arrays, or value-struct")
     final_lines.append("returns are skipped (a human can hand-write them).")
     final_lines.append('"""')

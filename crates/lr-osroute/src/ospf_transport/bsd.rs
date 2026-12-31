@@ -1,10 +1,10 @@
-//! BSD-family implementation — `getifaddrs(3)` for interface enumeration
+//! BSD-family implementation - `getifaddrs(3)` for interface enumeration
 //! with BSD-style `struct sockaddr` (a leading `sa_len` byte at offset 0,
 //! then `sa_family` at offset 1).
 //!
 //! Built for macOS, FreeBSD, NetBSD and OpenBSD. The raw OSPF transport
-//! types stay stubs (returns [`OspfTransportError::Unsupported`]) — the
-//! OSPF daemon remains Linux-only — but `list_interfaces`,
+//! types stay stubs (returns [`OspfTransportError::Unsupported`]) - the
+//! OSPF daemon remains Linux-only - but `list_interfaces`,
 //! `interface_v4_addrs`, `interface_v6_addrs` and `ifindex_of` work, so
 //! Babel's `[[babel.interface]]` glob matcher is fully operational.
 //!
@@ -14,7 +14,7 @@
 //! (no `sa_len` field). BSD-derived kernels add an `sa_len: u8` byte
 //! at offset 0, so `sa_family` shifts to offset 1 and is itself a
 //! single byte. `AF_INET6` also differs per platform (macOS 30,
-//! FreeBSD 28, NetBSD 24, OpenBSD 24, Linux 10) — see
+//! FreeBSD 28, NetBSD 24, OpenBSD 24, Linux 10) - see
 //! `bsd::AF_INET6`.
 //!
 //! Everything else (`getifaddrs`/`freeifaddrs` FFI, `Ifaddrs` struct,
@@ -28,13 +28,13 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use super::{InterfaceEntry, InterfaceV4Addr, InterfaceV6Addr, OspfTransportError};
 
 // ---------------------------------------------------------------------------
-// Constants — *BSD/macOS values
+// Constants - *BSD/macOS values
 // ---------------------------------------------------------------------------
 
-/// `AF_INET` — identical on every BSD-flavoured Unix (and Linux).
+/// `AF_INET` - identical on every BSD-flavoured Unix (and Linux).
 const AF_INET: u8 = 2;
 
-/// `AF_INET6` — differs per BSD. macOS/iOS use 30, FreeBSD 28, NetBSD
+/// `AF_INET6` - differs per BSD. macOS/iOS use 30, FreeBSD 28, NetBSD
 /// and OpenBSD 24. We pick the per-target value at compile time so the
 /// family check matches what `getifaddrs` reports.
 #[cfg(target_os = "macos")]
@@ -50,16 +50,16 @@ const AF_INET6: u8 = 24;
 #[cfg(target_os = "dragonfly")]
 const AF_INET6: u8 = 28;
 
-/// `IFF_UP` — administratively up (BSD `<net/if.h>`).
+/// `IFF_UP` - administratively up (BSD `<net/if.h>`).
 const IFF_UP: u32 = 0x1;
-/// `IFF_RUNNING` — carrier present (BSD `<net/if.h>`).
+/// `IFF_RUNNING` - carrier present (BSD `<net/if.h>`).
 const IFF_RUNNING: u32 = 0x40;
 
 // ---------------------------------------------------------------------------
 // FFI
 // ---------------------------------------------------------------------------
 
-/// `struct sockaddr_in` — the BSD layout (4-byte family+len area is
+/// `struct sockaddr_in` - the BSD layout (4-byte family+len area is
 /// shared between Linux and BSD; the only material difference is the
 /// family width, which we read via `read_family` instead of touching
 /// `sin_family` directly).
@@ -72,7 +72,7 @@ struct SockaddrIn {
     sin_zero: [u8; 8],
 }
 
-/// `struct sockaddr_in6` — BSD layout. The address and scope-id fields
+/// `struct sockaddr_in6` - BSD layout. The address and scope-id fields
 /// sit at the same offsets as on Linux (8..24 and 24..28), so the same
 /// struct works for both.
 #[repr(C)]
@@ -85,9 +85,9 @@ struct SockaddrIn6 {
     sin6_scope_id: u32,
 }
 
-/// `struct ifaddrs` (BSD `<ifaddrs.h>`) — only the fields we read. The
+/// `struct ifaddrs` (BSD `<ifaddrs.h>`) - only the fields we read. The
 /// layout matches glibc's, and on BSD `ifa_flags` is `unsigned int`
-/// (u32) — same width as the Linux code assumes.
+/// (u32) - same width as the Linux code assumes.
 #[repr(C)]
 struct Ifaddrs {
     ifa_next: *mut Ifaddrs,
@@ -311,7 +311,7 @@ fn mask_to_prefix_len(mask: [u8; 4]) -> Option<u8> {
 }
 
 /// Enumerate every interface on the system with its IPv4 and IPv6
-/// addresses — same contract as `linux::list_interfaces`.
+/// addresses - same contract as `linux::list_interfaces`.
 pub fn list_interfaces() -> Result<Vec<InterfaceEntry>, OspfTransportError> {
     let mut head: *mut Ifaddrs = std::ptr::null_mut();
     let rc = unsafe { getifaddrs(&mut head) };
@@ -352,7 +352,7 @@ pub fn list_interfaces() -> Result<Vec<InterfaceEntry>, OspfTransportError> {
 }
 
 // ---------------------------------------------------------------------------
-// OSPF raw-socket transport — BSD stub
+// OSPF raw-socket transport - BSD stub
 // ---------------------------------------------------------------------------
 //
 // Raw IPPROTO_OSPF sockets are not implemented on BSD in librouting.
@@ -361,7 +361,7 @@ pub fn list_interfaces() -> Result<Vec<InterfaceEntry>, OspfTransportError> {
 // must feed the protocol's bytes through the router's session API
 // themselves (see docs/OS-INTEGRATION.md).
 
-/// BSD placeholder for the raw `IPPROTO_OSPF` socket — returns
+/// BSD placeholder for the raw `IPPROTO_OSPF` socket - returns
 /// [`OspfTransportError::Unsupported`] from every method.
 pub struct OspfV2Transport {
     _private: (),
@@ -409,7 +409,7 @@ impl OspfV2Transport {
         0
     }
 
-    /// No socket exists behind the stub — the event loop falls back to
+    /// No socket exists behind the stub - the event loop falls back to
     /// its poll-and-sleep shape when registration fails (it never gets
     /// this far: `bind` refuses first).
     pub fn raw_fd(&self) -> std::os::fd::RawFd {
@@ -423,7 +423,7 @@ impl OspfV2Transport {
     }
 }
 
-/// BSD placeholder for the OSPFv3 raw socket — same contract as the
+/// BSD placeholder for the OSPFv3 raw socket - same contract as the
 /// v2 placeholder.
 pub struct OspfV6Transport {
     _private: (),
@@ -472,7 +472,7 @@ impl OspfV6Transport {
         0
     }
 
-    /// No socket exists behind the stub — see the v2 placeholder's.
+    /// No socket exists behind the stub - see the v2 placeholder's.
     pub fn raw_fd(&self) -> std::os::fd::RawFd {
         -1
     }

@@ -4,7 +4,7 @@
 //! BIRD or FRR configuration covering one shape the converter maps
 //! today. The matching `.expected.lr` file is the converter's exact
 //! output, committed to the repository. A new dialect quirk adds a
-//! corpus case (input + expected) instead of a bespoke assertion —
+//! corpus case (input + expected) instead of a bespoke assertion -
 //! the corpus is the regression net.
 //!
 //! Run `LR_CORPUS_UPDATE=1 cargo test -p lr-cli --bin lr-daemon
@@ -95,7 +95,7 @@ fn collect_cases() -> Vec<Case> {
 /// OSPF tables are validated, not warned about); everything else
 /// loads as the default BGP protocol (Babel interface tables are
 /// data the BGP daemon warns about but tolerates). The seed marks
-/// the choice as spelled — an operator picked the set the way the
+/// the choice as spelled - an operator picked the set the way the
 /// harness does, and a spelled set keeps the content inference out
 /// of the loop.
 fn roundtrip(dsl: &str) {
@@ -108,7 +108,7 @@ fn roundtrip(dsl: &str) {
     cfg.protocol_explicit = true;
     // The speaker identity a daemon would hold from its flags: corpus
     // fixtures carry policy, not identity, and `finalize` requires a
-    // router-id for every non-babel engine (a local AS for bgp) —
+    // router-id for every non-babel engine (a local AS for bgp) -
     // the same gates the daemon itself runs at startup.
     if cfg.protocol != "ospf" {
         cfg.local_as = 64512;
@@ -121,7 +121,7 @@ fn roundtrip(dsl: &str) {
 
 /// Normalise line endings to `\n`. The `.expected.lr` files are
 /// committed with LF endings, but Git for Windows checks them out as
-/// CRLF under the default `core.autocrlf=true` — so a string compare
+/// CRLF under the default `core.autocrlf=true` - so a string compare
 /// of the converter's LF output against the file read from disk would
 /// fail on every case even though the line content is identical.
 /// Normalising both sides (and on regen) makes the gate
@@ -177,7 +177,7 @@ fn corpus_translates_without_regression() {
     let cases = collect_cases();
     assert!(
         !cases.is_empty(),
-        "corpus: no .conf files found under {} — the corpus is empty",
+        "corpus: no .conf files found under {} - the corpus is empty",
         corpus_root().display()
     );
     let mut failures = Vec::new();

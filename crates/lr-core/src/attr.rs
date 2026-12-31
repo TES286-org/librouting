@@ -25,7 +25,7 @@ impl AttrTag {
 
 /// A path attribute container. Each protocol populates `tag` and `value`.
 ///
-/// This is the owned, by-value form — the input an [`Attributes::insert`]
+/// This is the owned, by-value form - the input an [`Attributes::insert`]
 /// takes and the output an [`Attributes::remove`] hands back. A stored
 /// attribute is read through the borrowing [`AttributeView`] instead,
 /// which carries the value as a slice of the bag's buffer rather than
@@ -74,14 +74,14 @@ const ENTRY_HEADER: usize = 6;
 
 /// One entry of the bag's encoding, decoded in place: the header fields,
 /// the value as a slice of the buffer, and the offset the next entry
-/// starts at. `None` past the buffer's end — including at a truncated
+/// starts at. `None` past the buffer's end - including at a truncated
 /// header or a length that runs past the end, so no caller-supplied
 /// or fuzzed buffer can make the walk panic.
 struct Entry<'a> {
     flags: u8,
     tag: u8,
     value: &'a [u8],
-    /// The offset just past this entry — where the next one starts.
+    /// The offset just past this entry - where the next one starts.
     next: usize,
 }
 
@@ -133,8 +133,8 @@ fn entry_bytes(a: &Attribute) -> impl Iterator<Item = u8> + '_ {
 /// full table pays one allocation per *distinct* attribute set rather
 /// than one per route.
 ///
-/// The previous shape — a `BTreeMap` of `Attribute` structs, one heap
-/// `Vec` per attribute value — paid one tree node plus six to eight
+/// The previous shape - a `BTreeMap` of `Attribute` structs, one heap
+/// `Vec` per attribute value - paid one tree node plus six to eight
 /// small allocations per set, roughly 700 bytes for the attributes a
 /// typical Internet route carries. The contiguous bag pays one
 /// allocation of the wire content plus six octets per attribute. The
@@ -142,7 +142,7 @@ fn entry_bytes(a: &Attribute) -> impl Iterator<Item = u8> + '_ {
 /// compare once the interning table has not already merged both sides
 /// onto one pointer, the intern content hash is one pass over the
 /// buffer instead of a pointer-chasing walk per attribute, and the
-/// value reads (`get`, `get_u32_be`, …) scan the handful of entries
+/// value reads (`get`, `get_u32_be`, ...) scan the handful of entries
 /// inline rather than descending a tree per lookup.
 ///
 /// Mutating an `Attributes` whose bag is shared with clones copies the
@@ -160,7 +160,7 @@ pub struct Attributes {
 }
 
 /// Two sets are equal when their contents are. The encoding is canonical
-/// — entries sorted by tag, tags unique, lengths fixed-width — so two
+/// -- entries sorted by tag, tags unique, lengths fixed-width - so two
 /// bags of equal content are the same byte sequence, and the comparison
 /// is one pointer check followed by one slice compare. When an
 /// interning table (see [`intern::AttrInternTable`]) has already merged
@@ -171,7 +171,7 @@ impl PartialEq for Attributes {
     }
 }
 
-/// The set as its tag-sorted entries — the same shape the previous
+/// The set as its tag-sorted entries - the same shape the previous
 /// map-based debug print carried, minus the tree noise.
 impl fmt::Debug for Attributes {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -237,7 +237,7 @@ impl Attributes {
         }
     }
 
-    /// The attribute stored under `tag`, borrowed from the bag — no
+    /// The attribute stored under `tag`, borrowed from the bag - no
     /// allocation, no copy of the value.
     pub fn get(&self, tag: AttrTag) -> Option<AttributeView<'_>> {
         let buf = self.inner.as_slice();
@@ -261,16 +261,16 @@ impl Attributes {
     }
 
     /// Read a 4-byte big-endian unsigned integer attribute in place
-    /// — no `Vec<u8>` clone, no allocation. Used by the filter DSL's
+    /// -- no `Vec<u8>` clone, no allocation. Used by the filter DSL's
     /// integer fast paths (LOCAL_PREF / MED): this method reads the 4
     /// bytes directly off the bag's buffer instead of cloning a
     /// `Vec<u8>` per attribute read on the hot path.
     ///
     /// Returns `None` when the tag is absent or the value is not
     /// exactly 4 bytes long (the BGP wire format for LOCAL_PREF and
-    /// MED is always 4 bytes per RFC 4271 §5.1.5 / §4.2.4, so a
+    /// MED is always 4 bytes per RFC 4271 section 5.1.5 / section 4.2.4, so a
     /// length mismatch indicates a malformed attribute and is
-    /// treated as "absent" — the caller's `unwrap_or(0)` default
+    /// treated as "absent" - the caller's `unwrap_or(0)` default
     /// applies).
     pub fn get_u32_be(&self, tag: AttrTag) -> Option<u32> {
         let b: [u8; 4] = self.get(tag)?.value.try_into().ok()?;
@@ -278,16 +278,16 @@ impl Attributes {
     }
 
     /// Read an 8-byte big-endian unsigned integer attribute in place
-    /// — the 64-bit-width sibling of [`Self::get_u32_be`]. Used by
+    /// -- the 64-bit-width sibling of [`Self::get_u32_be`]. Used by
     /// the filter DSL's `babel.router_id` integer fast path: the
-    /// 64-bit Babel Router-ID (RFC 8966 §4.6.8) lives in the
+    /// 64-bit Babel Router-ID (RFC 8966 section 4.6.8) lives in the
     /// `LrBabelRouterId` private path-attribute tag (8-byte
     /// big-endian). Reads the 8 bytes directly off the bag's buffer
-    /// — no allocation.
+    /// -- no allocation.
     ///
     /// Returns `None` when the tag is absent or the value is not
     /// exactly 8 bytes long (a length mismatch indicates a
-    /// malformed attribute and is treated as absent — the caller's
+    /// malformed attribute and is treated as absent - the caller's
     /// `unwrap_or(0)` default applies; the corresponding
     /// `has_*` predicate reports physical presence for the
     /// `defined(babel.router_id)` distinction).
@@ -300,7 +300,7 @@ impl Attributes {
     /// the filter DSL's `bgp.origin` fast path.
     /// Returns `None` when the tag is absent or the value is not
     /// exactly 1 byte long (the BGP wire format for ORIGIN is always
-    /// 1 byte per RFC 4271 §4.2.1 — a longer value is malformed and
+    /// 1 byte per RFC 4271 section 4.2.1 - a longer value is malformed and
     /// read as absent rather than silently truncating to its first
     /// octet).
     pub fn get_u8(&self, tag: AttrTag) -> Option<u8> {
@@ -343,8 +343,8 @@ impl Attributes {
         self.inner.is_empty()
     }
 
-    /// The number of stored attributes. Walks the entries — a handful
-    /// per set — rather than keeping a count header the buffer's other
+    /// The number of stored attributes. Walks the entries - a handful
+    /// per set - rather than keeping a count header the buffer's other
     /// readers would have to step over.
     pub fn len(&self) -> usize {
         let mut n = 0;
@@ -358,7 +358,7 @@ impl Attributes {
 
     /// Report whether two sets share one bag. Interning merges equal
     /// sets onto one shared instance (see [`intern::AttrInternTable`]);
-    /// this is the observation surface for that sharing — a test, an
+    /// this is the observation surface for that sharing - a test, an
     /// example or an embedder can tell a deduplicated table from a
     /// per-route bag without reaching into the type's storage.
     pub fn shares_storage_with(&self, other: &Self) -> bool {
@@ -375,7 +375,7 @@ impl Attributes {
         &self.inner
     }
 
-    /// The shared bag behind the set, mutably — the intern table's
+    /// The shared bag behind the set, mutably - the intern table's
     /// exact-size pass on the canonical instance. Copy-on-write
     /// applies: a bag shared with clones is copied, so the mutation
     /// cannot reach them.
@@ -384,7 +384,7 @@ impl Attributes {
         &mut self.inner
     }
 
-    /// Wrap a shared bag — the intern table's return form.
+    /// Wrap a shared bag - the intern table's return form.
     #[cfg(feature = "std")]
     pub(crate) fn from_bag(bag: Arc<Vec<u8>>) -> Self {
         Self { inner: bag }
@@ -439,7 +439,7 @@ mod tests {
         assert_eq!(attrs, twin);
 
         // Mutating one holder copies the bag, so the other keeps the
-        // value it held — the same observable behaviour a deep clone
+        // value it held - the same observable behaviour a deep clone
         // gives.
         attrs.insert(origin(1));
         assert!(!Arc::ptr_eq(&attrs.inner, &twin.inner));
@@ -454,7 +454,7 @@ mod tests {
         attrs.insert(origin(0));
         let before = Arc::as_ptr(&attrs.inner) as usize;
         // No clone exists, so insert neither copies nor reallocates
-        // the bag — the Arc header address is stable.
+        // the bag - the Arc header address is stable.
         attrs.insert(Attribute {
             tag: AttrTag(2),
             flags: 0x40,
@@ -480,7 +480,7 @@ mod tests {
 
     /// The bag's insert keeps every observable map semantic: same-tag
     /// replaces, iteration is tag-sorted, and a re-insert after removal
-    /// keeps the sorted order — the properties the contiguous encoding
+    /// keeps the sorted order - the properties the contiguous encoding
     /// exists to preserve.
     #[test]
     fn insert_replace_and_iter_walk_the_map_semantics() {
@@ -529,7 +529,7 @@ mod tests {
     }
 
     /// Two sets built in different insertion orders but carrying the
-    /// same content are equal and encode identically — the canonical
+    /// same content are equal and encode identically - the canonical
     /// encoding the interning table and the equality both rely on.
     #[test]
     fn insertion_order_never_reaches_the_encoding() {
@@ -581,7 +581,7 @@ mod tests {
         assert_eq!(Attribute::from(view), rebuilt);
     }
 
-    /// A value length at the extremes — the fixed-width length field
+    /// A value length at the extremes - the fixed-width length field
     /// holds the maximum BGP attribute size and an empty one.
     #[test]
     fn long_and_empty_values_round_trip() {

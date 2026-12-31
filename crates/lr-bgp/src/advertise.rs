@@ -1,23 +1,24 @@
-//! Egress UPDATE generation (RFC 4271 §5 + RFC 4456 §3 + RFC 9234 §4).
+//! Egress UPDATE generation (RFC 4271 section 5 + RFC 4456 section 3 + RFC 9234
+//! section 4).
 //!
 //! [`BgpPeer::advertise`] converts a Loc-RIB route back into a wire UPDATE,
 //! applying the per-neighbor egress rules before encoding:
 //!
 //! | Topology            | AS_PATH            | NEXT_HOP         | LOCAL_PREF | MED / reflection attrs |
 //! |---------------------|--------------------|------------------|------------|------------------------|
-//! | eBGP                | prepend local AS   | next-hop-self*   | stripped   | MED + reflection attrs stripped (§5) |
+//! | eBGP                | prepend local AS   | next-hop-self*   | stripped   | MED + reflection attrs stripped (section 5) |
 //! | route-server client | unchanged          | preserved        | stripped   | MED kept (transparent), reflection attrs stripped |
-//! | confed-external     | AS_CONFED prepend  | next-hop-self*   | injected (RFC 5065 §5.2) | MED kept (§5.2), reflection attrs stripped |
+//! | confed-external     | AS_CONFED prepend  | next-hop-self*   | injected (RFC 5065 section 5.2) | MED kept (section 5.2), reflection attrs stripped |
 //! | iBGP / confed-int   | unchanged          | preserved        | injected (default 100) | kept |
-//! | RR client            | unchanged          | preserved        | preserved  | kept |
+//! | RR client           | unchanged          | preserved        | preserved  | kept |
 //!
 //! MED, ORIGINATOR_ID and CLUSTER_LIST are optional non-transitive
-//! (RFC 4271 §5) and cross no AS boundary toward a plain eBGP peer —
+//! (RFC 4271 section 5) and cross no AS boundary toward a plain eBGP peer -
 //! [`BgpPeer::strip_non_transitive_egress`] applies that strip before
 //! the caller's export policy, so a policy `set_med` still reaches the
 //! wire.
 //!
-//! The well-known communities of RFC 1997 §2 gate the advertisement
+//! The well-known communities of RFC 1997 section 2 gate the advertisement
 //! itself: NO_ADVERTISE withholds the route everywhere, NO_EXPORT
 //! outside the local confederation, NO_EXPORT_SUBCONFED outside the
 //! local member-AS.
@@ -25,7 +26,7 @@
 //! \* `next-hop-self`: rewritten to [`PeerConfig::local_address`] when
 //! configured; otherwise preserved. The per-session
 //! [`PeerConfig::next_hop_policy`] knob widens or narrows the
-//! role-based default — see [`crate::peer::NextHopPolicy`].
+//! role-based default - see [`crate::peer::NextHopPolicy`].
 //!
 //! Route-Reflector reflection (RFC 4456): when advertising to an RR client
 //! the speaker adds its ORIGINATOR_ID (if not present) and prepends its
@@ -54,19 +55,19 @@ use lr_core::rib::Route;
 //
 // [`BgpPeer::advertise_batch_with_originator`] runs the per-route egress
 // transformation once per route and then groups the results: two routes
-// share one RFC 4271 §4.3 UPDATE exactly when the bytes their UPDATE
+// share one RFC 4271 section 4.3 UPDATE exactly when the bytes their UPDATE
 // would carry are identical, which is what the key below captures.
 // ---------------------------------------------------------------------------
 
-/// Which section of the UPDATE carries the NLRI — decided per route by
+/// Which section of the UPDATE carries the NLRI - decided per route by
 /// the family, the negotiated RFC 5549 posture and the next-hop, and
 /// part of the packing key (the attribute section alone does not say).
 #[derive(Clone, Debug)]
 enum EgressForm {
     /// Legacy IPv4 unicast: prefixes in the trailing NLRI field, the
-    /// next-hop in the well-known NEXT_HOP attribute (RFC 4271 §4.3).
+    /// next-hop in the well-known NEXT_HOP attribute (RFC 4271 section 4.3).
     LegacyV4,
-    /// MP_REACH_NLRI (RFC 4760 §3): prefixes inside the attribute,
+    /// MP_REACH_NLRI (RFC 4760 section 3): prefixes inside the attribute,
     /// next-hop encoded per the wire form (the RFC 5549 V4OverV6 twin
     /// included).
     Mp(MpNextHop),
@@ -94,10 +95,10 @@ impl EgressParts {
     /// Bytes every UPDATE pays before its first NLRI entry: the
     /// 16-octet marker, the 2-octet length, the 1-octet type, the
     /// 2-octet withdrawn-routes length and the 2-octet total path
-    /// attribute length (RFC 4271 §4.1, §4.3).
+    /// attribute length (RFC 4271 section 4.1, section 4.3).
     const FIXED_MESSAGE_BYTES: usize = 23;
 
-    /// The attribute section's wire length — the group key's encoded
+    /// The attribute section's wire length - the group key's encoded
     /// bytes, so the packer's arithmetic is exactly what the encoder
     /// will emit.
     fn key_attr_len(&self) -> usize {
@@ -106,12 +107,12 @@ impl EgressParts {
 
     /// The fixed bytes a message of this form pays beyond the
     /// attribute section and the NLRI: the MP_REACH_NLRI attribute's
-    /// own header (flags, type, length) and its fixed value prefix —
+    /// own header (flags, type, length) and its fixed value prefix -
     /// AFI, SAFI, next-hop length, the next-hop itself and the
-    /// reserved octet, five octets plus the next-hop (RFC 4760 §3) —
+    /// reserved octet, five octets plus the next-hop (RFC 4760 section 3) -
     /// for the MP and labelled forms; zero for the legacy form,
     /// whose NLRI rides the trailing section. The attribute header is
-    /// accounted at its 2-octet-length form (RFC 4271 §4.3) — an
+    /// accounted at its 2-octet-length form (RFC 4271 section 4.3) - an
     /// upper bound that never undershoots a small message whose
     /// value would fit the 1-octet form.
     fn fixed_message_overhead(&self) -> usize {
@@ -125,8 +126,8 @@ impl EgressParts {
 
     /// One NLRI entry's wire size under the given framing: the
     /// prefix-length octet plus the prefix octets, the RFC 7911 path
-    /// identifier when Add-Path is active, and — for RFC 8277 labelled
-    /// unicast — the 3-octet-per-label stack ahead of the prefix.
+    /// identifier when Add-Path is active, and - for RFC 8277 labelled
+    /// unicast - the 3-octet-per-label stack ahead of the prefix.
     fn nlri_wire_len(&self, entry: &Nlri, add_path: bool) -> usize {
         let mut size =
             if add_path { 4 } else { 0 } + 1 + (entry.prefix.prefix_len as usize).div_ceil(8);
@@ -140,7 +141,7 @@ impl EgressParts {
 
 /// The batch-packing key: everything an UPDATE would carry besides the
 /// NLRI list itself. Equal keys mean byte-identical UPDATE bodies for
-/// any NLRI list — the receiver cannot tell two packed entries apart
+/// any NLRI list - the receiver cannot tell two packed entries apart
 /// from two messages carrying the same pair.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 struct EgressGroupKey {
@@ -154,7 +155,7 @@ struct EgressGroupKey {
     #[cfg(feature = "labeled_unicast")]
     stack: lr_mpls::LabelStack,
     /// The wire-encoded attribute section, under the encoder's own
-    /// private-tag skip rule — equality here is equality of what the
+    /// private-tag skip rule - equality here is equality of what the
     /// peer receives.
     attrs: Vec<u8>,
 }
@@ -199,7 +200,7 @@ struct EgressGroup {
 }
 
 impl BgpPeer {
-    /// RFC 4760 §8: both speakers advertise the MP address family.
+    /// RFC 4760 section 8: both speakers advertise the MP address family.
     fn multiprotocol_family_active(&self, family: NlriFamily) -> bool {
         self.cfg.mp_families.contains(&family)
             && self
@@ -208,7 +209,7 @@ impl BgpPeer {
                 .any(|cap| cap.as_multiprotocol() == Some((family.afi, family.safi)))
     }
 
-    /// RFC 8950 §4: next-hop encoding does not enable an address family.
+    /// RFC 8950 section 4: next-hop encoding does not enable an address family.
     fn ipv4_over_ipv6_active(&self) -> bool {
         self.extended_next_hop_for(1, 1, 2)
             && self.multiprotocol_family_active(NlriFamily::IPV4_UNICAST)
@@ -216,7 +217,7 @@ impl BgpPeer {
 
     /// Advertise a route to this peer. Applies egress rules, encodes the
     /// UPDATE and appends it to the outbound buffer. Returns `false` (and
-    /// sends nothing) when the route is not advertisable to this peer —
+    /// sends nothing) when the route is not advertisable to this peer -
     /// e.g. an iBGP-learned route to a non-client iBGP peer.
     ///
     /// Equivalent to [`BgpPeer::advertise_with_originator`] with
@@ -224,24 +225,23 @@ impl BgpPeer {
     /// reflecting to an RR-client the ORIGINATOR_ID attribute falls back
     /// to the local speaker's BGP Identifier, and the route is assumed
     /// not to come from an RR client of this speaker. The router
-    /// instance — which knows the source peer's BGP Identifier and
-    /// client flag — should call
+    /// instance - which knows the source peer's BGP Identifier and
+    /// client flag - should call
     /// [`BgpPeer::advertise_with_originator`] instead so the
-    /// ORIGINATOR_ID carries the actual originator per RFC 4456 §8 and
-    /// the §6 reflection rules see the client flag.
+    /// ORIGINATOR_ID carries the actual originator per RFC 4456 section 8 and
+    /// the section 6 reflection rules see the client flag.
     pub fn advertise(&mut self, route: &Route) -> bool {
         self.advertise_with_originator(route, None, false)
     }
 
-    /// Advertise a route to this peer with an explicit ORIGINATOR_ID
-    /// source (RFC 4456 §8) and RR-client origin flag (RFC 4456 §6).
-    /// Like [`BgpPeer::advertise`] but, when reflecting a route to an
-    /// RR-client and the route does not already carry an
-    /// ORIGINATOR_ID, stamps `originator_bgp_id` instead of the local
-    /// speaker's BGP Identifier.
+    /// Advertise a route to this peer with an explicit ORIGINATOR_ID source
+    /// (RFC 4456 section 8) and RR-client origin flag (RFC 4456 section 6).
+    /// Like [`BgpPeer::advertise`] but, when reflecting a route to an RR-client
+    /// and the route does not already carry an ORIGINATOR_ID, stamps
+    /// `originator_bgp_id` instead of the local speaker's BGP Identifier.
     ///
-    /// Per RFC 4456 §8 the ORIGINATOR_ID carries "the BGP Identifier of
-    /// the originator of the route in the local AS" — i.e. the source
+    /// Per RFC 4456 section 8 the ORIGINATOR_ID carries "the BGP Identifier of
+    /// the originator of the route in the local AS" - i.e. the source
     /// router that originated the route into iBGP, NOT the route
     /// reflector's own identifier. The caller (typically the router
     /// instance) is responsible for supplying the source peer's BGP
@@ -250,16 +250,16 @@ impl BgpPeer {
     /// originator and the local BGP Identifier is the correct value).
     ///
     /// `origin_is_rr_client` says the route was learned from a peer
-    /// this speaker configured as an RR client, so RFC 4456 §6 rule 2
+    /// this speaker configured as an RR client, so RFC 4456 section 6 rule 2
     /// applies: the speaker reflects the route to its non-client iBGP
     /// peers as well as its clients.
     ///
     /// When `originator_bgp_id` is `None` the ORIGINATOR_ID falls back to
-    /// the local speaker's BGP Identifier — preserving the historical
+    /// the local speaker's BGP Identifier - preserving the historical
     /// [`BgpPeer::advertise`] behaviour for callers that have not yet
     /// been wired with the source-peer lookup. When the route already
     /// carries an ORIGINATOR_ID the existing value is preserved (RFC
-    /// 4456 §8: "A BGP speaker SHOULD NOT create an ORIGINATOR_ID
+    /// 4456 section 8: "A BGP speaker SHOULD NOT create an ORIGINATOR_ID
     /// attribute if one already exists").
     pub fn advertise_with_originator(
         &mut self,
@@ -275,32 +275,32 @@ impl BgpPeer {
     }
 
     /// Advertise a batch of routes to this peer, packing
-    /// attribute-sharing routes into shared UPDATEs per RFC 4271 §4.3:
+    /// attribute-sharing routes into shared UPDATEs per RFC 4271 section 4.3:
     /// an UPDATE's NLRI field carries a list of prefixes that all share
-    /// the message's path attributes — the shape FRR's announce queue
+    /// the message's path attributes - the shape FRR's announce queue
     /// and BIRD's TX buffer already emit for a table dump. Routes whose
     /// egress attribute sections, address family, next-hop encoding
     /// and (for RFC 8277 labelled unicast) label stack are identical
     /// share one message, and each shared message is filled up to the
-    /// session's message ceiling (RFC 4271 §4.1 4096 octets, RFC 8654
-    /// §3 65535 with Extended Message) before the next one opens.
+    /// session's message ceiling (RFC 4271 section 4.1 4096 octets, RFC 8654
+    /// section 3 65535 with Extended Message) before the next one opens.
     ///
     /// Every route still runs the full [`Self::advertise`] egress
-    /// pipeline individually — gates, per-role attribute transforms,
-    /// RFC 7911 path identifiers — so a mixed batch produces exactly
+    /// pipeline individually - gates, per-role attribute transforms,
+    /// RFC 7911 path identifiers - so a mixed batch produces exactly
     /// the wire content the per-route calls would, minus the redundant
     /// per-message headers.
     ///
-    /// `originator_of` supplies the RFC 4456 §8 ORIGINATOR_ID source
-    /// and §6 RR-client origin flag per route (the same inputs
+    /// `originator_of` supplies the RFC 4456 section 8 ORIGINATOR_ID source
+    /// and section 6 RR-client origin flag per route (the same inputs
     /// [`BgpPeer::advertise_with_originator`] takes), so a dump that
     /// mixes source sessions still stamps each route's real
     /// originator.
     ///
     /// Returns the indices into `routes` whose advertisement went out.
-    /// A route gated out of egress — iBGP split horizon, the RFC 9234
-    /// §5 OTC role rule, RFC 8326 LLGR, the RFC 1997 §2
-    /// communities, no usable next-hop for the family — is not
+    /// A route gated out of egress - iBGP split horizon, the RFC 9234
+    /// section 5 OTC role rule, RFC 8326 LLGR, the RFC 1997 section 2
+    /// communities, no usable next-hop for the family - is not
     /// returned, and neither is a route whose UPDATE the codec refuses,
     /// so the caller records Adj-RIB-Out state for exactly the subset
     /// that reached the wire.
@@ -400,14 +400,14 @@ impl BgpPeer {
         }
         let topo = self.cfg.compute_topology();
 
-        // iBGP split-horizon (RFC 4271 §10) with the RFC 4456 §6
+        // iBGP split-horizon (RFC 4271 section 10) with the RFC 4456 section 6
         // reflection carve-outs. A route learned from an iBGP peer is
         // re-advertised to another iBGP peer only when THIS speaker is
         // configured as a route reflector AND either the target is an
-        // RR client (§6 rule 1: non-client origins reflect to all
-        // clients) or the route was learned FROM a client (§6 rule 2:
+        // RR client (section 6 rule 1: non-client origins reflect to all
+        // clients) or the route was learned FROM a client (section 6 rule 2:
         // client origins reflect to every iBGP peer, clients and
-        // non-clients alike). A non-reflector never reflects — the old
+        // non-clients alike). A non-reflector never reflects - the old
         // gate keyed only on the target's `rr_client` flag, so a
         // non-RR speaker forwarded iBGP routes to a peer merely
         // labelled `route_reflector_client` and, because the stamp
@@ -423,17 +423,17 @@ impl BgpPeer {
             return None;
         }
 
-        // OTC (RFC 9234 §5 egress rule 2): a route that already carries an
-        // OTC attribute MUST NOT be propagated to Providers, Peers, or
-        // RSes — it may go only to Customers and RS-clients. The rule is
-        // stated relative to a configured role (§4), so a session with no
-        // role passes the route through with its OTC intact; the withhold
-        // only fires when `topo.otc` names one of the upstream roles.
-        // Each withhold is counted on the peer for the once-per-session
-        // notice the router surfaces.
+        // OTC (RFC 9234 section 5 egress rule 2): a route that already carries
+        // an OTC attribute MUST NOT be propagated to Providers, Peers, or RSes
+        // - it may go only to Customers and RS-clients. The rule is stated
+        // relative to a configured role (section 4), so a session with no role
+        // passes the route through with its OTC intact; the withhold only fires
+        // when `topo.otc` names one of the upstream roles. Each withhold is
+        // counted on the peer for the once-per-session notice the router
+        // surfaces.
         //
-        // §5's final paragraph scopes both egress rules to the
-        // unicast IPv4/IPv6 families — BIRD gates the same way
+        // section 5's final paragraph scopes both egress rules to the
+        // unicast IPv4/IPv6 families - BIRD gates the same way
         // (`bgp_channel_is_role_applicable`) and so does FRR
         // (`bgp_check_role_applicability`). A labelled-unicast or
         // multicast route never trips the withhold, whatever its
@@ -450,7 +450,7 @@ impl BgpPeer {
             self.otc_withheld += 1;
             return None;
         }
-        // RFC 9234 §5 egress rule 1: a route advertised to a Customer,
+        // RFC 9234 section 5 egress rule 1: a route advertised to a Customer,
         // a Peer, or an RS-Client (when this speaker is the RS) that
         // does not carry OTC yet is tagged with the local AS, so every
         // speaker downstream of the marking point keeps it inside the
@@ -458,7 +458,7 @@ impl BgpPeer {
         // peer: Provider = the peer is our customer, Peer = a peer,
         // RouteServer = the peer is our RS client.
         //
-        // The value follows §5's confederation clause: an OTC added on
+        // The value follows section 5's confederation clause: an OTC added on
         // egress from the AS Confederation carries the Confederation
         // Identifier, never a Member-AS number. The marking point at
         // that boundary is a plain eBGP session, so a confederation
@@ -492,15 +492,15 @@ impl BgpPeer {
             ));
         }
 
-        // RFC 9494 §4.3: a long-lived stale route (LLGR_STALE) must not be
-        // advertised to a neighbor that did not advertise the LLGR
+        // RFC 9494 section 4.3: a long-lived stale route (LLGR_STALE) must not
+        // be advertised to a neighbor that did not advertise the LLGR
         // capability. The community itself is passed through untouched for
-        // neighbors that did — §4.3 forbids stripping LLGR_STALE.
+        // neighbors that did - section 4.3 forbids stripping LLGR_STALE.
         if attrs.has_community(Community::LLGR_STALE) && !self.llgr_negotiated() {
             return None;
         }
 
-        // --- Well-known communities (RFC 1997 §2) ---
+        // --- Well-known communities (RFC 1997 section 2) ---
         // NO_ADVERTISE withholds the route from every peer. NO_EXPORT
         // withholds it outside the local confederation: a plain eBGP peer
         // or a route-server client, but never a confederation member.
@@ -523,36 +523,37 @@ impl BgpPeer {
 
         // Exchange plane (feature `exchange-plane`): attach the
         // record-set attribute (or forward the received type-251
-        // forwarding material) after every early-return egress gate —
+        // forwarding material) after every early-return egress gate -
         // only UPDATEs that actually go out carry records, and
-        // withdrawals/EoR never do (design §4: attached to NLRI-carrying
+        // withdrawals/EoR never do (design section 4: attached to NLRI-carrying
         // UPDATEs).
         #[cfg(feature = "exchange-plane")]
         self.attach_exchange_plane(&mut attrs, route);
 
         // --- AS_PATH ---
-        // RFC 5065 §4.1 governs confederation egress:
+        // RFC 5065 section 4.1 governs confederation egress:
         //  (b) to a peer in another Member-AS (ConfederationExternal) the
         //      local AS is prepended as an AS_CONFED_SEQUENCE;
         //  (c)(1) to a peer outside the confederation every AS_CONFED_*
-        //      segment is stripped first, and the confederation identifier
-        //      (RFC 5065 §4) — not the private Member-AS — is prepended as
-        //      an AS_SEQUENCE.
-        // A route-server client keeps the AS_PATH untouched (RFC 7947 §2.1).
+        //      segment is stripped first, and the confederation identifier (RFC
+        //      5065 section 4) - not the private Member-AS - is prepended as an
+        //      AS_SEQUENCE.
+        // A route-server client keeps the AS_PATH untouched (RFC 7947 section
+        // 2.1).
         let mut as_path = attrs.as_path().unwrap_or_default();
         if topo.role.prepends_as_path() && !topo.rs_client {
             match topo.role {
                 PeerRole::ConfederationExternal => {
-                    // §4.1(b): record the local sub-AS in a confed segment
-                    // that is invisible outside the confederation.
+                    // section 4.1(b): record the local sub-AS in a confed
+                    // segment that is invisible outside the confederation.
                     as_path.prepend_confed(self.cfg.local_as);
                 }
                 PeerRole::Ebgp => {
                     if let Some(confed) = &self.cfg.confederation {
-                        // §4.1(c)(1): confederation-private segments must
-                        // not leak past the confederation boundary.
+                        // section 4.1(c)(1): confederation-private segments
+                        // must not leak past the confederation boundary.
                         as_path.strip_confed();
-                        // §4: announce the confederation identifier.
+                        // section 4: announce the confederation identifier.
                         let external = confed.external_as().unwrap_or(self.cfg.local_as.0);
                         as_path.prepend(lr_core::addr::Asn(external));
                     } else {
@@ -567,12 +568,12 @@ impl BgpPeer {
         }
         attrs.remove(AttrType::AsPath);
         attrs.remove(AttrType::As4Path);
-        // RFC 6793 §4.1/§4.2.2: the wire width follows the session's
-        // negotiated four-octet-AS state (computed at the OPEN
-        // exchange), not the configured knob. A four-octet-capable
-        // speaker paired with a two-octet-only peer downgrades to the
-        // 2-byte encoding — the OLD speaker cannot parse a 4-byte
-        // AS_PATH, and the previous knob-driven choice sent it anyway.
+        // RFC 6793 section 4.1/section 4.2.2: the wire width follows the
+        // session's negotiated four-octet-AS state (computed at the OPEN
+        // exchange), not the configured knob. A four-octet-capable speaker
+        // paired with a two-octet-only peer downgrades to the 2-byte encoding -
+        // the OLD speaker cannot parse a 4-byte AS_PATH, and the previous
+        // knob-driven choice sent it anyway.
         let negotiated_asn4 = self.codec.asn4_active();
         attrs.insert(PathAttribute::new(
             PathAttrFlags::new().set_transitive(true),
@@ -584,7 +585,7 @@ impl BgpPeer {
             },
         ));
         if !negotiated_asn4 && !as_path.all_mappable() {
-            // RFC 6793 §4.2.2: toward an OLD speaker the AS4_PATH
+            // RFC 6793 section 4.2.2: toward an OLD speaker the AS4_PATH
             // carries the four-octet AS numbers the 2-byte AS_PATH
             // represents as AS_TRANS. It is sent exactly when the
             // path is not fully mappable, with the AS_CONFED_*
@@ -599,19 +600,19 @@ impl BgpPeer {
             }
         }
 
-        // --- AGGREGATOR (RFC 6793 §4.1/§4.2.2) ---
+        // --- AGGREGATOR (RFC 6793 section 4.1/section 4.2.2) ---
         // The bag carries the aggregating node once, as the canonical
         // four-octet AGGREGATOR (the ingress normalization and the
         // local aggregate origination both store that form). Egress
         // renders it at the session's AS width:
         //  - NEW speaker: the four-octet AGGREGATOR body; the
         //    AS4_AGGREGATOR is never carried between NEW speakers
-        //    (§4.1).
+        //    (section 4.1).
         //  - OLD speaker, mappable AS: the two-octet body, and the
-        //    AS4_AGGREGATOR MUST NOT be sent (§4.2.2).
+        //    AS4_AGGREGATOR MUST NOT be sent (section 4.2.2).
         //  - OLD speaker, non-mappable AS: the two-octet body with
         //    AS_TRANS plus the AS4_AGGREGATOR carrying the
-        //    four-octet value (§4.2.2).
+        //    four-octet value (section 4.2.2).
         attrs.remove(AttrType::As4Aggregator);
         if let Some(agg) = attrs.aggregator() {
             attrs.remove(AttrType::Aggregator);
@@ -648,13 +649,13 @@ impl BgpPeer {
         }
 
         // --- LOCAL_PREF: iBGP and the confederation interior
-        // (RFC 4271 §5.1.4 / §9.1.2.2, RFC 5065 §5.2) ---
-        // LOCAL_PREF is well-known discretionary → optional bit MUST be 0.
+        // (RFC 4271 section 5.1.4 / section 9.1.2.2, RFC 5065 section 5.2) ---
+        // LOCAL_PREF is well-known discretionary -> optional bit MUST be 0.
         // Peers such as BIRD/FRR validate well-known attribute flags and
-        // reset the session on a malformed optional bit. RFC 5065 §5.2
+        // reset the session on a malformed optional bit. RFC 5065 section 5.2
         // lifts the restriction against sending LOCAL_PREF to a peer in
         // a neighboring member AS of the same confederation, so the
-        // attribute crosses that boundary too — the confederation-wide
+        // attribute crosses that boundary too - the confederation-wide
         // metric propagates instead of degrading to per-member-AS
         // preferences the moment a route crosses a member-AS line.
         if matches!(
@@ -671,13 +672,13 @@ impl BgpPeer {
         } else {
             attrs.remove(AttrType::LocalPref);
         }
-        // RFC 4271 §5: the optional non-transitive reflection
+        // RFC 4271 section 5: the optional non-transitive reflection
         // attributes cross no AS boundary. BIRD's
         // `bgp_export_originator_id` / `bgp_export_cluster_list`
         // unset both toward every peer outside the local member-AS;
         // FRR's `subgroup_announce_check` clears them on every
-        // non-iBGP→iBGP direction. A route-server client keeps
-        // nothing either — RFC 7947 §2.5 transparency covers
+        // non-iBGP->iBGP direction. A route-server client keeps
+        // nothing either - RFC 7947 section 2.5 transparency covers
         // AS_PATH / NEXT_HOP / MED, not the reflection attributes
         // of a member-AS the client is not part of.
         if !matches!(topo.role, PeerRole::Ibgp | PeerRole::ConfederationInternal) {
@@ -733,8 +734,8 @@ impl BgpPeer {
                     // IPv4 NLRI + IPv6 local source without ENH: leave the
                     // route's IPv4 next-hop intact (or skip if none).
                     (lr_core::addr::IpAddr::V6(_), NlriFamily::IPV4_UNICAST, false) => {}
-                    // IPv6 NLRI with an IPv4 local source: an IPv4 next-hop
-                    // is invalid for AFI=2 MP_REACH (RFC 4760 §3 requires
+                    // IPv6 NLRI with an IPv4 local source: an IPv4 next-hop is
+                    // invalid for AFI=2 MP_REACH (RFC 4760 section 3 requires
                     // 16/32-byte next-hops), so keep the route's original
                     // next-hop instead of rewriting it to the IPv4 source.
                     (lr_core::addr::IpAddr::V4(_), NlriFamily::IPV6_UNICAST, _) => {}
@@ -748,10 +749,10 @@ impl BgpPeer {
         } else if next_hop.is_none() && route.origin.proto == 2 {
             // Locally originated route (proto 2) advertised to an
             // internal peer: egress preserves the route's NEXT_HOP
-            // (RFC 4271 §10), but a route with none would leave the
-            // UPDATE without the mandatory NEXT_HOP attribute (§6.3)
+            // (RFC 4271 section 10), but a route with none would leave the
+            // UPDATE without the mandatory NEXT_HOP attribute (section 6.3)
             // and the peer would discard it. Synthesize our own
-            // address — §5.1.3's "address of the router that should
+            // address - section 5.1.3's "address of the router that should
             // be used as the next hop" for self-originated routes.
             if let Some(local) = self.cfg.local_address {
                 match (local, route.key.family) {
@@ -770,11 +771,11 @@ impl BgpPeer {
 
         // --- Link-Local Next Hop (draft-ietf-idr-linklocal-capability-06) ---
         // A link-local-only next hop may cross only a directly attached
-        // session — either one that negotiated the capability (§4, the
+        // session - either one that negotiated the capability (section 4, the
         // draft's opt-in for a non-link-local transport), or one whose
-        // transport is itself link-local (RFC 2545 §3, where the peer is
+        // transport is itself link-local (RFC 2545 section 3, where the peer is
         // by definition on the same link and the fe80:: next-hop is
-        // resolvable without any capability — the form BIRD and FRR
+        // resolvable without any capability - the form BIRD and FRR
         // both accept on fe80:: sessions). A route reflector must
         // rewrite it to its own address for clients that are not
         // provably on the originator's segment; without an interface
@@ -795,18 +796,18 @@ impl BgpPeer {
             }
         }
 
-        // --- Route-Reflector reflection attributes (RFC 4456 §8) ---
+        // --- Route-Reflector reflection attributes (RFC 4456 section 8) ---
         // ORIGINATOR_ID and CLUSTER_LIST are optional non-transitive
-        // (RFC 4456 §5): optional=1, transitive=0 → 0x80.
+        // (RFC 4456 section 5): optional=1, transitive=0 -> 0x80.
         //
         // Gating: `route_reflector.enabled` says *this speaker* is
-        // itself a route reflector — a non-reflector never stamps
-        // (RFC 4456 §3 makes reflection a per-speaker behaviour; no
+        // itself a route reflector - a non-reflector never stamps
+        // (RFC 4456 section 3 makes reflection a per-speaker behaviour; no
         // cluster is defined for a non-reflector). Within a reflector,
         // the attributes ride every REFLECTED UPDATE: to a client
-        // (§6 rules 1 and 2), and — the case the old gate missed — to
-        // a NON-client iBGP peer receiving a client's route (§6 rule
-        // 2), where §8's "When an RR reflects a route, it MUST
+        // (section 6 rules 1 and 2), and - the case the old gate missed - to
+        // a NON-client iBGP peer receiving a client's route (section 6 rule
+        // 2), where section 8's "When an RR reflects a route, it MUST
         // prepend the local CLUSTER_ID to the CLUSTER_LIST" is the
         // downstream clusters' loop-detection input. An eBGP-learned
         // or locally-originated route to a non-client is a plain
@@ -819,8 +820,8 @@ impl BgpPeer {
                 .cfg
                 .route_reflector
                 .effective_cluster_id(self.cfg.local_bgp_id);
-            // ORIGINATOR_ID (RFC 4456 §8): the BGP Identifier of the
-            // originator of the route in the local AS — i.e. the source
+            // ORIGINATOR_ID (RFC 4456 section 8): the BGP Identifier of the
+            // originator of the route in the local AS - i.e. the source
             // router that originated the route into iBGP, NOT the
             // route reflector's own identifier. `originator_bgp_id`
             // (passed by the router instance, which tracks the source
@@ -829,7 +830,7 @@ impl BgpPeer {
             // speaker's BGP Identifier (the historical behaviour, and
             // the correct value for a locally-originated route where
             // the local speaker is itself the originator). An existing
-            // ORIGINATOR_ID is preserved verbatim — RFC 4456 §8: "A
+            // ORIGINATOR_ID is preserved verbatim - RFC 4456 section 8: "A
             // BGP speaker SHOULD NOT create an ORIGINATOR_ID attribute
             // if one already exists".
             if attrs.get(AttrType::OriginatorId).is_none() {
@@ -864,15 +865,14 @@ impl BgpPeer {
             ));
         }
 
-        // --- NLRI form ---
-        // Which section of the UPDATE carries this family decides what
-        // the message looks like and which routes may share it: legacy
-        // IPv4 puts the prefixes in the trailing NLRI field, every other
-        // family packs them inside MP_REACH_NLRI (RFC 4760 §3), and
-        // RFC 8277 labelled unicast embeds the label stack ahead of each
-        // prefix. The stale MP_REACH/MP_UNREACH of a previous family form
-        // never rides along (RFC 4760 §3/§4): a peer would otherwise
-        // receive foreign-family NLRI in the same UPDATE.
+        // --- NLRI form --- Which section of the UPDATE carries this family
+        // decides what the message looks like and which routes may share it:
+        // legacy IPv4 puts the prefixes in the trailing NLRI field, every other
+        // family packs them inside MP_REACH_NLRI (RFC 4760 section 3), and RFC
+        // 8277 labelled unicast embeds the label stack ahead of each prefix.
+        // The stale MP_REACH/MP_UNREACH of a previous family form never rides
+        // along (RFC 4760 section 3/section 4): a peer would otherwise receive
+        // foreign-family NLRI in the same UPDATE.
         let family = route.key.family;
         attrs.remove(AttrType::MpReachNlri);
         attrs.remove(AttrType::MpUnreachNlri);
@@ -884,7 +884,7 @@ impl BgpPeer {
             // private `LrMplsLabelStack` attribute (set by the FSM on
             // receive or by `originate_labeled` on the local side).
             // Skip advertisement when the route carries no label stack
-            // — a label-less labelled route is a consistency
+            // - a label-less labelled route is a consistency
             // violation, not something to send on the wire.
             let stack = attrs.label_stack()?;
             let nh = match next_hop {
@@ -920,7 +920,7 @@ impl BgpPeer {
             // ENH negotiated, so MP_REACH is the interoperable form.
             // The guard above narrows `next_hop` to
             // `Some(IpAddr::V6(_))`; `let`-`else` makes the proof
-            // local at the type level — no inline `match` whose `_`
+            // local at the type level - no inline `match` whose `_`
             // arm can rot if the guard is ever refactored.
             let Some(lr_core::addr::IpAddr::V6(b)) = next_hop else {
                 unreachable!("the guard narrowed next_hop to Some(V6)");
@@ -928,13 +928,13 @@ impl BgpPeer {
             attrs.remove(AttrType::NextHop);
             EgressForm::Mp(MpNextHop::V4OverV6(b))
         } else if family == NlriFamily::IPV4_UNICAST {
-            // RFC 4271 §5.1.3: NEXT_HOP is four octets for IPv4 NLRI.
+            // RFC 4271 section 5.1.3: NEXT_HOP is four octets for IPv4 NLRI.
             // A 16-octet IPv6 next-hop is legal only with RFC 5549 /
-            // RFC 8950 Extended Next-Hop (1,1,2) negotiated — that case
+            // RFC 8950 Extended Next-Hop (1,1,2) negotiated - that case
             // took the MP_REACH branch above. Without it we must not
             // emit a 16-octet well-known NEXT_HOP (BIRD and FRR reject
             // it), nor an UPDATE with no NEXT_HOP at all (RFC 4271
-            // §6.3). Withhold the route; the caller then skips the
+            // section 6.3). Withhold the route; the caller then skips the
             // Adj-RIB-Out entry.
             match next_hop {
                 Some(lr_core::addr::IpAddr::V4(b)) => {
@@ -969,7 +969,7 @@ impl BgpPeer {
     /// Build and queue the UPDATE one egress group produces for
     /// `nlri`: the transformed attribute section plus the packed NLRI
     /// in the form the family dictates. Returns whether the codec
-    /// accepted the message — the caller records Adj-RIB-Out state
+    /// accepted the message - the caller records Adj-RIB-Out state
     /// only on success, so a refused message must not be mistaken for
     /// an advertisement.
     fn send_egress_update(&mut self, parts: &EgressParts, nlri: &[Nlri]) -> bool {
@@ -1015,19 +1015,19 @@ impl BgpPeer {
     }
 
     /// Strip the optional non-transitive attributes a route may not
-    /// carry across an AS boundary (RFC 4271 §5) — the egress half of
+    /// carry across an AS boundary (RFC 4271 section 5) - the egress half of
     /// the attribute rules [`BgpPeer::advertise`] applies:
     ///
     /// * MULTI_EXIT_DISC toward a plain eBGP peer, unless the route is
-    ///   locally originated (`RouteOrigin::proto == 2` — the MED a local
+    ///   locally originated (`RouteOrigin::proto == 2` - the MED a local
     ///   policy or a redistribute metric produced is this speaker's
     ///   own value, not a neighbour's).
     /// * ORIGINATOR_ID and CLUSTER_LIST toward every peer outside the
-    ///   local member-AS (RFC 4456 §5; kept toward iBGP and
-    ///   confederation-internal peers — the attributes stay inside
+    ///   local member-AS (RFC 4456 section 5; kept toward iBGP and
+    ///   confederation-internal peers - the attributes stay inside
     ///   the member-AS the reflection is defined for).
     /// * the non-transitive entries of the EXTENDED_COMMUNITIES
-    ///   attribute (RFC 4360 §6: a non-transitive extended community
+    ///   attribute (RFC 4360 section 6: a non-transitive extended community
     ///   is removed before crossing the AS boundary, but not when
     ///   crossing a confederation boundary). BIRD's
     ///   `bgp_export_ext_community` runs the same filter for
@@ -1035,31 +1035,31 @@ impl BgpPeer {
     ///   for every eBGP peer including locally originated routes.
     ///   When the filtered set comes back empty the attribute is
     ///   removed.
-    /// * AIGP toward a plain eBGP peer (RFC 7311 §3.3: AIGP_SESSION
+    /// * AIGP toward a plain eBGP peer (RFC 7311 section 3.3: AIGP_SESSION
     ///   defaults to disabled on every eBGP session outside the
     ///   local administrative domain, and the attribute MUST NOT be
     ///   sent where it is disabled). There is no per-session AIGP
-    ///   knob, so the default is the whole policy — FRR strips the
+    ///   knob, so the default is the whole policy - FRR strips the
     ///   same way unless the operator sets `neighbor X aigp`. iBGP
-    ///   and confederation sessions keep the attribute (§3.3
+    ///   and confederation sessions keep the attribute (section 3.3
     ///   defaults those to enabled).
     ///
-    /// A route-server client keeps its MED (RFC 7947 §2.5 transparent
+    /// A route-server client keeps its MED (RFC 7947 section 2.5 transparent
     /// exchange, as BIRD's `bgp_update_attrs` keeps it); a
-    /// confederation peer keeps it under the RFC 5065 §5.2 exception,
+    /// confederation peer keeps it under the RFC 5065 section 5.2 exception,
     /// while a plain eBGP peer loses it as FRR's `bgp_attr_adjust`
     /// does.
     ///
     /// Run this **before** the caller's export policy applies its sets:
     /// a route-map `set_med` toward an eBGP peer then reaches the wire,
-    /// which is FRR's ordering ("Remove MED if its an EBGP peer — will
+    /// which is FRR's ordering ("Remove MED if its an EBGP peer - will
     /// get overwritten by route-maps"). The daemon's egress pipeline
     /// calls this on every candidate before the hook chain; embedders
     /// driving [`BgpPeer::advertise`] directly with their own policy run
     /// it at the equivalent position.
     pub fn strip_non_transitive_egress(&self, route: &mut Route) {
         let topo = self.cfg.compute_topology();
-        // RFC 7311 §3.3: the AIGP attribute MUST NOT be sent on an
+        // RFC 7311 section 3.3: the AIGP attribute MUST NOT be sent on an
         // eBGP session where AIGP_SESSION is disabled, and every
         // plain eBGP session defaults to disabled (FRR's
         // `AIGP_TRANSMIT_ALLOWED` without `neighbor X aigp`). The
@@ -1108,7 +1108,7 @@ impl BgpPeer {
         }
     }
 
-    /// True when the well-known communities of RFC 1997 §2 permit
+    /// True when the well-known communities of RFC 1997 section 2 permit
     /// advertising `route` toward this peer: NO_ADVERTISE withholds the
     /// route everywhere, NO_EXPORT outside the local confederation,
     /// NO_EXPORT_SUBCONFED outside the local member-AS. The egress
@@ -1117,7 +1117,7 @@ impl BgpPeer {
     /// withdrawn, not merely skipped; `advertise` re-checks it as the
     /// choke point for callers that bypass the pipeline.
     ///
-    /// Reads the raw COMMUNITIES attribute — no typed-view conversion,
+    /// Reads the raw COMMUNITIES attribute - no typed-view conversion,
     /// since the desired-set consults this once per candidate per
     /// re-selection.
     pub fn community_egress_permits(&self, route: &Route) -> bool {
@@ -1166,7 +1166,7 @@ impl BgpPeer {
         }
         let mut update = Update::new();
 
-        // RFC 8277 §2.4 labelled-unicast withdrawals go through the
+        // RFC 8277 section 2.4 labelled-unicast withdrawals go through the
         // labelled MP_UNREACH encoder. Their NLRI carries a 3-octet
         // Compatibility field in place of the label stack, so no label
         // needs to be synthesised: only the prefix and path identifier
@@ -1218,18 +1218,18 @@ impl BgpPeer {
         self.send_msg(&BgpMessage::Update(update));
     }
 
-    /// Send the IPv4 unicast End-of-RIB marker (RFC 4724 §2).
+    /// Send the IPv4 unicast End-of-RIB marker (RFC 4724 section 2).
     pub fn send_end_of_rib(&mut self) {
         self.send_end_of_rib_for(NlriFamily::IPV4_UNICAST);
     }
 
     /// Queue the End-of-RIB marker for an active family after its
-    /// initial table dump (RFC 4724 §§2 and 4). IPv4 unicast uses
+    /// initial table dump (RFC 4724 section section 2 and 4). IPv4 unicast uses
     /// an empty UPDATE. Other families use an empty MP_UNREACH_NLRI.
     /// The session must be Established and MP families must be
     /// configured locally and advertised in the peer's OPEN.
-    /// Sending the marker also closes the family's §4.1 recovery
-    /// window — the re-advertisement finished, so a re-established
+    /// Sending the marker also closes the family's section 4.1 recovery
+    /// window - the re-advertisement finished, so a re-established
     /// session no longer carries the R bit.
     pub fn send_end_of_rib_for(&mut self, family: NlriFamily) {
         if !self.is_established() || !self.update_family_active(family) {
@@ -1247,15 +1247,15 @@ impl BgpPeer {
         self.send_msg(&BgpMessage::Update(update));
     }
 
-    /// Advertise BGP-LS NLRIs to this peer (RFC 7752 §3
+    /// Advertise BGP-LS NLRIs to this peer (RFC 7752 section 3
     /// daemon wiring). The BGP-LS address family (AFI=16388, SAFI=71)
-    /// carries opaque NLRI bytes — not the IP-prefix NLRIs the standard
-    /// `advertise()` path consumes — so this method bypasses the
+    /// carries opaque NLRI bytes - not the IP-prefix NLRIs the standard
+    /// `advertise()` path consumes - so this method bypasses the
     /// `Route`/`RouteKey` model and assembles the MP_REACH_NLRI
     /// attribute bytes directly from each `BgpLsNlri::encode()`.
     ///
-    /// The UPDATE carries the attributes RFC 4760 §3 makes mandatory
-    /// for any message that carries MP_REACH_NLRI — `ORIGIN` (IGP:
+    /// The UPDATE carries the attributes RFC 4760 section 3 makes mandatory
+    /// for any message that carries MP_REACH_NLRI - `ORIGIN` (IGP:
     /// BGP-LS routes are locally originated from the IGP), an
     /// `AS_PATH` shaped by the session role (empty toward an iBGP
     /// peer, the local AS prepended toward an eBGP peer, the
@@ -1263,20 +1263,19 @@ impl BgpPeer {
     /// iBGP exchange. A receiver enforces exactly this: this
     /// crate's `update_error` validator, FRR's `bgp_attr_check` and
     /// BIRD's `bgp_decode_attrs` all treat an MP_REACH without
-    /// `ORIGIN`/`AS_PATH` as withdraw per RFC 7606 §3d, so an UPDATE
+    /// `ORIGIN`/`AS_PATH` as withdraw per RFC 7606 section 3d, so an UPDATE
     /// assembled without them is discarded by every real peer. No
     /// `NEXT_HOP` attribute applies: the BGP-LS specification does
     /// not define a next-hop, so the MP_REACH_NLRI next-hop field
     /// carries a zero length (the form BIRD's `bgp_ls` channel and
     /// FRR's `bgp_ls.c` accept).
     ///
-    /// The NLRI set is fragmented into as many UPDATEs as the
-    /// negotiated message ceiling (RFC 4271 §4.1, RFC 8654 §3 when
-    /// Extended Message is active) needs — never truncated, never
-    /// silently lost. Returns `false` (and sends nothing) when the
-    /// session is not established, did not negotiate the BGP-LS
-    /// family in OPEN, or one NLRI alone cannot fit a maximum-size
-    /// message. Returns the encoder result otherwise: `false`
+    /// The NLRI set is fragmented into as many UPDATEs as the negotiated
+    /// message ceiling (RFC 4271 section 4.1, RFC 8654 section 3 when Extended
+    /// Message is active) needs - never truncated, never silently lost. Returns
+    /// `false` (and sends nothing) when the session is not established, did not
+    /// negotiate the BGP-LS family in OPEN, or one NLRI alone cannot fit a
+    /// maximum-size message. Returns the encoder result otherwise: `false`
     /// without a partial send when an UPDATE fails to encode.
     #[cfg(feature = "bgp_ls")]
     pub fn advertise_bgpls(&mut self, added: &[crate::path::bgp_ls::BgpLsNlri]) -> bool {
@@ -1290,9 +1289,9 @@ impl BgpPeer {
         self.send_bgpls_updates(BgplsEgressKind::Reach, added, &mandatory, None)
     }
 
-    /// Withdraw BGP-LS NLRIs from this peer (RFC 7752 §3
+    /// Withdraw BGP-LS NLRIs from this peer (RFC 7752 section 3
     /// daemon wiring). Mirror of [`advertise_bgpls`] for the
-    /// MP_UNREACH_NLRI path — an RFC 4760 §4 withdrawal carries no
+    /// MP_UNREACH_NLRI path - an RFC 4760 section 4 withdrawal carries no
     /// mandatory attributes, so the UPDATE holds only the
     /// MP_UNREACH_NLRI attribute. Like [`advertise_bgpls`] the NLRI
     /// set is fragmented to the negotiated message ceiling and the
@@ -1310,16 +1309,16 @@ impl BgpPeer {
         self.send_bgpls_updates(BgplsEgressKind::Unreach, removed, &[], None)
     }
 
-    /// Advertise BGP-LS NLRIs with a BGP-LS Attribute (RFC 7752 §3.3 +
-    /// RFC 9514 §7-§8). Like [`advertise_bgpls`] but the UPDATE also
+    /// Advertise BGP-LS NLRIs with a BGP-LS Attribute (RFC 7752 section 3.3 +
+    /// RFC 9514 sections 7-8). Like [`advertise_bgpls`] but the UPDATE also
     /// carries the BGP-LS Attribute (path attribute type 29) so the
-    /// receiver learns the link-state metadata for each NLRI — e.g.
+    /// receiver learns the link-state metadata for each NLRI - e.g.
     /// the SRv6 Endpoint Behavior TLV that must accompany a
-    /// projected SRv6 SID NLRI per RFC 9514 §7.1.
+    /// projected SRv6 SID NLRI per RFC 9514 section 7.1.
     ///
-    /// The attribute is optional + non-transitive (RFC 7752 §3.3).
+    /// The attribute is optional + non-transitive (RFC 7752 section 3.3).
     /// A single `attr` value is attached to every NLRI in `added`
-    /// — the BGP-LS Attribute does not key on individual NLRIs but
+    /// -- the BGP-LS Attribute does not key on individual NLRIs but
     /// applies to the NLRI set in the same UPDATE. Callers that
     /// need per-NLRI attributes must split the call across multiple
     /// UPDATEs. Returns `false` (and sends nothing) when the
@@ -1348,17 +1347,17 @@ impl BgpPeer {
     }
 
     /// The mandatory UPDATE attributes every BGP-LS advertisement
-    /// carries (RFC 4760 §3): `ORIGIN`, `AS_PATH` and — on an iBGP
-    /// exchange — `LOCAL_PREF`. Built with the same session-role
-    /// rules the standard egress applies (`RFC 5065 §4.1` for the
+    /// carries (RFC 4760 section 3): `ORIGIN`, `AS_PATH` and - on an iBGP
+    /// exchange - `LOCAL_PREF`. Built with the same session-role
+    /// rules the standard egress applies (`RFC 5065 section 4.1` for the
     /// confederation shapes, the negotiated AS width per RFC 6793
-    /// §4.2.2), so a BGP-LS UPDATE parses with the same validators
+    /// section 4.2.2), so a BGP-LS UPDATE parses with the same validators
     /// every other family's UPDATE passes.
     #[cfg(feature = "bgp_ls")]
     fn bgpls_mandatory_attributes(&self) -> Vec<PathAttribute> {
         let topo = self.cfg.compute_topology();
         let mut attrs = Vec::new();
-        // ORIGIN — well-known mandatory (RFC 4271 §5.1.1). IGP: the
+        // ORIGIN - well-known mandatory (RFC 4271 section 5.1.1). IGP: the
         // topology is collected from the interior protocol, the same
         // value the locally originated routes stamp.
         attrs.push(PathAttribute::new(
@@ -1366,10 +1365,10 @@ impl BgpPeer {
             AttrType::Origin,
             vec![0], // IGP
         ));
-        // AS_PATH — well-known mandatory. iBGP keeps it empty
-        // (RFC 4271 §4.3 allows a zero-length AS_PATH, RFC 7606 §4);
-        // eBGP prepends the local AS under the confederation rules
-        // the standard egress applies.
+        // AS_PATH - well-known mandatory. iBGP keeps it empty (RFC 4271 section
+        // 4.3 allows a zero-length AS_PATH, RFC 7606 section 4); eBGP prepends
+        // the local AS under the confederation rules the standard egress
+        // applies.
         let mut as_path = crate::path::as_path::AsPath::default();
         if topo.role.prepends_as_path() && !topo.rs_client {
             match topo.role {
@@ -1401,7 +1400,7 @@ impl BgpPeer {
             },
         ));
         if !negotiated_asn4 && !as_path.all_mappable() {
-            // RFC 6793 §4.2.2: toward an OLD speaker the AS4_PATH
+            // RFC 6793 section 4.2.2: toward an OLD speaker the AS4_PATH
             // carries the four-octet numbers the 2-byte AS_PATH
             // represents as AS_TRANS.
             let as4 = as_path.without_confed_segments();
@@ -1413,7 +1412,7 @@ impl BgpPeer {
                 ));
             }
         }
-        // LOCAL_PREF — RFC 4760 §3 requires it on iBGP exchanges;
+        // LOCAL_PREF - RFC 4760 section 3 requires it on iBGP exchanges;
         // the same default (100) the standard egress injects.
         if topo.role.is_internal() {
             attrs.push(PathAttribute::new(
@@ -1440,9 +1439,9 @@ impl BgpPeer {
         fixed_attrs: &[PathAttribute],
         ls_attr: Option<&[u8]>,
     ) -> bool {
-        // RFC 4271 §4.1: 19-octet header + the withdrawn-length and
-        // total-attribute-length fields of §4.3. The codec's own
-        // ceiling reads the same two constants (RFC 8654 §3 raises
+        // RFC 4271 section 4.1: 19-octet header + the withdrawn-length and
+        // total-attribute-length fields of section 4.3. The codec's own
+        // ceiling reads the same two constants (RFC 8654 section 3 raises
         // the ceiling to 65535 only for OPEN and UPDATE).
         const HEADER_BYTES: usize = 19 + 2 + 2;
         let ceiling = if self.codec.extended_message_active() {
@@ -1492,7 +1491,7 @@ impl BgpPeer {
             }
             if let Some(value) = ls_attr {
                 update.attributes.insert(PathAttribute::new(
-                    // RFC 7752 §3.3: optional + non-transitive.
+                    // RFC 7752 section 3.3: optional + non-transitive.
                     PathAttrFlags::new().set_optional(true),
                     AttrType::BgpLsAttribute,
                     value.to_vec(),
@@ -1531,20 +1530,20 @@ impl BgpPeer {
 }
 
 /// Encode the MP_REACH_NLRI attribute body for a BGP-LS NLRI set
-/// (RFC 4760 §3 + RFC 7752 §3.3). The body shape is:
+/// (RFC 4760 section 3 + RFC 7752 section 3.3). The body shape is:
 ///
 /// ```text
 ///   AFI(2) | SAFI(1) | NH-LEN(1) | NH(0 for BGP-LS) | reserved(1)
 ///   | NLRI-stream (each NLRI: 4-byte header + value)
 /// ```
 ///
-/// BGP-LS does not define a next-hop — RFC 7752 §3.3 leaves the
+/// BGP-LS does not define a next-hop - RFC 7752 section 3.3 leaves the
 /// next-hop field empty. The encoder emits a zero-length next-hop,
 /// matching BIRD's `bgp_ls` channel and FRR's `bgp_bgp_ls.c`.
 ///
 /// Each NLRI is encoded via `BgpLsNlri::encode` into a per-NLRI
 /// buffer of exactly `wire_len()` bytes (the codec round-trips
-/// byte-for-byte — see the `bgp_ls_decode` fuzz target); a single
+/// byte-for-byte - see the `bgp_ls_decode` fuzz target); a single
 /// malformed NLRI is skipped rather than failing the whole UPDATE.
 #[cfg(feature = "bgp_ls")]
 fn encode_bgpls_mp_reach(nlris: &[&crate::path::bgp_ls::BgpLsNlri]) -> Vec<u8> {
@@ -1569,7 +1568,7 @@ fn encode_bgpls_mp_reach(nlris: &[&crate::path::bgp_ls::BgpLsNlri]) -> Vec<u8> {
 }
 
 /// Encode the MP_UNREACH_NLRI attribute body for a BGP-LS NLRI set
-/// (RFC 4760 §4 + RFC 7752 §3.3). The body shape is:
+/// (RFC 4760 section 4 + RFC 7752 section 3.3). The body shape is:
 ///
 /// ```text
 ///   AFI(2) | SAFI(1) | NLRI-stream (each NLRI: 4-byte header + value)
@@ -1601,17 +1600,17 @@ fn encode_bgpls_mp_unreach(nlris: &[&crate::path::bgp_ls::BgpLsNlri]) -> Vec<u8>
 /// UPDATE carries ([`BgpPeer::send_bgpls_updates`]).
 #[cfg(feature = "bgp_ls")]
 enum BgplsEgressKind {
-    /// MP_REACH_NLRI (RFC 4760 §3): AFI(2) | SAFI(1) | NH-LEN(1) |
+    /// MP_REACH_NLRI (RFC 4760 section 3): AFI(2) | SAFI(1) | NH-LEN(1) |
     /// NH(0 for BGP-LS) | reserved(1) | NLRI-stream, and the
-    /// RFC 4760 §3 mandatory attribute set rides along.
+    /// RFC 4760 section 3 mandatory attribute set rides along.
     Reach,
-    /// MP_UNREACH_NLRI (RFC 4760 §4): AFI(2) | SAFI(1) | NLRI-stream;
+    /// MP_UNREACH_NLRI (RFC 4760 section 4): AFI(2) | SAFI(1) | NLRI-stream;
     /// a withdrawal carries no mandatory attributes.
     Unreach,
 }
 
-/// One path attribute's encoded size on the wire (RFC 4271 §4.3):
-/// flags, type and a one- or two-octet length — two when the value
+/// One path attribute's encoded size on the wire (RFC 4271 section 4.3):
+/// flags, type and a one- or two-octet length - two when the value
 /// exceeds the one-octet length field, mirroring the extended-length
 /// bit `encode_path_attribute` sets.
 #[cfg(feature = "bgp_ls")]

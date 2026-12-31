@@ -1,4 +1,4 @@
-//! RFC 9234 §3 BGP Role capability orchestration helper.
+//! RFC 9234 section 3 BGP Role capability orchestration helper.
 //!
 //! The wire-level capability lives in
 //! [`crate::capabilities::Capability::bgp_role`] (code 9). The
@@ -9,9 +9,9 @@
 //!
 //! # Negotiation posture
 //!
-//! RFC 9234 §4.2: when both speakers advertise the capability the
-//! roles MUST be complementary (Provider ↔ Customer, RS ↔
-//! RS-Client, Peer ↔ Peer). A mismatched pair is rejected with the
+//! RFC 9234 section 4.2: when both speakers advertise the capability the
+//! roles MUST be complementary (Provider <-> Customer, RS <->
+//! RS-Client, Peer <-> Peer). A mismatched pair is rejected with the
 //! OPEN error "Role Mismatch" (code 2, subcode 11). The OTC
 //! attribute path keeps running under the local
 //! [`PeerConfig::otc_role`] so a peer that does not advertise the
@@ -20,7 +20,7 @@
 //! # Strict mode
 //!
 //! "Strict mode" is a local policy, not a wire field: RFC 9234
-//! §4.2 says an operator may require receipt of the peer's role
+//! section 4.2 says an operator may require receipt of the peer's role
 //! capability and reject the session with the Role Mismatch
 //! NOTIFICATION when it is absent. It is the `bool` in
 //! [`PeerConfig::bgp_role`]; the capability value carries only the
@@ -41,7 +41,7 @@ pub fn advertised(cfg: &PeerConfig) -> bool {
 /// The `(role, strict)` pair the local config established for this
 /// session, or `None` when the capability is not advertised. The
 /// daemon's finalize step reconciles the configured `bgp_role` with
-/// the existing `otc_role` field — when only `otc_role` is set the
+/// the existing `otc_role` field - when only `otc_role` is set the
 /// capability is not advertised but the OTC attribute path still
 /// runs.
 pub fn local_role(cfg: &PeerConfig) -> Option<(OtcRole, bool)> {
@@ -66,14 +66,14 @@ pub fn peer_role(peer_caps: &[Capability]) -> Option<u8> {
 }
 
 /// Validate the peer's BGP Role advertisement against the local
-/// configuration (RFC 9234 §4.2). Returns `Ok(())` when the session
+/// configuration (RFC 9234 section 4.2). Returns `Ok(())` when the session
 /// may proceed and the OPEN error subcode to raise otherwise.
 ///
 /// The rules, in order:
 ///
 /// 1. Multiple role capabilities with different values are a
 ///    mismatch; identical duplicates are treated as one (RFC 5492
-///    §3, RFC 9234 §4.2).
+///    section 3, RFC 9234 section 4.2).
 /// 2. A malformed role value is a mismatch.
 /// 3. When both sides advertise a role, the pair must be
 ///    complementary (Table 2).
@@ -114,7 +114,7 @@ pub fn negotiated(cfg: &PeerConfig, peer_caps: &[Capability]) -> bool {
 }
 
 /// Whether the local and peer roles form a complementary pair per
-/// RFC 9234 §3: Provider ↔ Customer, RS ↔ RS-Client, Peer ↔ Peer.
+/// RFC 9234 section 3: Provider <-> Customer, RS <-> RS-Client, Peer <-> Peer.
 /// Returns `false` when either side did not advertise a role or
 /// when the pair is not complementary (a configuration error the
 /// daemon logs at session establishment).
@@ -135,9 +135,9 @@ pub fn roles_complementary(local: OtcRole, peer_role_value: u8) -> bool {
 /// Build the RFC 9234 capability for a configured peer's OPEN.
 /// Returns `None` when the local config has the knob off. The
 /// role octet uses the IANA wire values (0 = Provider, 1 = RS,
-/// 2 = RS-Client, 3 = Customer, 4 = Peer) — distinct from the
+/// 2 = RS-Client, 3 = Customer, 4 = Peer) - distinct from the
 /// `OtcRole` enum's `to_u8` (the OTC attribute path's
-/// representation) — see [`OtcRole::to_bgp_role_value`]. The local
+/// representation) - see [`OtcRole::to_bgp_role_value`]. The local
 /// strict flag is not encoded; it only drives [`validate`].
 pub fn open_capability(cfg: &PeerConfig) -> Option<Capability> {
     let (role, _strict) = cfg.bgp_role?;
@@ -208,7 +208,7 @@ mod tests {
         ));
     }
 
-    /// RFC 9234 §3: Provider ↔ Customer, RS ↔ RS-Client, Peer ↔
+    /// RFC 9234 section 3: Provider <-> Customer, RS <-> RS-Client, Peer <->
     /// Peer. Anything else is a configuration error.
     #[test]
     fn complementary_pairs() {
@@ -221,10 +221,10 @@ mod tests {
 
     #[test]
     fn non_complementary_pairs() {
-        assert!(!roles_complementary(OtcRole::Provider, 0)); // Provider ↔ Provider
-        assert!(!roles_complementary(OtcRole::Customer, 3)); // Customer ↔ Customer
-        assert!(!roles_complementary(OtcRole::Provider, 4)); // Provider ↔ Peer
-        assert!(!roles_complementary(OtcRole::Peer, 0)); // Peer ↔ Provider
+        assert!(!roles_complementary(OtcRole::Provider, 0)); // Provider <-> Provider
+        assert!(!roles_complementary(OtcRole::Customer, 3)); // Customer <-> Customer
+        assert!(!roles_complementary(OtcRole::Provider, 4)); // Provider<->Peer
+        assert!(!roles_complementary(OtcRole::Peer, 0)); // Peer <-> Provider
     }
 
     /// An unknown peer role value (5-255) is not complementary with
@@ -295,8 +295,8 @@ mod tests {
         );
     }
 
-    /// RFC 9234 §3 defines five role values (0-4). An advertised
-    /// octet outside the table is not a role — masking it to the low
+    /// RFC 9234 section 3 defines five role values (0-4). An advertised
+    /// octet outside the table is not a role - masking it to the low
     /// 4 bits would have aliased `0x10` onto Provider (a strictly
     /// complementary pair!) and accepted the session; the pairing
     /// must reject it with the Role Mismatch instead.
@@ -309,7 +309,7 @@ mod tests {
             Err(crate::error::BgpOpenErrorSubcode::RoleMismatch as u8)
         );
         // The same value as the pairing's local side: still a mismatch
-        // — the value is not a role at all.
+        // - the value is not a role at all.
         let c = cfg(Some((OtcRole::Provider, false)));
         let bogus = Capability::new(CapabilityCode::BgpRole, vec![0x10]);
         assert_eq!(

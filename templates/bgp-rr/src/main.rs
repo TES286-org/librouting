@@ -1,4 +1,4 @@
-//! BGP Route Reflector cluster (RFC 4456) — working scaffold.
+//! BGP Route Reflector cluster (RFC 4456) - working scaffold.
 //!
 //! This template wires three BGP speakers in a reflection topology:
 //!
@@ -12,7 +12,7 @@
 //! reaches `Established`, then advertises a sample iBGP-learned route
 //! to one client and decodes the resulting UPDATE to confirm the
 //! `ORIGINATOR_ID` and `CLUSTER_LIST` attributes the reflector stamps
-//! per RFC 4456 §3 are present on the wire.
+//! per RFC 4456 section 3 are present on the wire.
 //!
 //! Usage:
 //!
@@ -26,7 +26,7 @@
 //! AS 64512, RR router-id 10.0.0.1, cluster-id 10.0.0.1, two clients
 //! at 10.0.0.2 and 10.0.0.3. The `:179` port suffix is parsed for
 //! argv compatibility with the daemon's `--client` flag but is not
-//! used here — the demo exchanges BGP messages in memory, not over
+//! used here - the demo exchanges BGP messages in memory, not over
 //! TCP/179. See the docs page for a real wired deployment.
 
 use std::env;
@@ -213,7 +213,7 @@ fn drive_handshake(p: &mut BgpPeer, partner: &mut BgpPeer) -> bool {
 /// Construct a sample iBGP-learned route: an IPv4 unicast prefix
 /// `203.0.113.0/24` with `next_hop = 192.0.2.1`, an AS_PATH of
 /// `[64500]`, and `origin.proto = 1` so `advertise()` recognises it
-/// as iBGP-learned (RFC 4456 §3 reflection requires the route to
+/// as iBGP-learned (RFC 4456 section 3 reflection requires the route to
 /// have arrived over iBGP).
 fn sample_route() -> Route {
     let mut attrs = PathAttributes::new();
@@ -253,7 +253,7 @@ fn sample_route() -> Route {
 }
 
 /// Decode the first UPDATE message from `bytes` and verify it carries
-/// `ORIGINATOR_ID` and `CLUSTER_LIST` (RFC 4456 §3 reflection attrs).
+/// `ORIGINATOR_ID` and `CLUSTER_LIST` (RFC 4456 section 3 reflection attrs).
 /// Returns `Ok((originator, cluster_list))` on success.
 fn decode_reflected_update(bytes: &[u8]) -> Result<(Vec<u8>, Vec<u32>), String> {
     let mut codec = BgpCodec::new();
@@ -295,7 +295,7 @@ fn main() -> ExitCode {
         }
     };
 
-    println!("BGP RR cluster scaffold — RFC 4456");
+    println!("BGP RR cluster scaffold - RFC 4456");
     println!("  local AS:    AS{}", args.local_as);
     println!(
         "  router-id:   {}.{}.{}.{}",
@@ -347,7 +347,7 @@ fn main() -> ExitCode {
 
     // Reflect a sample route from the RR to the *second* client. The
     // first client's session stands in for "the route arrived from
-    // client #1" — `sample_route()` is already tagged with
+    // client #1" - `sample_route()` is already tagged with
     // `origin.proto = 1` (iBGP), so `advertise()` accepts it for
     // reflection to the RR-client at index 1.
     let route = sample_route();
@@ -379,7 +379,7 @@ fn main() -> ExitCode {
             }
             println!("  CLUSTER_LIST:  [{clusters}]");
             println!();
-            println!("OK: RFC 4456 §3 reflection attributes stamped on the reflected UPDATE.");
+            println!("OK: RFC 4456 section 3 reflection attributes stamped on the reflected UPDATE.");
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -433,7 +433,7 @@ mod tests {
     }
 
     /// Full in-process demo: drive the handshakes and verify the
-    /// reflected UPDATE carries the RFC 4456 §3 attributes. This
+    /// reflected UPDATE carries the RFC 4456 section 3 attributes. This
     /// pins the same property the daemon's `route_reflector_reflects_between_clients`
     /// e2e test covers but at the template layer.
     #[test]
@@ -459,14 +459,14 @@ mod tests {
     }
 
     /// `route_reflector.enabled = false` (default) makes the speaker a
-    /// non-reflector: the iBGP split-horizon rule (RFC 4271 §10)
+    /// non-reflector: the iBGP split-horizon rule (RFC 4271 section 10)
     /// applies in full, so an iBGP-learned route is not re-advertised
-    /// to another iBGP peer at all — even one labelled
+    /// to another iBGP peer at all - even one labelled
     /// `route_reflector_client = true`. A peer's client flag alone
-    /// must not turn a plain speaker into a reflector (RFC 4456 §3:
+    /// must not turn a plain speaker into a reflector (RFC 4456 section 3:
     /// reflection is a per-speaker behaviour), and a speaker that
     /// did reflect without being a reflector would do so without the
-    /// §8 ORIGINATOR_ID / CLUSTER_LIST loop-detection attributes.
+    /// section 8 ORIGINATOR_ID / CLUSTER_LIST loop-detection attributes.
     #[test]
     fn rr_suppresses_reflection_when_not_reflector() {
         let args = Args::default();

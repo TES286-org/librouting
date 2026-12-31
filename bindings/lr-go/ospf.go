@@ -1,22 +1,22 @@
-// OSPF structured types — Link State Retransmission List, LSDB, LSA
+// OSPF structured types - Link State Retransmission List, LSDB, LSA
 // box, LSA header, External-LSA destination.
 //
-// Mirrors the `lr_ospf` Rust crate (RFC 2328 §13 / §13.5 / §13.6 /
-// §13.7 — the per-neighbor LSA retransmission list, the area LSDB,
-// and the AS-external-LSA origination surface) and the C ABI surface
-// in `lr_ffi.h` (`lr_ospf_retransmit_*`, `lr_ospf_lsdb_*`,
-// `lr_ospf_lsa_*`, `lr_ospf_external_*`).
+// Mirrors the `lr_ospf` Rust crate (RFC 2328 section 13 / section 13.5 /
+// section 13.6 / section 13.7 - the per-neighbor LSA retransmission list, the
+// area LSDB, and the AS-external-LSA origination surface) and the C ABI surface
+// in `lr_ffi.h` (`lr_ospf_retransmit_*`, `lr_ospf_lsdb_*`, `lr_ospf_lsa_*`,
+// `lr_ospf_external_*`).
 //
 // # API hierarchy
 //
 // The Go surface mirrors the Rust crate's module split:
-//   - OspfRetransmitList  — lr_ospf::retransmit::LinkStateRetransmissionList
-//   - OspfLsdb             — lr_ospf::lsdb::Lsdb
-//   - OspfLsa              — lr_ospf::lsa::Lsa (boxed handle, not the
+//   - OspfRetransmitList  - lr_ospf::retransmit::LinkStateRetransmissionList
+//   - OspfLsdb             - lr_ospf::lsdb::Lsdb
+//   - OspfLsa              - lr_ospf::lsa::Lsa (boxed handle, not the
 //                            projection struct in librouting.go which is
 //                            read-only)
-//   - OspfLsaHeader        — lr_ospf::lsa::LsaHeader (boxed handle)
-//   - OspfExternalDest     — lr_ospf::external::ExternalDestination
+//   - OspfLsaHeader        - lr_ospf::lsa::LsaHeader (boxed handle)
+//   - OspfExternalDest     - lr_ospf::external::ExternalDestination
 //
 // Each owned handle frees its C pointer via runtime.SetFinalizer when
 // the Go value leaves scope, matching the rest of this package.
@@ -39,13 +39,12 @@ import (
 )
 
 // ----------------------------------------------------------------------
-// OSPF LSA types — mirror lr_ospf::lsa::{Lsa, LsaHeader, LsaKey}.
+// OSPF LSA types - mirror lr_ospf::lsa::{Lsa, LsaHeader, LsaKey}.
 // ----------------------------------------------------------------------
 
-// OspfLsaHeader is the fixed-layout 20-byte LSA header (RFC 2328
-// §A.4.1 for v2, RFC 5340 §A.4.2 for v3). Fields are exposed as Go
-// scalars so the caller can read or write them without going through
-// the C ABI.
+// OspfLsaHeader is the fixed-layout 20-byte LSA header (RFC 2328 section A.4.1
+// for v2, RFC 5340 section A.4.2 for v3). Fields are exposed as Go scalars so
+// the caller can read or write them without going through the C ABI.
 type OspfLsaHeader struct {
 	LsAge             uint16
 	Options           uint8
@@ -174,7 +173,7 @@ func (l *OspfLsaHandle) ToWire() ([]byte, error) {
 }
 
 // Finalize computes and stores the LSA checksum and length fields
-// in-place (RFC 2328 §12.1).
+// in-place (RFC 2328 section 12.1).
 func (l *OspfLsaHandle) Finalize() error {
 	rc := C.lr_ospf_lsa_finalize(l.ptr)
 	if rc != 0 {
@@ -184,7 +183,7 @@ func (l *OspfLsaHandle) Finalize() error {
 }
 
 // ChecksumOk reports whether the LSA's checksum field validates
-// against the body (RFC 2328 §13.1 (1) — "verify the LSA checksum").
+// against the body (RFC 2328 section 13.1 (1) - "verify the LSA checksum").
 func (l *OspfLsaHandle) ChecksumOk() bool {
 	return C.lr_ospf_lsa_handle_checksum_ok(l.ptr) != 0
 }
@@ -206,7 +205,7 @@ func (l *OspfLsaHandle) Key() (OspfLsaKey, error) {
 }
 
 // ----------------------------------------------------------------------
-// OSPF LSDB — mirror lr_ospf::lsdb::Lsdb.
+// OSPF LSDB - mirror lr_ospf::lsdb::Lsdb.
 // ----------------------------------------------------------------------
 
 // OspfLsdb is an owned handle to one area link-state database.
@@ -235,14 +234,14 @@ func (d *OspfLsdb) Free() {
 }
 
 // Install inserts or replaces `lsa` in the LSDB. `nowMs` is the
-// install instant in milliseconds — the clock the LSDB's RFC 2328
-// §14.1 refresh and aging schedule from (pass 0 only when the LSA's
+// install instant in milliseconds - the clock the LSDB's RFC 2328
+// section 14.1 refresh and aging schedule from (pass 0 only when the LSA's
 // schedule genuinely starts at the epoch: a real clock value is what
 // keeps refresh_due and age_out honest). The LSDB takes ownership of
 // the LSA handle on success (the caller should not Free it after a
-// successful Install — transfer it). Returns true if the install
+// successful Install - transfer it). Returns true if the install
 // changed the database, false if the instance was older or
-// identical. On error the LSDB did not consume the handle — it stays
+// identical. On error the LSDB did not consume the handle - it stays
 // owned by the caller.
 func (d *OspfLsdb) Install(lsa *OspfLsaHandle, nowMs uint64) (bool, error) {
 	if lsa == nil || lsa.ptr == nil {
@@ -254,7 +253,7 @@ func (d *OspfLsdb) Install(lsa *OspfLsaHandle, nowMs uint64) (bool, error) {
 	// Detach ownership before the call: the C side consumes the
 	// handle on every success path. A documented error (a NULL LSDB
 	// handle) does not consume it, so the handle is handed back
-	// below — a leak the old detach-without-restore shape had on
+	// below - a leak the old detach-without-restore shape had on
 	// every error return.
 	ptr := lsa.ptr
 	runtime.SetFinalizer(lsa, nil)
@@ -287,7 +286,7 @@ func (d *OspfLsdb) Remove(key OspfLsaKey) (bool, error) {
 
 // Get returns a *borrowed* LSA handle (read-only) for `key`, or
 // (nil, nil) when the LSA is not in the LSDB. The returned handle
-// is owned by the LSDB — do not Free it.
+// is owned by the LSDB - do not Free it.
 func (d *OspfLsdb) Get(key OspfLsaKey) (*OspfLsaHandle, error) {
 	var out C.lr_ospf_lsa_box_t
 	rc := C.lr_ospf_lsdb_get(d.ptr, C.uint16_t(key.LsType), C.uint32_t(key.LinkStateID), C.uint32_t(key.AdvertisingRouter), &out)
@@ -297,7 +296,7 @@ func (d *OspfLsdb) Get(key OspfLsaKey) (*OspfLsaHandle, error) {
 	if out == nil {
 		return nil, nil
 	}
-	// The C side returns a *clone* (boxed) — the caller owns it.
+	// The C side returns a *clone* (boxed) - the caller owns it.
 	h := &OspfLsaHandle{ptr: out}
 	runtime.SetFinalizer(h, (*OspfLsaHandle).destroy)
 	return h, nil
@@ -336,7 +335,7 @@ func (d *OspfLsdb) Headers() ([]OspfLsaHeader, error) {
 }
 
 // RefreshDue returns the list of LSAs whose LS age has crossed
-// LSRefreshTime (RFC 2328 §14.1) and need re-origination. The
+// LSRefreshTime (RFC 2328 section 14.1) and need re-origination. The
 // returned array owns every contained LSA; free it via OspfLsaArray.Free.
 func (d *OspfLsdb) RefreshDue(routerID uint32, nowMs uint64) (*OspfLsaArray, error) {
 	var outPtr *C.lr_ospf_lsa_box_t
@@ -353,7 +352,7 @@ func (d *OspfLsdb) RefreshDue(routerID uint32, nowMs uint64) (*OspfLsaArray, err
 	return arr, nil
 }
 
-// AgeOut applies the MaxAGE flush pass (RFC 2328 §14.1/§14.4) at
+// AgeOut applies the MaxAGE flush pass (RFC 2328 section 14.1/section 14.4) at
 // `nowMs`. Returns the list of LSAs whose age crossed MaxAge and were
 // flushed from the database. The returned array owns every contained
 // LSA; free it via OspfLsaArray.Free.
@@ -373,13 +372,14 @@ func (d *OspfLsdb) AgeOut(nowMs uint64) (*OspfLsaArray, error) {
 }
 
 // ----------------------------------------------------------------------
-// OSPF Link State Retransmission List — RFC 2328 §13.5/§13.6/§13.7
+// OSPF Link State Retransmission List - RFC 2328 section 13.5/section
+// 13.6/section 13.7
 // ----------------------------------------------------------------------
 
 // OspfRetransmitList is an owned handle to one per-neighbor LSA
-// retransmission list (RFC 2328 §13.5). Every LSA we flood to a
+// retransmission list (RFC 2328 section 13.5). Every LSA we flood to a
 // neighbor is recorded here; the LS-Acknowledgment handler drains
-// it (§13.7); the poll loop re-floods aged entries (§13.6).
+// it (section 13.7); the poll loop re-floods aged entries (section 13.6).
 type OspfRetransmitList struct {
 	ptr C.lr_ospf_retransmit_t
 }
@@ -423,7 +423,7 @@ func (l *OspfRetransmitList) Contains(key OspfLsaKey) bool {
 }
 
 // RecordFlood adds `lsa` to the list, stamped at `nowMs` (RFC 2328
-// §13.5 step 5). The list takes ownership of the LSA handle —
+// section 13.5 step 5). The list takes ownership of the LSA handle -
 // transfer it (do not Free it after a successful call).
 func (l *OspfRetransmitList) RecordFlood(lsa *OspfLsaHandle, nowMs uint64) error {
 	if lsa == nil || lsa.ptr == nil {
@@ -449,18 +449,18 @@ func (l *OspfRetransmitList) Remove(key OspfLsaKey) bool {
 }
 
 // Clear drops every entry from the list. Used on neighbor reset
-// (RFC 2328 §10.1 Kill, §10.9 sequence-mismatch restart).
+// (RFC 2328 section 10.1 Kill, section 10.9 sequence-mismatch restart).
 func (l *OspfRetransmitList) Clear() {
 	C.lr_ospf_retransmit_clear(l.ptr)
 }
 
 // ApplyAcks drains every LSA header in `acks` from the list (RFC 2328
-// §13.7). Returns the number of entries actually removed — useful for
+// section 13.7). Returns the number of entries actually removed - useful for
 // diagnostics when an ack references an LSA we never flooded (a stray
-// / duplicate ack per §13.7 step 5).
+// / duplicate ack per section 13.7 step 5).
 //
 // Matching is by LSA identity (type / LS-ID / advertising router),
-// NOT by sequence number — §13.7 step 5 allows the receiver to
+// NOT by sequence number - section 13.7 step 5 allows the receiver to
 // acknowledge an older instance.
 func (l *OspfRetransmitList) ApplyAcks(acks []OspfLsaHeader) (int, error) {
 	if len(acks) == 0 {
@@ -478,14 +478,14 @@ func (l *OspfRetransmitList) ApplyAcks(acks []OspfLsaHeader) (int, error) {
 }
 
 // Poll returns the LSAs whose `nowMs - last_sent_ms >= rxmtIntervalMs`
-// (RFC 2328 §13.6). The returned LSAs are NOT removed from the list;
+// (RFC 2328 section 13.6). The returned LSAs are NOT removed from the list;
 // their `last_sent_ms` is bumped to `nowMs` so the next cycle waits
 // another full interval.
 //
 // The returned array owns every contained LSA handle. Freeing the
 // array (via Free on the returned *OspfLsaArray) frees each LSA and
 // the array storage itself. Do NOT call Free on individual LSAs
-// obtained via At — they are owned by the array.
+// obtained via At - they are owned by the array.
 func (l *OspfRetransmitList) Poll(nowMs, rxmtIntervalMs uint64) (*OspfLsaArray, error) {
 	var outPtr *C.lr_ospf_lsa_box_t
 	var count C.uintptr_t
@@ -521,7 +521,7 @@ func (a *OspfLsaArray) destroy() {
 	}
 }
 
-// Free releases the array AND every LSA inside it. Optional — a
+// Free releases the array AND every LSA inside it. Optional - a
 // finalizer also runs.
 func (a *OspfLsaArray) Free() {
 	runtime.SetFinalizer(a, nil)
@@ -532,72 +532,72 @@ func (a *OspfLsaArray) Free() {
 func (a *OspfLsaArray) Len() int { return a.count }
 
 // At returns a *borrowed* LSA handle for index i (no allocation).
-// The returned handle aliases the array storage — do NOT call Free on
+// The returned handle aliases the array storage - do NOT call Free on
 // it; the array owns it. Out-of-bounds indices return nil.
 func (a *OspfLsaArray) At(i int) *OspfLsaHandle {
 	if i < 0 || i >= a.count || a.ptr == nil {
 		return nil
 	}
 	slice := (*[1 << 28]C.lr_ospf_lsa_box_t)(unsafe.Pointer(a.ptr))[:a.count:a.count]
-	return &OspfLsaHandle{ptr: slice[i]} // borrowed — no finalizer.
+	return &OspfLsaHandle{ptr: slice[i]} // borrowed - no finalizer.
 }
 
 // ----------------------------------------------------------------------
-// OSPF external-LSA origination surface — mirror lr_ospf::external.
+// OSPF external-LSA origination surface - mirror lr_ospf::external.
 // ----------------------------------------------------------------------
 
 // OspfExternalMetricType selects whether the route's metric is Type 1
 // (comparable to intra-area OSPF metrics) or Type 2 (always preferred
-// over Type 1, only compared amongst itself). RFC 2328 §2.3.
+// over Type 1, only compared amongst itself). RFC 2328 section 2.3.
 type OspfExternalMetricType int32
 
 const (
-	// OspfExternalType1 — LR_OSPF_METRIC_TYPE_1 — added to the
+	// OspfExternalType1 - LR_OSPF_METRIC_TYPE_1 - added to the
 	// internal cost.
 	OspfExternalType1 OspfExternalMetricType = 0
-	// OspfExternalType2 — LR_OSPF_METRIC_TYPE_2 — compared only
+	// OspfExternalType2 - LR_OSPF_METRIC_TYPE_2 - compared only
 	// against other Type-2 routes.
 	OspfExternalType2 OspfExternalMetricType = 1
 )
 
-// OspfLocatorRouteType mirrors the RFC 9513 §7.1 Route Type byte
+// OspfLocatorRouteType mirrors the RFC 9513 section 7.1 Route Type byte
 // carried by the SRv6 Locator TLV and exposed by
 // `OspfSpfV3Result.OspfSpfV3LocatorRouteTypeAt`. The constants match
 // the C ABI `LR_OSPF_LOCATOR_ROUTE_TYPE_*` defines in `lr_ffi.h` and
 // the Rust `lr_ospf::lsa::srv6::locator_route_type` constants
-// byte-for-byte — an embedder dispatches on the route type to apply
-// the per-§5 reachability ordering (intra-area, inter-area, AS-
+// byte-for-byte - an embedder dispatches on the route type to apply
+// the per-section 5 reachability ordering (intra-area, inter-area, AS-
 // external type 1 / 2, NSSA type 1 / 2).
 type OspfLocatorRouteType uint8
 
 const (
-	// OspfLocatorRouteTypeIntraArea — the advertising router is the
+	// OspfLocatorRouteTypeIntraArea - the advertising router is the
 	// locator's owner; the metric is the SPF distance to that router.
 	OspfLocatorRouteTypeIntraArea OspfLocatorRouteType = 1
-	// OspfLocatorRouteTypeInterArea — the advertising router is the
+	// OspfLocatorRouteTypeInterArea - the advertising router is the
 	// ABR forwarding the locator into the receiver's area; the
 	// metric is the SPF distance to the ABR plus the TLV metric.
 	OspfLocatorRouteTypeInterArea OspfLocatorRouteType = 2
-	// OspfLocatorRouteTypeAsExternal1 — the advertising router is
+	// OspfLocatorRouteTypeAsExternal1 - the advertising router is
 	// the ASBR; the metric is the SPF distance to the ASBR plus the
 	// TLV metric (type-1 external).
 	OspfLocatorRouteTypeAsExternal1 OspfLocatorRouteType = 3
-	// OspfLocatorRouteTypeAsExternal2 — the metric is the TLV metric
+	// OspfLocatorRouteTypeAsExternal2 - the metric is the TLV metric
 	// only (type-2 external); the SPF distance to the ASBR is the
-	// §16.4 (6) tie-break, exposed by
+	// section 16.4 (6) tie-break, exposed by
 	// `OspfSpfV3Result.OspfSpfV3LocatorInternalCostAt`.
 	OspfLocatorRouteTypeAsExternal2 OspfLocatorRouteType = 4
-	// OspfLocatorRouteTypeNssa1 — same metric shape as
+	// OspfLocatorRouteTypeNssa1 - same metric shape as
 	// `OspfLocatorRouteTypeAsExternal1` but the advertising router
-	// is an NSSA ASBR (RFC 3101 §2.5).
+	// is an NSSA ASBR (RFC 3101 section 2.5).
 	OspfLocatorRouteTypeNssa1 OspfLocatorRouteType = 5
-	// OspfLocatorRouteTypeNssa2 — same metric shape as
+	// OspfLocatorRouteTypeNssa2 - same metric shape as
 	// `OspfLocatorRouteTypeAsExternal2` but the advertising router
-	// is an NSSA ASBR (RFC 3101 §2.5).
+	// is an NSSA ASBR (RFC 3101 section 2.5).
 	OspfLocatorRouteTypeNssa2 OspfLocatorRouteType = 6
 )
 
-// C ABI #define aliases — these mirror the C ABI's
+// C ABI #define aliases - these mirror the C ABI's
 // `LR_OSPF_LOCATOR_ROUTE_TYPE_*` constants in `lr_ffi.h` so a Go
 // embedder that prefers the C ABI spelling over the idiomatic Go
 // `OspfLocatorRouteType*` names gets the same values.
@@ -611,7 +611,7 @@ const (
 )
 
 // OspfExternalDest is an owned handle to one AS-external-LSA
-// destination (RFC 2328 §2.3 and §A.4.5).
+// destination (RFC 2328 section 2.3 and section A.4.5).
 type OspfExternalDest struct {
 	ptr C.lr_ospf_external_dest_t
 }
@@ -634,8 +634,8 @@ func NewOspfExternalDestV4(prefixAddr [4]byte, prefixLen uint8, metric uint32, m
 	return d, nil
 }
 
-// NewOspfExternalDestV6 constructs a Type-1 external destination for
-// an IPv6 prefix (RFC 5340 §4.4.1 — AS-external-LSA carries a v6 prefix).
+// NewOspfExternalDestV6 constructs a Type-1 external destination for an IPv6
+// prefix (RFC 5340 section 4.4.1 - AS-external-LSA carries a v6 prefix).
 func NewOspfExternalDestV6(prefixAddr [16]byte, prefixLen uint8, metric uint32, metricType OspfExternalMetricType) (*OspfExternalDest, error) {
 	ptr := C.lr_ospf_external_dest_new(
 		nil,
@@ -665,7 +665,7 @@ func (d *OspfExternalDest) Free() {
 }
 
 // SetForwardingAddrV4 sets the IPv4 forwarding address (RFC 2328
-// §2.3). When set, traffic for the prefix is forwarded directly to
+// section 2.3). When set, traffic for the prefix is forwarded directly to
 // the FA rather than to the ASBR. Pass 0 to clear.
 func (d *OspfExternalDest) SetForwardingAddrV4(addr uint32) error {
 	rc := C.lr_ospf_external_dest_set_forwarding_addr(d.ptr, C.uint32_t(addr))
@@ -675,7 +675,7 @@ func (d *OspfExternalDest) SetForwardingAddrV4(addr uint32) error {
 	return nil
 }
 
-// SetRouteTag sets the 32-bit external route tag (RFC 2328 §2.3).
+// SetRouteTag sets the 32-bit external route tag (RFC 2328 section 2.3).
 func (d *OspfExternalDest) SetRouteTag(tag uint32) error {
 	rc := C.lr_ospf_external_dest_set_route_tag(d.ptr, C.uint32_t(tag))
 	if rc != 0 {
@@ -684,7 +684,7 @@ func (d *OspfExternalDest) SetRouteTag(tag uint32) error {
 	return nil
 }
 
-// SetPBit sets the P-bit (RFC 2328 §A.4.5) — when 0, the LSA is not
+// SetPBit sets the P-bit (RFC 2328 section A.4.5) - when 0, the LSA is not
 // translated into a Type-7 by NSSA area border routers.
 func (d *OspfExternalDest) SetPBit(p uint8) error {
 	rc := C.lr_ospf_external_dest_set_p_bit(d.ptr, C.uint8_t(p))
@@ -715,13 +715,13 @@ func (d *OspfExternalDest) PBit() uint8 {
 }
 
 // ----------------------------------------------------------------------
-// OSPFv3 external destination (RFC 5340 §4.4.3.6 / §A.4.7) — the v3
-// counterpart of OspfExternalDest. The v3 plane carries IPv6 prefixes
-// only and the forwarding address is an IPv6 16-byte array.
+// OSPFv3 external destination (RFC 5340 section 4.4.3.6 / section A.4.7) - the
+// v3 counterpart of OspfExternalDest. The v3 plane carries IPv6 prefixes only
+// and the forwarding address is an IPv6 16-byte array.
 // ----------------------------------------------------------------------
 
 // OspfV3ExternalDest is an owned handle to one OSPFv3 AS-external-LSA
-// destination (RFC 5340 §4.4.3.6 / §A.4.7).
+// destination (RFC 5340 section 4.4.3.6 / section A.4.7).
 type OspfV3ExternalDest struct {
 	ptr C.lr_ospf_v3_external_dest_t
 }
@@ -760,8 +760,8 @@ func (d *OspfV3ExternalDest) Free() {
 	d.destroy()
 }
 
-// SetForwardingAddr sets the IPv6 forwarding address (RFC 5340 §A.4.7
-// F bit). Must be a global IPv6 address — unspecified and link-local
+// SetForwardingAddr sets the IPv6 forwarding address (RFC 5340 section A.4.7
+// F bit). Must be a global IPv6 address - unspecified and link-local
 // values are illegal and the router rejects the redistribute call
 // when set.
 func (d *OspfV3ExternalDest) SetForwardingAddr(addr [16]byte) error {
@@ -782,7 +782,7 @@ func (d *OspfV3ExternalDest) ClearForwardingAddr() error {
 	return nil
 }
 
-// SetRouteTag sets the external route tag (RFC 5340 §A.4.7 T bit).
+// SetRouteTag sets the external route tag (RFC 5340 section A.4.7 T bit).
 func (d *OspfV3ExternalDest) SetRouteTag(tag uint32) error {
 	rc := C.lr_ospf_v3_external_dest_set_route_tag(d.ptr, C.uint32_t(tag))
 	if rc != 0 {
@@ -842,7 +842,7 @@ func (d *OspfV3ExternalDest) RouteTag() (uint32, bool, error) {
 }
 
 // ----------------------------------------------------------------------
-// OSPF area type (RFC 2328 §3.6 stub areas; RFC 3101 NSSA) — value
+// OSPF area type (RFC 2328 section 3.6 stub areas; RFC 3101 NSSA) - value
 // type mirroring lr_router::OspfAreaType and the C ABI's
 // `lr_ospf_area_type_t`. The Rust enum is `Copy` and the C ABI
 // represents it as a small #[repr(C)] struct passed by value, so the
@@ -858,8 +858,8 @@ func (d *OspfV3ExternalDest) RouteTag() (uint32, bool, error) {
 // shared with (*Router).AddOSPFSessionExt.
 // ----------------------------------------------------------------------
 
-// OspfAreaType is the OSPF area type policy (RFC 2328 §3.6 / RFC 3101)
-// — a value type wrapping `lr_ospf_area_type_t`.
+// OspfAreaType is the OSPF area type policy (RFC 2328 section 3.6 / RFC 3101)
+// - a value type wrapping `lr_ospf_area_type_t`.
 //
 // The zero value is a Normal area (kind=0, default_metric=0). Use the
 // NewOspfAreaType* constructors to build one of the stub / NSSA
@@ -869,17 +869,17 @@ type OspfAreaType struct {
 	defaultMetric uint32
 }
 
-// NewOspfAreaTypeNormal constructs a regular area — type-3 / type-4
-// summaries and type-5 externals flow freely (RFC 2328 §3.6).
+// NewOspfAreaTypeNormal constructs a regular area - type-3 / type-4
+// summaries and type-5 externals flow freely (RFC 2328 section 3.6).
 func NewOspfAreaTypeNormal() OspfAreaType {
 	t := C.lr_ospf_area_type_normal()
 	return OspfAreaType{kind: int32(t.kind), defaultMetric: uint32(t.default_metric)}
 }
 
-// NewOspfAreaTypeStub constructs a stub area (RFC 2328 §3.6): no
+// NewOspfAreaTypeStub constructs a stub area (RFC 2328 section 3.6): no
 // type-5 / type-4 LSAs enter; the border routers inject a type-3
 // summary default (0.0.0.0/0) with defaultMetric. Summaries are
-// imported — for the "totally stubby" variant use
+// imported - for the "totally stubby" variant use
 // NewOspfAreaTypeStubNoSummary.
 func NewOspfAreaTypeStub(defaultMetric uint32) OspfAreaType {
 	t := C.lr_ospf_area_type_stub(C.uint32_t(defaultMetric))
@@ -893,7 +893,7 @@ func NewOspfAreaTypeStubNoSummary(defaultMetric uint32) OspfAreaType {
 	return OspfAreaType{kind: int32(t.kind), defaultMetric: uint32(t.default_metric)}
 }
 
-// NewOspfAreaTypeNssa constructs an NSSA area (RFC 3101 §2.7): like
+// NewOspfAreaTypeNssa constructs an NSSA area (RFC 3101 section 2.7): like
 // stub, but internal ASBRs may redistribute externals as area-scoped
 // type-7 LSAs, which the elected border router translates into
 // type-5s for the rest of the AS.
@@ -954,7 +954,7 @@ func (t OspfAreaType) IsNssa() bool {
 }
 
 // IsStubby reports whether type-5 / type-4 LSAs are refused (stub
-// or NSSA — RFC 2328 §3.6, RFC 3101).
+// or NSSA - RFC 2328 section 3.6, RFC 3101).
 func (t OspfAreaType) IsStubby() bool {
 	c := C.struct_lr_ospf_area_type_t{
 		kind:           C.int32_t(t.kind),
@@ -997,7 +997,7 @@ func (t OspfAreaType) cHandle() C.struct_lr_ospf_area_type_t {
 	}
 }
 
-// String implements fmt.Stringer — debug-friendly representation
+// String implements fmt.Stringer - debug-friendly representation
 // "OspfAreaType{kind=..., defaultMetric=...}".
 func (t OspfAreaType) String() string {
 	if dm, ok := t.DefaultMetric(); ok {

@@ -1,13 +1,14 @@
-//! BGP role / extended-next-hop / labeled-NLRI helper FFI surface —
+//! BGP role / extended-next-hop / labeled-NLRI helper FFI surface -
 //! fills the gaps left by the existing role_topology.rs / bgp_codec.rs
 //! modules. Mirrors the stateless `pub fn`s in:
 //!
 //! - `lr_bgp::role::cluster::{compute_originator_id, prepend_cluster_id,
-//!    cluster_list_has_loop}` (RFC 4456 §8-§10)
-//! - `lr_bgp::role::otc::{otc_on_receive, otc_can_advertise}` (RFC 9234 §5)
+//!    cluster_list_has_loop}` (RFC 4456 sections 8-10)
+//! - `lr_bgp::role::otc::{otc_on_receive, otc_can_advertise}` (RFC 9234 section
+//!   5)
 //! - `lr_bgp::extensions::extended_next_hop::{advertised_tuples,
 //!    negotiated_tuples, supports}` (RFC 5549)
-//! - `lr_bgp::path::as_path::reconcile_as4` (RFC 6793 §4.2)
+//! - `lr_bgp::path::as_path::reconcile_as4` (RFC 6793 section 4.2)
 //! - `lr_bgp::path::labeled_nlri::{ipv4_implicit_null, encode_list,
 //!    decode_list, encode_mp_reach, encode_mp_unreach, decode_mp_reach,
 //!    decode_mp_unreach}` (RFC 8277)
@@ -17,7 +18,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -37,17 +38,17 @@ const LR_ERR_INVALID_HANDLE: i32 = -2;
 #[allow(dead_code)]
 const LR_ERR_OTHER: i32 = -6;
 
-// ---- Cluster-List helpers (RFC 4456 §8-§10) ----
+// ---- Cluster-List helpers (RFC 4456 sections 8-10) ----
 
 /// Compute the new ORIGINATOR_ID to insert when reflecting a route to
-/// an RR-client (RFC 4456 §9). When `existing_present` is 1, the
+/// an RR-client (RFC 4456 section 9). When `existing_present` is 1, the
 /// existing ORIGINATOR_ID is preserved; otherwise the local BGP
 /// identifier becomes the new ORIGINATOR_ID. Writes the 4-byte
 /// ORIGINATOR_ID to `*out_addr` and `1` to `*out_present` when a
 /// value is to be inserted.
 ///
-/// Per RFC 4456 §8 the ORIGINATOR_ID carries "the BGP Identifier of
-/// the originator of the route in the local AS" — i.e. the source
+/// Per RFC 4456 section 8 the ORIGINATOR_ID carries "the BGP Identifier of
+/// the originator of the route in the local AS" - i.e. the source
 /// router that originated the route into iBGP, NOT the route
 /// reflector's own identifier. The C ABI parameter is named
 /// `local_bgp_id` for historical reasons (preserved for header
@@ -99,7 +100,7 @@ pub unsafe extern "C" fn lr_bgp_compute_originator_id(
     )
 }
 
-/// True when `cluster_list` contains `local_cluster` (RFC 4456 §10
+/// True when `cluster_list` contains `local_cluster` (RFC 4456 section 10
 /// loop check). `cluster_list` is a flat array of 4-byte cluster IDs;
 /// `count` is the number of entries.
 ///
@@ -177,9 +178,9 @@ pub unsafe extern "C" fn lr_bgp_prepend_cluster_id(
     )
 }
 
-// ---- OTC (RFC 9234 §5) ----
+// ---- OTC (RFC 9234 section 5) ----
 
-/// Apply the RFC 9234 §5 ingress rules:
+/// Apply the RFC 9234 section 5 ingress rules:
 ///
 /// - Rule 1: a route that already carries OTC received from a
 ///   Customer or RS-Client is a route leak.
@@ -231,7 +232,9 @@ pub unsafe extern "C" fn lr_bgp_otc_on_receive(
                     0
                 },
                 Err(_) => {
-                    set_last_error("OTC route leak: RFC 9234 §5 ingress rule violated".into());
+                    set_last_error(
+                        "OTC route leak: RFC 9234 section 5 ingress rule violated".into(),
+                    );
                     unsafe { *out_present = 0 };
                     LR_ERR_INVALID_HANDLE
                 }
@@ -242,7 +245,7 @@ pub unsafe extern "C" fn lr_bgp_otc_on_receive(
 }
 
 /// True when a route with `route_otc` may be advertised to a peer
-/// with `local_role` (RFC 9234 §5 egress rule 2: a route that
+/// with `local_role` (RFC 9234 section 5 egress rule 2: a route that
 /// already carries OTC MUST NOT be propagated to Providers, Peers,
 /// or RSes; it may go to Customers and RS-clients).
 #[no_mangle]
@@ -292,7 +295,7 @@ pub unsafe extern "C" fn lr_bgp_peer_advertised_tuples(
             if peer.is_null() || out_count.is_null() || out_array.is_null() {
                 return LR_ERR_NULL;
             }
-            // SAFETY: see crate::bgp_peer::borrow_peer — same pattern.
+            // SAFETY: see crate::bgp_peer::borrow_peer - same pattern.
             let peer_ref: &'static lr_bgp::fsm::BgpPeer =
                 unsafe { &*(peer as *const lr_bgp::fsm::BgpPeer) };
             let tuples = advertised_tuples(peer_ref.config());
@@ -348,7 +351,7 @@ pub unsafe extern "C" fn lr_bgp_ext_next_hop_tuple_array_free(
 }
 
 /// True when the `(nlri_afi, nlri_safi, nh_afi)` tuple is in the
-/// negotiated set (RFC 5549 — the peer advertised the tuple in its
+/// negotiated set (RFC 5549 - the peer advertised the tuple in its
 /// OPEN, and we negotiated Extended Next-Hop).
 ///
 /// # Safety
@@ -389,7 +392,7 @@ pub unsafe extern "C" fn lr_bgp_ext_next_hop_supports(
 // ---- Labeled Unicast (RFC 8277) ----
 
 /// Build a one-label IPv4 NLRI with the implicit-null label (RFC
-/// 8277 §3 — the canonical 'forward the packet unlabelled' marker).
+/// 8277 section 3 - the canonical 'forward the packet unlabelled' marker).
 /// `prefix_addr` is 4 bytes; writes the wire form to `*out`.
 ///
 /// # Safety
@@ -435,10 +438,10 @@ mod tests {
 
     #[test]
     fn ffi_compute_originator_id_uses_supplied_value_when_absent() {
-        // RFC 4456 §8: ORIGINATOR_ID carries the BGP Identifier of the
+        // RFC 4456 section 8: ORIGINATOR_ID carries the BGP Identifier of the
         // originator of the route. When no existing ORIGINATOR_ID is
         // present, the C ABI takes the caller-supplied `local_bgp_id`
-        // (named for historical reasons — the caller is expected to
+        // (named for historical reasons - the caller is expected to
         // supply the originator's BGP Identifier, not the route
         // reflector's own identifier).
         let mut out_addr = [0u8; 4];
@@ -478,7 +481,7 @@ mod tests {
 
     #[test]
     fn ffi_cluster_list_has_loop_detects_local() {
-        // 10.0.0.1 / 10.0.0.2 — local is 10.0.0.2 → loop.
+        // 10.0.0.1 / 10.0.0.2 - local is 10.0.0.2 -> loop.
         let bytes = [10u8, 0, 0, 1, 10, 0, 0, 2];
         let has_loop = unsafe { lr_bgp_cluster_list_has_loop(bytes.as_ptr(), 2, 0x0a000002) };
         assert_eq!(has_loop, 1);
@@ -504,8 +507,8 @@ mod tests {
 
     #[test]
     fn ffi_otc_on_receive_no_otc_from_peer_adds_peer_as() {
-        // RFC 9234 §5 rule 2: a Peer without OTC gets tagged with its AS.
-        // local_role = 3 (Peer).
+        // RFC 9234 section 5 rule 2: a Peer without OTC gets tagged with its
+        // AS. local_role = 3 (Peer).
         let mut value = 0u32;
         let mut present = 0u8;
         let rc = unsafe {
@@ -525,15 +528,15 @@ mod tests {
 
     #[test]
     fn ffi_otc_on_receive_from_customer_with_otc_is_leak() {
-        // RFC 9234 §5 rule 1: OTC from a Customer / RS-Client is a leak.
-        // local_role = 1 (Provider) — peer is our customer.
+        // RFC 9234 section 5 rule 1: OTC from a Customer / RS-Client is a leak.
+        // local_role = 1 (Provider) - peer is our customer.
         let mut value = 0u32;
         let mut present = 1u8;
         let rc = unsafe {
             lr_bgp_otc_on_receive(
                 1,
                 100,
-                1, // LR_OTC_ROLE_PROVIDER — peer is our customer
+                1, // LR_OTC_ROLE_PROVIDER - peer is our customer
                 64512,
                 &raw mut value,
                 &raw mut present,
@@ -545,8 +548,8 @@ mod tests {
 
     #[test]
     fn ffi_otc_can_advertise_blocks_egress_to_peer_when_set() {
-        // RFC 9234 §5 egress rule 2: a route that carries OTC MUST NOT
-        // go to a Peer (3) or to a Customer (2 — peer is our provider
+        // RFC 9234 section 5 egress rule 2: a route that carries OTC MUST NOT
+        // go to a Peer (3) or to a Customer (2 - peer is our provider
         // here). LR_OTC_ROLE_PROVIDER (1) means peer is our customer;
         // allowed.
         assert_eq!(lr_bgp_otc_can_advertise(64512, 3), 0, "Peer: blocked");
@@ -571,12 +574,12 @@ mod tests {
             unsafe { lr_bgp_labeled_nlri_ipv4_implicit_null(prefix.as_ptr(), 24, &raw mut out) };
         assert_eq!(rc, 0);
         let bytes = unsafe { bytes_to_vec(&mut out) };
-        // RFC 8277 §3 wire form: 1 length byte + 3 label bytes (implicit
-        // null = label value 3, S=1 → 0x00 0x00 0x31) + 3 prefix bytes.
+        // RFC 8277 section 3 wire form: 1 length byte + 3 label bytes (implicit
+        // null = label value 3, S=1 -> 0x00 0x00 0x31) + 3 prefix bytes.
         assert!(!bytes.is_empty());
         // Length byte: 3*8 + 24 = 48 bits.
         assert_eq!(bytes[0], 48);
-        // Implicit-null label: value=3, bottom=1 → byte2 = (3<<4) | 1 = 0x31.
+        // Implicit-null label: value=3, bottom=1 -> byte2 = (3<<4) | 1 = 0x31.
         assert_eq!(&bytes[1..4], &[0x00, 0x00, 0x31]);
         // Prefix bytes (3 of them, /24 in 3 bytes).
         assert_eq!(&bytes[4..7], &[10, 0, 0]);

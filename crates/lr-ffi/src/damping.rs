@@ -2,20 +2,20 @@
 //!
 //! Mirrors the public Rust API of `lr_damping::{DampingTable, DampingEntry,
 //! DampingConfig}` so an embedder can construct, drive and inspect a damping
-//! table directly — without first installing it on a router via
+//! table directly - without first installing it on a router via
 //! [`crate::policy::lr_router_set_damping`].
 //!
 //! The handle type [`lr_damping_table_t`] is a distinct opaque pointer from
 //! the router-attached [`crate::handle::lr_damping_t`] (which carries an
 //! `Arc<Mutex<DampingTable>>` shared with the import hook). A standalone
-//! table is single-threaded — the embedder owns it exclusively.
+//! table is single-threaded - the embedder owns it exclusively.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]); a panic returns `LR_ERR_PANIC` and sets the
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under the
 // crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -26,11 +26,11 @@ use crate::error::{set_last_error, LrError, LR_ERR_PANIC};
 use crate::guarded;
 use crate::policy::{lr_damping_config_t, lr_prefix_t};
 
-/// `LR_ERR_NULL` (-1) — null pointer or null handle.
+/// `LR_ERR_NULL` (-1) - null pointer or null handle.
 const LR_ERR_NULL: i32 = LrError::Null as i32;
-/// `LR_ERR_INVALID_HANDLE` (-2) — wrong message variant or invalid index.
+/// `LR_ERR_INVALID_HANDLE` (-2) - wrong message variant or invalid index.
 const LR_ERR_INVALID_HANDLE: i32 = LrError::InvalidHandle as i32;
-/// `LR_ERR_OTHER` (-6) — malformed argument / out of range.
+/// `LR_ERR_OTHER` (-6) - malformed argument / out of range.
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 /// Opaque standalone `DampingTable` handle. C side never touches internals.
@@ -41,7 +41,7 @@ pub struct OpaqueDampingTable {
 
 pub type lr_damping_table_t = *mut OpaqueDampingTable;
 
-/// One projected damping entry — mirrors [`DampingEntry`] field-for-field
+/// One projected damping entry - mirrors [`DampingEntry`] field-for-field
 /// but flattens the prefix into the same `lr_prefix_t` shape the rest of
 /// the FFI uses.
 #[repr(C)]
@@ -49,7 +49,7 @@ pub type lr_damping_table_t = *mut OpaqueDampingTable;
 pub struct lr_damping_entry_t {
     /// Network prefix (IPv4 in the low 4 bytes when `is_ipv6 == 0`).
     pub prefix: lr_prefix_t,
-    /// Figure of merit (FoM) — float in `[0, upper_limit]`.
+    /// Figure of merit (FoM) - float in `[0, upper_limit]`.
     pub figure_of_merit: f64,
     /// 1 when the entry is currently suppressed, 0 otherwise.
     pub suppressed: u8,
@@ -115,7 +115,7 @@ unsafe fn borrow_table(t: lr_damping_table_t) -> Option<&'static DampingTable> {
 }
 
 /// Borrow a `DampingTable` handle as `&mut DampingTable` for in-place
-/// mutation. The borrow is unbounded — the caller must not race the
+/// mutation. The borrow is unbounded - the caller must not race the
 /// mutation with another `lr_damping_table_*` call on the same handle.
 ///
 /// # Safety
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn lr_damping_table_config(
     )
 }
 
-/// Returns the default RFC 2439 §4.7 damping config (Cisco-style).
+/// Returns the default RFC 2439 section 4.7 damping config (Cisco-style).
 /// Useful as a starting point for caller-side tuning before passing the
 /// struct to [`lr_damping_table_new`].
 #[no_mangle]
@@ -242,7 +242,7 @@ pub extern "C" fn lr_damping_config_new(
 }
 
 /// Validate the relationships between damping thresholds (RFC 2439
-/// §4.7). Returns 0 when the config is internally consistent;
+/// section 4.7). Returns 0 when the config is internally consistent;
 /// `LR_ERR_OTHER` (-6) and sets the last-error string when:
 /// - `reuse_threshold >= suppress_threshold` (the suppress curve
 ///   would be inverted),
@@ -308,7 +308,7 @@ pub extern "C" fn lr_damping_config_validate(cfg: *const lr_damping_config_t) ->
 /// cleanup code. Calling this is always safe.
 #[no_mangle]
 pub extern "C" fn lr_damping_config_free(_cfg: lr_damping_config_t) {
-    // Intentionally empty — the struct is repr(C), the caller owns it.
+    // Intentionally empty - the struct is repr(C), the caller owns it.
 }
 
 /// Record a withdrawal. Returns 1 if the route should be suppressed
@@ -416,7 +416,7 @@ pub unsafe extern "C" fn lr_damping_table_is_suppressed(
 /// reuse threshold become un-suppressed. Writes the list of newly
 /// un-suppressed prefixes into `out_reactivated` (caller-allocated, at
 /// most `cap` entries) and returns the number written. A return value
-/// greater than `cap` means the buffer was too small — call again with
+/// greater than `cap` means the buffer was too small - call again with
 /// a larger buffer (the table is unchanged; the function does not
 /// double-decay).
 ///
@@ -486,7 +486,7 @@ pub unsafe extern "C" fn lr_damping_table_forget(
                 set_last_error("invalid prefix length".into());
                 return LR_ERR_OTHER;
             };
-            // DampingTable::forget returns () — we need to detect
+            // DampingTable::forget returns () - we need to detect
             // presence ourselves by checking `is_suppressed` or any
             // entry before forget. The simpler approach: peek via
             // `entries()` for the same prefix.
@@ -621,13 +621,13 @@ mod tests {
         let t = default_table();
         let p = v4_prefix([10, 0, 0, 0], 8);
         unsafe {
-            // A flap is the reachable → unreachable transition, so
-            // each withdraw is paired with a re-announce (§4.8.3
-            // costs nothing; §5 lands no penalty on the announce).
+            // A flap is the reachable -> unreachable transition, so
+            // each withdraw is paired with a re-announce (section 4.8.3
+            // costs nothing; section 5 lands no penalty on the announce).
             // First flap: FoM = 1000 (below suppress_threshold = 2000).
             assert_eq!(lr_damping_table_on_withdraw(t, &raw const p, 0), 0);
             assert_eq!(lr_damping_table_on_announce(t, &raw const p, 0), 0);
-            // Second flap: FoM = 2000 (>= suppress_threshold → suppress).
+            // Second flap: FoM = 2000 (>= suppress_threshold -> suppress).
             assert_eq!(lr_damping_table_on_withdraw(t, &raw const p, 0), 1);
             assert_eq!(lr_damping_table_on_announce(t, &raw const p, 0), 1);
             // Third flap: still suppressed (FoM capped at upper_limit).
@@ -780,7 +780,7 @@ mod tests {
         let t = lr_damping_table_new(&raw const cfg);
         assert!(!t.is_null());
         // Two rapid flaps with additive_incr=500 (each withdraw
-        // paired with its re-announce): 500 + 500 = 1000 → suppress
+        // paired with its re-announce): 500 + 500 = 1000 -> suppress
         // on the second flap (>= 1000).
         let p = v4_prefix([10, 0, 0, 0], 8);
         unsafe {

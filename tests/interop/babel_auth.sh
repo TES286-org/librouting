@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
 # Babel RFC 8967 MAC-authenticated transport e2e: two lr-daemon babel
-# speakers over IPv4 multicast (224.0.0.111, RFC 8966 §5) inside one
+# speakers over IPv4 multicast (224.0.0.111, RFC 8966 section 5) inside one
 # rootless user/network namespace, exercising:
 #
-#   phase 1 — same key on both sides: adjacency + bidirectional route
+#   phase 1 - same key on both sides: adjacency + bidirectional route
 #             propagation through the RFC 8967 MAC/PC machinery;
-#   phase 2 — speaker A restarts (fresh packet-counter Index AND fresh
+#   phase 2 - speaker A restarts (fresh packet-counter Index AND fresh
 #             router-id source key): B's Challenge Request resynchronizes
-#             the peers (§4.3.1) and routes flow again;
-#   phase 3 — mismatched keys: no route propagates (fail closed);
-#   phase 4 — RFC 8967 §5 incremental deployment: unsigned A talks to
+#             the peers (section 4.3.1) and routes flow again;
+#   phase 3 - mismatched keys: no route propagates (fail closed);
+#   phase 4 - RFC 8967 section 5 incremental deployment: unsigned A talks to
 #             B configured with --babel-accept-unauthenticated.
 #
 # The lab runs inside `unshare -Urn` (user + network namespace): rootless,
 # exactly what CI does. Environments without unprivileged user namespaces
 # (or without iproute2) SKIP gracefully.
 #
-# NOTE: log matching uses POSIX `grep -qF` — CI images do not guarantee
+# NOTE: log matching uses POSIX `grep -qF` - CI images do not guarantee
 # `rg` on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -127,7 +127,7 @@ sleep 1
     >>"$OUT/a.log" 2>&1 &
 DAEMON_A=$!
 # B sees a brand-new (Index, router-id) source: it drops A's datagrams,
-# sends a Challenge Request (§4.3.1.1), and accepts the reply — the route
+# sends a Challenge Request (section 4.3.1.1), and accepts the reply - the route
 # appears in B's Loc-RIB a second time.
 wait_for 60 2 "$OUT/b.log" "route installed 10.99.1.0/24"
 echo "PASS: challenge resynchronization after restart"

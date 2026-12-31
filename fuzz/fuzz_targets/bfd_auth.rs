@@ -1,19 +1,19 @@
 //! Fuzz target: BFD Keyed MD5 / Keyed SHA1 authentication
-//! (RFC 5880 §6.7.3 / §6.7.4).
+//! (RFC 5880 section 6.7.3 / section 6.7.4).
 //!
 //! The BFD auth section's digest path receives arbitrary bytes from a
 //! possibly-hostile peer. The contract is that the codec and the
-//! auth-verify path **never panic** on any input — a panic here is a
+//! auth-verify path **never panic** on any input - a panic here is a
 //! remote denial-of-service against the BFD session, which is the
 //! fast-fail liveness signal for every protocol multiplexed through
 //! it. Specifically:
 //!
 //! - [`lr_bfd::packet::BfdCodec::decode`] must return
 //!   `Ok(Some(packet))`, `Ok(None)` or `Err(ParseError)` for any
-//!   `&[u8]` — never panic.
+//!   `&[u8]` - never panic.
 //! - [`lr_bfd::keyed_auth::BfdKeyedAuth::verify_inbound`] must return
 //!   `bool` for any `(packet_bytes, auth_section, detect_mult)`
-//!   where the section was extracted from the same `packet_bytes` —
+//!   where the section was extracted from the same `packet_bytes` -
 //!   never panic. It is the receiver-side gate.
 //!
 //! The fuzzer synthesizes a BFD Control packet from arbitrary bytes,
@@ -85,7 +85,7 @@ fuzz_target!(|data: &[u8]| {
     let Ok(n) = codec.encode(&p, &mut w) else {
         return;
     };
-    // Sign the packet in place — the last `digest_len` bytes
+    // Sign the packet in place - the last `digest_len` bytes
     // become the keyed-hash digest.
     ka.sign_packet(&mut buf[..n]);
     // Optionally tamper with one byte of the digest (this exercises
@@ -110,7 +110,7 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     // Also exercise the section decoder directly against arbitrary
-    // bytes — it must not panic on any input.
+    // bytes - it must not panic on any input.
     let mut r2 = ReadBuf::new(&data[24..]);
     let _ = AuthSection::decode(&mut r2);
 });

@@ -1,4 +1,4 @@
-//! OSPF graceful-restart state FFI — the RFC 3623 / RFC 5187
+//! OSPF graceful-restart state FFI - the RFC 3623 / RFC 5187
 //! helper-mode surfaces: [`HelperEntry`] and [`RestartTracker`] opaque
 //! handles with their reader entry points, mirroring `lr_ospf::gr`.
 
@@ -26,7 +26,7 @@ unsafe fn borrow_helper(h: lr_ospf_helper_entry_t) -> Option<&'static HelperEntr
     Some(unsafe { &*(h as *const HelperEntry) })
 }
 
-/// Construct an empty HelperEntry (RFC 3623 §3 helper state).
+/// Construct an empty HelperEntry (RFC 3623 section 3 helper state).
 #[no_mangle]
 pub extern "C" fn lr_ospf_helper_entry_new() -> lr_ospf_helper_entry_t {
     guarded(

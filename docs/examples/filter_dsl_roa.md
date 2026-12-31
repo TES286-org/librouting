@@ -75,7 +75,7 @@ the prefix length or above 32 (v4) / 128 (v6) is a startup error.
    as a DSL filter, so it runs on the same path as your filters and is
    registered under the name `__roa_validate`.
 3. `daemon_policy::build_filters` compiles each `filter` body with
-   `lr_policy::filter::compile`. A parse error fails startup — filters
+   `lr_policy::filter::compile`. A parse error fails startup - filters
    never silently pass traffic.
 4. A peer with `import_filter "name"` gets a `FilterImportHook` that runs
    the compiled filter on every received route before Adj-RIB-In.
@@ -115,14 +115,14 @@ accept;
 ```
 
 Compile it with `lrctl filter compile '<body>'`. Working examples for
-every construct — prefix-set ranges, `case`, community mutation,
-user-defined functions — live in
-[`../filter_dsl_grammar.md`](../filter_dsl_grammar.md) §7.
+every construct - prefix-set ranges, `case`, community mutation,
+user-defined functions - live in
+[`../filter_dsl_grammar.md`](../filter_dsl_grammar.md) section 7.
 
 ## Reference
 
-- RFC 6482 — A Profile for Route Origin Authorizations
-- RFC 6811 §2 — prefix-origin validation
-- RFC 1997 — BGP Communities Attribute
-- [`../filter_dsl_grammar.md`](../filter_dsl_grammar.md) — the grammar and
+- RFC 6482 - A Profile for Route Origin Authorizations
+- RFC 6811 section 2 - prefix-origin validation
+- RFC 1997 - BGP Communities Attribute
+- [`../filter_dsl_grammar.md`](../filter_dsl_grammar.md) - the grammar and
   the route-field reference

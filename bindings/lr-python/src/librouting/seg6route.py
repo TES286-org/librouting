@@ -1,25 +1,27 @@
-"""SRv6 netlink route-table — `seg6` (encap) and `seg6local` (endpoint).
+"""SRv6 netlink route-table - `seg6` (encap) and `seg6local` (endpoint).
 
-Mirrors the `lr_osroute::seg6_route` Rust crate (RFC 8754 §2 +
-RFC 8986 §4 + the Linux `seg6` / `seg6local` lwtunnel netlink
+Mirrors the `lr_osroute::seg6_route` Rust crate (RFC 8754 section 2 +
+RFC 8986 section 4 + the Linux `seg6` / `seg6local` lwtunnel netlink
 surface) and the C ABI in `lr_ffi.h` (`lr_seg6_route_*` /
 `lr_seg6_local_route_*` / `lr_seg6_netlink_*`).
 
 The class hierarchy mirrors the Rust crate's module split:
 
-* `Seg6Route`       — `lr_osroute::seg6_route::Seg6Route`       (RFC 8754 §2)
-* `Seg6LocalRoute`  — `lr_osroute::seg6_route::Seg6LocalRoute`  (RFC 8986 §4)
-* `Seg6Netlink`     — `lr_osroute::seg6_route::Seg6Netlink`     (NETLINK_ROUTE)
+* `Seg6Route`       - `lr_osroute::seg6_route::Seg6Route`
+  (RFC 8754 section 2)
+* `Seg6LocalRoute`  - `lr_osroute::seg6_route::Seg6LocalRoute`
+  (RFC 8986 section 4)
+* `Seg6Netlink`     - `lr_osroute::seg6_route::Seg6Netlink`     (NETLINK_ROUTE)
 * `Seg6EncapMode` constants (Inline / Encap) and `Seg6RouteError`
   discriminants (the `ERR_*` constants) mirror the `LR_SEG6_*`
   `#define`s in `include/lr_ffi.h`.
-* `Seg6RouteErr` — typed error raised by `Seg6Netlink` methods when
+* `Seg6RouteErr` - typed error raised by `Seg6Netlink` methods when
   the C ABI returns a positive `LR_SEG6_ERR_*` discriminant. Carries
   the discriminant in `code` and the human-readable message in
   `message`.
 
 Every handle-owning type releases its C ABI handle via `__del__` /
-`close()` / context-manager (`__enter__` / `__exit__`) — matching the
+`close()` / context-manager (`__enter__` / `__exit__`) - matching the
 rest of this package's convention.
 """
 
@@ -33,7 +35,7 @@ from .router import LrError, last_error
 from .srv6 import Sid, Srh
 
 # ----------------------------------------------------------------------
-# Constants — mirror lr_osroute::seg6_route pub consts and the
+# Constants - mirror lr_osroute::seg6_route pub consts and the
 # LR_SEG6_* defines in include/lr_ffi.h.
 # ----------------------------------------------------------------------
 
@@ -41,7 +43,7 @@ from .srv6 import Sid, Srh
 ENCAP_INLINE = int(get_lib().LR_SEG6_ENCAP_INLINE)
 ENCAP_ENCAP = int(get_lib().LR_SEG6_ENCAP_ENCAP)
 
-# Seg6RouteError discriminants — mirror lr_osroute::Seg6RouteError
+# Seg6RouteError discriminants - mirror lr_osroute::Seg6RouteError
 # variants. Positive integers; the global LR_ERR_* codes remain
 # negative.
 ERR_UNSUPPORTED = int(get_lib().LR_SEG6_ERR_UNSUPPORTED)
@@ -57,7 +59,7 @@ ERR_UNKNOWN = int(get_lib().LR_SEG6_ERR_UNKNOWN)
 # Errors
 # ----------------------------------------------------------------------
 
-# Map Seg6RouteError discriminants to their stable names — mirror
+# Map Seg6RouteError discriminants to their stable names - mirror
 # lr_seg6_route_err_name on the C ABI side.
 _ERR_NAMES = {
     ERR_UNSUPPORTED: "unsupported",
@@ -102,7 +104,7 @@ def _raise_for_code(default_msg: str = "") -> None:
     code = int(get_lib().lr_seg6_route_err_code())
     if code == ERR_UNKNOWN:
         # Either no seg6 error was recorded or the discriminant could
-        # not be parsed — fall back to a generic LrError so the
+        # not be parsed - fall back to a generic LrError so the
         # caller still sees the human-readable message.
         raise LrError(default_msg or last_error())
     raise Seg6RouteErr(code, last_error())
@@ -134,7 +136,7 @@ def err_code() -> int:
 def _prefix_to_c(prefix: Union[str, tuple, "object"]) -> ffi.CData:
     """Build an `lr_prefix_t` from a prefix spec. Accepts:
 
-    * a string (`"2001:db8::/64"` — parsed via `ipaddress.ip_network`)
+    * a string (`"2001:db8::/64"` - parsed via `ipaddress.ip_network`)
     * a `(addr_bytes, prefix_len)` tuple (4-byte addr = IPv4,
       16-byte addr = IPv6)
     * a `PrefixSpec`-like object with `.addr` (bytes) and
@@ -177,11 +179,11 @@ def _is_ipv6(prefix: Union[str, tuple, "object"]) -> bool:
 
 
 # ----------------------------------------------------------------------
-# Seg6Route (RFC 8754 §2 — seg6 lwtunnel encap route)
+# Seg6Route (RFC 8754 section 2 - seg6 lwtunnel encap route)
 # ----------------------------------------------------------------------
 
 class Seg6Route:
-    """A `seg6` encap route (RFC 8754 §2 — the LSP head-end: push an
+    """A `seg6` encap route (RFC 8754 section 2 - the LSP head-end: push an
     SRH on packets matching `prefix`).
 
     Wraps an `lr_seg6_route_t` opaque handle. The class mirrors
@@ -217,7 +219,7 @@ class Seg6Route:
         """Build a `Seg6Route` from an IPv6 prefix and an SRH handle.
 
         The default encap mode is `Encap` (mirrors `ip route add ...
-        encap seg6 mode encap ...`). The SRH handle is borrowed — the
+        encap seg6 mode encap ...`). The SRH handle is borrowed - the
         constructor clones the inner SRH.
 
         Raises
@@ -237,7 +239,7 @@ class Seg6Route:
         return cls(ptr)
 
     def with_mode(self, mode: int) -> "Seg6Route":
-        """Set the encap mode (RFC 8754 §2 — Inline inserts the SRH
+        """Set the encap mode (RFC 8754 section 2 - Inline inserts the SRH
         into the existing IPv6 packet; Encap wraps it in an outer
         IPv6 header carrying the SRH). Builder-style.
         """
@@ -260,11 +262,11 @@ class Seg6Route:
 
 
 # ----------------------------------------------------------------------
-# Seg6LocalRoute (RFC 8986 §4 — seg6local endpoint route)
+# Seg6LocalRoute (RFC 8986 section 4 - seg6local endpoint route)
 # ----------------------------------------------------------------------
 
 class Seg6LocalRoute:
-    """A `seg6local` endpoint route (RFC 8986 §4 — the LSP tail-end:
+    """A `seg6local` endpoint route (RFC 8986 section 4 - the LSP tail-end:
     run `behavior` when a packet arrives addressed to `sid`).
 
     Wraps an `lr_seg6_local_route_t` opaque handle. The class
@@ -300,7 +302,7 @@ class Seg6LocalRoute:
     def new(cls, sid: Sid, behavior_wire: int) -> "Seg6LocalRoute":
         """Build a `Seg6LocalRoute` from a SID handle and an IANA
         behavior wire value (one of the `lr_srv6::Behavior` wire
-        codes — End=1, End.X=5, End.T=9, …). The behavior is resolved
+        codes - End=1, End.X=5, End.T=9, ...). The behavior is resolved
         via `Behavior::from_wire`; an unknown wire value is rejected.
 
         Raises

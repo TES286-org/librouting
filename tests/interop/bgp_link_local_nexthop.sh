@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BGP link-local next-hop scope interop — a route learned over a
+# BGP link-local next-hop scope interop - a route learned over a
 # link-local IPv6 session must egress the session's own link in the
 # kernel FIB, not whichever other connected link-local route the
 # kernel's scope-less lookup would pick.
@@ -7,7 +7,7 @@
 # The mirror's kernel-side resolution of a link-local gateway is a
 # scope-less RTM_GETROUTE: on a host with more than one connected
 # fe80::/64 route the kernel returns the first one in the table, which
-# is by interface index — the smallest one. The reactor therefore pins
+# is by interface index - the smallest one. The reactor therefore pins
 # the peer's link-local address to the session socket's egress
 # interface (NEXTHOP_OIFS) when the session registers, exactly like
 # the Babel and OSPFv3 runtimes do, and the FIB row carries the
@@ -18,19 +18,19 @@
 # so it runs only on Linux):
 #
 #   netns r1 (learner, AS64512):
-#     decoy0  — a dummy interface with its own auto link-local, created
+#     decoy0  - a dummy interface with its own auto link-local, created
 #               BEFORE the session veth so its ifindex is SMALLER: the
 #               scope-less kernel lookup for fe80:: lands on decoy0
-#     veth0a  — the session link, fe80::A
+#     veth0a  - the session link, fe80::A
 #   netns r2 (originator, AS64513):
-#     veth0b  — fe80::B, originates 2001:db8:99::/48 over IPv6 NLRI
+#     veth0b  - fe80::B, originates 2001:db8:99::/48 over IPv6 NLRI
 #
 # The session is a full explicit link-local bring-up: r2 dials
 # [fe80::A%<veth0b ifindex>]:179 (the zone is the egress interface
 # index, the only spelling std's resolver accepts), both sides carry
 # their link-local as the local address, and r1 listens on its own
 # scoped address. r2's NEXT_HOP for the originated route is its
-# link-local (RFC 2545 §3 names the sender itself on the shared
+# link-local (RFC 2545 section 3 names the sender itself on the shared
 # link); r1's accepted-socket scope names the interface the SYN
 # arrived on, which is what the pin keys on.
 #
@@ -117,14 +117,14 @@ DAEMON_B=$(lr_start_daemon "$R2" "$OUT/r2.log" \
     --install-kernel-routes)
 
 echo "== 1. LEARNED: waiting for Established + route propagation =="
-lr_wait_log "$OUT/r1.log" "session #1 → Established" 25
-lr_wait_log "$OUT/r2.log" "session #1 → Established" 25
+lr_wait_log "$OUT/r1.log" "session #1 -> Established" 25
+lr_wait_log "$OUT/r2.log" "session #1 -> Established" 25
 lr_wait_log "$OUT/r1.log" "route installed 2001:db8:99::/48" 25
 echo "   PASS: link-local session established + route exchanged (Loc-RIB)"
 
 echo "== 2. The decoy really is the scope-less answer =="
 # The kernel's own scope-less lookup for the peer's link-local lands on
-# the decoy (smaller ifindex) — this is what the mirror WOULD resolve
+# the decoy (smaller ifindex) - this is what the mirror WOULD resolve
 # to without the egress pin.
 SCOPELESS=$(lr_ns_exec "$R1" ip -6 route get fe80::bb | grep -o "dev $DECOY_IFACE" || true)
 if [ -n "$SCOPELESS" ]; then
@@ -174,9 +174,9 @@ lr_disable_rp_filter "$R2" all
 lr_disable_rp_filter "$R2" "$VETH_R2"
 sleep 0.5
 if lr_verify_ping "$R1" 2001:db8:99::1 1 3; then
-    echo "   PASS: r1 → 2001:db8:99::1 delivered via the link-local BGP route"
+    echo "   PASS: r1 -> 2001:db8:99::1 delivered via the link-local BGP route"
 else
-    echo "FAIL: r1 → 2001:db8:99::1 ping did not get a reply"
+    echo "FAIL: r1 -> 2001:db8:99::1 ping did not get a reply"
     lr_ns_exec "$R1" ip -6 route show
     exit 1
 fi
@@ -194,12 +194,12 @@ echo "   PASS: kernel route withdrawn"
 
 echo
 echo "BGP link-local next-hop scope interop: PASS (Linux netns)"
-echo "  1. LEARNED   — link-local eBGP session + route exchange (Loc-RIB)"
-echo "  2. DECOY     — the scope-less kernel lookup alone would pick the wrong link"
-echo "  3. INSTALLED — kernel FIB row egresses the session's link (NEXTHOP_OIFS pin)"
-echo "  4. DECISION  — ip -6 route get uses the link-local gateway on the session link"
-echo "  5. FORWARD   — real ICMP delivery via the route"
-echo "  6. TEARDOWN  — peer loss withdraws the kernel route"
+echo "  1. LEARNED   - link-local eBGP session + route exchange (Loc-RIB)"
+echo "  2. DECOY     - the scope-less kernel lookup alone would pick the wrong link"
+echo "  3. INSTALLED - kernel FIB row egresses the session's link (NEXTHOP_OIFS pin)"
+echo "  4. DECISION  - ip -6 route get uses the link-local gateway on the session link"
+echo "  5. FORWARD   - real ICMP delivery via the route"
+echo "  6. TEARDOWN  - peer loss withdraws the kernel route"
 INNER
     ;;
 

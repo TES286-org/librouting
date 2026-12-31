@@ -1,10 +1,10 @@
-//! Linux MPLS route table — `AF_MPLS` netlink.
+//! Linux MPLS route table - `AF_MPLS` netlink.
 //!
 //! Linux exposes MPLS label-switched-path operations through the same
 //! `NETLINK_ROUTE` family used for IP routes, but with
 //! `rtm_family = AF_MPLS` (28). The kernel MPLS stack is gated on the
 //! `mpls_router` module and the `/proc/sys/net/mpls/platform_labels`
-//! sysctl — see [`mpls_platform_labels`] for capability detection.
+//! sysctl - see [`mpls_platform_labels`] for capability detection.
 //!
 //! ## MPLS route semantics
 //!
@@ -14,24 +14,24 @@
 //!
 //! | Action                  | RTA_DST | RTA_VIA | RTA_NEWDST | RTA_OIF |
 //! |-------------------------|---------|---------|------------|---------|
-//! | Pop  (label → IP)       | in-label | gw     | —          | ifindex |
-//! | Pop  (label → local)    | in-label | —      | —          | ifindex |
-//! | Swap (label → label)    | in-label | gw     | new-stack  | ifindex |
+//! | Pop  (label -> IP)       | in-label | gw     | -          | ifindex |
+//! | Pop  (label -> local)    | in-label | -      | -          | ifindex |
+//! | Swap (label -> label)    | in-label | gw     | new-stack  | ifindex |
 //!
 //! A Pop route *without* `RTA_VIA` forwards the decapsulated packet to
 //! the output device's own link address (`af_mpls.c`: "If via wasn't
-//! specified then send out using device address") — on `lo` that is
+//! specified then send out using device address") - on `lo` that is
 //! local delivery, the same shape the kernel uses for its reserved
 //! explicit-null routes (labels 0/2, `mpls_init_klabels`).
 //!
 //! `RTA_VIA` is the gateway as a `struct rtvia` payload: 2-byte family
-//! (`sa_family_t`, host byte order — the kernel's `nla_put_via` /
+//! (`sa_family_t`, host byte order - the kernel's `nla_put_via` /
 //! `nla_get_via` treat it as a plain C assignment with no `ntohs`) +
 //! address (6 bytes total for IPv4, 18 for IPv6). `RTA_NEWDST` is the
 //! new label stack to push, in
-//! the 4-octet-per-entry wire form of RFC 3032 §2.1. Push (IP → label)
-//! rides on an ordinary IP route with an MPLS lightweight tunnel —
-//! `ip route add <prefix> encap mpls <stack> via ...` — encoded as
+//! the 4-octet-per-entry wire form of RFC 3032 section 2.1. Push (IP -> label)
+//! rides on an ordinary IP route with an MPLS lightweight tunnel -
+//! `ip route add <prefix> encap mpls <stack> via ...` - encoded as
 //! `RTA_ENCAP_TYPE = LWTUNNEL_ENCAP_MPLS` plus a nested `RTA_ENCAP`
 //! carrying `MPLS_IPTUNNEL_DST`; [`MplsNetlink::add_encap_route`]
 //! builds that form.
@@ -52,7 +52,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use lr_core::addr::IpAddr;
 use lr_mpls::{Label, LabelStack};
 
-// Netlink message types and constants — same family as `linux::RtNetlink`
+// Netlink message types and constants - same family as `linux::RtNetlink`
 // but duplicated here to keep the MPLS module self-contained.
 // Netlink message types (uapi/linux/netlink.h).
 #[allow(dead_code)]
@@ -77,7 +77,7 @@ const RTA_NEWDST: u16 = 19;
 const RTA_ENCAP_TYPE: u16 = 21;
 const RTA_ENCAP: u16 = 22;
 
-/// `NLA_F_NESTED` — the flag bit marking an attribute whose payload is
+/// `NLA_F_NESTED` - the flag bit marking an attribute whose payload is
 /// itself a netlink attribute list (`rta_nest()` in iproute2 sets it).
 /// The kernel's strict attribute validation requires it on nested
 /// attributes; `RTA_ENCAP` carries it.
@@ -126,18 +126,18 @@ const MPLS_LABEL_LEN: u8 = 20;
 pub enum MplsRouteError {
     /// The platform does not implement AF_MPLS (non-Linux builds).
     Unsupported,
-    /// MPLS routing is not enabled in the kernel — load `mpls_router`
+    /// MPLS routing is not enabled in the kernel - load `mpls_router`
     /// and set `/proc/sys/net/mpls/platform_labels` to a non-zero value.
     NotEnabled,
     /// A netlink syscall failed.
     Syscall(String),
     /// The kernel rejected the request (e.g. label already installed).
     Kernel(String),
-    /// The label stack is empty — MPLS routes need at least one label.
+    /// The label stack is empty - MPLS routes need at least one label.
     EmptyLabelStack,
-    /// The stack contains label 3 (implicit null) — the kernel's
+    /// The stack contains label 3 (implicit null) - the kernel's
     /// `nla_get_labels()` rejects it: implicit null never appears in an
-    /// encapsulation (RFC 3032 §2.1).
+    /// encapsulation (RFC 3032 section 2.1).
     ImplicitNullLabel,
     /// A Pop route without a `RTA_VIA` gateway needs an output device:
     /// the kernel forwards the decapsulated packet to the device's own
@@ -176,11 +176,11 @@ impl From<std::io::Error> for MplsRouteError {
 /// The action an MPLS route takes on a packet carrying the in-label.
 ///
 /// Matches the kernel's `RTA_VIA` + `RTA_NEWDST` matrix:
-/// - [`MplsRouteAction::Pop`] — pop the label, forward the IP packet
-///   to the gateway (`RTA_VIA` + `RTA_OIF`, no `RTA_NEWDST`), or —
-///   with `next_hop: None` — to the output device's own link address
+/// - [`MplsRouteAction::Pop`] - pop the label, forward the IP packet
+///   to the gateway (`RTA_VIA` + `RTA_OIF`, no `RTA_NEWDST`), or -
+///   with `next_hop: None` - to the output device's own link address
 ///   (local delivery on `lo`; `RTA_OIF` required).
-/// - [`MplsRouteAction::Swap`] — replace the top label with a new stack
+/// - [`MplsRouteAction::Swap`] - replace the top label with a new stack
 ///   and forward to the gateway. (`RTA_VIA` + `RTA_OIF` + `RTA_NEWDST`.)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MplsRouteAction {
@@ -209,7 +209,7 @@ impl MplsRouteAction {
     }
 }
 
-/// A kernel MPLS route entry — keyed by the incoming label.
+/// A kernel MPLS route entry - keyed by the incoming label.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MplsRoute {
     pub in_label: Label,
@@ -228,7 +228,7 @@ impl MplsRoute {
         }
     }
 
-    /// Convenience: pop-and-deliver — no `RTA_VIA`, the kernel forwards
+    /// Convenience: pop-and-deliver - no `RTA_VIA`, the kernel forwards
     /// the decapsulated packet to the output device's own link address
     /// (`af_mpls.c`). On `lo` this is local delivery, the tail-side LSP
     /// shape for an egress PE. `if_index` must be non-zero.
@@ -256,8 +256,8 @@ impl MplsRoute {
 }
 
 /// The kernel's answer to a FIB lookup (`ip route get <addr>` shape):
-/// the output interface the traffic leaves on and — when the
-/// destination is behind a gateway rather than directly connected —
+/// the output interface the traffic leaves on and - when the
+/// destination is behind a gateway rather than directly connected -
 /// that gateway. MPLS swap programming needs the interface; the
 /// gateway distinguishes an on-link LDP peer from a routed one.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -281,8 +281,8 @@ fn parse_getroute_reply(resp: &[u8], queried: IpAddr) -> Result<NexthopInfo, Mpl
     }
     let nlmsg_type = u16::from_ne_bytes([resp[4], resp[5]]);
     if nlmsg_type == NLMSG_ERROR {
-        // nlmsgerr: <error:i32> — negative errno on failure. The
-        // 20-byte floor covers the nlmsghdr plus the error code — a
+        // nlmsgerr: <error:i32> - negative errno on failure. The
+        // 20-byte floor covers the nlmsghdr plus the error code - a
         // shorter reply is malformed, never a slice panic (the
         // sibling parsers in `linux.rs` / `seg6_route.rs` use the
         // same guard).
@@ -329,7 +329,7 @@ fn parse_getroute_reply(resp: &[u8], queried: IpAddr) -> Result<NexthopInfo, Mpl
             },
             RTA_PREFSRC => match queried {
                 // The kernel returns RTA_PREFSRC sized to the address
-                // family of the route it resolved — 4 bytes for IPv4,
+                // family of the route it resolved - 4 bytes for IPv4,
                 // 16 bytes for IPv6. The previous hard-coded IPv4 read
                 // truncated an IPv6 preferred source to its first four
                 // bytes (and reinterpreted them as an IPv4 address),
@@ -389,7 +389,7 @@ pub struct MplsNetlink {
 /// A netlink label attribute carries only the label value and the
 /// bottom-of-stack bit: the kernel's `nla_get_labels()` rejects any
 /// nonzero TTL ("TTL in label must be 0") or TC ("Traffic class in
-/// label must be 0") — netlink is the control plane, the kernel owns
+/// label must be 0") - netlink is the control plane, the kernel owns
 /// the data-plane TTL (it propagates or sets it per route policy).
 /// Labels built for the data plane (e.g. `Label::new`, TTL 64) are
 /// therefore re-encoded control-plane style here.
@@ -413,8 +413,8 @@ fn nl_label_stack(stack: &LabelStack) -> Vec<u8> {
     out
 }
 
-/// True when the stack carries label 3 anywhere — implicit null never
-/// appears in an encapsulation (RFC 3032 §2.1) and the kernel's
+/// True when the stack carries label 3 anywhere - implicit null never
+/// appears in an encapsulation (RFC 3032 section 2.1) and the kernel's
 /// `nla_get_labels()` rejects the attribute. Compared on the label
 /// VALUE: `Label` equality includes the data-plane TTL field, which is
 /// irrelevant here.
@@ -428,7 +428,7 @@ fn stack_has_implicit_null(stack: &LabelStack) -> bool {
 impl MplsNetlink {
     /// Open a `NETLINK_ROUTE` socket. Returns
     /// [`MplsRouteError::NotEnabled`] when MPLS routing is not enabled in
-    /// the kernel — callers should check [`mpls_enabled`] first.
+    /// the kernel - callers should check [`mpls_enabled`] first.
     pub fn connect() -> Result<Self, MplsRouteError> {
         if !mpls_enabled() {
             return Err(MplsRouteError::NotEnabled);
@@ -513,7 +513,7 @@ impl MplsNetlink {
             )));
         }
         // Only the datagram whose first message echoes the request's
-        // `nlmsg_seq` and this socket's port ID is accepted — the
+        // `nlmsg_seq` and this socket's port ID is accepted - the
         // same correlation `linux::RtNetlink` applies (see
         // `linux::reply_is_correlated`). Uncorrelated datagrams are
         // skipped, up to the shared budget. Every read waits for
@@ -623,7 +623,7 @@ impl MplsNetlink {
         buf[18] = 0; // rtm_src_len
         buf[19] = 0; // rtm_tos
         buf[20] = RT_TABLE_MAIN;
-        buf[21] = 4; // RTPROT_STATIC — MPLS routes are admin-configured
+        buf[21] = 4; // RTPROT_STATIC - MPLS routes are admin-configured
         buf[22] = 0; // RT_SCOPE_UNIVERSE
         buf[23] = RTN_UNICAST;
         buf[24..28].copy_from_slice(&0u32.to_ne_bytes()); // rtm_flags
@@ -632,12 +632,12 @@ impl MplsNetlink {
     }
 
     /// Build the rtnetlink request for an IP route with an MPLS push
-    /// encapsulation — the LSP head-end (`ip route add <prefix> encap
+    /// encapsulation - the LSP head-end (`ip route add <prefix> encap
     /// mpls <stack> via <nh> dev <oif>`).
     ///
     /// Wire shape: an ordinary `AF_INET`/`AF_INET6` `RTM_NEWROUTE` with
     /// `RTA_ENCAP_TYPE = LWTUNNEL_ENCAP_MPLS` and a nested `RTA_ENCAP`
-    /// carrying `MPLS_IPTUNNEL_DST` — the label stack in the kernel's
+    /// carrying `MPLS_IPTUNNEL_DST` - the label stack in the kernel's
     /// `nla_get_labels()` form (4 bytes per entry, bottom-of-stack on the
     /// last entry, TTL/TC clear, label 3 rejected).
     fn build_encap_request(
@@ -673,7 +673,7 @@ impl MplsNetlink {
         // route.c `rtm_ipv6_policy`): iproute2 sends `addattr16`'s
         // two-byte form, and the kernel reads it back with
         // `nla_get_u16` (net/core/lwtunnel.c). A four-byte payload only
-        // worked on little-endian by coincidence — on big-endian s390x
+        // worked on little-endian by coincidence - on big-endian s390x
         // the first two bytes are zero and the kernel reads encap type
         // 0, failing every MPLS route installation with EINVAL.
         attrs.extend(Self::build_rta_attribute(
@@ -682,7 +682,7 @@ impl MplsNetlink {
         ));
         // RTA_ENCAP is nested: the payload is itself a list of netlink
         // attributes (here a single MPLS_IPTUNNEL_DST label-stack entry),
-        // and the NLA_F_NESTED flag marks that — iproute2's `rta_nest()`
+        // and the NLA_F_NESTED flag marks that - iproute2's `rta_nest()`
         // sets it, and the kernel's strict validation rejects a nested
         // attribute that carries the plain type only.
         let encap = Self::build_rta_attribute(MPLS_IPTUNNEL_DST, &nl_label_stack(stack));
@@ -719,14 +719,14 @@ impl MplsNetlink {
 
     /// Build a `RTA_VIA` attribute: `<family:2> <addr:4 or 16>`. The
     /// family is the kernel's `struct rtvia { __kernel_sa_family_t
-    /// rtvia_family; __u8 rtvia_addr[]; }` — a 2-byte `sa_family_t` in
+    /// rtvia_family; __u8 rtvia_addr[]; }` - a 2-byte `sa_family_t` in
     /// **host** byte order (AF_INET=2, AF_INET6=10), followed by the raw
     /// address bytes (6 bytes total for IPv4, 18 for IPv6).
     ///
     /// Byte order is host, not network: the kernel writes the family with
     /// a plain C assignment in `nla_put_via()` (`via->rtvia_family =
     /// family`, net/mpls/af_mpls.c) and reads it back with a plain
-    /// `switch (via->rtvia_family)` in `nla_get_via()` — no `ntohs()` on
+    /// `switch (via->rtvia_family)` in `nla_get_via()` - no `ntohs()` on
     /// either side. iproute2 does the same when parsing `via inet ...`.
     fn build_rta_via(next_hop: IpAddr) -> Vec<u8> {
         let (family, addr) = match next_hop {
@@ -759,7 +759,7 @@ impl MplsNetlink {
         check_ack(&resp)
     }
 
-    /// Resolve the L3 path toward `addr` with a FIB lookup — the
+    /// Resolve the L3 path toward `addr` with a FIB lookup - the
     /// rtnetlink equivalent of `ip route get <addr>` (RTM_GETROUTE
     /// without NLM_F_DUMP: the kernel answers with the route it would
     /// use, including the output interface and, for routed
@@ -808,7 +808,7 @@ impl MplsNetlink {
     }
 
     /// Install the LSP head-end: route `prefix` via `next_hop`, pushing
-    /// `stack` — `ip route add <prefix> encap mpls <stack> via <nh>`.
+    /// `stack` - `ip route add <prefix> encap mpls <stack> via <nh>`.
     /// Replaces any existing route for the same prefix (CREATE+REPLACE).
     ///
     /// This is what an LER programs when a labelled BGP route (RFC 8277)
@@ -833,7 +833,7 @@ impl MplsNetlink {
     }
 
     /// Delete the IP route (encap or plain) for `prefix`. Deletion keys
-    /// on the destination prefix alone — the kernel matches on
+    /// on the destination prefix alone - the kernel matches on
     /// `(family, dst_len, dst)` the same way `ip route del <prefix>` does.
     pub fn delete_encap_route(
         &mut self,

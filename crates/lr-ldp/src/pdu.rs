@@ -1,5 +1,5 @@
-//! LDP wire primitives: LDP Identifier, PDU header, message and TLV
-//! type registries (RFC 5036 §3.1, §3.3, §3.5, §3.8).
+//! LDP wire primitives: LDP Identifier, PDU header, message and TLV type
+//! registries (RFC 5036 section 3.1, section 3.3, section 3.5, section 3.8).
 //!
 //! Wire layout of the LDP PDU header:
 //!
@@ -20,23 +20,23 @@
 
 use core::fmt;
 
-/// LDP protocol version (RFC 5036 §3.1: version 1).
+/// LDP protocol version (RFC 5036 section 3.1: version 1).
 pub const LDP_VERSION: u16 = 1;
 
 /// The well-known LDP port for both UDP discovery (Hellos) and TCP
-/// session connections (RFC 5036 §3.10.1).
+/// session connections (RFC 5036 section 3.10.1).
 pub const LDP_PORT: u16 = 646;
 
 /// Default maximum PDU length before / without negotiation
-/// (RFC 5036 §3.5.3: "A value of 255 or less specifies the default
+/// (RFC 5036 section 3.5.3: "A value of 255 or less specifies the default
 /// maximum length of 4096 octets"; pre-negotiation the maximum is 4096).
 pub const DEFAULT_MAX_PDU_LEN: u16 = 4096;
 
-/// Default Link Hello hold time in seconds (RFC 5036 §3.5.2: a Hold
+/// Default Link Hello hold time in seconds (RFC 5036 section 3.5.2: a Hold
 /// Time of 0 means 15 seconds for Link Hellos).
 pub const DEFAULT_LINK_HELLO_HOLD: u16 = 15;
 
-/// Default Targeted Hello hold time in seconds (RFC 5036 §3.5.2: a Hold
+/// Default Targeted Hello hold time in seconds (RFC 5036 section 3.5.2: a Hold
 /// Time of 0 means 45 seconds for Targeted Hellos).
 pub const DEFAULT_TARGETED_HELLO_HOLD: u16 = 45;
 
@@ -45,7 +45,7 @@ pub const DEFAULT_TARGETED_HELLO_HOLD: u16 = 45;
 /// matches FRR/ldpd and the keepalive interval is hold/3.
 pub const DEFAULT_KEEPALIVE_TIME: u16 = 15;
 
-/// The six-octet LDP Identifier (RFC 5036 §3.1): a 32-bit LSR Id
+/// The six-octet LDP Identifier (RFC 5036 section 3.1): a 32-bit LSR Id
 /// (globally unique, typically the router Id) plus a 16-bit label
 /// space Id (both zero for a platform-wide label space).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
@@ -101,19 +101,19 @@ impl fmt::Display for LdpId {
 }
 
 /// The label advertisement discipline negotiated by the Initialization
-/// message (RFC 5036 §3.5.3, the A-bit).
+/// message (RFC 5036 section 3.5.3, the A-bit).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum AdvertisementMode {
-    /// Downstream Unsolicited (A-bit 0) — the mode used by mainstream
+    /// Downstream Unsolicited (A-bit 0) - the mode used by mainstream
     /// implementations and the resolved winner when the two peers
-    /// disagree (§3.5.3).
+    /// disagree (section 3.5.3).
     #[default]
     DownstreamUnsolicited,
     /// Downstream On Demand (A-bit 1).
     DownstreamOnDemand,
 }
 
-/// Message types (RFC 5036 §3.5; RFC 5561 adds the Capability message).
+/// Message types (RFC 5036 section 3.5; RFC 5561 adds the Capability message).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum MessageType {
@@ -172,7 +172,7 @@ impl fmt::Display for MessageType {
     }
 }
 
-/// TLV types (RFC 5036 §3.8; RFC 5561 adds the LDP Capability TLV).
+/// TLV types (RFC 5036 section 3.8; RFC 5561 adds the LDP Capability TLV).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum TlvType {
@@ -196,11 +196,11 @@ pub enum TlvType {
     FrameRelaySessionParameters = 0x0502,
     LabelRequestMessageId = 0x0600,
     LdpCapability = 0x0601,
-    /// Dual-Stack capability (RFC 7552 §6.1.1). Carried in Hellos with
+    /// Dual-Stack capability (RFC 7552 section 6.1.1). Carried in Hellos with
     /// U=1, F=0.
     DualStackCapability = 0x0701,
-    /// FT Session TLV (RFC 3479 §8.2) — the LDP graceful-restart
-    /// capability advertisement (RFC 3478 §2). Carried in
+    /// FT Session TLV (RFC 3479 section 8.2) - the LDP graceful-restart
+    /// capability advertisement (RFC 3478 section 2). Carried in
     /// Initialization messages with U=1, F=0.
     FtSession = 0x0503,
 }
@@ -266,7 +266,7 @@ impl TlvClass {
     }
 
     /// Whether an unrecognized TLV must be silently ignored (U-bit 1)
-    /// or answered with a notification (U-bit 0), RFC 5036 §3.3.
+    /// or answered with a notification (U-bit 0), RFC 5036 section 3.3.
     pub fn unknown_silent(self) -> bool {
         match self {
             Self::Known(_) => true,

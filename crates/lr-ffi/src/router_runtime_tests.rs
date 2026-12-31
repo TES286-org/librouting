@@ -2,8 +2,8 @@
 //!
 //! Coverage strategy: every new entry point is exercised against a
 //! fresh `DefaultRouter` (no protocol handshake) so the tests focus
-//! on the FFI shape — null checks, invalid handles, the
-//! success/cooldown/no-sample return trichotomy — rather than on
+//! on the FFI shape - null checks, invalid handles, the
+//! success/cooldown/no-sample return trichotomy - rather than on
 //! reproducing a full BGP/Babel run (those scenarios are already
 //! covered by the `lr-router` integration tests).
 
@@ -354,7 +354,7 @@ fn set_babel_link_cost_params_invalid_router_is_an_error() {
 
 #[test]
 fn set_babel_link_cost_params_zero_nominal_rxcost_is_an_error() {
-    // RFC 8966 §3.4.3: the cost is strictly positive — a zero nominal
+    // RFC 8966 section 3.4.3: the cost is strictly positive - a zero nominal
     // receive cost would make every passing link free.
     let r = fresh_router();
     let h = add_babel(r, true);
@@ -429,7 +429,7 @@ fn babel_rtt_us_returns_zero_without_a_sample() {
     let mut us: u32 = 0xFFFF_FFFF;
     let rc = unsafe { lr_router_babel_rtt_us(r, h, 0, &mut us) };
     assert_eq!(rc, 0, "no fresh RTT sample has been recorded yet");
-    // rc 0 means "no sample" — out_us is left untouched by the FFI layer.
+    // rc 0 means "no sample" - out_us is left untouched by the FFI layer.
     drop_router(r);
 }
 
@@ -485,7 +485,7 @@ fn babel_rtt_echo_invalid_router_is_an_error() {
 #[test]
 fn babel_egress_nexthops_zeroes_outputs_for_unknown_session() {
     let r = fresh_router();
-    // Use a BGP handle — `babel_egress_nexthops` should return 1
+    // Use a BGP handle - `babel_egress_nexthops` should return 1
     // ("not a Babel session / no info") and zero the output buffers.
     let h = add_bgp(r);
     let mut v4_p: u8 = 0xAA;
@@ -531,7 +531,7 @@ fn babel_egress_nexthops_succeeds_on_babel_session_with_no_address() {
     // 0 = success. The session was constructed with the local
     // address fe80::1; that local address is also the BabelNeighbor
     // initial address (the peer's address fallback per RFC 8966
-    // §3.5.3) so v6_p should be 1 and v6 carries the local v6.
+    // section 3.5.3) so v6_p should be 1 and v6 carries the local v6.
     // No v4 next hop has been advertised, so v4_p is 0.
     assert_eq!(rc, 0);
     assert_eq!(v4_p, 0);
@@ -805,7 +805,7 @@ fn babel_take_ack_requests_short_read_leaves_the_remainder() {
     assert_eq!(rc, 0, "{}", last_error());
 
     // A take with capacity below the pending count hands out the
-    // first entries and leaves the rest pending — a caller with a
+    // first entries and leaves the rest pending - a caller with a
     // fixed buffer loops until a read comes back short.
     let mut peers: [crate::core::lr_ip_addr_t; 2] = Default::default();
     let mut opaques = [0u16; 2];
@@ -859,7 +859,7 @@ fn babel_take_seqno_forwards_empty_initially() {
 fn babel_take_seqno_forwards_returns_the_forward() {
     let r = fresh_router();
     // Session B learns a route from its peer; session A receives an
-    // unsatisfiable request for it — the forward lands on B (the
+    // unsatisfiable request for it - the forward lands on B (the
     // session that owns the route's neighbour).
     let h_a = add_babel(r, true);
     let h_b = add_babel(r, true);
@@ -870,7 +870,7 @@ fn babel_take_seqno_forwards_returns_the_forward() {
     unsafe { crate::router_runtime::lr_router_set_babel_own_router_id(r, h_b, own.as_ptr()) };
 
     // Distinct peers: the requester on A (fe80::a) and the upstream
-    // on B (fe80::b) — the forward must go to B's neighbour, which is
+    // on B (fe80::b) - the forward must go to B's neighbour, which is
     // not the requester.
     let requester: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0a];
     let upstream: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0b];
@@ -880,7 +880,7 @@ fn babel_take_seqno_forwards_returns_the_forward() {
     assert_eq!(rc, 0, "{}", last_error());
 
     // Teach B a route to fd00::99/64 (origin 172.23.10.97, seqno
-    // 100) from B's upstream neighbour — a v6 destination, which the
+    // 100) from B's upstream neighbour - a v6 destination, which the
     // v6 session's neighbour can carry as its own next hop.
     let teach = {
         let mut f = lr_babel::BabelFrame::empty();
@@ -921,7 +921,7 @@ fn babel_take_seqno_forwards_returns_the_forward() {
     let rc = unsafe { crate::router::lr_router_feed_input(r, h_b, teach.as_ptr(), teach.len()) };
     assert_eq!(rc, 0, "{}", last_error());
 
-    // A's peer requests seqno 200 for the same claim — B's route
+    // A's peer requests seqno 200 for the same claim - B's route
     // (seqno 100) cannot satisfy it, so the router forwards along B.
     let request = {
         let mut f = lr_babel::BabelFrame::empty();
@@ -1000,7 +1000,7 @@ fn babel_take_generated_seqno_requests_returns_the_request() {
     unsafe { crate::router_runtime::lr_router_set_babel_own_router_id(r, h, own.as_ptr()) };
 
     // The neighbour that teaches the claim and later re-announces it
-    // infeasibly — the request goes back to it (RFC 8966 §3.8.2.2:
+    // infeasibly - the request goes back to it (RFC 8966 section 3.8.2.2:
     // the request travels through the neighbour that delivered the
     // infeasible update).
     let neighbour: [u8; 16] = [0xfe, 0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x0b];
@@ -1050,7 +1050,7 @@ fn babel_take_generated_seqno_requests_returns_the_request() {
 
     // The same claim re-announced at the SAME seqno with a worse
     // metric: infeasible against the fd (100, 0), and the sender is
-    // the incumbent — the §3.8.2.2 request follows.
+    // the incumbent - the section 3.8.2.2 request follows.
     let worse = frame_for(200);
     let rc = unsafe { crate::router::lr_router_feed_input(r, h, worse.as_ptr(), worse.len()) };
     assert_eq!(rc, 0, "{}", last_error());

@@ -21,7 +21,7 @@ bench = false
 [features]
 default = ["std", "keyed-auth"]
 std = ["lr-core/std"]
-# RFC 5880 §4.3 / §4.4 Keyed MD5 and Keyed SHA1 authentication
+# RFC 5880 section 4.3 / section 4.4 Keyed MD5 and Keyed SHA1 authentication
 # (transmit digest computation + receive digest verification +
 # anti-replay tracking). The wire framing for the auth section
 # itself is always available; this feature pulls in the `md5` and
@@ -29,15 +29,15 @@ std = ["lr-core/std"]
 # default would leave the crate without the crypto code; embedders
 # that want the bare wire codec can disable it with
 # `--no-default-features`. (`hmac` was previously listed here too,
-# but BFD's keyed MD5/SHA1 are not HMAC constructions — RFC 5880
-# §6.7.3/§6.7.4 place the key in the digest field and hash the
-# whole packet — so the `hmac` crate was never imported.)
+# but BFD's keyed MD5/SHA1 are not HMAC constructions - RFC 5880
+# section 6.7.3/section 6.7.4 place the key in the digest field and hash the
+# whole packet - so the `hmac` crate was never imported.)
 keyed-auth = ["dep:md5", "dep:sha1"]
 
 [dependencies]
 lr-core = { workspace = true }
 bitflags.workspace = true
-# Crypto deps for RFC 5880 §4.3 / §4.4 keyed-hash authentication
+# Crypto deps for RFC 5880 section 4.3 / section 4.4 keyed-hash authentication
 # (the `keyed-auth` feature). `md5` carries `default-features =
 # false` at the workspace level so the crate stays `no_std`-friendly
 # when this feature is on.

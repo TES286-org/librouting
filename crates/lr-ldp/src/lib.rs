@@ -1,4 +1,4 @@
-//! LDP — Label Distribution Protocol (RFC 5036).
+//! LDP - Label Distribution Protocol (RFC 5036).
 //!
 //! LDP is the signaling protocol that distributes MPLS label bindings
 //! (FEC-label mappings) between LSRs, complementing the BGP-LU dataplane
@@ -10,24 +10,25 @@
 //! Architecture (no I/O in the crate; embedders and the daemon own the
 //! sockets, mirroring the `lr-bfd` engine pattern):
 //!
-//! - [`pdu`] — wire primitives: the 6-byte LDP Identifier, the PDU
-//!   header (RFC 5036 §3.1), message and TLV headers (§3.3), and the
-//!   message / TLV type registries (§3.5, §3.8).
-//! - [`tlv`] — TLV value encodings: FEC (§3.4.1), Generic Label
-//!   (§3.4.2.1), Address List (§3.4.3), Hop Count (§3.4.4), Path Vector
-//!   (§3.4.5), Status (§3.4.6), Hello Parameters (§3.5.2), Session
-//!   Parameters (§3.5.3) and the transport-address / config-sequence /
-//!   request-id TLVs. RFC 7552 IPv6 transport addresses are supported.
-//! - [`message`] — the eleven LDP messages and the `LdpCodec` framing
+//! - [`pdu`] - wire primitives: the 6-byte LDP Identifier, the PDU header (RFC
+//!   5036 section 3.1), message and TLV headers (section 3.3), and the message
+//!   / TLV type registries (section 3.5, section 3.8).
+//! - [`tlv`] - TLV value encodings: FEC (section 3.4.1), Generic Label (section
+//!   3.4.2.1), Address List (section 3.4.3), Hop Count (section 3.4.4), Path
+//!   Vector (section 3.4.5), Status (section 3.4.6), Hello Parameters (section
+//!   3.5.2), Session Parameters (section 3.5.3) and the transport-address /
+//!   config-sequence / request-id TLVs. RFC 7552 IPv6 transport addresses are
+//!   supported.
+//! - [`message`] - the eleven LDP messages and the `LdpCodec` framing
 //!   (one PDU per decode, `Ok(None)` on truncation).
-//! - [`session`] — the RFC 5036 §2.5.4 session initialization state
-//!   machine (NON_EXISTENT → INITIALIZED → OPENREC/OPENSENT →
+//! - [`session`] - the RFC 5036 section 2.5.4 session initialization state
+//!   machine (NON_EXISTENT -> INITIALIZED -> OPENREC/OPENSENT ->
 //!   OPERATIONAL) with KeepAlive timers and parameter negotiation.
-//! - [`discovery`] — the §3.5.2.1 Hello adjacency bookkeeping (hold
+//! - [`discovery`] - the section 3.5.2.1 Hello adjacency bookkeeping (hold
 //!   time negotiation, refresh and expiry, targeted-accept policy).
-//! - [`mapping`] — the label information base: bindings received from
+//! - [`mapping`] - the label information base: bindings received from
 //!   and advertised to each peer.
-//! - [`engine`] — the glue: [`LdpEngine`](engine::LdpEngine) feeds on
+//! - [`engine`] - the glue: [`LdpEngine`](engine::LdpEngine) feeds on
 //!   datagrams / stream bytes and connection events, drives all
 //!   sessions and adjacencies, and drains outgoing datagrams / stream
 //!   bytes. The embedder only moves bytes between the engine and the
@@ -41,7 +42,7 @@
 //!    and TCP stream bytes via [`engine::LdpEngine::feed_tcp`].
 //! 3. Drain outgoing datagrams / stream bytes and deliver them; open /
 //!    accept TCP connections as the engine directs (the role decision
-//!    is the RFC 5036 §2.5.2 transport-address comparison).
+//!    is the RFC 5036 section 2.5.2 transport-address comparison).
 //! 4. Drive [`engine::LdpEngine::tick`] with the current time so hello
 //!    refreshes, KeepAlives and hold timers run.
 //! 5. Handle [`engine::EngineEvent`] to see adjacencies, sessions,

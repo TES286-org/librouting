@@ -11,7 +11,7 @@ use lr_router::{DefaultRouter, RouterInstance, SessionConfig};
 
 /// The exact announcement frame the daemon builds each second: Hello
 /// followed by the IHU carrying the sender's rxcost for us (babeld/BIRD
-/// parity — without an IHU the txcost stays infinite and no Update from
+/// parity - without an IHU the txcost stays infinite and no Update from
 /// the neighbour can be accepted), then Router-Id + Next-Hop + Update.
 fn announcement_frame(seqno: u16) -> Vec<u8> {
     let mut frame = lr_babel::BabelFrame::empty();
@@ -80,8 +80,8 @@ fn unsigned_announcement_installs_route() {
     let (mut r, h) = babel_session();
     r.feed_input(h, &announcement_frame(1)).unwrap();
     // The route installs with the RECEIVER-side link cost folded in
-    // (RFC 8966 §3.4.3): advertised 96 + txcost 96 from the peer's IHU
-    // = 192 — the metric the daemon re-advertises unchanged and the
+    // (RFC 8966 section 3.4.3): advertised 96 + txcost 96 from the peer's IHU
+    // = 192 - the metric the daemon re-advertises unchanged and the
     // Loc-RIB presents.
     assert_eq!(babel_route_metric(r.as_ref()), Some(192));
 }
@@ -129,8 +129,8 @@ fn authenticated_announcement_installs_route() {
     let codec = lr_babel::BabelCodec::new();
 
     // B has no state for A: the first datagram triggers a Challenge Request
-    // (§4.3.1.1); A answers with a Challenge Reply (§4.3.1.2) which B
-    // accepts, seeding its neighbour state.
+    // (section 4.3.1.1); A answers with a Challenge Reply (section 4.3.1.2)
+    // which B accepts, seeding its neighbour state.
     let wire = a
         .authenticate_packet(&announcement_frame(1), ph_mc)
         .unwrap();
@@ -164,14 +164,13 @@ fn authenticated_announcement_installs_route() {
     );
 }
 
-/// RFC 8966 §3.2 + §4.6.8 / §4.6.9 — the Babel route computation
-/// attaches the private `LrBabelSeqno` / `LrBabelRouterId` path
-/// attributes on every published Babel route so the policy DSL's
-/// `babel.seqno` / `babel.router_id` fields can surface the
-/// source's sequence number and Router-ID. The announcement
-/// frame carries a Router-Id TLV with `id = [1..8]` =
-/// `0x0102_0304_0506_0708` and an Update TLV with `seqno = 1`
-/// for prefix `10.99.1.0/24`.
+/// RFC 8966 section 3.2 + section 4.6.8 / section 4.6.9 - the Babel route
+/// computation attaches the private `LrBabelSeqno` / `LrBabelRouterId` path
+/// attributes on every published Babel route so the policy DSL's `babel.seqno`
+/// / `babel.router_id` fields can surface the source's sequence number and
+/// Router-ID. The announcement frame carries a Router-Id TLV with `id = [1..8]`
+/// = `0x0102_0304_0506_0708` and an Update TLV with `seqno = 1` for prefix
+/// `10.99.1.0/24`.
 #[test]
 fn babel_announcement_attaches_seqno_and_router_id_attributes() {
     let (mut r, h) = babel_session();

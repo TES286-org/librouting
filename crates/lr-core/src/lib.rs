@@ -58,5 +58,5 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Bumped to 2 when `lr_router_install_static_v4`/`_v6` and
 /// `lr_router_uninstall_static_v4`/`_v6` were added (the static-route
 /// FFI surface). Existing callers see the same surface plus the new
-/// functions — no breaking change.
+/// functions - no breaking change.
 pub const ABI_VERSION: u32 = 2;

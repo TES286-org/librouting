@@ -1,4 +1,4 @@
-//! BGP peer configuration. Transport is abstract — the FSM emits bytes via
+//! BGP peer configuration. Transport is abstract - the FSM emits bytes via
 //! [`crate::fsm::BgpAction::Send`] and the embedder pumps inbound bytes via
 //! [`crate::fsm::BgpPeer::feed_bytes`].
 
@@ -18,11 +18,11 @@ pub struct PeerConfig {
     pub peer_as: Asn,
     /// Local BGP identifier.
     pub local_bgp_id: RouterId,
-    /// Proposed hold time (seconds), sent in our OPEN. The negotiated
-    /// Hold Timer is the smaller of the two OPENs' values (RFC 4271
-    /// §4.2). `0` disables the Hold Timer entirely (§4.4: no periodic
-    /// KEEPALIVEs; §8: the HoldTimer is not started) — it does not
-    /// defer to the peer's value.
+    /// Proposed hold time (seconds), sent in our OPEN. The negotiated Hold
+    /// Timer is the smaller of the two OPENs' values (RFC 4271 section 4.2).
+    /// `0` disables the Hold Timer entirely (section 4.4: no periodic
+    /// KEEPALIVEs; section 8: the HoldTimer is not started) - it does not defer
+    /// to the peer's value.
     pub hold_time: u16,
     /// True if this is a route-reflector client (RFC 4456).
     pub route_reflector_client: bool,
@@ -34,12 +34,12 @@ pub struct PeerConfig {
     pub asn4: bool,
     /// Optional: enable MP-BGP for given families.
     pub mp_families: Vec<lr_core::nlri::NlriFamily>,
-    /// FRR `bgp default ipv4-unicast`: when `true` (the default —
+    /// FRR `bgp default ipv4-unicast`: when `true` (the default -
     /// matches FRR and the RFC 4271 implicit IPv4 unicast family), IPv4
     /// unicast is implicitly active for this peer even when
     /// [`mp_families`](Self::mp_families) does not list it. When `false`,
     /// IPv4 unicast must be added explicitly to `mp_families` to be
-    /// active — the FRR `no bgp default ipv4-unicast` posture where each
+    /// active - the FRR `no bgp default ipv4-unicast` posture where each
     /// peer is activated per address-family.
     ///
     /// See [`PeerConfig::ipv4_unicast_active`] for the negotiated view.
@@ -47,7 +47,7 @@ pub struct PeerConfig {
     /// Optional: enable AddPath (RFC 7911).
     pub add_path: bool,
     /// Optional: RFC 5549 Extended Next-Hop tuples this session
-    /// advertises in OPEN. The canonical entry is `(1, 1, 2)` — IPv4
+    /// advertises in OPEN. The canonical entry is `(1, 1, 2)` - IPv4
     /// unicast NLRI resolved over an IPv6 next-hop. Tuples for families
     /// the session does not speak are filtered out at OPEN time.
     pub extended_next_hop: Vec<(u16, u8, u16)>,
@@ -55,10 +55,10 @@ pub struct PeerConfig {
     pub graceful_restart: bool,
     /// Maximum restart time advertised in the RFC 4724 capability, in seconds.
     pub graceful_restart_time: u16,
-    /// The speaker is in the RFC 4724 §4.1 restart state: its control
+    /// The speaker is in the RFC 4724 section 4.1 restart state: its control
     /// plane restarted while the forwarding plane kept the routes
     /// (the FIB survived the process restart). The OPEN carries the
-    /// R bit (Restart State, §3) for as long as the recovery runs —
+    /// R bit (Restart State, section 3) for as long as the recovery runs -
     /// the session clears it per address family once the family's
     /// End-of-RIB marker went out (the initial table re-advertisement
     /// finished), so a re-established session during recovery still
@@ -66,7 +66,7 @@ pub struct PeerConfig {
     /// embedder when it restarts with forwarding preserved; `false`
     /// on a plain start (the receiver keys its retention policy on
     /// the *peer's* R bit, not this one). Read once at
-    /// [`crate::BgpPeer::new`] to seed the recovery window — set it
+    /// [`crate::BgpPeer::new`] to seed the recovery window - set it
     /// on the config before constructing the peer.
     pub graceful_restart_state: bool,
     /// Optional: advertise and accept route refresh (RFC 2918).
@@ -76,13 +76,13 @@ pub struct PeerConfig {
     /// Optional: keepalive interval (seconds). 0 = hold_time / 3.
     pub keepalive: u16,
     /// Optional: long-lived graceful restart (RFC 9494). Requires
-    /// `graceful_restart` — RFC 9494 §4.1 mandates the GR capability
+    /// `graceful_restart` - RFC 9494 section 4.1 mandates the GR capability
     /// accompanies LLGR, otherwise LLGR is ignored.
     pub long_lived: bool,
     /// Long-Lived Stale Time (seconds) advertised per address family
-    /// (RFC 9494 §3.1). Zero advertises negotiation without retention.
+    /// (RFC 9494 section 3.1). Zero advertises negotiation without retention.
     pub long_lived_stale_time: u32,
-    /// Topological role (eBGP/iBGP/confed-*) — overrides the auto-detection.
+    /// Topological role (eBGP/iBGP/confed-*) - overrides the auto-detection.
     /// If `None`, [`PeerConfig::compute_topology`] derives it from local/peer
     /// ASN + confederation configuration.
     pub role_override: Option<PeerRole>,
@@ -111,20 +111,20 @@ pub struct PeerConfig {
     ///: the maximum number of times the local AS may appear in
     /// a received UPDATE's AS_PATH before the route is rejected.
     ///
-    /// `0` (the default) rejects ANY occurrence — the RFC 4271
-    /// §9.1.2 AS_PATH loop check the safety net enforces. `N > 0`
+    /// `0` (the default) rejects ANY occurrence - the RFC 4271
+    /// section 9.1.2 AS_PATH loop check the safety net enforces. `N > 0`
     /// admits a route whose AS_PATH contains the local AS up to N
     /// times (FRR's `allowas-in N`, default N=1). The special value
     /// `u32::MAX` admits any number (FRR `allowas-any`).
     ///
-    /// iBGP is exempt by default — FRR/BIRD scope this to eBGP
+    /// iBGP is exempt by default - FRR/BIRD scope this to eBGP
     /// sessions, where the local AS would otherwise always form a
     /// loop; the router applies the same exemption.
     pub local_as_tolerance: u32,
     /// FRR `neighbor X soft-reconfiguration inbound`: when
     /// `true`, the router retains the **pre-policy** view of the
-    /// peer's Adj-RIB-In — the raw received routes before the import
-    /// hook chain runs — so a policy reconfiguration can be applied
+    /// peer's Adj-RIB-In - the raw received routes before the import
+    /// hook chain runs - so a policy reconfiguration can be applied
     /// without re-fetching from the peer (`clear ip bgp * soft in`).
     /// Off by default (FRR's default; the cost is duplicate RIB
     /// memory per peer).
@@ -151,24 +151,24 @@ pub struct PeerConfig {
     /// dial), the listener refuses inbound SYNs from this peer's
     /// address, and a peer that was already Established is torn down
     /// with a Cease NOTIFICATION carrying subcode 2 "Administrative
-    /// Shutdown" (RFC 4486 §3, RFC 8203 §2). The flag is the
-    /// configuration-side mirror of the operator's CLI knob — it does
+    /// Shutdown" (RFC 4486 section 3, RFC 8203 section 2). The flag is the
+    /// configuration-side mirror of the operator's CLI knob - it does
     /// not by itself drive the FSM, the daemon's connector and
     /// listener consult it before starting or accepting a transport.
     /// Default `false` (peer is up).
     pub admin_down: bool,
-    /// RFC 8654 §3 BGP Extended Message capability. When both peers
+    /// RFC 8654 section 3 BGP Extended Message capability. When both peers
     /// advertise it, the per-message length ceiling rises from the
-    /// RFC 4271 §4.1 4096-octet limit to 65535 octets — the codec
+    /// RFC 4271 section 4.1 4096-octet limit to 65535 octets - the codec
     /// accepts and emits the larger messages once negotiated. Default
     /// `false` (the codec stays at the RFC 4271 ceiling).
     pub extended_message: bool,
-    /// RFC 9234 §3 BGP Role capability. When `Some((role, strict))`
+    /// RFC 9234 section 3 BGP Role capability. When `Some((role, strict))`
     /// the OPEN advertises the role (Provider / RS / RS-Client /
     /// Customer / Peer) and the strict bit; the existing
     /// [`otc_role`](Self::otc_role) field stays the source of truth
     /// for the OTC path attribute behaviour (the two are reconciled
-    /// at finalize time — see `daemon_config`). `None` does not
+    /// at finalize time - see `daemon_config`). `None` does not
     /// advertise the capability (the RFC 9234 OTC attribute path
     /// still runs when `otc_role` is set, but the peer does not learn
     /// the role from the OPEN).
@@ -176,7 +176,7 @@ pub struct PeerConfig {
     /// draft-walton-bgp-hostname-capability-02 FQDN capability
     /// (code 73). When `Some((hostname, domain))` the OPEN advertises
     /// the strings; `None` does not advertise. Either string may be
-    /// empty — the encoder handles the empty case.
+    /// empty - the encoder handles the empty case.
     pub fqdn: Option<(String, String)>,
     /// Whether BFD is configured and enabled for this session (the
     /// draft's `BfdEnabled`). The strict-mode capability is advertised
@@ -195,7 +195,7 @@ pub struct PeerConfig {
     /// Cease / BFD Down (6/10). Default `false`.
     pub bfd_strict_mode: bool,
     /// `BfdHoldTime` in seconds (draft-ietf-idr-bgp-bfd-strict-mode-19
-    /// §3): how long the FSM waits for BFD to come Up while the
+    /// section 3): how long the FSM waits for BFD to come Up while the
     /// negotiated BGP hold time is zero. A non-zero BGP hold time
     /// bounds the wait instead, matching the draft. Default 30.
     pub bfd_hold_time: u16,
@@ -219,28 +219,26 @@ pub struct PeerConfig {
     /// AddPath paths it is willing to *receive* per prefix for the
     /// family. The router enforces that limit on ingress and caps
     /// egress at the limit the peer advertised (the two directions
-    /// are independent — see [`crate::extensions::paths_limit`]). A
+    /// are independent - see [`crate::extensions::paths_limit`]). A
     /// limit of `0` is the draft's "ignore this tuple" sentinel. The
     /// capability is ignored when AddPath is not negotiated for the
     /// family (the draft's mandatory gating).
     pub paths_limit: Vec<(u16, u8, u16)>,
-    /// What the router does when an inbound Add-Path path exceeds the
-    /// local PATHS-LIMIT for its family
-    /// (draft-ietf-idr-addpath-paths-limit-00 §4/§5). The default,
-    /// [`PathsLimitAction::Discard`], is the graceful handling §5
-    /// recommends (excess paths are dropped, the session survives);
-    /// [`PathsLimitAction::Teardown`] terminates the peering with the
-    /// Cease / "Maximum Number of Paths Reached" NOTIFICATION §4
-    /// defines.
+    /// What the router does when an inbound Add-Path path exceeds the local
+    /// PATHS-LIMIT for its family (draft-ietf-idr-addpath-paths-limit-00
+    /// section 4/section 5). The default, [`PathsLimitAction::Discard`], is the
+    /// graceful handling section 5 recommends (excess paths are dropped, the
+    /// session survives); [`PathsLimitAction::Teardown`] terminates the peering
+    /// with the Cease / "Maximum Number of Paths Reached" NOTIFICATION section
+    /// 4 defines.
     pub paths_limit_action: PathsLimitAction,
-    /// The wire value for the "Maximum Number of Paths Reached" Cease
-    /// subcode (draft-ietf-idr-addpath-paths-limit-00 §4/§7.2). The
-    /// draft's IANA request is still TBD, so an implementation cannot
-    /// pick a number on its own — an operator running the `Teardown`
-    /// action sets the value both peers of a session agreed on, and
-    /// the default flips to the IANA-assigned number once the registry
-    /// entry lands. `None` (the default) keeps the enforcement on the
-    /// §5 graceful path regardless of
+    /// The wire value for the "Maximum Number of Paths Reached" Cease subcode
+    /// (draft-ietf-idr-addpath-paths-limit-00 section 4/section 7.2). The
+    /// draft's IANA request is still TBD, so an implementation cannot pick a
+    /// number on its own - an operator running the `Teardown` action sets the
+    /// value both peers of a session agreed on, and the default flips to the
+    /// IANA-assigned number once the registry entry lands. `None` (the default)
+    /// keeps the enforcement on the section 5 graceful path regardless of
     /// [`Self::paths_limit_action`].
     pub paths_limit_cease_subcode: Option<u8>,
     /// draft-ietf-idr-linklocal-capability-06 Link-Local Next Hop
@@ -250,7 +248,7 @@ pub struct PeerConfig {
     /// only the link-local; 32-octet carries link-local + global).
     /// Default `false`.
     pub link_local_next_hop: bool,
-    /// RFC 5291 §3 ORF capability (code 3). The list carries
+    /// RFC 5291 section 3 ORF capability (code 3). The list carries
     /// `(afi, safi, [(orf_type, mode)])` entries the local speaker
     /// advertises; `mode` is 1 = RECEIVE (willing to receive ORF
     /// entries from peer), 2 = SEND (wants to send), 3 = BOTH. Empty
@@ -266,9 +264,9 @@ pub enum MaxPrefixAction {
     /// is expected to notice the log and adjust the configuration.
     #[default]
     Warn,
-    /// Tear the session down immediately with a NOTIFICATION CEASE,
-    /// subcode 1 "Maximum Number of Prefixes Reached" (RFC 4486 §3).
-    /// The routes the peer already installed are purged (RFC 4271 §8.2.2).
+    /// Tear the session down immediately with a NOTIFICATION CEASE, subcode 1
+    /// "Maximum Number of Prefixes Reached" (RFC 4486 section 3). The routes
+    /// the peer already installed are purged (RFC 4271 section 8.2.2).
     Teardown,
     /// Tear down the session and refuse to re-establish it for the
     /// configured cooldown ([`PeerConfig::maximum_prefix_restart_time`]).
@@ -292,19 +290,19 @@ impl MaxPrefixAction {
 
 /// Action taken when an inbound Add-Path path exceeds the locally
 /// advertised PATHS-LIMIT for its family
-/// (draft-ietf-idr-addpath-paths-limit-00 §4/§5).
+/// (draft-ietf-idr-addpath-paths-limit-00 section 4/section 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PathsLimitAction {
-    /// The graceful handling §5 recommends: discard the excess paths
+    /// The graceful handling section 5 recommends: discard the excess paths
     /// and keep the session. Terminating the peering over one prefix
-    /// would discard every path for every prefix, so §5 prefers this
+    /// would discard every path for every prefix, so section 5 prefers this
     /// wherever it is feasible.
     #[default]
     Discard,
     /// Terminate the peering with a NOTIFICATION Cease / "Maximum
-    /// Number of Paths Reached" (§4). Requires
+    /// Number of Paths Reached" (section 4). Requires
     /// [`PeerConfig::paths_limit_cease_subcode`] to carry the wire
-    /// value — the subcode's IANA registration is still TBD (§7.2),
+    /// value - the subcode's IANA registration is still TBD (section 7.2),
     /// so without an operator-chosen value the enforcement stays on
     /// the [`Self::Discard`] path.
     Teardown,
@@ -321,7 +319,7 @@ impl PathsLimitAction {
 
 /// FRR `neighbor X next-hop-self [force]` / BIRD `next hop self`: the
 /// per-session NEXT_HOP egress policy, layered on top of the
-/// topological role's RFC 4271 §5.1.3/§10 behaviour.
+/// topological role's RFC 4271 section 5.1.3/section 10 behaviour.
 ///
 /// The role-based default rewrites the NEXT_HOP to the local address
 /// toward an external peer (eBGP and confederation-external) and
@@ -330,13 +328,13 @@ impl PathsLimitAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum NextHopPolicy {
     /// The role-based default: external peers get the local address
-    /// when one is configured (RFC 4271 §5.1.3), internal peers keep
-    /// the received NEXT_HOP (RFC 4271 §10).
+    /// when one is configured (RFC 4271 section 5.1.3), internal peers keep
+    /// the received NEXT_HOP (RFC 4271 section 10).
     #[default]
     Role,
     /// FRR `neighbor X next-hop-self` / BIRD `next hop self`: every
     /// advertisement to this session carries the local address as
-    /// NEXT_HOP — except a route learned from an iBGP peer when this
+    /// NEXT_HOP - except a route learned from an iBGP peer when this
     /// session is itself internal (FRR's `ibgp_to_ibgp` exception,
     /// which keeps the originator's next hop intact so reflection and
     /// recursion keep working).
@@ -347,7 +345,7 @@ pub enum NextHopPolicy {
     SelfAddress,
     /// FRR `neighbor X next-hop-self force`:
     /// [`NextHopPolicy::SelfAddress`] without the iBGP-learned
-    /// exception — reflected routes are re-pointed at our own address
+    /// exception - reflected routes are re-pointed at our own address
     /// too.
     Force,
     /// FRR `neighbor X attribute-unchanged next-hop` / BIRD
@@ -420,7 +418,7 @@ impl PeerConfig {
     ///
     /// IPv4 unicast is active when either:
     /// - [`default_ipv4_unicast`](Self::default_ipv4_unicast) is `true`
-    ///   (the FRR default — RFC 4271's implicit IPv4 unicast family), or
+    ///   (the FRR default - RFC 4271's implicit IPv4 unicast family), or
     /// - the peer's [`mp_families`](Self::mp_families) explicitly lists
     ///   `NlriFamily::IPV4_UNICAST` (FRR `no bgp default ipv4-unicast`
     ///   with an explicit `address-family ipv4 unicast` /
@@ -554,7 +552,7 @@ mod tests {
 
     #[test]
     fn admin_down_defaults_off() {
-        // Library default: a freshly-built PeerConfig is up — the
+        // Library default: a freshly-built PeerConfig is up - the
         // operator's CLI knob (`neighbor X shutdown` / `disabled`)
         // is the only path that flips this on.
         let cfg = PeerConfig::new(Asn(100), Asn(200), RouterId::from_v4([10, 0, 0, 1]));
@@ -563,7 +561,7 @@ mod tests {
 
     #[test]
     fn admin_down_is_independent_of_other_knobs() {
-        // Setting `admin_down = true` does not alter any other field —
+        // Setting `admin_down = true` does not alter any other field -
         // a peer that comes back up via `no neighbor X shutdown` /
         // `disabled no` keeps its hold time, families, route-reflector
         // client flag and every other knob the operator configured.

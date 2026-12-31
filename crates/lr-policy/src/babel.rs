@@ -6,96 +6,96 @@
 //! carries the Babel metric in [`Route::preference`]`.metric` (the
 //! same field every protocol feeds into the cross-protocol
 //! admin-distance sort), so the `metric` accessor reads by protocol
-//! kind — not by tag — and returns `None` for non-Babel routes.
+//! kind - not by tag - and returns `None` for non-Babel routes.
 //! That mirrors BIRD's eattr semantics: a `babel_metric` reference
 //! on a non-Babel route reads as the attribute's default (zero),
 //! and `defined(babel_metric)` is false because the Babel protocol
 //! never attached the attribute.
 //!
-//! The Babel seqno and Router-ID ride private path-attribute tags —
-//! `LrBabelSeqno` (code point 249) and `LrBabelRouterId` (250) —
+//! The Babel seqno and Router-ID ride private path-attribute tags -
+//! `LrBabelSeqno` (code point 249) and `LrBabelRouterId` (250) -
 //! the Babel route computation attaches to every Babel route the
 //! router's Babel runtime publishes. The codec strips both at BGP
 //! encode so peers never see them; only the Babel runtime
 //! (the only producer) populates the attributes, and only for Babel
 //! routes. The accessors here read the tags via one BTreeMap
-//! lookup plus one fixed-width read — no allocation, no codec
+//! lookup plus one fixed-width read - no allocation, no codec
 //! dependency.
 //!
 //! RFC references:
-//! - RFC 8966 §3.2 — the route's `(prefix, source-prefix, router-id,
+//! - RFC 8966 section 3.2 - the route's `(prefix, source-prefix, router-id,
 //!   seqno)` four-tuple key, the metric and feasibility that the
 //!   decision process ranks against, and the route table's role
 //!   in the Babel route selection.
-//! - RFC 8966 §3.4.3 — the metric the route's Update TLV advertised
+//! - RFC 8966 section 3.4.3 - the metric the route's Update TLV advertised
 //!   (the value the Babel route computation surfaces through
 //!   [`Route::preference`]`.metric`; the field the decision process
-//!   ranks against — the same shape OSPF's metric1 surfaces).
-//! - RFC 8966 §4.6.8 — the Router-Id TLV (8 bytes, an EUI-64-style
+//!   ranks against - the same shape OSPF's metric1 surfaces).
+//! - RFC 8966 section 4.6.8 - the Router-Id TLV (8 bytes, an EUI-64-style
 //!   value the route's source claims; carried in every Update TLV
 //!   so the receiver pairs the route with its source).
-//! - RFC 8966 §4.6.9 — the Update TLV's `Seqno` field (16-bit
+//! - RFC 8966 section 4.6.9 - the Update TLV's `Seqno` field (16-bit
 //!   unsigned, the source's sequence number the feasibility
 //!   machinery ranks against).
-//! - BIRD 2 `proto/babel/babel.c` — `ea_babel_metric`,
+//! - BIRD 2 `proto/babel/babel.c` - `ea_babel_metric`,
 //!   `ea_babel_router_id` and `ea_babel_seqno` are the eattrs
 //!   these accessors surface.
 
 use lr_core::attr::AttrTag;
 use lr_core::rib::{Protocol, Route};
 
-/// The path-attribute tag carrying the Babel seqno (RFC 8966 §3.2 +
-/// §4.6.9 — the 16-bit unsigned sequence number carried in every
+/// The path-attribute tag carrying the Babel seqno (RFC 8966 section 3.2 +
+/// section 4.6.9 - the 16-bit unsigned sequence number carried in every
 /// Update TLV). Mirrors `lr_bgp::path::AttrType::LrBabelSeqno`
 /// (value 249); kept as a `u8` here so the accessor stays
-/// unconditional — no `lr-bgp` dependency. The BGP codec strips the
+/// unconditional - no `lr-bgp` dependency. The BGP codec strips the
 /// tag at encode so peers never see it; only the Babel route
 /// computation (`lr-router::instance::babel::BabelRuntime`)
 /// populates the attribute, for every Babel route the runtime
 /// publishes.
 ///
 /// The value layout is a single 4-byte big-endian `u32` holding the
-/// 16-bit Babel seqno (zero-extended — RFC 8966 §4.6.9 caps the
+/// 16-bit Babel seqno (zero-extended - RFC 8966 section 4.6.9 caps the
 /// seqno at 16 bits, so the high two bytes are always zero on a
 /// well-formed value).
 const LR_BABEL_SEQNO_TAG: u8 = 249;
 
 /// The path-attribute tag carrying the Babel Router-ID (RFC 8966
-/// §3.2 + §4.6.8 — the 64-bit EUI-64-style Router-ID carried in
+/// section 3.2 + section 4.6.8 - the 64-bit EUI-64-style Router-ID carried in
 /// every Update TLV's Router-Id TLV). Mirrors
 /// `lr_bgp::path::AttrType::LrBabelRouterId` (value 250); kept as a
-/// `u8` here so the accessor stays unconditional — no `lr-bgp`
+/// `u8` here so the accessor stays unconditional - no `lr-bgp`
 /// dependency. The BGP codec strips the tag at encode so peers
 /// never see it; only the Babel route computation
 /// (`lr-router::instance::babel::BabelRuntime`) populates the
 /// attribute, for every Babel route the runtime publishes.
 ///
 /// The value layout is 8 bytes, big-endian, holding the 64-bit
-/// Babel Router-ID. RFC 8966 §4.6.8 specifies the 64-bit value —
+/// Babel Router-ID. RFC 8966 section 4.6.8 specifies the 64-bit value -
 /// no masking needed. The DSL exposes it as an `Int` (i64); a
 /// value with the high bit set (>= `0x8000_0000_0000_0000`) reads
 /// as a negative i64 but round-trips through `as i64` / `as u64`
 /// losslessly for the comparison operator.
 const LR_BABEL_ROUTER_ID_TAG: u8 = 250;
 
-/// The route's Babel metric (RFC 8966 §3.2 + §3.4.3 — the value the
-/// Update TLV advertised, folded into [`Route::preference`]`.metric`
-/// by the Babel route computation after applying the receiver-side
-/// link cost). This is the field the Babel decision process ranks
-/// against (lowest-metric feasible route wins per RFC 8966 §3.5.1).
+/// The route's Babel metric (RFC 8966 section 3.2 + section 3.4.3 - the value
+/// the Update TLV advertised, folded into [`Route::preference`]`.metric` by the
+/// Babel route computation after applying the receiver-side link cost). This is
+/// the field the Babel decision process ranks against (lowest-metric feasible
+/// route wins per RFC 8966 section 3.5.1).
 ///
 /// Returns `Some(metric)` for Babel routes (the metric the Babel
 /// route computation placed in [`Route::preference`]`.metric`) and
-/// `None` for non-Babel routes — mirroring BIRD's eattr semantics,
+/// `None` for non-Babel routes - mirroring BIRD's eattr semantics,
 /// where a `babel_metric` reference on a non-Babel route has no
 /// attached attribute. A present metric of `0` ("cost zero") is
-/// returned as `Some(0)` — use [`has_metric`] to distinguish "non-Babel
+/// returned as `Some(0)` - use [`has_metric`] to distinguish "non-Babel
 /// route" from "Babel route with metric 0" in policies that need
 /// the distinction (the `defined(babel.metric)` filter DSL
 /// predicate consults `has_metric`, not this accessor).
 ///
 /// Reads pay one `match` on [`Route::protocol`] plus one field
-/// read — no allocation, no codec, no BTreeMap lookup. Cheaper than
+/// read - no allocation, no codec, no BTreeMap lookup. Cheaper than
 /// any `bgp_*` accessor that decodes a path attribute. The same
 /// shape as [`crate::ospf::metric1`].
 pub fn metric(route: &Route) -> Option<u32> {
@@ -105,15 +105,15 @@ pub fn metric(route: &Route) -> Option<u32> {
     }
 }
 
-/// True when the route is a Babel route (RFC 8966 §3.2) and therefore
+/// True when the route is a Babel route (RFC 8966 section 3.2) and therefore
 /// carries a primary Babel metric. Use this to distinguish "non-Babel
-/// route" from "Babel route with metric 0" — [`metric`] returns
+/// route" from "Babel route with metric 0" - [`metric`] returns
 /// `Some(0)` for the latter.
 ///
 /// The filter DSL's `defined(babel.metric)` predicate consults this
 /// helper, not `metric().is_some()`: the two agree on the Babel
 /// case (both true), but the distinction matters when a downstream
-/// caller adds a "metric zero is meaningful" semantic — `has_metric`
+/// caller adds a "metric zero is meaningful" semantic - `has_metric`
 /// keeps "Babel route with metric 0" defined, the same shape
 /// [`crate::ospf::has_metric1`] exposes for the OSPF primary-metric
 /// presence probe.
@@ -121,25 +121,25 @@ pub fn has_metric(route: &Route) -> bool {
     matches!(route.protocol, Protocol::Babel)
 }
 
-/// The route's Babel seqno (RFC 8966 §3.2 + §4.6.9 — the 16-bit
+/// The route's Babel seqno (RFC 8966 section 3.2 + section 4.6.9 - the 16-bit
 /// unsigned sequence number carried in every Update TLV, the
 /// source's sequence number the feasibility machinery ranks
-/// against per RFC 8966 §3.4.2). Zero for non-Babel routes — the
+/// against per RFC 8966 section 3.4.2). Zero for non-Babel routes - the
 /// Babel route computation only attaches the
 /// [`LrBabelSeqno`](lr_bgp::path::AttrType::LrBabelSeqno) attribute
 /// for Babel routes, so its absence reads as `0` (BIRD's eattr
 /// default for an unattached `babel_seqno` reference).
 ///
 /// Returns `Some(seqno)` for Babel routes (the attribute is
-/// present) and `None` for everything else — non-Babel routes.
-/// A present seqno of `0` is returned as `Some(0)` — use
+/// present) and `None` for everything else - non-Babel routes.
+/// A present seqno of `0` is returned as `Some(0)` - use
 /// [`has_seqno`] to distinguish "non-Babel route" from "Babel
 /// route with seqno 0" in policies that need the distinction
 /// (the `defined(babel.seqno)` filter DSL predicate consults
 /// `has_seqno`, not this accessor).
 ///
 /// Reads pay one BTreeMap lookup plus one 4-byte read on
-/// [`Route::attributes`] — no allocation, no codec (the value
+/// [`Route::attributes`] - no allocation, no codec (the value
 /// layout is a fixed 4-byte big-endian `u32` holding the 16-bit
 /// seqno zero-extended). Cheaper than any `bgp_*` accessor that
 /// decodes a multi-byte TLV stream, but more expensive than
@@ -147,7 +147,7 @@ pub fn has_metric(route: &Route) -> bool {
 /// shape as [`crate::ospf::metric2`] (which reads a different
 /// private tag).
 pub fn seqno(route: &Route) -> Option<u16> {
-    // Only Babel routes can carry the LrBabelSeqno attribute — the
+    // Only Babel routes can carry the LrBabelSeqno attribute - the
     // Babel route computation (`lr-router::instance::babel`) is
     // the only producer. The protocol check is a cheap fast-path
     // rejection for non-Babel routes that avoids the BTreeMap
@@ -161,12 +161,12 @@ pub fn seqno(route: &Route) -> Option<u16> {
     Some(raw as u16)
 }
 
-/// True when the route is a Babel route (RFC 8966 §3.2) and
+/// True when the route is a Babel route (RFC 8966 section 3.2) and
 /// therefore carries a Babel seqno attribute. Use this to
 /// distinguish "non-Babel route" from "Babel route with seqno 0"
-/// — [`seqno`] returns `Some(0)` for the latter (a Babel source
-/// may legally carry seqno 0 — the wrapping arithmetic in RFC
-/// 8966 §3.1 treats 0 as a valid sequence number, and the
+/// -- [`seqno`] returns `Some(0)` for the latter (a Babel source
+/// may legally carry seqno 0 - the wrapping arithmetic in RFC
+/// 8966 section 3.1 treats 0 as a valid sequence number, and the
 /// feasibility machinery's comparison ranks
 /// against it the same as any other value).
 ///
@@ -174,7 +174,7 @@ pub fn seqno(route: &Route) -> Option<u16> {
 /// this helper, not `seqno().is_some()`: the two agree on the
 /// Babel case (both true), but the distinction matters when a
 /// downstream caller adds a "seqno zero is meaningful" semantic
-/// — `has_seqno` keeps "Babel route with seqno 0" defined, the
+/// -- `has_seqno` keeps "Babel route with seqno 0" defined, the
 /// same shape [`crate::ospf::has_metric2`] exposes for the OSPF
 /// type-2-external metric presence probe. For non-Babel routes,
 /// `has_seqno` is false (the protocol-kind fast path rejects
@@ -189,20 +189,20 @@ pub fn has_seqno(route: &Route) -> bool {
         .is_some()
 }
 
-/// The route's Babel Router-ID (RFC 8966 §3.2 + §4.6.8 — the
+/// The route's Babel Router-ID (RFC 8966 section 3.2 + section 4.6.8 - the
 /// 64-bit EUI-64-style Router-ID carried in every Update TLV's
 /// Router-Id TLV, identifying the router that originated the
 /// route's source). Returns `None` for non-Babel routes (the
 /// Babel route computation is the only producer of the
 /// `LrBabelRouterId` attribute). `Some(0)` is a meaningful value
-/// — a Babel source may legally carry Router-ID 0 — use
+/// -- a Babel source may legally carry Router-ID 0 - use
 /// [`has_router_id`] to distinguish "no attribute" from
 /// "attribute present but zero" in policies that need the
 /// distinction (the `defined(babel.router_id)` filter DSL
 /// predicate consults `has_router_id`, not this accessor).
 ///
 /// Reads pay one BTreeMap lookup plus one 8-byte read on
-/// [`Route::attributes`] — no allocation, no codec (the value
+/// [`Route::attributes`] - no allocation, no codec (the value
 /// layout is a fixed 8-byte big-endian `u64`). Cheaper than any
 /// `bgp_*` accessor that decodes a multi-byte TLV stream, the
 /// same shape as [`seqno`] (which reads a 4-byte tag) and more
@@ -213,7 +213,7 @@ pub fn has_seqno(route: &Route) -> bool {
 /// parses i64 literals). The BGP codec strips the tag at encode
 /// so peers never see it.
 pub fn router_id(route: &Route) -> Option<u64> {
-    // Only Babel routes can carry the LrBabelRouterId attribute —
+    // Only Babel routes can carry the LrBabelRouterId attribute -
     // the Babel route computation (`lr-router::instance::babel`)
     // is the only producer. The protocol check is a cheap
     // fast-path rejection for non-Babel routes that avoids the
@@ -226,19 +226,19 @@ pub fn router_id(route: &Route) -> Option<u64> {
         .get_u64_be(AttrTag::raw(LR_BABEL_ROUTER_ID_TAG))
 }
 
-/// True when the route is a Babel route (RFC 8966 §3.2) with a
+/// True when the route is a Babel route (RFC 8966 section 3.2) with a
 /// known source Router-ID and therefore carries a Babel
 /// router-id attribute. Use this to distinguish "no attribute"
 /// (a non-Babel route) from "attribute present but zero" (a
-/// Babel route whose source claims Router-ID 0) —
+/// Babel route whose source claims Router-ID 0) -
 /// [`router_id`] returns `Some(0)` for the latter (a Babel
 /// source may legally carry Router-ID 0; the EUI-64 form
-/// discourages it but RFC 8966 §3.1 does not forbid it).
+/// discourages it but RFC 8966 section 3.1 does not forbid it).
 ///
 /// The filter DSL's `defined(babel.router_id)` predicate
 /// consults this helper, not `router_id().is_some()`: the two
 /// agree on the present-with-non-zero case (both true), but the
-/// distinction matters when a source carries Router-ID 0 —
+/// distinction matters when a source carries Router-ID 0 -
 /// `has_router_id` keeps "Babel route with Router-ID 0" defined
 /// so the canonical idiom `if defined(babel.router_id) &&
 /// babel.router_id == 0 then accept;` does not drop such a

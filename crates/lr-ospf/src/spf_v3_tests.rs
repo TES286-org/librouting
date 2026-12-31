@@ -189,11 +189,11 @@ fn v3_three_hop_chain_inherits_next_hop() {
     assert_eq!(route.next_hop.first().copied(), Some(IpAddr::V6(fe80(2))));
 }
 
-/// RFC 2328 §16.1 (4) carried into RFC 5340 §4.8: a vertex deeper than
-/// an equal-cost parent inherits the parent's FULL next-hop set. r4
-/// sits two equal-cost paths (10+10) behind r2 and r3, so its set
-/// carries both link-locals; r5 hangs off r4 alone and must inherit
-/// both — the deep-inheritance path that first-entry truncation cut.
+/// RFC 2328 section 16.1 (4) carried into RFC 5340 section 4.8: a vertex deeper
+/// than an equal-cost parent inherits the parent's FULL next-hop set. r4 sits
+/// two equal-cost paths (10+10) behind r2 and r3, so its set carries both
+/// link-locals; r5 hangs off r4 alone and must inherit both - the
+/// deep-inheritance path that first-entry truncation cut.
 #[test]
 fn v3_deep_vertex_inherits_the_full_parent_next_hop_set() {
     let mut db = Lsdb::new();
@@ -211,19 +211,19 @@ fn v3_deep_vertex_inherits_the_full_parent_next_hop_set() {
         neighbor_interface_id: nifid,
         neighbor_router_id: nrid,
     };
-    // r1: p2p to r2 (ifid 5↔3) and r3 (ifid 8↔3), both metric 10.
+    // r1: p2p to r2 (ifid 5<->3) and r3 (ifid 8<->3), both metric 10.
     db.install(
         originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2), link(10, 8, 3, r3)], None)
             .unwrap(),
         0,
     );
-    // r2: toward r1 (ifid 3) and r4 (ifid 6↔1).
+    // r2: toward r1 (ifid 3) and r4 (ifid 6<->1).
     db.install(
         originate_v3_router_lsa(r2, 0, 0x13, &[link(10, 3, 5, r1), link(10, 6, 1, r4)], None)
             .unwrap(),
         0,
     );
-    // r3: toward r1 (ifid 3) and r4 (ifid 6↔2).
+    // r3: toward r1 (ifid 3) and r4 (ifid 6<->2).
     db.install(
         originate_v3_router_lsa(r3, 0, 0x13, &[link(10, 3, 8, r1), link(10, 6, 2, r4)], None)
             .unwrap(),
@@ -401,7 +401,7 @@ fn v3_transit_network_resolves_members() {
     let net = V3VertexId::Network(r2, 9);
     assert_eq!(spf.vertices.get(&net), Some(&10));
     // r2 and r3 ride the segment: both at cost 10, r3's link-local
-    // resolved via its back-link transit entry (interface id 7 →
+    // resolved via its back-link transit entry (interface id 7 ->
     // Link-LSA 7).
     for (rid, ll) in [(r2, fe80(2)), (r3, fe80(3))] {
         let v = V3VertexId::Router(rid);
@@ -421,10 +421,10 @@ fn v3_transit_network_resolves_members() {
     assert!(route.next_hop.is_empty());
 }
 
-/// RFC 2328 §16.1 step (2)(b) through RFC 5340 §4.8: an attached
+/// RFC 2328 section 16.1 step (2)(b) through RFC 5340 section 4.8: an attached
 /// router whose own Router-LSA carries no transit link back to the
 /// network must not enter the tree through the network vertex. The
-/// network→router relax used to admit every router the Network-LSA
+/// network->router relax used to admit every router the Network-LSA
 /// listed, so a stale or forged Network-LSA placed an unreachable
 /// router in the tree (and its Intra-Area-Prefix-LSA routes landed
 /// on a nonexistent adjacency).
@@ -433,7 +433,7 @@ fn v3_network_edge_requires_attached_router_backlink() {
     let mut db = Lsdb::new();
     let (r1, r2, r3) = (0x0a00_0001, 0x0a00_0002, 0x0a00_0003);
     // r2 is the DR (interface id 9); r1 rides the segment with a
-    // transit link; r3's Router-LSA describes a p2p link elsewhere —
+    // transit link; r3's Router-LSA describes a p2p link elsewhere -
     // its transit link to the segment is missing.
     db.install(
         originate_v3_router_lsa(
@@ -499,7 +499,7 @@ fn v3_network_edge_requires_attached_router_backlink() {
         originate_v3_link_lsa(r2, 9, 1, 0x13, fe80(2), vec![], None).unwrap(),
         0,
     );
-    // A prefix hung off r3's router vertex — it must stay
+    // A prefix hung off r3's router vertex - it must stay
     // unreachable, because r3 never enters the tree.
     let via_r3 = net64(3);
     let via_r3_prefix = Prefix::new_v6(via_r3.addr, via_r3.prefix_len);
@@ -532,7 +532,7 @@ fn v3_network_edge_requires_attached_router_backlink() {
 }
 
 /// The same gate admits r3 once its Router-LSA carries the transit
-/// link back — the mirror of `v3_transit_network_resolves_members`
+/// link back - the mirror of `v3_transit_network_resolves_members`
 /// with the backlink added, proving the rejection above is the
 /// backlink's absence and not a construction artifact.
 #[test]
@@ -635,8 +635,8 @@ fn v3_network_edge_relaxes_with_attached_router_backlink() {
     assert_eq!(nh, &IpAddr::V6(fe80(3)));
 }
 
-/// RFC 5340 §4.8.1 excludes NU prefixes; LA interface addresses
-/// remain reachable through their advertising router (§A.4.1).
+/// RFC 5340 section 4.8.1 excludes NU prefixes; LA interface addresses
+/// remain reachable through their advertising router (section A.4.1).
 #[test]
 fn v3_la_prefixes_are_reachable_unless_nu_is_set() {
     let mut db = Lsdb::new();
@@ -709,7 +709,7 @@ fn v3_la_prefixes_are_reachable_unless_nu_is_set() {
 }
 
 /// A missing Link-LSA leaves the vertex reachable but without a
-/// next hop — the route survives without a gateway.
+/// next hop - the route survives without a gateway.
 #[test]
 fn v3_missing_link_lsa_yields_no_next_hop() {
     let mut db = Lsdb::new();
@@ -787,7 +787,7 @@ fn net64(host: u8) -> crate::lsa::v3::V3Prefix {
     }
 }
 
-/// RFC 9513 §5: an SRv6 locator is reachable through its
+/// RFC 9513 section 5: an SRv6 locator is reachable through its
 /// advertising router. r2's locator becomes a locator route with
 /// the p2p metric and r2's link-local first hop.
 #[test]
@@ -910,8 +910,8 @@ fn v3_own_locator_connected_and_unreachable_locator_dropped() {
         originate_v3_srv6_locator_lsa(r1, 0, &[mk_tlv(0)], None).unwrap(),
         0,
     );
-    // r2's locator — but r2 has no Router-LSA, so it is
-    // unreachable and §5 installs nothing for it.
+    // r2's locator - but r2 has no Router-LSA, so it is
+    // unreachable and section 5 installs nothing for it.
     db.install(
         originate_v3_srv6_locator_lsa(r2, 0, &[mk_tlv(1)], None).unwrap(),
         0,
@@ -925,14 +925,14 @@ fn v3_own_locator_connected_and_unreachable_locator_dropped() {
     assert!(loc.next_hop.is_empty());
 }
 
-/// RFC 9513 §5 — every supported route type produces a locator
+/// RFC 9513 section 5 - every supported route type produces a locator
 /// route. The earlier slice computed only intra-area locators and
 /// dropped the other route types; this test pins the contract that
 /// inter-area, AS-external type 1 / 2, and NSSA type 1 / 2 are all
 /// computed (the `v3_*_locator_*` tests below cover each route type's
 /// metric and tie-break shape in detail).
 ///
-/// The inter-area locator's reachability follows RFC 5340 §4.8.3
+/// The inter-area locator's reachability follows RFC 5340 section 4.8.3
 /// (inter-area-prefix-LSA shape): a router that originates an SRv6
 /// Locator TLV with route type 2 reports the locator's distance from
 /// itself in the TLV metric. The receiving router adds that to its
@@ -972,13 +972,12 @@ fn v3_inter_area_locator_computed_at_root_with_locator_metric() {
     assert_eq!(loc.advertising_router, r1);
 }
 
-/// Inter-area locator reachability across a real p2p backbone
-/// (RFC 9513 §5 + RFC 5340 §4.8.3): r2 is the ABR that originates the
-/// locator TLV with route type 2 and a TLV metric of 5; r1 has an SPF
-/// distance of 10 to r2. The computed locator carries `metric = 15`,
-/// `internal_cost = 10`, and r2's link-local as the first hop — the
-/// same shape as a v3 inter-area-prefix route derived from a 0x2003
-/// LSA.
+/// Inter-area locator reachability across a real p2p backbone (RFC 9513 section
+/// 5 + RFC 5340 section 4.8.3): r2 is the ABR that originates the locator TLV
+/// with route type 2 and a TLV metric of 5; r1 has an SPF distance of 10 to r2.
+/// The computed locator carries `metric = 15`, `internal_cost = 10`, and r2's
+/// link-local as the first hop - the same shape as a v3 inter-area-prefix route
+/// derived from a 0x2003 LSA.
 #[test]
 fn v3_inter_area_locator_uses_abr_distance_plus_locator_metric() {
     use crate::lsa::srv6::{locator_route_type, originate_v3_srv6_locator_lsa, Srv6LocatorTlv};
@@ -1013,8 +1012,8 @@ fn v3_inter_area_locator_uses_abr_distance_plus_locator_metric() {
     assert_eq!(loc.advertising_router, r2);
 }
 
-/// AS-external type-1 locator (RFC 9513 §5 + RFC 2328 §16.4 type-1):
-/// the TLV metric is added to the SPF distance to the ASBR, mirroring
+/// AS-external type-1 locator (RFC 9513 section 5 + RFC 2328 section 16.4
+/// type-1): the TLV metric is added to the SPF distance to the ASBR, mirroring
 /// the type-1 external route shape (`internal_cost + external_metric`).
 #[test]
 fn v3_external_type1_locator_uses_asbr_distance_plus_external_metric() {
@@ -1050,9 +1049,9 @@ fn v3_external_type1_locator_uses_asbr_distance_plus_external_metric() {
     assert_eq!(loc.advertising_router, r2);
 }
 
-/// AS-external type-2 locator (RFC 9513 §5 + RFC 2328 §16.4 type-2):
-/// the TLV metric is the primary metric (the external metric
-/// dominates); the SPF distance to the ASBR is the §16.4 (6)
+/// AS-external type-2 locator (RFC 9513 section 5 + RFC 2328 section 16.4
+/// type-2): the TLV metric is the primary metric (the external metric
+/// dominates); the SPF distance to the ASBR is the section 16.4 (6)
 /// tie-breaker, recorded in `internal_cost`.
 #[test]
 fn v3_external_type2_locator_metric_is_external_only() {
@@ -1094,7 +1093,7 @@ fn v3_external_type2_locator_metric_is_external_only() {
     assert_eq!(loc.advertising_router, r2);
 }
 
-/// NSSA type-1 locator (RFC 9513 §5 + RFC 3101 §2.5): same metric
+/// NSSA type-1 locator (RFC 9513 section 5 + RFC 3101 section 2.5): same metric
 /// shape as AS-external type-1 (internal cost + TLV metric), but the
 /// advertising router is an NSSA ASBR.
 #[test]
@@ -1131,7 +1130,7 @@ fn v3_nssa_type1_locator_uses_asbr_distance_plus_external_metric() {
     assert_eq!(loc.advertising_router, r2);
 }
 
-/// NSSA type-2 locator (RFC 9513 §5 + RFC 3101 §2.5): same metric
+/// NSSA type-2 locator (RFC 9513 section 5 + RFC 3101 section 2.5): same metric
 /// shape as AS-external type-2 (TLV metric as primary, internal cost
 /// as tie-breaker).
 #[test]
@@ -1172,7 +1171,7 @@ fn v3_nssa_type2_locator_metric_is_external_only() {
 }
 
 /// An unreachable locator (TLV metric 0xFFFFFFFF) never becomes a
-/// route regardless of route type — §7.1 marks the TLV unreachable
+/// route regardless of route type - section 7.1 marks the TLV unreachable
 /// and the SRv6 database projection drops it before this loop runs.
 #[test]
 fn v3_unreachable_locator_metric_drops_for_every_route_type() {
@@ -1222,13 +1221,13 @@ fn v3_unreachable_locator_metric_drops_for_every_route_type() {
 
 /// A locator whose advertising router is unreachable from the root
 /// has no SPF distance, so the locator is skipped (no first hop, no
-/// metric) regardless of route type. §5 requires the advertising
+/// metric) regardless of route type. section 5 requires the advertising
 /// router to be reachable before the locator can install.
 #[test]
 fn v3_locator_with_unreachable_advertising_router_dropped_for_every_route_type() {
     use crate::lsa::srv6::{locator_route_type, originate_v3_srv6_locator_lsa, Srv6LocatorTlv};
     let (r1, r2) = (0x0a00_0001, 0x0a00_0002);
-    // LSDB with r1's Router-LSA only — r2 is advertised as a
+    // LSDB with r1's Router-LSA only - r2 is advertised as a
     // neighbour, but r2's own Router-LSA is absent so SPF can never
     // relax through it and r2 stays unreachable.
     let mut db = Lsdb::new();
@@ -1376,7 +1375,7 @@ fn inter_prefix_lsa(
     lsa
 }
 
-/// §4.8.3: a 0x2003 from a reachable border router yields an
+/// section 4.8.3: a 0x2003 from a reachable border router yields an
 /// inter-area candidate with dist(border) + metric; LSInfinity and
 /// NU-marked prefixes are skipped; unreachable border routers
 /// contribute nothing.
@@ -1494,8 +1493,8 @@ fn v3_inter_area_prefix_best_candidate_wins() {
         originate_v3_link_lsa(r5, 9, 1, 0x13, fe80(5), vec![], None).unwrap(),
         0,
     );
-    // Candidates: r2 metric 5 → 15, r4 metric 1 → 11 (wins on
-    // metric), r5 metric 5 → 15 (ties with r2 but r2's ID is
+    // Candidates: r2 metric 5 -> 15, r4 metric 1 -> 11 (wins on
+    // metric), r5 metric 5 -> 15 (ties with r2 but r2's ID is
     // lower). r2's duplicate metric 9 LSA loses to its own metric 5.
     db.install(inter_prefix_lsa(10, r2, p, 5, 0), 0);
     db.install(inter_prefix_lsa(11, r2, p, 9, 0), 0);
@@ -1534,10 +1533,10 @@ fn e_prefix_tlv(p: &crate::lsa::v3::V3Prefix) -> crate::lsa::EPrefixTlv {
     }
 }
 
-/// RFC 8362 §6.1: the same two-router p2p topology expressed
+/// RFC 8362 section 6.1: the same two-router p2p topology expressed
 /// entirely in Extended LSAs (E-Router, E-Link, E-IAP referencing
 /// the E-Router-LSA) computes the same vertices, next hops and
-/// routes as the legacy encoding — the acceptance shape for the
+/// routes as the legacy encoding - the acceptance shape for the
 /// E-LSA reception path.
 #[test]
 fn v3_e_lsa_topology_matches_legacy() {
@@ -1621,7 +1620,7 @@ fn v3_e_lsa_topology_matches_legacy() {
         crate::lsa::originate_v3_e_link_lsa(r2, 3, 1, 0x13, ll2, vec![], None).unwrap(),
         0,
     );
-    // The E-IAP references the E-Router-LSA type (RFC 8362 §4.8).
+    // The E-IAP references the E-Router-LSA type (RFC 8362 section 4.8).
     ext.install(
         crate::lsa::originate_v3_e_intra_area_prefix_lsa(
             r1,
@@ -1668,7 +1667,7 @@ fn v3_e_lsa_topology_matches_legacy() {
     assert_eq!(spf.routes.len(), 2);
 }
 
-/// RFC 8362 §6.1/§6.2: in extended mode a speaker's E-Router-LSA
+/// RFC 8362 section 6.1/section 6.2: in extended mode a speaker's E-Router-LSA
 /// overrides its legacy Router-LSA; in legacy mode the E-LSAs take
 /// no part in the calculation at all.
 #[test]
@@ -1722,20 +1721,20 @@ fn v3_e_lsa_preference_and_legacy_ignoring() {
         0,
     );
 
-    // Extended mode: r2's E-Router-LSA wins — its back-link carries
+    // Extended mode: r2's E-Router-LSA wins - its back-link carries
     // metric 42, so r2's vertex distance stays 10 (r1's own link
     // metric) but the E form is what provided the back-link.
     let ext = run_spf_v3_extended(&db, r1);
     assert_eq!(ext.vertices.get(&V3VertexId::Router(r2)), Some(&10));
     assert!(ext.next_hops.contains_key(&V3VertexId::Router(r2)));
 
-    // Legacy mode: the E-LSA is invisible — r2 still at 10 (the
+    // Legacy mode: the E-LSA is invisible - r2 still at 10 (the
     // legacy back-link provides bidirectionality).
     let legacy = run_spf_v3(&db, r1);
     assert_eq!(legacy.vertices.get(&V3VertexId::Router(r2)), Some(&10));
 
-    // E-only topology under legacy mode: nothing but the root —
-    // §6.2's "stored, re-flooded, not used for the SPF".
+    // E-only topology under legacy mode: nothing but the root -
+    // section 6.2's "stored, re-flooded, not used for the SPF".
     let mut e_only = Lsdb::new();
     e_only.install(
         crate::lsa::originate_v3_e_router_lsa(r2, 0, 0x13, vec![e_link(10, 3, 5, r1)], None)
@@ -1750,7 +1749,7 @@ fn v3_e_lsa_preference_and_legacy_ignoring() {
     assert!(none.routes.is_empty());
 }
 
-/// RFC 8362 §4.3: an E-Inter-Area-Prefix-LSA from a reachable
+/// RFC 8362 section 4.3: an E-Inter-Area-Prefix-LSA from a reachable
 /// border router contributes the inter-area route in extended mode
 /// and is ignored in legacy mode.
 #[test]
@@ -1813,17 +1812,17 @@ fn summary_routes_v3_e_inter_area_prefix() {
     assert!(summary_routes_v3(&db, &spf_legacy).is_empty());
 }
 
-/// RFC 5340 §4.4.2: a router may originate multiple Router-LSAs per
+/// RFC 5340 section 4.4.2: a router may originate multiple Router-LSAs per
 /// area, disambiguated by the Link State ID (the fragment number 0, 1,
-/// 2, …). A receiver MUST merge all fragments of the same advertising
-/// router into one virtual vertex — only the first fragment supplies
+/// 2, ...). A receiver MUST merge all fragments of the same advertising
+/// router into one virtual vertex - only the first fragment supplies
 /// the bits/options; every subsequent fragment's link list is appended
 /// to the merged vertex.
 ///
 /// This test injects two Router-LSA fragments from r2: fragment 0
 /// carries the back-link to r1, fragment 1 carries the forward link to
 /// r3. Before the fix, only fragment 0 was visible to the SPF walk and
-/// r3 was unreachable through r2 — the adjacency silently dropped, the
+/// r3 was unreachable through r2 - the adjacency silently dropped, the
 /// SPF tree lost everything beyond fragment 0.
 #[test]
 fn v3_fragmented_router_lsa_merges_links_across_fragments() {
@@ -1841,12 +1840,12 @@ fn v3_fragmented_router_lsa_merges_links_across_fragments() {
         originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
         0,
     );
-    // r2: fragment 0 — back-link to r1.
+    // r2: fragment 0 - back-link to r1.
     db.install(
         originate_v3_router_lsa_fragment(r2, 0, 0, 0x13, &[link(10, 3, 5, r1)], None).unwrap(),
         0,
     );
-    // r2: fragment 1 — forward link to r3.
+    // r2: fragment 1 - forward link to r3.
     db.install(
         originate_v3_router_lsa_fragment(r2, 1, 0, 0x13, &[link(10, 6, 7, r3)], None).unwrap(),
         0,
@@ -1883,7 +1882,7 @@ fn v3_fragmented_router_lsa_merges_links_across_fragments() {
 
     let spf = run_spf_v3(&db, r1);
     let v3v = V3VertexId::Router(r3);
-    // r3 is reachable at 10 (r1→r2) + 10 (r2→r3) = 20 — only because
+    // r3 is reachable at 10 (r1->r2) + 10 (r2->r3) = 20 - only because
     // r2's two fragments were merged. Without the fix, the SPF walk
     // never sees r2's link to r3 and the assertion fails.
     assert_eq!(
@@ -1913,8 +1912,8 @@ fn v3_fragmented_router_lsa_merges_links_across_fragments() {
 /// Fragment-1-only routers (a router whose fragment 0 was lost or never
 /// originated) still appear in the SPF tree: the first fragment the
 /// receiver sees supplies the bits/options, and the merged vertex has
-/// the links that fragment carried. This pins the §4.4.2 "first
-/// fragment seen" rule (vs. "first fragment by Link State ID" — which
+/// the links that fragment carried. This pins the section 4.4.2 "first
+/// fragment seen" rule (vs. "first fragment by Link State ID" - which
 /// would be a stronger invariant the spec does not require).
 #[test]
 fn v3_fragmented_router_lsa_first_fragment_seen_supplies_bits_and_options() {
@@ -1932,7 +1931,7 @@ fn v3_fragmented_router_lsa_first_fragment_seen_supplies_bits_and_options() {
         0,
     );
     // r2's only fragment carries Link State ID 5 (a non-zero fragment
-    // number is unusual but legal per §4.4.2 — the receiver must merge
+    // number is unusual but legal per section 4.4.2 - the receiver must merge
     // any fragment the router originates into the virtual vertex).
     db.install(
         originate_v3_router_lsa_fragment(r2, 5, 0, 0x13, &[link(10, 3, 5, r1)], None).unwrap(),
@@ -1950,9 +1949,9 @@ fn v3_fragmented_router_lsa_first_fragment_seen_supplies_bits_and_options() {
     let spf = run_spf_v3(&db, r1);
     let v3v = V3VertexId::Router(r2);
     assert_eq!(spf.vertices.get(&v3v), Some(&10));
-    // §4.4.2 mandates the bits/options be identical across fragments
+    // section 4.4.2 mandates the bits/options be identical across fragments
     // the router originates; the receiver takes the value from the
-    // first fragment seen (here, fragment 5 — the only one).
+    // first fragment seen (here, fragment 5 - the only one).
     assert_eq!(
         spf.router_options.get(&r2).copied(),
         Some(0x13),
@@ -1967,7 +1966,7 @@ fn v3_fragmented_router_lsa_first_fragment_seen_supplies_bits_and_options() {
 }
 
 /// A router that originates fragments out of order (fragment 1 first,
-/// fragment 0 second) — the LSDB iteration order is ascending by
+/// fragment 0 second) - the LSDB iteration order is ascending by
 /// `LsaKey`, so the canonical walk still visits fragment 0 first. This
 /// test pins the merge is order-stable: the bits/options come from
 /// fragment 0 regardless of when `install` was called.
@@ -1986,14 +1985,14 @@ fn v3_fragmented_router_lsa_merge_is_lsdb_order_stable() {
         originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
         0,
     );
-    // Install fragment 1 BEFORE fragment 0 — Lsdb::iter visits by
+    // Install fragment 1 BEFORE fragment 0 - Lsdb::iter visits by
     // ascending key, so the merge still starts from fragment 0.
     db.install(
         originate_v3_router_lsa_fragment(
             r2,
             1,
             0,
-            0x11, // intentionally different — fragment 1 should not win
+            0x11, // intentionally different - fragment 1 should not win
             &[link(15, 6, 7, 0x0a00_0003)],
             None,
         )
@@ -2014,7 +2013,7 @@ fn v3_fragmented_router_lsa_merge_is_lsdb_order_stable() {
     );
 
     let spf = run_spf_v3(&db, r1);
-    // §4.4.2: bits/options come from the lowest-LS-ID fragment, not the
+    // section 4.4.2: bits/options come from the lowest-LS-ID fragment, not the
     // first-installed one. Without the LSDB-order stability, fragment 1
     // (installed first) would have leaked its 0x11 options into the
     // merged vertex.
@@ -2034,13 +2033,13 @@ fn v3_fragmented_router_lsa_merge_is_lsdb_order_stable() {
     assert_eq!(nh.link_local, IpAddr::V6(fe80(2)));
 }
 
-/// RFC 8362 §4.1 (Extended-LSA mode): E-Router-LSAs inherit the same
-/// fragmentation rule legacy Router-LSAs use (RFC 5340 §4.4.2). The
+/// RFC 8362 section 4.1 (Extended-LSA mode): E-Router-LSAs inherit the same
+/// fragmentation rule legacy Router-LSAs use (RFC 5340 section 4.4.2). The
 /// receiver merges all E-Router-LSA fragments of the same advertising
 /// router into one virtual vertex; the first fragment supplies the
 /// bits/options, subsequent fragments append their Router-Link TLVs to
 /// the merged body. Before the fix, only fragment 0 was visible to the
-/// SPF walk — the E-Router-LSA pre-pass used a `BTreeSet::insert`
+/// SPF walk - the E-Router-LSA pre-pass used a `BTreeSet::insert`
 /// sentinel that silently dropped every fragment after the first.
 #[test]
 fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
@@ -2052,7 +2051,7 @@ fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
             .unwrap(),
         0,
     );
-    // r2: E-Router-LSA fragment 0 — back-link to r1.
+    // r2: E-Router-LSA fragment 0 - back-link to r1.
     db.install(
         crate::lsa::originate_v3_e_router_lsa_fragment(
             r2,
@@ -2065,7 +2064,7 @@ fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
         .unwrap(),
         0,
     );
-    // r2: E-Router-LSA fragment 1 — forward link to r3.
+    // r2: E-Router-LSA fragment 1 - forward link to r3.
     db.install(
         crate::lsa::originate_v3_e_router_lsa_fragment(
             r2,
@@ -2119,7 +2118,7 @@ fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
 
     let spf = run_spf_v3_extended(&db, r1);
     let v3v = V3VertexId::Router(r3);
-    // r3 is reachable at 10 (r1→r2) + 10 (r2→r3) = 20 — only because
+    // r3 is reachable at 10 (r1->r2) + 10 (r2->r3) = 20 - only because
     // r2's two E-Router-LSA fragments were merged. Without the fix, the
     // E-Router-LSA pre-pass silently dropped fragment 1 and r3 was
     // unreachable through r2.
@@ -2148,17 +2147,17 @@ fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 5340 §4.8.1 Options-word gates (erratum 2078): the V6-bit drops
+// RFC 5340 section 4.8.1 Options-word gates (erratum 2078): the V6-bit drops
 // the transit link into a router at relax time; the R-bit keeps the
 // router on the tree as a destination but skips its links. Both bits
-// live in the 24-bit Options word — the router-type byte carries only
+// live in the 24-bit Options word - the router-type byte carries only
 // B/E/V/Nt.
 // ---------------------------------------------------------------------------
 
 /// A Router-LSA whose Options word carries no V6-bit is excluded from
 /// the IPv6 calculation: the transit link into it is ignored
-/// (RFC 5340 §A.2 "If this bit is clear, the router/link should be
-/// excluded from IPv6 routing calculations", §4.8.1 as corrected by
+/// (RFC 5340 section A.2 "If this bit is clear, the router/link should be
+/// excluded from IPv6 routing calculations", section 4.8.1 as corrected by
 /// erratum 2078), so neither the router nor the prefixes behind it
 /// become routes.
 #[test]
@@ -2176,7 +2175,7 @@ fn v3_v6_bit_clear_router_is_excluded_from_the_ipv6_spf() {
         originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
         0,
     );
-    // r2: 0x12 = R|E — V6 clear.
+    // r2: 0x12 = R|E - V6 clear.
     db.install(
         originate_v3_router_lsa(r2, 0, 0x12, &[link(10, 3, 5, r1), link(10, 6, 7, r3)], None)
             .unwrap(),
@@ -2213,11 +2212,11 @@ fn v3_v6_bit_clear_router_is_excluded_from_the_ipv6_spf() {
 }
 
 /// A Router-LSA whose Options word carries no R-bit keeps the router
-/// on the tree as a destination — the vertex, its distance and its
-/// own prefixes stand — but the router's links are ignored, so no
-/// destination behind it is reachable through it (RFC 5340 §2.5 "an
+/// on the tree as a destination - the vertex, its distance and its
+/// own prefixes stand - but the router's links are ignored, so no
+/// destination behind it is reachable through it (RFC 5340 section 2.5 "an
 /// OSPF speaker can participate in OSPF topology distribution without
-/// being used to forward transit traffic", §4.8.1 erratum 2078).
+/// being used to forward transit traffic", section 4.8.1 erratum 2078).
 #[test]
 fn v3_r_bit_clear_router_is_a_destination_but_not_transit() {
     let mut db = Lsdb::new();
@@ -2233,7 +2232,7 @@ fn v3_r_bit_clear_router_is_a_destination_but_not_transit() {
         originate_v3_router_lsa(r1, 0, 0x13, &[link(10, 5, 3, r2)], None).unwrap(),
         0,
     );
-    // r2: 0x03 = V6|E — R clear. Its own prefix must still resolve.
+    // r2: 0x03 = V6|E - R clear. Its own prefix must still resolve.
     db.install(
         originate_v3_router_lsa(r2, 0, 0x03, &[link(10, 3, 5, r1), link(10, 6, 7, r3)], None)
             .unwrap(),
@@ -2278,7 +2277,7 @@ fn v3_r_bit_clear_router_is_a_destination_but_not_transit() {
         .find(|r| r.prefix == route_of(&p2))
         .expect("the R-clear router's own prefix stays reachable");
     assert_eq!(route2.next_hop.first().copied(), Some(IpAddr::V6(fe80(2))));
-    // r3 behind r2: not reachable — r2's links were ignored.
+    // r3 behind r2: not reachable - r2's links were ignored.
     assert!(
         !spf.vertices.contains_key(&V3VertexId::Router(r3)),
         "nothing transits through an R-clear router"
@@ -2291,7 +2290,7 @@ fn v3_r_bit_clear_router_is_a_destination_but_not_transit() {
 
 /// The root is exempt from both Options-word gates: the local
 /// router's own V6/R bits never gate the calculation it originates
-/// (RFC 5340 §4.8.1 erratum 2078 — "other than the root"). A root
+/// (RFC 5340 section 4.8.1 erratum 2078 - "other than the root"). A root
 /// whose Router-LSA advertises neither bit still computes its
 /// neighbors' routes.
 #[test]
@@ -2305,7 +2304,7 @@ fn v3_root_options_bits_do_not_gate_its_own_calculation() {
         neighbor_interface_id: nifid,
         neighbor_router_id: nrid,
     };
-    // The root advertises options 0 — neither V6 nor R.
+    // The root advertises options 0 - neither V6 nor R.
     db.install(
         originate_v3_router_lsa(r1, 0, 0x00, &[link(10, 5, 3, r2)], None).unwrap(),
         0,
@@ -2411,7 +2410,7 @@ fn v3_network_edge_excludes_v6_bit_clear_member() {
 /// The Extended-LSA mode (RFC 8362) applies the same gates: an
 /// E-Router-LSA whose Options word carries no V6-bit excludes the
 /// speaker from the IPv6 calculation, exactly as the legacy
-/// Router-LSA does (RFC 8362 §4.1 inherits the RFC 5340 §4.8.1
+/// Router-LSA does (RFC 8362 section 4.1 inherits the RFC 5340 section 4.8.1
 /// semantics).
 #[test]
 fn v3_extended_e_router_v6_bit_clear_excludes_the_speaker() {
@@ -2422,7 +2421,7 @@ fn v3_extended_e_router_v6_bit_clear_excludes_the_speaker() {
             .unwrap(),
         0,
     );
-    // r2: 0x12 = R|E — V6 clear.
+    // r2: 0x12 = R|E - V6 clear.
     db.install(
         crate::lsa::originate_v3_e_router_lsa(r2, 0, 0x12, vec![e_link(10, 3, 5, r1)], None)
             .unwrap(),

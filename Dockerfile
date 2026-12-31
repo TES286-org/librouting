@@ -1,14 +1,14 @@
 # librouting container image.
 #
 # Multi-stage build:
-#   1. Builder stage — `rust:1.88-slim-bookworm` (matches the
+#   1. Builder stage - `rust:1.88-slim-bookworm` (matches the
 #      workspace MSRV in Cargo.toml). Installs only the C toolchain
 #      `lr-ffi`'s cbindgen build script needs (cbindgen itself is
 #      vendored as a Cargo build-dependency, so no system cbindgen).
 #      Builds the whole workspace in release mode with all features.
 #      BuildKit mount caches keep the cargo registry + target dir
 #      across builds (so a no-op rebuild is seconds, not minutes).
-#   2. Runtime stage — `debian:bookworm-slim`. The runtime glibc
+#   2. Runtime stage - `debian:bookworm-slim`. The runtime glibc
 #      matches the builder's (both bookworm), so the dynamically
 #      linked `liblr_ffi.so` and the CLI binaries load without a
 #      compatibility shim. Copies the three CLI binaries (`lr`,
@@ -27,7 +27,7 @@
 #       --api-socket /run/lr-daemon/api.sock \
 #       --metrics-addr 127.0.0.1:9119
 #
-# The image does NOT ship a default config — operators are expected
+# The image does NOT ship a default config - operators are expected
 # to mount one at `/etc/lr-daemon/daemon.lr` or pass CLI flags.
 # See `docs/RUNBOOK.md` for the lifecycle and `templates/daemon.lr`
 # for the full config reference.
@@ -37,7 +37,7 @@
 # Dockerfile here is the foundation the chart would reference.
 
 # ---------------------------------------------------------------------------
-# Stage 1 — builder.
+# Stage 1 - builder.
 # ---------------------------------------------------------------------------
 
 # The workspace `rust-version` is 1.88; `rust:1.88-slim-bookworm`
@@ -88,7 +88,7 @@ COPY bindings/ bindings/
 # GitHub Actions runner).
 #
 # IMPORTANT: the cache mount targets `/usr/local/cargo/registry` and
-# `/usr/local/cargo/git` — NOT `/usr/local/cargo` itself. The rust
+# `/usr/local/cargo/git` - NOT `/usr/local/cargo` itself. The rust
 # image installs `cargo` at `/usr/local/cargo/bin/cargo`; a cache
 # mount on the parent dir would shadow the toolchain binaries and
 # `cargo` would vanish (`/bin/sh: 1: cargo: not found`).
@@ -106,12 +106,12 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     && cp include/lr_ffi.h include/librouting.hpp /out/include/
 
 # ---------------------------------------------------------------------------
-# Stage 2 — runtime.
+# Stage 2 - runtime.
 # ---------------------------------------------------------------------------
 
 # `debian:bookworm-slim` matches the builder's glibc baseline. A
 # smaller base (e.g. `alpine`) would require a musl build, which the
-# workspace does not currently target — release.yml only ships glibc
+# workspace does not currently target - release.yml only ships glibc
 # Linux binaries, so the container matches that surface.
 FROM debian:bookworm-slim AS runtime
 
@@ -154,14 +154,14 @@ RUN ldconfig
 
 # API socket directory. The daemon's `--api-socket` path is
 # operator-configurable; `/run/lr-daemon/api.sock` is the
-# conventional container location — the commented `api_socket`
+# conventional container location - the commented `api_socket`
 # default in `templates/daemon.lr` lives under the same
 # `/run/lr-daemon` directory. The directory is owned by the
 # non-root user so the socket file can be created without elevation.
 RUN mkdir -p /run/lr-daemon /etc/lr-daemon \
     && chown -R lr:lr /run/lr-daemon /etc/lr-daemon
 
-# BGP (179/tcp) and the metrics endpoint (9119/tcp — the example
+# BGP (179/tcp) and the metrics endpoint (9119/tcp - the example
 # address in docs/RUNBOOK.md and templates/daemon.lr). BGP is
 # only exposed when the operator publishes it; the metrics port
 # is exposed by default so a sidecar Prometheus can scrape without
@@ -177,7 +177,7 @@ VOLUME ["/etc/lr-daemon", "/run/lr-daemon"]
 
 USER lr
 
-# The entrypoint is `lr-daemon` with no default args — operators
+# The entrypoint is `lr-daemon` with no default args - operators
 # pass CLI flags via `docker run ... librouting:latest --local-as
 # ... --peer-as ...` or a Kubernetes `args:` override. The
 # `--config /etc/lr-daemon/daemon.lr` form is the recommended

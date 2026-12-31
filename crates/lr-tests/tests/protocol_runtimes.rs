@@ -63,7 +63,7 @@ fn ibgp_route_propagates_with_local_pref() {
 
 /// Route-Reflector: clients C1 and C2 both peer with RR. A route
 /// originated by C1 is reflected to C2 (with ORIGINATOR_ID +
-/// CLUSTER_LIST) even though C1-C2 have no direct session — iBGP
+/// CLUSTER_LIST) even though C1-C2 have no direct session - iBGP
 /// split-horizon is lifted for clients. Pins the full
 /// `DefaultRouter::add_session` -> `BgpPeer::advertise` reflection
 /// path so a future refactor that drops one of the two flags on
@@ -77,7 +77,7 @@ fn route_reflector_reflects_between_clients() {
 
     // RR-side sessions: the local speaker is a reflector with a
     // cluster id, and each peer is flagged as a client. The two
-    // flags are independent per RFC 4456 §3 — see
+    // flags are independent per RFC 4456 section 3 - see
     // `crates/lr-bgp/src/advertise.rs` for the gating rule.
     let h_rr1 = rr
         .add_session(
@@ -132,15 +132,15 @@ fn route_reflector_reflects_between_clients() {
         1,
         "RR reflects C1's route to C2 (iBGP split-horizon lifted for clients)"
     );
-    // The reflected UPDATE carries ORIGINATOR_ID (RFC 4456 §8) and
-    // CLUSTER_LIST (RFC 4456 §10) — both stamped by
+    // The reflected UPDATE carries ORIGINATOR_ID (RFC 4456 section 8) and
+    // CLUSTER_LIST (RFC 4456 section 10) - both stamped by
     // `BgpPeer::advertise_with_originator` for client-bound UPDATEs.
     //
-    // ORIGINATOR_ID value (RFC 4456 §8): the BGP Identifier of the
+    // ORIGINATOR_ID value (RFC 4456 section 8): the BGP Identifier of the
     // originator of the route in the local AS. C1 originated the
     // route into iBGP (it called `originate` on the local router),
     // so the originator is C1's BGP Identifier, 10.0.0.1. The RR's
-    // own BGP Identifier is 10.0.0.254 — distinct from 10.0.0.1, so
+    // own BGP Identifier is 10.0.0.254 - distinct from 10.0.0.1, so
     // a regression that stamps the RR's identifier (the historical
     // `BgpPeer::advertise` behaviour before the
     // `advertise_with_originator` plumbing) is observable in the
@@ -148,7 +148,7 @@ fn route_reflector_reflects_between_clients() {
     let attrs: lr_bgp::path::PathAttributes = c2_snap[0].attributes.clone().into();
     let originator_id = attrs
         .originator_id()
-        .expect("ORIGINATOR_ID present on a reflected UPDATE (RFC 4456 §8)");
+        .expect("ORIGINATOR_ID present on a reflected UPDATE (RFC 4456 section 8)");
     assert_eq!(
         originator_id,
         lr_bgp::path::OriginatorId(RouterId::from_v4([10, 0, 0, 1])),
@@ -158,7 +158,7 @@ fn route_reflector_reflects_between_clients() {
         .cluster_list()
         .expect("CLUSTER_LIST present on a reflected UPDATE");
     // CLUSTER_LIST's wire element is a 4-octet cluster id (RFC 4456
-    // §10), which the crate represents as `RouterId` (same 4-byte
+    // section 10), which the crate represents as `RouterId` (same 4-byte
     // shape); the RR's effective cluster id came from
     // `RouteReflectorConfig::cluster_id = ClusterId::from_v4(...)`,
     // so the wire value equals that cluster id's underlying 4 bytes.
@@ -169,7 +169,7 @@ fn route_reflector_reflects_between_clients() {
     );
 }
 
-/// Encode one announcement carrying the RFC 4456 §8 loop-detection
+/// Encode one announcement carrying the RFC 4456 section 8 loop-detection
 /// attributes. The AS_PATH is empty so the safety net's AS-loop check
 /// cannot mask the reflection check under test.
 fn rr_loop_update(originator: Option<[u8; 4]>, clusters: &[[u8; 4]], prefix: [u8; 4]) -> Vec<u8> {
@@ -215,7 +215,7 @@ fn rr_loop_update(originator: Option<[u8; 4]>, clusters: &[[u8; 4]], prefix: [u8
         .unwrap()
 }
 
-/// RFC 4456 §8: a route that loops back to the local speaker is not
+/// RFC 4456 section 8: a route that loops back to the local speaker is not
 /// installed. The end-to-end check covers the router path: the FSM
 /// withdraws the announcement and the Loc-RIB stays empty, while an
 /// unrelated reflection path still installs.
@@ -273,8 +273,8 @@ fn route_reflector_rejects_reflection_loops_end_to_end() {
     assert_eq!(snap[0].key.prefix, Prefix::new_v4([192, 0, 2, 0], 24));
 }
 
-/// RFC 9234 §5 ingress rule 3 end to end: a customer-role speaker
-/// (local role Customer — the peer is its provider) receives a route
+/// RFC 9234 section 5 ingress rule 3 end to end: a customer-role speaker
+/// (local role Customer - the peer is its provider) receives a route
 /// without OTC from that provider and the route lands in the Loc-RIB
 /// carrying OTC with the provider's AS number. The provider itself
 /// has no role configured, so the marking observed here is the
@@ -318,7 +318,7 @@ fn otc_marked_with_remote_as_from_provider_end_to_end() {
 
 /// Pin the negative case: an iBGP speaker who is NOT a route
 /// reflector does not reflect a route learned from one iBGP peer to
-/// another iBGP peer. RFC 4271 §9.1.3 Phase 3 split-horizon rule.
+/// another iBGP peer. RFC 4271 section 9.1.3 Phase 3 split-horizon rule.
 /// Without this test, a regression that lifts split-horizon
 /// unconditionally would silently leak iBGP routes.
 #[test]
@@ -379,7 +379,7 @@ fn ibgp_split_horizon_suppresses_reflection_when_not_reflector() {
     pump(&mut mid, h_mid2, &mut c2, h_c2);
     assert!(
         c2.rib_snapshot().is_empty(),
-        "plain iBGP speaker does not reflect (RFC 4271 §9.1.3 split-horizon)"
+        "plain iBGP speaker does not reflect (RFC 4271 section 9.1.3 split-horizon)"
     );
 }
 
@@ -399,7 +399,7 @@ fn babel_update_installs_route() {
     assert_eq!(snap.len(), 1, "Babel Update must install a route");
     assert_eq!(snap[0].key.prefix, Prefix::new_v4([203, 0, 113, 0], 24));
     assert_eq!(snap[0].protocol, lr_core::rib::Protocol::Babel);
-    // Advertised 100 + txcost 96 from the peer's IHU (RFC 8966 §3.4.3).
+    // Advertised 100 + txcost 96 from the peer's IHU (RFC 8966 section 3.4.3).
     assert_eq!(snap[0].preference.metric, 196);
     assert_eq!(snap[0].next_hop, Some(IpAddr::V4([192, 0, 2, 10])));
 }
@@ -415,7 +415,7 @@ fn babel_update_datagram() -> Vec<u8> {
         Hello::new(1, 400).encode().to_vec(),
     ));
     // The peer's IHU (rxcost 96) supplies the txcost half of the
-    // reception-side link cost — without it no Update is accepted
+    // reception-side link cost - without it no Update is accepted
     // (babeld/BIRD parity).
     frame
         .body
@@ -468,7 +468,7 @@ fn babel_update_datagram() -> Vec<u8> {
 }
 
 /// A forged four-octet header (valid magic and version, a body length
-/// no datagram can satisfy) must not wedge the session: RFC 8966 §4
+/// no datagram can satisfy) must not wedge the session: RFC 8966 section 4
 /// carries exactly one packet per UDP datagram, so the datagram is
 /// malformed and dropped, and the next well-formed datagram installs
 /// its routes. The streaming decode this replaces parked the four
@@ -510,7 +510,7 @@ fn babel_infinity_metric_retracts() {
         Hello::new(1, 400).encode().to_vec(),
     ));
     // The peer's IHU (rxcost 96) supplies the txcost half of the
-    // reception-side link cost — without it no Update is accepted
+    // reception-side link cost - without it no Update is accepted
     // (babeld/BIRD parity).
     frame
         .body
@@ -642,7 +642,7 @@ fn ospf_lsa_update_installs_stub_route() {
     };
     let mut bytes = lr_ospf::codec::OspfCodec::v2().encode_vec(&pkt).unwrap();
     // The codec zeroes the packet checksum; the router validates it on
-    // receive (RFC 2328 §8.2).
+    // receive (RFC 2328 section 8.2).
     assert!(lr_ospf::origination::finalize_v2_packet(&mut bytes));
     r.feed_input(h, &bytes).unwrap();
 
@@ -662,7 +662,7 @@ fn ospf_lsa_update_installs_stub_route() {
 }
 
 /// Cross-protocol merging: the same prefix from BGP (AD 20) and Babel
-/// (AD 120) — BGP wins by admin distance.
+/// (AD 120) - BGP wins by admin distance.
 #[test]
 fn cross_protocol_bgp_wins_over_babel() {
     let mut r = DefaultRouter::new();
@@ -679,7 +679,7 @@ fn cross_protocol_bgp_wins_over_babel() {
         Hello::new(1, 400).encode().to_vec(),
     ));
     // The peer's IHU (rxcost 96) supplies the txcost half of the
-    // reception-side link cost — without it no Update is accepted
+    // reception-side link cost - without it no Update is accepted
     // (babeld/BIRD parity).
     frame
         .body
@@ -752,7 +752,7 @@ fn cross_protocol_bgp_wins_over_babel() {
     pump(&mut bgp_peer_router, h_bgp_local, &mut r, h_bgp_remote);
 
     let snap = r.rib_snapshot();
-    // One prefix, two sources → best by admin distance = BGP.
+    // One prefix, two sources -> best by admin distance = BGP.
     let target: Vec<_> = snap
         .iter()
         .filter(|rt| rt.key.prefix == Prefix::new_v4([203, 0, 113, 0], 24))
@@ -780,7 +780,7 @@ fn events_carry_route_keys() {
         Hello::new(1, 400).encode().to_vec(),
     ));
     // The peer's IHU (rxcost 96) supplies the txcost half of the
-    // reception-side link cost — without it no Update is accepted
+    // reception-side link cost - without it no Update is accepted
     // (babeld/BIRD parity).
     frame
         .body

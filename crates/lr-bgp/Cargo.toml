@@ -30,7 +30,7 @@ labeled_unicast = ["dep:lr-mpls"]
 # is pure-Rust and depends on lr-core only; gated behind a feature so
 # embedders not using BGP-LS pay nothing.
 bgp_ls = []
-# W6.3 exchange-plane prototype (docs/research/EXCHANGE-PLANE.md) — off
+# W6.3 exchange-plane prototype (docs/research/EXCHANGE-PLANE.md) - off
 # by default; the wire format uses experimental code points until an
 # RFC 7120 early allocation settles them.
 exchange-plane = ["dep:hmac", "dep:sha2"]
@@ -46,7 +46,7 @@ sha2 = { workspace = true, optional = true }
 criterion = { workspace = true }
 proptest = { workspace = true }
 
-# Standalone benchmarks — `cargo bench -p lr-bgp` runs all targets
+# Standalone benchmarks - `cargo bench -p lr-bgp` runs all targets
 # below. Each bench pins one codec hot path so the bench harness
 # can spot a >10% regression against the baseline committed in
 # `benches/baseline.txt` (to be added once the first nightly run

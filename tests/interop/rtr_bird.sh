@@ -7,7 +7,7 @@
 #
 #   * BIRD's Reset Query decodes through `lr_bgp::rtr::decode`
 #     (BIRD speaks its maximum version first; our version-1 PDUs
-#     make it downgrade per RFC 8210 §7 — the first-PDU rule).
+#     make it downgrade per RFC 8210 section 7 - the first-PDU rule).
 #   * Our Cache Response / IPv4 Prefix / IPv6 Prefix / End-of-Data
 #     encodings are accepted by BIRD's PDU parser: it logs the sync
 #     and installs the two ROAs into its roa4/roa6 tables
@@ -16,7 +16,7 @@
 #   * BIRD's subsequent Serial Query (refresh timer, 60 s here)
 #     round-trips through the mock cache's decoder too.
 #
-# Runs on loopback TCP only — no raw sockets, no namespaces, no
+# Runs on loopback TCP only - no raw sockets, no namespaces, no
 # privileges. Environments without bird/birdc SKIP gracefully (the
 # codec's unit suite in crates/lr-bgp/src/rtr.rs still pins the
 # byte-exact RFC 8210 wire forms).
@@ -35,7 +35,7 @@ fi
 BIRD=$(command -v bird || true)
 BIRDC=$(command -v birdc || true)
 if [ -z "$BIRD" ] && [ -x $HOME/opt/bird/root/usr/sbin/bird ]; then
-    # extracted (non-installed) BIRD — same convention as the other
+    # extracted (non-installed) BIRD - same convention as the other
     # interop scripts for environments without root
     BIRD=$HOME/opt/bird/root/usr/sbin/bird
     BIRDC=$HOME/opt/bird/root/usr/sbin/birdc
@@ -46,7 +46,7 @@ if [ -z "$BIRD" ] || [ -z "$BIRDC" ]; then
 fi
 
 # The mock cache's listener port: probed free on 127.0.0.1 (the shared
-# picker — a bind-0-then-close pick could hand out a port the kernel's
+# picker - a bind-0-then-close pick could hand out a port the kernel's
 # ephemeral allocator then reuses before the mock binds it).
 PORT=${PORT:-$(bash tests/interop/_pick_port.sh 127.0.0.1)}
 

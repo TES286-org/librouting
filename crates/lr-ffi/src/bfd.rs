@@ -1,4 +1,4 @@
-//! BFD Control packet wire codec FFI (RFC 5880 §4.1).
+//! BFD Control packet wire codec FFI (RFC 5880 section 4.1).
 //!
 //! Stateless. Mirrors the public Rust API of `lr_bfd::{BfdCodec,
 //! BfdPacket, State, Diagnostic, PacketFlags}` so an embedder can build,
@@ -7,21 +7,21 @@
 //!
 //! # Surface
 //!
-//! - `lr_bfd_decode` — decode one BFD Control packet from raw bytes,
+//! - `lr_bfd_decode` - decode one BFD Control packet from raw bytes,
 //!   returns an opaque `lr_bfd_packet_t` handle.
-//! - `lr_bfd_encode` — encode a `lr_bfd_packet_t` to its wire form.
-//! - `lr_bfd_packet_new` / `lr_bfd_packet_heartbeat` — constructors.
+//! - `lr_bfd_encode` - encode a `lr_bfd_packet_t` to its wire form.
+//! - `lr_bfd_packet_new` / `lr_bfd_packet_heartbeat` - constructors.
 //! - `lr_bfd_packet_*` readers for every field (version, diag, state,
 //!   flags, detect_mult, my/your discriminator, tx/rx/echo intervals).
 //! - `lr_bfd_packet_set_*` mutators for every settable field.
-//! - `lr_bfd_packet_free` — drop the boxed packet.
+//! - `lr_bfd_packet_free` - drop the boxed packet.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single `unsafe`
-// block to mirror the `pub unsafe extern "C" fn` shape — the inner
+// block to mirror the `pub unsafe extern "C" fn` shape - the inner
 // `unsafe { ... }` blocks would otherwise trip `unused_unsafe` under
 // the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -87,7 +87,7 @@ unsafe fn borrow_packet_mut(p: lr_bfd_packet_t) -> Option<&'static mut BfdPacket
 
 // ---- State / Diagnostic constants (mirrors lr_bfd pub consts) ----
 
-/// State: AdminDown (RFC 5880 §6.1).
+/// State: AdminDown (RFC 5880 section 6.1).
 pub const LR_BFD_STATE_ADMIN_DOWN: u8 = 0;
 /// State: Down.
 pub const LR_BFD_STATE_DOWN: u8 = 1;
@@ -184,7 +184,7 @@ pub unsafe extern "C" fn lr_bfd_encode(packet: lr_bfd_packet_t, out: *mut lr_byt
                 return LR_ERR_NULL;
             }
             let codec = BfdCodec::new();
-            // 24 bytes + auth trailer (max ~80 for keyed SHA1) → 128
+            // 24 bytes + auth trailer (max ~80 for keyed SHA1) -> 128
             // is generous.
             let mut buf = vec![0u8; 128];
             let mut wb = WriteBuf::new(&mut buf);
@@ -238,7 +238,7 @@ pub extern "C" fn lr_bfd_packet_heartbeat(my_disc: u32, your_disc: u32) -> lr_bf
     )
 }
 
-/// Read the BFD version field (RFC 5880 §4.1: always 1).
+/// Read the BFD version field (RFC 5880 section 4.1: always 1).
 ///
 /// # Safety
 /// `packet` must be a valid handle.
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn lr_bfd_packet_state(packet: lr_bfd_packet_t) -> u8 {
     )
 }
 
-/// Read the flags bitmask (M | D | A | C | F | P — see RFC 5880 §4.1).
+/// Read the flags bitmask (M | D | A | C | F | P - see RFC 5880 section 4.1).
 /// Bit layout: bit 0 = M (Multipoint), bit 1 = D (Demand), bit 2 = A
 /// (Auth), bit 3 = C (CPI), bit 4 = F (Final), bit 5 = P (Poll).
 ///
@@ -593,7 +593,7 @@ pub unsafe extern "C" fn lr_bfd_packet_free(packet: lr_bfd_packet_t) {
     )
 }
 
-// ---- BfdPacket auth section integration (RFC 5880 §4.1 A bit) ----
+// ---- BfdPacket auth section integration (RFC 5880 section 4.1 A bit) ----
 //
 // Mirrors `BfdPacket::auth: Option<AuthSection>` so an embedder can
 // install / read / clear the Authentication Section that rides the
@@ -604,7 +604,7 @@ pub unsafe extern "C" fn lr_bfd_packet_free(packet: lr_bfd_packet_t) {
 // caller frees via `lr_bfd_auth_section_free`).
 
 /// Install (or replace) the Authentication Section on a `BfdPacket`
-/// (RFC 5880 §4.1 A-bit). The `section` handle is *consumed* — the
+/// (RFC 5880 section 4.1 A-bit). The `section` handle is *consumed* - the
 /// boxed `AuthSection` is moved into the packet, so the caller must
 /// NOT call `lr_bfd_auth_section_free` on the same handle afterwards.
 /// Pass `NULL` to clear the auth field. Returns 0 on success,
@@ -639,7 +639,7 @@ pub unsafe extern "C" fn lr_bfd_packet_set_auth(
 }
 
 /// True (1) when the packet carries an Authentication Section
-/// (RFC 5880 §4.1 A-bit set). Returns 0 on a NULL handle.
+/// (RFC 5880 section 4.1 A-bit set). Returns 0 on a NULL handle.
 ///
 /// # Safety
 /// `packet` must be a valid handle.
@@ -656,7 +656,7 @@ pub unsafe extern "C" fn lr_bfd_packet_auth_present(packet: lr_bfd_packet_t) -> 
 }
 
 /// Read a *copy* of the packet's Authentication Section (RFC 5880
-/// §4.1 / §4.2-§4.4). Returns 0 on success and writes a NEW
+/// section 4.1 / sections 4.2-4.4). Returns 0 on success and writes a NEW
 /// `lr_bfd_auth_section_t` handle (the caller frees it via
 /// `lr_bfd_auth_section_free`). Returns 0 with `*out = NULL` when
 /// the packet has no auth section. Returns `LR_ERR_NULL` (-1) on a
@@ -695,7 +695,7 @@ pub unsafe extern "C" fn lr_bfd_packet_auth(
 
 // ---- Enum accessor triplets (the bgp_enums.rs pattern, BFD edition) ----
 //
-// `from_u8` round-trips a wire value (0 — never a valid BFD variant —
+// `from_u8` round-trips a wire value (0 - never a valid BFD variant -
 // is the "unknown" sentinel), `to_u8` is the identity (the wire form
 // IS the discriminant), `name` returns the variant's name from this
 // thread's name buffer.
@@ -769,7 +769,7 @@ pub extern "C" fn lr_bfd_keyed_auth_algorithm_from_u8(v: u8) -> u8 {
         || {
             // KeyedAuthAlgorithm has no from_u8; reconstruct via the
             // AuthType round-trip (every algorithm corresponds to a
-            // distinct auth_type code per RFC 5880 §4.3/§4.4).
+            // distinct auth_type code per RFC 5880 section 4.3/section 4.4).
             let auth = AuthType::from_u8(v);
             match auth {
                 AuthType::KeyedMd5 => 2,
@@ -980,7 +980,7 @@ mod tests {
         let mut out: lr_bfd_auth_section_t = std::ptr::null_mut();
         let rc = unsafe { lr_bfd_packet_auth(p, &raw mut out) };
         assert_eq!(rc, 0);
-        assert!(out.is_null(), "no auth section → *out must be NULL");
+        assert!(out.is_null(), "no auth section -> *out must be NULL");
         unsafe { lr_bfd_packet_free(p) };
     }
 
@@ -999,7 +999,7 @@ mod tests {
         let rc = unsafe { lr_bfd_packet_set_auth(p, s) };
         assert_eq!(rc, 0);
         assert_eq!(unsafe { lr_bfd_packet_auth_present(p) }, 1);
-        // Read it back — a NEW handle.
+        // Read it back - a NEW handle.
         let mut out: lr_bfd_auth_section_t = std::ptr::null_mut();
         let rc = unsafe { lr_bfd_packet_auth(p, &raw mut out) };
         assert_eq!(rc, 0);
@@ -1029,18 +1029,18 @@ mod tests {
             LR_ERR_NULL
         );
         unsafe { lr_bfd_auth_section_free(s) };
-        // auth_present: NULL packet → 0.
+        // auth_present: NULL packet -> 0.
         assert_eq!(
             unsafe { lr_bfd_packet_auth_present(std::ptr::null_mut()) },
             0
         );
-        // auth: NULL packet → LR_ERR_NULL.
+        // auth: NULL packet -> LR_ERR_NULL.
         let mut out: lr_bfd_auth_section_t = std::ptr::null_mut();
         assert_eq!(
             unsafe { lr_bfd_packet_auth(std::ptr::null_mut(), &raw mut out) },
             LR_ERR_NULL
         );
-        // auth: NULL out-pointer → LR_ERR_NULL.
+        // auth: NULL out-pointer -> LR_ERR_NULL.
         let p = lr_bfd_packet_new();
         assert_eq!(
             unsafe { lr_bfd_packet_auth(p, std::ptr::null_mut()) },
@@ -1083,7 +1083,7 @@ mod tests {
         assert_eq!(lr_bfd_state_from_u8(3), 3); // Up
         let name = unsafe { name_to_string(lr_bfd_state_name(3)) };
         assert_eq!(name, "Up");
-        // Unknown value 99 → 0, name "unknown".
+        // Unknown value 99 -> 0, name "unknown".
         assert_eq!(lr_bfd_state_from_u8(99), 0);
         let name = unsafe { name_to_string(lr_bfd_state_name(99)) };
         assert_eq!(name, "unknown");

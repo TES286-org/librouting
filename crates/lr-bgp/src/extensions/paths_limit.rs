@@ -4,18 +4,18 @@
 //!
 //! The wire-level capability lives in
 //! [`crate::capabilities::Capability::paths_limit`] (code 76). The
-//! draft scopes the capability to AddPath-negotiated families — a
+//! draft scopes the capability to AddPath-negotiated families - a
 //! peer that ships PATHS-LIMIT without AddPath is ignored. This
 //! module computes what a session should advertise and what each
 //! direction may consume after the OPEN exchange:
 //!
-//! - [`advertised_families`] — the `(afi, safi, limit)` triples to
+//! - [`advertised_families`] - the `(afi, safi, limit)` triples to
 //!   put in the OPEN, filtered to the AddPath families this
 //!   session speaks.
-//! - [`peer_limits`] / [`peer_limit`] — the receive limits the peer
+//! - [`peer_limits`] / [`peer_limit`] - the receive limits the peer
 //!   advertised, restricted to AddPath-negotiated families. The
 //!   sender caps egress at the peer's limit.
-//! - [`local_limit`] — the locally configured receive limit for one
+//! - [`local_limit`] - the locally configured receive limit for one
 //!   family, which the router enforces on ingress.
 //!
 //! # Negotiation posture
@@ -25,7 +25,7 @@
 //! negotiated family list (or gate on the caller's per-family
 //! AddPath direction) so the limit applies only where AddPath is
 //! active. A limit of `0` is the draft's "ignore this tuple"
-//! sentinel, and the first tuple for an AFI/SAFI wins (§3).
+//! sentinel, and the first tuple for an AFI/SAFI wins (section 3).
 //!
 //! The capability is asymmetric: the value a speaker advertises is
 //! the number of paths it is willing to *receive*. The peer's value
@@ -39,9 +39,9 @@ use lr_core::nlri::NlriFamily;
 /// The `(afi, safi, limit)` triples the OPEN should advertise.
 /// Filtered to the families this session speaks for AddPath (the
 /// draft's gating: PATHS-LIMIT is meaningful only for AddPath
-/// families). A configured limit of `0` is dropped — the draft's
-/// "ignore this family" sentinel — and a repeated AFI/SAFI keeps
-/// only its first tuple (§3).
+/// families). A configured limit of `0` is dropped - the draft's
+/// "ignore this family" sentinel - and a repeated AFI/SAFI keeps
+/// only its first tuple (section 3).
 pub fn advertised_families(cfg: &PeerConfig) -> Vec<(u16, u8, u16)> {
     if cfg.paths_limit.is_empty() || !cfg.add_path {
         return Vec::new();
@@ -50,7 +50,7 @@ pub fn advertised_families(cfg: &PeerConfig) -> Vec<(u16, u8, u16)> {
     let mut out = Vec::new();
     let mut seen: Vec<(u16, u8)> = Vec::new();
     for (afi, safi, limit) in &cfg.paths_limit {
-        // §3: the first tuple for an AFI/SAFI wins; later duplicates
+        // section 3: the first tuple for an AFI/SAFI wins; later duplicates
         // are ignored even when the first one is the zero sentinel.
         if seen.contains(&(*afi, *safi)) {
             continue;
@@ -83,7 +83,7 @@ pub fn peer_offered(peer_caps: &[Capability]) -> bool {
 /// the peer did not advertise a non-zero limit for it.
 ///
 /// Only the first tuple for the AFI/SAFI counts; later duplicates
-/// are ignored (draft-ietf-idr-addpath-paths-limit-00 §3). A
+/// are ignored (draft-ietf-idr-addpath-paths-limit-00 section 3). A
 /// malformed capability value yields `None`, so the sender falls
 /// back to its local egress cap instead of guessing.
 pub fn peer_limit(peer_caps: &[Capability], family: NlriFamily) -> Option<u16> {
@@ -133,7 +133,7 @@ pub fn peer_limits(
 }
 
 /// The locally configured receive limit for `family`, or `None` when
-/// unset or zero. The first tuple for the AFI/SAFI wins (§3).
+/// unset or zero. The first tuple for the AFI/SAFI wins (section 3).
 pub fn local_limit(cfg: &PeerConfig, family: NlriFamily) -> Option<u16> {
     cfg.paths_limit
         .iter()
@@ -154,10 +154,10 @@ pub fn open_capability(cfg: &PeerConfig) -> Option<Capability> {
 }
 
 /// The NOTIFICATION Data field for the "Maximum Number of Paths
-/// Reached" Cease (§4 Figure 2): `AFI` (2 octets), `SAFI` (1 octet)
+/// Reached" Cease (section 4 Figure 2): `AFI` (2 octets), `SAFI` (1 octet)
 /// and the advertised `Paths Limit` (2 octets) that was exceeded. The
 /// sender includes the tuple for any one of the families that tripped
-/// — the caller passes the family of the path that crossed the limit.
+/// -- the caller passes the family of the path that crossed the limit.
 pub fn cease_data(family: NlriFamily, limit: u16) -> Vec<u8> {
     let mut data = Vec::with_capacity(5);
     data.extend_from_slice(&family.afi.to_be_bytes());
@@ -215,7 +215,7 @@ mod tests {
         assert_eq!(advertised_families(&c), vec![(1, 1, 16)]);
     }
 
-    /// §3: only the first tuple for an AFI/SAFI is considered.
+    /// section 3: only the first tuple for an AFI/SAFI is considered.
     #[test]
     fn advertised_families_keeps_first_tuple_per_family() {
         let c = cfg_with_paths_limit(true, &[(1, 1, 16), (1, 1, 32)]);
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(peer_limit(&[cap], NlriFamily::IPV4_UNICAST), Some(32));
     }
 
-    /// §3: a repeated AFI/SAFI uses the first tuple only.
+    /// section 3: a repeated AFI/SAFI uses the first tuple only.
     #[test]
     fn peer_limit_keeps_first_tuple_per_family() {
         let cap = Capability::paths_limit(&[(1, 1, 32), (1, 1, 64)]);
@@ -288,7 +288,7 @@ mod tests {
     }
 
     /// A peer limit of 0 is the draft's "ignore this tuple"
-    /// sentinel — dropped before returning.
+    /// sentinel - dropped before returning.
     #[test]
     fn peer_limits_drops_zero_peer_limits() {
         let peer_cap = Capability::paths_limit(&[(1, 1, 0)]);
@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(local_limit(&c, NlriFamily::IPV4_UNICAST), Some(16));
     }
 
-    /// §4 Figure 2: the Data field is AFI (2) + SAFI (1) + the
+    /// section 4 Figure 2: the Data field is AFI (2) + SAFI (1) + the
     /// advertised Paths Limit (2), network byte order.
     #[test]
     fn cease_data_is_the_figure_2_layout() {

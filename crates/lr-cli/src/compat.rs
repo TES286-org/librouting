@@ -1,4 +1,4 @@
-//! Native BIRD / FRR configuration loading — the compat surface.
+//! Native BIRD / FRR configuration loading - the compat surface.
 //!
 //! `lr-daemon --config bird.conf` (or an FRR file) parses the source
 //! dialect directly and runs the daemon in the *compatible form*: the
@@ -7,12 +7,12 @@
 //! operator writing lr DSL. Internally the same parse/render pipeline
 //! as `lr-daemon translate` feeds the rendered `.lr` DSL into the
 //! daemon's regular loader, so compat mode and the converter can
-//! never drift apart — there is exactly one mapping.
+//! never drift apart - there is exactly one mapping.
 //!
 //! The `.lr` DSL is the supported authoring dialect and the
 //! converter's rendering target. The TOML subset (see
 //! [`crate::daemon_config::parse_toml_subset`]) is no longer loadable
-//! — every load path answers with [`TOML_LOAD_REMOVAL_ERROR`]; only
+//! -- every load path answers with [`TOML_LOAD_REMOVAL_ERROR`]; only
 //! the one-way `config to-dsl` migration converter still reads it
 //! ([`TomlLoad::Convert`]). BIRD and FRR files
 //! are adoption inputs: a one-way translation into the typed IR, not
@@ -25,10 +25,10 @@
 //! config carrying them still loads in the reference implementations.
 //!
 //! Detection: [`detect_dialect`] recognises BIRD 2 (`router id`,
-//! `protocol …` stanzas), FRR (`router bgp`, `hostname`, `!`
-//! comments, `neighbor … remote-as`), the native `.lr` DSL
+//! `protocol ...` stanzas), FRR (`router bgp`, `hostname`, `!`
+//! comments, `neighbor ... remote-as`), the native `.lr` DSL
 //! (block headers only the DSL uses), and lr TOML (`[bgp]`,
-//! `[[peer]]`, `key = value`). An unrecognised file fails closed —
+//! `[[peer]]`, `key = value`). An unrecognised file fails closed -
 //! `--config-dialect bird|frr|toml|lr` forces an interpretation.
 
 use crate::daemon_config::DaemonConfig;
@@ -39,11 +39,11 @@ pub(super) enum Dialect {
     /// The deprecated native TOML subset. It no longer loads: startup,
     /// reload and `config check` answer with [`TOML_LOAD_REMOVAL_ERROR`]
     /// and only `config to-dsl` (and the YANG renderer, which shares
-    /// its reader) still parses it — the one-way migration into
+    /// its reader) still parses it - the one-way migration into
     /// [`Dialect::Lr`]. Detection still recognises it so the error can
     /// name the dialect and the migration command.
     Toml,
-    /// The native `.lr` DSL — the primary
+    /// The native `.lr` DSL - the primary
     /// authoring dialect and the migration target for TOML configs.
     Lr,
     /// BIRD 2 configuration (BGP control plane). Adoption input only;
@@ -86,17 +86,17 @@ impl Dialect {
 /// The heuristics key on lines only the respective dialect uses:
 /// - FRR: `router <proto>` / `hostname` / `address-family` /
 ///   `neighbor ADDR remote-as` / `!` comment lines (`frr version`,
-///   `log …` shapes ride along under the strong markers).
+///   `log ...` shapes ride along under the strong markers).
 /// - BIRD: `router id` / `protocol <kind>` stanzas / `filter` /
 ///   `function` definitions.
-/// - TOML: lr's own section headers (`[bgp]`, `[[peer]]`, …) and
+/// - TOML: lr's own section headers (`[bgp]`, `[[peer]]`, ...) and
 ///   `key = value` assignments.
 pub(super) fn detect_dialect(text: &str) -> Option<Dialect> {
     let mut toml_assignments = 0usize;
     // The lr DSL pre-pass: block headers only the native dialect
-    // uses (`bgp {`, `peer "x" {`, `ospf {`, …). `filter` is
-    // deliberately absent — BIRD files open filter blocks the same
-    // way, so `filter f { … }` alone stays with the BIRD heuristic
+    // uses (`bgp {`, `peer "x" {`, `ospf {`, ...). `filter` is
+    // deliberately absent - BIRD files open filter blocks the same
+    // way, so `filter f { ... }` alone stays with the BIRD heuristic
     // and filter-only `.lr` files need `--config-dialect lr`.
     for raw in text.lines() {
         let line = raw.trim_start();
@@ -114,8 +114,8 @@ pub(super) fn detect_dialect(text: &str) -> Option<Dialect> {
         // The protocol-set top-level keys are lr's signature and are
         // semicolon-terminated with no body: `protocol bgp;`,
         // `protocol "bgp,ospf";`, `protocols [bgp, ospf];`. A BIRD
-        // protocol stanza always opens a `{ … }` body, so the bare
-        // `;` spelling cannot be BIRD — without this arm, a `.lr`
+        // protocol stanza always opens a `{ ... }` body, so the bare
+        // `;` spelling cannot be BIRD - without this arm, a `.lr`
         // file led by `protocol bgp;` (a form the grammar and the
         // shipped template document) was detected as BIRD, and the
         // BIRD reader dropped the statement silently: the daemon
@@ -130,7 +130,7 @@ pub(super) fn detect_dialect(text: &str) -> Option<Dialect> {
         if line.is_empty() {
             continue;
         }
-        // FRR `!` comment separator — no other dialect uses a
+        // FRR `!` comment separator - no other dialect uses a
         // bare `!` line.
         if line.starts_with('!') {
             return Some(Dialect::Frr);
@@ -158,7 +158,7 @@ pub(super) fn detect_dialect(text: &str) -> Option<Dialect> {
             ("router", "id") => return Some(Dialect::Bird),
             // The `=` guard keeps TOML assignments (`protocol = "bgp"`,
             // the documented multi-protocol spelling) from being
-            // mistaken for BIRD statements — they carry a value
+            // mistaken for BIRD statements - they carry a value
             // assignment, which BIRD's directive syntax never does.
             ("protocol", _) | ("filter", _) | ("function", _) | ("define", _) | ("include", _)
                 if !t1.starts_with('=') =>
@@ -182,7 +182,7 @@ pub(super) fn detect_dialect(text: &str) -> Option<Dialect> {
 }
 
 /// Recognise an lr-DSL block header line: an lr-exclusive block name
-/// followed by `{`, a quoted identity or a bare identity — never `=`,
+/// followed by `{`, a quoted identity or a bare identity - never `=`,
 /// so TOML assignments like `peer = "x"` cannot false-positive.
 fn lr_block_header(line: &str) -> bool {
     let word: &str = line
@@ -211,13 +211,13 @@ fn lr_block_header(line: &str) -> bool {
     }
     let rest = line[word.len()..].trim_start();
     // `{` opens a bare block; `"` opens an identity argument. An `=`
-    // means this is a TOML assignment (`peer = "x"`) — not ours.
+    // means this is a TOML assignment (`peer = "x"`) - not ours.
     rest.starts_with('{') || rest.starts_with('"')
 }
 
 /// Recognise the lr protocol-set top-level statement: `protocol
-/// <names>;` or `protocols [<list>];` — semicolon-terminated, no `{`
-/// body. BIRD protocol definitions always open a `{ … }` body and TOML
+/// <names>;` or `protocols [<list>];` - semicolon-terminated, no `{`
+/// body. BIRD protocol definitions always open a `{ ... }` body and TOML
 /// assignments carry `=` and no `;`, so the spelling is unambiguously
 /// the native dialect's.
 fn lr_protocol_set_statement(line: &str) -> bool {
@@ -236,13 +236,13 @@ fn lr_protocol_set_statement(line: &str) -> bool {
 /// `.lr` DSL through the shared converter, and return the DSL text
 /// plus the operator-facing warnings (ignored non-BGP protocols,
 /// unmapped constructs). The returned DSL is exactly what
-/// `lr-daemon translate <dialect>` prints — feeding it through the
+/// `lr-daemon translate <dialect>` prints - feeding it through the
 /// regular `.lr` loader keeps compat mode on the round-trip-tested
 /// path.
 ///
 /// `src_dir` is the directory the BIRD/FRR text was read from. A
 /// BIRD config's `include` directives resolve against it (the same
-/// expansion `lr-daemon translate bird` runs — BIRD splices the
+/// expansion `lr-daemon translate bird` runs - BIRD splices the
 /// referenced files at the directive's line, and a daemon that
 /// started without its included peer tables would be running a
 /// silently smaller config); FRR has no include directive, so the
@@ -266,7 +266,7 @@ pub(super) fn load_native(
     let mut warnings: Vec<String> = out
         .ignored_protocols
         .iter()
-        .map(|p| format!("{p}: ignored — the compat surface runs the BGP control plane only"))
+        .map(|p| format!("{p}: ignored - the compat surface runs the BGP control plane only"))
         .collect();
     let dsl = crate::translate::render_config(&out)?;
     // In converter mode the UNMAPPED comments are the report the
@@ -300,8 +300,8 @@ pub(super) fn load_native(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TomlLoad {
     /// Refuse the file with [`TOML_LOAD_REMOVAL_ERROR`]. Every path
-    /// that runs a daemon on the config — startup, SIGHUP / API
-    /// reload, `config check` — takes this arm.
+    /// that runs a daemon on the config - startup, SIGHUP / API
+    /// reload, `config check` - takes this arm.
     Reject,
     /// Parse the subset through `parse_toml_subset`. Only the one-way
     /// `config to-dsl` migration converter (and the YANG renderer
@@ -319,7 +319,7 @@ pub(crate) const TOML_LOAD_REMOVAL_ERROR: &str = "the TOML configuration dialect
 /// Load `--config` content in whatever dialect it turns out to be:
 /// explicit override first (`--config-dialect`), else detection, else
 /// fail closed. The native `.lr` DSL is the primary authoring
-/// dialect — detection checks DSL block headers first (see
+/// dialect - detection checks DSL block headers first (see
 /// [`lr_block_header`]) so a `.lr` file never falls through to the
 /// TOML heuristic. BIRD and FRR files render through the shared
 /// converter and the rendered `.lr` DSL feeds
@@ -329,7 +329,7 @@ pub(crate) const TOML_LOAD_REMOVAL_ERROR: &str = "the TOML configuration dialect
 /// one-way conversion reader ([`TomlLoad::Convert`]).
 ///
 /// `source` carries the file's display name and path when the config
-/// was read from disk — the native `.lr` dialect needs the path to
+/// was read from disk - the native `.lr` dialect needs the path to
 /// resolve `include` directives; inline text (tests) passes `None`.
 pub(super) fn load_config_text(
     text: &str,
@@ -342,9 +342,9 @@ pub(super) fn load_config_text(
         Some(d) => d,
         None => detect_dialect(text)
             .or_else(|| {
-                // Content no dialect recognises — an empty or
+                // Content no dialect recognises - an empty or
                 // comment-only legacy file, the shapes no detection
-                // rule covers — falls back to the `.toml` extension:
+                // rule covers - falls back to the `.toml` extension:
                 // a file the operator names as TOML resolves to the
                 // legacy dialect and answers with the one-line
                 // migration error (or, for `config to-dsl`, the
@@ -448,8 +448,8 @@ mod tests {
         assert_eq!(detect_dialect(list), Some(Dialect::Lr));
     }
 
-    /// A BIRD protocol stanza opens a `{ … }` body, so the body form
-    /// keeps its BIRD reading — with or without a name.
+    /// A BIRD protocol stanza opens a `{ ... }` body, so the body form
+    /// keeps its BIRD reading - with or without a name.
     #[test]
     fn bird_protocol_stanza_keeps_bird_reading() {
         let named = "protocol bgp uplink {\n    local as 64512;\n}\n";
@@ -503,7 +503,7 @@ mod tests {
     }
 
     /// The same shape under the one-way converter reads as an empty
-    /// TOML config and converts, instead of failing detection —
+    /// TOML config and converts, instead of failing detection -
     /// `config to-dsl empty.toml` produces an empty `.lr` file.
     #[test]
     fn empty_toml_file_converts_to_an_empty_dsl() {
@@ -683,7 +683,7 @@ protocol bgp uplink {
         assert_eq!(cfg.peers[0].add_path, Some(true));
         // FRR dialect defaults: enforce-first-as ON (FRR's documented
         // default), the traditional profile's default-deny eBGP policy
-        // (FRR ≥7.4 compiled-in default — what a config without
+        // (FRR >=7.4 compiled-in default - what a config without
         // `frr defaults` runs).
         assert!(cfg.enforce_first_as);
         assert_eq!(cfg.ebgp_policy, "rfc8212");
@@ -761,7 +761,7 @@ protocol bgp uplink {
     #[test]
     fn forced_toml_dialect_skips_detection() {
         let mut cfg = DaemonConfig::with_defaults();
-        // Not valid BIRD/FRR either — forcing toml makes it parse as
+        // Not valid BIRD/FRR either - forcing toml makes it parse as
         // TOML (which errors on the garbage) rather than fail on
         // detection.
         let err = load_config_text(
@@ -786,7 +786,7 @@ protocol bgp uplink {
 
     #[test]
     fn frr_translate_and_compat_produce_identical_dsl() {
-        // Compat mode must ride the exact converter output — no
+        // Compat mode must ride the exact converter output - no
         // second mapping to drift.
         let text = "router bgp 64512\n\
                      bgp router-id 10.0.0.2\n\

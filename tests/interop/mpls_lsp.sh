@@ -4,14 +4,14 @@
 # exchange a labelled route, and each daemon mirrors its half of the
 # LSP into the kernel.
 #
-# Topology — each router in its own network namespace joined by a veth
+# Topology - each router in its own network namespace joined by a veth
 # pair (the same two-router lab as ospf.sh):
 #
 #   netns r1 (LSP tail / egress PE):
 #     veth0: 10.99.1.1/24 (transit)  +  lo: 198.51.100.1/32 (stub)
 #     originates 198.51.100.0/24 label 100
 #     mirror: AF_MPLS in-label 100 -> pop, dev lo (local delivery)
-#        ↑↓ BGP (AFI=1/SAFI=4) over the veth transit
+#        <-> BGP (AFI=1/SAFI=4) over the veth transit
 #   netns r2 (LSP head / ingress PE):
 #     veth1: 10.99.1.2/24
 #     receives 198.51.100.0/24 label 100 via 10.99.1.1
@@ -26,13 +26,13 @@
 #      and delivers the packet to the stub address on its loopback.
 #
 # Phase 2 needs the `mpls_router` kernel module (host-level `modprobe`;
-# CI runners do this with sudo) plus per-netns sysctl writes — the
+# CI runners do this with sudo) plus per-netns sysctl writes - the
 # rootless user namespace grants CAP_NET_ADMIN over its own netns, so
 # the daemons stay unprivileged on the host. Environments without the
 # module (or without unshare/iproute2) run phase 1 and SKIP phase 2,
 # the same pattern as tcp_ao.sh.
 #
-# NOTE: log matching uses POSIX `grep -qF` — CI images do not guarantee
+# NOTE: log matching uses POSIX `grep -qF` - CI images do not guarantee
 # `rg` on PATH.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -59,7 +59,7 @@ unshare -Urn true 2>/dev/null || {
 }
 
 # The MPLS sysctl tree (/proc/sys/net/mpls) exists only once the
-# `mpls_router` module is loaded — a host-level operation. Try to load
+# `mpls_router` module is loaded - a host-level operation. Try to load
 # it via root/sudo (CI runners have passwordless sudo); when the running
 # kernel ships a trimmed module set (GitHub's ubuntu images use the
 # azure flavour), install the full module package best-effort first. A
@@ -101,7 +101,7 @@ STUB=198.51.100.1
 if [ "$MPLS" -eq 1 ]; then
     echo "== dataplane phase enabled (kernel MPLS sysctls present) =="
 else
-    echo "== kernel MPLS unavailable (no mpls_router module, or no host root to load it) — control-plane phase only =="
+    echo "== kernel MPLS unavailable (no mpls_router module, or no host root to load it) - control-plane phase only =="
 fi
 
 echo "== building the two-router lab (veth pair, one netns per router) =="
@@ -173,7 +173,7 @@ DAEMON_B=$!
 # ---------------------------------------------------------------------------
 echo "== waiting for labelled route propagation =="
 wait_log "$OUT/r2.log" "route installed 198.51.100.0/24" 30
-if ! grep -qF "session #1 → Established" "$OUT/r2.log"; then
+if ! grep -qF "session #1 -> Established" "$OUT/r2.log"; then
     echo "FAIL: r2 never reached Established"
     exit 1
 fi
@@ -181,13 +181,13 @@ if ! grep -qF "originating labelled 198.51.100.0/24" "$OUT/r1.log"; then
     echo "FAIL: r1 did not originate the labelled network"
     exit 1
 fi
-echo "PASS: phase 1 — labelled route propagated"
+echo "PASS: phase 1 - labelled route propagated"
 
 # ---------------------------------------------------------------------------
 # Phase 2: kernel dataplane.
 # ---------------------------------------------------------------------------
 if [ "$MPLS" -ne 1 ]; then
-    echo "SKIP: phase 2 (dataplane) — load mpls_router to exercise it"
+    echo "SKIP: phase 2 (dataplane) - load mpls_router to exercise it"
     exit 0
 fi
 
@@ -210,11 +210,11 @@ if ! nsenter -t "$R2" -n ip route show 198.51.100.0/24 | grep -qE "encap mpls"; 
     nsenter -t "$R2" -n ip route show 198.51.100.0/24
     exit 1
 fi
-echo "PASS: phase 2a — kernel LSP state matches the Loc-RIB on both sides"
+echo "PASS: phase 2a - kernel LSP state matches the Loc-RIB on both sides"
 
 echo "== pinging through the LSP (r2 -> label 100 -> r1 -> stub) =="
 if nsenter -t "$R2" -n ping -c 3 -W 2 "$STUB" >"$OUT/ping.log" 2>&1; then
-    echo "PASS: phase 2b — end-to-end labelled ping"
+    echo "PASS: phase 2b - end-to-end labelled ping"
 else
     echo "FAIL: ping through the LSP failed:"
     cat "$OUT/ping.log"
@@ -228,7 +228,7 @@ fi
 # ---------------------------------------------------------------------------
 # Phase 2c: the withdrawal must take the kernel encap route with it.
 # r1 stops (the session drops), r2 withdraws the labelled route, and
-# the mirror must spend the encap delete — a prefix whose LSP head was
+# the mirror must spend the encap delete - a prefix whose LSP head was
 # installed through `add_encap_route` never entered the plain
 # `installed` set, so a withdrawal that forgets the encap half leaves
 # a dead LSP in the kernel and traffic keeps entering it.
@@ -237,7 +237,7 @@ echo "== withdrawing the labelled route (r1 goes down) =="
 kill "$DAEMON_A" 2>/dev/null || true
 DAEMON_A=""
 if wait_log "$OUT/r2.log" "lsp: encap route removed 198.51.100.0/24" 30; then
-    echo "PASS: phase 2c-1 — r2 withdrew the labelled route"
+    echo "PASS: phase 2c-1 - r2 withdrew the labelled route"
 else
     echo "FAIL: r2 never withdrew the labelled route"
     exit 1
@@ -248,7 +248,7 @@ if nsenter -t "$R2" -n ip route show 198.51.100.0/24 | grep -q "encap mpls"; the
     nsenter -t "$R2" -n ip route show 198.51.100.0/24
     exit 1
 fi
-echo "PASS: phase 2c-2 — the kernel encap route left with the route"
+echo "PASS: phase 2c-2 - the kernel encap route left with the route"
 
 kill "$DAEMON_B" 2>/dev/null || true
 DAEMON_B=""

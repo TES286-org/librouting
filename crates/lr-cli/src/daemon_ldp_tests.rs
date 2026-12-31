@@ -36,7 +36,7 @@ fn compute_rebind_diff_empty_to_empty() {
     assert!(compute_rebind_diff(&cur, &tgt).is_empty());
 }
 
-/// Identical bind sets produce no ops — the steady-state SIGHUP that
+/// Identical bind sets produce no ops - the steady-state SIGHUP that
 /// re-parses the same config the daemon is already running.
 #[test]
 fn compute_rebind_diff_identical() {
@@ -84,8 +84,8 @@ fn compute_rebind_diff_remove_prefix() {
     );
 }
 
-/// A label change emits withdraw(OLD) then advertise(NEW) — RFC 5036
-/// §3.5.7 ordering: a peer that has the old label must release it
+/// A label change emits withdraw(OLD) then advertise(NEW) - RFC 5036
+/// section 3.5.7 ordering: a peer that has the old label must release it
 /// before installing the new one.
 #[test]
 fn compute_rebind_diff_label_change_emits_withdraw_then_advertise() {
@@ -112,7 +112,7 @@ fn compute_rebind_diff_label_change_emits_withdraw_then_advertise() {
 }
 
 /// A SIGHUP that adds, removes, and changes labels all at once
-/// produces the right mix in the right order — withdraws first
+/// produces the right mix in the right order - withdraws first
 /// (regardless of cause), then advertises.
 #[test]
 fn compute_rebind_diff_mixed_change_orders_withdraws_first() {
@@ -179,7 +179,7 @@ fn parse_ldp_binds_empty() {
 
 /// `parse_ldp_binds` parses a `[[ldp.bind]]` table with explicit
 /// labels into a `BTreeMap<Prefix, GenericLabel>`. The label value
-/// is what the daemon advertises downstream — auto-allocation (label
+/// is what the daemon advertises downstream - auto-allocation (label
 /// 0) was already resolved by `finalize_ldp` before this function
 /// runs, so `parse_ldp_binds` sees the resolved value.
 #[test]
@@ -247,8 +247,8 @@ fn parse_ldp_binds_rejects_bad_prefix() {
 }
 
 /// `reload_ldp_binds` with `path = None` (a daemon started without
-/// The speaker identity the reload seeds its fresh parse with — the
-/// values a daemon started with `--protocol ldp --router-id …` would
+/// The speaker identity the reload seeds its fresh parse with - the
+/// values a daemon started with `--protocol ldp --router-id ...` would
 /// hold. The seed keeps `finalize`'s speaker gates satisfied for
 /// config files that carry only the LDP tables.
 fn ldp_identity() -> LdpReloadIdentity {
@@ -267,7 +267,7 @@ fn ldp_identity() -> LdpReloadIdentity {
 }
 
 /// `--config`, e.g. via CLI flags) re-opens the log file and reports
-/// "nothing to reload" — the queue and `current_binds` stay empty.
+/// "nothing to reload" - the queue and `current_binds` stay empty.
 #[test]
 fn reload_ldp_binds_no_path_no_op() {
     let pending = Arc::new(Mutex::new(Vec::<RebindOp>::new()));
@@ -301,7 +301,7 @@ fn reload_ldp_binds_no_path_no_op() {
 }
 
 /// `reload_ldp_binds` with a path that does not exist reports the
-/// read failure and keeps the queue + current_binds untouched —
+/// read failure and keeps the queue + current_binds untouched -
 /// never half-apply a SIGHUP that failed to parse.
 #[test]
 fn reload_ldp_binds_missing_file_keeps_state() {
@@ -334,7 +334,7 @@ fn reload_ldp_binds_missing_file_keeps_state() {
 
 /// A SIGHUP that re-parses the same config the daemon is already
 /// running (the steady-state case) re-opens the log, reports zero
-/// ops queued, and leaves the queue empty — a no-op SIGHUP that
+/// ops queued, and leaves the queue empty - a no-op SIGHUP that
 /// the operator can run as a heartbeat.
 #[test]
 fn reload_ldp_binds_same_config_zero_ops() {
@@ -372,7 +372,7 @@ fn reload_ldp_binds_same_config_zero_ops() {
 }
 
 /// A daemon whose startup never stamped a dialect name re-detects
-/// the file's dialect on reload instead of being forced onto one —
+/// the file's dialect on reload instead of being forced onto one -
 /// the same contract as a startup without `--config-dialect`. This
 /// path once forced the TOML dialect, which the removal turned into
 /// "every unstamped SIGHUP answers with the migration error", so the
@@ -397,7 +397,7 @@ fn reload_ldp_binds_unstamped_dialect_detects() {
     current.insert(p([10, 0, 0, 0], 24), lbl(100));
     let current = Arc::new(Mutex::new(current));
     // `None`: no `--config-dialect` flag, no stamp from a detected
-    // startup — the reload must detect the `.lr` DSL itself.
+    // startup - the reload must detect the `.lr` DSL itself.
     let lines = reload_ldp_binds(
         tmp.to_str(),
         None,
@@ -425,8 +425,8 @@ fn reload_ldp_binds_unstamped_dialect_detects() {
 }
 
 /// A SIGHUP re-applies the `[[static.route]]` table the daemon
-/// installed at startup — added routes install, removed ones
-/// withdraw — and reports the `[shutdown]` block it cannot apply,
+/// installed at startup - added routes install, removed ones
+/// withdraw - and reports the `[shutdown]` block it cannot apply,
 /// the same receipts the shared reload path gives the BGP and Babel
 /// daemons.
 #[test]
@@ -557,7 +557,7 @@ fn reload_ldp_binds_adds_new_bind() {
 
 /// A SIGHUP that changes a label for an existing `ldp.bind` and
 /// removes another pushes a withdraw+advertise pair for the
-/// label-changed one and a withdraw for the removed one — withdraws
+/// label-changed one and a withdraw for the removed one - withdraws
 /// first, then advertises.
 #[test]
 fn reload_ldp_binds_label_change_and_remove() {
@@ -674,8 +674,8 @@ fn reload_ldp_binds_unchanged_file_has_no_restart_lines() {
 }
 
 /// A SIGHUP whose file edits keys outside the bind table reports one
-/// line per moved group — timers, loop detection, label space and
-/// discovery scope — while the bind diff still queues its own ops.
+/// line per moved group - timers, loop detection, label space and
+/// discovery scope - while the bind diff still queues its own ops.
 #[test]
 fn reload_ldp_binds_reports_restart_required_groups() {
     let tmp = std::env::temp_dir().join(format!(
@@ -736,7 +736,7 @@ fn reload_ldp_binds_reports_restart_required_groups() {
         !lines.iter().any(|l| l.contains("transport-address")),
         "unchanged transport group not reported: {lines:?}"
     );
-    // The bind table still reloads (zero ops — same bind).
+    // The bind table still reloads (zero ops - same bind).
     assert!(
         lines.iter().any(|l| l.contains("0 op(s) queued")),
         "the bind diff still runs: {lines:?}"
@@ -934,7 +934,7 @@ fn read_exactly(mut peer: TcpStream, want: usize) -> std::thread::JoinHandle<Vec
 /// The contract the pre-fix path broke: when the send buffer fills
 /// mid-payload, the unsent tail stays queued instead of being
 /// discarded, and resuming the flush reproduces the exact byte stream
-/// the engine produced — no gap, no duplicated prefix (RFC 5036 §1.2:
+/// the engine produced - no gap, no duplicated prefix (RFC 5036 section 1.2:
 /// the PDU framing has no resynchronisation point, so a torn PDU costs
 /// the session).
 #[test]
@@ -1037,7 +1037,7 @@ fn flush_blocking_delivers_the_parked_queue() {
 /// The drainer's final flush: a poll-registered `Conn<MioTcpStream>`
 /// with parked bytes, handed to [`final_flush_blocking`] (the free
 /// function the drainer thread runs), delivers every queued byte to a
-/// reading peer — the same delivery contract the inline flush kept,
+/// reading peer - the same delivery contract the inline flush kept,
 /// on the thread the event loop no longer waits on.
 #[test]
 fn final_flush_blocking_delivers_the_parked_queue() {
@@ -1107,8 +1107,8 @@ fn mirror_teardown_covers_swaps_heads_and_tails() {
     assert_eq!(t, vec![p([203, 0, 113, 0], 24)]);
 }
 
-/// RFC 7552 §5.1: "LDP Link Hello packets MUST have their IPv6 Hop
-/// Limit set to 255" — the GTSM posture of RFC 5082 §3, and the same
+/// RFC 7552 section 5.1: "LDP Link Hello packets MUST have their IPv6 Hop
+/// Limit set to 255" - the GTSM posture of RFC 5082 section 3, and the same
 /// rule the receive path enforces on incoming link Hellos (a
 /// link-local source with a hop limit other than 255 is dropped). A
 /// transmit socket that defaulted to 1 therefore made lr's own IPv6
@@ -1133,20 +1133,20 @@ fn ldp_v6_multicast_hop_limit_is_255() {
     };
     let (tx, rx) = bind_ldp_udp_v6(0, std::slice::from_ref(&iface)).expect("v6 bind runs");
     let Some(tx) = tx else {
-        // No IPv6 on this host — the RFC 7552 transmit surface cannot
+        // No IPv6 on this host - the RFC 7552 transmit surface cannot
         // be exercised here.
         return;
     };
     assert_eq!(
         tx.multicast_hops_v6().expect("the hop limit is readable"),
         255,
-        "RFC 7552 §5.1: a link Hello leaves with hop limit 255"
+        "RFC 7552 section 5.1: a link Hello leaves with hop limit 255"
     );
     drop(rx);
 }
 
 /// A targeted Hello to an IPv6 peer egresses the IPv6 discovery socket
-/// (RFC 7552 §5.2) and actually arrives: the datagram travels
+/// (RFC 7552 section 5.2) and actually arrives: the datagram travels
 /// loopback from the picked socket to the bound receiver, so the
 /// family selection is exercised end to end, not just the pick.
 #[test]
@@ -1169,7 +1169,7 @@ fn ldp_targeted_hello_reaches_a_v6_peer() {
     let (v4_tx, v4_rx) = bind_ldp_udp(0, &[]).expect("v4 bind runs");
     let (v6_tx, v6_rx) = bind_ldp_udp_v6(0, std::slice::from_ref(&iface)).expect("v6 bind runs");
     let (Some(v6_tx), Some(v6_rx)) = (v6_tx, v6_rx) else {
-        // No IPv6 on this host — the targeted transmit surface cannot
+        // No IPv6 on this host - the targeted transmit surface cannot
         // be exercised here.
         return;
     };
@@ -1226,7 +1226,7 @@ fn recv_with_deadline(rx: &std::net::UdpSocket, buf: &mut [u8]) -> (usize, std::
 }
 
 /// A quiet daemon (no engine timers, no interfaces) sleeps the full
-/// cap — the event loop's wall-clock guard.
+/// cap - the event loop's wall-clock guard.
 #[test]
 fn ldp_poll_timeout_caps_at_one_second() {
     let t = ldp_poll_timeout(None, 5000, &[], false, 10_000);
@@ -1247,8 +1247,8 @@ fn ldp_poll_timeout_wakes_for_the_engine_deadline() {
 }
 
 /// The per-interface link-Hello cadence is part of the deadline set:
-/// whichever arm is due soonest — the v4 stamp, the v6 stamp or the
-/// cap — wins, and an elapsed deadline polls again immediately.
+/// whichever arm is due soonest - the v4 stamp, the v6 stamp or the
+/// cap - wins, and an elapsed deadline polls again immediately.
 #[test]
 fn ldp_poll_timeout_tracks_the_link_hello_cadence() {
     use lr_osroute::ospf_transport::InterfaceV6Addr;

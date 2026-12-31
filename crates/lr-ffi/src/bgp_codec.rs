@@ -1,4 +1,4 @@
-//! BGP-4 message codec FFI — `lr_bgp_codec_*` exposes the standalone
+//! BGP-4 message codec FFI - `lr_bgp_codec_*` exposes the standalone
 //! `lr_bgp::BgpCodec` (RFC 4271) so an embedder can drive encode/decode
 //! without going through the daemon's `DefaultRouter` lifecycle.
 
@@ -40,7 +40,7 @@ unsafe fn borrow_codec_mut(c: lr_bgp_codec_t) -> Option<&'static mut BgpCodec> {
     Some(unsafe { &mut *(c as *mut BgpCodec) })
 }
 
-/// One AFI/SAFI pair — the FFI view of `lr_core::nlri::NlriFamily`.
+/// One AFI/SAFI pair - the FFI view of `lr_core::nlri::NlriFamily`.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct lr_afi_safi_t {
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn lr_bgp_codec_set_add_path(
             };
             // XOR check: (NULL pointer + non-zero count) is illegal, as is
             // (non-NULL pointer + zero count). Both signal a confused
-            // caller — error rather than silently treating as "no
+            // caller - error rather than silently treating as "no
             // families" so a mis-formed call does not accidentally clear
             // an existing Add-Path configuration.
             if tx.is_null() != (tx_count == 0) {

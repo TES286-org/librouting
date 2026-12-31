@@ -339,7 +339,7 @@ fn pdu_boundary_enforced() {
 
 #[test]
 fn hello_without_params_defect() {
-    // Hand-build a Hello with only a Message ID: §3.5.1.2.1's
+    // Hand-build a Hello with only a Message ID: section 3.5.1.2.1's
     // missing-mandatory-parameter case. The decoder steps over it,
     // records the defect (type + Message ID for the notification
     // that answers it) and the PDU itself decodes.
@@ -441,7 +441,7 @@ fn fec_element_unknown_aborts() {
 
 #[test]
 fn label_release_with_loop_detected_status_roundtrip() {
-    // RFC 5036 §3.4.5.1.2 + §3.5.11.2: the Loop Detected release
+    // RFC 5036 section 3.4.5.1.2 + section 3.5.11.2: the Loop Detected release
     // carries a Status TLV referencing the rejected Label Mapping.
     let pdu = LdpPdu {
         defects: Vec::new(),
@@ -478,10 +478,10 @@ fn label_release_with_loop_detected_status_roundtrip() {
 
 #[test]
 fn message_type_zero_decodes_as_unknown() {
-    // RFC 5036 §3.5: an unknown message type below 0x8000 is an error
+    // RFC 5036 section 3.5: an unknown message type below 0x8000 is an error
     // signaled with the Unknown Message Type Status Code (not fatal);
     // one with the U-bit set is silently discarded. Type 0 is just
-    // another unknown type — the codec used to fail the framing on
+    // another unknown type - the codec used to fail the framing on
     // it, which forced the receiver to tear the session down for a
     // message the protocol says to skip.
     let mut body: Vec<u8> = Vec::new();
@@ -506,7 +506,7 @@ fn message_type_zero_decodes_as_unknown() {
 
 #[test]
 fn framing_status_code_answers_the_rfc_5036_fatal_codes() {
-    // §3.5.1.2.1 / §3.5.1.2.2: a malformed PDU or message on a
+    // section 3.5.1.2.1 / section 3.5.1.2.2: a malformed PDU or message on a
     // session connection is fatal and carries its specific status
     // code. Each arm below feeds the codec a hand-built failure and
     // checks the classifier's answer.

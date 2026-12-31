@@ -6,7 +6,7 @@
 //! bitmask) and supports route dumps via `sysctl(CTL_NET, PF_ROUTE, 0, 0,
 //! NET_RT_DUMP, 0)`.
 //!
-//! ## Per-OS layout table (LP64: FreeBSD/amd64·arm64, OpenBSD, NetBSD, macOS)
+//! ## Per-OS layout table (LP64: FreeBSD/amd64/arm64, OpenBSD, NetBSD, macOS)
 //!
 //! The `rt_msghdr` layout drifted between the BSDs, so the header size and
 //! field offsets are compile-time constants verified against each system's
@@ -20,7 +20,7 @@
 //! | macOS     | 92          | 5           | 30       | classic 4.4BSD layout         |
 //!
 //! Sockaddrs inside a message are padded to a multiple of `sizeof(long)`
-//! (8 bytes on 64-bit): `ROUNDUP(a) = 1 + ((a - 1) | 7)` — `sockaddr_in`
+//! (8 bytes on 64-bit): `ROUNDUP(a) = 1 + ((a - 1) | 7)` - `sockaddr_in`
 //! (16 bytes) stays 16, `sockaddr_in6` (28 bytes) becomes 32.
 //!
 //! ## Wire format for RTM_ADD / RTM_DELETE
@@ -112,7 +112,7 @@ mod layout {
     pub const OFF_ADDRS: usize = 12;
     pub const OFF_SEQ: usize = 28;
     pub const OFF_ERRNO: usize = 32;
-    /// Offset of `rtm_hdrlen` — OpenBSD requires it to hold the header
+    /// Offset of `rtm_hdrlen` - OpenBSD requires it to hold the header
     /// size so the kernel knows where the sockaddrs start.
     pub const OFF_HDRLEN: usize = 4;
 }
@@ -134,7 +134,7 @@ const SOCK_RAW: i32 = 3;
 // setsockopt(2) constants (BSD values). SO_RCVTIMEO drifted on
 // NetBSD: sys/sys/socket.h defines it as 0x100c, while 0x1006 is the
 // commented-out legacy SO_ORCVTIMEO alias whose value no kernel
-// option handler reads — setsockopt(2) with it fails ENOPROTOOPT and
+// option handler reads - setsockopt(2) with it fails ENOPROTOOPT and
 // the route(4) backend never opens. FreeBSD, OpenBSD and XNU all
 // define SO_RCVTIMEO as 0x1006.
 const SOL_SOCKET: i32 = 0xffff;
@@ -151,7 +151,7 @@ struct Timeval {
 }
 
 /// Round `a` up to `align` (a power of two), with `align` itself as
-/// the floor for a zero length — the shape the base systems' macros
+/// the floor for a zero length - the shape the base systems' macros
 /// share.
 const fn roundup_to(a: usize, align: usize) -> usize {
     if a > 0 {
@@ -164,14 +164,14 @@ const fn roundup_to(a: usize, align: usize) -> usize {
 /// Round a sockaddr length up to the routing-socket alignment.
 ///
 /// The base systems disagree on the stride: FreeBSD, NetBSD and
-/// OpenBSD advance sockaddrs with `_ALIGN` — `sizeof(long)`, 8 bytes
+/// OpenBSD advance sockaddrs with `_ALIGN` - `sizeof(long)`, 8 bytes
 /// on every supported 64-bit BSD (FreeBSD's `SA_SIZE` in
 /// sys/net/route.h, the others' `ROUNDUP`); xnu advances with
-/// `ROUNDUP32` (bsd/net/rtsock.c, 4 bytes) in **both** directions —
+/// `ROUNDUP32` (bsd/net/rtsock.c, 4 bytes) in **both** directions -
 /// the write path (`rt_msg2`) and the read path (`rt_xaddrs`). A
 /// message built or walked with the wrong stride desynchronises every
 /// sockaddr past the first: on macOS a v6 route's gateway and netmask
-/// land 4 bytes off (sockaddr_in6 is 28 bytes — an 8-byte stride
+/// land 4 bytes off (sockaddr_in6 is 28 bytes - an 8-byte stride
 /// skips 4 too many), so v6 routes install with the wrong gateway or
 /// fail to install at all.
 #[cfg(target_os = "macos")]
@@ -326,7 +326,7 @@ impl RouteSocket {
             }
             let n = n as usize;
             if n < layout::HDR {
-                continue; // runt / notification — keep reading
+                continue; // runt / notification - keep reading
             }
             if !is_reply(&buf, seq, msg_type) {
                 continue;
@@ -345,7 +345,7 @@ impl RouteSocket {
         // with notifications). The errno is the EIO sentinel, not 0:
         // every caller of this backend treats errno 0 as "the kernel
         // confirmed the change", and a no-reply round-trip is exactly
-        // the case where nothing was confirmed — reporting 0 would let
+        // the case where nothing was confirmed - reporting 0 would let
         // the caller believe a rejected route was installed.
         Err((ERR_EIO, "PF_ROUTE: no reply with matching rtm_seq"))
     }
@@ -402,7 +402,7 @@ impl OsRouteTable for RouteSocket {
             Ok(reply_errno) => reply_errno,
             Err((send_errno, _phase)) => send_errno,
         };
-        // EEXIST: the route is already installed with the same key —
+        // EEXIST: the route is already installed with the same key -
         // an idempotent success. The Linux backend reaches the same
         // semantics through NLM_F_CREATE | NLM_F_REPLACE, and the
         // Windows backend through its ERROR_OBJECT_ALREADY_EXISTS
@@ -423,8 +423,8 @@ impl OsRouteTable for RouteSocket {
         let host = prefix.prefix_len == prefix_len_max(&prefix.addr);
         // Blackhole route: no gateway; the kernel drops the packet at the
         // input boundary. The RTF_BLACKHOLE flag is the documented BSD/macOS
-        // mechanism — see `route add -blackhole PREFIX` in `route(8)`. No
-        // gateway sockaddr is emitted — only the destination prefix and
+        // mechanism - see `route add -blackhole PREFIX` in `route(8)`. No
+        // gateway sockaddr is emitted - only the destination prefix and
         // netmask.
         let mut flags = RTF_UP | RTF_STATIC | RTF_BLACKHOLE;
         if host {
@@ -458,7 +458,7 @@ impl OsRouteTable for RouteSocket {
             Ok(reply_errno) => reply_errno,
             Err((send_errno, _phase)) => send_errno,
         };
-        // ESRCH: the route is already gone — idempotent delete is a success
+        // ESRCH: the route is already gone - idempotent delete is a success
         // for a reconciliation-driven caller.
         if errno != 0 && errno != ERR_ESRCH {
             return Err(OsRouteError(format!(
@@ -471,7 +471,7 @@ impl OsRouteTable for RouteSocket {
     }
 
     fn list_routes(&mut self) -> Result<Vec<KernelRoute>, Self::Error> {
-        // Dump the whole table via sysctl — a single buffer of RTM_GET
+        // Dump the whole table via sysctl - a single buffer of RTM_GET
         // messages. Two-step: probe the size, then fetch.
         let mib: [i32; 6] = [CTL_NET, AF_ROUTE, 0, 0, NET_RT_DUMP, 0];
         let mut len: usize = 0;
@@ -567,7 +567,7 @@ fn sockaddr_netmask(prefix_len: u8, addr: &IpAddr) -> Vec<u8> {
         }
         IpAddr::V6(_) => {
             // The same platform stride as `sockaddr_v4_or_v6`'s v6 arm
-            // — the mask's declared `sin6_len` is the natural 28, the
+            // - the mask's declared `sin6_len` is the natural 28, the
             // buffer carries the platform's padding.
             let mut s = vec![0u8; roundup(28)];
             s[0] = 28;
@@ -583,7 +583,7 @@ fn sockaddr_netmask(prefix_len: u8, addr: &IpAddr) -> Vec<u8> {
 
 /// Walk one sockaddr out of a message at `cursor`; returns `(family, copied
 /// address bytes block, advanced cursor)`. The stride is the
-/// platform's routing-socket alignment ([`roundup`]) — the same one
+/// platform's routing-socket alignment ([`roundup`]) - the same one
 /// the kernel used to place the sockaddrs in the message.
 fn next_sockaddr(buf: &[u8], cursor: &mut usize) -> Option<(u8, usize)> {
     if *cursor + 2 > buf.len() {
@@ -607,7 +607,7 @@ fn mask_to_prefix_len(bytes: &[u8]) -> u8 {
             bit >>= 1;
         }
         if bit != 0 {
-            break; // hit a 0 — mask ended
+            break; // hit a 0 - mask ended
         }
     }
     len
@@ -625,7 +625,7 @@ fn parse_route_dump(buf: &[u8]) -> Result<Vec<KernelRoute>, OsRouteError> {
         let msg = &buf[off..off + msg_len];
         // The kernel packs dump entries at exactly `rtm_msglen`
         // (`SYSCTL_OUT` appends one entry per call with no inter-entry
-        // padding — the alignment padding is already inside each
+        // padding - the alignment padding is already inside each
         // entry's length, since `rt_msg2`/`rtsock_msg_buffer` align
         // the total). Stepping by the platform alignment instead
         // drifts on macOS, where a v6 entry's length is 4 mod 8.
@@ -637,8 +637,8 @@ fn parse_route_dump(buf: &[u8]) -> Result<Vec<KernelRoute>, OsRouteError> {
         // The router-type flags (RTF_HOST distinguishes a host entry
         // from a network entry, route(4)). FreeBSD's dump path
         // (sys/net/rtsock.c `dump_route_entry`) emits the netmask
-        // sockaddr only for network routes — `(rtflags & RTF_HOST) ?
-        // NULL : w->mask` — and xnu's `sysctl_dumpentry` mirrors it
+        // sockaddr only for network routes - `(rtflags & RTF_HOST) ?
+        // NULL : w->mask` - and xnu's `sysctl_dumpentry` mirrors it
         // (`rt_mask(rt)`, NULL for host routes). A host entry's
         // prefix length is therefore the family maximum, not the /0
         // the missing netmask would suggest.
@@ -697,7 +697,7 @@ fn parse_route_dump(buf: &[u8]) -> Result<Vec<KernelRoute>, OsRouteError> {
                     // The mask bytes the sockaddr claims must fit in
                     // the message: DST and GATEWAY guard their slices
                     // in the arm pattern, and the netmask arms compute
-                    // their length from `sa_len` — a forged or
+                    // their length from `sa_len` - a forged or
                     // truncated `sa_len` larger than what remains
                     // would panic the slice. Out-of-range leaves the
                     // mask unset (the entry decodes as /0), the same
@@ -807,7 +807,7 @@ unsafe fn libc_sysctl(
 const ERR_ESRCH: i32 = 3;
 // EEXIST: an identical route is already in the table.
 const ERR_EEXIST: i32 = 17;
-// EIO: the sentinel a no-reply round-trip reports — the reply that
+// EIO: the sentinel a no-reply round-trip reports - the reply that
 // would have carried the kernel's verdict never arrived, and "errno
 // 0" would read as a confirmed change in every caller above.
 const ERR_EIO: i32 = 5;
@@ -922,9 +922,9 @@ mod tests {
     /// an AF_UNSPEC zero-length mask stays the /0 default route).
     #[test]
     fn dump_parser_reads_rtf_host_for_the_prefix_length() {
-        /// `mask`: `None` — no netmask sockaddr; `Some(None)` — an
+        /// `mask`: `None` - no netmask sockaddr; `Some(None)` - an
         /// AF_UNSPEC zero-length mask (the default-route shape);
-        /// `Some(Some(bytes))` — a sockaddr_in mask with the given
+        /// `Some(Some(bytes))` - a sockaddr_in mask with the given
         /// leading bytes.
         fn v4_entry(dst: [u8; 4], flags: u32, mask: Option<Option<[u8; 4]>>) -> Vec<u8> {
             let mut buf = vec![0u8; layout::HDR];
@@ -1007,7 +1007,7 @@ mod tests {
 
     /// A netmask sockaddr whose `sa_len` claims more mask bytes than
     /// the message carries must not panic the parse: the arm skips the
-    /// mask and the entry decodes as /0 — the same fall-through a DST
+    /// mask and the entry decodes as /0 - the same fall-through a DST
     /// or GATEWAY sockaddr past the message end takes (those arms guard
     /// their slice in the pattern; the netmask arms derive their
     /// length from `sa_len`, so the bound check lives in the body). A
@@ -1047,7 +1047,7 @@ mod tests {
         assert_eq!(
             routes[0].prefix.to_string(),
             "10.2.0.0/0",
-            "the truncated netmask is skipped, not fatal — a network route \
+            "the truncated netmask is skipped, not fatal - a network route \
              without a mask decodes at /0"
         );
 
@@ -1093,9 +1093,9 @@ mod tests {
     /// The synthetic shape is macOS's wire form (the 92-byte header
     /// plus two natural 28-byte sockaddrs); the 8-byte BSDs never
     /// emit it, so the pin is macOS-only. The entries carry RTF_HOST
-    /// and no netmask sockaddr — the host-route shape every BSD's
+    /// and no netmask sockaddr - the host-route shape every BSD's
     /// dump emits (FreeBSD `dump_route_entry`: netmask NULL when
-    /// RTF_HOST; xnu `sysctl_dumpentry`: `rt_mask(rt)` NULL) — so
+    /// RTF_HOST; xnu `sysctl_dumpentry`: `rt_mask(rt)` NULL) - so
     /// their prefix length is the family maximum, not the /0 a bare
     /// missing-netmask read produced before the fix.
     #[cfg(target_os = "macos")]
@@ -1130,7 +1130,7 @@ mod tests {
         let mut buf = v6_entry(0x2001_0db8_0000_0000_0000_0000_0000_0001);
         buf.extend_from_slice(&v6_entry(0x2001_0db8_0000_0000_0000_0000_0000_0002));
         // The first entry's length must be 4 mod 8 for the test to
-        // pin the stride (92-byte macOS header + 2 × 28).
+        // pin the stride (92-byte macOS header + 2 x 28).
         assert_eq!(
             (layout::HDR + 2 * 28) % 8,
             4,

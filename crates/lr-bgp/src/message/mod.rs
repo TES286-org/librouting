@@ -1,6 +1,6 @@
 //! BGP message types.
 //!
-//! All five message types (RFC 4271 §4): OPEN, UPDATE, NOTIFICATION,
+//! All five message types (RFC 4271 section 4): OPEN, UPDATE, NOTIFICATION,
 //! KEEPALIVE, ROUTE-REFRESH (RFC 2918).
 
 pub mod keepalive;
@@ -18,7 +18,7 @@ pub use route_refresh::{
 };
 pub use update::Update;
 
-/// BGP message header (RFC 4271 §4.1).
+/// BGP message header (RFC 4271 section 4.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BgpHeader {
     /// Total message length (header + body), in [19, 4096].

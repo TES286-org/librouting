@@ -5,7 +5,7 @@
 //! [`lr_policy::PolicySet`] wired onto the router hooks.
 //!
 //! Design: declarative tables mapping 1:1 onto `lr-policy` primitives
-//! — no filter DSL and no embedded scripting. Entries within one
+//! -- no filter DSL and no embedded scripting. Entries within one
 //! route-map apply in ascending `entry` order (ties keep file order),
 //! mirroring FRR `route-map NAME permit N` instances. Rows of one
 //! list kind that share a name are entries of one list (FRR applies
@@ -74,7 +74,7 @@ pub(crate) struct RouteMapSpec {
     pub set_next_hop: Option<String>,
     /// Operator-assigned route tag (FRR `set tag`): lands on
     /// [`lr_core::rib::Route::tag`], the field the OSPF external-LSA
-    /// origination path reads (RFC 2328 §A.4.5).
+    /// origination path reads (RFC 2328 section A.4.5).
     pub set_tag: Option<u32>,
     /// Space-separated AS numbers, prepended in order
     /// (FRR `set as-path prepend 65001 65001`).
@@ -87,7 +87,7 @@ pub(crate) struct RouteMapSpec {
 /// FRR applies same-named `ip prefix-list` / `bgp as-path access-list`
 /// / `bgp community-list` lines as entries of one list, and the
 /// converter emits one row per FRR line. Registering each row as its
-/// own list would leave the name bound to the last row only — the
+/// own list would leave the name bound to the last row only - the
 /// earlier entries would silently stop matching. The rows therefore
 /// merge into one list per name, in file order, before they reach
 /// `PolicySet`.
@@ -116,7 +116,7 @@ fn merge_list_entry<T>(
 /// Compile the parsed policy tables into a [`PolicySet`].
 ///
 /// Every reference (route-map -> list, peer -> route-map) must resolve;
-/// unknown names are startup errors — fail closed, never silently
+/// unknown names are startup errors - fail closed, never silently
 /// permissive.
 pub(crate) fn build_policy_set(cfg: &DaemonConfig) -> Result<PolicySet, String> {
     let mut set = PolicySet::new();
@@ -137,7 +137,7 @@ pub(crate) fn build_policy_set(cfg: &DaemonConfig) -> Result<PolicySet, String> 
         // FRR `ip prefix-list` semantics: with neither `ge` nor `le`
         // the entry matches the prefix length exactly; with `ge`
         // alone the window is [ge, family max]; with `le` alone it is
-        // [plen, le]. (The old default — `le = 255` unconditionally —
+        // [plen, le]. (The old default - `le = 255` unconditionally -
         // made `permit 10.0.0.0/8` silently admit 10.1.2.0/24.)
         let ge = spec.ge.unwrap_or(pl);
         let le = match (spec.ge, spec.le) {
@@ -334,7 +334,7 @@ pub(crate) fn build_policy_set(cfg: &DaemonConfig) -> Result<PolicySet, String> 
 /// (`lr_bgp::path::communities::Community`), never through a literal
 /// written here twice: a literal drifted once and mapped
 /// `llgr-stale` onto `GRACEFUL_SHUTDOWN` and `no-peer` onto
-/// `NO_EXPORT_SUBCONFED` — each name the exact community it must
+/// `NO_EXPORT_SUBCONFED` - each name the exact community it must
 /// never be.
 pub(crate) fn parse_community(text: &str) -> Result<u32, String> {
     let t = text.trim();
@@ -396,7 +396,7 @@ pub(crate) fn build_filters(cfg: &DaemonConfig) -> Result<Vec<(String, DslFilter
         };
         let filter = dsl::compile(name, &full).map_err(|e| {
             // Phase 0: render the positioned diagnostic with
-            // a source snippet — the body IS the source, so spans are
+            // a source snippet - the body IS the source, so spans are
             // directly displayable to the operator.
             format!(
                 "filter '{name}': {}\n{}",
@@ -413,7 +413,7 @@ pub(crate) fn build_filters(cfg: &DaemonConfig) -> Result<Vec<(String, DslFilter
 /// Each `[[filter_function]]` becomes `function name(params) { body }`
 /// on its own line; the declarations are emitted in config order so a
 /// later function can call an earlier one. The body is the operator's
-/// DSL source verbatim — the parser validates it.
+/// DSL source verbatim - the parser validates it.
 ///
 /// Returns `Ok(String::new())` when no shared functions are declared,
 /// so `build_filters` can skip the prepend work entirely on a config
@@ -424,7 +424,7 @@ fn render_filter_function_preamble(
     if funcs.is_empty() {
         return Ok(String::new());
     }
-    // Detect duplicate names early — the DSL parser would also catch
+    // Detect duplicate names early - the DSL parser would also catch
     // them, but the error message there points at the second
     // declaration's line in the synthetic preamble, not at the
     // operator's config file. Surface the duplicate here instead.
@@ -440,7 +440,7 @@ fn render_filter_function_preamble(
         }
         let params = func.params.join(", ");
         // The DSL spells the return-type annotation `=> type`
-        // (TokenKind::Arrow — the lexer's `=` + `>` form); `->`
+        // (TokenKind::Arrow - the lexer's `=` + `>` form); `->`
         // lexes as `Minus` + `Gt` and fails to parse, so the
         // preamble must render the arrow the grammar expects.
         let ret = match &func.return_type {
@@ -496,13 +496,13 @@ impl FilterContext for DaemonFilterContext {
     }
     fn bgp_origin(&self, route: &lr_core::rib::Route) -> Option<u8> {
         // GitHub #19 P3: read ORIGIN from the route's attribute set
-        // in place (no Vec clone). Defaults to IGP (0) when absent —
+        // in place (no Vec clone). Defaults to IGP (0) when absent -
         // BIRD's `f_new` default for locally originated routes.
         Some(lr_policy::bgp::origin(route).unwrap_or(0))
     }
     fn roa_state(&self, route: &lr_core::rib::Route) -> lr_policy::filter::RoaStateLit {
         use lr_policy::filter::RoaStateLit;
-        // RFC 6811 §2: the origin is the rightmost AS of the final
+        // RFC 6811 section 2: the origin is the rightmost AS of the final
         // AS_SEQUENCE; a path ending in an AS_SET (an aggregate) has
         // no single origin and validates as NotFound.
         let origin = lr_policy::bgp::origin_as(route);
@@ -595,7 +595,7 @@ impl FilterContext for DaemonFilterContext {
 /// A configured peer's import filter applies only to routes learned
 /// from that peer's sessions (BIRD `protocol bgp { import filter ... }`
 /// / FRR `neighbor X route-map ... in`). [`sessions`](Self::sessions)
-/// binds the hook to the router session handles that peer owns — a
+/// binds the hook to the router session handles that peer owns - a
 /// bidirectional neighbor has two (outbound + inbound challenger), and
 /// both share the same configured filter. `None` is the router-wide
 /// form used by the built-in ROA validation hook, which intentionally
@@ -603,12 +603,12 @@ impl FilterContext for DaemonFilterContext {
 pub(crate) struct FilterImportHook {
     pub filter: DslFilter,
     /// Precompiled bytecode: built once at hook
-    /// construction, executed per route — the import/export hot path
+    /// construction, executed per route - the import/export hot path
     /// no longer re-walks the AST.
     pub compiled: lr_policy::filter::bytecode::CompiledFilter,
     pub ctx: std::sync::Arc<DaemonFilterContext>,
     /// Latency histogram. `None` unless the
-    /// metrics endpoint is configured — the per-route timing (two
+    /// metrics endpoint is configured - the per-route timing (two
     /// `Instant::now()` calls) is opt-in so the hot path stays free
     /// of observability cost when nobody is scraping.
     pub stats: Option<std::sync::Arc<crate::metrics::FilterStats>>,
@@ -620,7 +620,7 @@ pub(crate) struct FilterImportHook {
 impl FilterImportHook {
     /// True when this hook must evaluate `route`. A bound hook ignores
     /// routes from every session outside its peer binding instead of
-    /// rejecting them — an import filter on one neighbor must never
+    /// rejecting them - an import filter on one neighbor must never
     /// become an implicit global filter.
     fn applies_to(&self, route: &lr_core::rib::Route) -> bool {
         match &self.sessions {
@@ -660,12 +660,12 @@ impl lr_policy::hooks::ImportHook for FilterImportHook {
 }
 
 /// The import-hook name the router-wide RFC 6811 validation installs
-/// under — the identity the startup installation and the reload's
+/// under - the identity the startup installation and the reload's
 /// in-place replacement both key on.
 pub(crate) const ROA_VALIDATE_HOOK_NAME: &str = "__roa_validate";
 
 /// Build the router-wide ROA validation import hook for one
-/// `roa_invalid_action` setting — the one construction the startup
+/// `roa_invalid_action` setting - the one construction the startup
 /// installation and a configuration reload that re-arms the hook both
 /// run, so both build the identical arm for the same string (the
 /// reload replaces the hook in place, keeping its chain position).
@@ -674,7 +674,7 @@ pub(crate) const ROA_VALIDATE_HOOK_NAME: &str = "__roa_validate";
 /// path runs as user-supplied filters; the warn arm needs a
 /// per-route log line the DSL has no statement for, so it is the Rust
 /// [`RoaWarnImportHook`] reading the same validation context.
-/// `Err` carries the internal-filter compile failure (a daemon bug —
+/// `Err` carries the internal-filter compile failure (a daemon bug -
 /// startup logs it and installs nothing; a reload refuses).
 pub(crate) fn build_roa_import_hook(
     action: &str,
@@ -709,24 +709,24 @@ pub(crate) fn build_roa_import_hook(
 
 /// The `roa_invalid_action = "warn"` arm of the built-in ROA
 /// validation: the Invalid route is kept, and one warning per route
-/// names the prefix and the origin AS (RFC 6811 §2's validation
+/// names the prefix and the origin AS (RFC 6811 section 2's validation
 /// outcome; FRR's `rpki` logs the same shape per invalid route). The
 /// reject and accept arms stay tiny DSL filters; the warn arm needs a
 /// side effect the DSL has no statement for, so it reads the same
 /// validation through the shared [`DaemonFilterContext`] the DSL
-/// filter's `roa.state` reads — one code path, one outcome spelling.
+/// filter's `roa.state` reads - one code path, one outcome spelling.
 ///
 /// Router-wide like the DSL arms: `sessions` does not exist here
 /// because the hook installs with `None` semantics (every BGP
 /// session).
 pub(crate) struct RoaWarnImportHook {
-    /// The validation reader — the same `Arc` the `__roa_validate`
+    /// The validation reader - the same `Arc` the `__roa_validate`
     /// DSL filter would carry, so the ROA store, its snapshot
     /// semantics and the metric series the warn arm records into are
     /// the ones the other arms use.
     pub ctx: std::sync::Arc<DaemonFilterContext>,
     /// Latency histogram for the validation cost, registered under
-    /// `__roa_validate` like the DSL arms — the scraping operator sees
+    /// `__roa_validate` like the DSL arms - the scraping operator sees
     /// the same series whichever action the config picked. `None` when
     /// the metrics endpoint is off.
     pub stats: Option<std::sync::Arc<crate::metrics::FilterStats>>,
@@ -768,10 +768,10 @@ impl lr_policy::hooks::ImportHook for RoaWarnImportHook {
 
 /// Map an [`EvalResult`] onto the hook verdict shared by both
 /// directions: `accept` keeps the route, `reject` and a fall-through
-/// drop it. The implicit verdict matches BIRD — a filter that ends
+/// drop it. The implicit verdict matches BIRD - a filter that ends
 /// without hitting `accept` or `reject` rejects the route (BIRD's
 /// interpreter answers "Filter did not return accept nor reject.
-/// Make up your mind" with the error path, which rejects) — and the
+/// Make up your mind" with the error path, which rejects) - and the
 /// route-map path of the same daemon (an FRR route-map entry that
 /// matches nothing is an implicit deny).
 fn map_verdict(result: EvalResult) -> lr_policy::hooks::HookVerdict {
@@ -785,8 +785,8 @@ fn map_verdict(result: EvalResult) -> lr_policy::hooks::HookVerdict {
 /// Grade one evaluation with the reject surfaced: `map_verdict`'s
 /// mapping plus the counter the metrics endpoint reports per
 /// (`direction`, filter) series and the one-time warn that names a
-/// sample. A `Drop` verdict is otherwise invisible — the route never
-/// reaches the RIB and nothing says why — so a filter that rejects
+/// sample. A `Drop` verdict is otherwise invisible - the route never
+/// reaches the RIB and nothing says why - so a filter that rejects
 /// the whole feed reads as a peer that stopped sending. FRR and BIRD
 /// log route-map denials per route at debug level; the counter plus
 /// one sample keeps the operator surface quiet and scrapeable.
@@ -800,7 +800,7 @@ fn grade_verdict(
         stats.record_reject();
         if stats.claim_reject_warn_slot() {
             let reason = match reason {
-                Some(r) => format!(" — {r}"),
+                Some(r) => format!(" - {r}"),
                 None => String::new(),
             };
             log_warn!(
@@ -816,7 +816,7 @@ fn grade_verdict(
 
 /// One end of a Babel import/export filter pair: a compiled bytecode
 /// filter and its evaluation context. Held by the daemon and consulted
-/// per route — for the import direction the [`BabelFilterImportHook`]
+/// per route - for the import direction the [`BabelFilterImportHook`]
 /// wrapper does the per-route check; for the export direction the
 /// daemon's announcement builder calls [`BabelFilter::accepts`].
 ///
@@ -870,7 +870,7 @@ fn compile_named_filter(
 
 /// True when `compiled` accepts the route. A `reject`, a runtime
 /// error (undefined variable, type error, overflow; the engines map
-/// every error to `Reject`) and a fall-through all drop it — the
+/// every error to `Reject`) and a fall-through all drop it - the
 /// same fail-closed verdicts [`map_verdict`] grades the hook
 /// directions with, and the implicit verdict BIRD's filter
 /// interpreter takes (a body that ends without a terminal statement
@@ -888,7 +888,7 @@ fn filter_accepts(
 /// Look up the named filter in the daemon's `[[filter]]` tables and
 /// compile it for use as a Babel import or export filter. `None` when
 /// the name is `None` (no filter configured). Errors out when the
-/// filter name is unknown or fails to compile — Babel filter wiring
+/// filter name is unknown or fails to compile - Babel filter wiring
 /// fails closed like every other protocol surface.
 pub(crate) fn build_babel_filter(
     cfg: &DaemonConfig,
@@ -945,7 +945,7 @@ pub(crate) fn build_kernel_filter(
 /// Babel import hook: runs a compiled DSL filter on every route
 /// received on a Babel session (the route's `protocol` field is
 /// `Protocol::Babel`). Routes from any other protocol pass through
-/// unchanged — the operator's filter body does not need to scope
+/// unchanged - the operator's filter body does not need to scope
 /// itself with `if proto == "babel"`.
 ///
 /// Mirrors [`FilterImportHook`] but adds the protocol gate so the
@@ -1008,7 +1008,7 @@ pub(crate) fn policy_error(msg: String) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// The compiled policy the daemon's BGP engine dispatches through —
+/// The compiled policy the daemon's BGP engine dispatches through -
 /// the route-map half and the per-session filter-DSL half behind one
 /// swap boundary.
 ///
@@ -1026,10 +1026,10 @@ pub(crate) fn policy_error(msg: String) -> ExitCode {
 /// (the filter dispatch hook).
 ///
 /// Route-map bindings are per *peer*, materialised on every session
-/// handle the peer owns — the outbound session and the RFC 4271 §6.8
+/// handle the peer owns - the outbound session and the RFC 4271 section 6.8
 /// inbound challenger both run the neighbour's `import`/`export`
 /// route-maps. (The static shape bound only the outbound handle, so
-/// an inbound-landed session bypassed the route-map — the dispatch
+/// an inbound-landed session bypassed the route-map - the dispatch
 /// closes that gap and matches the filter-DSL binding shape.)
 #[derive(Clone)]
 pub(crate) struct LivePolicyState {
@@ -1108,8 +1108,8 @@ fn take_stats(
 /// filter-DSL half, plus the stats map.
 ///
 /// `session_of_peer` maps a config peer index to the session handles
-/// the live router holds for it — the outbound handle and the
-/// optional §6.8 challenger — so bindings land on every session the
+/// the live router holds for it - the outbound handle and the
+/// optional section 6.8 challenger - so bindings land on every session the
 /// peer owns even after a reload replaced some of them. `None`
 /// (unknown peer index, e.g. a removed peer) skips the binding.
 ///
@@ -1300,7 +1300,7 @@ impl lr_policy::action::MatchResolver for LiveRouteMapDispatch {
 
 /// The per-session filter-DSL dispatch hook. Installed once (after
 /// the ROA hook, matching the static chain order); a reload swaps the
-/// state it reads. Sessions without a binding pass through — a filter
+/// state it reads. Sessions without a binding pass through - a filter
 /// on one neighbour must never become an implicit global filter.
 #[derive(Clone)]
 pub(crate) struct LiveFilterDispatch {

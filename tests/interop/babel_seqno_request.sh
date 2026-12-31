@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Babel end-to-end: an infeasible update generates a unicast Seqno
-# Request toward the origin (RFC 8966 §3.8.2.2 / §4.6.11).
+# Request toward the origin (RFC 8966 section 3.8.2.2 / section 4.6.11).
 #
 # Root cause: the router dropped infeasible updates with no follow-up
-# at all — an origin that re-announced the same claim at the same seqno
+# at all - an origin that re-announced the same claim at the same seqno
 # with a worse metric could only return once it bumped its seqno on
 # its own. The reference implementations ask the origin for a fresh
 # seqno through the neighbour that delivered the claim: babeld's
@@ -13,14 +13,14 @@
 #   - the neighbour (127.10.0.2) teaches the daemon a route to
 #     10.99.4.0/24 with router-id 172.23.10.97, seqno 100, metric 192;
 #   - the same neighbour then re-announces the SAME claim (router-id,
-#     seqno 100) with metric 640 — infeasible against the feasibility
+#     seqno 100) with metric 640 - infeasible against the feasibility
 #     distance (seqno 100, metric 192) the first claim left.
 #
 # Success criteria: the neighbour receives a unicast datagram whose
 # body carries a Seqno-Request TLV naming the same router-id and
 # prefix, seqno 101 (the record's seqno + 1), hop count 127.
 #
-# Loopback + user namespace — no reference daemon.
+# Loopback + user namespace - no reference daemon.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -87,12 +87,12 @@ done
 
 # Craft the stimuli.
 # 1. The neighbour teaches 10.99.4.0/24 (router-id 172.23.10.97,
-#    seqno 100, metric 192) — the claim the daemon's fd remembers.
+#    seqno 100, metric 192) - the claim the daemon's fd remembers.
 python3 tests/interop/babel_send.py teach "$RID_HEX" 1 24 0a630400 100 192 \
     >"$OUT/teach.bin"
 # 2. The same claim re-announced at the SAME seqno with a worse
-#    metric: infeasible, and the sender is the incumbent — the
-#    §3.8.2.2 request follows.
+#    metric: infeasible, and the sender is the incumbent - the
+#    section 3.8.2.2 request follows.
 python3 tests/interop/babel_send.py teach "$RID_HEX" 1 24 0a630400 100 640 \
     >"$OUT/worse.bin"
 
@@ -107,7 +107,7 @@ NEIGHBOUR = "127.10.0.2"
 out = "/tmp/lr_babel_seqno_request"
 
 nb = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-# Several Babel speakers on one host share the port (RFC 8966 §4).
+# Several Babel speakers on one host share the port (RFC 8966 section 4).
 nb.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 nb.bind((NEIGHBOUR, PORT))
 nb.settimeout(10)
@@ -116,7 +116,7 @@ nb.settimeout(10)
 with open(f"{out}/teach.bin", "rb") as f:
     nb.sendto(f.read(), (DAEMON, PORT))
 # Let the teach settle (the route must land before the re-announcement
-# is judged — the fd is what the claim is infeasible against).
+# is judged - the fd is what the claim is infeasible against).
 import time
 time.sleep(1.0)
 with open(f"{out}/worse.bin", "rb") as f:

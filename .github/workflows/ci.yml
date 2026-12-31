@@ -13,7 +13,7 @@ env:
 
 # NOTE on timeouts: GitHub Actions' default job timeout is 360
 # minutes (6 h). Past incidents saw the macOS runner hit that
-# ceiling on a single hung `cargo test` step — every commit then
+# ceiling on a single hung `cargo test` step - every commit then
 # cost a full 6 h before a clean "cancelled" signal. Each job and
 # each long-running step below now carries an explicit
 # `timeout-minutes` so a hang is reported as a failure within
@@ -55,24 +55,24 @@ jobs:
         timeout-minutes: 5
         run: cargo clippy -p lr-bfd --all-targets --no-default-features -- -D warnings
       # `lr-policy`'s feature surface is `damping`, `peer-health` and
-      # `exchange-plane` only — the bare build (no default features)
+      # `exchange-plane` only - the bare build (no default features)
       # must stay compilable, and the all-features run cannot see that.
       # A previously advertised `bgp`/`std` split never compiled and
       # was removed; this guard keeps the honest surface honest.
       - name: cargo clippy (lr-policy without default features)
         timeout-minutes: 5
         run: cargo clippy -p lr-policy --all-targets --no-default-features -- -D warnings
-      # docs/RELEASE-PLAN.md §2.2: the interop matrix in INTEROP.md
+      # docs/RELEASE-PLAN.md section 2.2: the interop matrix in INTEROP.md
       # must be the live tests/interop/ listing. This guard fails the
       # build the moment a lab lands without a documentation row (or
-      # a row outlives its script). Pure bash + grep — seconds, no extra tooling on the runner.
+      # a row outlives its script). Pure bash + grep - seconds, no extra tooling on the runner.
       - name: interop doc lint
         timeout-minutes: 2
         run: tests/lint_interop_doc.sh
       # docs/STYLE.md is the documentation contract: 80-column prose, no
       # tabs or trailing whitespace, resolvable relative links, exactly
       # one H1, and no hard-coded release stamp outside the changelog.
-      # Same tooling budget as the guard above — bash, awk, grep, sed.
+      # Same tooling budget as the guard above - bash, awk, grep, sed.
       - name: docs lint
         timeout-minutes: 2
         run: tests/lint_docs.sh
@@ -81,7 +81,7 @@ jobs:
       # cargo-fuzz target must have a nightly step. Both promises are
       # written down (docs/INTEROP.md's job matrix, fuzz/README.md's
       # "each target" line); before the guard they were kept by hand,
-      # and labs landed documented but never executed. Bash + grep —
+      # and labs landed documented but never executed. Bash + grep -
       # same seconds-class budget as the other two.
       - name: CI wiring lint
         timeout-minutes: 2
@@ -89,18 +89,18 @@ jobs:
       - name: Benchmark report, sampler and soft-reload tests
         timeout-minutes: 2
         run: python3 -m unittest discover -s tests/bench
-      # The initramfs packer (tests/vm/pack_cpio.py) — hardlink-group
+      # The initramfs packer (tests/vm/pack_cpio.py) - hardlink-group
       # dedup for the VM harness. Pure python, no QEMU; pins the newc
       # shape and replays the kernel's extraction.
       - name: VM initramfs packer tests
         timeout-minutes: 2
         run: python3 -m unittest discover -s tests/vm
 
-  # ABI freeze gate (docs/RELEASE-PLAN.md §2.8 condition 3): between
+  # ABI freeze gate (docs/RELEASE-PLAN.md section 2.8 condition 3): between
   # the current pre-1.0 tag and any later commit on main, the C ABI
   # surface (include/lr_ffi.h + include/librouting.hpp) may only GROW.
-  # A removed or modified SYMBOL — a function signature, a struct /
-  # enum / class body, a typedef, a #define value — is a breaking ABI
+  # A removed or modified SYMBOL - a function signature, a struct /
+  # enum / class body, a typedef, a #define value - is a breaking ABI
   # change, which must ship as a new -rc and restart the freeze clock,
   # never silently. Additive growth (new symbols, new fields, new
   # enum variants) is allowed and expected. The ABI_VERSION constant
@@ -137,7 +137,7 @@ jobs:
         # line but accumulating the corrective 2.0 ABI changes
         # (issue #101): the `lr_bgp_ls_tlv_t` handle/struct name
         # collision fix (the handle API's header prototypes were
-        # unusable — 40-byte struct passed by value where the Rust
+        # unusable - 40-byte struct passed by value where the Rust
         # side takes an 8-byte pointer), the ten LDP engine entry
         # points whose by-value `[u8; 4]` parameters made cbindgen
         # drop them from the header entirely, the LDP status /
@@ -173,7 +173,7 @@ jobs:
           echo "ABI_VERSION at $ABI_BASELINE_TAG: $base; at HEAD: $now"
           if [ "$now" != "$base" ]; then
             echo "::error::ABI_VERSION moved from $base to $now within the $ABI_BASELINE_TAG release window."
-            echo "Per docs/RELEASE-PLAN.md §2.5, ABI_VERSION only moves at the release commit that cuts the next tag."
+            echo "Per docs/RELEASE-PLAN.md section 2.5, ABI_VERSION only moves at the release commit that cuts the next tag."
             exit 1
           fi
           echo "OK: ABI_VERSION held steady at $now within the $ABI_BASELINE_TAG release window."
@@ -217,14 +217,14 @@ jobs:
           python3 scripts/abi_cdef_check_test.py
           python3 scripts/abi_cdef_check.py
 
-  # Rust public-API surface gate — ROADMAP "Supply-chain follow-ups".
+  # Rust public-API surface gate - ROADMAP "Supply-chain follow-ups".
   #
   # The C ABI side is gated by the `abi-freeze` job above (additive-only
   # vs. the baseline tag). This job is the Rust side: it runs
   # `cargo semver-checks --workspace --all-features --baseline-rev
   # <latest-tag>` against the latest published tag on every push and
   # every PR. A failure means a breaking change to the public Rust
-  # API (Tier 1 per docs/RELEASE-PLAN.md §1) slipped past review —
+  # API (Tier 1 per docs/RELEASE-PLAN.md section 1) slipped past review -
   # which per the semver policy ships as a minor bump pre-1.0 or a
   # major bump post-1.0.
   #
@@ -269,11 +269,11 @@ jobs:
         # The latest `v*` tag is the semver baseline. The output is
         # shared with both `cargo public-api diff` and
         # `cargo semver-checks --baseline-rev`. If no tag exists yet
-        # (first release not cut), the gate is skipped — same shape
+        # (first release not cut), the gate is skipped - same shape
         # as the nightly variant in `.github/workflows/nightly.yml`.
         #
         # If the workspace version in Cargo.toml is AHEAD of the
-        # latest tag (a release-cut branch — the version has been
+        # latest tag (a release-cut branch - the version has been
         # bumped but the new tag has not been pushed yet), the
         # semver-checks gate is skipped too. The new tag will start
         # pointing at the bumped version's commit once it lands; at
@@ -295,7 +295,7 @@ jobs:
             echo "tag=$TAG" >> "$GITHUB_OUTPUT"
             # Compare the workspace version in Cargo.toml to the
             # tag. If the workspace version is ahead, this is a
-            # release-cut branch — the version bump is the very
+            # release-cut branch - the version bump is the very
             # change that clears any pre-existing semver debt, so
             # the gate would just re-surface the debt that is
             # already being cleared.
@@ -310,7 +310,7 @@ jobs:
               echo "skip=false" >> "$GITHUB_OUTPUT"
             fi
           fi
-      - name: cargo public-api diff (latest tag → HEAD)
+      - name: cargo public-api diff (latest tag -> HEAD)
         # Per-crate diff against the latest tag. The output is the
         # triage surface: an Added/Changed/Removed breakdown per
         # crate, captured to a single text artifact for review.
@@ -319,7 +319,7 @@ jobs:
         # the Send/Sync/Unpin noise the compiler emits on every
         # struct.
         #
-        # Only library crates are diffable — `cargo public-api`
+        # Only library crates are diffable - `cargo public-api`
         # walks `rustdoc --output-format json` of a `[lib]` target,
         # which binary-only crates (e.g. `lr-cli`) lack. The
         # `targets` field on each `cargo metadata` package
@@ -355,13 +355,13 @@ jobs:
         # new variant in `lr-bgp::path::AttrType` added between
         # v1.2.0 and v1.3.0). Any new breaking change to a public
         # Rust API item must now ship as a minor bump pre-1.0 or a
-        # major bump post-1.0 per docs/RELEASE-PLAN.md §1; the gate
+        # major bump post-1.0 per docs/RELEASE-PLAN.md section 1; the gate
         # catches the accidental kind a reviewer would otherwise
         # miss.
         #
         # The gate is skipped on a release-cut branch (the
         # workspace version in Cargo.toml is ahead of the latest
-        # tag — the version bump IS the change that clears the
+        # tag - the version bump IS the change that clears the
         # debt). See the `Resolve the latest tag` step above for
         # the skip-condition logic.
         #
@@ -383,11 +383,11 @@ jobs:
         # accumulating; the per-crate `Added/Changed/Removed` report
         # in the `api-surface-diff` artifact is still uploaded
         # (`if: always()` below) for triage. The gate becomes
-        # blocking again at the 2.0.0 release cut — the version
+        # blocking again at the 2.0.0 release cut - the version
         # bump clears the debt and the `release_cut` skip above
         # drops out, so any new breaking change past 2.0.0 fails
         # the run as a major-version violation. See
-        # docs/RELEASE-PLAN.md §4 and issue #101.
+        # docs/RELEASE-PLAN.md section 4 and issue #101.
         if: steps.latest-tag.outputs.skip != 'true'
         continue-on-error: true
         run: |
@@ -436,7 +436,7 @@ jobs:
         # kills the hung test with a clear "marked as timed out"
         # diagnostic. Combined with the step-level 30 min ceiling,
         # this bounds the historic macOS-runner hang pattern from
-        # 6 h down to ≤5 min per hung test.
+        # 6 h down to <=5 min per hung test.
         timeout-minutes: 30
         run: cargo nextest run --workspace --all-features
       - name: cargo test --doc (workspace)
@@ -535,7 +535,7 @@ jobs:
   # Scaffolding templates (`templates/*/`). Each template is its own
   # Cargo workspace (with its own `[workspace]` table), so a change
   # to a public lr-* API surface that breaks a template would
-  # otherwise land silently — the workspace's `cargo build --workspace`
+  # otherwise land silently - the workspace's `cargo build --workspace`
   # step does not reach them. This job loops through every
   # `templates/<name>/Cargo.toml` and runs `cargo build && cargo test`
   # in that directory so a regression in a template's main.rs or its
@@ -594,7 +594,7 @@ jobs:
         # --timeout is per-test-process (default 60s); the daemon e2e
         # suites spawn real lr-daemon pairs and under tarpaulin's
         # instrumentation the collision e2e alone can exceed 60s.
-        # The step ceiling is 60 min — tarpaulin's whole-workspace
+        # The step ceiling is 60 min - tarpaulin's whole-workspace
         # coverage run with --timeout 600 typically finishes in
         # ~15-20 min on a warm cache; 60 min gives 3x slack while
         # bounding a hang to a single failed coverage job instead
@@ -621,7 +621,7 @@ jobs:
           - s390x-unknown-linux-gnu
           # check-only: no Ubuntu cross-toolchain exists for this
           # target, but `cargo check -p lr-osroute` compiles every
-          # cfg(target_os = "netbsd") arm lr has, without linking —
+          # cfg(target_os = "netbsd") arm lr has, without linking -
           # the leg that keeps per-OS constant drift in the BSD
           # backend (the SO_RCVTIMEO class) from landing silently.
           - x86_64-unknown-netbsd
@@ -638,7 +638,7 @@ jobs:
         timeout-minutes: 20
         run: |
           sudo apt-get -o Acquire::Retries=5 update
-          # Only install the cross-linker for THIS matrix target — the
+          # Only install the cross-linker for THIS matrix target - the
           # previous shape installed every target's linker on every job
           # (~600 MB of packages), which regularly exceeded the 10- or
           # 15-minute step ceiling on a slow CI runner. The per-target
@@ -670,10 +670,10 @@ jobs:
           # The NetBSD leg checks lr-osroute instead of building the
           # workspace: lr-osroute is the one crate that selects
           # cfg(target_os = "netbsd") arms, and cargo check type-checks
-          # them without linking. A workspace-wide check cannot run —
+          # them without linking. A workspace-wide check cannot run -
           # lr-cli's dependency tree pulls `ring`, whose build script
           # compiles C for the target, and the Ubuntu archive carries
-          # no NetBSD cross-compiler — so the leg scopes to the crate
+          # no NetBSD cross-compiler - so the leg scopes to the crate
           # whose per-OS code it exists to cover.
           if [ "${{ matrix.target }}" = "x86_64-unknown-netbsd" ]; then
             cargo check -p lr-osroute --target x86_64-unknown-netbsd --all-features
@@ -691,7 +691,7 @@ jobs:
   # free ephemeral RISC-V GitHub Actions runners (issue #65,
   # https://riscv-runners.riseproject.dev/). The `ubuntu-24.04-riscv`
   # label is routed to a Scaleway EM-RV1 node by the RISE RISC-V
-  # Runners GitHub App — uninstall the App and the job sits queued
+  # Runners GitHub App - uninstall the App and the job sits queued
   # until GitHub cancels it 24 hours later: it never blocks a merge,
   # but the run shows no conclusion until then (the same caveat
   # nightly-native.yml records for the Power-Z labels).
@@ -710,14 +710,14 @@ jobs:
   # reason the cross-platform matrix runs it per-OS: the Linux
   # backend compiles on riscv64 exactly as it does on x86_64, but a
   # per-arch clippy pass catches any future arch-conditional code
-  # that the x86_64-only lint job would miss. fmt is NOT re-run —
+  # that the x86_64-only lint job would miss. fmt is NOT re-run -
   # rustfmt is deterministic and platform-independent.
   #
   # Interop labs: the full BIRD/FRR interop suite is too heavy for
   # the RISC-V runner (RISC-V hardware is roughly 3-5x slower than
   # x86_64, and installing bird2 + frr from apt adds minutes of
   # package setup alone). Instead, two lr-vs-lr loopback labs run
-  # as architecture smoke tests — they verify the daemon binary
+  # as architecture smoke tests - they verify the daemon binary
   # actually exchanges BGP routes end-to-end on riscv64, not just
   # that it compiles. These are the same two scripts the Windows
   # and macOS interop jobs already run, so the coverage shape is
@@ -739,7 +739,7 @@ jobs:
       # workspace's full dev-profile debuginfo.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       # One-shot CI builds never reuse an incremental compilation
-      # cache — the `incremental/` tree is pure disk on the same
+      # cache - the `incremental/` tree is pure disk on the same
       # crowded pods (the rust-cache restore does not carry it).
       CARGO_INCREMENTAL: "0"
     steps:
@@ -752,7 +752,7 @@ jobs:
         # absent; `df` before and after records what was reclaimed.
         #
         # The RISE image is a riscv64 port of the hosted runner
-        # image, and the pods' free space varies wildly run to run —
+        # image, and the pods' free space varies wildly run to run -
         # from tens of GiB down to a nearly-full root filesystem (one
         # pod booted with 4 GiB free and the old pre-clean, which
         # only knew the four paths below, reclaimed nothing on it:
@@ -762,7 +762,7 @@ jobs:
         # big reclaim the image offers, not only the ones the
         # x86_64 runners carry: the whole hosted tool cache (the
         # preinstalled Python trees live beside CodeQL in it), the
-        # .NET and Java SDKs, Go, GHC, Android, Boost and Chrome —
+        # .NET and Java SDKs, Go, GHC, Android, Boost and Chrome -
         # none of which this job's steps (cargo plus two bash
         # interop scripts) invoke. The docker steps keep the daemon
         # itself (this job cannot know whether its own runner is
@@ -805,7 +805,7 @@ jobs:
       - name: Cache cargo registry + target
         uses: Swatinem/rust-cache@v2
         with:
-          # v2: fresh lineage for the line-tables-only profile —
+          # v2: fresh lineage for the line-tables-only profile -
           # restoring the full-debuginfo artifacts would only leave
           # cargo stale entries to rebuild and re-cache.
           shared-key: "riscv-native-v2"
@@ -818,7 +818,7 @@ jobs:
         with:
           tool: cargo-nextest
       - name: cargo clippy
-        # Per-arch clippy — see job-level comment. Same -D warnings
+        # Per-arch clippy - see job-level comment. Same -D warnings
         # gate as the lint job.
         timeout-minutes: 30
         run: cargo clippy --workspace --all-features --all-targets -- -D warnings
@@ -830,12 +830,12 @@ jobs:
       - name: cargo nextest (workspace, unit + integration)
         # Mirrors the unit-tests job. nextest + .config/nextest.toml's
         # slow-timeout (5 min of no stdout) bounds any single hung test
-        # to ≤5 min instead of stalling the whole suite.
+        # to <=5 min instead of stalling the whole suite.
         # --no-fail-fast: this job runs on shared RISE hardware whose
         # load varies run to run; a single timing-sensitive daemon E2E
         # flake (seen on main: both sessions Established in the
         # collision lab, a daemon slower than a 30 s log deadline)
-        # must not cancel the remaining ~80% of the suite — the whole
+        # must not cancel the remaining ~80% of the suite - the whole
         # point of the native job is per-arch signal for every test,
         # and a cancelled run says nothing about the arch-specific
         # paths the RISC-V entry in docs/ROADMAP.md tracks. The
@@ -848,16 +848,16 @@ jobs:
         # path is cargo test --doc.
         timeout-minutes: 10
         run: cargo test --doc --workspace --all-features
-      - name: Two-daemon TCP interop (lr ↔ lr)
+      - name: Two-daemon TCP interop (lr <-> lr)
         # Architecture smoke test #1: two lr-daemons on loopback TCP,
         # BGP OPEN/KEEPALIVE/UPDATE exchange, route install + withdrawal
         # on session loss. Pure userspace, no privileges, no external
         # daemons. Same script the windows-interop job and the nightly
-        # macos-interop job run — keeps the non-x86_64 coverage shape
+        # macos-interop job run - keeps the non-x86_64 coverage shape
         # consistent.
         timeout-minutes: 5
         run: ./tests/interop/two_daemon.sh
-      - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
+      - name: RFC 8277 labelled-unicast interop (lr <-> lr)
         # Architecture smoke test #2: MP-BGP labelled-unicast (AFI=1,
         # SAFI=4) route exchange between two lr-daemons. Exercises the
         # MPLS label-stack path end-to-end. Same script the windows-
@@ -868,7 +868,7 @@ jobs:
   # Native ARM64 (aarch64) Linux build + test on real hardware.
   # GitHub hosts first-party Linux ARM64 runners for public
   # repositories (the `ubuntu-24.04-arm` label, 4 vCPU / 16 GiB),
-  # with no third-party App to install — unlike the RISE (riscv-
+  # with no third-party App to install - unlike the RISE (riscv-
   # native) and Power-Z (ibm-pz-native) runners, so this job is
   # always available and acts as a merge gate on every push.
   #
@@ -885,11 +885,11 @@ jobs:
   # clippy is run here (and not just on the lint job) for the same
   # reason the riscv-native and cross-platform jobs run it:
   # per-arch clippy catches any future arch-conditional code the
-  # x86_64-only lint job would miss. fmt is NOT re-run — rustfmt
+  # x86_64-only lint job would miss. fmt is NOT re-run - rustfmt
   # is deterministic and platform-independent.
   #
   # Interop labs: the same two lr-vs-lr loopback labs as the other
-  # non-x86_64 native jobs (`riscv-native`, `ibm-pz-native`) —
+  # non-x86_64 native jobs (`riscv-native`, `ibm-pz-native`) -
   # `two_daemon.sh` + `labeled_unicast.sh`, pure TCP on 127.0.0.1,
   # no privileges, no external daemons. The full BIRD/FRR suite
   # stays on the x86_64 `interop` job.
@@ -918,7 +918,7 @@ jobs:
         with:
           tool: cargo-nextest
       - name: cargo clippy
-        # Per-arch clippy — see job-level comment. Same -D warnings
+        # Per-arch clippy - see job-level comment. Same -D warnings
         # gate as the lint job.
         timeout-minutes: 30
         run: cargo clippy --workspace --all-features --all-targets -- -D warnings
@@ -932,7 +932,7 @@ jobs:
         # slow-timeout (5 min of no stdout) bounds any single hung test
         # to <=5 min. --no-fail-fast, the same reasoning as
         # riscv-native: a single timing-sensitive daemon E2E flake
-        # must not cancel the remaining suite — the whole point of the
+        # must not cancel the remaining suite - the whole point of the
         # native job is per-arch signal for every test.
         timeout-minutes: 30
         run: cargo nextest run --workspace --all-features --no-fail-fast
@@ -941,16 +941,16 @@ jobs:
         # path is cargo test --doc.
         timeout-minutes: 10
         run: cargo test --doc --workspace --all-features
-      - name: Two-daemon TCP interop (lr ↔ lr)
+      - name: Two-daemon TCP interop (lr <-> lr)
         # Architecture smoke test #1: two lr-daemons on loopback TCP,
         # BGP OPEN/KEEPALIVE/UPDATE exchange, route install + withdrawal
         # on session loss. Pure userspace, no privileges, no external
         # daemons. Same script the windows-interop and riscv-native
-        # jobs and the nightly macos-interop job run — keeps the
+        # jobs and the nightly macos-interop job run - keeps the
         # non-x86_64 coverage shape consistent.
         timeout-minutes: 5
         run: ./tests/interop/two_daemon.sh
-      - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
+      - name: RFC 8277 labelled-unicast interop (lr <-> lr)
         # Architecture smoke test #2: MP-BGP labelled-unicast (AFI=1,
         # SAFI=4) route exchange between two lr-daemons. Exercises the
         # MPLS label-stack path end-to-end. Same script the windows-
@@ -966,14 +966,14 @@ jobs:
   # along #[cfg(unix)] / #[cfg(not(unix))]; and every Linux-only
   # kernel-gated test uses #![cfg(target_os = "linux")] so the
   # Windows/macOS runners skip them automatically. The BIRD/FRR interop
-  # suite is not portable — it stays on the ubuntu interop job below.
+  # suite is not portable - it stays on the ubuntu interop job below.
   #
   # ubuntu was dropped from this matrix (conservative dedup): the
   # lint job (fmt + clippy --all-targets) and the unit-tests job
   # (nextest + doctests) already run the identical commands on
   # ubuntu-22.04, so the matrix entry was a full duplicate costing
   # ~25 min of CI time per run. The fmt check was dropped from the
-  # matrix for the same reason — rustfmt is deterministic and
+  # matrix for the same reason - rustfmt is deterministic and
   # platform-independent, and the lint job gates it on every push.
   # clippy stays: platform-conditional code (windows/bsd backends)
   # only compiles on its own OS, so per-OS lints are NOT redundant.
@@ -981,7 +981,7 @@ jobs:
   # macOS moved out of the per-push matrix entirely: the native
   # pass, the lr-vs-lr interop labs and the Intel cross-build all
   # run in the nightly workflow (`macos-native`, `macos-interop`,
-  # `cross-macos-intel`) — one daily pass covering the day's
+  # `cross-macos-intel`) - one daily pass covering the day's
   # commits instead of a leg on every push, the same trade the
   # IBM Power-Z nightly-native matrix makes. A macOS break
   # therefore surfaces within a day instead of on the push that
@@ -1037,11 +1037,11 @@ jobs:
         #
         # nextest + .config/nextest.toml's slow-timeout is the
         # per-test layer of the hang defense. The historic macOS CI
-        # hang lived in this step's `cargo test` equivalent — a
+        # hang lived in this step's `cargo test` equivalent - a
         # Drop impl's blocking `child.wait()` wedged the whole test
         # binary. nextest runs each test in its own process and
         # kills any that produce no output for 5 min, so the same
-        # regression would now fail in ≤5 min with the culprit
+        # regression would now fail in <=5 min with the culprit
         # test name in the log, instead of stalling for 6 h.
         timeout-minutes: 30
         run: cargo nextest run --workspace --all-features
@@ -1065,7 +1065,7 @@ jobs:
   # elevated, so --install-kernel-routes works, and the script asserts
   # the route lands in the kernel FIB (route.exe print), the OS lookup
   # picks it (Find-NetRoute) and the teardown removes it. That is the
-  # Windows half of the "learn → install → decide" contract; the full
+  # Windows half of the "learn -> install -> decide" contract; the full
   # data-plane FORWARD step lives on Linux (netns + QEMU VM harness).
   #
   # Windows FIB semantics probe. MOVED OUT of this workflow: a job
@@ -1079,14 +1079,14 @@ jobs:
   # The scripts already build the Windows lr-daemon binary via
   # `cargo build -p lr-cli` (the .exe suffix is handled by the
   # shared `tests/interop/_lr_daemon.sh` resolver). The BGP TCP
-  # listener binds to 127.0.0.1 — the same loopback path the
+  # listener binds to 127.0.0.1 - the same loopback path the
   # cross-platform nextest matrix already exercises through the
   # daemon_runtime / daemon_multi_peer tests.
   windows-interop:
-    name: Windows interop (lr ↔ lr)
+    name: Windows interop (lr <-> lr)
     runs-on: windows-latest
     # Ceiling arithmetic: cold-cache build 25 + three interop script
-    # steps (10-min ceilings each, sub-minute observed) + setup ≈ 57
+    # steps (10-min ceilings each, sub-minute observed) + setup ~ 57
     # worst case; the typical warm run finishes in ~3.
     timeout-minutes: 60
     steps:
@@ -1108,11 +1108,11 @@ jobs:
         # _lr_daemon.sh resolver checks debug before release.
         timeout-minutes: 25
         run: cargo build -p lr-cli
-      - name: Two-daemon TCP interop (lr ↔ lr)
+      - name: Two-daemon TCP interop (lr <-> lr)
         timeout-minutes: 10
         shell: bash
         run: ./tests/interop/two_daemon.sh
-      - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
+      - name: RFC 8277 labelled-unicast interop (lr <-> lr)
         timeout-minutes: 10
         shell: bash
         run: ./tests/interop/labeled_unicast.sh
@@ -1128,16 +1128,16 @@ jobs:
 
       - name: Windows route-table backend tests (IP-Helper, kernel-gated)
         # The four #[ignore]d windows_route_table tests, back on every
-        # push. Their sixteen-run CI wedge (36125163593 … 36217837148)
+        # push. Their sixteen-run CI wedge (36125163593 ... 36217837148)
         # was root-caused with the per-test probe matrix
         # (windows-fib-probe.yml, run 36228391549): exactly the two
         # tests that staged their APIPA environment through
-        # PowerShell's New-NetIPAddress — the WMI/NDIS provider path,
+        # PowerShell's New-NetIPAddress - the WMI/NDIS provider path,
         # a child process tree the runner's step finalisation waits
-        # on — wedged, while the two talking to netio directly
+        # on - wedged, while the two talking to netio directly
         # (CreateIpForwardEntry2 and friends) finished in seconds.
-        # The staging now rides netio's CreateUnicastIpAddressEntry —
-        # in-process, same API family as the daemon's own installs —
+        # The staging now rides netio's CreateUnicastIpAddressEntry -
+        # in-process, same API family as the daemon's own installs -
         # so the wedge trigger is gone, not contained (issue #29).
         # The default pwsh shell is the one cargo shape that never
         # wedged on these runners; --test-threads=1 serialises the
@@ -1154,11 +1154,11 @@ jobs:
   # 16 GiB). Before this job the aarch64-pc-windows-msvc target had no
   # coverage at all: the cross matrix carries x86_64-pc-windows-gnu
   # (MinGW cross from Linux), and the native windows-latest job is
-  # x86_64 MSVC — neither compiles the aarch64 MSVC ABI.
+  # x86_64 MSVC - neither compiles the aarch64 MSVC ABI.
   #
   # The runner image ships rustup with the aarch64 host toolchain and
   # Git for Windows (Git Bash), so the job needs no extra setup beyond
-  # the Git PATH step every Windows job here repeats — the interop
+  # the Git PATH step every Windows job here repeats - the interop
   # scripts ride bash/grep/kill from Git's usr/bin. cargo-nextest
   # ships a prebuilt aarch64-pc-windows-msvc binary, so the install
   # step is a download, not a from-source build.
@@ -1166,7 +1166,7 @@ jobs:
   # Coverage shape: the same native-test pair as the cross-platform
   # matrix entries (per-arch clippy, workspace build, nextest,
   # doctests) plus the two lr-vs-lr loopback labs the arm-native,
-  # riscv-native and ibm-pz-native jobs run — same reasoning:
+  # riscv-native and ibm-pz-native jobs run - same reasoning:
   # verify the daemon binary actually exchanges BGP routes
   # end-to-end on the architecture, not just that it compiles. The
   # bgp_kernel_install.sh lab (IP-Helper FIB round trip) and the
@@ -1201,7 +1201,7 @@ jobs:
       - name: cargo clippy
         # Per-arch clippy: the aarch64 MSVC ABI only compiles on its
         # own host, so the x86_64 lint job cannot see its cfg-gated
-        # code paths. fmt is NOT re-run — rustfmt is deterministic and
+        # code paths. fmt is NOT re-run - rustfmt is deterministic and
         # platform-independent.
         timeout-minutes: 30
         run: cargo clippy --workspace --all-features --all-targets -- -D warnings
@@ -1224,7 +1224,7 @@ jobs:
         # path is cargo test --doc.
         timeout-minutes: 10
         run: cargo test --doc --workspace --all-features
-      - name: Two-daemon TCP interop (lr ↔ lr)
+      - name: Two-daemon TCP interop (lr <-> lr)
         # Architecture smoke test #1: two lr-daemons on loopback TCP,
         # BGP OPEN/KEEPALIVE/UPDATE exchange, route install +
         # withdrawal on session loss. Same script the windows-interop,
@@ -1233,7 +1233,7 @@ jobs:
         timeout-minutes: 10
         shell: bash
         run: ./tests/interop/two_daemon.sh
-      - name: RFC 8277 labelled-unicast interop (lr ↔ lr)
+      - name: RFC 8277 labelled-unicast interop (lr <-> lr)
         # Architecture smoke test #2: MP-BGP labelled-unicast (AFI=1,
         # SAFI=4) route exchange between two lr-daemons. Exercises the
         # MPLS label-stack path end-to-end. Same script the other
@@ -1243,7 +1243,7 @@ jobs:
         run: ./tests/interop/labeled_unicast.sh
 
   # macOS lr-vs-lr interop + the BSD route(4) backend end-to-end moved
-  # to the nightly workflow (`macos-interop`) — one daily pass covering
+  # to the nightly workflow (`macos-interop`) - one daily pass covering
   # the day's commits instead of a leg on every push, the same trade the
   # IBM Power-Z nightly-native matrix makes.
 
@@ -1251,18 +1251,18 @@ jobs:
   # WSL2 (no distro registered); the bird_wsl.sh script imports an
   # Ubuntu rootfs, installs bird2 inside WSL2, starts BIRD, and runs
   # lr-daemon.exe on the Windows host against it. The TCP path goes
-  # through the WSL2 vEthernet gateway — BIRD inside WSL2 dials the
+  # through the WSL2 vEthernet gateway - BIRD inside WSL2 dials the
   # host's WSL-side vEthernet IP, and the listener port is probed
   # free on the Windows host every run.
   #
   # Windows Defender Firewall drops the inbound SYN from WSL2 to
   # that listener by default, so the script opens (and closes, on
   # every exit path) its own inbound allow rule scoped to the port
-  # it picked — a rule here would be pinned to one fixed port the
+  # it picked - a rule here would be pinned to one fixed port the
   # probing lab no longer uses.
   #
   # The script also runs on Linux (where it uses the host-installed
-  # bird binary via apt-get install bird2 — the existing Linux CI
+  # bird binary via apt-get install bird2 - the existing Linux CI
   # already covers that path through bird.sh, so the WSL2 path is the
   # novel coverage on Windows).
   #
@@ -1271,7 +1271,7 @@ jobs:
   # early `continue-on-error: true` stabilisation period is over. A
   # failure here now means a real interop regression, not runner flake.
   windows-bird-interop:
-    name: Windows BIRD interop (lr ↔ BIRD-in-WSL2)
+    name: Windows BIRD interop (lr <-> BIRD-in-WSL2)
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -1286,7 +1286,7 @@ jobs:
       - name: Build lr-daemon (debug)
         timeout-minutes: 25
         run: cargo build -p lr-cli
-      - name: BIRD-in-WSL2 interop (lr ↔ BIRD 2)
+      - name: BIRD-in-WSL2 interop (lr <-> BIRD 2)
         # The script SKIPs gracefully if WSL2+Ubuntu is unavailable
         # or no host bird binary is on PATH; a real interop failure
         # (no route exchange, session never established) is a hard
@@ -1343,14 +1343,14 @@ jobs:
         # the Babel family, the LDP family, mpls_lsp, the
         # kernel-gated route/srv6 tests) then prints "SKIP:
         # unprivileged user namespaces unavailable" instead of
-        # running — the labs are the point of the job, so lift the
+        # running - the labs are the point of the job, so lift the
         # restriction for the job's lifetime on the disposable
         # runner. Where the knob does not exist (older images,
         # containers, non-Ubuntu) the step is a no-op and the labs'
         # own graceful-skip paths stay as the fallback.
         run: |
           if sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 2>/dev/null; then
-            echo "apparmor_restrict_unprivileged_userns=0 — rootless netns labs enabled"
+            echo "apparmor_restrict_unprivileged_userns=0 - rootless netns labs enabled"
           else
             echo "kernel.apparmor_restrict_unprivileged_userns unavailable; rootless labs fall back to their skip paths"
           fi
@@ -1365,8 +1365,8 @@ jobs:
         # BIRD/FRR config with the exact .lr DSL the converter emits.
         # This is the end-to-end half (the in-crate
         # translate::corpus_tests unit test drives the same converter
-        # functions directly). Pure converter — no reference daemons,
-        # no privileges — so it runs first as a fast regression gate.
+        # functions directly). Pure converter - no reference daemons,
+        # no privileges - so it runs first as a fast regression gate.
         timeout-minutes: 5
         run: ./tests/interop/translate_corpus.sh
       - name: Build the RTR mock cache example
@@ -1378,13 +1378,13 @@ jobs:
       - name: RTR daemon e2e (RFC 8210, lr-daemon [bgp.rpki] x lr-bgp mock cache)
         timeout-minutes: 5
         run: ./tests/interop/rtr_lr.sh
-      - name: Two-daemon interop (librouting ↔ librouting)
+      - name: Two-daemon interop (librouting <-> librouting)
         timeout-minutes: 5
         run: ./tests/interop/two_daemon.sh
-      - name: RFC 8277 labelled-unicast interop (librouting ↔ librouting)
+      - name: RFC 8277 labelled-unicast interop (librouting <-> librouting)
         timeout-minutes: 5
         run: ./tests/interop/labeled_unicast.sh
-      - name: BGP kernel-install interop (learn → install → decide → forward → teardown)
+      - name: BGP kernel-install interop (learn -> install -> decide -> forward -> teardown)
         # The user contract this repo promises: a BGP-learned route is
         # installed into the kernel FIB (proto bgp), the OS lookup uses
         # it, real ICMP packets are delivered through it, and the peer's
@@ -1406,7 +1406,7 @@ jobs:
         # A session over a link-local IPv6 address installs its routes
         # on the session's own link: the decoy interface (smaller
         # ifindex, its own connected fe80::/64) is what the kernel's
-        # scope-less lookup would pick — the NEXTHOP_OIFS pin the
+        # scope-less lookup would pick - the NEXTHOP_OIFS pin the
         # reactor registers is what carries the right egress. Also
         # proves the link-local source bind (the dial's zone derivation)
         # and real delivery through the link-local gateway. Rootless
@@ -1425,7 +1425,7 @@ jobs:
         # The data-plane half of bgp_transit.sh as real root: the
         # runner's sudo writes net.ipv4.ip_forward inside the script's
         # plain net namespace (a rootless user namespace cannot), so
-        # phase 4 genuinely runs — the ICMP echo request is captured on
+        # phase 4 genuinely runs - the ICMP echo request is captured on
         # BOTH of r2's transit interfaces (pcap_sniff.py icmp mode +
         # pcap_icmp_check.py) and the identical (id, seq) pair on ingress
         # and egress is asserted. LR_REQUIRE_FORWARD=1 turns a skip into
@@ -1444,7 +1444,7 @@ jobs:
         # ORF, RFC 8654 Extended Message, RFC 9234 BGP Role, FQDN,
         # BFD Strict-Mode, Software Version, PATHS-LIMIT, Link-Local
         # Next Hop) on a real OPEN and reach Established. Plain TCP on
-        # loopback — no netns, no reference daemon.
+        # loopback - no netns, no reference daemon.
         timeout-minutes: 5
         run: ./tests/interop/bgp_capabilities_smoke.sh
       - name: RFC 8277 BGP-LU -> MPLS dataplane interop (kernel-gated, user namespace)
@@ -1493,7 +1493,7 @@ jobs:
           fi
       - name: Route-table backend kernel tests (Linux netlink, rootless netns)
         # Real-kernel round trips the mock-socket unit tests cannot prove:
-        # blackhole install → delete (the RTN_UNSPEC withdrawal fix — a
+        # blackhole install -> delete (the RTN_UNSPEC withdrawal fix - a
         # delete naming RTN_UNICAST never matched an RTN_BLACKHOLE row on
         # IPv4 and the blackhole stayed in the kernel), idempotent
         # withdrawal (-ESRCH mapped to success), and tagged unicast
@@ -1517,26 +1517,26 @@ jobs:
       - name: OSPF two-daemon interop (raw sockets, user namespace)
         timeout-minutes: 10
         run: ./tests/interop/ospf.sh
-      - name: OSPFv2 crypto-auth e2e (RFC 2328 §D.3 + RFC 5709, two daemons)
+      - name: OSPFv2 crypto-auth e2e (RFC 2328 section D.3 + RFC 5709, two daemons)
         # The only OSPFv2 crypto-authentication end-to-end lab: two lr
         # daemons exchange HMAC-SHA-authenticated Hello/DBD/LSR traffic
         # to Full adjacency with routes propagating, then a restarted
         # peer with a different secret must fail closed. Guards the
         # Figure 18 header field order and the digest-only trailer the
-        # FRR/BIRD wire form defines — a third-party peer reads the
+        # FRR/BIRD wire form defines - a third-party peer reads the
         # Key ID at auth-field byte 2 and the digest at the packet end.
         timeout-minutes: 10
         run: ./tests/interop/ospf_auth.sh
-      - name: OSPF Hello parameter agreement e2e (RFC 2328 §10.5)
+      - name: OSPF Hello parameter agreement e2e (RFC 2328 section 10.5)
         # Mismatched HelloInterval/RouterDeadInterval timers must drop
         # at the receive boundary with a warning naming the mismatch and
-        # no adjacency — the asymmetric-liveness case §10.5 exists to
+        # no adjacency - the asymmetric-liveness case section 10.5 exists to
         # prevent; the same two daemons with matched timers converge on
         # the same wire. Rootless user namespace, two lr daemons.
         timeout-minutes: 10
         run: ./tests/interop/ospf_hello_mismatch.sh
       - name: "OSPF transit forwarding (rootful: ip_forward data plane)"
-        # Phase 4 of ospf.sh as real root — the ip_forward-gated ICMP
+        # Phase 4 of ospf.sh as real root - the ip_forward-gated ICMP
         # transit that rootless namespaces cannot enable. Same
         # LR_REQUIRE_FORWARD contract as the BGP transit step above.
         timeout-minutes: 10
@@ -1546,19 +1546,19 @@ jobs:
       - name: Babel MAC auth e2e (RFC 8967 + RFC 9467, two daemons)
         timeout-minutes: 10
         run: ./tests/interop/babel_auth.sh
-      - name: Babel multi-NIC pattern matching (RFC 8966 §A.2, lr ↔ lr)
+      - name: Babel multi-NIC pattern matching (RFC 8966 section A.2, lr <-> lr)
         timeout-minutes: 10
         run: ./tests/interop/babel_multi_nic.sh
-      - name: Babel multi-session transit + check link (RFC 8966, lr ↔ lr)
+      - name: Babel multi-session transit + check link (RFC 8966, lr <-> lr)
         timeout-minutes: 10
         run: ./tests/interop/babel_multihop.sh
-      - name: Babel manual-path check link (RFC 8966 §A.2, BIRD parity, issue #39)
+      - name: Babel manual-path check link (RFC 8966 section A.2, BIRD parity, issue #39)
         # The manual single-socket path polls its own interface carrier
-        # (BIRD `check link` parity) — a carrier loss withdraws the
-        # learned route within 3 s, not the 30 s §3.2.5 hold floor.
+        # (BIRD `check link` parity) - a carrier loss withdraws the
+        # learned route within 3 s, not the 30 s section 3.2.5 hold floor.
         timeout-minutes: 10
         run: ./tests/interop/babel_manual_check_link.sh
-      - name: Babel v6-only tunnel + extended_next_hop + blackhole (RFC 5549, lr ↔ BIRD, pcap)
+      - name: Babel v6-only tunnel + extended_next_hop + blackhole (RFC 5549, lr <-> BIRD, pcap)
         timeout-minutes: 10
         run: ./tests/interop/babel_v6only_extended.sh
       - name: "Babel dual-stack BIRD interop (full production topology, v4-on-v6, forwarding, BGP-over-Babel, pcap)"
@@ -1581,7 +1581,7 @@ jobs:
         # net with its own id.
         timeout-minutes: 10
         run: ./tests/interop/babel_router_id_e2e.sh
-      - name: Babel multi-packet announcement interop (RFC 8966 §4, lr ↔ BIRD)
+      - name: Babel multi-packet announcement interop (RFC 8966 section 4, lr <-> BIRD)
         # An announcement whose encoded body exceeds one datagram's
         # 1496-octet budget must split across multiple packets (the
         # historical single-frame overflow produced a zero-byte
@@ -1590,7 +1590,7 @@ jobs:
         # wire. Two user namespaces, pcap-analysed.
         timeout-minutes: 10
         run: ./tests/interop/babel_multi_packet_announce.sh
-      - name: Babel wildcard-retraction withdraw-reason e2e (RFC 8966 §4.6.9)
+      - name: Babel wildcard-retraction withdraw-reason e2e (RFC 8966 section 4.6.9)
         # A BIRD peer's wildcard retraction (AE 0, metric 0xFFFF) must
         # log its real reason, not the best-path-displacement fallback
         # string that named an election no single-upstream speaker can
@@ -1598,7 +1598,7 @@ jobs:
         # user namespace.
         timeout-minutes: 10
         run: ./tests/interop/babel_withdraw_reason.sh
-      - name: Babel infeasible-update displacement e2e (RFC 8966 §3.5.2)
+      - name: Babel infeasible-update displacement e2e (RFC 8966 section 3.5.2)
         # An infeasible update (same seqno, worse metric) must never
         # displace a feasible route: the production defect flapped a
         # single-upstream tunnel's routes in an install/withdraw
@@ -1613,36 +1613,36 @@ jobs:
         # UPDATE. Two lr speakers, rootless user namespace.
         timeout-minutes: 10
         run: ./tests/interop/babel_reinstall_churn.sh
-      - name: Babel AckReq answer e2e (RFC 8966 §3.3 / §4.6.3)
+      - name: Babel AckReq answer e2e (RFC 8966 section 3.3 / section 4.6.3)
         # An Acknowledgment Request must be answered with an unicast
         # Acknowledgment TLV echoing the opaque value before the
-        # requested interval elapses — the TLV dispatch previously
+        # requested interval elapses - the TLV dispatch previously
         # had no arm for the AckReq, so no answer was ever sent.
         # One lr speaker + a crafted neighbour, rootless user
         # namespace.
         timeout-minutes: 10
         run: ./tests/interop/babel_ack_answer.sh
-      - name: Babel seqno-request forward e2e (RFC 8966 §3.8.1.2)
+      - name: Babel seqno-request forward e2e (RFC 8966 section 3.8.1.2)
         # A Seqno Request naming a foreign router-id that nothing
         # local can satisfy must be forwarded unicast to the next hop
         # of a route the daemon holds, with the hop count decremented
-        # — the recovery path a restarted peer needs. One lr speaker
+        # - the recovery path a restarted peer needs. One lr speaker
         # with a crafted upstream and a crafted requester, rootless
         # user namespace.
         timeout-minutes: 10
         run: ./tests/interop/babel_seqno_forward.sh
-      - name: Babel unfeasible-update request e2e (RFC 8966 §3.8.2.2)
+      - name: Babel unfeasible-update request e2e (RFC 8966 section 3.8.2.2)
         # An infeasible update must generate a unicast Seqno Request
         # toward the origin through the neighbour that delivered the
-        # claim — the recovery path an origin re-announcing at the
+        # claim - the recovery path an origin re-announcing at the
         # same seqno with a worse metric needs. One lr speaker with a
         # crafted neighbour, rootless user namespace.
         timeout-minutes: 10
         run: ./tests/interop/babel_seqno_request.sh
-      - name: Babel AE boundary e2e (RFC 8966 §4.1.4 / §4.5.2)
+      - name: Babel AE boundary e2e (RFC 8966 section 4.1.4 / section 4.5.2)
         # An Update of an AE the receiver does not apply (AE 3,
         # link-local IPv6, or an unknown AE) must not seed the v6
-        # prefix-compression state — its Prefix flag cannot make a
+        # prefix-compression state - its Prefix flag cannot make a
         # later compressed AE 2 Update expand against its octets and
         # install a prefix the peer never announced. One lr speaker
         # with a crafted neighbour, rootless user namespace.
@@ -1724,10 +1724,10 @@ jobs:
       - name: BGP MD5 auth interop (RFC 2385)
         timeout-minutes: 10
         run: ./tests/interop/md5.sh
-      - name: LDP MD5 session auth interop (RFC 5036 §2.9.2, lr x FRR ldpd)
+      - name: LDP MD5 session auth interop (RFC 5036 section 2.9.2, lr x FRR ldpd)
         timeout-minutes: 10
         run: ./tests/interop/ldp_md5.sh
-      - name: Multi-protocol interop (rc.3, lr --protocol bgp,ospf ↔ BIRD ospf+bgp)
+      - name: Multi-protocol interop (rc.3, lr --protocol bgp,ospf <-> BIRD ospf+bgp)
         timeout-minutes: 10
         run: ./tests/interop/multi_protocol.sh
       - name: Multi-protocol reload interop (SIGHUP applies the engine-owned surfaces)
@@ -1739,92 +1739,92 @@ jobs:
         # namespace, one lr daemon (bgp+ospf).
         timeout-minutes: 10
         run: ./tests/interop/multi_protocol_reload.sh
-      - name: BGP-LS export interop (lr --protocol bgp,ospf --bgp-ls ↔ BIRD)
+      - name: BGP-LS export interop (lr --protocol bgp,ospf --bgp-ls <-> BIRD)
         # RFC 7752 export through a live session: the daemon negotiates
         # the BGP-LS family (AFI=16388, SAFI=71) on OPEN, the OSPF
-        # LSDB → BGP-LS projection republishes on LSDB changes, and
+        # LSDB -> BGP-LS projection republishes on LSDB changes, and
         # BIRD builds the same IGP graph (the Node NLRI for the local
         # router-id) that the daemon holds in its LSDB. BIRD < 2.17
         # (no `bgp_ls` channel) SKIPs cleanly. User namespaces.
         timeout-minutes: 10
         run: ./tests/interop/bgpls_bird.sh
-      - name: BIRD interop (librouting ↔ BIRD)
+      - name: BIRD interop (librouting <-> BIRD)
         timeout-minutes: 10
         run: ./tests/interop/bird.sh
-      - name: OTC interop (RFC 9234, lr role provider ↔ BIRD role customer)
+      - name: OTC interop (RFC 9234, lr role provider <-> BIRD role customer)
         timeout-minutes: 10
         run: ./tests/interop/otc_bird.sh
-      - name: BGP collision-loss backoff interop (RFC 4271 §6.8 churn guard)
+      - name: BGP collision-loss backoff interop (RFC 4271 section 6.8 churn guard)
         timeout-minutes: 5
         run: ./tests/interop/bgp_collision_backoff.sh
-      - name: BGP collision zombie interop (RFC 4271 §6.8, lr restart vs BIRD zombie session)
+      - name: BGP collision zombie interop (RFC 4271 section 6.8, lr restart vs BIRD zombie session)
         timeout-minutes: 8
         run: ./tests/interop/bgp_collision_zombie.sh
       - name: SIGINT shutdown cleanup interop (kernel routes withdrawn, Cease 6/2)
         timeout-minutes: 5
         run: ./tests/interop/bgp_shutdown_cleanup.sh
-      - name: Filter DSL + ROA interop (BIRD 2 filter → lr DSL)
+      - name: Filter DSL + ROA interop (BIRD 2 filter -> lr DSL)
         timeout-minutes: 10
         run: ./tests/interop/filter_dsl_bird.sh
-      - name: BIRD compat interop (lr-daemon runs a BIRD config natively ↔ BIRD)
+      - name: BIRD compat interop (lr-daemon runs a BIRD config natively <-> BIRD)
         timeout-minutes: 10
         run: ./tests/interop/compat_bird.sh
-      - name: FRR compat interop (lr-daemon runs an FRR config natively ↔ bgpd)
+      - name: FRR compat interop (lr-daemon runs an FRR config natively <-> bgpd)
         timeout-minutes: 10
         run: ./tests/interop/compat_frr.sh
-      - name: BIRD IPv6 interop (librouting ↔ BIRD, pure IPv6)
+      - name: BIRD IPv6 interop (librouting <-> BIRD, pure IPv6)
         timeout-minutes: 10
         run: ./tests/interop/bird_ipv6.sh
-      - name: BIRD GTSM interop (librouting ↔ BIRD, RFC 5082)
+      - name: BIRD GTSM interop (librouting <-> BIRD, RFC 5082)
         timeout-minutes: 10
         run: ./tests/interop/bird_gtsm.sh
-      - name: BIRD ENH interop (librouting ↔ BIRD, RFC 5549)
+      - name: BIRD ENH interop (librouting <-> BIRD, RFC 5549)
         timeout-minutes: 10
         run: ./tests/interop/bird_enh.sh
-      - name: BIRD LLGR interop (librouting ↔ BIRD, RFC 9494)
+      - name: BIRD LLGR interop (librouting <-> BIRD, RFC 9494)
         timeout-minutes: 10
         run: ./tests/interop/bird_llgr.sh
-      - name: BFD interop (librouting ↔ BIRD, RFC 5880/5881/5883)
+      - name: BFD interop (librouting <-> BIRD, RFC 5880/5881/5883)
         timeout-minutes: 10
         run: ./tests/interop/bfd_bird.sh
       - name: LDP two-daemon interop (RFC 5036, multicast discovery, user namespace)
         timeout-minutes: 10
         run: ./tests/interop/ldp.sh
-      - name: LDP interop (librouting ↔ FRR ldpd, RFC 5036)
+      - name: LDP interop (librouting <-> FRR ldpd, RFC 5036)
         timeout-minutes: 10
         run: ./tests/interop/ldp_frr.sh
       - name: LDP x FRR dual-stack interop (RFC 7552, zebra + ldpd)
         timeout-minutes: 10
         run: ./tests/interop/ldp_frr_v6.sh
-      - name: LDPoIPv6 GTSM receive-side enforcement (RFC 7552 §9)
+      - name: LDPoIPv6 GTSM receive-side enforcement (RFC 7552 section 9)
         timeout-minutes: 10
         run: ./tests/interop/ldp_v6_gtsm.sh
-      - name: FRR interop (librouting ↔ FRR bgpd)
+      - name: FRR interop (librouting <-> FRR bgpd)
         timeout-minutes: 10
         run: ./tests/interop/frr.sh
-      - name: Redistribution interop (BGP↔OSPF pipes ↔ BIRD 2, ROADMAP-v3 D4.5)
+      - name: Redistribution interop (BGP<->OSPF pipes <-> BIRD 2, ROADMAP-v3 D4.5)
         timeout-minutes: 10
         run: ./tests/interop/redistribute_bird.sh
-      - name: Aggregation interop (RFC 4271 9.2.2.2 ↔ BIRD 2, ROADMAP-v3 D4.5)
+      - name: Aggregation interop (RFC 4271 9.2.2.2 <-> BIRD 2, ROADMAP-v3 D4.5)
         timeout-minutes: 10
         run: ./tests/interop/aggregate_bird.sh
-      - name: Route flap damping interop (RFC 2439 ↔ FRR bgpd, ROADMAP-v3 D4.5)
+      - name: Route flap damping interop (RFC 2439 <-> FRR bgpd, ROADMAP-v3 D4.5)
         timeout-minutes: 10
         run: ./tests/interop/damping_frr.sh
-      - name: RFC 8212 interop (default eBGP policy ↔ BIRD 2, ROADMAP-v3 D10.6)
+      - name: RFC 8212 interop (default eBGP policy <-> BIRD 2, ROADMAP-v3 D10.6)
         timeout-minutes: 10
         run: ./tests/interop/rfc8212_bird.sh
-      - name: RFC 8212 interop (default eBGP policy ↔ FRR bgpd, ROADMAP-v3 D10.6)
+      - name: RFC 8212 interop (default eBGP policy <-> FRR bgpd, ROADMAP-v3 D10.6)
         timeout-minutes: 10
         run: ./tests/interop/rfc8212_frr.sh
       - name: YANG surface gate (RFC 9647 + RFC 8177, libyang when present)
         timeout-minutes: 10
         run: ./tests/interop/yang.sh
       # W6.3 exchange-plane exit criteria (docs/research/EXCHANGE-PLANE.md
-      # §10): rebuild the daemon with the feature, then
+      # section 10): rebuild the daemon with the feature, then
       #   - the W5.3 parity harness (flag off) must stay byte-identical,
       #   - a plane-enabled daemon must peer with plain BIRD unchanged
-      #     (the RFC 5492 §3 fallback gate). The flag-off interop steps
+      #     (the RFC 5492 section 3 fallback gate). The flag-off interop steps
       #     above were run against the plain build; the loopback e2e
       #     with the flag on lives in crates/lr-cli/tests (rust-tests).
       - name: Rebuild lr-daemon with the exchange-plane feature
@@ -1833,7 +1833,7 @@ jobs:
       - name: Wire-level parity gate with the exchange-plane build (flag off)
         timeout-minutes: 10
         run: ./tests/interop/parity.sh
-      - name: Exchange-plane fallback gate (plane on ↔ plain BIRD 2)
+      - name: Exchange-plane fallback gate (plane on <-> plain BIRD 2)
         timeout-minutes: 10
         run: ./tests/interop/exchange_plane.sh
 

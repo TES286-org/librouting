@@ -1,11 +1,11 @@
-//! BGP RTR client FFI — `lr_rtr_client_*`.
+//! BGP RTR client FFI - `lr_rtr_client_*`.
 //!
 //! Mirrors the public Rust API of `lr_bgp::rtr::client::{RtrClient,
 //! ClientStep, RoaDelta}` so an embedder can drive the RPKI-Router
-//! protocol state machine (RFC 8210 §6-§8) without going through
+//! protocol state machine (RFC 8210 sections 6-8) without going through
 //! the daemon's `DefaultRouter`. The state machine owns the
 //! protocol: `on_connect` returns the initial query, `on_pdu`
-//! advances per received PDU, `poll` advances per the §6 timing.
+//! advances per received PDU, `poll` advances per the section 6 timing.
 //!
 //! `on_pdu` requires a decoded `RtrPdu`; the PDU codec is currently
 //! only exposed via the codec module's `lr_bgp_decode` /
@@ -22,11 +22,11 @@
 //! deltas/logs arrays to be reclaimed at process exit, but the
 //! helper is the canonical path).
 //!
-//! # RFC 8210 §5.10 / §5.11 attestation surfaces
+//! # RFC 8210 section 5.10 / section 5.11 attestation surfaces
 //!
 //! The Rust `ClientStep` carries `router_key_deltas` (BGPsec Router
-//! Key attestation, RFC 8210 §5.10) and `aspa_deltas` (ASPA
-//! provider-set attestation, §5.11) alongside the ROA deltas. The
+//! Key attestation, RFC 8210 section 5.10) and `aspa_deltas` (ASPA
+//! provider-set attestation, section 5.11) alongside the ROA deltas. The
 //! C `lr_rtr_client_step_t` mirrors both: each delta array is a flat
 //! `lr_router_key_delta_t` / `lr_aspa_delta_t` array the embedder
 //! walks with [`lr_rtr_client_step_router_key_delta_at`] /
@@ -89,38 +89,38 @@ unsafe fn borrow_client_mut(c: lr_rtr_client_t) -> Option<&'static mut RtrClient
 }
 
 // ============================================================================
-// RFC 8210 §5.10 / §5.11 typed delta surfaces
+// RFC 8210 section 5.10 / section 5.11 typed delta surfaces
 // ----------------------------------------------------------------------------
 // The Rust `ClientStep` carries `router_key_deltas` (BGPsec Router Key
-// attestation, §5.10) and `aspa_deltas` (ASPA provider-set attestation,
-// §5.11) alongside the ROA deltas. The C ABI mirrors both as flat arrays
+// attestation, section 5.10) and `aspa_deltas` (ASPA provider-set attestation,
+// section 5.11) alongside the ROA deltas. The C ABI mirrors both as flat arrays
 // of [`lr_router_key_delta_t`] / [`lr_aspa_delta_t`] the embedder walks
 // with [`lr_rtr_client_step_router_key_delta_at`] /
 // [`lr_rtr_client_step_aspa_delta_at`]. The variable-length payloads
 // (the Router Key `subject_public_key_info` byte string and the ASPA
 // `providers` ASN array) are heap-allocated by the FFI and owned by the
-// step — the pointers stay valid until [`lr_rtr_client_step_free`] runs.
+// step - the pointers stay valid until [`lr_rtr_client_step_free`] runs.
 // ============================================================================
 
-/// One BGPsec Router Key entry (RFC 8210 §5.10) — the cache's
+/// One BGPsec Router Key entry (RFC 8210 section 5.10) - the cache's
 /// attestation for one `(ski, asn)` pair.
 ///
-/// The wire identity is `(ski, asn)` (RFC 8210 §5.10 scopes a key by
+/// The wire identity is `(ski, asn)` (RFC 8210 section 5.10 scopes a key by
 /// that pair); the `subject_public_key_info` is the full DER
 /// `subjectPublicKeyInfo` blob the cache vouches for. The SPKI is
 /// variable-length; the FFI heap-allocates one buffer per delta and
 /// carries the pointer + length inline. The pointer is owned by the
-/// step that produced the delta — the embedder must NOT free it; the
+/// step that produced the delta - the embedder must NOT free it; the
 /// step's [`lr_rtr_client_step_free`] call reclaims every SPKI buffer
 /// in one pass.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct lr_router_key_entry_t {
-    /// RFC 8210 §5.10: the 20-byte SHA-1 hash of the SPKI. The cache
+    /// RFC 8210 section 5.10: the 20-byte SHA-1 hash of the SPKI. The cache
     /// identifies the key by this hash; the client treats it as the
     /// primary identity inside one ASN.
     pub ski: [u8; 20],
-    /// The AS number the router key is valid for. §5.10 scopes a key
+    /// The AS number the router key is valid for. section 5.10 scopes a key
     /// by `(ski, asn)`; two keys with the same SKI for different ASNs
     /// are distinct records.
     pub asn: u32,
@@ -136,10 +136,10 @@ pub struct lr_router_key_entry_t {
     pub subject_public_key_info_len: usize,
 }
 
-/// One Router Key delta at a completed sync (RFC 8210 §5.10):
+/// One Router Key delta at a completed sync (RFC 8210 section 5.10):
 /// `announce != 0` adds the entry to the authoritative set,
 /// `announce == 0` removes it. Mirrors [`lr_roa_delta_t`] for the
-/// §5.10 Router Key PDU.
+/// section 5.10 Router Key PDU.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct lr_router_key_delta_t {
@@ -149,16 +149,16 @@ pub struct lr_router_key_delta_t {
     pub entry: lr_router_key_entry_t,
 }
 
-/// One ASPA record (RFC 8210 §5.11, SIDROPS ASPA profile) — the
+/// One ASPA record (RFC 8210 section 5.11, SIDROPS ASPA profile) - the
 /// cache's attestation for one customer ASN's provider set.
 ///
-/// The wire identity is `customer_asn` (§5.11: "A withdrawal deletes
+/// The wire identity is `customer_asn` (section 5.11: "A withdrawal deletes
 /// the entire ASPA object for the customer ASN"); the `providers`
 /// array carries the provider ASNs the cache attests, in ascending
 /// order (the Rust side canonicalises to a `BTreeSet<u32>` so two
 /// announcements with the same providers in different wire order
 /// compare equal). The providers array is heap-allocated and owned
-/// by the step that produced the delta — the embedder must NOT free
+/// by the step that produced the delta - the embedder must NOT free
 /// it; the step's [`lr_rtr_client_step_free`] call reclaims every
 /// providers buffer in one pass.
 #[repr(C)]
@@ -171,16 +171,16 @@ pub struct lr_aspa_entry_t {
     /// the step that produced the delta; valid until
     /// [`lr_rtr_client_step_free`] runs. NULL when
     /// `provider_count == 0` (an empty provider set is wire-valid as
-    /// "the customer is not a provider of any AS" per §5.11).
+    /// "the customer is not a provider of any AS" per section 5.11).
     pub providers: *mut u32,
     /// Number of providers in the `providers` array.
     pub provider_count: usize,
 }
 
-/// One ASPA delta at a completed sync (RFC 8210 §5.11):
+/// One ASPA delta at a completed sync (RFC 8210 section 5.11):
 /// `announce != 0` adds the entry to the authoritative set,
 /// `announce == 0` removes it. Mirrors [`lr_roa_delta_t`] for the
-/// §5.11 ASPA PDU.
+/// section 5.11 ASPA PDU.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct lr_aspa_delta_t {
@@ -197,12 +197,12 @@ unsafe fn unbox_client(c: lr_rtr_client_t) -> Option<Box<RtrClient>> {
     Some(unsafe { Box::from_raw(c as *mut RtrClient) })
 }
 
-/// One `ClientStep` projection — what the embedder should do after
+/// One `ClientStep` projection - what the embedder should do after
 /// one protocol step. The `send_bytes` field carries the wire bytes
 /// to transmit (NULL `lr_bytes_t` when empty); `roa_deltas` carries
 /// the atomic ROA deltas at End of Data; `router_key_deltas` carries
-/// the RFC 8210 §5.10 BGPsec Router Key attestation; `aspa_deltas`
-/// carries the §5.11 ASPA provider-set attestation; `logs` carries
+/// the RFC 8210 section 5.10 BGPsec Router Key attestation; `aspa_deltas`
+/// carries the section 5.11 ASPA provider-set attestation; `logs` carries
 /// the diagnostic log lines the state machine produced; the boolean
 /// flags surface `synced` / `drop` / `expired`.
 ///
@@ -214,13 +214,13 @@ unsafe fn unbox_client(c: lr_rtr_client_t) -> Option<Box<RtrClient>> {
 /// [`lr_rtr_client_step_roa_delta_at`],
 /// [`lr_rtr_client_step_router_key_delta_at`],
 /// [`lr_rtr_client_step_aspa_delta_at`] and
-/// [`lr_rtr_client_step_log_at`] borrow the arrays in place — they
+/// [`lr_rtr_client_step_log_at`] borrow the arrays in place - they
 /// do not allocate, and the arrays they read from stay owned by the
 /// step until [`lr_rtr_client_step_free`] runs.
 #[repr(C)]
 pub struct lr_rtr_client_step_t {
     /// Wire bytes to transmit (zero or more complete PDUs). NULL
-    /// `ptr` means empty — caller must call [`crate::bytes::lr_bytes_free`]
+    /// `ptr` means empty - caller must call [`crate::bytes::lr_bytes_free`]
     /// (or [`lr_rtr_client_step_free`]) to release.
     pub send_bytes: lr_bytes_t,
     /// 1 when this step completed a sync (End of Data processed).
@@ -228,7 +228,7 @@ pub struct lr_rtr_client_step_t {
     /// 1 when the transport connection should be closed.
     pub drop: u8,
     /// 1 when the last synced data exceeded its expire interval
-    /// without a successful poll (§6) — validation on it must stop.
+    /// without a successful poll (section 6) - validation on it must stop.
     pub expired: u8,
     /// Number of ROA deltas in this step (zero unless `synced`).
     pub roa_delta_count: usize,
@@ -244,9 +244,9 @@ pub struct lr_rtr_client_step_t {
     /// [`lr_rtr_client_step_free`].
     pub logs: *mut *mut c_char,
     /// Number of BGPsec Router Key deltas in this step (RFC 8210
-    /// §5.10 — zero unless `synced`, always zero for v0 caches).
+    /// section 5.10 - zero unless `synced`, always zero for v0 caches).
     pub router_key_delta_count: usize,
-    /// Number of ASPA deltas in this step (RFC 8210 §5.11 — zero
+    /// Number of ASPA deltas in this step (RFC 8210 section 5.11 - zero
     /// unless `synced`, always zero for v0/v1 caches).
     pub aspa_delta_count: usize,
     /// Owned flat array of `router_key_delta_count`
@@ -284,7 +284,7 @@ impl Default for lr_rtr_client_step_t {
     }
 }
 
-/// Construct a fresh `RtrClient` (RFC 8210 §8.1 cold start — no
+/// Construct a fresh `RtrClient` (RFC 8210 section 8.1 cold start - no
 /// session memory, protocol version starts at RTR_VERSION_MAX).
 #[no_mangle]
 pub extern "C" fn lr_rtr_client_new() -> lr_rtr_client_t {
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn lr_rtr_client_free(c: lr_rtr_client_t) {
     )
 }
 
-/// The protocol version currently spoken (post-§7 downgrade).
+/// The protocol version currently spoken (post-section 7 downgrade).
 /// Returns 0 on a NULL handle.
 ///
 /// # Safety
@@ -378,7 +378,7 @@ pub unsafe extern "C" fn lr_rtr_client_serial(c: lr_rtr_client_t, out_serial: *m
 /// The current phase name (diagnostics: "awaiting-reset",
 /// "awaiting-serial", "receiving", "synced"). Writes a NUL-terminated
 /// string to `out_buf` (capacity `cap`); returns the length needed
-/// (excluding NUL) — call with `cap=0` to size.
+/// (excluding NUL) - call with `cap=0` to size.
 ///
 /// # Safety
 /// `c` must be a valid RtrClient handle. `out_buf` must point to
@@ -410,7 +410,7 @@ pub unsafe extern "C" fn lr_rtr_client_phase_name(
     )
 }
 
-/// The §6 timing intervals in effect (refresh, retry, expire —
+/// The section 6 timing intervals in effect (refresh, retry, expire -
 /// seconds). Writes to the three out-pointers. Returns 0 on success,
 /// `LR_ERR_NULL` on a NULL client or NULL out-pointers.
 ///
@@ -444,10 +444,10 @@ pub unsafe extern "C" fn lr_rtr_client_intervals(
     )
 }
 
-/// Override the initial §6 intervals (refresh, retry, expire —
+/// Override the initial section 6 intervals (refresh, retry, expire -
 /// seconds). The embedder calls this once at construction from its
 /// configuration; a v1+ cache replaces all three from every
-/// End-of-Data PDU (§6), so this only shapes the behaviour before
+/// End-of-Data PDU (section 6), so this only shapes the behaviour before
 /// the first End of Data and for v0 caches.
 ///
 /// # Safety
@@ -471,7 +471,7 @@ pub unsafe extern "C" fn lr_rtr_client_set_intervals(
     )
 }
 
-/// Bytes to transmit when the transport comes up (§8.1): a Serial
+/// Bytes to transmit when the transport comes up (section 8.1): a Serial
 /// Query when the client remembers an unexpired session, a Reset
 /// Query otherwise. Writes the wire bytes to `*out`.
 ///
@@ -496,7 +496,7 @@ pub unsafe extern "C" fn lr_rtr_client_on_connect(c: lr_rtr_client_t, out: *mut 
     )
 }
 
-/// Run the §6 timing rules at `now_ms`. Returns the `ClientStep`
+/// Run the section 6 timing rules at `now_ms`. Returns the `ClientStep`
 /// projection: refresh polls while synced, data-expiry reporting
 /// once the expire interval passes without a successful sync.
 ///
@@ -531,7 +531,7 @@ pub unsafe extern "C" fn lr_rtr_client_poll(
 
 /// Decode one RTR PDU from `data` and feed it to the client.
 /// Returns the `ClientStep` projection. This is the receive-side
-/// entry point for the RTR protocol (RFC 8210 §5/§8.2).
+/// entry point for the RTR protocol (RFC 8210 section 5/section 8.2).
 ///
 /// # Safety
 /// `c` must be a valid RtrClient handle. `data` must point to `len`
@@ -736,8 +736,8 @@ fn step_to_c(step: ClientStep) -> lr_rtr_client_step_t {
 
 /// Project one Rust `RouterKeyEntry` into the C ABI shape. The
 /// SPKI bytes are heap-allocated (cloned into a `Box<[u8]>` the C
-/// struct owns through a raw pointer); the caller — the step's
-/// free path — reclaims them by reconstructing the `Box<[u8]>` from
+/// struct owns through a raw pointer); the caller - the step's
+/// free path - reclaims them by reconstructing the `Box<[u8]>` from
 /// `slice_from_raw_parts_mut(ptr, len)` and dropping it.
 fn router_key_entry_to_c(e: &RouterKeyEntry) -> lr_router_key_entry_t {
     let spki_len = e.subject_public_key_info.len();
@@ -755,7 +755,7 @@ fn router_key_entry_to_c(e: &RouterKeyEntry) -> lr_router_key_entry_t {
     }
 }
 
-/// Project one Rust `RouterKeyDelta` into the C ABI shape — a thin
+/// Project one Rust `RouterKeyDelta` into the C ABI shape - a thin
 /// wrapper around [`router_key_entry_to_c`] that copies the
 /// `announce` flag.
 fn router_key_delta_to_c(d: &RouterKeyDelta) -> lr_router_key_delta_t {
@@ -769,7 +769,7 @@ fn router_key_delta_to_c(d: &RouterKeyDelta) -> lr_router_key_delta_t {
 /// ASNs are heap-allocated as a `Box<[u32]>` in ascending order
 /// (the `BTreeSet<u32>`'s natural iteration order, so two PDUs that
 /// list the same providers in different wire order project to the
-/// same C array — matching the Rust `PartialEq` shape that
+/// same C array - matching the Rust `PartialEq` shape that
 /// collapses onto `customer_asn`).
 fn aspa_entry_to_c(e: &AspaEntry) -> lr_aspa_entry_t {
     let provider_count = e.providers.len();
@@ -791,7 +791,7 @@ fn aspa_entry_to_c(e: &AspaEntry) -> lr_aspa_entry_t {
     }
 }
 
-/// Project one Rust `AspaDelta` into the C ABI shape — a thin
+/// Project one Rust `AspaDelta` into the C ABI shape - a thin
 /// wrapper around [`aspa_entry_to_c`] that copies the `announce`
 /// flag.
 fn aspa_delta_to_c(d: &AspaDelta) -> lr_aspa_delta_t {
@@ -831,9 +831,9 @@ pub unsafe extern "C" fn lr_rtr_client_step_roa_delta_at(
     )
 }
 
-/// Reclaim one BGPsec Router Key delta by index (RFC 8210 §5.10).
+/// Reclaim one BGPsec Router Key delta by index (RFC 8210 section 5.10).
 /// Copies the value into `*out`. The SPKI bytes stay owned by the
-/// step — `out->entry.subject_public_key_info` points into the
+/// step - `out->entry.subject_public_key_info` points into the
 /// step's heap allocation and stays valid until
 /// [`lr_rtr_client_step_free`] runs; the caller must NOT free the
 /// pointer.
@@ -870,9 +870,9 @@ pub unsafe extern "C" fn lr_rtr_client_step_router_key_delta_at(
     )
 }
 
-/// Reclaim one ASPA delta by index (RFC 8210 §5.11). Copies the
+/// Reclaim one ASPA delta by index (RFC 8210 section 5.11). Copies the
 /// value into `*out`. The provider ASN array stays owned by the
-/// step — `out->entry.providers` points into the step's heap
+/// step - `out->entry.providers` points into the step's heap
 /// allocation and stays valid until [`lr_rtr_client_step_free`]
 /// runs; the caller must NOT free the pointer.
 ///
@@ -908,7 +908,7 @@ pub unsafe extern "C" fn lr_rtr_client_step_aspa_delta_at(
 }
 
 /// Read one log line by index into `out_buf` (NUL-terminated).
-/// Returns the length needed (excluding the NUL) — call with
+/// Returns the length needed (excluding the NUL) - call with
 /// `cap=0` to size. `0` is also returned on a NULL `step` or
 /// out-of-bounds index (callers must check `log_count` first
 /// when they need to disambiguate).
@@ -960,7 +960,7 @@ pub unsafe extern "C" fn lr_rtr_client_step_log_at(
 /// `aspa_deltas` array (including every providers buffer inside
 /// each entry), and the `logs` array (including every C string
 /// inside it). Safe to call with NULL. After this returns, the
-/// step's pointer fields are NULL and the counts are zero — the
+/// step's pointer fields are NULL and the counts are zero - the
 /// embedder may let the step go out of scope without further
 /// cleanup.
 ///
@@ -977,9 +977,9 @@ pub unsafe extern "C" fn lr_rtr_client_step_free(step: *mut lr_rtr_client_step_t
                 return;
             }
             let s = &mut *step;
-            // send_bytes — always reclaim through the bytes surface.
+            // send_bytes - always reclaim through the bytes surface.
             crate::bytes::lr_bytes_free(&raw mut s.send_bytes);
-            // roa_deltas — reconstruct the boxed slice from the
+            // roa_deltas - reconstruct the boxed slice from the
             // thin pointer + count, then drop it.
             if !s.roa_deltas.is_null() && s.roa_delta_count > 0 {
                 let slice_ptr = std::ptr::slice_from_raw_parts_mut(s.roa_deltas, s.roa_delta_count);
@@ -988,7 +988,7 @@ pub unsafe extern "C" fn lr_rtr_client_step_free(step: *mut lr_rtr_client_step_t
             }
             s.roa_deltas = std::ptr::null_mut();
             s.roa_delta_count = 0;
-            // router_key_deltas — drop every entry's SPKI buffer
+            // router_key_deltas - drop every entry's SPKI buffer
             // first, then drop the array. The SPKI buffer is a
             // `Box<[u8]>` reconstructed from `(ptr, len)`; a NULL
             // pointer with `len == 0` was never allocated and is
@@ -1015,7 +1015,7 @@ pub unsafe extern "C" fn lr_rtr_client_step_free(step: *mut lr_rtr_client_step_t
             }
             s.router_key_deltas = std::ptr::null_mut();
             s.router_key_delta_count = 0;
-            // aspa_deltas — drop every entry's providers buffer
+            // aspa_deltas - drop every entry's providers buffer
             // first, then drop the array. The providers buffer is a
             // `Box<[u32]>` reconstructed from `(ptr, count)`; a NULL
             // pointer with `count == 0` was never allocated and is
@@ -1038,7 +1038,7 @@ pub unsafe extern "C" fn lr_rtr_client_step_free(step: *mut lr_rtr_client_step_t
             }
             s.aspa_deltas = std::ptr::null_mut();
             s.aspa_delta_count = 0;
-            // logs — drop every CString, then drop the array.
+            // logs - drop every CString, then drop the array.
             if !s.logs.is_null() && s.log_count > 0 {
                 let slice_ptr = std::ptr::slice_from_raw_parts_mut(s.logs, s.log_count);
                 let boxed: Box<[*mut c_char]> = Box::from_raw(slice_ptr);
@@ -1130,7 +1130,7 @@ mod tests {
     #[test]
     fn ffi_rtr_client_on_connect_emits_reset_query() {
         // A fresh client (no session) emits a Reset Query on connect.
-        // The Reset Query is a 8-byte PDU (RFC 8210 §5.3).
+        // The Reset Query is a 8-byte PDU (RFC 8210 section 5.3).
         let c = lr_rtr_client_new();
         let mut out = lr_bytes_t {
             ptr: std::ptr::null_mut(),
@@ -1142,7 +1142,7 @@ mod tests {
         let bytes = unsafe { bytes_to_vec(&mut out) };
         assert_eq!(bytes.len(), 8);
         // Reset Query PDU: version(1) + type(1) + zero(2) + length(4).
-        // Type byte is at offset 1 — value 2 (RtrPduType::ResetQuery).
+        // Type byte is at offset 1 - value 2 (RtrPduType::ResetQuery).
         assert_eq!(bytes[1], 2);
         unsafe { lr_rtr_client_free(c) };
     }
@@ -1177,7 +1177,7 @@ mod tests {
         // send_bytes is empty (length 0; the ptr may be the Vec's
         // dangling pointer for an empty Vec, so check len not ptr).
         assert_eq!(step.send_bytes.len, 0);
-        // The caller is responsible for freeing — even an empty
+        // The caller is responsible for freeing - even an empty
         // bytes handle must go through lr_bytes_free. The helper
         // also clears the deltas/logs arrays.
         unsafe { lr_rtr_client_step_free(&raw mut step) };
@@ -1190,7 +1190,7 @@ mod tests {
     /// Drive one full sync via `lr_rtr_client_on_pdu_raw` and confirm
     /// the step's `roa_deltas` array surfaces every record the cache
     /// announced. End-of-Data with session 0x00ff / serial 5 carries
-    /// two announced IPv4 Prefix PDUs (RFC 8210 §5.6 / §5.7).
+    /// two announced IPv4 Prefix PDUs (RFC 8210 section 5.6 / section 5.7).
     #[test]
     fn ffi_rtr_client_step_roa_deltas_after_full_sync() {
         use lr_bgp::rtr::pdu::{encode_vec, RtrPdu, RTR_VERSION_1};
@@ -1229,9 +1229,9 @@ mod tests {
             unsafe { lr_rtr_client_step_free(&raw mut step) };
         }
 
-        // 3) Feed End-of-Data — the step the FFI surface returns now
+        // 3) Feed End-of-Data - the step the FFI surface returns now
         // carries the two ROA deltas. `diff_records` iterates a
-        // HashSet, so the order is not guaranteed — collect both
+        // HashSet, so the order is not guaranteed - collect both
         // and check the entries are the two we announced (in any
         // order).
         let eod = RtrPdu::EndOfData {
@@ -1340,7 +1340,7 @@ mod tests {
     }
 
     /// End-of-Data after a v2 sync that announced one BGPsec Router
-    /// Key (RFC 8210 §5.10) and one ASPA record (§5.11) surfaces
+    /// Key (RFC 8210 section 5.10) and one ASPA record (section 5.11) surfaces
     /// those two attestation classes through the new FFI arrays
     /// `router_key_deltas` and `aspa_deltas`. The test pins the
     /// end-to-end shape: the step's counts, the accessor round-trip
@@ -1349,7 +1349,7 @@ mod tests {
     /// state.
     ///
     /// The test uses the Rust PDU encoder (`encode_vec`) to produce
-    /// the wire bytes — the C ABI does not yet expose a per-PDU
+    /// the wire bytes - the C ABI does not yet expose a per-PDU
     /// encoder, so the C harness can only exercise the empty-step
     /// path; this is the full-wire gate.
     #[test]
@@ -1357,7 +1357,7 @@ mod tests {
         use lr_bgp::rtr::pdu::{encode_vec, RtrPdu, RTR_VERSION_2};
         let c = lr_rtr_client_new();
 
-        // 1) Cache Response (v2 — both Router Key and ASPA are v2+).
+        // 1) Cache Response (v2 - both Router Key and ASPA are v2+).
         let cr = RtrPdu::CacheResponse { session_id: 0x0102 };
         let wire_cr = encode_vec(&cr, RTR_VERSION_2);
         let mut step = lr_rtr_client_step_t::default();
@@ -1369,8 +1369,8 @@ mod tests {
         assert_eq!(step.aspa_delta_count, 0);
         unsafe { lr_rtr_client_step_free(&raw mut step) };
 
-        // 2) One Router Key PDU (RFC 8210 §5.10). The SPKI is a
-        // hand-rolled DER-ish blob — the FFI does not parse it, so
+        // 2) One Router Key PDU (RFC 8210 section 5.10). The SPKI is a
+        // hand-rolled DER-ish blob - the FFI does not parse it, so
         // any non-empty byte string round-trips.
         let ski = [
             0x01u8, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab,
@@ -1398,8 +1398,8 @@ mod tests {
         );
         unsafe { lr_rtr_client_step_free(&raw mut step) };
 
-        // 3) One ASPA PDU (RFC 8210 §5.11). The provider set is
-        // canonicalised by the client — feed them out of order so
+        // 3) One ASPA PDU (RFC 8210 section 5.11). The provider set is
+        // canonicalised by the client - feed them out of order so
         // the test pins the ascending-order projection.
         let aspa = RtrPdu::Aspa {
             announce: true,
@@ -1414,7 +1414,7 @@ mod tests {
         assert_eq!(step.aspa_delta_count, 0, "ASPA PDU does not sync alone");
         unsafe { lr_rtr_client_step_free(&raw mut step) };
 
-        // 4) End-of-Data — the step the FFI surface returns now
+        // 4) End-of-Data - the step the FFI surface returns now
         // carries the Router Key delta and the ASPA delta.
         let eod = RtrPdu::EndOfData {
             session_id: 0x0102,
@@ -1528,10 +1528,10 @@ mod tests {
         unsafe { lr_rtr_client_free(c) };
     }
 
-    /// An ASPA announcement with an empty provider set (RFC 8210 §5.11
+    /// An ASPA announcement with an empty provider set (RFC 8210 section 5.11
     /// permits it: "the customer is not a provider of any AS") and a
     /// Router Key announcement with an empty SPKI both round-trip with
-    /// NULL pointers and zero counts on the entry — the FFI must not
+    /// NULL pointers and zero counts on the entry - the FFI must not
     /// crash dereferencing a NULL `subject_public_key_info` or
     /// `providers` pointer.
     #[test]
@@ -1575,7 +1575,7 @@ mod tests {
         assert_eq!(rc, 0);
         unsafe { lr_rtr_client_step_free(&raw mut step) };
 
-        // End-of-Data — the step's arrays carry both deltas; the
+        // End-of-Data - the step's arrays carry both deltas; the
         // FFI must surface NULL pointers + zero lengths for the
         // empty payloads without crashing.
         let eod = RtrPdu::EndOfData {

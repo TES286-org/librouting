@@ -1,4 +1,4 @@
-// BFD Control packet wire codec (RFC 5880 §4.1).
+// BFD Control packet wire codec (RFC 5880 section 4.1).
 //
 // Mirrors the C ABI surface lr_bfd_* in lr_ffi.h. Resource cleanup is
 // garbage-collected via runtime.SetFinalizer, matching the rest of
@@ -21,7 +21,7 @@ import (
 	"unsafe"
 )
 
-// BFD state constants (RFC 5880 §6.1).
+// BFD state constants (RFC 5880 section 6.1).
 const (
 	BFDStateAdminDown = C.LR_BFD_STATE_ADMIN_DOWN
 	BFDStateDown      = C.LR_BFD_STATE_DOWN
@@ -29,7 +29,7 @@ const (
 	BFDStateUp        = C.LR_BFD_STATE_UP
 )
 
-// BFD diagnostic constants (RFC 5880 §A.1).
+// BFD diagnostic constants (RFC 5880 section A.1).
 const (
 	BFDDiagNone             = C.LR_BFD_DIAG_NONE
 	BFDDiagCtrlExpired      = C.LR_BFD_DIAG_CTRL_EXPIRED
@@ -76,7 +76,7 @@ func (p *BfdPacket) Free() {
 	p.destroy()
 }
 
-// Version reads the BFD version (always 1 per RFC 5880 §4.1).
+// Version reads the BFD version (always 1 per RFC 5880 section 4.1).
 func (p *BfdPacket) Version() uint8 {
 	return uint8(C.lr_bfd_packet_version(p.ptr))
 }
@@ -241,10 +241,10 @@ func DecodeBfdPacket(data []byte) (*BfdPacket, error) {
 	return pkt, nil
 }
 
-// ---- BfdPacket auth integration (RFC 5880 §4.1 A bit) ----
+// ---- BfdPacket auth integration (RFC 5880 section 4.1 A bit) ----
 
 // SetAuth installs (or replaces) the Authentication Section on the
-// packet. The section handle is *consumed* — the boxed AuthSection
+// packet. The section handle is *consumed* - the boxed AuthSection
 // is moved into the packet, so the caller must NOT call Free() on
 // the same BfdAuthSection afterwards. Pass nil to clear the auth
 // field.
@@ -262,14 +262,14 @@ func (p *BfdPacket) SetAuth(section *BfdAuthSection) error {
 }
 
 // AuthPresent reports whether the packet carries an Authentication
-// Section (RFC 5880 §4.1 A bit).
+// Section (RFC 5880 section 4.1 A bit).
 func (p *BfdPacket) AuthPresent() bool {
 	return C.lr_bfd_packet_auth_present(p.ptr) != 0
 }
 
 // Auth reads a *copy* of the packet's Authentication Section. Returns
 // nil when the packet has no auth section. The returned BfdAuthSection
-// is owned by the caller — Free() it (or let the finalizer pick it
+// is owned by the caller - Free() it (or let the finalizer pick it
 // up).
 func (p *BfdPacket) Auth() (*BfdAuthSection, error) {
 	var raw C.lr_bfd_auth_section_t
@@ -285,7 +285,7 @@ func (p *BfdPacket) Auth() (*BfdAuthSection, error) {
 	return s, nil
 }
 
-// ---- BFD AuthType constants (RFC 5880 §8 IANA registry) ----
+// ---- BFD AuthType constants (RFC 5880 section 8 IANA registry) ----
 
 const (
 	BFDAuthTypeSimplePassword      = C.LR_BFD_AUTH_TYPE_SIMPLE_PASSWORD
@@ -303,11 +303,10 @@ const (
 	BFDAuthAlgoMeticulousKeyedSha1 = C.LR_BFD_AUTH_ALGO_METICULOUS_KEYED_SHA1
 )
 
-// BFDAuthTypeExpectedDigestLen returns the expected digest length for
-// the keyed-hash auth types (RFC 5880 §4.3 / §4.4): 16 for the MD5
-// variants, 20 for the SHA1 variants. Returns -1 for Simple Password
-// (variable length) and unknown types (no fixed length to validate
-// against).
+// BFDAuthTypeExpectedDigestLen returns the expected digest length for the
+// keyed-hash auth types (RFC 5880 section 4.3 / section 4.4): 16 for the MD5
+// variants, 20 for the SHA1 variants. Returns -1 for Simple Password (variable
+// length) and unknown types (no fixed length to validate against).
 func BFDAuthTypeExpectedDigestLen(authType uint8) int {
 	return int(C.lr_bfd_auth_type_expected_digest_len(C.uint8_t(authType)))
 }
@@ -327,7 +326,7 @@ func BFDAuthTypeIsMeticulous(authType uint8) bool {
 
 // ---- BfdAuthKey ----
 
-// BfdAuthKey is an owned handle to one BFD AuthKey (RFC 5880 §4.2) —
+// BfdAuthKey is an owned handle to one BFD AuthKey (RFC 5880 section 4.2) -
 // the per-key shared secret + key id pair.
 type BfdAuthKey struct {
 	ptr C.lr_bfd_auth_key_t
@@ -363,7 +362,7 @@ func NewBfdAuthKey(keyID uint8, secret []byte) (*BfdAuthKey, error) {
 }
 
 // NewBfdAuthKeySimplePassword constructs a Simple Password AuthKey
-// (RFC 5880 §4.2).
+// (RFC 5880 section 4.2).
 func NewBfdAuthKeySimplePassword(keyID uint8, password []byte) (*BfdAuthKey, error) {
 	var rawPtr C.lr_bfd_auth_key_t
 	if len(password) > 0 {
@@ -407,7 +406,7 @@ func (k *BfdAuthKey) Data() ([]byte, error) {
 // ---- BfdAuthSection ----
 
 // BfdAuthSection is an owned handle to one BFD Authentication Section
-// (RFC 5880 §4.2-§4.4) — the wire form of the Authentication Section.
+// (RFC 5880 sections 4.2-4.4) - the wire form of the Authentication Section.
 type BfdAuthSection struct {
 	ptr C.lr_bfd_auth_section_t
 }
@@ -439,7 +438,7 @@ func digestPtr(b []byte) (ptr *C.uint8_t) {
 }
 
 // NewBfdAuthSectionSimplePassword constructs a Simple Password
-// AuthSection (RFC 5880 §4.2).
+// AuthSection (RFC 5880 section 4.2).
 func NewBfdAuthSectionSimplePassword(password []byte, keyID uint8) (*BfdAuthSection, error) {
 	raw := C.lr_bfd_auth_section_simple_password(digestPtr(password), C.size_t(len(password)), C.uint8_t(keyID))
 	if raw == nil {
@@ -449,7 +448,7 @@ func NewBfdAuthSectionSimplePassword(password []byte, keyID uint8) (*BfdAuthSect
 }
 
 // NewBfdAuthSectionKeyedMd5 constructs a Keyed MD5 AuthSection
-// (RFC 5880 §4.3, type 2).
+// (RFC 5880 section 4.3, type 2).
 func NewBfdAuthSectionKeyedMd5(keyID uint8, sequence uint32, digest []byte) (*BfdAuthSection, error) {
 	raw := C.lr_bfd_auth_section_keyed_md5(C.uint8_t(keyID), C.uint32_t(sequence), digestPtr(digest), C.size_t(len(digest)))
 	if raw == nil {
@@ -459,7 +458,7 @@ func NewBfdAuthSectionKeyedMd5(keyID uint8, sequence uint32, digest []byte) (*Bf
 }
 
 // NewBfdAuthSectionMeticulousKeyedMd5 constructs a Meticulous Keyed
-// MD5 AuthSection (RFC 5880 §4.3, type 3).
+// MD5 AuthSection (RFC 5880 section 4.3, type 3).
 func NewBfdAuthSectionMeticulousKeyedMd5(keyID uint8, sequence uint32, digest []byte) (*BfdAuthSection, error) {
 	raw := C.lr_bfd_auth_section_meticulous_keyed_md5(C.uint8_t(keyID), C.uint32_t(sequence), digestPtr(digest), C.size_t(len(digest)))
 	if raw == nil {
@@ -469,7 +468,7 @@ func NewBfdAuthSectionMeticulousKeyedMd5(keyID uint8, sequence uint32, digest []
 }
 
 // NewBfdAuthSectionKeyedSha1 constructs a Keyed SHA1 AuthSection
-// (RFC 5880 §4.4, type 4).
+// (RFC 5880 section 4.4, type 4).
 func NewBfdAuthSectionKeyedSha1(keyID uint8, sequence uint32, digest []byte) (*BfdAuthSection, error) {
 	raw := C.lr_bfd_auth_section_keyed_sha1(C.uint8_t(keyID), C.uint32_t(sequence), digestPtr(digest), C.size_t(len(digest)))
 	if raw == nil {
@@ -479,7 +478,7 @@ func NewBfdAuthSectionKeyedSha1(keyID uint8, sequence uint32, digest []byte) (*B
 }
 
 // NewBfdAuthSectionMeticulousKeyedSha1 constructs a Meticulous Keyed
-// SHA1 AuthSection (RFC 5880 §4.4, type 5).
+// SHA1 AuthSection (RFC 5880 section 4.4, type 5).
 func NewBfdAuthSectionMeticulousKeyedSha1(keyID uint8, sequence uint32, digest []byte) (*BfdAuthSection, error) {
 	raw := C.lr_bfd_auth_section_meticulous_keyed_sha1(C.uint8_t(keyID), C.uint32_t(sequence), digestPtr(digest), C.size_t(len(digest)))
 	if raw == nil {
@@ -531,7 +530,7 @@ func (s *BfdAuthSection) Data() ([]byte, error) {
 
 // WireLen reads the total wire length of the section (the Auth Len
 // field value): Simple Password = 3 + password length; Keyed MD5 = 24;
-// Keyed SHA1 = 28 (RFC 5880 §4.2-§4.4).
+// Keyed SHA1 = 28 (RFC 5880 sections 4.2-4.4).
 func (s *BfdAuthSection) WireLen() int {
 	return int(C.lr_bfd_auth_section_wire_len(s.ptr))
 }
@@ -539,7 +538,7 @@ func (s *BfdAuthSection) WireLen() int {
 // ---- BfdKeyedAuth ----
 
 // BfdKeyedAuth is an owned handle to one BFD keyed-hash auth state
-// (RFC 5880 §6.7 / §6.8.5).
+// (RFC 5880 section 6.7 / section 6.8.5).
 type BfdKeyedAuth struct {
 	ptr C.lr_bfd_keyed_auth_t
 }
@@ -624,8 +623,8 @@ func (a *BfdKeyedAuth) AdvanceXmitSeq() error {
 	return nil
 }
 
-// AuthSectionForTx builds the wire auth section to ride the next
-// outbound packet (RFC 5880 §6.7.3 / §6.7.4): the auth type, key ID,
+// AuthSectionForTx builds the wire auth section to ride the next outbound
+// packet (RFC 5880 section 6.7.3 / section 6.7.4): the auth type, key ID,
 // current transmit sequence and the shared key in the digest field.
 func (a *BfdKeyedAuth) AuthSectionForTx() (*BfdAuthSection, error) {
 	raw := C.lr_bfd_keyed_auth_auth_section_for_tx(a.ptr)
@@ -636,7 +635,7 @@ func (a *BfdKeyedAuth) AuthSectionForTx() (*BfdAuthSection, error) {
 }
 
 // SignPacket signs an encoded outbound BFD Control packet in place
-// (RFC 5880 §6.7.3 / §6.7.4). The packet MUST be the full encoded
+// (RFC 5880 section 6.7.3 / section 6.7.4). The packet MUST be the full encoded
 // packet with the auth section's digest field carrying the shared
 // key (as produced by AuthSectionForTx + BfdPacket.Encode).
 func (a *BfdKeyedAuth) SignPacket(packet []byte) error {
@@ -650,11 +649,10 @@ func (a *BfdKeyedAuth) SignPacket(packet []byte) error {
 	return nil
 }
 
-// VerifyInbound verifies an inbound BFD Control packet against this
-// auth state (RFC 5880 §6.7.3 / §6.7.4 anti-replay + digest check).
-// Returns true when the packet authenticates and the sequence number
-// is within the anti-replay window (the receive state is updated in
-// place); false otherwise.
+// VerifyInbound verifies an inbound BFD Control packet against this auth state
+// (RFC 5880 section 6.7.3 / section 6.7.4 anti-replay + digest check). Returns
+// true when the packet authenticates and the sequence number is within the
+// anti-replay window (the receive state is updated in place); false otherwise.
 func (a *BfdKeyedAuth) VerifyInbound(packet []byte, section *BfdAuthSection, detectMult uint8) (bool, error) {
 	if len(packet) == 0 {
 		return false, fmt.Errorf("VerifyInbound: empty packet")

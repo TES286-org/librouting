@@ -86,7 +86,7 @@ can run any of them without a parser framework.
 the same six steps:
 
 1. Build a `DefaultRouter` from `lr-router` behind an
-   `Arc<RwLock<…>>`.
+   `Arc<RwLock<...>>`.
 2. Install the protocol-wide knobs from the config: RFC 8212 policy,
    enforce-first-as, deterministic router-id, Add-Path maximum, and so
    on.
@@ -102,12 +102,12 @@ the same six steps:
    log the `RouterEvent`s and publish them on the daemon's event bus
    (`lr-router::event_bus`); the kernel-mirror thread subscribed to
    that bus installs Loc-RIB best routes into the kernel through
-   `lr-osroute` when `--install-kernel-routes` is set — kernel route
+   `lr-osroute` when `--install-kernel-routes` is set - kernel route
    I/O never runs under the router's writer lock.
 6. Handle signals. `signal::init()` installs the handlers; the poll loop
    calls `signal::take_pending()` and acts on `SIGHUP` (run the reload
    path: networks, static routes, `[[roa]]`, RPKI, log reopen, LDP
-   bindings — see [`lr-daemon.md`](lr-daemon.md) §Lifecycle and signals)
+   bindings - see [`lr-daemon.md`](lr-daemon.md) section Lifecycle and signals)
    or `SIGTERM` / `SIGINT` (graceful shutdown: one
    NOTIFICATION CEASE per session, teardown, exit 0).
 
@@ -121,9 +121,9 @@ other protocols reuse its patterns at smaller scale.
 A `[[peer]]` table can carry `remote` (outbound), `address`
 (inbound-only), or both. The "both" case is a bidirectional peer: the
 daemon dials out and accepts inbound on the same entry. The two
-transports run on separate sessions — the `handle` and `handle_in`
-fields on `PeerEntry` — so an inbound connection can coexist with the
-outbound one while the router resolves the RFC 4271 §6.8 collision.
+transports run on separate sessions - the `handle` and `handle_in`
+fields on `PeerEntry` - so an inbound connection can coexist with the
+outbound one while the router resolves the RFC 4271 section 6.8 collision.
 
 The collision resolver lives in `lr-router`. The daemon feeds both
 transports into their own sessions and lets the router send the Cease
@@ -136,9 +136,9 @@ rule degenerates into "first dial wins" churn.
 
 `lr_osroute::gtsm::Gtsm` and `lr_osroute::tcp_auth::TcpAuth` are the
 abstractions the daemon arms before bind and connect. Linux implements
-both the outbound TTL arming and the min-TTL receive filter — on the
+both the outbound TTL arming and the min-TTL receive filter - on the
 listener and the connector alike, so both directions of a session
-are filtered (RFC 5082 §2; FRR arms `MAXTTL + 1 - hops` on its
+are filtered (RFC 5082 section 2; FRR arms `MAXTTL + 1 - hops` on its
 connect sockets the same way, and a peer that answers at a
 kernel-default TTL fails the handshake instead of coming up
 unprotected). Other platforms set the outbound TTL only and fail
@@ -168,17 +168,17 @@ signals the BGP peer thread.
 classify the end, drain the router's last bytes for the session, then
 flush the queue to the peer before the socket closes. The flush is
 blocking with a 500 ms write timeout, because a non-blocking write
-would drop the final NOTIFICATION (RFC 4486 §4.1 Cease on the
+would drop the final NOTIFICATION (RFC 4486 section 4.1 Cease on the
 shutdown and reload paths) the moment the peer's send buffer fills. A
 teardown with a non-empty queue flushes on a detached thread that
 owns the socket and the completion callback: a peer that stopped
 reading parks one short-lived thread for one timeout instead of
 parking the reactor, and N such peers at shutdown finish within one
-timeout instead of N × 500 ms. The 3 s grace window the main thread
+timeout instead of N x 500 ms. The 3 s grace window the main thread
 waits on (`daemon_bgp.rs`) waits for those completion callbacks, so
 the peer receives its Cease before the process exits. A teardown
-whose queue is empty — no parked partial write, nothing left in the
-drain — closes inline, because nothing in it can block.
+whose queue is empty - no parked partial write, nothing left in the
+drain - closes inline, because nothing in it can block.
 
 ### BMP mirroring
 
@@ -194,7 +194,7 @@ kernel FIB through `lr_osroute::SystemRouteTable`. The mirror runs on
 its own thread (`KernelMirrorThread`, spawned with the ticker)
 subscribed to the daemon's event bus: the ticker publishes every event
 it drains from `poll_events`, and the mirror applies the
-`RouteInstalled` / `RouteWithdrawn` events — kernel route I/O (netlink
+`RouteInstalled` / `RouteWithdrawn` events - kernel route I/O (netlink
 writes, the IP Helper calls) never runs under the router's writer lock.
 `Runtime::shutdown_event_bus` is the exit handshake: the daemon's exit
 path closes the bus after its last publish and joins the mirror, so the
@@ -207,12 +207,12 @@ classification function `lsp_decision` is pure, so off-Linux builds
 compile and the kernel-table half simply has no work to do. The
 runtime API's route dumps and the metrics endpoint's RIB counters read
 through the shared Loc-RIB handle (`DefaultRouter::rib_handle`,
-per-family shard locks) instead of the router's `RwLock` — an API
+per-family shard locks) instead of the router's `RwLock` - an API
 client dumping routes never waits behind the writer's tick. The
 ticker also watches the bus's drop counter (`dropped_total`): the
 first new drop logs a warning that a subscriber is not keeping up and
 the kernel FIB may hold stale rows, and sustained drops repeat that
-line at most once every 30 s — the drop stays visible to an operator
+line at most once every 30 s - the drop stays visible to an operator
 who has not pointed a scraper at the metrics endpoint.
 
 ## The management listeners
@@ -237,7 +237,7 @@ only and returns `Unsupported` elsewhere. The daemon then:
 1. Builds one `OspfInterface` per `[[ospf.interface]]` table, each with
    its own raw socket and `InterfaceId`.
 2. Runs a per-interface poll loop: hello and dead timers, the DBD and
-   LSR exchange (RFC 2328 §7.2, RFC 5340 §A.5), LSA flooding.
+   LSR exchange (RFC 2328 section 7.2, RFC 5340 section A.5), LSA flooding.
    `lr_ospf::OspfCodec` handles the wire; the daemon adds the I/O.
 3. Originates the LSAs it is responsible for: the Router-LSA per area,
    the Network-LSA on broadcast segments, type-3 and type-4 summaries as
@@ -249,11 +249,11 @@ only and returns `Unsupported` elsewhere. The daemon then:
    router's runtime delta.
 5. For OSPFv3 SRv6 (RFC 9513), installs supported-algorithm locators
    into the kernel IPv6 FIB, preferring the IAP over the locator per
-   §5.
+   section 5.
 
-An interface is point-to-point by default (RFC 2328 §9.1) and broadcast
-when `network_type = "broadcast"`. The §9.4 DR and BDR election runs
-only on broadcast segments, and §10.4 adjacency gating prevents a DBD
+An interface is point-to-point by default (RFC 2328 section 9.1) and broadcast
+when `network_type = "broadcast"`. The section 9.4 DR and BDR election runs
+only on broadcast segments, and section 10.4 adjacency gating prevents a DBD
 exchange below 2-WAY.
 
 The OSPF daemon needs `CAP_NET_RAW`. CI and containers grant it with
@@ -269,10 +269,10 @@ per-interface send and receive loop. MAC authentication (RFC 8967) and
 the PC window (RFC 9467) live in `lr-babel`; the daemon wires the
 configured keys to the per-interface `BabelAuthInterface`. The router
 keeps one `BabelNeighbor` per peer source address, so a mesh on one
-interface selects each prefix's cheapest neighbour (RFC 8966 §3.2.6,
-§3.6).
+interface selects each prefix's cheapest neighbour (RFC 8966 section 3.2.6,
+section 3.6).
 
-The daemon-specific piece is the §5 incremental deployment toggle,
+The daemon-specific piece is the section 5 incremental deployment toggle,
 `--babel-accept-unauthenticated`: the daemon signs outgoing packets
 with every configured MAC key but accepts unsigned inbound packets from
 neighbours that have not migrated yet. It is the knob that lets an
@@ -282,21 +282,21 @@ without a flag day.
 ## The LDP run path
 
 LDP (RFC 5036) uses two transports, and one `mio` event loop drives
-both — the same arrangement the BGP reactor, the BFD supervisor, the
+both - the same arrangement the BGP reactor, the BFD supervisor, the
 Babel transport and the OSPF engines use:
 
 1. **Discovery.** A UDP socket per address family on the LDP port,
    joined to the all-routers group on every configured
    `--ldp-interface` / `[[ldp.interface]]`. The loop originates one
-   link Hello per interface every third of the hold time (§3.5.2.1),
+   link Hello per interface every third of the hold time (section 3.5.2.1),
    and targeted Hellos to each `--ldp-targeted` / `[[ldp.targeted]]`
-   address (extended discovery, §2.4.2).
+   address (extended discovery, section 2.4.2).
 2. **Sessions.** When a Hello adjacency comes up, the loop dials the
    active role or accepts the passive one, and hands the connection to
    `lr_ldp::LdpEngine`, which runs the session FSM, the label binding
    advertisements and the FEC-to-label mapping. The active dial (the
-   §2.5.2 transport-address open) runs on a `lr-ldp-dial` helper
-   thread — its 5 s connect timeout must not stall the loop, which
+   section 2.5.2 transport-address open) runs on a `lr-ldp-dial` helper
+   thread - its 5 s connect timeout must not stall the loop, which
    serves every peer's Hellos and keepalives on the same poll; the
    helper wakes the poll once the result is queued, the loop adopts
    the completed socket at the next pass and dials a given peer at
@@ -313,10 +313,10 @@ loop appends them to that session's queue (`Conn` in
 `crates/lr-cli/src/daemon_ldp.rs`) and writes what the socket accepts;
 when the send buffer fills, the unsent tail stays queued under
 WRITABLE interest and the socket's send event flushes it. Dropping
-that tail would tear a PDU in the middle, and §3.1's framing has no
+that tail would tear a PDU in the middle, and section 3.1's framing has no
 resynchronisation point, so the peer would reset the session. The
 graceful shutdown path drains every queue blocking with a bounded
-write timeout, so the Shutdown Notification (§3.5.1.2.4) reaches the
+write timeout, so the Shutdown Notification (section 3.5.1.2.4) reaches the
 peer before the socket closes.
 
 On Linux the daemon installs the resulting MPLS LSPs through the same
@@ -339,21 +339,21 @@ sender, and `lr-bmp` covers both sides.
 
 `parity.rs` has three pieces:
 
-1. **Capture files** — line-oriented JSON, one BGP message per line.
+1. **Capture files** - line-oriented JSON, one BGP message per line.
    `tests/parity/capture_proxy.py` records them off the wire; it is a
    TCP relay that hex-dumps every message in both directions.
    In-process callers read them with `parity::read_capture` and append
    with `parity::append_capture`.
-2. **Replay** (`lr parity-replay`) — feeds the captured stream into a
+2. **Replay** (`lr parity-replay`) - feeds the captured stream into a
    fresh `DefaultRouter` in wire order, then dumps the resulting Loc-RIB
    as an MRT `TABLE_DUMP_V2` file in the shape the daemon's runtime API
    produces.
-3. **Diff** (`lr mrt diff A B`) — compares two MRT RIB dumps on route
+3. **Diff** (`lr mrt diff A B`) - compares two MRT RIB dumps on route
    content: AS path, next hop, MED and communities.
 
 `mrt diff` deliberately does not fingerprint LOCAL_PREF
 (`crates/lr-cli/src/parity.rs`, `RouteFingerprint`). LOCAL_PREF is
-iBGP-only on the wire (RFC 4271 §4.3 forbids advertising it to eBGP
+iBGP-only on the wire (RFC 4271 section 4.3 forbids advertising it to eBGP
 peers), and implementations attach their own internal default on
 import, so BIRD and FRR both show 100 for an eBGP-learned route. A
 dump-side LOCAL_PREF reflects the viewer's policy, not the sender's;
@@ -372,7 +372,7 @@ FreeBSD, NetBSD, OpenBSD, macOS, and Windows. The platform-specific
 calls live in `lr-osroute`; `lr-cli` reaches them only through the
 portable `OsRouteTable` trait and the `#[cfg(target_os = "linux")]`
 gated MPLS and SRv6 mirrors. The runtime API switches transport per
-platform — a Unix domain socket on Unix, a named pipe on Windows — with
+platform - a Unix domain socket on Unix, a named pipe on Windows - with
 the same line protocol on top.
 
 The kernel-gated tests in `crates/lr-osroute/tests/` carry
@@ -390,8 +390,8 @@ they run on every desktop OS.
    an existing flag's shape. Repeatable arguments need the repeatable
    flag handled explicitly.
 3. Add the config key to the shared `apply_config_key` dispatch in
-   `daemon_config.rs`. Both frontends — the native `.lr` DSL and the
-   TOML subset — fail closed through it, so a key registered there works
+   `daemon_config.rs`. Both frontends - the native `.lr` DSL and the
+   TOML subset - fail closed through it, so a key registered there works
    in both dialects and cannot drift. Register a per-peer override in the
    same match when the key has one.
 4. Consume the value in the right `run_*_daemon` function.

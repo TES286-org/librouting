@@ -2,7 +2,7 @@
 //! `[[route-map]]` and per-peer `import`/`export` attachment on the
 //! real `lr-daemon` binary.
 //!
-//! Topology per test: A (AS64512, originates two prefixes) → B
+//! Topology per test: A (AS64512, originates two prefixes) -> B
 //! (AS64513, receives). Policy on either side decides which prefixes
 //! survive; assertions run against the daemons' logs
 //! (`daemon: route installed <prefix> via <nh>`).
@@ -94,7 +94,7 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 }
 
 /// Wait until the log stops growing for 1s (convergence), then
-/// return it — used for negative assertions (prefix must NOT appear).
+/// return it - used for negative assertions (prefix must NOT appear).
 fn wait_quiet(path: &std::path::Path) -> String {
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut last = String::new();
@@ -367,7 +367,7 @@ import "ghost";
 }
 
 /// Two peers extending one template (shared AS + policy binding via
-/// the template) must both establish and carry policy — the reuse
+/// the template) must both establish and carry policy - the reuse
 /// mechanism works end-to-end.
 #[test]
 fn peer_templates_share_policy_and_establish() {
@@ -467,7 +467,7 @@ remote "127.0.0.1:{port_c}";
 /// produces a route that flows through to the peer. The daemon logs
 /// the (route-map ...) qualifier on the origination line; the peer
 /// installs the route. (Local-pref is not visible in the daemon's
-/// log stream — the test pins the originating-with-route-map log
+/// log stream - the test pins the originating-with-route-map log
 /// line and the peer's `route installed` line.)
 #[test]
 fn network_route_map_permit_originate_and_peer_installs() {
@@ -528,7 +528,7 @@ peer_as 64513;
 }
 
 /// A `[[bgp.network_route_map]]` that denies suppresses origination
-/// entirely (RFC 4271 §9.1.2.1). The daemon logs the suppression;
+/// entirely (RFC 4271 section 9.1.2.1). The daemon logs the suppression;
 /// the peer never installs the route. The peer's log converges to
 /// "quiet" without ever containing `route installed 203.0.113.0/24`.
 #[test]

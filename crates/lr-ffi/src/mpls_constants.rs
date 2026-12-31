@@ -1,5 +1,5 @@
-//! MPLS constants FFI — Label constants and `LabelStackError`
-//! discriminants (RFC 3032 §2.1).
+//! MPLS constants FFI - Label constants and `LabelStackError`
+//! discriminants (RFC 3032 section 2.1).
 //!
 //! Mirrors `lr_mpls::{Label::FIRST_NORMAL, Label::MAX_VALUE,
 //! LabelStackError}` so a C embedder can build / interpret MPLS
@@ -7,22 +7,22 @@
 
 #![allow(dead_code)]
 
-// ---- Label value range (RFC 3032 §2.1) ----
+// ---- Label value range (RFC 3032 section 2.1) ----
 
-/// Maximum legal label value (20-bit range, RFC 3032 §2.1).
+/// Maximum legal label value (20-bit range, RFC 3032 section 2.1).
 pub const LR_MPLS_LABEL_MAX_VALUE: u32 = (1 << 20) - 1; // 0xFFFFF
-/// First label value outside the reserved range 0–15 (RFC 3032 §2.1).
+/// First label value outside the reserved range 0-15 (RFC 3032 section 2.1).
 pub const LR_MPLS_LABEL_FIRST_NORMAL: u32 = 16;
 
-// ---- Reserved label values (RFC 3032 §2.1) ----
+// ---- Reserved label values (RFC 3032 section 2.1) ----
 
-/// IPv4 Explicit NULL (label 0, RFC 3032 §2.1).
+/// IPv4 Explicit NULL (label 0, RFC 3032 section 2.1).
 pub const LR_MPLS_LABEL_IPV4_EXPLICIT_NULL: u32 = 0;
-/// Router Alert Label (label 1, RFC 3032 §2.1).
+/// Router Alert Label (label 1, RFC 3032 section 2.1).
 pub const LR_MPLS_LABEL_ROUTER_ALERT: u32 = 1;
-/// IPv6 Explicit NULL (label 2, RFC 3032 §2.1).
+/// IPv6 Explicit NULL (label 2, RFC 3032 section 2.1).
 pub const LR_MPLS_LABEL_IPV6_EXPLICIT_NULL: u32 = 2;
-/// Implicit NULL (label 3, RFC 3032 §2.1). Never appears on the wire —
+/// Implicit NULL (label 3, RFC 3032 section 2.1). Never appears on the wire -
 /// only in label-distribution signaling (LDP, RSVP-TE, BGP-LU).
 pub const LR_MPLS_LABEL_IMPLICIT_NULL: u32 = 3;
 /// Entropy LSE Indicator (label 7, RFC 6790).
@@ -58,7 +58,7 @@ pub fn stack_err_code(e: &lr_mpls::LabelStackError) -> i32 {
     }
 }
 
-/// `lr_mpls_stack_last_err_code` — return the discriminant of the
+/// `lr_mpls_stack_last_err_code` - return the discriminant of the
 /// last label-stack decode error stored in the thread-local
 /// last-error string. Returns `LR_MPLS_STACK_ERR_UNKNOWN` (-1) when
 /// no stack error is recorded.

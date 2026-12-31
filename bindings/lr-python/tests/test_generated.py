@@ -4,17 +4,17 @@ The previous round of the FFI bindings parity work (issue #92) added a
 mechanical auto-gen layer in ``bindings/lr-python/src/librouting/generated.py``
 covering every ``lr_*`` C ABI entry point that did not already have a
 hand-written Python wrapper. The auto-gen layer had no test coverage of
-its own — this module closes that gap:
+its own - this module closes that gap:
 
-- ``test_generated_module_imports`` — the module loads cleanly.
-- ``test_generated_module_does_not_shadow_last_error`` — the
+- ``test_generated_module_imports`` - the module loads cleanly.
+- ``test_generated_module_does_not_shadow_last_error`` - the
   ``last_error`` symbol imported from ``_ffi`` is the string-decoding
   helper, NOT a thin pass-through to ``_lib.lr_last_error()`` that
   would return a raw ``char *`` cdata.
-- ``test_every_class_has_raii_lifecycle`` — every generated class
+- ``test_every_class_has_raii_lifecycle`` - every generated class
   exposes ``__slots__``, ``__init__(ptr)``, ``__wrap__``, ``__del__``,
   and the ``ptr`` property.
-- ``test_every_constructor_round_trips`` — every generated class
+- ``test_every_constructor_round_trips`` - every generated class
   that has a ``new`` classmethod can be constructed with sensible
   default-argument values; the returned object holds a non-NULL
   pointer; ``free`` clears the pointer; calling ``free`` a second
@@ -22,15 +22,15 @@ its own — this module closes that gap:
   that reject the defaults (e.g. BabelMacKey with algorithm 0) must
   surface a real ``LrError`` carrying a Python ``str`` message, not
   a ``<cdata 'char *' 0x...>`` repr.
-- ``test_lerror_carries_real_message`` — when a generated constructor
+- ``test_lerror_carries_real_message`` - when a generated constructor
   fails (BabelMacKey with an unknown algorithm id 0), the resulting
   ``LrError`` carries the actual C-side error string.
-- ``test_generated_classes_do_not_collide_with_hand_written`` — no
+- ``test_generated_classes_do_not_collide_with_hand_written`` - no
   class name appears in both the generated module and a hand-written
   module (the generator skips existing classes).
 
 The defaults used by ``test_every_constructor_round_trips`` come from
-the C ABI signatures in ``scripts/abi.json`` — every scalar defaults
+the C ABI signatures in ``scripts/abi.json`` - every scalar defaults
 to 0, every ``const uint8_t *`` / ``const char *`` defaults to ``b''``
 (which CFFI maps to a zero-length buffer). The test skips constructors
 whose first non-receiver parameter is an opaque handle (those need a
@@ -89,7 +89,7 @@ def _default_arg(c_type: str) -> object:
         return 0
     if c_type == "bool":
         return False
-    return None  # unknown — caller should skip
+    return None  # unknown - caller should skip
 
 
 def _is_handle_param(p: dict) -> bool:
@@ -141,7 +141,7 @@ def test_lerror_carries_real_message():
 
 def test_generated_classes_do_not_collide_with_hand_written():
     """No class name appears in both the generated module and a hand-written
-    module — the generator's existing_python_classes() filter excludes
+    module - the generator's existing_python_classes() filter excludes
     hand-written names, so a collision would indicate a generator bug."""
     hand_written = set()
     src_dir = _ROOT / "bindings" / "lr-python" / "src" / "librouting"
@@ -211,7 +211,7 @@ def test_every_constructor_round_trips(cls_name):
         inst = cls.new(*args)
     except LrError as e:
         # The C ABI rejected the default args (e.g. BabelMacKey with
-        # algorithm 0). That's fine — the wrapper correctly surfaced the
+        # algorithm 0). That's fine - the wrapper correctly surfaced the
         # error. Just verify the error message is a real string.
         assert isinstance(e.args[0], str), (
             f"{cls_name}.new raised LrError with non-str args: {e.args!r}"
@@ -284,7 +284,7 @@ def test_bfd_session_set_keyed_auth_detaches_the_auth_wrapper():
             assert rc == 0
             assert session.keyed_auth_present() == 1
             assert auth._ptr == ffi.NULL, (
-                "the wrapper must detach its pointer — the C ABI "
+                "the wrapper must detach its pointer - the C ABI "
                 "consumed the handle"
             )
             # The close()/__del__ path: a no-op on a detached handle.
@@ -310,7 +310,7 @@ def test_safety_net_with_local_addr_detaches_the_receiver():
         finally:
             fresh.free()
         assert sn._ptr == ffi.NULL, (
-            "the receiver must detach its pointer — the C ABI "
+            "the receiver must detach its pointer - the C ABI "
             "consumed the handle"
         )
         # The close()/__del__ path: a no-op on a detached handle.
@@ -325,8 +325,8 @@ def test_safety_net_with_local_addr_detaches_the_receiver():
 # ---------------------------------------------------------------------------
 #
 # `lr_policy_chain` and `lr_best_path_select` return handles the C
-# side still owns — the ownership prose next to each entry point in
-# include/lr_ffi.h says "NOT owned — do not free it" / "a pointer into
+# side still owns - the ownership prose next to each entry point in
+# include/lr_ffi.h says "NOT owned - do not free it" / "a pointer into
 # `routes`, NOT a fresh allocation". The generated wrapper must wrap
 # these returns WITHOUT taking ownership: the RAII `__del__` would
 # otherwise free a handle the owner still holds, and the owner's own
@@ -339,7 +339,7 @@ def test_policy_chain_returns_a_borrowed_wrapper():
         chain = policy.chain()
         assert chain is not None
         assert chain._owns is False, (
-            "the chain handle is borrowed from the policy — the "
+            "the chain handle is borrowed from the policy - the "
             "wrapper must not own it"
         )
         # free() is a no-op on a borrowed wrapper: the handle must
@@ -403,7 +403,7 @@ def test_best_path_select_returns_the_callers_route():
         # The contract (include/lr_ffi.h): the return is a pointer
         # into `routes`, NOT a fresh allocation.
         assert best._ptr in (r1._ptr, r2._ptr)
-        # RFC 4271 §9.1.1: LOCAL_PREF 200 beats 100.
+        # RFC 4271 section 9.1.1: LOCAL_PREF 200 beats 100.
         assert best._ptr == r1._ptr
         assert best.local_pref() == 200
     finally:
@@ -469,7 +469,7 @@ def test_babel_frame_array_at_returns_a_borrowed_frame():
             # hand-written BabelFrame marks itself not-owned, so its
             # close()/__del__ never frees the array's memory.
             assert first._freed is True, (
-                "the element accessor returns a borrowed frame — the "
+                "the element accessor returns a borrowed frame - the "
                 "wrapper must not own the handle"
             )
             assert first.tlv_count >= 1

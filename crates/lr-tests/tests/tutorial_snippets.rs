@@ -2,7 +2,7 @@
 //!
 //! Every chapter of the tutorial mirrors a snippet from this file; if
 //! the API drifts, this test breaks and the tutorial gets fixed in the
-//! same commit. The snippets stay minimal on purpose — the deep
+//! same commit. The snippets stay minimal on purpose - the deep
 //! coverage lives in the neighboring e2e tests (`tcp_smoke.rs`,
 //! `route_propagation.rs`).
 
@@ -13,7 +13,7 @@ use lr_bgp::{BgpCodec, BgpEvent, BgpPeer, PeerConfig};
 use lr_core::addr::{Asn, IpAddr, Prefix, RouterId};
 use lr_router::{DefaultRouter, RouterInstance, SessionConfig, SessionHandle};
 
-// ---- Chapter 1 — the wire -------------------------------------------------
+// ---- Chapter 1 - the wire -------------------------------------------------
 
 #[test]
 fn chapter1_keepalive_roundtrip() {
@@ -46,7 +46,7 @@ fn chapter1_update_roundtrip() {
             assert_eq!(u.nlri.len(), 1);
             assert_eq!(u.nlri[0].prefix, Prefix::new_v4([203, 0, 113, 0], 24));
             // Read the AS path back from the attribute bag (canonical
-            // 4-byte form — the codec merges AS4_PATH when present).
+            // 4-byte form - the codec merges AS4_PATH when present).
             let path = u.attributes.as_path().unwrap();
             assert_eq!(path.as_sequence(), vec![Asn(64512)]);
         }
@@ -54,7 +54,7 @@ fn chapter1_update_roundtrip() {
     }
 }
 
-// ---- Chapter 2 — two peers ------------------------------------------------
+// ---- Chapter 2 - two peers ------------------------------------------------
 
 #[test]
 fn chapter2_open_bytes() {
@@ -106,7 +106,7 @@ fn chapter2_two_peers_establish() {
     assert!(a.is_established() && b.is_established());
 }
 
-// ---- Chapter 3 — the router pipeline --------------------------------------
+// ---- Chapter 3 - the router pipeline --------------------------------------
 
 fn pump(a: &mut DefaultRouter, ha: SessionHandle, b: &mut DefaultRouter, hb: SessionHandle) {
     for _ in 0..16 {

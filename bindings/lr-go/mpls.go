@@ -1,4 +1,5 @@
-// MPLS label and label-stack codec (RFC 3032 §2.1, RFC 8277 §2.2/§2.3).
+// MPLS label and label-stack codec (RFC 3032 section 2.1, RFC 8277 section
+// 2.2/section 2.3).
 //
 // This file mirrors the public Rust API of `lr_mpls::{Label, LabelStack}`
 // and the C ABI surface in `lr_ffi.h` (`lr_mpls_*`). All resources are
@@ -23,8 +24,8 @@ import (
 )
 
 // MPLSLabel is an owned handle to a single MPLS label value with its
-// Traffic-Class and TTL fields (RFC 3032 §2.1). The bottom-of-stack
-// bit is NOT stored on a Label — it is positional (1 only on the last
+// Traffic-Class and TTL fields (RFC 3032 section 2.1). The bottom-of-stack
+// bit is NOT stored on a Label - it is positional (1 only on the last
 // entry of a stack) and is therefore owned by the MPLSLabelStack
 // container.
 type MPLSLabel struct {
@@ -42,7 +43,7 @@ type MPLSLabelSpec struct {
 }
 
 // MPLSLabelStack is an owned handle to an ordered MPLS label stack
-// (RFC 3032 §2.1). The first element is the top of the stack — the
+// (RFC 3032 section 2.1). The first element is the top of the stack - the
 // label that is examined first when a labelled packet arrives. The
 // bottom-of-stack bit is set automatically on the last entry when
 // encoding and is stripped when decoding.
@@ -51,7 +52,7 @@ type MPLSLabelStack struct {
 }
 
 // NewMPLSLabel constructs a Label with default TC=0 and TTL=64 (RFC
-// 3032 §2.1). Infallible — the value is masked to 20 bits on encode.
+// 3032 section 2.1). Infallible - the value is masked to 20 bits on encode.
 //
 // Use NewMPLSLabelChecked to validate the 20-bit range up front.
 func NewMPLSLabel(value uint32) *MPLSLabel {
@@ -61,7 +62,7 @@ func NewMPLSLabel(value uint32) *MPLSLabel {
 }
 
 // NewMPLSLabelChecked constructs a Label, validating that value fits
-// in the 20-bit label range (RFC 3032 §2.1). Returns an error when
+// in the 20-bit label range (RFC 3032 section 2.1). Returns an error when
 // value > 0xfffff.
 func NewMPLSLabelChecked(value uint32) (*MPLSLabel, error) {
 	l := C.lr_mpls_label_new_checked(C.uint32_t(value))
@@ -87,7 +88,7 @@ func (l *MPLSLabel) Free() {
 }
 
 // WithTC returns a NEW Label with the Traffic Class set to the lower
-// 3 bits of tc (RFC 5462). The receiver is consumed and freed — use
+// 3 bits of tc (RFC 5462). The receiver is consumed and freed - use
 // the returned handle for subsequent reads.
 func (l *MPLSLabel) WithTC(tc uint8) *MPLSLabel {
 	// Take ownership of the underlying handle so the finalizer on `l`
@@ -105,7 +106,7 @@ func (l *MPLSLabel) WithTC(tc uint8) *MPLSLabel {
 }
 
 // WithTTL returns a NEW Label with the TTL set. The receiver is
-// consumed and freed — use the returned handle for subsequent reads.
+// consumed and freed - use the returned handle for subsequent reads.
 func (l *MPLSLabel) WithTTL(ttl uint8) *MPLSLabel {
 	ptr := l.ptr
 	l.ptr = nil
@@ -135,13 +136,13 @@ func (l *MPLSLabel) TTL() uint8 {
 }
 
 // IsReserved returns true when the label value is in the reserved
-// range 0–15 (RFC 3032 §2.1).
+// range 0-15 (RFC 3032 section 2.1).
 func (l *MPLSLabel) IsReserved() bool {
 	return uint8(C.lr_mpls_label_is_reserved(l.ptr)) != 0
 }
 
 // Encode3Octet encodes the label as a single 3-octet NLRI entry (RFC
-// 8277 §2.2/§2.3: `Label(20) | Rsrv(3) | S(1)`, no TTL and no TC
+// 8277 section 2.2/section 2.3: `Label(20) | Rsrv(3) | S(1)`, no TTL and no TC
 // field). bottom sets the S bit. Returns 3 bytes.
 func (l *MPLSLabel) Encode3Octet(bottom bool) ([]byte, error) {
 	out := make([]byte, 3)
@@ -157,7 +158,7 @@ func (l *MPLSLabel) Encode3Octet(bottom bool) ([]byte, error) {
 }
 
 // Encode4Octet encodes the label as a single 4-octet wire entry (RFC
-// 3032 §2.1: label + TC + S + TTL). bottom sets the S bit. Returns 4
+// 3032 section 2.1: label + TC + S + TTL). bottom sets the S bit. Returns 4
 // bytes.
 func (l *MPLSLabel) Encode4Octet(bottom bool) ([]byte, error) {
 	out := make([]byte, 4)
@@ -172,7 +173,7 @@ func (l *MPLSLabel) Encode4Octet(bottom bool) ([]byte, error) {
 	return out, nil
 }
 
-// NewMPLSLabelStack constructs an empty LabelStack (RFC 3032 §2.1).
+// NewMPLSLabelStack constructs an empty LabelStack (RFC 3032 section 2.1).
 // Useful as a builder starting point; not a valid wire value (an MPLS
 // frame must carry at least one label).
 func NewMPLSLabelStack() *MPLSLabelStack {
@@ -226,7 +227,7 @@ func NewMPLSLabelStackFromLabels(labels []MPLSLabelSpec) (*MPLSLabelStack, error
 }
 
 // DecodeMPLSLabelStack4Octet decodes the 4-octet-per-entry wire form
-// (RFC 3032 §2.1). The S bit must mark the bottom entry only.
+// (RFC 3032 section 2.1). The S bit must mark the bottom entry only.
 func DecodeMPLSLabelStack4Octet(data []byte) (*MPLSLabelStack, error) {
 	if len(data) == 0 {
 		return nil, fmt.Errorf("DecodeMPLSLabelStack4Octet: empty input")
@@ -249,7 +250,7 @@ func DecodeMPLSLabelStack4Octet(data []byte) (*MPLSLabelStack, error) {
 }
 
 // DecodeMPLSLabelStack3Octet decodes the 3-octet-per-entry NLRI form
-// (RFC 8277 §2.2/§2.3).
+// (RFC 8277 section 2.2/section 2.3).
 func DecodeMPLSLabelStack3Octet(data []byte) (*MPLSLabelStack, error) {
 	if len(data) == 0 {
 		return nil, fmt.Errorf("DecodeMPLSLabelStack3Octet: empty input")
@@ -377,7 +378,7 @@ func (s *MPLSLabelStack) Pop() (bool, error) {
 }
 
 // Encode4Octet encodes the stack as the 4-octet-per-entry wire form
-// (RFC 3032 §2.1). The S bit is set on the last entry.
+// (RFC 3032 section 2.1). The S bit is set on the last entry.
 func (s *MPLSLabelStack) Encode4Octet() ([]byte, error) {
 	var out C.struct_lr_bytes_t
 	rc := C.lr_mpls_label_stack_encode_4octet(s.ptr, &out)
@@ -389,7 +390,7 @@ func (s *MPLSLabelStack) Encode4Octet() ([]byte, error) {
 }
 
 // Encode3Octet encodes the stack as the 3-octet-per-entry NLRI form
-// (RFC 8277 §2.2/§2.3).
+// (RFC 8277 section 2.2/section 2.3).
 func (s *MPLSLabelStack) Encode3Octet() ([]byte, error) {
 	var out C.struct_lr_bytes_t
 	rc := C.lr_mpls_label_stack_encode_3octet(s.ptr, &out)

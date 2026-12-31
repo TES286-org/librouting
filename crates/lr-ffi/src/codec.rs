@@ -6,7 +6,7 @@
 //!
 //! - `lr_bgp_decode` round-trips the parsed message through
 //!   `BgpCodec::encode_vec`, producing a canonical byte form whose
-//!   first byte is the type code (RFC 4271 §4.1 message type). Useful
+//!   first byte is the type code (RFC 4271 section 4.1 message type). Useful
 //!   for codec-level fuzzing / differential checks against a peer's
 //!   raw bytes.
 //! - `lr_ospf_decode_v2` and `lr_babel_decode` round-trip the parsed
@@ -29,7 +29,7 @@
 //! thread-local last-error string.
 
 // The closure body passed to `guarded` is wrapped in a single
-// `unsafe` block to mirror the `pub unsafe extern "C" fn` shape —
+// `unsafe` block to mirror the `pub unsafe extern "C" fn` shape -
 // the inner `unsafe { ... }` blocks would otherwise trip
 // `unused_unsafe` under the crate's `-D warnings` clippy gate.
 #![allow(unused_unsafe)]
@@ -43,18 +43,18 @@ use crate::guarded;
 use crate::handle::lr_bytes_t;
 use crate::policy::lr_prefix_t;
 
-/// `LR_ERR_NULL` (-1) — null pointer or null handle.
+/// `LR_ERR_NULL` (-1) - null pointer or null handle.
 const LR_ERR_NULL: i32 = LrError::Null as i32;
-/// `LR_ERR_INVALID_HANDLE` (-2) — wrong message variant for this reader.
+/// `LR_ERR_INVALID_HANDLE` (-2) - wrong message variant for this reader.
 const LR_ERR_INVALID_HANDLE: i32 = LrError::InvalidHandle as i32;
-/// `LR_ERR_CODEC` (-5) — the decode or canonical re-encode failed.
+/// `LR_ERR_CODEC` (-5) - the decode or canonical re-encode failed.
 const LR_ERR_CODEC: i32 = LrError::Codec as i32;
-/// `LR_ERR_OTHER` (-6) — index out of range or other documented failure.
+/// `LR_ERR_OTHER` (-6) - index out of range or other documented failure.
 const LR_ERR_OTHER: i32 = LrError::Other as i32;
 
 /// Decode one BGP message from `data`. Returns 0 on success (and writes a
 /// `lr_bytes_t` containing the message type byte at offset 0 + body to
-/// `out`). Negative on error — see the module doc for the shared
+/// `out`). Negative on error - see the module doc for the shared
 /// code table (`LR_ERR_NULL` / `LR_ERR_OTHER` / `LR_ERR_CODEC`).
 #[no_mangle]
 pub extern "C" fn lr_bgp_decode(data: *const u8, len: usize, out: *mut lr_bytes_t) -> i32 {
@@ -67,7 +67,7 @@ pub extern "C" fn lr_bgp_decode(data: *const u8, len: usize, out: *mut lr_bytes_
             let mut codec = BgpC::new();
             match codec.decode_slice(slice) {
                 Ok(Some(m)) => {
-                    // Encode the message back into bytes (round-trip) — this gives
+                    // Encode the message back into bytes (round-trip) - this gives
                     // callers a canonical bytes form. The first byte is the type.
                     let bytes = match codec.encode_vec(&m) {
                         Ok(b) => b,
@@ -93,7 +93,7 @@ pub extern "C" fn lr_bgp_decode(data: *const u8, len: usize, out: *mut lr_bytes_
     )
 }
 
-/// Encode a KEEPALIVE message (RFC 4271 §4.4). Part of the D5.4
+/// Encode a KEEPALIVE message (RFC 4271 section 4.4). Part of the D5.4
 /// encoder surface: see also [`lr_bgp_encode_open`],
 /// [`lr_bgp_encode_notification`], [`lr_bgp_encode_update_withdraw_v4`]
 /// and [`lr_bgp_encode_update_announce_v4`].
@@ -122,14 +122,14 @@ pub extern "C" fn lr_bgp_encode_keepalive(out: *mut lr_bytes_t) -> i32 {
     )
 }
 
-/// Encode an OPEN message (RFC 4271 §4.2): version 4,
+/// Encode an OPEN message (RFC 4271 section 4.2): version 4,
 /// the given AS, hold time and BGP identifier. When `as4` is non-zero
 /// the RFC 6793 four-octet-AS capability (code 65) is appended with the
-/// full 32-bit AS — an AS above 65535 then travels as AS_TRANS (23456)
-/// in the 16-bit field per RFC 4893 §7. An AS above 65535 with `as4`
+/// full 32-bit AS - an AS above 65535 then travels as AS_TRANS (23456)
+/// in the 16-bit field per RFC 4893 section 7. An AS above 65535 with `as4`
 /// unset is rejected (it cannot be represented on the wire).
 ///
-/// Hold time 0 (use the negotiated default) or >= 3 per RFC 4271 §4.2;
+/// Hold time 0 (use the negotiated default) or >= 3 per RFC 4271 section 4.2;
 /// the illegal 1-2 second values are rejected up front.
 ///
 /// Returns 0 on success, negative on error.
@@ -151,7 +151,7 @@ pub unsafe extern "C" fn lr_bgp_encode_open(
             }
             if hold_time == 1 || hold_time == 2 {
                 set_last_error(format!(
-                    "illegal hold time {hold_time}s: RFC 4271 §4.2 wants 0 or >= 3"
+                    "illegal hold time {hold_time}s: RFC 4271 section 4.2 wants 0 or >= 3"
                 ));
                 return -3;
             }
@@ -194,7 +194,7 @@ pub unsafe extern "C" fn lr_bgp_encode_open(
     )
 }
 
-/// Encode a NOTIFICATION message (RFC 4271 §4.5): the error code, the
+/// Encode a NOTIFICATION message (RFC 4271 section 4.5): the error code, the
 /// subcode and the optional data payload (NULL when `data_len` is 0).
 /// Returns 0 on success, negative on error.
 ///
@@ -279,7 +279,7 @@ unsafe fn collect_v4_prefixes(
     Some(out)
 }
 
-/// Encode a withdraw-only UPDATE (RFC 4271 §4.3): every listed IPv4
+/// Encode a withdraw-only UPDATE (RFC 4271 section 4.3): every listed IPv4
 /// prefix goes into the withdrawn-routes section; no path attributes,
 /// no NLRI. Returns 0 on success, negative on error.
 ///
@@ -317,7 +317,7 @@ pub unsafe extern "C" fn lr_bgp_encode_update_withdraw_v4(
     )
 }
 
-/// Encode an announcement UPDATE (RFC 4271 §4.3): ORIGIN + AS_PATH +
+/// Encode an announcement UPDATE (RFC 4271 section 4.3): ORIGIN + AS_PATH +
 /// NEXT_HOP attributes and the IPv4 prefixes in the NLRI section.
 ///
 /// `origin` selects the ORIGIN value (0 = IGP, 1 = EGP, 2 = INCOMPLETE;
@@ -349,7 +349,7 @@ pub unsafe extern "C" fn lr_bgp_encode_update_announce_v4(
             }
             if origin > 2 {
                 set_last_error(format!(
-                    "invalid ORIGIN {origin}: RFC 4271 §5.1.1 defines 0 (IGP), 1 (EGP), 2 (INCOMPLETE)"
+                    "invalid ORIGIN {origin}: RFC 4271 section 5.1.1 defines 0 (IGP), 1 (EGP), 2 (INCOMPLETE)"
                 ));
                 return -3;
             }
@@ -502,7 +502,7 @@ pub extern "C" fn lr_babel_decode(data: *const u8, len: usize, out: *mut lr_byte
 // code/subcode, ROUTE-REFRESH's AFI/SAFI, UPDATE's NLRI list, etc. were all
 // invisible across the ABI. The handles + readers below mirror the
 // `BgpMessage` enum and its variants so an embedder can decode a message
-// once and walk its structured form field-by-field — the same shape a Rust
+// once and walk its structured form field-by-field - the same shape a Rust
 // embedder gets from `match msg { ... }`.
 //
 // The design follows the existing handle convention (see `handle.rs`):
@@ -516,7 +516,7 @@ pub extern "C" fn lr_babel_decode(data: *const u8, len: usize, out: *mut lr_byte
 // `lr_babel_message_t`) will follow the same pattern.
 // ============================================================================
 
-/// BGP message type codes (RFC 4271 §4.1 + RFC 2918). Mirrors
+/// BGP message type codes (RFC 4271 section 4.1 + RFC 2918). Mirrors
 /// [`lr_bgp::BgpMessageType`] but exposed as plain `u8` constants so C
 /// consumers can `switch` on the value returned by
 /// [`lr_bgp_message_type`] without depending on a generated enum.
@@ -526,7 +526,7 @@ pub const LR_BGP_MSG_NOTIFICATION: u8 = 3;
 pub const LR_BGP_MSG_KEEPALIVE: u8 = 4;
 pub const LR_BGP_MSG_ROUTE_REFRESH: u8 = 5;
 
-/// Route-Refresh subtype (RFC 7313 §3.2). The third body octet of a
+/// Route-Refresh subtype (RFC 7313 section 3.2). The third body octet of a
 /// ROUTE-REFRESH message; ROUTE-REFRESH readers surface this via
 /// [`lr_bgp_message_route_refresh_subtype`].
 pub const LR_BGP_RR_SUBTYPE_NORMAL: u8 = 0;
@@ -622,7 +622,7 @@ pub unsafe extern "C" fn lr_bgp_message_type(
     )
 }
 
-// ---------- OPEN readers (RFC 4271 §4.2) ----------
+// ---------- OPEN readers (RFC 4271 section 4.2) ----------
 
 /// Write the OPEN version (always 4 on a well-formed message) to `out`.
 /// Returns 0 on success, `LR_ERR_NULL` on a null handle, and
@@ -679,11 +679,11 @@ pub unsafe extern "C" fn lr_bgp_message_open_my_as(
                 set_last_error("message is not OPEN".into());
                 return LR_ERR_INVALID_HANDLE;
             };
-            // RFC 6793 §7: when AS_TRANS (23456) is announced in the
+            // RFC 6793 section 7: when AS_TRANS (23456) is announced in the
             // 16-bit field, the real 4-byte AS lives in the
             // Four-Octet-AS capability (param type 2, cap code 65).
             // `decode_set` parses the capability value as 4 BE bytes;
-            // a malformed chain leaves the 2-byte field in place —
+            // a malformed chain leaves the 2-byte field in place -
             // the accessor reports what the OPEN says, it does not
             // gate the session (the FSM rejects such an OPEN before
             // an embedder could ask for its peer AS).
@@ -772,7 +772,7 @@ pub unsafe extern "C" fn lr_bgp_message_open_bgp_id(
 }
 
 /// Number of optional parameters in the OPEN. Returns the count
-/// directly (0 on a null handle or non-OPEN message — the last-error
+/// directly (0 on a null handle or non-OPEN message - the last-error
 /// string is set on the latter so the caller can distinguish).
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_open_param_count(m: crate::handle::lr_bgp_message_t) -> usize {
@@ -798,10 +798,10 @@ pub extern "C" fn lr_bgp_message_open_param_count(m: crate::handle::lr_bgp_messa
 ///
 /// `out_value` is a freshly allocated `lr_bytes_t` the caller must free
 /// with [`crate::bytes::lr_bytes_free`]. The param `value` is the raw
-/// capability payload (RFC 5492 §3): a sequence of `(code:1, length:1,
+/// capability payload (RFC 5492 section 3): a sequence of `(code:1, length:1,
 /// value:length)` capability triples that an embedder can crack open
 /// with [`lr_bgp::Capability::decode_set`] on the Rust side or by hand
-/// from C — see `tests/ffi/harness.c` for the wire layout.
+/// from C - see `tests/ffi/harness.c` for the wire layout.
 ///
 /// # Safety
 /// `out_type` must point to a writable `uint8_t`, `out_value` to a
@@ -842,7 +842,7 @@ pub unsafe extern "C" fn lr_bgp_message_open_param_at(
     )
 }
 
-// ---------- NOTIFICATION readers (RFC 4271 §4.5) ----------
+// ---------- NOTIFICATION readers (RFC 4271 section 4.5) ----------
 
 /// Write the NOTIFICATION error code to `out`. Returns 0 on success,
 /// `LR_ERR_NULL` on a null handle or null `out`, `LR_ERR_INVALID_HANDLE`
@@ -910,7 +910,7 @@ pub unsafe extern "C" fn lr_bgp_message_notification_subcode(
 /// `out` is a freshly allocated `lr_bytes_t` the caller must free with
 /// [`crate::bytes::lr_bytes_free`]. The payload is empty for the
 /// compact NOTIFICATIONs BIRD/FRR emit on Cease/Administrative Reset,
-/// and carries diagnostic text (RFC 4271 §4.5) for Header/OPEN/UPDATE
+/// and carries diagnostic text (RFC 4271 section 4.5) for Header/OPEN/UPDATE
 /// errors.
 ///
 /// # Safety
@@ -1001,8 +1001,8 @@ pub unsafe extern "C" fn lr_bgp_message_route_refresh_safi(
     )
 }
 
-/// Write the ROUTE-REFRESH subtype (RFC 7313 §3.2) to `out`: 0 = Normal,
-/// 1 = BoRR, 2 = EoRR, 0xff = unknown (RFC 7313 §3.2 requires the
+/// Write the ROUTE-REFRESH subtype (RFC 7313 section 3.2) to `out`: 0 = Normal,
+/// 1 = BoRR, 2 = EoRR, 0xff = unknown (RFC 7313 section 3.2 requires the
 /// message be silently ignored, so the decoder maps unrecognized values
 /// here). See [`LR_BGP_RR_SUBTYPE_*`] for the named constants.
 ///
@@ -1032,18 +1032,18 @@ pub unsafe extern "C" fn lr_bgp_message_route_refresh_subtype(
     )
 }
 
-// ---------- UPDATE readers (RFC 4271 §4.3) ----------
+// ---------- UPDATE readers (RFC 4271 section 4.3) ----------
 //
 // The UPDATE surface here covers the IPv4 withdrawn-routes + NLRI
 // sections and the path-attribute list. MP-BGP NLRI (RFC 4760) carried
 // inside MpReach/MpUnreach is reachable through the typed readers
 // below (`lr_bgp_message_update_mp_reach_*` /
-// `lr_bgp_message_update_mp_unreach_*`) — they decode the attribute
+// `lr_bgp_message_update_mp_unreach_*`) - they decode the attribute
 // bytes once and expose each NLRI entry as a `(path_id, lr_prefix_t)`
 // tuple, mirroring the legacy IPv4 NLRI / withdrawn readers.
 
 /// Number of withdrawn routes in the UPDATE. Returns the count
-/// directly (0 on a null handle or non-UPDATE message — the last-error
+/// directly (0 on a null handle or non-UPDATE message - the last-error
 /// string is set on the latter).
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_update_withdrawn_count(
@@ -1183,10 +1183,10 @@ pub unsafe extern "C" fn lr_bgp_message_update_nlri_at(
 /// null outputs, `LR_ERR_INVALID_HANDLE` when not an UPDATE, and
 /// `LR_ERR_OTHER` when `idx` is out of range.
 ///
-/// `out_value` is a freshly allocated `lr_bytes_t` the caller must free
-/// with [`crate::bytes::lr_bytes_free`]. The flags byte layout is
-/// RFC 4271 §5.1 + RFC 9072 §2: bit 7 optional, bit 6 transitive, bit 5
-/// partial, bit 4 extended-length.
+/// `out_value` is a freshly allocated `lr_bytes_t` the caller must free with
+/// [`crate::bytes::lr_bytes_free`]. The flags byte layout is RFC 4271 section
+/// 5.1 + RFC 9072 section 2: bit 7 optional, bit 6 transitive, bit 5 partial,
+/// bit 4 extended-length.
 ///
 /// # Safety
 /// `out_type` and `out_flags` must point to writable `uint8_t` values,
@@ -1232,8 +1232,8 @@ pub unsafe extern "C" fn lr_bgp_message_update_attr_at(
 // every path attribute, but a C embedder cannot crack open the
 // `MpReach` / `MpUnreach` Rust structs. The readers below decode the
 // attribute once via `PathAttributes::mp_reach` / `mp_unreach` and
-// surface each NLRI entry as a `(path_id, lr_prefix_t)` tuple — the
-// same shape the legacy IPv4 NLRI / withdrawn readers use — so an
+// surface each NLRI entry as a `(path_id, lr_prefix_t)` tuple - the
+// same shape the legacy IPv4 NLRI / withdrawn readers use - so an
 // embedder can walk an MP-BGP UPDATE's NLRI list without going through
 // the codec a second time. Family (`AFI`, `SAFI`) and (for MP_REACH)
 // the next-hop are exposed via dedicated readers that mirror the
@@ -1242,7 +1242,7 @@ pub unsafe extern "C" fn lr_bgp_message_update_attr_at(
 // for labelled families whose NLRI the plain decoder rejects.
 
 /// Returns 1 when the UPDATE carries an MP_REACH_NLRI attribute (RFC
-/// 4760 §3), 0 otherwise (including when the handle is null or the
+/// 4760 section 3), 0 otherwise (including when the handle is null or the
 /// message is not an UPDATE). Use this before
 /// [`lr_bgp_message_update_mp_reach_family`] /
 /// [`lr_bgp_message_update_mp_reach_next_hop`] /
@@ -1250,7 +1250,7 @@ pub unsafe extern "C" fn lr_bgp_message_update_attr_at(
 /// return `LR_ERR_INVALID_HANDLE` when the attribute is absent.
 ///
 /// # Safety
-/// `m` must be a valid `lr_bgp_message_t` (or NULL — NULL returns 0).
+/// `m` must be a valid `lr_bgp_message_t` (or NULL - NULL returns 0).
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_message_update_mp_reach_present(
     m: crate::handle::lr_bgp_message_t,
@@ -1273,9 +1273,9 @@ pub unsafe extern "C" fn lr_bgp_message_update_mp_reach_present(
     )
 }
 
-/// Write the MP_REACH_NLRI family (RFC 4760 §3) to `*out_afi` and
+/// Write the MP_REACH_NLRI family (RFC 4760 section 3) to `*out_afi` and
 /// `*out_safi`. Either out-pointer may be NULL, in which case it is
-/// skipped (only the non-NULL half is written) — this matches the
+/// skipped (only the non-NULL half is written) - this matches the
 /// `lr_bgp_path_attrs_mp_reach` shape.
 ///
 /// Returns 0 on success, `LR_ERR_NULL` on a null handle, and
@@ -1317,13 +1317,13 @@ pub unsafe extern "C" fn lr_bgp_message_update_mp_reach_family(
     )
 }
 
-/// Write the MP_REACH_NLRI next-hop (RFC 4760 §3) to `*out`. The
+/// Write the MP_REACH_NLRI next-hop (RFC 4760 section 3) to `*out`. The
 /// `kind` field mirrors `lr_bgp_next_hop_t`: 0 = IPv4 (the first 4
 /// bytes of `addr` carry the address), 1 = IPv6 global, 2 = IPv4-over-
 /// IPv6 (RFC 5549, 16 bytes), 3 = IPv6 link-local, 4 = IPv6 global +
 /// link-local (only the global half is exposed in `addr`; the
 /// link-local half is dropped, matching the `lr_bgp_path_attrs_mp_reach`
-/// behaviour — embedders that need both halves read the raw attribute
+/// behaviour - embedders that need both halves read the raw attribute
 /// bytes via [`lr_bgp_message_update_attr_at`] for the MP_REACH_NLRI
 /// index). `present` is always 1 on success.
 ///
@@ -1386,10 +1386,10 @@ pub unsafe extern "C" fn lr_bgp_message_update_mp_reach_next_hop(
 }
 
 /// Number of NLRI entries carried inside the MP_REACH_NLRI attribute
-/// (RFC 4760 §3). Returns 0 on a null handle, a non-UPDATE message, or
+/// (RFC 4760 section 3). Returns 0 on a null handle, a non-UPDATE message, or
 /// an UPDATE without MP_REACH_NLRI. An MP_REACH_NLRI that decodes
 /// successfully but carries no NLRI entries (End-of-RIB marker for an
-/// MP family) returns 0 — distinguish the "absent" case with
+/// MP family) returns 0 - distinguish the "absent" case with
 /// [`lr_bgp_message_update_mp_reach_present`].
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_update_mp_reach_nlri_count(
@@ -1410,7 +1410,7 @@ pub extern "C" fn lr_bgp_message_update_mp_reach_nlri_count(
     )
 }
 
-/// Write the MP_REACH_NLRI entry at `idx` (RFC 4760 §3) to
+/// Write the MP_REACH_NLRI entry at `idx` (RFC 4760 section 3) to
 /// `*out_path_id` and `*out_prefix`. The path identifier is the RFC
 /// 7911 Add-Path identifier (0 when Add-Path was not negotiated for the
 /// family). The prefix is the family's `Prefix` projected into the
@@ -1466,13 +1466,13 @@ pub unsafe extern "C" fn lr_bgp_message_update_mp_reach_nlri_at(
 }
 
 /// Returns 1 when the UPDATE carries an MP_UNREACH_NLRI attribute
-/// (RFC 4760 §4), 0 otherwise (including when the handle is null or the
+/// (RFC 4760 section 4), 0 otherwise (including when the handle is null or the
 /// message is not an UPDATE). MP_UNREACH_NLRI with zero NLRI entries is
-/// the End-of-RIB marker for an MP family — the `present` reader is the
+/// the End-of-RIB marker for an MP family - the `present` reader is the
 /// only way to distinguish "EoR marker" from "no MP_UNREACH at all".
 ///
 /// # Safety
-/// `m` must be a valid `lr_bgp_message_t` (or NULL — NULL returns 0).
+/// `m` must be a valid `lr_bgp_message_t` (or NULL - NULL returns 0).
 #[no_mangle]
 pub unsafe extern "C" fn lr_bgp_message_update_mp_unreach_present(
     m: crate::handle::lr_bgp_message_t,
@@ -1493,7 +1493,7 @@ pub unsafe extern "C" fn lr_bgp_message_update_mp_unreach_present(
     )
 }
 
-/// Write the MP_UNREACH_NLRI family (RFC 4760 §4) to `*out_afi` and
+/// Write the MP_UNREACH_NLRI family (RFC 4760 section 4) to `*out_afi` and
 /// `*out_safi`. Either out-pointer may be NULL, in which case it is
 /// skipped. Returns 0 on success, `LR_ERR_NULL` on a null handle, and
 /// `LR_ERR_INVALID_HANDLE` when the message is not an UPDATE or has
@@ -1535,10 +1535,10 @@ pub unsafe extern "C" fn lr_bgp_message_update_mp_unreach_family(
 }
 
 /// Number of NLRI entries carried inside the MP_UNREACH_NLRI attribute
-/// (RFC 4760 §4). Returns 0 on a null handle, a non-UPDATE message, an
+/// (RFC 4760 section 4). Returns 0 on a null handle, a non-UPDATE message, an
 /// UPDATE without MP_UNREACH_NLRI, or an MP_UNREACH_NLRI that decodes
 /// successfully but carries no NLRI entries (End-of-RIB marker for an
-/// MP family) — distinguish the "absent" case with
+/// MP family) - distinguish the "absent" case with
 /// [`lr_bgp_message_update_mp_unreach_present`].
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_update_mp_unreach_nlri_count(
@@ -1559,7 +1559,7 @@ pub extern "C" fn lr_bgp_message_update_mp_unreach_nlri_count(
     )
 }
 
-/// Write the MP_UNREACH_NLRI entry at `idx` (RFC 4760 §4) to
+/// Write the MP_UNREACH_NLRI entry at `idx` (RFC 4760 section 4) to
 /// `*out_path_id` and `*out_prefix`. Same contract as
 /// [`lr_bgp_message_update_mp_reach_nlri_at`] but for the withdrawal
 /// section.
@@ -1634,7 +1634,7 @@ fn prefix_to_lr_prefix(p: &lr_core::addr::Prefix) -> crate::policy::lr_prefix_t 
     out
 }
 
-// ---- IPv4 NLRI codec (RFC 4271 §4.3) ----
+// ---- IPv4 NLRI codec (RFC 4271 section 4.3) ----
 //
 // The legacy IPv4 NLRI codec lives in `lr_bgp::nlri` and is the form
 // UPDATE messages carry outside of MP_REACH_NLRI / MP_UNREACH_NLRI.
@@ -1643,7 +1643,7 @@ fn prefix_to_lr_prefix(p: &lr_core::addr::Prefix) -> crate::policy::lr_prefix_t 
 // embedder can build / parse NLRI lists directly (e.g. for a BGP-LS
 // projection or a custom UPDATE encoder).
 
-/// Encode a list of IPv4 prefixes as RFC 4271 §4.3 NLRI bytes
+/// Encode a list of IPv4 prefixes as RFC 4271 section 4.3 NLRI bytes
 /// (variable-length prefix-length + minimal address bytes). Each
 /// prefix must be IPv4 (the `is_ipv6` flag of every `lr_prefix_t`
 /// must be 0) with a prefix length of at most 32; a prefix that
@@ -1703,12 +1703,12 @@ pub unsafe extern "C" fn lr_bgp_encode_ipv4_nlri(
     )
 }
 
-/// Decode RFC 4271 §4.3 NLRI bytes into a list of IPv4 prefixes.
+/// Decode RFC 4271 section 4.3 NLRI bytes into a list of IPv4 prefixes.
 /// On success writes a freshly-allocated `lr_bytes_t` to `*out`
 /// carrying `n * 18` bytes: each prefix occupies 16 bytes of address
 /// octets (zero-padded so the caller can re-use `lr_prefix_t`
 /// regardless of family) + 1 byte of prefix length + 1 byte family
-/// flag (always 0 here — IPv4; the IPv6 decoder writes 1). Returns
+/// flag (always 0 here - IPv4; the IPv6 decoder writes 1). Returns
 /// 0 on success, `LR_ERR_NULL` on
 /// NULL pointers, `LR_ERR_OTHER` (-6) on a malformed NLRI stream
 /// (prefix length > 32, or trailing bytes shorter than the prefix
@@ -1817,7 +1817,7 @@ mod tests {
             len: 0,
             cap: 0,
         };
-        // Hold time 1 is illegal (RFC 4271 §4.2).
+        // Hold time 1 is illegal (RFC 4271 section 4.2).
         assert_eq!(
             unsafe { lr_bgp_encode_open(64512, 1, id.as_ptr(), 0, &raw mut out) },
             -3
@@ -1847,7 +1847,7 @@ mod tests {
             0
         );
         let bytes = take(&out);
-        // The 16-bit field reads AS_TRANS (23456) per RFC 4893 §7...
+        // The 16-bit field reads AS_TRANS (23456) per RFC 4893 section 7...
         assert_eq!(&bytes[20..22], &23456u16.to_be_bytes());
         // ...and the RFC 6793 capability carries the real 4-octet AS.
         let needle: Vec<u8> = {
@@ -2076,7 +2076,7 @@ mod tests {
             prefix_len: 24,
         }];
         let nh = [192u8, 0, 2, 1];
-        // ORIGIN 3 is not defined by RFC 4271 §5.1.1.
+        // ORIGIN 3 is not defined by RFC 4271 section 5.1.1.
         assert_eq!(
             unsafe {
                 lr_bgp_encode_update_announce_v4(
@@ -2140,7 +2140,7 @@ mod tests {
 
     #[test]
     fn ospf_decode_v2_round_trips_through_encoder() {
-        // Build a minimal OSPFv2 Hello (RFC 2328 §A.3.1) via the
+        // Build a minimal OSPFv2 Hello (RFC 2328 section A.3.1) via the
         // library codec so the FFI surface gets valid bytes to chew on.
         let codec = OspfC::v2();
         let pkt = lr_ospf::OspfPacket {
@@ -2211,7 +2211,7 @@ mod tests {
 
     #[test]
     fn babel_decode_round_trips_through_encoder() {
-        // A minimal Babel frame: one Hello TLV (RFC 8966 §A.2) plus a
+        // A minimal Babel frame: one Hello TLV (RFC 8966 section A.2) plus a
         // single Pad1 to round the body up to a non-trivial length.
         let h = lr_babel::message::Hello::new(1, 200);
         let mut frame = lr_babel::BabelFrame::empty();
@@ -2227,10 +2227,10 @@ mod tests {
         let rc = lr_babel_decode(bytes.as_ptr(), bytes.len(), &raw mut out);
         assert_eq!(rc, 0, "decode must succeed on a valid Babel frame");
         let got = take(&out);
-        // Wire layout (RFC 8966 §4.1): magic (1) + version (1) +
+        // Wire layout (RFC 8966 section 4.1): magic (1) + version (1) +
         // body_length (2 BE) + body. The body begins at offset 4 with
         // the Hello TLV: type (1) + length (1) + value (6 for the
-        // encoded Hello — `Hello::new(1, 200)` packs seqno + interval
+        // encoded Hello - `Hello::new(1, 200)` packs seqno + interval
         // into 6 bytes).
         assert_eq!(got[0], 0x2a, "Babel magic");
         assert_eq!(got[1], 2, "Babel version 2");
@@ -2240,7 +2240,7 @@ mod tests {
             lr_babel::tlv::TlvType::Hello.to_u8(),
             "first TLV is Hello"
         );
-        // The Hello TLV value is 6 bytes (RFC 8966 §A.2: 2-byte
+        // The Hello TLV value is 6 bytes (RFC 8966 section A.2: 2-byte
         // seqno + 2-byte interval + 2 reserved bits).
         assert_eq!(got[5], 6, "Hello TLV value length is 6");
         drop_bytes(out);
@@ -2454,7 +2454,7 @@ mod tests {
 
         let mut asn = 0u32;
         assert_eq!(unsafe { lr_bgp_message_open_my_as(m, &raw mut asn) }, 0);
-        assert_eq!(asn, 4_200_000_000, "must unwrap AS_TRANS → real AS");
+        assert_eq!(asn, 4_200_000_000, "must unwrap AS_TRANS -> real AS");
 
         let mut hold = 0u16;
         assert_eq!(
@@ -2830,10 +2830,10 @@ mod tests {
     }
 
     /// Build a BGP UPDATE message carrying an MP_REACH_NLRI attribute
-    /// (RFC 4760 §3) for the given family + next-hop + NLRI list.
+    /// (RFC 4760 section 3) for the given family + next-hop + NLRI list.
     /// `family` selects AFI/SAFI (typically IPv6 unicast), `next_hop`
     /// is the MpNextHop to encode, `nlri` is the NLRI list to advertise.
-    /// The resulting UPDATE has no IPv4 NLRI / withdrawn routes — the
+    /// The resulting UPDATE has no IPv4 NLRI / withdrawn routes - the
     /// MP_REACH_NLRI attribute is the only payload.
     fn build_update_with_mp_reach(
         family: lr_core::nlri::NlriFamily,
@@ -2853,7 +2853,7 @@ mod tests {
     }
 
     /// Build a BGP UPDATE carrying an MP_UNREACH_NLRI attribute
-    /// (RFC 4760 §4) for the given family + NLRI list. Pass an empty
+    /// (RFC 4760 section 4) for the given family + NLRI list. Pass an empty
     /// NLRI list to produce an End-of-RIB marker for the family.
     fn build_update_with_mp_unreach(
         family: lr_core::nlri::NlriFamily,
@@ -2874,7 +2874,7 @@ mod tests {
     /// RFC 8277: presence / family / next-hop readers look at the
     /// fixed MP_REACH header, so they stay usable for a labelled family
     /// whose NLRI the plain decoder refuses. NLRI readers still report
-    /// zero entries — embedders use the labelled helpers for those.
+    /// zero entries - embedders use the labelled helpers for those.
     #[test]
     fn mp_reach_labelled_family_readers_use_header() {
         let bytes = build_update_with_mp_reach(
@@ -3053,7 +3053,7 @@ mod tests {
         );
 
         // The MP_UNREACH_NLRI readers must reject this UPDATE (the
-        // attribute is absent — LR_ERR_INVALID_HANDLE).
+        // attribute is absent - LR_ERR_INVALID_HANDLE).
         assert_eq!(lr_bgp_message_update_mp_unreach_nlri_count(m), 0);
         assert_eq!(
             unsafe {
@@ -3286,8 +3286,8 @@ mod tests {
 
     #[test]
     fn mp_reach_v6_link_local_preserved_on_wire() {
-        // draft-ietf-idr-linklocal-capability-06 §3: the codec
-        // classifies a 16-octet MP_REACH_NLRI next-hop by its prefix —
+        // draft-ietf-idr-linklocal-capability-06 section 3: the codec
+        // classifies a 16-octet MP_REACH_NLRI next-hop by its prefix -
         // an fe80::/10 address decodes as `MpNextHop::V6LinkLocal`
         // (FFI kind=3), and the round-trip preserves that
         // classification (the in-crate test
@@ -3331,7 +3331,7 @@ mod tests {
 
     #[test]
     fn mp_reach_v6_global_link_local_drops_link_local_kind_4() {
-        // V6GlobalLinkLocal next-hop — only the global half is surfaced
+        // V6GlobalLinkLocal next-hop - only the global half is surfaced
         // in `addr`; the link-local half is dropped (matches the
         // existing `lr_bgp_path_attrs_mp_reach` behaviour).
         let bytes = build_update_with_mp_reach(
@@ -3367,7 +3367,7 @@ mod tests {
 
     #[test]
     fn mp_reach_eor_marker_present_with_zero_nlri() {
-        // An MP_REACH_NLRI with zero NLRI entries — a degenerate case
+        // An MP_REACH_NLRI with zero NLRI entries - a degenerate case
         // (an empty MP_REACH is not the EoR marker; MP_UNREACH is),
         // but the readers must surface it as present=1 + count=0
         // rather than absent.
@@ -3404,7 +3404,7 @@ mod tests {
     #[test]
     fn mp_unreach_eor_marker_present_with_zero_nlri() {
         // An MP_UNREACH_NLRI with zero NLRI entries is the End-of-RIB
-        // marker for an MP family (RFC 4760 §4). The `present` reader
+        // marker for an MP family (RFC 4760 section 4). The `present` reader
         // distinguishes "EoR marker" from "no MP_UNREACH at all".
         let bytes = build_update_with_mp_unreach(lr_core::nlri::NlriFamily::IPV6_UNICAST, vec![]);
         let m = lr_bgp_decode_message(bytes.as_ptr(), bytes.len());
@@ -3529,7 +3529,7 @@ mod tests {
 
     #[test]
     fn free_handles_null_safely() {
-        // SAFE no-op on a NULL handle — no UB, no panic, no allocation.
+        // SAFE no-op on a NULL handle - no UB, no panic, no allocation.
         unsafe { lr_bgp_message_free(std::ptr::null_mut()) };
     }
 
@@ -3594,7 +3594,7 @@ mod tests {
         assert!(!m.is_null());
         let mut asn = 0u32;
         assert_eq!(unsafe { lr_bgp_message_open_my_as(m, &raw mut asn) }, 0);
-        assert_eq!(asn, 64512, "no capability → raw 16-bit field");
+        assert_eq!(asn, 64512, "no capability -> raw 16-bit field");
         unsafe { lr_bgp_message_free(m) };
     }
 
@@ -3610,7 +3610,7 @@ mod tests {
         unsafe { lr_bgp_message_free(m) };
     }
 
-    // ---- IPv4 NLRI codec (RFC 4271 §4.3) ----
+    // ---- IPv4 NLRI codec (RFC 4271 section 4.3) ----
 
     #[test]
     fn ffi_encode_ipv4_nlri_round_trip() {
@@ -3632,8 +3632,8 @@ mod tests {
         assert_eq!(rc, 0);
         let bytes = take(&out);
         drop_bytes(out);
-        // First prefix 203.0.113.0/24 → 0x18 (24) + 3 bytes.
-        // Second prefix 198.51.100.0/16 → 0x10 (16) + 2 bytes.
+        // First prefix 203.0.113.0/24 -> 0x18 (24) + 3 bytes.
+        // Second prefix 198.51.100.0/16 -> 0x10 (16) + 2 bytes.
         // Total = 4 + 3 = 7 bytes.
         assert_eq!(bytes.len(), 7);
         assert_eq!(bytes[0], 24); // prefix length
@@ -3651,7 +3651,7 @@ mod tests {
         assert_eq!(rc, 0);
         let bytes = take(&out);
         drop_bytes(out);
-        // Two prefixes × 18 bytes (16 addr + 1 prefix_len + 1 is_ipv6).
+        // Two prefixes x 18 bytes (16 addr + 1 prefix_len + 1 is_ipv6).
         assert_eq!(bytes.len(), 36);
         // First prefix: 203.0.113.0/24, is_ipv6=0.
         assert_eq!(bytes[0..4], [203, 0, 113, 0]); // addr padded to 16
@@ -3678,7 +3678,7 @@ mod tests {
 
     #[test]
     fn ffi_encode_ipv4_nlri_rejects_prefix_length_above_32() {
-        // A 33-bit IPv4 prefix has no RFC 4271 §4.3 representation: the
+        // A 33-bit IPv4 prefix has no RFC 4271 section 4.3 representation: the
         // entry fails validation before the encoder runs, the
         // last-error string names the offending length, and the C ABI
         // stays panic-free.
@@ -3710,7 +3710,7 @@ mod tests {
 
     #[test]
     fn ffi_decode_ipv4_nlri_rejects_malformed_stream() {
-        // Prefix length 40 (> 32) → invalid for IPv4.
+        // Prefix length 40 (> 32) -> invalid for IPv4.
         let bad: [u8; 2] = [40, 0];
         let mut out = new_out();
         let rc = unsafe { lr_bgp_decode_ipv4_nlri(bad.as_ptr(), bad.len(), &raw mut out) };
@@ -3720,10 +3720,10 @@ mod tests {
     #[test]
     fn ffi_encode_ipv4_nlri_handles_null_safely() {
         let mut out = new_out();
-        // NULL out → LR_ERR_NULL.
+        // NULL out -> LR_ERR_NULL.
         let rc = unsafe { lr_bgp_encode_ipv4_nlri(std::ptr::null(), 0, std::ptr::null_mut()) };
         assert_eq!(rc, LR_ERR_NULL);
-        // Non-zero count + NULL prefixes → LR_ERR_NULL.
+        // Non-zero count + NULL prefixes -> LR_ERR_NULL.
         let rc = unsafe { lr_bgp_encode_ipv4_nlri(std::ptr::null(), 1, &raw mut out) };
         assert_eq!(rc, LR_ERR_NULL);
     }
@@ -3738,25 +3738,25 @@ mod tests {
     //
     // The shared table (module doc): -1 NULL, -6 incomplete ("truncated"),
     // -5 decode failure. The old shape returned -3 for truncated and -4
-    // for the canonical re-encode failure — -4 is the LR_ERR_PANIC the
+    // for the canonical re-encode failure - -4 is the LR_ERR_PANIC the
     // catch_unwind barrier owns, so a caller dispatching by the header
     // read a library bug as a caught panic.
 
     #[test]
     fn ffi_bgp_decode_error_codes() {
         let mut out = new_out();
-        // NULL argument → -1.
+        // NULL argument -> -1.
         assert_eq!(
             unsafe { lr_bgp_decode(std::ptr::null(), 4, &raw mut out) },
             LR_ERR_NULL
         );
-        // An incomplete header → -6 with "truncated" in last_error.
+        // An incomplete header -> -6 with "truncated" in last_error.
         let short = [0xffu8; 8];
         assert_eq!(
             unsafe { lr_bgp_decode(short.as_ptr(), short.len(), &raw mut out) },
             LR_ERR_OTHER
         );
-        // A well-formed header with an unknown message type → -5.
+        // A well-formed header with an unknown message type -> -5.
         let mut bad = [0xffu8; 19];
         bad[18] = 99;
         assert_eq!(
@@ -3787,7 +3787,7 @@ mod tests {
             LR_ERR_NULL
         );
         // A Babel packet header is 4 bytes (magic + version + body
-        // length); anything shorter is an incomplete frame → -6.
+        // length); anything shorter is an incomplete frame -> -6.
         let short = [0x2au8, 2, 0];
         assert_eq!(
             unsafe { lr_babel_decode(short.as_ptr(), short.len(), &raw mut out) },

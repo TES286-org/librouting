@@ -1,8 +1,8 @@
 //! Declarative usage banners for the `lr`, `lrctl` and `lr-daemon`
 //! binaries.
 //!
-//! A usage banner is declared as data — a title, usage synopsis lines,
-//! prose paragraphs and sections of `label => help` entries — through
+//! A usage banner is declared as data - a title, usage synopsis lines,
+//! prose paragraphs and sections of `label => help` entries - through
 //! the [`usage_doc!`] macro. The renderer computes the column positions
 //! and the line wrapping from that data, so an entry can be added or
 //! reworded without re-counting spaces or re-breaking continuation
@@ -10,13 +10,13 @@
 //! renderer decides where every byte lands.
 //!
 //! Rendering has two variants. The plain variant is plain text wrapped
-//! at the requested width. The pretty variant adds ANSI emphasis —
-//! bold title, bold section headings, grey labels — and is what a
+//! at the requested width. The pretty variant adds ANSI emphasis -
+//! bold title, bold section headings, grey labels - and is what a
 //! terminal receives by default: [`Stream::render_options`] enables it
 //! only when the destination is a terminal whose `TERM` names a real
 //! terminal type (not `dumb`) and `NO_COLOR` is unset (the
-//! <https://no-color.org> convention). Wire surfaces — the runtime
-//! API's replies — always render plain; their bytes are protocol.
+//! <https://no-color.org> convention). Wire surfaces - the runtime
+//! API's replies - always render plain; their bytes are protocol.
 //!
 //! Short one-line usage strings (`usage: lr mrt diff <a> <b>`) are
 //! built with the [`usage_line!`] macro, which joins its parts with
@@ -30,7 +30,7 @@
 //! ```rust,ignore
 //! fn print_usage() {
 //!     let doc = usage_doc! {
-//!         title: ["librouting", VERSION, "— CLI tool"],
+//!         title: ["librouting", VERSION, "- CLI tool"],
 //!         synopsis: ["lr <command> [args]"],
 //!         section "COMMANDS" {
 //!             "version" => "Print library version + crate list",
@@ -52,15 +52,15 @@ use std::fmt;
 /// labelled sections, in render order. Built by the [`usage_doc!`]
 /// macro; every field is optional in the macro grammar, so the same
 /// renderer serves full banners (title + synopsis + sections) and
-/// bare command tables (sections only — the runtime API `help`
+/// bare command tables (sections only - the runtime API `help`
 /// reply).
 #[derive(Clone, Debug, Default)]
 pub struct UsageDoc {
     /// First line. The macro joins the declared segments with single
     /// spaces, so a version constant interpolates between two
-    /// literals: `["lrctl", VERSION, "— operational CLI"]`.
+    /// literals: `["lrctl", VERSION, "- operational CLI"]`.
     pub title: Vec<String>,
-    /// Lines under the `USAGE:` heading — one per invocation form.
+    /// Lines under the `USAGE:` heading - one per invocation form.
     pub synopsis: Vec<String>,
     /// Prose paragraphs between the synopsis and the first section.
     pub lead: Vec<String>,
@@ -70,7 +70,7 @@ pub struct UsageDoc {
     pub trailer: Vec<String>,
 }
 
-/// One `HEADING:` block of a [`UsageDoc`] — a list of entries whose
+/// One `HEADING:` block of a [`UsageDoc`] - a list of entries whose
 /// labels align in one column and whose help text wraps in another.
 /// The heading renders exactly as declared plus a `:`, so a banner
 /// spells `COMMANDS` where the runtime API's reply spells `commands`.
@@ -112,7 +112,7 @@ pub struct UsageLine {
 
 /// Declare a [`UsageDoc`] as an expression. The clauses are optional
 /// and must appear in render order: `title:`, `synopsis:`, `lead:`,
-/// any number of `section "HEADING" { … }` blocks, `trailer:`.
+/// any number of `section "HEADING" { ... }` blocks, `trailer:`.
 ///
 /// Every element position takes an expression that converts into
 /// `String`, so a binary's version constant or a computed default can
@@ -124,7 +124,7 @@ pub struct UsageLine {
 ///
 /// ```rust,ignore
 /// usage_doc! {
-///     title: ["lrctl", VERSION, "— librouting operational CLI"],
+///     title: ["lrctl", VERSION, "- librouting operational CLI"],
 ///     synopsis: ["lrctl [--socket PATH] <command> [args]"],
 ///     lead: ["The default socket is /run/lr-daemon.api."],
 ///     section "COMMANDS" {
@@ -193,7 +193,7 @@ pub(crate) use usage_line;
 /// How a [`UsageDoc`] renders.
 ///
 /// `width` caps every line (a word longer than the remaining span
-/// overflows rather than splitting — a URL or a flag spelling stays
+/// overflows rather than splitting - a URL or a flag spelling stays
 /// whole). `pretty` adds ANSI emphasis. `indent` is the left margin
 /// of synopsis lines and entry labels; the label column cap and the
 /// two-space minimum gap are fixed layout constants.
@@ -231,7 +231,7 @@ const LABEL_COLUMN_CAP: usize = 24;
 /// Minimum spaces between the label column and the help column.
 const COLUMN_GAP: usize = 2;
 
-/// ANSI SGR codes the pretty variant uses — the same subset the
+/// ANSI SGR codes the pretty variant uses - the same subset the
 /// lrctl pretty view paints status output with (`ansi::BOLD` for
 /// headings, `ansi::GREY` for row labels).
 mod ansi {
@@ -251,7 +251,7 @@ fn paint(pretty: bool, prefix: &str, text: &str) -> String {
     }
 }
 
-/// Terminal columns `text` occupies: characters, not bytes — the
+/// Terminal columns `text` occupies: characters, not bytes - the
 /// descriptions carry em dashes and `str::len` would count each as
 /// three.
 fn columns(text: &str) -> usize {
@@ -336,7 +336,7 @@ impl UsageDoc {
     }
 }
 
-/// A prose paragraph wrapped flat at `width`, no indent — the lead and
+/// A prose paragraph wrapped flat at `width`, no indent - the lead and
 /// trailer form.
 fn wrap_paragraph(text: &str, width: usize) -> String {
     let mut block = String::new();
@@ -355,7 +355,7 @@ fn push_padded(out: &mut String, line: &Line) {
 }
 
 /// Render one section: heading, then the entry table with the
-/// description column computed from the section's own labels — every
+/// description column computed from the section's own labels - every
 /// label shorter than the widest label that fits the cap shares its
 /// line with its help; a longer one hangs its help to the next line.
 fn render_section(section: &Section, opts: &RenderOptions) -> String {
@@ -413,14 +413,14 @@ impl UsageLine {
         self
     }
 
-    /// Prefix the line with `error:` — the runtime API's refusal
+    /// Prefix the line with `error:` - the runtime API's refusal
     /// shape, `error: usage: show session <name | handle>`.
     ///
     /// Only the `lr-daemon` bin renders this form (the runtime API's
     /// replies are single lines, so the refusal carries its usage
     /// hint inline); the `lr` and `lrctl` bins print the reason and
     /// the usage line separately. The allow covers exactly that
-    /// split — a bin that never renders refusals sees the method as
+    /// split - a bin that never renders refusals sees the method as
     /// dead.
     #[allow(dead_code)]
     pub fn error(mut self) -> Self {
@@ -466,15 +466,15 @@ impl fmt::Display for UsageLine {
 /// The destination a usage surface renders for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stream {
-    /// Standard output — the `--help` paths.
+    /// Standard output - the `--help` paths.
     Stdout,
-    /// Standard error — the usage-error paths.
+    /// Standard error - the usage-error paths.
     Stderr,
 }
 
 impl Stream {
     /// Render options for this stream: the terminal's own width when
-    /// the stream is a terminal (the conventional 80 otherwise — the
+    /// the stream is a terminal (the conventional 80 otherwise - the
     /// width the wire surfaces wrap to), and the pretty variant only
     /// when the terminal also advertises colour support.
     pub fn render_options(self) -> RenderOptions {
@@ -637,7 +637,7 @@ mod tests {
 
     fn doc() -> UsageDoc {
         usage_doc! {
-            title: ["prog", "1.2.3", "— test banner"],
+            title: ["prog", "1.2.3", "- test banner"],
             synopsis: ["prog <command> [args]"],
             lead: ["A lead paragraph that is long enough to wrap at least once when the width is small."],
             section "COMMANDS" {
@@ -655,7 +655,7 @@ mod tests {
     #[test]
     fn title_joins_segments_with_single_spaces() {
         let rendered = doc().render(&RenderOptions::default());
-        assert!(rendered.starts_with("prog 1.2.3 — test banner\n"));
+        assert!(rendered.starts_with("prog 1.2.3 - test banner\n"));
     }
 
     #[test]
@@ -890,19 +890,19 @@ mod tests {
     #[test]
     fn width_counts_columns_not_bytes() {
         // The em dash is three bytes and one column.
-        assert_eq!(columns("a — b"), 5);
+        assert_eq!(columns("a - b"), 5);
         let d = usage_doc! {
             section "OPTS" {
-                "flag" => "a a—b",
+                "flag" => "a a-b",
             }
         };
         // The description column sits at 10; width 15 admits the
-        // 5-column "a a—b" (10 + 5 = 15) but a byte counter, seeing
+        // 5-column "a a-b" (10 + 5 = 15) but a byte counter, seeing
         // 7 bytes, would break the line after "a".
         let rendered = d.render(&RenderOptions {
             width: 15,
             ..Default::default()
         });
-        assert!(rendered.ends_with("    flag  a a—b"), "{rendered}");
+        assert!(rendered.ends_with("    flag  a a-b"), "{rendered}");
     }
 }

@@ -1,4 +1,4 @@
-//! OS routing table interaction — reference implementation.
+//! OS routing table interaction - reference implementation.
 //!
 //! This crate provides a *reference* implementation for installing routes
 //! computed by [`lr-rib`] into the kernel routing table and for reading the
@@ -10,15 +10,15 @@
 //!   platform-specific route-table manipulation API (Linux `rtnetlink`,
 //!   BSD/FreeBSD `route` socket, Windows `IPHelper`).
 //! - **It is**: a **reference** implementation with three native
-//!   backends — Linux `rtnetlink`, the BSD/macOS `route(4)` socket and
-//!   the Windows IP Helper API — each exposing the same trait surface
+//!   backends - Linux `rtnetlink`, the BSD/macOS `route(4)` socket and
+//!   the Windows IP Helper API - each exposing the same trait surface
 //!   (cross-compile checked; see `docs/OS-INTEGRATION.md`). Other
 //!   platforms compile against a stub.
 //!
 //! The crate is **opt-in**: it pulls in OS-specific syscalls. Embedders
 //! running `librouting` inside a sandbox or on a platform without a kernel
 //! routing table (e.g. inside a CI container) should not pull in this
-//! crate — or should implement the [`OsRouteTable`] trait themselves.
+//! crate - or should implement the [`OsRouteTable`] trait themselves.
 //!
 //! ## Architecture
 //!
@@ -43,7 +43,7 @@
 //! ## Usage
 //!
 //! ```no_run
-//! # // pseudo-code — see the `examples/` directory for a runnable sample.
+//! # // pseudo-code - see the `examples/` directory for a runnable sample.
 //! use lr_osroute::OsRouteTable;
 //! use lr_core::addr::{Prefix, IpAddr};
 //!
@@ -55,50 +55,50 @@
 
 // SAFETY: this crate necessarily performs FFI to platform syscalls, so
 // `unsafe` blocks are spread across the platform backends and the socket
-// helpers — `linux`, `bsd`, `windows`, `gtsm`, `tcp_auth`, `tcp_bind`,
-// `bfd_transport`, `mpls_route` and `ospf_transport` — not just the
+// helpers - `linux`, `bsd`, `windows`, `gtsm`, `tcp_auth`, `tcp_bind`,
+// `bfd_transport`, `mpls_route` and `ospf_transport` - not just the
 // `linux` module. The `#![cfg_attr(not(feature = "std"), forbid(unsafe_code))]`
 // gate keeps the no-std build free of unsafe code.
 #![cfg_attr(not(feature = "std"), forbid(unsafe_code))]
 
 // Platform backends:
-// - Linux      → rtnetlink        (`linux`)
-// - *BSD/macOS → route(4) socket  (`bsd`)
-// - Windows    → IP Helper API    (`windows`)
-// - other      → compile-only stub so the trait surface stays identical.
+// - Linux      -> rtnetlink        (`linux`)
+// - *BSD/macOS -> route(4) socket  (`bsd`)
+// - Windows    -> IP Helper API    (`windows`)
+// - other      -> compile-only stub so the trait surface stays identical.
 #[cfg(feature = "std")]
 pub mod stub;
 
-/// TCP session authentication (RFC 2385 MD5, RFC 5925 TCP-AO) — key
+/// TCP session authentication (RFC 2385 MD5, RFC 5925 TCP-AO) - key
 /// installation on listener/connect sockets. Linux implements both; other
 /// platforms return [`tcp_auth::TcpAuthError::Unsupported`] while keeping
 /// the configuration model portable.
 #[cfg(feature = "std")]
 pub mod tcp_auth;
 
-/// RFC 5082 Generalized TTL Security Mechanism (GTSM) — TTL arming on
+/// RFC 5082 Generalized TTL Security Mechanism (GTSM) - TTL arming on
 /// listener/connect sockets. Linux enforces both outbound TTL and the
 /// min-TTL receive filter; other platforms set outbound TTL only.
 #[cfg(feature = "std")]
 pub mod gtsm;
 
-/// OSPF raw-socket transport (RFC 2328 appendix A) — one `IPPROTO_OSPF`
+/// OSPF raw-socket transport (RFC 2328 appendix A) - one `IPPROTO_OSPF`
 /// socket per interface with multicast scoping, plus interface address
 /// enumeration. Linux only; other platforms return
 /// [`ospf_transport::OspfTransportError::Unsupported`].
 #[cfg(feature = "std")]
 pub mod ospf_transport;
 
-/// BFD UDP transport (RFC 5881 single-hop / RFC 5883 multihop) — the
+/// BFD UDP transport (RFC 5881 single-hop / RFC 5883 multihop) - the
 /// shared well-known-port receive socket (3784 / 4784) with the
 /// single-hop TTL 255 filter, plus per-session transmit sockets with
-/// RFC 5881 §4 ephemeral source ports. The TTL receive check needs
+/// RFC 5881 section 4 ephemeral source ports. The TTL receive check needs
 /// `recvmsg` ancillary data and is Linux-only; elsewhere packets pass
 /// with an unknown TTL.
 #[cfg(feature = "std")]
 pub mod bfd_transport;
 
-/// Source-bound TCP connect — originate an outbound connection from
+/// Source-bound TCP connect - originate an outbound connection from
 /// a configured local address (multihomed BGP sourcing). Full
 /// bind+connect on Linux; plain connect elsewhere.
 #[cfg(feature = "std")]
@@ -108,21 +108,21 @@ pub mod tcp_bind;
 /// connections. Asks the kernel "what source address would you use
 /// to reach this destination?" and reports a mismatch when the
 /// configured `local_address` is not on the kernel's chosen egress
-/// interface — the root cause of the Windows Strong Host Model
+/// interface - the root cause of the Windows Strong Host Model
 /// "peer sent NOTIFICATION code=6 sub=7" storm.
 #[cfg(feature = "std")]
 pub mod source_check;
 
 /// MPLS route table installation over Linux `AF_MPLS` netlink
 /// (RFC 3032 LSPs, RFC 8277 BGP-LU kernel binding). MPLS netlink is
-/// Linux-only — this module is not compiled on other platforms, so
+/// Linux-only - this module is not compiled on other platforms, so
 /// callers must `cfg(target_os = "linux")`-gate their use of it.
 #[cfg(all(feature = "std", target_os = "linux"))]
 pub mod mpls_route;
 
 /// SRv6 route table installation over Linux `seg6` / `seg6local`
 /// netlink (RFC 8754 SRH encap, RFC 8986 endpoint behaviors). SRv6
-/// netlink is Linux-only — this module is not compiled on other
+/// netlink is Linux-only - this module is not compiled on other
 /// platforms, so callers must `cfg(target_os = "linux")`-gate their
 /// use of it.
 #[cfg(all(feature = "std", target_os = "linux"))]
@@ -205,7 +205,7 @@ pub use stub::StubRouteTable as SystemRouteTable;
 #[cfg(all(feature = "std", target_os = "windows"))]
 pub use windows::IpHelper as SystemRouteTable;
 
-/// Human-readable name of the backend compiled in — for logs and banners.
+/// Human-readable name of the backend compiled in - for logs and banners.
 #[cfg(all(feature = "std", target_os = "linux"))]
 pub const PLATFORM_NAME: &str = "linux-rtnetlink";
 #[cfg(all(feature = "std", target_os = "freebsd"))]
@@ -249,9 +249,9 @@ pub struct KernelRoute {
 
 /// The kernel's answer to a FIB lookup (`ip route get <addr>`): the
 /// egress interface and, when the destination is behind a gateway, the
-/// resolved underlay gateway. A recursive protocol next hop —
+/// resolved underlay gateway. A recursive protocol next hop -
 /// an iBGP/MP-BGP next hop reachable only through an IGP route, or an
-/// IPv4 prefix over an IPv6 next hop (RFC 5549) — must be resolved
+/// IPv4 prefix over an IPv6 next hop (RFC 5549) - must be resolved
 /// before the FIB row can be installed; the kernel's own recursive
 /// lookup does that for the *route being added* only when the gateway
 /// is directly reachable, so the mirror asks explicitly.
@@ -278,7 +278,7 @@ pub trait OsRouteTable {
         if_index: u32,
     ) -> Result<(), Self::Error>;
 
-    /// Add a route carrying the originating protocol's tag — the
+    /// Add a route carrying the originating protocol's tag - the
     /// `RTPROT_*` / `RouteProtocol*` kernel identifier shown by
     /// `ip route` / `route print` and `lr routes list`. Backends that
     /// cannot tag fall back to [`OsRouteTable::add_route`].
@@ -294,7 +294,7 @@ pub trait OsRouteTable {
     }
 
     /// [`OsRouteTable::add_route_tagged`] plus a **preferred source**
-    /// address stamped on the FIB row — the BIRD `krt_prefsrc`
+    /// address stamped on the FIB row - the BIRD `krt_prefsrc`
     /// attribute (`RTA_PREFSRC` on Linux). `prefsrc` is the address the
     /// kernel uses for source address selection on traffic to `prefix`;
     /// it must be one of the router's own addresses. Linux implements
@@ -313,7 +313,7 @@ pub trait OsRouteTable {
         self.add_route_tagged(prefix, next_hop, if_index, protocol)
     }
 
-    /// [`OsRouteTable::add_blackhole_route`] with a preferred source —
+    /// [`OsRouteTable::add_blackhole_route`] with a preferred source -
     /// the same BIRD `krt_prefsrc` mechanism as
     /// [`OsRouteTable::add_route_tagged_prefsrc`]; see there.
     fn add_blackhole_route_prefsrc(
@@ -346,7 +346,7 @@ pub trait OsRouteTable {
         false
     }
 
-    /// Resolve `addr` through the kernel FIB — the rtnetlink
+    /// Resolve `addr` through the kernel FIB - the rtnetlink
     /// `RTM_GETROUTE` / `ip route get <addr>` lookup. Returns `None`
     /// when no route exists; the caller may retry later. Implemented
     /// on Linux; other backends inherit the default.

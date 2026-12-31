@@ -1,6 +1,6 @@
 //! Cross-crate integration tests for librouting.
 //!
-//! These tests exercise the full stack: codec → FSM → router instance →
+//! These tests exercise the full stack: codec -> FSM -> router instance ->
 //! Loc-RIB.
 
 #[cfg(test)]
@@ -104,7 +104,7 @@ mod tests {
         };
         let bytes = codec.encode_vec(&pkt).unwrap();
         // The codec zeroes the checksum; the decoder now validates it on
-        // receive (RFC 2328 §8.2), so finalize before round-tripping.
+        // receive (RFC 2328 section 8.2), so finalize before round-tripping.
         let mut finalized = bytes.clone();
         assert!(lr_ospf::origination::finalize_v2_packet(&mut finalized));
         let mut dec = OspfCodec::v2();

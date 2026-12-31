@@ -1,12 +1,12 @@
-//! End-to-end tests for RFC 4271 §6.8 connection collision detection:
+//! End-to-end tests for RFC 4271 section 6.8 connection collision detection:
 //! two `lr-daemon` processes configured as BIDIRECTIONAL peers of each
 //! other (`remote` + `address` on one `[[peer]]`), both connectors
 //! dialing simultaneously, so a genuine connection collision occurs.
 //!
-//! Two §6.8-legal outcomes exist, and the test asserts the invariants
+//! Two section 6.8-legal outcomes exist, and the test asserts the invariants
 //! they share instead of picking a winner:
 //!
-//! - **Truly simultaneous dials** — both sides hold two half-open
+//! - **Truly simultaneous dials** - both sides hold two half-open
 //!   connections and compare BGP Identifiers: the connection initiated
 //!   by the higher identifier survives (B, 10.0.0.2 > 10.0.0.1), so
 //!   B's outbound session (#1) and A's inbound challenger (#2)
@@ -17,7 +17,7 @@
 //! - **Desynchronized dials** (skewed or heavily instrumented
 //!   scheduling, e.g. tarpaulin): the first connection to complete its
 //!   handshake reaches Established, and the late arrival is closed by
-//!   the "an Established connection wins" rule — whichever transport
+//!   the "an Established connection wins" rule - whichever transport
 //!   happened to finish first survives.
 //!
 //! Either way each daemon must converge to exactly one Established
@@ -127,25 +127,25 @@ fn wait_log_any(path: &std::path::Path, needles: &[&str]) -> String {
     panic!("log never contained any of {needles:?}; last: {text}");
 }
 
-/// The §6.8 evidence the convergence asserts rely on — one of THREE
+/// The section 6.8 evidence the convergence asserts rely on - one of THREE
 /// legal shapes:
 ///
 /// 1. a wire-level collision occurred and the router resolved it
 ///    ("connection collision" logged on either side);
 /// 2. the dials were desynchronized enough that only one transport
-///    ever existed — the loser's first dial failed (ECONNREFUSED
+///    ever existed - the loser's first dial failed (ECONNREFUSED
 ///    before the other listener was up, or a timeout under load) and
 ///    the churn guard legitimately keeps the connector passive while
 ///    the winning session is Established (BIRD parity: one session
 ///    per peer);
 /// 3. the winner's dial completed before the loser's connector even
-///    attempted its first dial — the churn guard then holds the
+///    attempted its first dial - the churn guard then holds the
 ///    connector without any dial failure to log ("holding the
 ///    outbound connector" logged on the losing side). This is the
 ///    shape slow runners surface: on the RISC-V CI hardware the
 ///    winning session Established before the loser's connector ran
 ///    its first loop iteration, so no "connect failed" ever appears
-///    and — before the daemon logged the guard's engagement — the
+///    and - before the daemon logged the guard's engagement - the
 ///    convergence was silent.
 ///
 /// All three shapes converge to exactly one Established session,
@@ -170,7 +170,7 @@ fn wait_collision_or_desync(logs: [&std::path::Path; 2]) {
         }
         assert!(
             Instant::now() < deadline,
-            "none of the three §6.8-legal shapes (collision resolution, \
+            "none of the three section 6.8-legal shapes (collision resolution, \
              benign desync, churn-guard hold-off); a:\n{}\nb:\n{}",
             texts[0],
             texts[1]
@@ -187,8 +187,8 @@ fn wait_collision_or_desync(logs: [&std::path::Path; 2]) {
 /// poll batch: both sessions' final advances reach Established before
 /// either resolver run sees them, and the resolver then closes the
 /// loser ("connection collision between sessions #N and #M resolved").
-/// The RFC 4271 §6.8 invariant the tests pin is that exactly one
-/// session is STILL Established once the churn settles — not that the
+/// The RFC 4271 section 6.8 invariant the tests pin is that exactly one
+/// session is STILL Established once the churn settles - not that the
 /// loser never logged the transition. Reading the last transition per
 /// session keeps the assertion on convergence rather than arrival
 /// order, which is what the CI failure on the SRH-wire-order PR run
@@ -220,7 +220,7 @@ fn still_established_sessions(text: &str) -> Vec<u64> {
         .collect()
 }
 
-/// Bounded wait for the §6.8 convergence invariant: exactly one session
+/// Bounded wait for the section 6.8 convergence invariant: exactly one session
 /// per daemon whose LAST logged state is Established. The collision
 /// loser's teardown (Cease / Connection Collision Resolution
 /// NOTIFICATION, then Idle) trails its Established line by one event
@@ -311,16 +311,16 @@ fn bidirectional_collision_converges_to_one_session() {
     let a = Daemon::spawn(&["--config", conf_a.to_str().unwrap()], "a");
     let b = Daemon::spawn(&["--config", conf_b.to_str().unwrap()], "b");
 
-    // Convergence: exactly one session per daemon reaches Established —
+    // Convergence: exactly one session per daemon reaches Established -
     // either transport may legally win (see the module docs). Wait for
     // whichever appears, then verify the other never establishes.
     wait_log_any(
         &a.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
     wait_log_any(
         &b.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
 
     // Both prefixes propagate across the surviving connection.
@@ -328,13 +328,13 @@ fn bidirectional_collision_converges_to_one_session() {
     wait_log_all(&b.log, &["route installed 203.0.113.0/24"]);
 
     // The collision was detected and resolved by the router (RFC 4271
-    // §6.8) on at least one side — or the dials never overlapped at all
+    // section 6.8) on at least one side - or the dials never overlapped at all
     // and the churn guard kept the loser passive (see
-    // wait_collision_or_desync for the two §6.8-legal shapes).
+    // wait_collision_or_desync for the two section 6.8-legal shapes).
     wait_collision_or_desync([&a.log, &b.log]);
 
     // Exactly one Established session per daemon once the churn
-    // settles: the losing transport — whichever it was — is closed by
+    // settles: the losing transport - whichever it was - is closed by
     // the collision resolver (or never existed, on the desync shapes).
     // Two sessions whose LAST logged state is Established for one peer
     // would mean the collision resolution failed to converge, not just
@@ -408,14 +408,14 @@ fn outbound_only_with_listener_converges_to_one_session() {
 
     // Each side converges to exactly one Established session. The
     // challenger session exists (handle_in is Some), so either the
-    // outbound (#1) or the inbound (#2) wins — but never both.
+    // outbound (#1) or the inbound (#2) wins - but never both.
     wait_log_any(
         &a.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
     wait_log_any(
         &b.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
 
     // Both prefixes propagate across the surviving connection.
@@ -424,14 +424,14 @@ fn outbound_only_with_listener_converges_to_one_session() {
 
     // The router resolved the collision in-house (the fix's whole
     // point: the daemon dispatched the inbound to a challenger
-    // session, not onto the outbound's FSM) — or the dials never
+    // session, not onto the outbound's FSM) - or the dials never
     // overlapped and the churn guard kept the loser passive (see
     // wait_collision_or_desync).
     wait_collision_or_desync([&a.log, &b.log]);
 
     // Exactly one Established session per daemon once the churn
     // settles (the collision loser may have logged its own Established
-    // line before the resolver closed it — see
+    // line before the resolver closed it - see
     // wait_exactly_one_established).
     wait_exactly_one_established([&a.log, &b.log]);
 
@@ -440,30 +440,30 @@ fn outbound_only_with_listener_converges_to_one_session() {
     // re-dialed every 1 s, so a 5 s quiet window is more than enough
     // to detect a regression.
     let a_text = std::fs::read_to_string(&a.log).unwrap();
-    let a_established_count = a_text.matches("→ Established").count();
+    let a_established_count = a_text.matches("-> Established").count();
     let b_text = std::fs::read_to_string(&b.log).unwrap();
-    let b_established_count = b_text.matches("→ Established").count();
+    let b_established_count = b_text.matches("-> Established").count();
     thread::sleep(Duration::from_secs(5));
     let a_text2 = std::fs::read_to_string(&a.log).unwrap();
     let b_text2 = std::fs::read_to_string(&b.log).unwrap();
     assert_eq!(
-        a_text2.matches("→ Established").count(),
+        a_text2.matches("-> Established").count(),
         a_established_count,
-        "lr-A dialed a second time after convergence — collision churn; log:\n{a_text2}"
+        "lr-A dialed a second time after convergence - collision churn; log:\n{a_text2}"
     );
     assert_eq!(
-        b_text2.matches("→ Established").count(),
+        b_text2.matches("-> Established").count(),
         b_established_count,
-        "lr-B dialed a second time after convergence — collision churn; log:\n{b_text2}"
+        "lr-B dialed a second time after convergence - collision churn; log:\n{b_text2}"
     );
 
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The outbound-dial log line must show BOTH endpoints (`local → remote`),
+/// The outbound-dial log line must show BOTH endpoints (`local -> remote`),
 /// not just the local source. The previous wording "connected from
 /// <local>" was ambiguous and was read by the production operator as
-/// "the peer connected from <local>" — i.e. a self-connect — when
+/// "the peer connected from <local>" - i.e. a self-connect - when
 /// `<local>` is the daemon's own interface address. The new wording
 /// "outbound TCP established <local> -> <remote>" is unambiguous.
 #[test]
@@ -514,21 +514,21 @@ fn outbound_dial_log_shows_both_endpoints() {
     let b = Daemon::spawn(&["--config", conf_b.to_str().unwrap()], "b-log");
 
     // Wait for at least one side to log the outbound dial. Either side
-    // may instead be the §6.8-passive one (see B's comment below), so
+    // may instead be the section 6.8-passive one (see B's comment below), so
     // both waits accept the established-inbound shape too.
     wait_log_any(
         &a.log,
         &[
             "outbound TCP established",
             "connect failed",
-            "session #2 → Established",
+            "session #2 -> Established",
         ],
     );
     // B's side may never dial: when A's outbound reaches B first and
-    // B's inbound challenger session (session #2 — the bidirectional
+    // B's inbound challenger session (session #2 - the bidirectional
     // peer's `handle_in`) goes Established before B's connector gets
-    // its first pass, the RFC 4271 §6.8 churn guard keeps B's connector
-    // passive while the winning session lives — the same either/or
+    // its first pass, the RFC 4271 section 6.8 churn guard keeps B's connector
+    // passive while the winning session lives - the same either/or
     // convergence shape the tests above accept (collision resolved OR
     // one transport only). The wording assertions below only apply to
     // a side that actually dialed.
@@ -537,11 +537,11 @@ fn outbound_dial_log_shows_both_endpoints() {
         &[
             "outbound TCP established",
             "connect failed",
-            "session #2 → Established",
+            "session #2 -> Established",
         ],
     );
 
-    // The old "connected from" wording must NOT appear — it was
+    // The old "connected from" wording must NOT appear - it was
     // ambiguous and caused the production "self-connect" misdiagnosis.
     for log in [&a.log, &b.log] {
         let text = std::fs::read_to_string(log).unwrap_or_default();
@@ -575,11 +575,11 @@ fn outbound_dial_log_shows_both_endpoints() {
 /// connection never reached the listener, and the bidirectional peer
 /// churned forever (every retry ended with a Cease / Connection
 /// Collision Resolution notification from the peer, because the
-/// inbound side never established to compete in the §6.8 resolution).
+/// inbound side never established to compete in the section 6.8 resolution).
 ///
 /// The daemon's mirror logic now detects that the prefix is a kernel
 /// connected route (own interface address) and skips the kernel
-/// blackhole install — the static route still enters the Loc-RIB for
+/// blackhole install - the static route still enters the Loc-RIB for
 /// BGP export, but no parallel kernel blackhole row is created.
 #[test]
 fn static_blackhole_for_own_listener_ip_skips_kernel_install() {
@@ -589,7 +589,7 @@ fn static_blackhole_for_own_listener_ip_skips_kernel_install() {
     let port_b = 18332u16;
 
     // Daemon A listens on 127.0.0.1 (an address assigned to the
-    // loopback interface — the kernel holds it as a local-delivery
+    // loopback interface - the kernel holds it as a local-delivery
     // route) and configures a static blackhole for 127.0.0.1/32. The
     // operator's intent is to keep the /32 in BGP's Loc-RIB for
     // export; without the fix the mirror would install a parallel
@@ -597,7 +597,7 @@ fn static_blackhole_for_own_listener_ip_skips_kernel_install() {
     // and the listener goes dark. `local_address` stays a
     // documentation IP so the EBGP NEXT_HOP for A's advertisements
     // is not 127.0.0.1 (which A's safety check would reject).
-    // `hold_time = 9` keeps the §6.8 collision-loss backoff at its
+    // `hold_time = 9` keeps the section 6.8 collision-loss backoff at its
     // 10 s clamp floor so a collision storm (both sides' resolvers
     // firing during the OPEN exchange) retries within the 60 s
     // wait_log_any budget instead of waiting out the default 90 s
@@ -653,22 +653,22 @@ fn static_blackhole_for_own_listener_ip_skips_kernel_install() {
     let a = Daemon::spawn(&["--config", conf_a.to_str().unwrap()], "a-bh");
     let b = Daemon::spawn(&["--config", conf_b.to_str().unwrap()], "b-bh");
 
-    // Daemon A MUST log the skip — the static blackhole for its own
+    // Daemon A MUST log the skip - the static blackhole for its own
     // listener IP is detected as redundant with the kernel's connected
     // (local) route, and no parallel blackhole row is installed.
     wait_log_all(&a.log, &["skipping blackhole install for 127.0.0.1/32"]);
     // The static route still enters the Loc-RIB (BGP export works).
     wait_log_all(&a.log, &["static:      127.0.0.1/32 blackhole"]);
 
-    // Both daemons converge to exactly one Established session — the
+    // Both daemons converge to exactly one Established session - the
     // listener on A is still reachable despite the static blackhole.
     wait_log_any(
         &a.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
     wait_log_any(
         &b.log,
-        &["session #1 → Established", "session #2 → Established"],
+        &["session #1 -> Established", "session #2 -> Established"],
     );
 
     // Routes propagate across the surviving connection.

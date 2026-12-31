@@ -1,4 +1,4 @@
-//! BFD — Bidirectional Forwarding Detection (RFC 5880 / 5881 / 7130 / 8562).
+//! BFD - Bidirectional Forwarding Detection (RFC 5880 / 5881 / 7130 / 8562).
 //!
 //! BFD is a lightweight hello-protocol that detects forwarding-plane failures
 //! between two adjacent routers. Compared to protocol-native hellos (BGP
@@ -6,19 +6,19 @@
 //!
 //! - sub-second detection intervals (typically 50-300ms, can go lower);
 //! - low CPU cost (single fixed-size 24-byte or 36-byte packet);
-//! - protocol-agnostic — multiple protocols can share one BFD session.
+//! - protocol-agnostic - multiple protocols can share one BFD session.
 //!
 //! Architecture:
 //!
-//! - [`packet`] — wire codec for the BFD Control packet (RFC 5880 §4.1),
+//! - [`packet`] - wire codec for the BFD Control packet (RFC 5880 section 4.1),
 //!   including the Poll/Final/Control-Plane-Independent/Auth/Demand/
 //!   Multipoint flag bits and the optional Authentication Section.
-//! - [`session`] — the per-session state machine. RFC 5880 §6 introduces a
-//!   4-state machine: `AdminDown → Down → Init → Up` (with `AdminDown` as a
-//!   forced-quiet state), with timing negotiated per RFC 5880 §6.8 and
-//!   parameter changes confirmed via Poll/Final sequences (§6.5).
-//! - [`auth`] — Simple Password framing plus the keyed-hash section
-//!   layouts (RFC 5880 §4.2 - §4.4). Sessions support Simple Password
+//! - [`session`] - the per-session state machine. RFC 5880 section 6 introduces
+//!   a 4-state machine: `AdminDown -> Down -> Init -> Up` (with `AdminDown` as
+//!   a forced-quiet state), with timing negotiated per RFC 5880 section 6.8 and
+//!   parameter changes confirmed via Poll/Final sequences (section 6.5).
+//! - [`auth`] - Simple Password framing plus the keyed-hash section
+//!   layouts (RFC 5880 sections 4.2-4.4). Sessions support Simple Password
 //!   end-to-end; the keyed-hash digest computation lands behind the
 //!   `keyed-auth` feature (on by default) via [`keyed_auth`].
 //!

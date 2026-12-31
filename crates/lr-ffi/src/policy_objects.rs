@@ -3,7 +3,7 @@
 //!
 //! The route handle ([`lr_route_t`]) boxes a real
 //! `lr_core::rib::Route`, so policy evaluation runs against the same
-//! data model the library uses internally — attributes set through the
+//! data model the library uses internally - attributes set through the
 //! `lr_route_set_*` entries are the exact bytes the DSL and the
 //! route-map engine read and mutate. It is the embedder-side companion
 //! to D5.2's filter entries: describe a route, run a filter or a
@@ -16,7 +16,7 @@
 //! ([`lr_resolver_t`], a `lr_policy::PolicySet`): the named registry
 //! of prefix-lists, AS-path filter lists and community lists. An
 //! unknown list id denies (FRR semantics); a NULL resolver denies
-//! every list-backed match — fail-closed either way.
+//! every list-backed match - fail-closed either way.
 //!
 //! # Safety
 //!
@@ -43,15 +43,16 @@ use lr_policy::route_map::RouteMapEntry;
 use lr_policy::{PolicySet, RouteMap};
 use std::ffi::CStr;
 
-// ---- Well-known BGP path attribute tags + flags (RFC 4271 §4.2,
-// RFC 1997 §4, RFC 4360 §2, RFC 8092 §2) — mirrors lr_policy::bgp. ----
+// ---- Well-known BGP path attribute tags + flags (RFC 4271 section 4.2, RFC
+// 1997 section 4, RFC 4360 section 2, RFC 8092 section 2) - mirrors
+// lr_policy::bgp. ----
 
 const TAG_ORIGIN: u8 = 1;
 const FLAGS_ORIGIN: u8 = 0x40; // well-known mandatory
 
 // ---- C ABI constants. ----
 
-/// ORIGIN values (RFC 4271 §5.1.1).
+/// ORIGIN values (RFC 4271 section 5.1.1).
 pub const LR_ORIGIN_IGP: u8 = 0;
 pub const LR_ORIGIN_EGP: u8 = 1;
 pub const LR_ORIGIN_INCOMPLETE: u8 = 2;
@@ -86,10 +87,10 @@ pub const LR_EVAL_FALLTHROUGH: i32 = -1;
 
 /// One RFC 4360 extended community, embedder-side: the kind byte,
 /// the subtype byte and the six value octets in wire order. The kind
-/// byte picks the value layout — two-octet AS specific (`0x00` /
+/// byte picks the value layout - two-octet AS specific (`0x00` /
 /// non-transitive `0x40`), IPv4-address specific (`0x01`/`0x41`),
-/// four-octet AS specific (`0x02`/`0x42`, RFC 5668 §2) or opaque
-/// (`0x03`/`0x43` and every other kind byte) — and bit 6 carries the
+/// four-octet AS specific (`0x02`/`0x42`, RFC 5668 section 2) or opaque
+/// (`0x03`/`0x43` and every other kind byte) - and bit 6 carries the
 /// transitivity.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -176,7 +177,7 @@ fn protocol_from_i32(v: i32) -> Option<Protocol> {
     })
 }
 
-/// lr-policy's internal protocol id (crate::action::proto_id) — the
+/// lr-policy's internal protocol id (crate::action::proto_id) - the
 /// C ABI exposes [`LrProtocol`] and translates here, keeping the
 /// internal numbering an implementation detail.
 fn policy_proto_id(p: Protocol) -> u8 {
@@ -344,7 +345,7 @@ pub unsafe extern "C" fn lr_route_free(route: lr_route_t) {
     )
 }
 
-/// Clone a route handle — returns a NEW `lr_route_t` the caller owns
+/// Clone a route handle - returns a NEW `lr_route_t` the caller owns
 /// (free it with [`lr_route_free`]), or NULL on a NULL input.
 ///
 /// The route iterators (`lr_loc_rib_iter_best` and friends) hand the
@@ -370,7 +371,7 @@ pub unsafe extern "C" fn lr_route_clone(route: lr_route_t) -> lr_route_t {
     )
 }
 
-/// Set the route's next hop (RFC 4271 §5.1.3). `addr` carries the
+/// Set the route's next hop (RFC 4271 section 5.1.3). `addr` carries the
 /// IPv4 octets in the first four bytes when `is_ipv6` is 0. Returns
 /// 0, -1 on a null argument.
 ///
@@ -440,7 +441,7 @@ pub unsafe extern "C" fn lr_route_next_hop(
     )
 }
 
-/// Set the BGP LOCAL_PREF (RFC 4271 §5.1.5). Returns 0 / -1.
+/// Set the BGP LOCAL_PREF (RFC 4271 section 5.1.5). Returns 0 / -1.
 ///
 /// # Safety
 /// `route` must be a live handle.
@@ -480,7 +481,7 @@ pub unsafe extern "C" fn lr_route_local_pref(route: lr_route_t, out: *mut u32) -
     )
 }
 
-/// Set the BGP MULTI_EXIT_DISC (RFC 4271 §4.2.4). 0 / -1.
+/// Set the BGP MULTI_EXIT_DISC (RFC 4271 section 4.2.4). 0 / -1.
 ///
 /// # Safety
 /// `route` must be a live handle.
@@ -520,7 +521,7 @@ pub unsafe extern "C" fn lr_route_med(route: lr_route_t, out: *mut u32) -> i32 {
     )
 }
 
-/// Set the BGP ORIGIN (RFC 4271 §5.1.1): [`LR_ORIGIN_IGP`],
+/// Set the BGP ORIGIN (RFC 4271 section 5.1.1): [`LR_ORIGIN_IGP`],
 /// [`LR_ORIGIN_EGP`] or [`LR_ORIGIN_INCOMPLETE`]. Returns 0, -1 null,
 /// -3 unknown origin value.
 ///
@@ -570,7 +571,7 @@ pub unsafe extern "C" fn lr_route_origin(route: lr_route_t, out: *mut u8) -> i32
     )
 }
 
-/// Replace the AS_PATH with a flat sequence (RFC 4271 §4.3). An empty
+/// Replace the AS_PATH with a flat sequence (RFC 4271 section 4.3). An empty
 /// sequence drops the attribute. 0 ok, -1 null.
 ///
 /// # Safety
@@ -627,8 +628,8 @@ pub unsafe extern "C" fn lr_route_as_path(route: lr_route_t, out: *mut u32, cap:
     )
 }
 
-/// Append one standard community (RFC 1997 §4). The ASN must fit 16
-/// bits — 4-octet-AS communities ride LARGE_COMMUNITIES (RFC 8092).
+/// Append one standard community (RFC 1997 section 4). The ASN must fit 16
+/// bits - 4-octet-AS communities ride LARGE_COMMUNITIES (RFC 8092).
 /// 0 ok, -1 null, -3 ASN > 0xFFFF.
 ///
 /// # Safety
@@ -686,7 +687,7 @@ pub unsafe extern "C" fn lr_route_set_communities(
 }
 
 /// Read the standard communities as packed `asn << 16 | value`.
-/// `out = NULL` → required length; otherwise the count written.
+/// `out = NULL` -> required length; otherwise the count written.
 ///
 /// # Safety
 /// `out` (when non-null) must be writable for `cap` `u64`s.
@@ -770,7 +771,7 @@ pub unsafe extern "C" fn lr_route_set_large_communities(
     )
 }
 
-/// Read the large communities as flat triples. `out = NULL` →
+/// Read the large communities as flat triples. `out = NULL` ->
 /// required `u32` count (3 * entries); otherwise the count written.
 ///
 /// # Safety
@@ -866,7 +867,7 @@ pub unsafe extern "C" fn lr_route_set_ext_communities(
     )
 }
 
-/// Read the extended communities. `out = NULL` → required length,
+/// Read the extended communities. `out = NULL` -> required length,
 /// otherwise the count written.
 ///
 /// # Safety
@@ -1014,19 +1015,19 @@ pub unsafe extern "C" fn lr_prefix_list_free(list: lr_prefix_list_t) {
 /// (the FRR `ge`/`le` rules; the daemon's `build_policy_set` applies
 /// the same defaults to `.lr` configuration):
 ///
-/// - `ge = 0` — unset; the lower bound is the prefix length (exact
+/// - `ge = 0` - unset; the lower bound is the prefix length (exact
 ///   by default).
-/// - `ge > 0` — an explicit lower bound; `ge` below the prefix
+/// - `ge > 0` - an explicit lower bound; `ge` below the prefix
 ///   length is rejected (FRR vty rejects it too).
-/// - `le = 0` — unset; the upper bound is the prefix length, or the
+/// - `le = 0` - unset; the upper bound is the prefix length, or the
 ///   family maximum (32 / 128) when `ge` was given (`ge` alone
 ///   widens, the FRR default).
-/// - `le = 255` — no upper bound (the family maximum).
-/// - `le > 0`, `le != 255` — an explicit upper bound; `le` below the
+/// - `le = 255` - no upper bound (the family maximum).
+/// - `le > 0`, `le != 255` - an explicit upper bound; `le` below the
 ///   prefix length or above the family maximum is rejected.
 ///
 /// A zero-initialized C call (`ge = 0, le = 0`) therefore gets the
-/// FRR/Cisco exact-match default — the same entry FRR builds for
+/// FRR/Cisco exact-match default - the same entry FRR builds for
 /// `ip prefix-list NAME permit 10.0.0.0/8` with no `ge`/`le`.
 ///
 /// Returns 0 ok, -1 null, -3 malformed prefix or an impossible

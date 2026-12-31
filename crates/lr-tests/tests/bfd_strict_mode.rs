@@ -100,7 +100,7 @@ fn bfd_strict_mode_gates_open_confirm_until_up() {
     );
 
     // BFD Down in Established: Cease / BFD Down and an immediate purge
-    // (no graceful-restart retention — the forwarding path is gone).
+    // (no graceful-restart retention - the forwarding path is gone).
     a.set_bfd_state(ha, Some(BfdState::Down));
     let out = a.drain_output(ha);
     assert_eq!(out[18], 3, "NOTIFICATION");

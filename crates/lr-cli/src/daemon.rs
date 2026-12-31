@@ -1,11 +1,11 @@
-//! `lr-daemon` — reference librouting daemon with a real I/O loop.
+//! `lr-daemon` - reference librouting daemon with a real I/O loop.
 //!
 //! This is the embedder pattern in full: TCP transports, a poll-driven
 //! router, a ticker thread and graceful shutdown. The engine run paths
-//! live in their own modules — `daemon_bgp` (connectors, listener gate,
+//! live in their own modules - `daemon_bgp` (connectors, listener gate,
 //! session builders), `daemon_babel` (per-interface UDP sockets and the
 //! announcement loop), `daemon_ospf` / `daemon_ospf3` / `daemon_ldp`,
-//! `bmp_collector` — and this root owns what they share: the
+//! `bmp_collector` - and this root owns what they share: the
 //! [`Runtime`] (signals, API socket, metrics, shutdown), the reload
 //! path, cross-protocol wiring, route damping and the kernel mirror
 //! and ticker (`kernel_mirror`). Multi-peer is first class: one
@@ -15,24 +15,24 @@
 //! preserved across sessions.
 //!
 //! ```text
-//!            ┌──────────────────────────────────────────────┐
-//!            │                 lr-daemon                    │
-//!  TCP :179  │  ┌──────────┐  feed_input   ┌─────────────┐  │
-//!  ────────► │  │ IO thread│ ───────────► │ DefaultRouter│  │
-//!  ◄──────── │  │ (pump)   │ ◄─────────── │  (BGP FSMs)  │  │
-//!  drain_out │  └──────────┘  drain_output└─────────────┘  │
-//!            │       ▲                    ▲        │       │
-//!            │       │ tick(ms)           │        ▼       │
-//!            │  ┌────┴─────┐        poll_events  Loc-RIB   │
-//!            │  │ ticker   │ ───► event bus ─► log + view  │
-//!            │  └──────────┘          │      (shard locks) │
-//!            │                    subscribe  ▼             │
-//!            │                 ┌──────────────┐            │
-//!            │                 │ kernel mirror│            │
-//!            │                 └───┬──────────┘            │
-//!            │                     ▼ optionally:            │
-//!            │              lr-osroute (netlink)            │
-//!            └──────────────────────────────────────────────┘
+//!            +----------------------------------------------+
+//!            |                 lr-daemon                    |
+//!  TCP :179  |  +----------+  feed_input   +-------------+  |
+//!  --------> |  | IO thread| -----------> | DefaultRouter|  |
+//!  <-------- |  | (pump)   | <----------- |  (BGP FSMs)  |  |
+//!  drain_out |  +----------+  drain_output+-------------+  |
+//!            |       ^                    ^        |       |
+//!            |       | tick(ms)           |        v       |
+//!            |  +----+-----+        poll_events  Loc-RIB   |
+//!            |  | ticker   | ---> event bus -> log + view  |
+//!            |  +----------+          |      (shard locks) |
+//!            |                    subscribe  v             |
+//!            |                 +--------------+            |
+//!            |                 | kernel mirror|            |
+//!            |                 +---+----------+            |
+//!            |                     v optionally:            |
+//!            |              lr-osroute (netlink)            |
+//!            +----------------------------------------------+
 //! ```
 //!
 //! Usage:
@@ -87,7 +87,7 @@ macro_rules! eprintln {
     };
 }
 
-// Categorised log macros — each record carries a [`Severity`] and a
+// Categorised log macros - each record carries a [`Severity`] and a
 // [`Component`] so the operator can filter by `--log-target bgp=debug`
 // or `[logging.targets]` in the config. The macros route through
 // `daemon_logger::log_record`, which applies the live `LogConfig`
@@ -244,15 +244,15 @@ pub(crate) use resolve::{bind_tcp_reuse, lr_ip, resolve, to_std_ip, transport_ip
 
 /// Parse the `--router-id` argument, refusing the reserved zero value
 /// the same way `DaemonConfig::finalize_speaker_identity` does for the
-/// file-based paths. RFC 6286 §2.2: a BGP speaker MUST NOT use 0.0.0.0
-/// as its BGP Identifier — every FRR or BIRD peer answers the resulting
+/// file-based paths. RFC 6286 section 2.2: a BGP speaker MUST NOT use 0.0.0.0
+/// as its BGP Identifier - every FRR or BIRD peer answers the resulting
 /// OPEN with Bad BGP Identifier (2/3) and the session can never form,
 /// so the CLI names the mistake instead of starting a dead session.
 fn parse_router_id_arg(text: &str) -> Result<RouterId, String> {
     let rid = RouterId::from_str(text).map_err(|_| format!("invalid router-id: {text}"))?;
     if rid.as_u32() == 0 {
         return Err(
-            "router-id 0.0.0.0 is reserved (RFC 6286 §2.2: the BGP Identifier MUST NOT be zero)"
+            "router-id 0.0.0.0 is reserved (RFC 6286 section 2.2: the BGP Identifier MUST NOT be zero)"
                 .to_string(),
         );
     }
@@ -264,7 +264,7 @@ fn parse_router_id_arg(text: &str) -> Result<RouterId, String> {
 /// argument-error paths both land here).
 fn daemon_usage() -> crate::usage::UsageDoc {
     usage_doc! {
-        title: ["lr-daemon", "— reference librouting BGP daemon"],
+        title: ["lr-daemon", "- reference librouting BGP daemon"],
         synopsis: [
             "lr-daemon --local-as AS --peer-as AS --router-id A.B.C.D [--peer ADDR:PORT]... [--listen ADDR:PORT] [--network PREFIX]... [--hold-time SEC]",
             "lr-daemon --config daemon.lr [--install-kernel-routes]",
@@ -296,7 +296,7 @@ fn daemon_usage() -> crate::usage::UsageDoc {
             "--mrt-feed FILE" =>
                 "Install routes from an MRT RIB dump into the Loc-RIB at startup (issue #101 bench feed path)",
             "--mrt-feed-cap N" => "Cap routes installed from --mrt-feed (0 = no cap; default 0)",
-            "--hold-time SEC" => "BGP hold time in seconds (default 90; 0 = none; RFC 4271 §4.2 floor: 3)",
+            "--hold-time SEC" => "BGP hold time in seconds (default 90; 0 = none; RFC 4271 section 4.2 floor: 3)",
             "--graceful-restart SEC" => "RFC 4724 restart time to advertise (default 0; off until set)",
             "--llgr SEC" => "RFC 9494 long-lived graceful restart stale time (0 disables)",
             "--llgr-max-stale SEC" => "Cap the peer-advertised LLGR stale time",
@@ -324,7 +324,7 @@ fn daemon_usage() -> crate::usage::UsageDoc {
             "--max-prefix-restart-time S" =>
                 "cooldown before re-establishing after restart (default 0 = behave like teardown)",
             "--ebgp-policy MODE" =>
-                "rfc8212 (default) | accept-all — default eBGP route behavior for peers without import/export route-maps (RFC 8212: deny-in/deny-out vs legacy accept)",
+                "rfc8212 (default) | accept-all - default eBGP route behavior for peers without import/export route-maps (RFC 8212: deny-in/deny-out vs legacy accept)",
             "--enforce-first-as" =>
                 "Reject eBGP UPDATEs whose leftmost AS_PATH AS is not the peer's AS (FRR `bgp enforce-first-as`)",
             "--no-enforce-first-as" => "Disable the check (default)",
@@ -338,13 +338,13 @@ fn daemon_usage() -> crate::usage::UsageDoc {
             "--no-missing-med-as-infinity" => "A missing MED reads as 0 (default)",
             "--count-confed-in-path-len" =>
                 "Count confederation members in the AS_PATH length (FRR `bgp bestpath as-path confed`; off)",
-            "--no-count-confed-in-path-len" => "Follow RFC 5065 §5.3(3) and skip them (default)",
-            "--no-prefer-externals" => "Skip RFC 4271 §9.1.2.2 (e): stop preferring eBGP over iBGP on a tie",
-            "--prefer-externals" => "Prefer eBGP over iBGP on a tie (RFC 4271 §9.1.2.2 (e), the default)",
+            "--no-count-confed-in-path-len" => "Follow RFC 5065 section 5.3(3) and skip them (default)",
+            "--no-prefer-externals" => "Skip RFC 4271 section 9.1.2.2 (e): stop preferring eBGP over iBGP on a tie",
+            "--prefer-externals" => "Prefer eBGP over iBGP on a tie (RFC 4271 section 9.1.2.2 (e), the default)",
             "--no-compare-igp-metric" =>
-                "Skip RFC 4271 §9.1.2.2 (f): stop tie-breaking on the interior cost to NEXT_HOP",
+                "Skip RFC 4271 section 9.1.2.2 (f): stop tie-breaking on the interior cost to NEXT_HOP",
             "--compare-igp-metric" =>
-                "Prefer the lower interior cost to NEXT_HOP (RFC 4271 §9.1.2.2 (f), the default)",
+                "Prefer the lower interior cost to NEXT_HOP (RFC 4271 section 9.1.2.2 (f), the default)",
             "--no-prefer-next-hop-self" =>
                 "Disable lr's NEXT_HOP tiebreak (the off switch FRR/BIRD do not offer; see docs/PARITY.md)",
             "--prefer-next-hop-self" =>
@@ -385,17 +385,17 @@ fn daemon_usage() -> crate::usage::UsageDoc {
             "--ospf-spf-delay-ms N" =>
                 "SPF-run pacing: delay from a quiet- window LSDB change to the run (FRR `timers throttle spf`, default 0)",
             "--ospf-spf-hold-ms N" =>
-                "SPF-run pacing: hold interval that doubles per deferred run (default 50; 0 disables pacing — inline recompute) --ospf-spf-max-hold-ms N SPF-run pacing: cap on the doubled hold interval (default 5000)",
+                "SPF-run pacing: hold interval that doubles per deferred run (default 50; 0 disables pacing - inline recompute) --ospf-spf-max-hold-ms N SPF-run pacing: cap on the doubled hold interval (default 5000)",
             "--ospf-auth-type T" =>
-                "OSPFv2 authentication strategy (RFC 2328 §D): null (default) | simple | crypto (alias --ospf-authentication-type; crypto aliases md5 / message-digest)",
+                "OSPFv2 authentication strategy (RFC 2328 section D): null (default) | simple | crypto (alias --ospf-authentication-type; crypto aliases md5 / message-digest)",
             "--ospf-auth-password P" =>
-                "SimplePassword secret (RFC 2328 §D.2; truncated to 8 bytes; required when --ospf-auth-type=simple; alias --ospf-authentication-password)",
+                "SimplePassword secret (RFC 2328 section D.2; truncated to 8 bytes; required when --ospf-auth-type=simple; alias --ospf-authentication-password)",
             "--ospf-auth-key K" =>
-                "CryptoAuth HMAC secret (RFC 2328 §D.3 / RFC 5709 §3.3; required when --ospf-auth-type=crypto; alias --ospf-authentication-key)",
+                "CryptoAuth HMAC secret (RFC 2328 section D.3 / RFC 5709 section 3.3; required when --ospf-auth-type=crypto; alias --ospf-authentication-key)",
             "--ospf-auth-key-id N" =>
-                "CryptoAuth Key ID 0..=255 (RFC 2328 §D.3.1; required when --ospf-auth-type=crypto; alias --ospf-authentication-key-id)",
+                "CryptoAuth Key ID 0..=255 (RFC 2328 section D.3.1; required when --ospf-auth-type=crypto; alias --ospf-authentication-key-id)",
             "--ospf-auth-algorithm A" =>
-                "CryptoAuth MAC algorithm: hmac-sha256 (default, RFC 5709 §2.2) | hmac-sha1 (§2.1) (alias --ospf-authentication-algorithm)",
+                "CryptoAuth MAC algorithm: hmac-sha256 (default, RFC 5709 section 2.2) | hmac-sha1 (section 2.1) (alias --ospf-authentication-algorithm)",
             "--ldp-transport ADDR" =>
                 "LDP transport address advertised in Hellos (default: first interface addr)",
             "--ldp-md5-key KEY" =>
@@ -415,14 +415,14 @@ fn daemon_usage() -> crate::usage::UsageDoc {
             "--api-socket PATH" => "Unix-socket runtime API",
             "--metrics-addr ADDR" => "Prometheus /metrics HTTP endpoint (e.g. 127.0.0.1:9119)",
             "--shutdown-mode MODE" =>
-                "immediate (default) | drain — issue #53. drain stops accepting new routes, withdraws the Loc-RIB at --shutdown-drain-rate/sec, exits when empty or after --shutdown-drain-max-wait secs. The runtime API `shutdown drain` triggers the same path on a live daemon.",
+                "immediate (default) | drain - issue #53. drain stops accepting new routes, withdraws the Loc-RIB at --shutdown-drain-rate/sec, exits when empty or after --shutdown-drain-max-wait secs. The runtime API `shutdown drain` triggers the same path on a live daemon.",
             "--shutdown-drain-rate N" => "Withdrawals per second the drain emits (50)",
             "--shutdown-drain-max-wait S" => "Drain hard ceiling in seconds (600)",
             "--exchange-plane-policy-role R" =>
-                "RFC 9234 §3.1 role the local speaker claims for every exchange-plane session (default: unset; one of: provider | customer | rs | rs-client | peer | unset). Per-peer override: the peer block exchange_plane_policy_role.",
+                "RFC 9234 section 3.1 role the local speaker claims for every exchange-plane session (default: unset; one of: provider | customer | rs | rs-client | peer | unset). Per-peer override: the peer block exchange_plane_policy_role.",
         }
         trailer: [
-            "The config also accepts: route-map blocks + bgp network_route_map for FRR `network PREFIX route-map NAME` (RFC 4271 §9.1.2.1 — apply a route-map at origination: set actions rewrite the route before it enters the Loc-RIB; deny verdict suppresses origination).",
+            "The config also accepts: route-map blocks + bgp network_route_map for FRR `network PREFIX route-map NAME` (RFC 4271 section 9.1.2.1 - apply a route-map at origination: set actions rewrite the route before it enters the Loc-RIB; deny verdict suppresses origination).",
             "Multi-peer configuration uses peer blocks in the .lr config (see templates/daemon.lr): per-peer remote/address, peer_as, auth, GTSM, maximum-prefix, Add-Path and family settings, inheriting the bgp globals when omitted.",
             "The TOML dialect no longer loads; `lr-daemon config to-dsl daemon.toml > daemon.lr` converts an existing file once.",
         ],
@@ -437,7 +437,7 @@ fn main() -> ExitCode {
     let code = daemon_main();
     // Last action before process exit: release the Windows
     // CTRL_CLOSE / CTRL_LOGOFF / CTRL_SHUTDOWN handler's bounded wait
-    // (Windows kills the process the moment that handler returns — the
+    // (Windows kills the process the moment that handler returns - the
     // graceful path above must have flushed the session Cease
     // NOTIFICATIONs and withdrawn the kernel routes by now).
     signal::mark_shutdown_complete();
@@ -445,20 +445,20 @@ fn main() -> ExitCode {
 }
 
 fn daemon_main() -> ExitCode {
-    // `lr-daemon translate <dialect> <file>` — the W5.1 config
+    // `lr-daemon translate <dialect> <file>` - the W5.1 config
     // converter rides the daemon binary so it can reuse the daemon's
     // config schema (and round-trip test against the real parser).
     let argv: Vec<String> = std::env::args().collect();
     if argv.len() >= 2 && argv[1] == "translate" {
         return translate::translate(&argv[2..]);
     }
-    // `lr-daemon yang render <file>` — the W3.8 YANG surface rides the
+    // `lr-daemon yang render <file>` - the W3.8 YANG surface rides the
     // daemon binary for the same reason: it renders the real config
     // schema into RFC 9647 / RFC 8177 XML instance data.
     if argv.len() >= 2 && argv[1] == "yang" {
         return yang::cmd_yang(&argv[2..]);
     }
-    // `lr-daemon config check <file>` — the D16 Phase 1 validator
+    // `lr-daemon config check <file>` - the D16 Phase 1 validator
     // rides the daemon binary like translate/yang: it runs the real
     // loader + finalize against a file without starting the daemon.
     if argv.len() >= 2 && argv[1] == "config" {
@@ -515,7 +515,7 @@ fn daemon_main() -> ExitCode {
     }
     // Multi-protocol combinations (rc.3): bgp, ospf and babel run in
     // one process through the shared-router supervisor. bmp and ldp
-    // stay standalone-only — fail closed instead of silently ignoring
+    // stay standalone-only - fail closed instead of silently ignoring
     // the combination.
     if protocol_set.len() > 1 {
         for name in &protocol_set {
@@ -529,7 +529,7 @@ fn daemon_main() -> ExitCode {
             }
         }
         // Every combination includes bgp or ospf, which need the
-        // router-id (Babel alone is a single engine — classic path).
+        // router-id (Babel alone is a single engine - classic path).
         if cfg.router_id.is_empty() {
             eprintln!("error: --router-id is required");
             print_usage();
@@ -551,7 +551,7 @@ fn daemon_main() -> ExitCode {
     }
     // Babel mode: short-circuit the BGP session setup and run the
     // Babel UDP transport loop instead. Babel derives its router-id from
-    // the local address (RFC 8966 §3.3) — --router-id is not used.
+    // the local address (RFC 8966 section 3.3) - --router-id is not used.
     if protocol_set.first().is_some_and(|p| p == "babel") {
         return run_babel_daemon(&cfg, None);
     }
@@ -612,10 +612,10 @@ fn daemon_main() -> ExitCode {
 ///
 /// Babel distributions cover everything the Loc-RIB selects except
 /// Babel-learned routes (`build_babel_announcement` snapshots the
-/// Loc-RIB, RFC 8966 §3.7): a connected route the daemon imported
+/// Loc-RIB, RFC 8966 section 3.7): a connected route the daemon imported
 /// from the system would ride every Babel announcement to a peer as
-/// an ordinary route — the operator asked for the config-originated
-/// routes (`[networks]`, `[[static.route]]`, …) to be the announced
+/// an ordinary route - the operator asked for the config-originated
+/// routes (`[networks]`, `[[static.route]]`, ...) to be the announced
 /// set, not the kernel's. A daemon that runs the Babel engine
 /// (`babel_engine` is true) therefore imports the kernel's connected
 /// routes only when `[babel] import_kernel_routes` is set; every
@@ -626,13 +626,13 @@ fn import_connected_routes_enabled(cfg: &DaemonConfig, babel_engine: bool) -> bo
 
 /// Install `[[redistribute]]` pipes and `[[aggregate]]` registrations
 /// on the shared router. Called once per
-/// process — from the multi-protocol supervisor right after it creates
+/// process - from the multi-protocol supervisor right after it creates
 /// the router, or from the standalone BGP engine (`host = None`). The
 /// config validation already guaranteed the referenced engines are in
 /// the protocol set (`finalize_redistribution`), so any error here is
 /// a programming bug and surfaces as one.
 ///
-/// `import_connected` gates the kernel connected-route import — see
+/// `import_connected` gates the kernel connected-route import - see
 /// [`import_connected_routes_enabled`].
 ///
 /// Returns the number of pipes, aggregates and static routes installed
@@ -698,7 +698,7 @@ fn apply_cross_protocol_config(
         if options.summary_only || options.as_set {
             log_info!(
                 Component::Bgp,
-                "aggregate:    {} (rfc4271 §9.2.2.2{}{})",
+                "aggregate:    {} (rfc4271 section 9.2.2.2{}{})",
                 prefix,
                 if options.summary_only {
                     ", summary-only"
@@ -710,13 +710,13 @@ fn apply_cross_protocol_config(
         } else {
             log_info!(
                 Component::Bgp,
-                "aggregate:    {} (rfc4271 §9.2.2.2)",
+                "aggregate:    {} (rfc4271 section 9.2.2.2)",
                 prefix
             );
         }
         r.add_aggregate_with_options(prefix, options);
     }
-    // Static routes — BIRD `protocol static`, FRR `ip route`. Installed
+    // Static routes - BIRD `protocol static`, FRR `ip route`. Installed
     // into the Loc-RIB with `Protocol::Static` and admin distance 1
     // (wins over every dynamic protocol except Connected). A reload
     // re-applies the table wholesale (see `reload_static_routes`).
@@ -750,24 +750,24 @@ fn apply_cross_protocol_config(
             metric
         );
     }
-    // Connected routes — BIRD `protocol direct`, FRR
+    // Connected routes - BIRD `protocol direct`, FRR
     // `redistribute connected`. Enumerate kernel interface network
     // prefixes via `getifaddrs` (Linux/BSD) / `GetAdaptersAddresses`
     // (Windows) / fallback stub (other) and install each into the
     // Loc-RIB with `Protocol::Connected` and admin distance 0 so a
     // connected route wins over a static of the same prefix. The
     // install path pushes the route through any matching
-    // `[[redistribute]] connected -> …` pipe (BIRD `redistribute direct`
+    // `[[redistribute]] connected -> ...` pipe (BIRD `redistribute direct`
     // / FRR `redistribute connected` parity).
     //
-    // Gated by the caller: [`import_connected_routes_enabled`] — a
+    // Gated by the caller: [`import_connected_routes_enabled`] - a
     // Babel-engine daemon passes false unless `[babel]
     // import_kernel_routes` is set, so a Babel daemon does not
     // re-announce the system's routes to its peers by default.
     //
     // On a platform whose `list_interfaces` returns Unsupported (the
     // non-Linux/BSD/Windows fallback), the helper logs a single
-    // warning and skips connected-route installation — the daemon
+    // warning and skips connected-route installation - the daemon
     // still starts and serves its other configured surfaces, but
     // `[[redistribute]] source = "connected"` is a no-op pipe (the
     // Loc-RIB has no Connected routes to push through it).
@@ -793,7 +793,7 @@ fn apply_cross_protocol_config(
 /// Enumerate kernel interface network prefixes (BIRD `protocol direct`,
 /// FRR `redistribute connected`) and install each into the Loc-RIB via
 /// [`lr_router::DefaultRouter::install_connected`] with
-/// `Protocol::Connected` and admin distance 0 — exactly the priority
+/// `Protocol::Connected` and admin distance 0 - exactly the priority
 /// table every routing daemon implements.
 ///
 /// Walks `list_interfaces()` (cross-platform: `getifaddrs` on Linux/BSD,
@@ -804,19 +804,19 @@ fn apply_cross_protocol_config(
 /// prefix-length that `InterfaceEntry` drops.
 ///
 /// Skips:
-/// * link-local IPv6 (`fe80::/10`) — never a globally routable
+/// * link-local IPv6 (`fe80::/10`) - never a globally routable
 ///   destination, never re-originated;
-/// * interfaces that are administratively down (`IFF_UP` clear) —
+/// * interfaces that are administratively down (`IFF_UP` clear) -
 ///   BIRD/FRR do not install connected routes for down interfaces,
 ///   and an installed connected route for a down interface would
 ///   shadow a real route to the same prefix via a different path;
-/// * the loopback interface — its connected routes are the host's
+/// * the loopback interface - its connected routes are the host's
 ///   own `127.0.0.0/8` and `::1/128`, which are never re-originated
 ///   into a routing protocol.
 ///
 /// Returns the number of connected routes installed. The caller logs
 /// a summary line; failures (Unsupported platform, getifaddrs error)
-/// return 0 silently — the daemon still starts, but
+/// return 0 silently - the daemon still starts, but
 /// `[[redistribute]] source = "connected"` is a no-op pipe on this
 /// platform.
 fn install_connected_routes(r: &mut DefaultRouter) -> usize {
@@ -825,7 +825,7 @@ fn install_connected_routes(r: &mut DefaultRouter) -> usize {
         Err(_) => {
             // The fallback stub returns `Unsupported`; the real
             // platforms return `Ok` even on an empty list. Log nothing
-            // here — the caller's summary line stays silent when
+            // here - the caller's summary line stays silent when
             // `installed == 0`, and a separate startup line could be
             // added later if an operator wants to see the platform
             // reason in the daemon log.
@@ -836,12 +836,12 @@ fn install_connected_routes(r: &mut DefaultRouter) -> usize {
     let mut if_id: u64 = 0;
     for entry in &sys {
         // Skip down interfaces (BIRD/FRR parity: a down interface
-        // has no connected route — installing one would shadow a
+        // has no connected route - installing one would shadow a
         // real route via a different path).
         if !entry.up {
             continue;
         }
-        // Skip the loopback interface — its connected routes are the
+        // Skip the loopback interface - its connected routes are the
         // host's own 127.0.0.0/8 and ::1/128, never re-originated.
         if is_loopback_name(&entry.name) {
             continue;
@@ -863,7 +863,7 @@ fn install_connected_routes(r: &mut DefaultRouter) -> usize {
                 installed += 1;
             }
         }
-        // IPv6 addresses with prefix length — skip link-local
+        // IPv6 addresses with prefix length - skip link-local
         // (fe80::/10), never a globally routable destination.
         if let Ok(v6) = lr_osroute::ospf_transport::interface_v6_addrs(&entry.name) {
             for addr in v6 {
@@ -894,7 +894,7 @@ fn install_connected_routes(r: &mut DefaultRouter) -> usize {
 }
 
 /// Heuristic loopback-name detector: matches the conventional
-/// `lo`, `lo0`, `lo1`, … names on Linux, BSD and macOS, plus the
+/// `lo`, `lo0`, `lo1`, ... names on Linux, BSD and macOS, plus the
 /// Windows `Loopback Pseudo-Interface N` form. The kernel interface
 /// enumeration surfaces don't carry an `IFF_LOOPBACK` flag today
 /// (the `InterfaceEntry` struct is the cross-platform subset the
@@ -909,7 +909,7 @@ fn is_loopback_name(name: &str) -> bool {
     if !lower.starts_with("lo") {
         return false;
     }
-    // `lo`, `lo0`, `lo1`, …: the rest is empty or all digits.
+    // `lo`, `lo0`, `lo1`, ...: the rest is empty or all digits.
     let rest = &lower[2..];
     rest.is_empty() || rest.chars().all(|c| c.is_ascii_digit())
 }
@@ -937,7 +937,7 @@ mod connected_route_tests {
 
     #[test]
     fn loopback_name_rejects_look_alikes() {
-        // `logre0` (a Solaris/illumos L2 GRE) is NOT `lo` + digits —
+        // `logre0` (a Solaris/illumos L2 GRE) is NOT `lo` + digits -
         // the match must not fire on it. Same for `lou`, `lo-eth`,
         // `eth0`, `en0`, `wlan0`.
         assert!(!is_loopback_name("logre0"));
@@ -951,7 +951,7 @@ mod connected_route_tests {
     }
 
     /// `install_connected_routes` returns 0 on a `DefaultRouter`
-    /// when the platform interface enumeration is unavailable —
+    /// when the platform interface enumeration is unavailable -
     /// the helper logs nothing and the daemon continues startup
     /// without connected routes installed (the
     /// `[[redistribute]] source = "connected"` pipe is a no-op on
@@ -1002,14 +1002,14 @@ mod usage_banner_tests {
     /// `--graceful-restart` defaults to 0 (off) in the resolved
     /// config, and the banner says so. The banner once claimed a
     /// 120 s default while a daemon started without the flag ran
-    /// with graceful restart disabled — the operator-facing
+    /// with graceful restart disabled - the operator-facing
     /// contract and the code disagreed.
     #[test]
     fn graceful_restart_banner_matches_the_effective_default() {
         assert_eq!(
             crate::daemon_config::DaemonConfig::with_defaults().gr_restart_time,
             0,
-            "the effective default is 0 — graceful restart is off unless the flag or key sets it"
+            "the effective default is 0 - graceful restart is off unless the flag or key sets it"
         );
         let entry = opt_entry("--graceful-restart SEC");
         assert!(
@@ -1029,7 +1029,7 @@ mod usage_banner_tests {
     }
 
     /// Every rendered OPTIONS line stays within the plain width and
-    /// keeps its help aligned at one description column — the
+    /// keeps its help aligned at one description column - the
     /// properties the hand-maintained banner lost as it grew.
     #[test]
     fn every_rendered_banner_line_stays_within_the_plain_width() {
@@ -1057,14 +1057,14 @@ mod usage_banner_tests {
     }
 }
 
-/// The `[babel] import_kernel_routes` gate — pure logic, no I/O.
+/// The `[babel] import_kernel_routes` gate - pure logic, no I/O.
 #[cfg(test)]
 mod babel_import_gate_tests {
     use super::*;
 
     /// A daemon running the Babel engine imports the kernel's
     /// connected routes only when `[babel] import_kernel_routes` is
-    /// set — default off, per the requirement that a Babel engine
+    /// set - default off, per the requirement that a Babel engine
     /// announce only what the config file originates plus what peers
     /// announce over the wire.
     #[test]
@@ -1090,7 +1090,7 @@ mod babel_import_gate_tests {
         assert!(import_connected_routes_enabled(&cfg, false));
     }
 
-    /// Multi-protocol: the supervisor passes "babel is in the set" —
+    /// Multi-protocol: the supervisor passes "babel is in the set" -
     /// with it in the set the gate is off unless the opt-in key is
     /// set; without it the daemon behaves like a non-Babel one.
     #[test]
@@ -1126,7 +1126,7 @@ mod babel_import_gate_tests {
 /// held only for the field-swap; the daemon's I/O paths never take
 /// it.
 pub(crate) struct DampingController {
-    /// Mirrors `DampingImportHook::enabled_handle` — flipping to
+    /// Mirrors `DampingImportHook::enabled_handle` - flipping to
     /// `false` makes the installed hook pass-through on every
     /// import / withdraw while the flag stays low.
     pub(crate) enabled: Arc<AtomicBool>,
@@ -1138,18 +1138,18 @@ pub(crate) struct DampingController {
     /// clone of this `Arc`; keeping it here lets a re-enable reuse
     /// the existing FoM state instead of starting from zero.
     pub(crate) table: Arc<Mutex<lr_damping::DampingTable>>,
-    /// Routes the hook dropped while their prefix was suppressed —
-    /// the RFC 2439 §4.8.7 reuse step re-imports them once the FoM
+    /// Routes the hook dropped while their prefix was suppressed -
+    /// the RFC 2439 section 4.8.7 reuse step re-imports them once the FoM
     /// decays below the reuse threshold. Shared with the hook and
     /// the decay thread.
     pub(crate) held:
         Arc<Mutex<std::collections::BTreeMap<lr_core::addr::Prefix, Vec<lr_core::rib::Route>>>>,
 }
 
-/// Spawn the RFC 2439 §4.2 decay ticker thread. The thread holds
+/// Spawn the RFC 2439 section 4.2 decay ticker thread. The thread holds
 /// clones of the FoM `table` and the `decay_stop` flag, sleeps
 /// `decay_interval_s` seconds between ticks, and exits when the
-/// stop flag is raised (or when the table mutex is poisoned — the
+/// stop flag is raised (or when the table mutex is poisoned - the
 /// FoM state is then unknowable and further decay would be
 /// meaningless). Re-exported to `reload_config` so a re-enable can
 /// start a fresh ticker without duplicating the loop body.
@@ -1167,22 +1167,22 @@ fn spawn_damping_decay_thread(
         .name("lr-damping-decay".into())
         .spawn(move || {
             // TIME BASE: the damping hook derives `now_s` from
-            // `route.age_ms` — the router's monotonic
+            // `route.age_ms` - the router's monotonic
             // milliseconds-since-daemon-start (`start.elapsed()`),
             // NOT the UNIX epoch. The decay ticker must share
             // that base: with epoch seconds every tick would see
             // an astronomically large `elapsed` in
             // `decay_to_now`, zero the figure-of-merit and
-            // instantly "reactivate" every suppressed prefix —
+            // instantly "reactivate" every suppressed prefix -
             // damping could never hold (caught live by
             // tests/interop/damping_frr.sh). The per-thread
-            // start skew is milliseconds — noise against decay
+            // start skew is milliseconds - noise against decay
             // intervals measured in seconds.
             let base = WallClock::now();
-            // RFC 2439 §4.2: decay once per `decay_interval_s`.
+            // RFC 2439 section 4.2: decay once per `decay_interval_s`.
             // The first tick fires after one interval so we do
             // not decay a freshly-started table (which would be a
-            // no-op anyway — the FoM is 0 everywhere).
+            // no-op anyway - the FoM is 0 everywhere).
             loop {
                 // SIGHUP-driven disable sets this flag and the
                 // thread exits at the next iteration; a re-enable
@@ -1195,14 +1195,14 @@ fn spawn_damping_decay_thread(
                 std::thread::sleep(std::time::Duration::from_secs(decay_interval_s));
                 // Re-check after the sleep so a SIGHUP that
                 // landed mid-sleep exits without one extra
-                // `decay_all` (which would be harmless — the FoM
-                // would decay once more — but it is wasted work
+                // `decay_all` (which would be harmless - the FoM
+                // would decay once more - but it is wasted work
                 // and a confusing log line).
                 if decay_stop.load(Ordering::Relaxed) {
                     break;
                 }
                 let Ok(mut table) = table.lock() else {
-                    // Mutex poisoned — another thread panicked
+                    // Mutex poisoned - another thread panicked
                     // while holding the lock. The damping table
                     // is now in an unknown state; the safest thing
                     // is to stop decaying (suppressed prefixes
@@ -1214,23 +1214,23 @@ fn spawn_damping_decay_thread(
                 let reactivated = table.decay_all(now_s);
                 // Release the table lock BEFORE re-importing. The
                 // guard from the `table.lock()` above is still live
-                // here — `let reactivated = ...` borrows the guard
+                // here - `let reactivated = ...` borrows the guard
                 // for the `decay_all` call but does not end its
-                // lifetime — and `reimport_damped` re-enters the
+                // lifetime - and `reimport_damped` re-enters the
                 // import chain, whose `DampingImportHook::on_import`
                 // takes the same `table` lock. Holding the guard
                 // across that call self-deadlocks the decay thread
                 // (a `Mutex` is not reentrant): the thread froze
                 // holding the router write lock too, which stalled
-                // the ticker thread and froze the whole daemon —
+                // the ticker thread and froze the whole daemon -
                 // the prefix never re-activated and the route never
                 // came back (caught live by tests/interop/
                 // damping_frr.sh).
                 drop(table);
-                // RFC 2439 §4.8.7: a suppressed route whose FoM fell
+                // RFC 2439 section 4.8.7: a suppressed route whose FoM fell
                 // below the reuse threshold is used again. BGP peers
                 // do not re-advertise stable routes, so the router
-                // would never relearn the prefix on its own — the
+                // would never relearn the prefix on its own - the
                 // hook held the newest announcement, and this is the
                 // step that puts it back.
                 for prefix in &reactivated {
@@ -1246,7 +1246,7 @@ fn spawn_damping_decay_thread(
                         log_info!(
                             Component::Policy,
                             "damping: prefix {} reactivated (FoM decayed below reuse \
-                             threshold) — re-imported {} route(s)",
+                             threshold) - re-imported {} route(s)",
                             prefix,
                             n
                         );
@@ -1270,7 +1270,7 @@ fn spawn_damping_decay_thread(
 /// how BIRD's `protocol mrt` represents non-BGP sources. Returns the
 /// number of RIB records written.
 /// Available wherever the runtime API runs (Unix sockets on Unix,
-/// named pipes on Windows) — the MRT dump is a pure filesystem
+/// named pipes on Windows) - the MRT dump is a pure filesystem
 /// operation that does not depend on the transport.
 ///
 /// Write the Loc-RIB as an RFC 6396 TABLE_DUMP_V2 dump.
@@ -1301,7 +1301,7 @@ pub(crate) fn write_mrt_rib_dump(
     // One peer per BGP session that contributed at least one route.
     // The membership set is built in one pass over the table; the
     // per-summary `.any()` scan it replaces walked the whole table
-    // once per session — O(sessions × routes) over a full Internet
+    // once per session - O(sessions x routes) over a full Internet
     // table.
     let mut contributed: std::collections::HashSet<u64> = std::collections::HashSet::new();
     for r in routes {
@@ -1399,8 +1399,8 @@ fn parse_labeled_network(spec: &str) -> Result<(Prefix, lr_mpls::LabelStack), St
 }
 
 /// Pick the NLRI family for a `--network` prefix based on its address
-/// family. IPv4 prefixes → IPv4 unicast (the historical default); IPv6
-/// prefixes → IPv6 unicast (requires `--mp-family ipv6-unicast` on the
+/// family. IPv4 prefixes -> IPv4 unicast (the historical default); IPv6
+/// prefixes -> IPv6 unicast (requires `--mp-family ipv6-unicast` on the
 /// session, otherwise the peer will reject the UPDATE).
 fn originate_family_for(p: Prefix) -> (Prefix, NlriFamily) {
     let family = match p.addr {
@@ -1414,8 +1414,8 @@ fn originate_family_for(p: Prefix) -> (Prefix, NlriFamily) {
 /// matching local source address. Keeps the Loc-RIB route
 /// self-describing (the `routes` API and MRT dumps show it), lets
 /// kernel FIB installs work, and gives iBGP egress a NEXT_HOP to
-/// preserve — an UPDATE without the attribute is discarded by the
-/// peer (RFC 4271 §6.3).
+/// preserve - an UPDATE without the attribute is discarded by the
+/// peer (RFC 4271 section 6.3).
 fn originate_next_hop(cfg: &DaemonConfig, family: NlriFamily) -> Option<IpAddr> {
     match family {
         NlriFamily::IPV4_UNICAST => {
@@ -1442,15 +1442,15 @@ fn originate_next_hop(cfg: &DaemonConfig, family: NlriFamily) -> Option<IpAddr> 
 struct Runtime {
     router: Arc<RwLock<DefaultRouter>>,
     running: Arc<AtomicBool>,
-    /// The daemon's router-event bus (issue #101 — the event-bus
+    /// The daemon's router-event bus (issue #101 - the event-bus
     /// wiring). The ticker publishes every event it drains from
     /// `poll_events`; subscribers (the kernel-mirror thread, a
     /// metrics scraper's bus counters) consume without taking the
     /// `Arc<RwLock<DefaultRouter>>` read. Clone-cheap (an `Arc`
     /// inside).
     event_bus: lr_router::event_bus::EventBus,
-    /// The kernel-mirror thread [`spawn_ticker`] spawned — the bus
-    /// subscriber that owns the Loc-RIB → kernel FIB path. `None`
+    /// The kernel-mirror thread [`spawn_ticker`] spawned - the bus
+    /// subscriber that owns the Loc-RIB -> kernel FIB path. `None`
     /// until a ticker exists (the BMP collector mode runs without
     /// one) and never re-set (one mirror per daemon). The exit path
     /// closes the bus and joins the mirror through
@@ -1458,9 +1458,9 @@ struct Runtime {
     kernel_mirror: std::sync::OnceLock<Arc<KernelMirrorThread>>,
     /// Re-apply the configuration file (SIGHUP / API `reload`).
     reload: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
-    /// Serializes reload executions (issue #101). Both reload paths —
+    /// Serializes reload executions (issue #101). Both reload paths -
     /// SIGHUP on the main loop and the runtime API's `reload` command
-    /// on a per-connection thread — call the same [`Self::reload`]
+    /// on a per-connection thread - call the same [`Self::reload`]
     /// closure, and a reload plans against a snapshot of the live
     /// state (the peer registry) before applying that plan to the
     /// live state itself: two overlapping reloads would apply one
@@ -1472,7 +1472,7 @@ struct Runtime {
     /// and owns the helper thread; a SIGHUP arriving while a reload
     /// still runs is coalesced into it instead of queueing a second
     /// thread behind the gate. The API `reload` command's synchronous
-    /// execution does not set it — it serializes on
+    /// execution does not set it - it serializes on
     /// [`Self::reload_gate`] with whatever the helper holds.
     reload_in_flight: Arc<AtomicBool>,
     /// Protocol-specific extra `status` lines for the runtime API
@@ -1493,7 +1493,7 @@ struct Runtime {
     /// absent the metric is omitted (rather than emitting a
     /// misleading zero).
     roa_len: Option<Arc<dyn Fn() -> usize + Send + Sync>>,
-    /// Live ROA store (issue #52 follow-up — `lrctl roa list` /
+    /// Live ROA store (issue #52 follow-up - `lrctl roa list` /
     /// runtime API `show roa`). The BGP daemon populates this with
     /// the same `Arc<RoaStore>` the RTR client thread and the import
     /// filters share; `None` for daemon modes without one. Kept
@@ -1514,10 +1514,10 @@ struct Runtime {
     /// hooks, or when no metrics endpoint is configured. Wrapped in
     /// a `Mutex` because the embedded BGP engine (multi-protocol
     /// supervisor) populates the *supervisor's* registry after its
-    /// hooks are built, before the supervisor spawns metrics — a
+    /// hooks are built, before the supervisor spawns metrics - a
     /// single write at start-up, a single read per scrape.
     filter_metrics: Mutex<Option<Arc<metrics::FilterMetricsRegistry>>>,
-    /// Session handle → configured peer label, the `peer` label of
+    /// Session handle -> configured peer label, the `peer` label of
     /// `lr_bgp_updates_total`. Filled once by the BGP engine
     /// (standalone or embedded) after its sessions exist; other
     /// engines leave it empty (they emit no BGP series).
@@ -1532,7 +1532,7 @@ struct Runtime {
     /// multi-protocol supervisor's daemon-wide reload calls each
     /// registered closure with the freshly loaded, finalized
     /// configuration; an engine whose validation fails aborts the
-    /// whole reload (nothing is applied — atomic replacement). The
+    /// whole reload (nothing is applied - atomic replacement). The
     /// BGP engine registers its peer-set reload (peer
     /// add/remove/replace, policy swap, listener replacement) here.
     engine_reloads: Arc<Mutex<Vec<EngineReloadFn>>>,
@@ -1553,7 +1553,7 @@ pub(crate) type EngineReloadFn =
 
 /// Act on every pending signal. SIGTERM/SIGINT trigger a graceful stop
 /// (sessions are closed with a NOTIFICATION before the FIN); SIGHUP
-/// reloads the configuration file. Safe to call from any thread —
+/// reloads the configuration file. Safe to call from any thread -
 /// exactly one caller wins the atomic take.
 ///
 /// In multi-protocol mode this is a no-op on every thread except the
@@ -1568,7 +1568,7 @@ fn dispatch_signals(rt: &Runtime) {
 }
 
 impl Runtime {
-    /// The live speaker identity — see the field doc. Read per
+    /// The live speaker identity - see the field doc. Read per
     /// connection by the API, per scrape by metrics.
     pub(crate) fn speaker_identity(&self) -> (u32, String) {
         self.speaker_identity.read().unwrap().clone()
@@ -1576,7 +1576,7 @@ impl Runtime {
 
     /// Run one reload through [`Self::reload`], serialized against
     /// every concurrent reload by [`Self::reload_gate`]. A poisoned
-    /// gate — a reload that panicked midway — still admits the next
+    /// gate - a reload that panicked midway - still admits the next
     /// reload: reloading is an operator's recovery action, and one
     /// panicked reload must not retire the daemon's ability to
     /// reconfigure itself.
@@ -1593,8 +1593,8 @@ impl Runtime {
     /// drain their queues then observe `Disconnected`) and wait for
     /// the kernel-mirror thread to apply everything it was ever
     /// accepted. A daemon mode's exit path calls this as its LAST
-    /// router-touching action — after its final publish and after
-    /// joining its ticker — so the shutdown withdrawals reach the
+    /// router-touching action - after its final publish and after
+    /// joining its ticker - so the shutdown withdrawals reach the
     /// kernel before the process exits. Idempotent.
     pub(crate) fn shutdown_event_bus(&self) {
         match self.kernel_mirror.get() {
@@ -1604,20 +1604,20 @@ impl Runtime {
     }
 }
 
-/// Consume and act on pending signals unconditionally — the
+/// Consume and act on pending signals unconditionally - the
 /// multi-protocol supervisor's dispatch (engines go through the
 /// [`dispatch_signals`] guard above).
 fn dispatch_pending_signals(rt: &Runtime) {
     while let Some(sig) = signal::take_pending() {
         match sig {
             signal::SIGTERM | signal::SIGINT => {
-                log_info!(Component::Daemon, "signal {} received — shutting down", sig);
+                log_info!(Component::Daemon, "signal {} received - shutting down", sig);
                 rt.running.store(false, Ordering::Relaxed);
             }
             signal::SIGHUP => {
                 log_info!(
                     Component::Daemon,
-                    "SIGHUP received — reloading configuration"
+                    "SIGHUP received - reloading configuration"
                 );
                 run_reload_off_thread(rt);
             }
@@ -1632,18 +1632,18 @@ fn dispatch_pending_signals(rt: &Runtime) {
 /// The dispatch sites are the protocol engine loops (the OSPF/OSPFv3
 /// pump, the Babel loop, the LDP loop), the BGP connector and
 /// main-wait threads, the BMP accept loop and the multi-protocol
-/// supervisor — and the reload begins with a blocking configuration
+/// supervisor - and the reload begins with a blocking configuration
 /// file read. A stalled read (an unresponsive NFS mount, a network
 /// file system) parked the whole engine on those threads: Hellos
 /// stopped, adjacencies died, a pending SIGTERM waited out the read.
 /// The closure itself is safe to run off the engine thread by design
-/// — the runtime API's `reload` command already runs it on a
+/// -- the runtime API's `reload` command already runs it on a
 /// per-connection thread; the engines hand their apply-side plans to
 /// their loops through coordinators and queues.
 ///
 /// The helper holds [`Runtime::reload_gate`] for the whole execution,
 /// so it serializes with the API `reload` command. A SIGHUP arriving
-/// while a reload still runs is coalesced into it — the running
+/// while a reload still runs is coalesced into it - the running
 /// reload reads the file when it reads it, and a second thread queued
 /// behind the gate would add nothing but a stale reread. A thread that
 /// cannot be spawned (RLIMIT_NPROC, memory pressure) degrades to the
@@ -1651,7 +1651,7 @@ fn dispatch_pending_signals(rt: &Runtime) {
 /// observable. A shutdown that races the helper does not wait for it:
 /// the daemon exits and the thread dies with the process, mid-reload
 /// state being no worse than the mid-reload teardown the exit already
-/// performs — the file read may still be hung, and shutdown must not
+/// performs - the file read may still be hung, and shutdown must not
 /// hang with it.
 ///
 /// A panic inside the reload closure dies with the thread; the
@@ -1670,7 +1670,7 @@ fn run_reload_off_thread(rt: &Runtime) {
     if rt.reload_in_flight.swap(true, Ordering::AcqRel) {
         log_info!(
             Component::Daemon,
-            "a reload is already running — SIGHUP coalesced into it"
+            "a reload is already running - SIGHUP coalesced into it"
         );
         return;
     }
@@ -1697,7 +1697,7 @@ fn run_reload_off_thread(rt: &Runtime) {
         rt.reload_in_flight.store(false, Ordering::Release);
         log_warn!(
             Component::Daemon,
-            "reload thread could not be spawned — running the reload inline"
+            "reload thread could not be spawned - running the reload inline"
         );
         for line in rt.run_reload() {
             log_info!(Component::Daemon, "{}", line);
@@ -1723,7 +1723,7 @@ fn sleep_interruptible_peer(rt: &Runtime, stop: &AtomicBool, total: Duration) {
 }
 
 /// Drop privileges when `--user` is configured; a no-op otherwise.
-/// A failed drop is fatal — never continue as root by accident.
+/// A failed drop is fatal - never continue as root by accident.
 fn do_privdrop(cfg: &DaemonConfig) -> Result<(), String> {
     if let Some(user) = &cfg.user {
         privdrop::drop_privileges(user, cfg.group.as_deref())?;
@@ -1760,7 +1760,7 @@ fn spawn_api(cfg: &DaemonConfig, rt: &Arc<Runtime>) -> Result<(), String> {
             move || rt.speaker_identity()
         })),
         router: Arc::clone(&rt.router),
-        // The shared Loc-RIB handle (issue #101 — the multi-threaded
+        // The shared Loc-RIB handle (issue #101 - the multi-threaded
         // RIB read path): the RIB-dumping commands (`routes`, `mrt`,
         // `show routes count`) read through the per-family shard
         // locks instead of the router's `RwLock`, so an API client
@@ -1795,7 +1795,7 @@ fn spawn_api(cfg: &DaemonConfig, rt: &Arc<Runtime>) -> Result<(), String> {
 ///
 /// The hook is installed at the *front* of the import chain so a
 /// draining daemon drops every inbound UPDATE before any other hook
-/// or the safety net sees it — fail-closed at the front, exactly
+/// or the safety net sees it - fail-closed at the front, exactly
 /// like the issue's "stop accepting new routes" step.
 ///
 /// [`DrainModeImportHook`]: lr_policy::DrainModeImportHook
@@ -1816,7 +1816,7 @@ fn build_shutdown(
         // RFC 8326 receive, damping, user filters). `Vec::insert(0, _)`
         // is O(n) on the existing import hook list, but the list is
         // tiny (one entry per hook kind) and this runs once at
-        // startup — the cost is irrelevant.
+        // startup - the cost is irrelevant.
         w.hooks_mut().import.insert(
             0,
             Box::new(lr_policy::DrainModeImportHook::new(ctrl.drain_gate())),
@@ -1834,7 +1834,7 @@ fn build_shutdown(
 
 /// Start the Prometheus `/metrics` HTTP endpoint when
 /// `--metrics-addr` is configured. Creation
-/// failure is fatal — the operator asked for a metrics endpoint;
+/// failure is fatal - the operator asked for a metrics endpoint;
 /// running without it silently is not an option (same stance as
 /// [`spawn_api`]).
 fn spawn_metrics(cfg: &DaemonConfig, rt: &Arc<Runtime>) -> Result<(), String> {
@@ -1910,7 +1910,7 @@ pub(crate) struct NetworkReloadState {
     pub policy_digest: u64,
 }
 
-/// A stable-ish digest of the policy-carrying config sections — the
+/// A stable-ish digest of the policy-carrying config sections - the
 /// re-origination trigger for networks whose route-map content (not
 /// binding) changed. A hash collision re-origination is harmless (the
 /// fresh route-map is identical); a missed change is not, hence the
@@ -1964,7 +1964,7 @@ pub(crate) fn replay_logging(prefix: &str, fresh: &DaemonConfig) -> Vec<String> 
         Ok(log_cfg) if log_cfg.file.is_some() => {
             if let Err(e) = daemon_logger::init_logger(log_cfg) {
                 vec![format!(
-                    "{prefix}: log destination rejected ({e}) — keeping current file"
+                    "{prefix}: log destination rejected ({e}) - keeping current file"
                 )]
             } else {
                 vec![format!("{prefix}: log destination re-opened (SIGHUP)")]
@@ -1973,11 +1973,11 @@ pub(crate) fn replay_logging(prefix: &str, fresh: &DaemonConfig) -> Vec<String> 
         Ok(_) => match daemon_logger::reopen_log_file() {
             Ok(()) => vec![format!("{prefix}: log destination re-opened (SIGHUP)")],
             Err(e) => vec![format!(
-                "{prefix}: log destination reopen failed ({e}) — keeping current file"
+                "{prefix}: log destination reopen failed ({e}) - keeping current file"
             )],
         },
         Err(e) => vec![format!(
-            "{prefix}: log destination rejected ({e}) — keeping current file"
+            "{prefix}: log destination rejected ({e}) - keeping current file"
         )],
     }
 }
@@ -1994,7 +1994,7 @@ fn reload_config(
     // Advanced ROA loading: the registry holds the
     // inline `[[roa]]` tables and the per-source entry sets. The
     // reload path re-applies the inline layer via the registry
-    // (NOT `roa_store.replace_static` directly — that would
+    // (NOT `roa_store.replace_static` directly - that would
     // clobber the loader threads' contributions) and re-points /
     // shuts down loader threads based on the fresh `[[bgp.roa_source]]`
     // list. `None` for the Babel daemon and the BMP collector.
@@ -2002,8 +2002,8 @@ fn reload_config(
     roa_loader_handles: &[daemon_roa_loader::RoaLoaderHandle],
     // `Some` for the standalone BGP daemon: the reload re-syncs the
     // live damping toggle to the freshly-reloaded `[damping]` block
-    // (on↔off transitions, decay-interval re-spawn). `None` for the
-    // standalone Babel daemon (damping is a BGP-only construct — no
+    // (on<->off transitions, decay-interval re-spawn). `None` for the
+    // standalone Babel daemon (damping is a BGP-only construct - no
     // hook is installed) and for the multi-protocol supervisor (the
     // BGP engine owns the `DampingController`; its registered reload
     // closure applies the same re-sync itself, so the supervisor's
@@ -2013,7 +2013,7 @@ fn reload_config(
     // daemon passes its live table (or `None` when startup installed
     // none), the Babel daemon `None` (`[bgp.peer_health]` is a
     // BGP-only construct), and a multi-protocol supervisor with a BGP
-    // engine passes [`PeerHealthReload::EngineOwned`] — the engine's
+    // engine passes [`PeerHealthReload::EngineOwned`] - the engine's
     // own reload closure re-syncs its table.
     peer_health: PeerHealthReload<'_>,
     // Engine-level reload closures (issue #101): each receives the
@@ -2021,7 +2021,7 @@ fn reload_config(
     // its live state and applies it (the BGP engine's peer-set
     // reload: peer add/remove/replace, policy swap, BFD membership,
     // listener replacement). An `Err` from any engine aborts the
-    // whole reload before the daemon-level sections run — atomic
+    // whole reload before the daemon-level sections run - atomic
     // replacement. Empty for daemon modes without an engine reload
     // (Babel, BMP, OSPF, LDP binds reload through their own paths).
     engine_reloads: &[EngineReloadFn],
@@ -2030,12 +2030,12 @@ fn reload_config(
         return vec!["reload: no config file in use; nothing to reload".into()];
     };
     // The base carries the field defaults that differ from
-    // `Default::default()` (hold time 90, BFD timers 100/100/3, …) —
+    // `Default::default()` (hold time 90, BFD timers 100/100/3, ...) -
     // the same base the startup path uses, so a file that leaves a
     // key unset reloads to the startup semantics rather than zeros.
     let mut fresh = DaemonConfig::with_defaults();
     // The running speaker identity rides the fresh parse (the file
-    // still overrides every field it carries) — without the seed a
+    // still overrides every field it carries) - without the seed a
     // flag-started daemon would parse its own file as a
     // default-identity config and `finalize` would refuse the reload
     // for a field the file never mentions.
@@ -2044,12 +2044,12 @@ fn reload_config(
     // config loaded from a BIRD/FRR file re-parses as BIRD/FRR, so a
     // compat-mode daemon does not break on SIGHUP. The name here is
     // the effective dialect `load_config_file` stamped at startup, so
-    // resolve it through `Dialect::from_flag` — the same parser the
+    // resolve it through `Dialect::from_flag` - the same parser the
     // `--config-dialect` flag uses. (A hand-rolled match stood here
     // and was exactly how the match drifted from the frontend work:
     // the native `.lr` dialect landed in Phase 2 but reload kept
     // reporting "unknown config dialect 'lr'".) `load_config_file` is
-    // the shared entry point — startup, reload
+    // the shared entry point - startup, reload
     // and `config check` cannot drift apart. No dialect argument means
     // detection, exactly like a startup without `--config-dialect`
     // (the pre-removal code forced TOML here, which made every
@@ -2071,7 +2071,7 @@ fn reload_config(
     }
     // Finalize exactly like startup: the reload path
     // consumes the RPKI section, whose intervals and cache address are
-    // only validated in `finalize` — without this, a SIGHUP'd config
+    // only validated in `finalize` - without this, a SIGHUP'd config
     // with `retry_interval = 0` would reach the RTR thread and turn
     // its backoff into a busy reconnect loop. A validation failure
     // keeps the current configuration running (never half-apply).
@@ -2080,7 +2080,7 @@ fn reload_config(
     }
     // Engine-level reloads run first and validate-before-apply: an
     // engine that cannot honour the fresh configuration aborts the
-    // whole reload (nothing below runs — the daemon-level sections
+    // whole reload (nothing below runs - the daemon-level sections
     // keep the running state).
     let mut lines: Vec<String> = Vec::new();
     for engine in engine_reloads {
@@ -2103,7 +2103,7 @@ fn reload_config(
     // dump's routes once at boot and tracks no origin to withdraw them
     // with, so a changed pair cannot be applied live. The fresh parse
     // was seeded with the running pair, so this fires only when the
-    // file itself spells a different value — the receipt the reload
+    // file itself spells a different value - the receipt the reload
     // contract owes every key it cannot apply, instead of a silent
     // no-op the operator cannot distinguish from an applied change.
     if fresh.mrt_feed != identity.mrt_feed || fresh.mrt_feed_cap != identity.mrt_feed_cap {
@@ -2121,7 +2121,7 @@ fn reload_config(
         ));
     }
     // The `[shutdown]` block: the drain controller, its rate and its
-    // hard ceiling are fixed once at startup — the import gate the
+    // hard ceiling are fixed once at startup - the import gate the
     // drain installs holds the controller's `drain_gate`, so a swap
     // under a running daemon would leave the old gate guarding the
     // imports while a new controller accepted `shutdown drain`
@@ -2157,7 +2157,7 @@ fn reload_config(
     // Per-network route-maps (`[[bgp.network_route_map]]`, FRR
     // `network PREFIX route-map NAME`): the route-map applies at
     // origination, so a reload re-originates every network whose
-    // route-map binding or route-map content changed — the previous
+    // route-map binding or route-map content changed - the previous
     // behaviour left the stale attributes in the Loc-RIB until the
     // prefix was removed and re-added. The live policy state (already
     // swapped by the engine reload above) supplies the fresh
@@ -2212,7 +2212,7 @@ fn reload_config(
                         } else {
                             r.originate_family(p, family, nh);
                             lines.push(format!(
-                                "reload: originating {} (route-map {} not found — originate unchanged)",
+                                "reload: originating {} (route-map {} not found - originate unchanged)",
                                 p, name
                             ));
                         }
@@ -2316,7 +2316,7 @@ fn reload_config(
         lines.push("reload: no network changes".into());
     }
     // The per-daemon reload-surface note lives with the CALLER (each
-    // daemon appends its own honest summary — the same function serves
+    // daemon appends its own honest summary - the same function serves
     // the BGP daemon, the Babel daemon and the multi-protocol
     // supervisor, and their reload surfaces differ). The daemon-level
     // sections above report their own diffs; what the caller adds is
@@ -2327,9 +2327,9 @@ fn reload_config(
 /// Re-apply the `[[static.route]]` tables to the shared router (BIRD
 /// `protocol static` reload, FRR `ip route` re-application): the
 /// fresh config's tables are diffed against the router's
-/// currently-installed static routes — added routes are installed,
+/// currently-installed static routes - added routes are installed,
 /// removed routes are withdrawn, identical routes are left alone.
-/// Per-route identity is the (prefix, family) key — a next-hop or
+/// Per-route identity is the (prefix, family) key - a next-hop or
 /// metric change replaces the entry wholesale.
 ///
 /// One function serves every reload path that owns a router with a
@@ -2405,13 +2405,13 @@ pub(crate) fn apply_static_routes_reload(
 /// handles.
 ///
 /// * The inline `[[roa]]` tables replace the registry's inline layer
-///   (NOT `roa_store.replace_static` directly — that would clobber
+///   (NOT `roa_store.replace_static` directly - that would clobber
 ///   the loader threads' contributions). The registry recomputes the
 ///   union (inline + every loader source) and swaps the merged table
 ///   into the live store atomically. The RTR cache layer is
 ///   untouched (the cache does not stop talking because the operator
 ///   edited a local table). The validation hooks see the new table on
-///   their next evaluation — no recompilation, no route churn.
+///   their next evaluation - no recompilation, no route churn.
 pub(crate) fn resync_roa_reload(
     fresh: &DaemonConfig,
     store: &Arc<lr_bgp::RoaStore>,
@@ -2422,7 +2422,7 @@ pub(crate) fn resync_roa_reload(
     let mut lines = Vec::new();
     // The report gate is the merged table's before/after diff (a
     // steady-state reload over an unedited `[[roa]]` block stays
-    // quiet, the same discipline the other sections' diffs keep) —
+    // quiet, the same discipline the other sections' diffs keep) -
     // `store.len()` after the apply always equals the applied count,
     // so a length comparison can never detect "nothing changed".
     let before: std::collections::BTreeSet<lr_bgp::RoaEntry> =
@@ -2452,7 +2452,7 @@ pub(crate) fn resync_roa_reload(
             }
         }
         Err(e) => lines.push(format!(
-            "reload: roa table rejected ({e}) — keeping current entries"
+            "reload: roa table rejected ({e}) - keeping current entries"
         )),
     }
     // Advanced ROA loader re-pointing: diff the fresh
@@ -2463,7 +2463,7 @@ pub(crate) fn resync_roa_reload(
     // * A source removed from the config is shut down (the
     //   thread tears down, its contribution is dropped from the
     //   registry).
-    // * A new source is logged as future work — the daemon must
+    // * A new source is logged as future work - the daemon must
     //   be restarted to spawn its loader thread. (Spawning a
     //   thread mid-run is structurally hard: the reload closure
     //   owns the handles by `Arc::clone`, and a new handle would
@@ -2479,7 +2479,7 @@ pub(crate) fn resync_roa_reload(
                 .find(|s| s.key() == Some(live_key.clone()));
             match fresh_spec {
                 Some(spec) => {
-                    // Same source — re-point with the fresh spec
+                    // Same source - re-point with the fresh spec
                     // (the loader ignores unchanged fields and
                     // re-fetches / re-reads only when the spec
                     // actually changed).
@@ -2506,7 +2506,7 @@ pub(crate) fn resync_roa_reload(
             if !already_live {
                 let name = spec.path.as_deref().or(spec.url.as_deref()).unwrap_or("?");
                 lines.push(format!(
-                    "reload: roa-source '{name}' added — restart the daemon to spawn its loader thread"
+                    "reload: roa-source '{name}' added - restart the daemon to spawn its loader thread"
                 ));
             }
         }
@@ -2517,7 +2517,7 @@ pub(crate) fn resync_roa_reload(
         for spec in &fresh.roa_sources {
             let name = spec.path.as_deref().or(spec.url.as_deref()).unwrap_or("?");
             lines.push(format!(
-                "reload: roa-source '{name}' added — restart the daemon to spawn its loader thread"
+                "reload: roa-source '{name}' added - restart the daemon to spawn its loader thread"
             ));
         }
     }
@@ -2527,7 +2527,7 @@ pub(crate) fn resync_roa_reload(
     // a same-address reload forces a fresh incremental query with the
     // reloaded intervals. Removing the cache entirely tears the live
     // RTR thread down: the transport closes, the RTR-sourced ROAs
-    // are withdrawn from the store, and the thread exits — restart
+    // are withdrawn from the store, and the thread exits - restart
     // the daemon to re-enable RPKI from a re-added `[bgp.rpki]` block.
     if let Some(handle) = rpki {
         match fresh.rpki.cache.as_ref() {
@@ -2561,7 +2561,7 @@ pub(crate) fn resync_roa_reload(
                 // RTR-sourced ROAs withdrawn, thread exits). The
                 // previous behaviour kept the thread running against
                 // the stale cache address and only logged that the
-                // reload was not honoured — the import hook then
+                // reload was not honoured - the import hook then
                 // kept validating against the withdrawn-but-still-
                 // resident ROAs until the daemon restarted. The
                 // thread exits after this; a subsequent reload that
@@ -2571,7 +2571,7 @@ pub(crate) fn resync_roa_reload(
                 // RPKI from a fresh config).
                 lines.push(handle.shutdown());
                 lines.push(
-                    "reload: rpki cache removed — RTR thread stopped, \
+                    "reload: rpki cache removed - RTR thread stopped, \
                      RTR-sourced ROAs withdrawn"
                         .to_string(),
                 );
@@ -2581,7 +2581,7 @@ pub(crate) fn resync_roa_reload(
         // No live RTR thread to re-point: the daemon was started
         // without a `[bgp.rpki] cache` block and the reload adds
         // one. The thread is spawned at startup only (the reload
-        // closure holds its handle by clone — a handle for a thread
+        // closure holds its handle by clone - a handle for a thread
         // that does not exist cannot appear mid-run), so the cache
         // stays unsynced until the operator restarts. The same
         // receipt the roa-source branch reports for a thread it
@@ -2589,7 +2589,7 @@ pub(crate) fn resync_roa_reload(
         // validation kept running on the static `[[roa]]` table
         // alone.
         lines.push(format!(
-            "reload: rpki cache '{cache}' added — restart the daemon to start the RTR thread"
+            "reload: rpki cache '{cache}' added - restart the daemon to start the RTR thread"
         ));
     }
     lines
@@ -2603,16 +2603,16 @@ pub(crate) fn resync_roa_reload(
 ///
 /// * **off -> on**: install a new hook on the router's import chain
 ///   (the startup path did not install one), create a fresh FoM table
-///   and spawn a decay ticker. The FoM starts from zero — no history
+///   and spawn a decay ticker. The FoM starts from zero - no history
 ///   survives a disable->enable cycle that crosses a daemon start.
 /// * **on -> off**: flip the shared `enabled` flag to `false` so the
 ///   installed hook pass-throughs on every import, signal the decay
 ///   ticker to stop at its next iteration and drop the controller (so
 ///   the next reload sees `None`).
 /// * **on -> on** (config change): the table re-points to the fresh
-///   tuning through `DampingTable::update_config` — the
+///   tuning through `DampingTable::update_config` - the
 ///   figure-of-merit history is preserved (a re-tune, not a reset) and
-///   every future computation reads the fresh parameters — and a fresh
+///   every future computation reads the fresh parameters - and a fresh
 ///   decay ticker is spawned with the reloaded `decay_interval_s` so a
 ///   tuned interval takes effect immediately.
 /// * **off -> off**: no-op.
@@ -2631,10 +2631,10 @@ pub(crate) fn resync_damping_reload(
     let is_enabled = fresh.damping.enabled;
     match (was_enabled, is_enabled) {
         (false, true) => {
-            // Off → on: install hook + spawn decay thread. An
+            // Off -> on: install hook + spawn decay thread. An
             // invalid fresh config aborts the arm and keeps
             // damping off rather than starting a table that
-            // would misbehave — the rest of the reload (the
+            // would misbehave - the rest of the reload (the
             // other sections, the caller's receipt) still runs:
             // a bad `[damping]` block must not half-apply the
             // reload.
@@ -2679,14 +2679,14 @@ pub(crate) fn resync_damping_reload(
             }
         }
         (true, false) => {
-            // On → off: pass-through the hook + stop the decay
+            // On -> off: pass-through the hook + stop the decay
             // thread. The hook stays on the import chain so a
             // later re-enable does not need to push a new one
-            // (the off→on arm above handles the case where it was
+            // (the off->on arm above handles the case where it was
             // never installed; this arm handles the more common
-            // disable→enable cycle that keeps the hook in
+            // disable->enable cycle that keeps the hook in
             // place). Routes held while their prefixes were
-            // suppressed are re-imported first — with the hook
+            // suppressed are re-imported first - with the hook
             // passing through they are admitted, and without
             // this they would stay lost (no peer re-announce is
             // coming).
@@ -2706,7 +2706,7 @@ pub(crate) fn resync_damping_reload(
                         .map(|mut r| r.reimport_damped(held_routes))
                         .unwrap_or(0);
                     lines.push(format!(
-                        "reload: damping disabled — re-imported {n} held route(s)"
+                        "reload: damping disabled - re-imported {n} held route(s)"
                     ));
                 }
                 controller.decay_stop.store(true, Ordering::Relaxed);
@@ -2715,9 +2715,9 @@ pub(crate) fn resync_damping_reload(
                 .push("reload: damping disabled (hook pass-through, decay thread stopping)".into());
         }
         (true, true) => {
-            // On → on: the live table re-points to the fresh
+            // On -> on: the live table re-points to the fresh
             // tuning (`update_config` keeps the figure-of-merit
-            // history — the reload is a re-tune, not a reset) and
+            // history - the reload is a re-tune, not a reset) and
             // a fresh decay ticker spawns with the reloaded
             // `decay_interval_s` so a tuned interval takes effect
             // immediately.
@@ -2788,7 +2788,7 @@ pub(crate) fn resync_damping_reload(
 
 /// Who owns the peer-health surface for one daemon-wide reload.
 pub(crate) enum PeerHealthReload<'a> {
-    /// The daemon-level path re-syncs this table in place — the
+    /// The daemon-level path re-syncs this table in place - the
     /// standalone BGP daemon's live table, or `None` when startup
     /// installed none (a fresh config that then enables peer-health
     /// reports the restart). The Babel daemon passes `None` too:
@@ -2798,7 +2798,7 @@ pub(crate) enum PeerHealthReload<'a> {
     /// An embedded BGP engine owns the table and re-syncs it through
     /// its engine reload closure (a multi-protocol supervisor with
     /// BGP in the protocol set). The daemon-level path stays out of
-    /// it — the engine's own report names what it applied.
+    /// it - the engine's own report names what it applied.
     EngineOwned,
 }
 
@@ -2809,7 +2809,7 @@ pub(crate) enum PeerHealthReload<'a> {
 /// supervisor).
 ///
 /// When the daemon installed a table at startup, a reload that changes
-/// `rollout` flips the live mode via `set_rollout_mode` — session state
+/// `rollout` flips the live mode via `set_rollout_mode` - session state
 /// (baselines, counters, tiers, stale sets) is preserved across the
 /// transition. Window lengths, budgets, and other tuning parameters
 /// are NOT changed here (issue #99: "online parameters should remain
@@ -2818,7 +2818,7 @@ pub(crate) enum PeerHealthReload<'a> {
 ///
 /// When no table was installed at startup (rollout was `off` when the
 /// daemon started) and the fresh config enables it, the reload reports
-/// that a restart is required — installing the import hook, selection
+/// that a restart is required - installing the import hook, selection
 /// hook, and lookup on the live router mid-run is not supported (the
 /// hook chain is append-only and the lookup is set once at startup).
 pub(crate) fn resync_peer_health_reload(
@@ -2838,16 +2838,16 @@ pub(crate) fn resync_peer_health_reload(
                 fresh_mode.name(),
             ));
         }
-        // The tuning fields — window lengths and multipliers, the
-        // EWMA and baseline knobs, the dwell and budget tables —
+        // The tuning fields - window lengths and multipliers, the
+        // EWMA and baseline knobs, the dwell and budget tables -
         // shape the table's window state the moment a session
         // first lands in it, so re-tuning a live table would leave
         // every held window measuring against numbers it was not
         // built with. The receipt the reload contract owes keys it
         // cannot apply lands here; an unchanged tuning stays silent
         // (the rollout flip above is the only live knob, so the
-        // comparison normalises the rollout — the string key decides
-        // it — on both sides before comparing the rest).
+        // comparison normalises the rollout - the string key decides
+        // it - on both sides before comparing the rest).
         let mut requested = fresh.peer_health.config.clone();
         requested.rollout = fresh_mode;
         let mut live = t.config().clone();
@@ -2870,10 +2870,10 @@ pub(crate) fn resync_peer_health_reload(
 fn log_event(ev: &RouterEvent) {
     match ev {
         RouterEvent::PeerStateChange { session, state } => {
-            log_info!(Component::Bgp, "session #{} → {}", session.0, state);
+            log_info!(Component::Bgp, "session #{} -> {}", session.0, state);
         }
         // Per-route records sit at Debug, not Info: a full-table peer
-        // sync pushes one event per route — a default-Info level
+        // sync pushes one event per route - a default-Info level
         // turns a 400k-route feed into 400k log lines and buries
         // every session-level message. `--log-target rib=debug` (or
         // the `[logging.targets]` equivalent) lifts the detail back

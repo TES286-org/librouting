@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Minimal deterministic newc (SVR4, magic 070701) cpio writer.
 
-Packs a directory tree into an uncompressed newc cpio archive — the
+Packs a directory tree into an uncompressed newc cpio archive - the
 format the Linux kernel expects for an initramfs. Equivalent to
 `find . | cpio -o -H newc`, with no cpio dependency and reproducible
 ordering (sorted, depth-first). Used by tests/vm/build_initramfs.sh to
@@ -15,8 +15,8 @@ entry carries the data, the rest carry size 0. The kernel's initramfs
 extractor (`maybe_link()` in init/initramfs.c) links the later names to
 the first file instead of writing the data again, so a thousand
 identical files cost one payload. Without this, the guest userland of a
-single-binary-coreutils distro — Ubuntu ships /usr/bin/cat, ls, … as
-hardlinks to one ~11 MiB multi-call binary — packs into ~40 copies and
+single-binary-coreutils distro - Ubuntu ships /usr/bin/cat, ls, ... as
+hardlinks to one ~11 MiB multi-call binary - packs into ~40 copies and
 a >350 MiB initramfs a 1 GiB guest cannot unpack. Dedup is by content
 (SHA-256), so it also applies when the source tree carries the
 duplicates as separate inodes. The shared-attribute rule matches cpio

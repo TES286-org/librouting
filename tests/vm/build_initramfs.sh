@@ -48,7 +48,7 @@ copy_bin() {  # copy the real binary behind `command -v`
     local b
     b=$(command -v "$1") || { echo "MISSING BINARY: $1" >&2; exit 1; }
     if [ "$b" = "$1" ]; then
-        # shell builtin — fall back to the real coreutils binary
+        # shell builtin - fall back to the real coreutils binary
         b="/usr/bin/$1"
         [ -f "$b" ] || { echo "NO REAL BINARY: $1" >&2; exit 1; }
     fi
@@ -97,18 +97,18 @@ for elf in "$RFS"/usr/bin/* "$RFS"/usr/sbin/*; do
 done
 
 # --- kernel modules: the dependency closure of the modules the guest
-#     actually modprobes (veth, mpls_router, mpls_iptunnel — see the
+#     actually modprobes (veth, mpls_router, mpls_iptunnel - see the
 #     guest /init below). Copying the host's whole tree (base +
 #     linux-modules-extra) put ~500 MB into the cpio once the runner
 #     kernels' module trees grew that large, and a 1 GiB guest cannot
-#     unpack an initramfs of that size — the kernel keeps the
+#     unpack an initramfs of that size - the kernel keeps the
 #     compressed cpio resident while unpacking it, so the unpack dies
 #     with "Initramfs unpacking failed: write error". modprobe
 #     --show-depends resolves each module's closure from the tree
 #     being copied (dependencies first), which is everything the
 #     guest's own `modprobe` calls load and nothing else. A module
 #     missing from the tree (no linux-modules-extra) is skipped with a
-#     note — the guest's modprobe fails the same way it did with the
+#     note - the guest's modprobe fails the same way it did with the
 #     full copy, and the affected test phases SKIP.
 mkdir -p "$RFS/lib/modules/$KVER"
 DEPLIST=$(mktemp /tmp/lr-vm-moddeps.XXXXXX)
@@ -138,7 +138,7 @@ for m in veth mpls_router mpls_iptunnel; do
 done
 rm -f "$DEPLIST"
 if [ "$copied" -eq 0 ]; then
-    echo "FATAL: no modules copied — the guest needs at least veth" >&2
+    echo "FATAL: no modules copied - the guest needs at least veth" >&2
     exit 1
 fi
 # regenerate the module index over the trimmed tree: the guest's
@@ -165,7 +165,7 @@ done
 # Copy the shared library first (every new-style script sources it),
 # then the scripts the VM runs. The VM runs as root, so the scripts'
 # forwarding phases (lr_enable_forwarding + lr_verify_ping, the
-# ip_forward-gated transit hop in bgp_transit.sh) actually execute —
+# ip_forward-gated transit hop in bgp_transit.sh) actually execute -
 # unlike the rootless unshare -Urn path where they SKIP.
 # `_pick_port.sh` rides along: the labs pick their listener ports
 # through it (`lr_pick_port` in `_lib.sh`), and a guest without it
@@ -200,7 +200,7 @@ modprobe mpls_router && echo "modprobe mpls_router OK"
 modprobe mpls_iptunnel && echo "modprobe mpls_iptunnel OK"
 cd /work/librouting
 rc_all=0
-# ospf.sh + bgp_transit.sh run as root here — their forwarding phases
+# ospf.sh + bgp_transit.sh run as root here - their forwarding phases
 # (lr_verify_ping through an ip_forward transit router) actually
 # execute, unlike the rootless CI where they SKIP.
 for t in tcp_ao.sh mpls_lsp.sh ldp.sh ospf.sh \

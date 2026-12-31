@@ -19,9 +19,9 @@ and [`../filter_dsl_grammar.md`](../filter_dsl_grammar.md).
 
 | Example | RFC | What it covers |
 | ------- | --- | -------------- |
-| [`bgp_route_reflector.md`](bgp_route_reflector.md) | RFC 4456 | Route reflection — ORIGINATOR_ID, CLUSTER_LIST |
-| [`bgp_route_server.md`](bgp_route_server.md) | RFC 7947 | IX route server — transparent AS_PATH, per-client policy |
-| [`bgp_confederation.md`](bgp_confederation.md) | RFC 6793 | Confederations — AS_CONFED_SEQUENCE, AS_CONFED_SET |
+| [`bgp_route_reflector.md`](bgp_route_reflector.md) | RFC 4456 | Route reflection - ORIGINATOR_ID, CLUSTER_LIST |
+| [`bgp_route_server.md`](bgp_route_server.md) | RFC 7947 | IX route server - transparent AS_PATH, per-client policy |
+| [`bgp_confederation.md`](bgp_confederation.md) | RFC 6793 | Confederations - AS_CONFED_SEQUENCE, AS_CONFED_SET |
 | [`bgp_roles_otc.md`](bgp_roles_otc.md) | RFC 9234 | Roles and the OTC attribute on egress and ingress |
 | [`bgp_labeled_unicast.md`](bgp_labeled_unicast.md) | RFC 8277 | BGP-LU into the Linux MPLS table |
 | [`bfd_integration.md`](bfd_integration.md) | RFC 5880 | BFD-driven fast failure detection |

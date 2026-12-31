@@ -1,6 +1,6 @@
-//! OSPF LSDB → BGP-LS projection (RFC 7752 §3 + RFC 9514 §6-§8
+//! OSPF LSDB -> BGP-LS projection (RFC 7752 section 3 + RFC 9514 sections 6-8
 //! SRv6 follow-up, including the End.X / LAN End.X projection that
-//! attaches the §7 SRv6 Endpoint Behavior TLV to a projected SRv6
+//! attaches the section 7 SRv6 Endpoint Behavior TLV to a projected SRv6
 //! SID NLRI).
 //!
 //! Layer 2 of [issue #60]'s work breakdown. A pure function on the
@@ -12,52 +12,52 @@
 //!
 //! # What the projection emits
 //!
-//! OSPFv2 (RFC 2328 → RFC 7752 §3.3):
+//! OSPFv2 (RFC 2328 -> RFC 7752 section 3.3):
 //!
-//! - **Node NLRI** per Router-LSA — the router's Local Node
+//! - **Node NLRI** per Router-LSA - the router's Local Node
 //!   Descriptor carries the AS, BGP-LS ID, OSPF Area-ID, and a
-//!   4-byte IGP Router-ID (the OSPF Router ID, RFC 7752 §3.2.1.4
+//!   4-byte IGP Router-ID (the OSPF Router ID, RFC 7752 section 3.2.1.4
 //!   "OSPF non-pseudonode").
-//! - **Node NLRI** per Network-LSA — the broadcast/NBMA pseudonode.
+//! - **Node NLRI** per Network-LSA - the broadcast/NBMA pseudonode.
 //!   The IGP Router-ID is 8 bytes: 4-byte OSPF Router ID of the DR
 //!   followed by 4-byte Interface Address (the Network-LSA's
-//!   link-state ID), per RFC 7752 §3.2.1.4 "OSPF pseudonode".
-//! - **Link NLRI** per Router-LSA transit link — local router → DR
+//!   link-state ID), per RFC 7752 section 3.2.1.4 "OSPF pseudonode".
+//! - **Link NLRI** per Router-LSA transit link - local router -> DR
 //!   pseudonode. The Link Descriptor carries IPv4 Interface Address
 //!   (TLV 259, the router's interface IP = link-data) and IPv4
 //!   Neighbor Address (TLV 260, the DR's interface IP = link-id).
-//! - **Link NLRI** per Router-LSA point-to-point link — local
-//!   router → peer router. The Link Descriptor carries the IPv4
-//!   Interface Address (TLV 259) — the one address the Router-LSA
+//! - **Link NLRI** per Router-LSA point-to-point link - local
+//!   router -> peer router. The Link Descriptor carries the IPv4
+//!   Interface Address (TLV 259) - the one address the Router-LSA
 //!   carries for the link. The remote address is absent from the
-//!   LSA, so TLV 260 is omitted: RFC 7752 §3.2.2 keys the Link
+//!   LSA, so TLV 260 is omitted: RFC 7752 section 3.2.2 keys the Link
 //!   Descriptor set on "the information about a link present in
 //!   the LSA/LSP originated by the local node", and a v2 Router-LSA
 //!   p2p link carries its own interface address and nothing else.
 //!   (An unnumbered v2 p2p link would carry an ifIndex in the link
-//!   data per RFC 2328 §A.4.2 — a shape this stack never
+//!   data per RFC 2328 section A.4.2 - a shape this stack never
 //!   originates: every interface the daemon models is numbered,
 //!   and a remote LSA's link data cannot be told apart from the
 //!   outside, so the projection reads it as the address the
 //!   standard's numbering expects.)
-//! - **IPv4 Topology Prefix NLRI** per Router-LSA stub link — the
+//! - **IPv4 Topology Prefix NLRI** per Router-LSA stub link - the
 //!   router's directly connected network. OSPF Route Type TLV (264)
 //!   is `IntraArea`, prefix = link-id masked by link-data.
-//! - **IPv4 Topology Prefix NLRI** per Summary-LSA (type 3) — the
+//! - **IPv4 Topology Prefix NLRI** per Summary-LSA (type 3) - the
 //!   ABR's inter-area route. OSPF Route Type TLV is `InterArea`,
 //!   prefix = link-state-id masked by the body's network mask.
-//! - **IPv4 Topology Prefix NLRI** per AS-External-LSA (type 5) —
+//! - **IPv4 Topology Prefix NLRI** per AS-External-LSA (type 5) -
 //!   the ASBR's external route. OSPF Route Type TLV is `External1`
-//!   or `External2` (per the LSA's E-bit). Per RFC 7752 §3.2.1.4,
+//!   or `External2` (per the LSA's E-bit). Per RFC 7752 section 3.2.1.4,
 //!   the OSPF Area-ID sub-TLV is set to 0 for AS-External LSAs.
 //!
-//! OSPFv3 (RFC 5340 → RFC 7752 §3.3):
+//! OSPFv3 (RFC 5340 -> RFC 7752 section 3.3):
 //!
-//! - **Node NLRI** per Router-LSA (0x2001) — same shape as v2.
-//! - **Node NLRI** per Network-LSA (0x2002) — pseudonode, with an
+//! - **Node NLRI** per Router-LSA (0x2001) - same shape as v2.
+//! - **Node NLRI** per Network-LSA (0x2002) - pseudonode, with an
 //!   8-byte IGP Router-ID (4-byte DR Router ID + 4-byte DR Interface
 //!   ID = the Network-LSA's link-state ID).
-//! - **Link NLRI** per Router-LSA transit / point-to-point link —
+//! - **Link NLRI** per Router-LSA transit / point-to-point link -
 //!   the v3 Router-LSA carries interface IDs (not IPv4 addresses),
 //!   so the Link Descriptor uses the Link Local/Remote Identifier
 //!   TLV (258) with `(interface_id, neighbor_interface_id)`. For a
@@ -66,20 +66,20 @@
 //!   link's `neighbor_interface_id`. For a P2P link the remote node
 //!   is the peer router.
 //! - **IPv6 Topology Prefix NLRI** per Intra-Area-Prefix-LSA (0x2009)
-//!   — one NLRI per prefix in the body. The Local Node is the
+//!   -- one NLRI per prefix in the body. The Local Node is the
 //!   referenced LSA's node (router or pseudonode). OSPF Route Type
 //!   is `IntraArea`.
 //! - **IPv6 Topology Prefix NLRI** per Inter-Area-Prefix-LSA
-//!   (0x2003) — one NLRI. Local Node is the ABR; OSPF Route Type is
+//!   (0x2003) - one NLRI. Local Node is the ABR; OSPF Route Type is
 //!   `InterArea`.
-//! - **IPv6 Topology Prefix NLRI** per AS-External-LSA (0x4005) —
+//! - **IPv6 Topology Prefix NLRI** per AS-External-LSA (0x4005) -
 //!   one NLRI. Local Node is the ASBR; OSPF Area-ID sub-TLV is 0;
 //!   OSPF Route Type is `External1` or `External2`.
 //!
 //! RFC 8362 Extended LSAs (E-Router, E-Network, E-Intra-Area-Prefix,
 //! E-Inter-Area-Prefix, E-AS-External) carry the same topology
 //! content in TLV-bodied shapes. The projection handles them when
-//! they appear in the area LSDB — the v3 LSA type codes 0xA021,
+//! they appear in the area LSDB - the v3 LSA type codes 0xA021,
 //! 0xA022, 0xA023, 0xA029, 0xC025 are decoded with the same field
 //! semantics.
 //!
@@ -87,7 +87,7 @@
 //!
 //! [`diff_bgpls`] computes the added / removed / unchanged NLRI
 //! sets between two projections by comparing the canonical wire
-//! encoding of each NLRI (RFC 7752 §3.3 mandates byte-for-byte
+//! encoding of each NLRI (RFC 7752 section 3.3 mandates byte-for-byte
 //! NLRI comparison; the codec preserves every sub-TLV verbatim, so
 //! the encoded bytes are a stable identity for set membership). A
 //! caller running the projection once per LSDB change uses the
@@ -97,26 +97,26 @@
 //!
 //! # Scope
 //!
-//! The SRv6 SID NLRI (RFC 9514 §6) projection from the OSPFv3
+//! The SRv6 SID NLRI (RFC 9514 section 6) projection from the OSPFv3
 //! SRv6 database (RFC 9513 reception in [`lr_ospf::srv6db`]) is part
 //! of the OSPFv3 path: [`project_v3`] builds a [`Srv6Database`] from
 //! the same area LSDB and emits one SRv6 SID NLRI per End SID the
 //! database holds. End.X / LAN End.X SIDs are projected separately by
 //! [`project_v3_srv6_end_x_nlris`] because they carry a BGP-LS
-//! Attribute (RFC 7752 §3.3) — the §7 SRv6 Endpoint Behavior TLV
-//! (RFC 9514 §7.1) that distinguishes an End.X SID from an End SID
+//! Attribute (RFC 7752 section 3.3) - the section 7 SRv6 Endpoint Behavior TLV
+//! (RFC 9514 section 7.1) that distinguishes an End.X SID from an End SID
 //! lives in the attribute surface, not in the NLRI. The plain NLRI
 //! projection in [`project_area_lsdb_to_bgpls_with_attrs`] emits End
 //! SIDs only; the End.X projection returns `(BgpLsNlri, BgpLsAttr)`
 //! pairs that the daemon driver pushes through
 //! `advertise_bgpls_with_attr`.
 //!
-//! The area projection pairs every NLRI with its BGP-LS Attribute
-//! (RFC 7752 §3.3): Link NLRIs carry the IGP Metric TLV (§3.3.2.4),
-//! Prefix NLRIs the Prefix Metric TLV (§3.3.3.4) — the reachability
-//! data a controller needs to compute weighted paths, not just the
-//! topology shape. NLRI-only callers use
-//! [`project_area_lsdb_to_bgpls`], which drops the attribute half.
+//! The area projection pairs every NLRI with its BGP-LS Attribute (RFC 7752
+//! section 3.3): Link NLRIs carry the IGP Metric TLV (section 3.3.2.4), Prefix
+//! NLRIs the Prefix Metric TLV (section 3.3.3.4) - the reachability data a
+//! controller needs to compute weighted paths, not just the topology shape.
+//! NLRI-only callers use [`project_area_lsdb_to_bgpls`], which drops the
+//! attribute half.
 //!
 //! [issue #60]: https://github.com/TES286-org/librouting/issues/60
 
@@ -151,7 +151,7 @@ use lr_ospf::srv6db::Srv6Database;
 
 /// Per-area context the projection needs from the daemon. The four
 /// Local-Node-Descriptor sub-TLVs every Node NLRI emits (RFC 7752
-/// §3.2.1.4) plus the BGP-LS Instance-ID (RFC 9552 §3.2) every
+/// section 3.2.1.4) plus the BGP-LS Instance-ID (RFC 9552 section 3.2) every
 /// emitted NLRI carries in its `identifier` field. `as_number` and
 /// `bgp_ls_id` come from the daemon's BGP-LS speaker configuration;
 /// `area_id` and `protocol` come from the OSPF area being projected;
@@ -160,36 +160,36 @@ use lr_ospf::srv6db::Srv6Database;
 /// multi-domain speaker may project.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OspfAreaBgplsContext {
-    /// RFC 7752 §3.2.1.4 — Autonomous System sub-TLV (512). The 4-byte
+    /// RFC 7752 section 3.2.1.4 - Autonomous System sub-TLV (512). The 4-byte
     /// AS number of the BGP-LS speaker. The projection does not
     /// enforce uniqueness; the daemon's config surface owns that.
     pub as_number: u32,
-    /// RFC 7752 §3.2.1.4 — BGP-LS Identifier sub-TLV (513). A 4-byte
+    /// RFC 7752 section 3.2.1.4 - BGP-LS Identifier sub-TLV (513). A 4-byte
     /// identifier unique within the AS; together with the AS it
     /// names one BGP-LS speaker.
     pub bgp_ls_id: u32,
-    /// RFC 7752 §3.2.1.4 — OSPF Area-ID sub-TLV (514). The area being
+    /// RFC 7752 section 3.2.1.4 - OSPF Area-ID sub-TLV (514). The area being
     /// projected. Set to 0 for AS-External LSAs per RFC 7752
-    /// §3.2.1.4.
+    /// section 3.2.1.4.
     pub area_id: u32,
     /// Which OSPF version the area runs. Picks the
     /// [`ProtocolId::Ospfv2`] / [`ProtocolId::Ospfv3`] tag on every
     /// emitted NLRI and the LSA-type match arms in the projection.
     pub protocol: Protocol,
-    /// RFC 9552 §3.2 — BGP-LS Instance Identifier carried in every
+    /// RFC 9552 section 3.2 - BGP-LS Instance Identifier carried in every
     /// emitted NLRI's `identifier` field. The field names the IGP
     /// routing domain the NLRI belongs to (not the individual NLRI
     /// nor the area): every NLRI produced by one IGP instance shares
     /// the same value, and NLRIs from different IGP domains carry
     /// different values so a BGP-LS consumer can segregate a
     /// multi-domain topology without consulting the Node
-    /// Descriptor sub-TLVs. RFC 9552 §3.2 recommends `0` for the
-    /// single-instance case — which is the project default and the
-    /// value every test fixture in this crate uses — but operators
+    /// Descriptor sub-TLVs. RFC 9552 section 3.2 recommends `0` for the
+    /// single-instance case - which is the project default and the
+    /// value every test fixture in this crate uses - but operators
     /// that project multiple IGP domains from one BGP-LS speaker
     /// must assign the same non-zero Instance-ID to every producer
     /// in a given domain and distinct Instance-IDs across domains.
-    /// RFC 9552 §3.2 fixes the semantics as per-IGP-instance, not
+    /// RFC 9552 section 3.2 fixes the semantics as per-IGP-instance, not
     /// per-area or per-NLRI; re-advertisement disambiguation is the
     /// BGP-LS Attribute's job (metric / attribute changes), not the
     /// NLRI Identifier's.
@@ -197,7 +197,7 @@ pub struct OspfAreaBgplsContext {
 }
 
 impl OspfAreaBgplsContext {
-    /// The BGP-LS Protocol-ID (RFC 7752 §3.3 Table 2) for this area.
+    /// The BGP-LS Protocol-ID (RFC 7752 section 3.3 Table 2) for this area.
     pub fn bgpls_protocol_id(self) -> ProtocolId {
         match self.protocol {
             Protocol::Ospfv2 => ProtocolId::Ospfv2,
@@ -212,26 +212,26 @@ impl OspfAreaBgplsContext {
 }
 
 /// Project one OSPF area's LSDB onto the BGP-LS NLRI set, each NLRI
-/// paired with its BGP-LS Attribute (RFC 7752 §3 + §3.3; RFC 9514
-/// §6 SRv6 SID NLRI for OSPFv3).
+/// paired with its BGP-LS Attribute (RFC 7752 section 3 + section 3.3; RFC 9514
+/// section 6 SRv6 SID NLRI for OSPFv3).
 ///
 /// Pure function. Walks the LSDB once in `LsaKey` ascending order
 /// (the LSDB's `BTreeMap` iteration order). The result is suitable
 /// for direct MP-BGP UPDATE messages; sort or deduplicate as the
-/// caller prefers — the projection does not coalesce, so two
+/// caller prefers - the projection does not coalesce, so two
 /// areas that share a router will each emit a Node NLRI for it when
 /// called separately with different `ctx.area_id`.
 ///
 /// The attribute side carries the reachability data the controller
 /// needs to compute paths, not just the topology shape: every Link
-/// NLRI pairs with the IGP Metric TLV (RFC 7752 §3.3.2.4 — 2 octets
+/// NLRI pairs with the IGP Metric TLV (RFC 7752 section 3.3.2.4 - 2 octets
 /// for an OSPF link metric, taken from the Router-LSA's TOS-0
 /// metric), and every Prefix NLRI whose LSA carries a metric (v2
 /// stub networks and summary-LSAs, v3 inter-area and AS-external
-/// prefixes) pairs with the Prefix Metric TLV (§3.3.3.4, 4 octets).
+/// prefixes) pairs with the Prefix Metric TLV (section 3.3.3.4, 4 octets).
 /// Node NLRIs, v3 intra-area prefixes (whose LSA metric word is
-/// zero by definition, RFC 5340 §A.4.1) and SRv6 End SID NLRIs
-/// carry an empty attribute — RFC 7752 §3.3 makes the attribute
+/// zero by definition, RFC 5340 section A.4.1) and SRv6 End SID NLRIs
+/// carry an empty attribute - RFC 7752 section 3.3 makes the attribute
 /// optional, and `advertise_bgpls_with_attr` sends an empty-attr
 /// pair through the plain no-attribute UPDATE path.
 pub fn project_area_lsdb_to_bgpls_with_attrs(
@@ -259,7 +259,7 @@ pub fn project_area_lsdb_to_bgpls(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext) -> Ve
         .collect()
 }
 
-/// Pair an NLRI with an empty BGP-LS Attribute (RFC 7752 §3.3 — the
+/// Pair an NLRI with an empty BGP-LS Attribute (RFC 7752 section 3.3 - the
 /// attribute is optional; nothing about this NLRI needs to be said).
 fn no_bgpls_attr(nlri: BgpLsNlri) -> (BgpLsNlri, BgpLsAttr) {
     (nlri, BgpLsAttr::new(Vec::new()))
@@ -270,15 +270,15 @@ fn with_bgpls_attr(nlri: BgpLsNlri, attr: BgpLsAttr) -> (BgpLsNlri, BgpLsAttr) {
     (nlri, attr)
 }
 
-/// The Link NLRI attribute: the IGP Metric TLV (RFC 7752 §3.3.2.4).
-/// An OSPF link metric is 16 bits on the wire (RFC 2328 §A.4.2 /
-/// RFC 5340 §A.4.3), so the TLV value is 2 octets.
+/// The Link NLRI attribute: the IGP Metric TLV (RFC 7752 section 3.3.2.4).
+/// An OSPF link metric is 16 bits on the wire (RFC 2328 section A.4.2 /
+/// RFC 5340 section A.4.3), so the TLV value is 2 octets.
 fn igp_metric_attr(metric: u16) -> BgpLsAttr {
     BgpLsAttr::new(vec![BgpLsAttrTlv::IgpMetric(metric.to_be_bytes().to_vec())])
 }
 
 /// The Prefix NLRI attribute: the Prefix Metric TLV (RFC 7752
-/// §3.3.3.4, 4 octets — the reachability cost to the prefix as the
+/// section 3.3.3.4, 4 octets - the reachability cost to the prefix as the
 /// LSA carries it).
 fn prefix_metric_attr(metric: u32) -> BgpLsAttr {
     BgpLsAttr::new(vec![BgpLsAttrTlv::PrefixMetric(metric)])
@@ -288,7 +288,7 @@ fn prefix_metric_attr(metric: u32) -> BgpLsAttr {
 ///
 /// The daemon emits `added` as MP_REACH_NLRI and `removed` as
 /// MP_UNREACH_NLRI; `unchanged` is carried for accounting only and
-/// is not re-advertised (RFC 4271 §9.2.1.2: "the route is not
+/// is not re-advertised (RFC 4271 section 9.2.1.2: "the route is not
 /// added to the Adj-RIB-Out if the new path attribute equals the
 /// old one").
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -298,13 +298,13 @@ pub struct BgplsDiff {
     pub unchanged: Vec<BgpLsNlri>,
 }
 
-/// Diff two projections by canonical wire form (RFC 7752 §3.3: NLRI
+/// Diff two projections by canonical wire form (RFC 7752 section 3.3: NLRI
 /// comparison is byte-for-byte).
 ///
 /// Builds a `BTreeMap<Vec<u8>, BgpLsNlri>` keyed on the encoded NLRI
 /// bytes (the codec round-trips byte-for-byte, so the encoded form
 /// is a stable identity). Two NLRI instances that decode to equal
-/// `BgpLsNlri` values encode to the same bytes — the codec's
+/// `BgpLsNlri` values encode to the same bytes - the codec's
 /// unknown-TLV-passthrough guarantees no lossy normalisation.
 pub fn diff_bgpls(prev: &[BgpLsNlri], curr: &[BgpLsNlri]) -> BgplsDiff {
     let prev_map = index_by_wire(prev);
@@ -313,7 +313,7 @@ pub fn diff_bgpls(prev: &[BgpLsNlri], curr: &[BgpLsNlri]) -> BgplsDiff {
     let mut removed = Vec::new();
     let mut unchanged = Vec::new();
     // Walk prev first so the removed list stays in the prev order,
-    // then walk curr for added and unchanged — keeps both lists
+    // then walk curr for added and unchanged - keeps both lists
     // deterministic for a test.
     for (k, v) in &prev_map {
         if curr_map.contains_key(k) {
@@ -335,7 +335,7 @@ pub fn diff_bgpls(prev: &[BgpLsNlri], curr: &[BgpLsNlri]) -> BgplsDiff {
 }
 
 /// Index NLRIs by their canonical wire bytes. Used by [`diff_bgpls`]
-/// for byte-for-byte NLRI comparison (RFC 7752 §3.3).
+/// for byte-for-byte NLRI comparison (RFC 7752 section 3.3).
 fn index_by_wire(nlris: &[BgpLsNlri]) -> BTreeMap<Vec<u8>, BgpLsNlri> {
     let mut m = BTreeMap::new();
     for n in nlris {
@@ -355,13 +355,13 @@ fn nlri_wire_bytes(n: &BgpLsNlri) -> Vec<u8> {
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv2 projection (RFC 2328 → RFC 7752 §3.3)
+// OSPFv2 projection (RFC 2328 -> RFC 7752 section 3.3)
 // ---------------------------------------------------------------------------
 
 fn project_v2(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<(BgpLsNlri, BgpLsAttr)>) {
     // First pass: collect the Network-LSAs so the transit-link
     // projection can look the DR up by the link's `link_id` (the DR's
-    // interface address) — see `project_v2_router_lsa`.
+    // interface address) - see `project_v2_router_lsa`.
     let mut dr_by_iface_ip: BTreeMap<u32, u32> = BTreeMap::new();
     for (_, entry) in lsdb.iter() {
         if entry.lsa.header.ls_type == LsaTypeV2::NetworkLsa as u16 {
@@ -387,7 +387,7 @@ fn project_v2(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<(BgpLsNlri,
 }
 
 /// Build the Local Node Descriptor for one OSPFv2 Router-LSA's
-/// router: 4-byte IGP Router-ID, non-pseudonode (RFC 7752 §3.2.1.4).
+/// router: 4-byte IGP Router-ID, non-pseudonode (RFC 7752 section 3.2.1.4).
 fn v2_router_node_descriptor(router_id: u32, ctx: &OspfAreaBgplsContext) -> NodeDescriptor {
     NodeDescriptor::new(vec![
         NodeDescriptorSubTlv::As(ctx.as_number),
@@ -399,7 +399,7 @@ fn v2_router_node_descriptor(router_id: u32, ctx: &OspfAreaBgplsContext) -> Node
 
 /// Build the Local Node Descriptor for the OSPFv2 pseudonode of a
 /// Network-LSA: 8-byte IGP Router-ID = DR Router ID + DR interface
-/// address (RFC 7752 §3.2.1.4 "OSPF pseudonode").
+/// address (RFC 7752 section 3.2.1.4 "OSPF pseudonode").
 fn v2_pseudonode_descriptor(
     dr_router_id: u32,
     dr_iface_addr: u32,
@@ -424,7 +424,7 @@ fn project_v2_router_lsa(
 ) {
     let adv = lsa.header.advertising_router;
     let local_node = v2_router_node_descriptor(adv, ctx);
-    // One Node NLRI per Router-LSA. RFC 2328 §12.4.1: a router
+    // One Node NLRI per Router-LSA. RFC 2328 section 12.4.1: a router
     // originates one Router-LSA per area (ls_id = its own Router ID),
     // so the (adv, ls_id) pair is unique per area.
     out.push(no_bgpls_attr(BgpLsNlri {
@@ -441,8 +441,8 @@ fn project_v2_router_lsa(
     for link in lr_ospf::spf::decode_router_links(&lsa.body) {
         match link.link_type {
             t if t == lsa::RouterLinkType::TransitNetwork as u8 => {
-                // Local router → DR pseudonode. Remote node's IGP
-                // Router-ID needs the DR's Router ID — look it up in
+                // Local router -> DR pseudonode. Remote node's IGP
+                // Router-ID needs the DR's Router ID - look it up in
                 // the Network-LSA table built in the first pass.
                 if let Some(&dr) = dr_by_iface_ip.get(&link.link_id) {
                     let remote_node = v2_pseudonode_descriptor(dr, link.link_id, ctx);
@@ -466,14 +466,14 @@ fn project_v2_router_lsa(
                 }
                 // If the Network-LSA is not in the LSDB yet (the DR
                 // has not originated it), the remote node descriptor
-                // cannot be built — skip emitting the Link NLRI. The
+                // cannot be built - skip emitting the Link NLRI. The
                 // caller will see the link when the Network-LSA
                 // arrives and the next projection runs.
             }
             t if t == lsa::RouterLinkType::PointToPoint as u8
                 || t == lsa::RouterLinkType::VirtualLink as u8 =>
             {
-                // Local router → peer router. The peer is identified
+                // Local router -> peer router. The peer is identified
                 // by `link_id` (the peer's Router ID).
                 let remote_node = v2_router_node_descriptor(link.link_id, ctx);
                 let link_desc =
@@ -557,7 +557,7 @@ fn project_v2_summary_lsa(
     };
     let Some(metric) = body.tos0_metric() else {
         // A Summary-LSA without a TOS-0 metric carries no usable
-        // inter-area route — skip emitting a Prefix NLRI for it.
+        // inter-area route - skip emitting a Prefix NLRI for it.
         return;
     };
     let prefix_len = mask_to_prefix_len(body.network_mask);
@@ -594,7 +594,7 @@ fn project_v2_as_external_lsa(
     let Some(entry) = decode_as_external_body(&lsa.body) else {
         return;
     };
-    // RFC 7752 §3.2.1.4: OSPF Area-ID sub-TLV is 0 for AS-External
+    // RFC 7752 section 3.2.1.4: OSPF Area-ID sub-TLV is 0 for AS-External
     // LSAs (the LSA is AS-scoped, not area-scoped).
     let asbr = lsa.header.advertising_router;
     let local_node = NodeDescriptor::new(vec![
@@ -633,7 +633,7 @@ fn project_v2_as_external_lsa(
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv3 projection (RFC 5340 → RFC 7752 §3.3)
+// OSPFv3 projection (RFC 5340 -> RFC 7752 section 3.3)
 // ---------------------------------------------------------------------------
 
 fn project_v3(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<(BgpLsNlri, BgpLsAttr)>) {
@@ -669,17 +669,17 @@ fn project_v3(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<(BgpLsNlri,
         }
     }
 
-    // RFC 9514 §6 SRv6 SID NLRIs. A second pass over the same area
-    // LSDB through the SRv6 database (RFC 9513 reception) — the LSA
+    // RFC 9514 section 6 SRv6 SID NLRIs. A second pass over the same area
+    // LSDB through the SRv6 database (RFC 9513 reception) - the LSA
     // walk above does not touch the SRv6 LSA families (Router
     // Information 0xA00C and SRv6 Locator 0xA02A), so the SRv6
     // projection is its own concern. The OSPFv2 match arm does not
-    // call this — SRv6 is OSPFv3-only per RFC 9513.
+    // call this - SRv6 is OSPFv3-only per RFC 9513.
     project_v3_srv6_sid_nlris(lsdb, ctx, out);
 }
 
 /// Build the Local Node Descriptor for one OSPFv3 router: 4-byte
-/// IGP Router-ID (RFC 7752 §3.2.1.4).
+/// IGP Router-ID (RFC 7752 section 3.2.1.4).
 fn v3_router_node_descriptor(router_id: u32, ctx: &OspfAreaBgplsContext) -> NodeDescriptor {
     NodeDescriptor::new(vec![
         NodeDescriptorSubTlv::As(ctx.as_number),
@@ -691,7 +691,7 @@ fn v3_router_node_descriptor(router_id: u32, ctx: &OspfAreaBgplsContext) -> Node
 
 /// Build the Local Node Descriptor for an OSPFv3 pseudonode: 8-byte
 /// IGP Router-ID = DR Router ID + DR Interface ID (RFC 7752
-/// §3.2.1.4).
+/// section 3.2.1.4).
 fn v3_pseudonode_descriptor(
     dr_router_id: u32,
     dr_iface_id: u32,
@@ -708,7 +708,7 @@ fn v3_pseudonode_descriptor(
     ])
 }
 
-/// Common link shape — the legacy v3 Router-LSA link and the E-Router-LSA
+/// Common link shape - the legacy v3 Router-LSA link and the E-Router-LSA
 /// Router-Link TLV carry the same five fields the projection cares about.
 /// Used to share the Link NLRI emission between the two LSA shapes.
 struct V3RouterLink {
@@ -722,7 +722,7 @@ struct V3RouterLink {
 /// Project a Router-LSA (legacy or E-) into a Node NLRI plus one
 /// Link NLRI per transit / P2P link. The `EXTENDED` const selects
 /// the decoder so the call-site keeps the E-LSA match arm separate
-/// (the projection's behaviour is otherwise identical — both LSA
+/// (the projection's behaviour is otherwise identical - both LSA
 /// shapes carry the same Router-Link content).
 fn project_v3_router_lsa<const EXTENDED: bool>(
     lsa: &Lsa,
@@ -741,7 +741,7 @@ fn project_v3_router_lsa<const EXTENDED: bool>(
         }),
     }));
 
-    // Decode the Router-LSA body — legacy v3 (0x2001) or E-Router
+    // Decode the Router-LSA body - legacy v3 (0x2001) or E-Router
     // (0xA021). Both carry the same five link fields the projection
     // needs; the E-LSA wraps each in a Router-Link TLV.
     let links: Vec<V3RouterLink> = if EXTENDED {
@@ -777,7 +777,7 @@ fn project_v3_router_lsa<const EXTENDED: bool>(
     for link in links {
         match link.link_type {
             LINK_TYPE_TRANSIT => {
-                // Local router → DR pseudonode. The DR's Interface
+                // Local router -> DR pseudonode. The DR's Interface
                 // ID is `link.neighbor_interface_id`; look the DR
                 // Router ID up in the Network-LSA table built in
                 // the first pass.
@@ -804,7 +804,7 @@ fn project_v3_router_lsa<const EXTENDED: bool>(
                 }
             }
             LINK_TYPE_POINTTOPOINT | LINK_TYPE_VIRTUAL => {
-                // Local router → peer router. The peer is identified
+                // Local router -> peer router. The peer is identified
                 // by `link.neighbor_router_id`.
                 let remote_node = v3_router_node_descriptor(link.neighbor_router_id, ctx);
                 let link_desc =
@@ -858,7 +858,7 @@ fn project_v3_intra_area_prefix_lsa(
         return;
     };
     // The referenced LSA identifies the local node. Per RFC 5340
-    // §A.4.10, `ref_type` is LS_TYPE_ROUTER (the router's own
+    // section A.4.10, `ref_type` is LS_TYPE_ROUTER (the router's own
     // interface prefixes) or LS_TYPE_NETWORK (the network's prefix,
     // originated by the DR).
     let local_node = match body.ref_type {
@@ -887,7 +887,7 @@ fn project_v3_e_intra_area_prefix_lsa(
     } else if body.ref_type == LS_TYPE_E_NETWORK {
         v3_pseudonode_descriptor(body.ref_adv_router, body.ref_ls_id, ctx)
     } else {
-        // Fall back to the advertising router for unknown ref types —
+        // Fall back to the advertising router for unknown ref types -
         // the projection still emits the prefix, the controller can
         // associate it.
         v3_router_node_descriptor(body.ref_adv_router, ctx)
@@ -975,7 +975,7 @@ fn project_v3_as_external_lsa(
     let local_node = NodeDescriptor::new(vec![
         NodeDescriptorSubTlv::As(ctx.as_number),
         NodeDescriptorSubTlv::BgpLsId(ctx.bgp_ls_id),
-        // RFC 7752 §3.2.1.4: OSPF Area-ID sub-TLV is 0 for AS-External.
+        // RFC 7752 section 3.2.1.4: OSPF Area-ID sub-TLV is 0 for AS-External.
         NodeDescriptorSubTlv::OspfAreaId(0),
         NodeDescriptorSubTlv::IgpRouterId(asbr.to_be_bytes().to_vec()),
     ]);
@@ -1050,7 +1050,7 @@ fn project_v3_e_as_external_lsa(
 }
 
 /// Shared tail for emitting one IPv6 Prefix NLRI from a `V3Prefix`
-/// inside a v3 LSA. The OSPFv3 prefixes are always IPv6 — the
+/// inside a v3 LSA. The OSPFv3 prefixes are always IPv6 - the
 /// projection does not project IPv4-mapped v3 prefixes.
 fn push_v3_ipv6_prefix_nlri(
     ctx: &OspfAreaBgplsContext,
@@ -1068,9 +1068,9 @@ fn push_v3_ipv6_prefix_nlri(
         },
     ]);
     // The Intra-Area-Prefix-LSA's per-prefix metric word is zero
-    // (RFC 5340 §A.4.1 — the metric lives in the referencing
+    // (RFC 5340 section A.4.1 - the metric lives in the referencing
     // Router-LSA's link entry, which the LSA does not name), so the
-    // Prefix Metric TLV stays absent: RFC 7752 §3.3.3.4 reads a
+    // Prefix Metric TLV stays absent: RFC 7752 section 3.3.3.4 reads a
     // missing Prefix Metric as "advertised without any reachability",
     // which is exactly what the LSA says.
     out.push(no_bgpls_attr(BgpLsNlri {
@@ -1085,54 +1085,54 @@ fn push_v3_ipv6_prefix_nlri(
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv3 SRv6 SID NLRI projection (RFC 9513 → RFC 9514 §6)
+// OSPFv3 SRv6 SID NLRI projection (RFC 9513 -> RFC 9514 section 6)
 // ---------------------------------------------------------------------------
 
-/// Project the OSPFv3 SRv6 database onto RFC 9514 §6 SRv6 SID NLRIs.
+/// Project the OSPFv3 SRv6 database onto RFC 9514 section 6 SRv6 SID NLRIs.
 ///
-/// Builds a [`Srv6Database`] from the same area LSDB the LSA-driven
-/// pass walks, then emits one [`BgpLsNlriVariant::Srv6Sid`] per End
-/// SID the database holds. The [`Srv6Database`] applies the RFC 9513
-/// §2/§7.1 preference and the §5/§8/§11 gates (route type, locator
-/// length, metric, End-SID containment, behavior validity), so the
-/// projection receives a clean per-router End-SID set in wire order
-/// with duplicates removed (first wins per locator).
+/// Builds a [`Srv6Database`] from the same area LSDB the LSA-driven pass walks,
+/// then emits one [`BgpLsNlriVariant::Srv6Sid`] per End SID the database holds.
+/// The [`Srv6Database`] applies the RFC 9513 section 2/section 7.1 preference
+/// and the section 5/section 8/section 11 gates (route type, locator length,
+/// metric, End-SID containment, behavior validity), so the projection receives
+/// a clean per-router End-SID set in wire order with duplicates removed (first
+/// wins per locator).
 ///
 /// # NLRI shape
 ///
 /// Each emitted NLRI carries:
 ///
-/// - `protocol_id` — `Ospfv3` (RFC 7752 §3.3 Table 2).
-/// - `identifier` — `0` for every NLRI the projection emits (RFC
-///   7752 §3.3 leaves it opaque; the daemon-wiring follow-up may
+/// - `protocol_id` - `Ospfv3` (RFC 7752 section 3.3 Table 2).
+/// - `identifier` - `0` for every NLRI the projection emits (RFC
+///   7752 section 3.3 leaves it opaque; the daemon-wiring follow-up may
 ///   pin it to a per-area monotonic counter to disambiguate
-///   re-advertisements — that lives in the daemon, not here).
-/// - `local_node` — the advertising router's 4-byte IGP Router-ID
-///   (the OSPFv3 Router ID, RFC 7752 §3.2.1.4 "OSPF
+///   re-advertisements - that lives in the daemon, not here).
+/// - `local_node` - the advertising router's 4-byte IGP Router-ID
+///   (the OSPFv3 Router ID, RFC 7752 section 3.2.1.4 "OSPF
 ///   non-pseudonode"). SRv6 End SIDs are per-router, not per-
 ///   pseudonode, so the projection reuses [`v3_router_node_descriptor`].
-/// - `srv6_sid` — the SRv6 SID Descriptor TLV stream: the mandatory
-///   SRv6 SID Information TLV (RFC 9514 §6.1, type 518, the 16-byte
+/// - `srv6_sid` - the SRv6 SID Descriptor TLV stream: the mandatory
+///   SRv6 SID Information TLV (RFC 9514 section 6.1, type 518, the 16-byte
 ///   SID value), followed by a Multi-Topology ID TLV (RFC 7752
-///   §3.2.1.5, type 263, value 0) for consistency with the prefix-
+///   section 3.2.1.5, type 263, value 0) for consistency with the prefix-
 ///   NLRI projection's MT-ID convention.
 ///
 /// # End.X scope
 ///
 /// End.X / LAN End.X SIDs ([`lr_ospf::srv6db::Srv6Node::end_x_sids`])
 /// are not projected here. The SRv6 SID NLRI carries only the 16-byte
-/// SID value — the RFC 8986 endpoint behavior that distinguishes an
+/// SID value - the RFC 8986 endpoint behavior that distinguishes an
 /// End SID from an End.X SID lives in the BGP-LS Attribute surface
-/// (RFC 9514 §7 SRv6 Endpoint Behavior). Projecting End.X without
+/// (RFC 9514 section 7 SRv6 Endpoint Behavior). Projecting End.X without
 /// the behavior attribute loses the adjacency association a
 /// controller needs. [`project_v3_srv6_end_x_nlris`] is the
-/// sibling function that emits the End.X NLRIs paired with the §7
+/// sibling function that emits the End.X NLRIs paired with the section 7
 /// attribute; the daemon driver pushes those pairs through
 /// `advertise_bgpls_with_attr`.
 ///
 /// # Incremental republish
 ///
-/// [`diff_bgpls`] handles the SRv6 SID NLRIs transparently — the
+/// [`diff_bgpls`] handles the SRv6 SID NLRIs transparently - the
 /// codec's strict structural enforcement on the SRv6 SID Descriptor
 /// stream (exactly one TLV 518 with a 16-byte value) makes the
 /// encoded bytes a stable identity for set membership, so a daemon
@@ -1146,7 +1146,7 @@ fn project_v3_srv6_sid_nlris(
 ) {
     let db = Srv6Database::from_lsdb(lsdb);
     for (&router_id, node) in &db.nodes {
-        // SRv6 End SIDs are per-router, not per-pseudonode — the
+        // SRv6 End SIDs are per-router, not per-pseudonode - the
         // 4-byte IGP Router-ID form is correct even when the same
         // router also originated Network-LSAs (the pseudonode has
         // no SIDs of its own).
@@ -1174,45 +1174,44 @@ fn project_v3_srv6_sid_nlris(
 }
 
 // ---------------------------------------------------------------------------
-// OSPFv3 SRv6 End.X / LAN End.X projection with attribute (RFC 9513 §9
-// → RFC 9514 §6 NLRI + §7 attribute)
+// OSPFv3 SRv6 End.X / LAN End.X projection with attribute (RFC 9513 section 9
+// -> RFC 9514 section 6 NLRI + section 7 attribute)
 // ---------------------------------------------------------------------------
 
-/// Project the OSPFv3 SRv6 End.X / LAN End.X SID database (RFC 9513
-/// §9) onto RFC 9514 §6 SRv6 SID NLRIs paired with the BGP-LS
-/// Attribute (RFC 7752 §3.3 + RFC 9514 §7-§8) that carries the SRv6
-/// Endpoint Behavior TLV a controller needs to distinguish an End.X
-/// SID from an End SID.
+/// Project the OSPFv3 SRv6 End.X / LAN End.X SID database (RFC 9513 section 9)
+/// onto RFC 9514 section 6 SRv6 SID NLRIs paired with the BGP-LS Attribute (RFC
+/// 7752 section 3.3 + RFC 9514 sections 7-8) that carries the SRv6 Endpoint
+/// Behavior TLV a controller needs to distinguish an End.X SID from an End SID.
 ///
 /// Returns one `(BgpLsNlri, BgpLsAttr)` pair per End.X / LAN End.X SID
 /// in the database. Each pair carries:
 ///
-/// - `nlri` — an SRv6 SID NLRI (RFC 9514 §6) with the Local Node
+/// - `nlri` - an SRv6 SID NLRI (RFC 9514 section 6) with the Local Node
 ///   Descriptor set to the advertising router's 4-byte IGP Router-ID,
 ///   the SRv6 SID Descriptor stream carrying the mandatory SRv6 SID
-///   Information TLV (§6.1, type 518, the 16-byte SID value) and a
+///   Information TLV (section 6.1, type 518, the 16-byte SID value) and a
 ///   Multi-Topology ID TLV (type 263, value 0) for consistency with
 ///   the End SID projection.
-/// - `attr` — a BGP-LS Attribute carrying:
-///   - the mandatory SRv6 Endpoint Behavior TLV (RFC 9514 §7.1, type
+/// - `attr` - a BGP-LS Attribute carrying:
+///   - the mandatory SRv6 Endpoint Behavior TLV (RFC 9514 section 7.1, type
 ///     1250) with the behavior, flags and algorithm from the OSPFv3
-///     End.X sub-TLV (RFC 9513 §9.1/§9.2);
-///   - the optional SRv6 SID Structure TLV (RFC 9514 §8, type 1252)
-///     when the OSPFv3 End.X sub-TLV carried the §10 SID Structure
-///     sub-TLV — the four length fields pass through verbatim.
+///     End.X sub-TLV (RFC 9513 section 9.1/section 9.2);
+///   - the optional SRv6 SID Structure TLV (RFC 9514 section 8, type 1252)
+///     when the OSPFv3 End.X sub-TLV carried the section 10 SID Structure
+///     sub-TLV - the four length fields pass through verbatim.
 ///
-/// The Srv6Database applies the RFC 9513 §9 locator containment gate
+/// The Srv6Database applies the RFC 9513 section 9 locator containment gate
 /// (an End.X SID not subsumed by a locator the same router advertised
 /// with the matching algorithm is ignored), so the projection sees a
 /// clean per-router End.X SID set in wire order. Multiple instances
-/// survive — the same SID may serve several links and a link may
-/// carry several SIDs (§9 load-balancing).
+/// survive - the same SID may serve several links and a link may
+/// carry several SIDs (section 9 load-balancing).
 ///
 /// # Wire shape
 ///
-/// The NLRI shape is identical to the End SID projection — RFC 9514
-/// §6 carries the 16-byte SID value; the endpoint behavior lives in
-/// the BGP-LS Attribute (§7.1), not in the NLRI. A controller that
+/// The NLRI shape is identical to the End SID projection - RFC 9514
+/// section 6 carries the 16-byte SID value; the endpoint behavior lives in
+/// the BGP-LS Attribute (section 7.1), not in the NLRI. A controller that
 /// receives the NLRI without the attribute sees a SID with no
 /// behavior; one that receives both knows the adjacency-steering
 /// End.X behavior and can install a cross-connect accordingly.
@@ -1220,7 +1219,7 @@ fn project_v3_srv6_sid_nlris(
 /// # Incremental republish
 ///
 /// [`diff_bgpls_with_attrs`] handles the End.X NLRIs transparently
-/// — the codec's strict structural enforcement on both the NLRI and
+/// -- the codec's strict structural enforcement on both the NLRI and
 /// the attribute makes the encoded bytes a stable identity for set
 /// membership, so a daemon running the projection once per LSDB
 /// change uses the `added`, `removed` and `updated` sets to drive
@@ -1239,8 +1238,8 @@ pub fn project_v3_srv6_end_x_nlris(
         // 4-byte IGP Router-ID (the OSPFv3 Router ID). The LAN End.X
         // neighbor Router-ID lives in the OSPF link-state (it is
         // already projected onto the Link NLRI for the same adjacency)
-        // and the BGP-LS Attribute (§7.2 SRv6 BGP PeerNode SID TLV is
-        // EPE-only — not used by an IGP-originated End.X). The NLRI's
+        // and the BGP-LS Attribute (section 7.2 SRv6 BGP PeerNode SID TLV is
+        // EPE-only - not used by an IGP-originated End.X). The NLRI's
         // identity is the SID value alone.
         let local_node = v3_router_node_descriptor(router_id, ctx);
         for x in &node.end_x_sids {
@@ -1259,19 +1258,19 @@ pub fn project_v3_srv6_end_x_nlris(
                 }),
             };
             let mut tlvs = Vec::with_capacity(2);
-            // RFC 9514 §7.1: SRv6 Endpoint Behavior TLV is mandatory
-            // in the BGP-LS Attribute of every SRv6 SID NLRI. The
-            // behavior value comes straight from the OSPFv3 End.X
-            // sub-TLV (RFC 9513 §9.1/§9.2 carry the RFC 8986 §10.2
-            // code point); the codec carries the raw 16-bit value so
-            // unknown behaviors round-trip byte-for-byte.
+            // RFC 9514 section 7.1: SRv6 Endpoint Behavior TLV is mandatory in
+            // the BGP-LS Attribute of every SRv6 SID NLRI. The behavior value
+            // comes straight from the OSPFv3 End.X sub-TLV (RFC 9513 section
+            // 9.1/section 9.2 carry the RFC 8986 section 10.2 code point); the
+            // codec carries the raw 16-bit value so unknown behaviors
+            // round-trip byte-for-byte.
             tlvs.push(BgpLsAttrTlv::Srv6EndpointBehavior {
                 behavior: Srv6EndpointBehavior::from_u16(x.behavior),
                 flags: x.flags,
                 algorithm: x.algorithm,
             });
-            // RFC 9514 §8: SRv6 SID Structure TLV is optional. The
-            // OSPFv3 §10 sub-TLV (RFC 9513 §10) carries the same
+            // RFC 9514 section 8: SRv6 SID Structure TLV is optional. The
+            // OSPFv3 section 10 sub-TLV (RFC 9513 section 10) carries the same
             // four length fields; pass through verbatim when present.
             if let Some(s) = &x.structure {
                 tlvs.push(BgpLsAttrTlv::Srv6SidStructure(BgpLsSrv6SidStructure {
@@ -1290,15 +1289,15 @@ pub fn project_v3_srv6_end_x_nlris(
 
 /// Result of comparing two `(BgpLsNlri, BgpLsAttr)` projections for
 /// incremental republish of NLRIs that carry a BGP-LS Attribute
-/// (RFC 7752 §3.3).
+/// (RFC 7752 section 3.3).
 ///
 /// `added` rides MP_REACH_NLRI + BGP-LS Attribute via
 /// `BgpPeer::advertise_bgpls_with_attr`; `removed` rides
 /// MP_UNREACH_NLRI via `BgpPeer::withdraw_bgpls`; `updated` rides
 /// MP_REACH_NLRI + BGP-LS Attribute (the new attribute value
-/// re-advertises the NLRI's link-state metadata without a withdraw —
+/// re-advertises the NLRI's link-state metadata without a withdraw -
 /// BGP permits attribute updates without MP_UNREACH_NLRI per RFC 4271
-/// §9.2.1.2). `unchanged` is a count (the NLRI + attribute pair is
+/// section 9.2.1.2). `unchanged` is a count (the NLRI + attribute pair is
 /// carried for accounting only and is not re-advertised).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BgplsAttrDiff {
@@ -1309,10 +1308,10 @@ pub struct BgplsAttrDiff {
 }
 
 /// Diff two `(BgpLsNlri, BgpLsAttr)` projections by canonical wire
-/// form (RFC 7752 §3.3 NLRI identity + RFC 7752 §3.3 attribute
+/// form (RFC 7752 section 3.3 NLRI identity + RFC 7752 section 3.3 attribute
 /// comparison).
 ///
-/// Indexes both projections by the encoded NLRI bytes — the NLRI is
+/// Indexes both projections by the encoded NLRI bytes - the NLRI is
 /// the route identity, the attribute is the metadata. The codec's
 /// byte-for-byte round-trip property (the NLRI codec preserves
 /// unknown sub-TLVs verbatim; the attribute codec preserves unknown
@@ -1323,7 +1322,7 @@ pub struct BgplsAttrDiff {
 /// NLRI bytes only in `curr` are `added`.
 ///
 /// A duplicate NLRI in either projection collapses to its last
-/// occurrence — mirrors the dedup the plain-NLRI
+/// occurrence - mirrors the dedup the plain-NLRI
 /// [`diff_bgpls`] applies. The projection never emits duplicates
 /// in practice (a SID maps to exactly one NLRI), so the dedup is
 /// defensive.
@@ -1338,7 +1337,7 @@ pub fn diff_bgpls_with_attrs(
     let mut updated = Vec::new();
     let mut unchanged = 0usize;
     // Walk prev first so removed stays in prev order, then walk curr
-    // for added and updated — keeps both lists deterministic for a
+    // for added and updated - keeps both lists deterministic for a
     // test.
     for (k, (n, a)) in &prev_map {
         match curr_map.get(k) {
@@ -1347,7 +1346,7 @@ pub fn diff_bgpls_with_attrs(
                 let _ = cn;
             }
             Some((cn, ca)) => {
-                // NLRI present in both, attribute changed → re-
+                // NLRI present in both, attribute changed -> re-
                 // advertise with the new attribute (no withdraw).
                 updated.push((cn.clone(), ca.clone()));
             }

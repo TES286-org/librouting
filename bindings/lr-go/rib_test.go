@@ -242,7 +242,7 @@ func TestLocRibDiffSince(t *testing.T) {
 	}
 
 	// A generation older than the 16-entry history ring retains
-	// reports HistoryLost with zeroed counts — the caller
+	// reports HistoryLost with zeroed counts - the caller
 	// resynchronizes instead of reading "no changes".
 	for i := 3; i < 25; i++ {
 		rt := v4Route(t, [4]byte{10, 0, byte(i), 0}, 24, ProtoBgp)
@@ -530,7 +530,7 @@ func TestAdjRibOutAdvertisedKeys(t *testing.T) {
 		t.Fatalf("Advertise (v6): %v", err)
 	}
 
-	// Filter by v4 unicast → only the v4 key.
+	// Filter by v4 unicast -> only the v4 key.
 	v4Keys, err := out.AdvertisedKeys(dest, AFIIPv4, SAFIUnicast)
 	if err != nil {
 		t.Fatalf("AdvertisedKeys (v4): %v", err)
@@ -549,7 +549,7 @@ func TestAdjRibOutAdvertisedKeys(t *testing.T) {
 		t.Errorf("AdvertisedKeys (v4) TxPathID: got %v want [1]", v4Keys[0].TxPathID)
 	}
 
-	// Filter by v6 unicast → only the v6 key.
+	// Filter by v6 unicast -> only the v6 key.
 	v6Keys, err := out.AdvertisedKeys(dest, AFIIPv6, SAFIUnicast)
 	if err != nil {
 		t.Fatalf("AdvertisedKeys (v6): %v", err)
@@ -564,7 +564,7 @@ func TestAdjRibOutAdvertisedKeys(t *testing.T) {
 		t.Errorf("AdvertisedKeys (v6) PrefixLen: got %d want 64", v6Keys[0].Key.PrefixLen)
 	}
 
-	// Wrong dest peer → empty.
+	// Wrong dest peer -> empty.
 	wrong := RouteOrigin{Protocol: ProtoBgp, Peer: 99}
 	wrongKeys, err := out.AdvertisedKeys(wrong, AFIIPv4, SAFIUnicast)
 	if err != nil {
@@ -574,7 +574,7 @@ func TestAdjRibOutAdvertisedKeys(t *testing.T) {
 		t.Fatalf("AdvertisedKeys (wrong): got %d want 0", len(wrongKeys))
 	}
 
-	// Labelled-unicast filter → empty (we did not advertise any).
+	// Labelled-unicast filter -> empty (we did not advertise any).
 	labeledKeys, err := out.AdvertisedKeys(dest, AFIIPv4, SAFILabeledUni)
 	if err != nil {
 		t.Fatalf("AdvertisedKeys (labeled): %v", err)
@@ -638,7 +638,7 @@ func TestRibMuxIter(t *testing.T) {
 	}
 	defer m.Free()
 
-	// Empty mux → Iter walks nothing.
+	// Empty mux -> Iter walks nothing.
 	n, err := m.Iter(func(rt BorrowedRoute) {})
 	if err != nil {
 		t.Fatalf("Iter (empty): %v", err)
@@ -746,7 +746,7 @@ func TestRouteKeyAndRouteOrigin(t *testing.T) {
 		Source:    []byte{10, 0, 0, 2},
 		SourceLen: 32,
 	}
-	// Smoke-test the toC helper — the structured lr_route_key_t layout
+	// Smoke-test the toC helper - the structured lr_route_key_t layout
 	// is exercised by the InstallSet round-trip below.
 	ck := k.toC()
 	if ck.prefix.prefix_len != 24 {

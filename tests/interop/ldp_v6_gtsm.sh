@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# LDPoIPv6 GTSM receive-side enforcement (RFC 7552 §9).
+# LDPoIPv6 GTSM receive-side enforcement (RFC 7552 section 9).
 #
 # defects.txt `crates/lr-cli/src/daemon_ldp.rs:L698-L700` recorded that
 # the LDP daemon set the outbound hop limit (255) on every IPv6 session
-# socket but did NOT enforce the receive side — the listener had no
+# socket but did NOT enforce the receive side - the listener had no
 # `IPV6_MINHOPCOUNT = 255` filter, so a low-hop-limit IPv6 SYN was
 # admitted (fail-open). The fix arms the listener with the kernel
 # min-TTL filter, matching FRR ldpd's default for AF_INET6 sessions
 # (`nbr_gtsm_enabled`).
 #
-# Topology — a single rootless network namespace with a non-loopback
+# Topology - a single rootless network namespace with a non-loopback
 # IPv6 address on `lo`, so the LDP daemon enables the dual-stack TCP
 # listener (which is the path the GTSM arming runs on):
 #
@@ -22,12 +22,12 @@
 # Success criteria:
 #   1. The daemon starts and binds the dual-stack listener on [::]:6460.
 #   2. A plain (default hop-limit 64) IPv6 TCP connect to [fd00:99::1]:6460
-#      is rejected by the kernel's IPV6_MINHOPCOUNT filter — the SYN
+#      is rejected by the kernel's IPV6_MINHOPCOUNT filter - the SYN
 #      arrives with hop limit 64, well below 255, so no SYN-ACK is sent
 #      and the connect either times out or the daemon's `accept()` never
 #      sees the connection.
 #   3. A high-hop-limit (255) IPv6 TCP connect reaches the daemon's
-#      listener — proves the filter does not over-reject (a real peer
+#      listener - proves the filter does not over-reject (a real peer
 #      that also uses GTSM passes).
 #
 # Linux-only (IPV6_MINHOPCOUNT is Linux-specific). Environments without
@@ -46,7 +46,7 @@ command -v unshare >/dev/null 2>&1 || { echo "SKIP: unshare (util-linux) not ins
 command -v nsenter >/dev/null 2>&1 || { echo "SKIP: nsenter (util-linux) not installed"; exit 0; }
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed"; exit 0; }
 unshare -Urn true 2>/dev/null || {
-    echo "SKIP: unprivileged user namespaces unavailable — no LDP port 6460 bind"
+    echo "SKIP: unprivileged user namespaces unavailable - no LDP port 6460 bind"
     exit 0
 }
 
@@ -87,7 +87,7 @@ ip -6 addr add fd00:99::1/128 dev lo nodad
     >"$LDP_LOG" 2>&1 &
 LRD_PID=$!
 
-# Wait for the daemon's runtime API to come up — proves the listener
+# Wait for the daemon's runtime API to come up - proves the listener
 # is bound (the API socket is set up after the listener is bound, in the
 # same startup sequence).
 api_up=0
@@ -119,7 +119,7 @@ echo "== listener bound on [::]:$PORT; testing GTSM receive-side filter =="
 #     drops the inbound SYN before the listener's accept queue ever
 #     sees it, so the connect times out (no SYN-ACK is sent). Without
 #     the fix, the listener has no min-TTL filter and the SYN-ACK is
-#     sent, so the connect returns Ok — that is the regression shape.
+#     sent, so the connect returns Ok - that is the regression shape.
 python3 - "$PORT" "$OUT/plain_connect.out" <<'PYEOF'
 import socket, sys
 port = int(sys.argv[1])
@@ -127,12 +127,12 @@ out = sys.argv[2]
 try:
     s = socket.create_connection(("fd00:99::1", port), timeout=2.0)
 except OSError as e:
-    # Connect timeout / refused — the kernel dropped the SYN; this is
+    # Connect timeout / refused - the kernel dropped the SYN; this is
     # the expected GTSM-reject path.
     with open(out, "w") as f:
         f.write(f"rejected: {e}\n")
     sys.exit(0)
-# The kernel completed the 3-way handshake — the SYN arrived at the
+# The kernel completed the 3-way handshake - the SYN arrived at the
 # listener and the listener sent a SYN-ACK that the python socket
 # ACK'd. This means the GTSM filter is NOT enforced (regression).
 s.close()
@@ -148,7 +148,7 @@ case "$PLAIN_RESULT" in
         ;;
     admitted)
         echo "FAIL: low-hop-limit SYN was admitted (GTSM filter not enforced)"
-        # Confirm by checking the daemon log — the listener must have
+        # Confirm by checking the daemon log - the listener must have
         # fired an "accepted connection from" line for this peer.
         grep -E "accepted connection from \[fd00:99::1\]" "$LDP_LOG" >&2 || true
         cat "$LDP_LOG" >&2
@@ -161,7 +161,7 @@ case "$PLAIN_RESULT" in
 esac
 
 # Sanity: the daemon must NOT have logged "accepted connection from"
-# for the plain (low-hop-limit) attempt — the kernel must have dropped
+# for the plain (low-hop-limit) attempt - the kernel must have dropped
 # the SYN before it reached the listener.
 if grep -qF "accepted connection from" "$LDP_LOG" 2>/dev/null; then
     echo "FAIL: daemon accepted a low-hop-limit connection (kernel did not filter the SYN)"
@@ -210,7 +210,7 @@ case "$GTSM_RESULT" in
     connect-failed:*)
         # The connect can fail if the daemon's listener is no longer
         # accepting (e.g. the daemon crashed during the test). Inspect
-        # the daemon log for "accepted connection from" — if the
+        # the daemon log for "accepted connection from" - if the
         # listener never fired, this is a regression.
         if grep -qF "accepted connection from" "$LDP_LOG" 2>/dev/null; then
             echo "   OK: high-hop-limit SYN reached the daemon (accept fired)"

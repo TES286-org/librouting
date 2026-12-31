@@ -1,4 +1,4 @@
-//! OSPF enum-introspection FFI — `from_u8` / `from_u16` / `name` /
+//! OSPF enum-introspection FFI - `from_u8` / `from_u16` / `name` /
 //! `e_bit` / `from_e_bit` / `to_word` / `from_word` helpers for the
 //! Rust `pub enum`s in `lr_ospf::{packet, lsa, neighbor, interface,
 //! external, exchange, lsa::grace, origination::RouterLsaFlags}`.
@@ -30,9 +30,9 @@ use crate::guarded;
 /// non-negative) valid variant values.
 pub const LR_OSPF_ENUM_UNKNOWN: i32 = -1;
 
-// ---- OspfPacketType (RFC 2328 §A.3) ----
+// ---- OspfPacketType (RFC 2328 section A.3) ----
 
-/// `OspfPacketType::from_u8` — returns one of the `LR_OSPF_PACKET_*`
+/// `OspfPacketType::from_u8` - returns one of the `LR_OSPF_PACKET_*`
 /// constants, or `LR_OSPF_ENUM_UNKNOWN` when `v` is not a known packet
 /// type.
 #[no_mangle]
@@ -46,12 +46,12 @@ pub extern "C" fn lr_ospf_packet_type_from_u8(v: u8) -> i32 {
     )
 }
 
-/// `OspfPacketType::name` — returns a NUL-terminated ASCII name
+/// `OspfPacketType::name` - returns a NUL-terminated ASCII name
 /// (`"Hello"` / `"DBDesc"` / `"LS-Request"` / `"LS-Update"` /
 /// `"LS-Ack"`) or `NULL` when `v` is not a known packet type.
 ///
 /// The name is borrowed from a per-call `CString` allocated in a
-/// thread-local buffer — the pointer is valid only until the next
+/// thread-local buffer - the pointer is valid only until the next
 /// `lr_ospf_packet_type_name` call on this thread.
 #[no_mangle]
 pub extern "C" fn lr_ospf_packet_type_name(v: u8) -> *const std::os::raw::c_char {
@@ -79,7 +79,7 @@ pub extern "C" fn lr_ospf_packet_type_name(v: u8) -> *const std::os::raw::c_char
 
 // ---- OspfVersion (RFC 2328 / RFC 5340) ----
 
-/// `OspfVersion::from_u8` — returns 2 (OSPFv2) or 3 (OSPFv3), or
+/// `OspfVersion::from_u8` - returns 2 (OSPFv2) or 3 (OSPFv3), or
 /// `LR_OSPF_ENUM_UNKNOWN` when `v` is not a supported version.
 #[no_mangle]
 pub extern "C" fn lr_ospf_version_from_u8(v: u8) -> i32 {
@@ -92,15 +92,15 @@ pub extern "C" fn lr_ospf_version_from_u8(v: u8) -> i32 {
     )
 }
 
-// ---- NeighborState (RFC 2328 §10.1) ----
+// ---- NeighborState (RFC 2328 section 10.1) ----
 
-/// `NeighborState::name` — returns a NUL-terminated ASCII name
+/// `NeighborState::name` - returns a NUL-terminated ASCII name
 /// (`"Down"` / `"Attempt"` / `"Init"` / `"2-Way"` / `"ExStart"` /
 /// `"Exchange"` / `"Loading"` / `"Full"`). Returns `NULL` when `state`
 /// is outside the 1..=8 variant range.
 ///
 /// The name is borrowed from a per-call `CString` allocated in a
-/// thread-local buffer — the pointer is valid only until the next
+/// thread-local buffer - the pointer is valid only until the next
 /// `lr_ospf_neighbor_state_name` call on this thread.
 #[no_mangle]
 pub extern "C" fn lr_ospf_neighbor_state_name(state: u8) -> *const std::os::raw::c_char {
@@ -129,15 +129,15 @@ pub extern "C" fn lr_ospf_neighbor_state_name(state: u8) -> *const std::os::raw:
     )
 }
 
-// ---- IfState (RFC 2328 §9.4 — DR election interface state) ----
+// ---- IfState (RFC 2328 section 9.4 - DR election interface state) ----
 
-/// `IfState::name` — returns a NUL-terminated ASCII name
+/// `IfState::name` - returns a NUL-terminated ASCII name
 /// (`"Down"` / `"Loopback"` / `"Waiting"` / `"Point-to-Point"` /
 /// `"DR-Other"` / `"Backup"` / `"DR"`). Returns `NULL` when `state`
 /// is outside the 1..=7 variant range.
 ///
 /// The name is borrowed from a per-call `CString` allocated in a
-/// thread-local buffer — the pointer is valid only until the next
+/// thread-local buffer - the pointer is valid only until the next
 /// `lr_ospf_if_state_name` call on this thread.
 #[no_mangle]
 pub extern "C" fn lr_ospf_if_state_name(state: u8) -> *const std::os::raw::c_char {
@@ -146,7 +146,7 @@ pub extern "C" fn lr_ospf_if_state_name(state: u8) -> *const std::os::raw::c_cha
     }
     guarded(
         || {
-            // IfState is `repr(u8)` with variants 1..=7 — transmute
+            // IfState is `repr(u8)` with variants 1..=7 - transmute
             // via the wire byte. We map explicitly to avoid relying on
             // a TryFrom impl (the Rust enum does not provide one).
             let s = match state {
@@ -172,15 +172,15 @@ pub extern "C" fn lr_ospf_if_state_name(state: u8) -> *const std::os::raw::c_cha
     )
 }
 
-// ---- Phase (RFC 2328 §10.3–§10.8 — DBD exchange phase) ----
+// ---- Phase (RFC 2328 sections 10.3-10.8 - DBD exchange phase) ----
 
-/// `Phase::name` — returns a NUL-terminated ASCII name
+/// `Phase::name` - returns a NUL-terminated ASCII name
 /// (`"ExStart"` / `"Exchange"` / `"Loading"` / `"Full"`). The Phase
 /// enum is internal-only (not `repr(u8)`), so `phase` is the published
 /// `LR_OSPF_PHASE_*` constant: 1 = ExStart through 4 = Full.
 ///
 /// The name is borrowed from a per-call `CString` allocated in a
-/// thread-local buffer — the pointer is valid only until the next
+/// thread-local buffer - the pointer is valid only until the next
 /// `lr_ospf_db_exchange_phase_name` call on this thread.
 #[no_mangle]
 pub extern "C" fn lr_ospf_db_exchange_phase_name(phase: u8) -> *const std::os::raw::c_char {
@@ -209,9 +209,9 @@ pub extern "C" fn lr_ospf_db_exchange_phase_name(phase: u8) -> *const std::os::r
     )
 }
 
-// ---- ExternalMetricType (RFC 2328 §2.3 / §A.4.5) ----
+// ---- ExternalMetricType (RFC 2328 section 2.3 / section A.4.5) ----
 
-/// `ExternalMetricType::e_bit` — returns 1 when `t == Type2` (the
+/// `ExternalMetricType::e_bit` - returns 1 when `t == Type2` (the
 /// E-bit must be set in the AS-External LSA body), 0 otherwise.
 /// `t` is the numeric variant: 0 = Type1, 1 = Type2 (matching the
 /// `#[repr(u8)]` order in `lr_ospf::external::ExternalMetricType`).
@@ -230,7 +230,7 @@ pub extern "C" fn lr_ospf_external_metric_type_e_bit(t: u8) -> u8 {
     )
 }
 
-/// `ExternalMetricType::from_e_bit` — returns 0 (Type1) when `e_bit`
+/// `ExternalMetricType::from_e_bit` - returns 0 (Type1) when `e_bit`
 /// is 0, 1 (Type2) when `e_bit` is non-zero. The numeric encoding
 /// matches the `#[repr(u8)]` order so C consumers can switch on the
 /// integer directly.
@@ -245,9 +245,9 @@ pub extern "C" fn lr_ospf_external_metric_type_from_e_bit(e_bit: u8) -> u8 {
     )
 }
 
-// ---- GraceTlvType (RFC 3623 §2.1 / RFC 5187 §2.1) ----
+// ---- GraceTlvType (RFC 3623 section 2.1 / RFC 5187 section 2.1) ----
 
-/// `GraceTlvType::from_u16` — returns one of the
+/// `GraceTlvType::from_u16` - returns one of the
 /// `LR_OSPF_GRACE_TLV_*` constants (1 = grace period, 2 = reason,
 /// 3 = IPv4 address, 4 = IPv6 address), or `LR_OSPF_ENUM_UNKNOWN` for
 /// an unknown TLV type.
@@ -262,9 +262,9 @@ pub extern "C" fn lr_ospf_grace_tlv_type_from_u16(v: u16) -> i32 {
     )
 }
 
-// ---- GraceReason (RFC 3623 §2.1 / RFC 5187 §2.1) ----
+// ---- GraceReason (RFC 3623 section 2.1 / RFC 5187 section 2.1) ----
 
-/// `GraceReason::from_u8` — returns one of the
+/// `GraceReason::from_u8` - returns one of the
 /// `LR_OSPF_GRACE_REASON_*` constants (0 = unspecified, 1 = software
 /// restart, 2 = software reload/upgrade, 3 = control-plane switchover).
 #[no_mangle]
@@ -272,13 +272,13 @@ pub extern "C" fn lr_ospf_grace_reason_from_u8(v: u8) -> i32 {
     guarded(|| GraceReason::from_u8(v) as i32, LR_OSPF_ENUM_UNKNOWN)
 }
 
-// ---- AuType (RFC 2328 §A.1 — OSPFv2 authentication type) ----
+// ---- AuType (RFC 2328 section A.1 - OSPFv2 authentication type) ----
 //
-// Already exposed as `lr_ospf_au_type_from_u16` in `ospf_auth.rs` —
+// Already exposed as `lr_ospf_au_type_from_u16` in `ospf_auth.rs` -
 // that variant returns the `LR_OSPF_AU_TYPE_*` u16 directly. No
 // additional surface here.
 
-// ---- RouterLsaFlags (RFC 2328 §A.4.2 — V/E/B bits) ----
+// ---- RouterLsaFlags (RFC 2328 section A.4.2 - V/E/B bits) ----
 //
 // No `_BIT` constants here: they re-exported cross-crate values
 // (`lr_ospf::origination::RouterLsaFlags::V_BIT`) cbindgen cannot
@@ -286,7 +286,7 @@ pub extern "C" fn lr_ospf_grace_reason_from_u8(v: u8) -> i32 {
 // the value-identical `LR_OSPF_ROUTER_LSA_FLAG_{V,E,B}` literals in
 // `ospf_constants.rs` / `ospf_origination.rs`. Use those.
 
-/// `RouterLsaFlags::to_word` — pack the V/E/B bits into the 2-byte
+/// `RouterLsaFlags::to_word` - pack the V/E/B bits into the 2-byte
 /// flags word that opens the Router-LSA body (the bits live in the
 /// FIRST byte; the second byte is always zero on transmit).
 #[no_mangle]
@@ -304,7 +304,7 @@ pub extern "C" fn lr_ospf_router_lsa_flags_to_word(virtual_link: u8, asbr: u8, b
     )
 }
 
-/// `RouterLsaFlags::from_word` — decode the 2-byte flags word into
+/// `RouterLsaFlags::from_word` - decode the 2-byte flags word into
 /// its three component bits. Writes 1 to `*out_v` when the V bit is
 /// set, 0 otherwise; same for `*out_e` and `*out_b`.
 ///
@@ -471,7 +471,7 @@ mod tests {
     fn ffi_external_metric_type_e_bit() {
         assert_eq!(lr_ospf_external_metric_type_e_bit(0), 0); // Type1
         assert_eq!(lr_ospf_external_metric_type_e_bit(1), 1); // Type2
-        assert_eq!(lr_ospf_external_metric_type_e_bit(99), 0); // unknown → 0
+        assert_eq!(lr_ospf_external_metric_type_e_bit(99), 0); // unknown -> 0
     }
 
     #[test]
@@ -506,19 +506,19 @@ mod tests {
 
     #[test]
     fn ffi_grace_reason_from_u8() {
-        // GraceReason::from_u8 has no unknown sentinel — it falls back
+        // GraceReason::from_u8 has no unknown sentinel - it falls back
         // to Unspecified (0) for any value not in the table.
         assert_eq!(lr_ospf_grace_reason_from_u8(0), 0);
         assert_eq!(lr_ospf_grace_reason_from_u8(1), 1); // SoftwareRestart
         assert_eq!(lr_ospf_grace_reason_from_u8(2), 2); // SoftwareReload
         assert_eq!(lr_ospf_grace_reason_from_u8(3), 3); // ControlPlaneSwitchover
-        assert_eq!(lr_ospf_grace_reason_from_u8(99), 0); // unknown → Unspecified
+        assert_eq!(lr_ospf_grace_reason_from_u8(99), 0); // unknown -> Unspecified
     }
 
     #[test]
     fn ffi_grace_tlv_type_from_u16() {
         // GraceTlvType::from_u16 returns Some for known types, None for
-        // unknown — surfaced as LR_OSPF_ENUM_UNKNOWN.
+        // unknown - surfaced as LR_OSPF_ENUM_UNKNOWN.
         assert_eq!(lr_ospf_grace_tlv_type_from_u16(1), 1); // Period
         assert_eq!(lr_ospf_grace_tlv_type_from_u16(2), 2); // Reason
         assert_eq!(lr_ospf_grace_tlv_type_from_u16(99), LR_OSPF_ENUM_UNKNOWN);
@@ -529,7 +529,7 @@ mod tests {
         assert_eq!(lr_ospf_lsa_type_v2_from_u8(1), 1); // RouterLsa
         let name = unsafe { name_to_string(lr_ospf_lsa_type_v2_name(1)) };
         assert!(name.contains("RouterLsa"), "got: {name}");
-        // Unknown value 99 → 0.
+        // Unknown value 99 -> 0.
         assert_eq!(lr_ospf_lsa_type_v2_from_u8(99), 0);
     }
 
@@ -539,7 +539,7 @@ mod tests {
         assert_eq!(lr_ospf_lsa_type_v3_from_u16(0x2001), 0x2001);
         let name = unsafe { name_to_string(lr_ospf_lsa_type_v3_name(0x2001)) };
         assert!(name.contains("RouterLsa"), "got: {name}");
-        // Unknown value → 0.
+        // Unknown value -> 0.
         assert_eq!(lr_ospf_lsa_type_v3_from_u16(0x9999), 0);
     }
 

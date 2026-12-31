@@ -11,7 +11,7 @@ docs/ROADMAP.md (W5.3).
 
 The proxy speaks no BGP: it reassembles messages from the byte streams
 using the RFC 4271 framing (16-octet marker, 2-octet length) purely so
-each recorded line is exactly one message — TCP coalescing must not
+each recorded line is exactly one message - TCP coalescing must not
 leak into the capture.
 
 Usage:

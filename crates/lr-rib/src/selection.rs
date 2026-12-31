@@ -1,8 +1,8 @@
 //! Route selection algorithms.
 //!
-//! Per-protocol comparators (BGP best-path RFC 4271 §9.1.2, OSPF lowest
+//! Per-protocol comparators (BGP best-path RFC 4271 section 9.1.2, OSPF lowest
 //! metric, Babel feasibility + lowest metric). A general comparator orders
-//! by (admin_distance, metric, age, protocol, origin) — the embedder can
+//! by (admin_distance, metric, age, protocol, origin) - the embedder can
 //! override.
 
 use lr_core::rib::{Protocol, Route};
@@ -28,7 +28,7 @@ impl RouteSelector {
         if by_metric != core::cmp::Ordering::Equal {
             return by_metric;
         }
-        // 3. age — the earlier arrival wins. `age_ms` is the arrival
+        // 3. age - the earlier arrival wins. `age_ms` is the arrival
         // timestamp (every re-import refreshes it), so the route that
         // entered first keeps the slot: a stable tie-break against
         // re-import churn, not a freshness preference.
@@ -41,7 +41,7 @@ impl RouteSelector {
         if by_proto != core::cmp::Ordering::Equal {
             return by_proto;
         }
-        // 5. Locally-originated routes (`RouteOrigin::proto == 2` — BGP
+        // 5. Locally-originated routes (`RouteOrigin::proto == 2` - BGP
         // network origination, aggregates, redistributed copies; static
         // routes) win over peer-learned ones at equal standing. Mirrors
         // the BGP comparator's local-route step (FRR bestpath step 3)
@@ -60,7 +60,7 @@ impl RouteSelector {
         core::cmp::Ordering::Equal
     }
 
-    /// BGP best-path per RFC 4271 §9.1.2. Returns the best route.
+    /// BGP best-path per RFC 4271 section 9.1.2. Returns the best route.
     ///
     /// Delegates to [`lr_bgp::best_path::BestPath`], the same decision
     /// process the router runs over a BGP-only candidate set. The
@@ -74,12 +74,12 @@ impl RouteSelector {
     /// Select the best route across a heterogeneous set.
     ///
     /// FRR's two layers, in one pass over the candidates: each
-    /// protocol's paths first compete among themselves — BGP paths
-    /// through the full RFC 4271 §9.1.2 decision process (the layer
+    /// protocol's paths first compete among themselves - BGP paths
+    /// through the full RFC 4271 section 9.1.2 decision process (the layer
     /// `bgpd` runs before submitting its single best path to zebra,
     /// including the locally-originated step that lets a redistributed
     /// copy outrank a peer-learned path *inside* BGP), every other
-    /// protocol by its intra-protocol (metric, age) order — and the
+    /// protocol by its intra-protocol (metric, age) order - and the
     /// per-protocol winners then arbitrate by administrative distance
     /// (the zebra layer). A flat distance-first ordering over every
     /// candidate would rank BGP paths by the AS-path-length metric
@@ -94,7 +94,7 @@ impl RouteSelector {
             if r.protocol == Protocol::Bgp {
                 // The BGP layer: `BestPath::compare` is the pairwise
                 // form of the decision process `select_bgp` runs. A
-                // tie keeps the first-seen path — the incumbent rule
+                // tie keeps the first-seen path - the incumbent rule
                 // `BestPath::select` itself applies (an `Equal` pair,
                 // two Add-Path paths from one peer whose every
                 // decision step matches, must not let the
@@ -126,7 +126,7 @@ impl RouteSelector {
         }
         // The zebra layer: the per-protocol winners arbitrate by
         // admin distance, then metric, age, protocol and local
-        // standing — [`Self::compare`].
+        // standing - [`Self::compare`].
         winners.into_iter().min_by(|a, b| Self::compare(a, b))
     }
 }
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn lower_metric_wins_same_admin_distance() {
         // OSPF candidates: layer 1 ranks same-protocol candidates by
-        // metric — the zebra-layer flat order never sees both.
+        // metric - the zebra-layer flat order never sees both.
         let routes = [
             route(Preference::new(110, 100), Protocol::Ospfv2, 0),
             route(Preference::new(110, 50), Protocol::Ospfv2, 0),
@@ -207,8 +207,8 @@ mod tests {
         // Two BGP candidates whose every decision step ties (same
         // peer, same attributes, no age inside `BestPath::compare`)
         // are an `Ordering::Equal` pair. The winner must be the
-        // first-seen path — the same winner `select_bgp`'s `min_by`
-        // picks — not whichever path map iteration happened to visit
+        // first-seen path - the same winner `select_bgp`'s `min_by`
+        // picks - not whichever path map iteration happened to visit
         // later. A tie that flipped with iteration order made every
         // re-select churn the Adj-RIB-Out for Add-Path peers.
         let first = route(Preference::new(20, 100), Protocol::Bgp, 100);
@@ -238,10 +238,10 @@ mod tests {
         let metric_better = with_local_pref(route(Preference::new(20, 50), Protocol::Bgp, 0), 100);
         let routes = [preferred, metric_better];
 
-        // RFC 4271 §9.1.1 sets the degree of preference from
+        // RFC 4271 section 9.1.1 sets the degree of preference from
         // LOCAL_PREF before any metric, and
         // the mixed selector runs that decision process as its BGP
-        // layer — the flat admin-and-metric order is gone.
+        // layer - the flat admin-and-metric order is gone.
         assert_eq!(
             RouteSelector::select(&routes).unwrap().preference.metric,
             100
@@ -259,7 +259,7 @@ mod tests {
     fn ibgp_distance_loses_to_ospf_ebgp_wins() {
         // FRR `distance bgp 20 200 200` over OSPF 110: the eBGP-learned
         // path (20) outranks OSPF, the iBGP-learned path (200) does
-        // not — the deployment shape "iBGP backup, OSPF primary".
+        // not - the deployment shape "iBGP backup, OSPF primary".
         let ospf = route(Preference::new(110, 10), Protocol::Ospfv2, 0);
         let ibgp = route(Preference::new(200, 10), Protocol::Bgp, 0);
         let ebgp = route(Preference::new(20, 10), Protocol::Bgp, 0);
@@ -282,7 +282,7 @@ mod tests {
         // The pipe-copy shape: a locally originated BGP copy (distance
         // 200) and a peer-learned path (20). Inside the BGP layer the
         // copy wins (FRR bgpd bestpath step: locally originated beats
-        // peer-learned — the weight 32768 behaviour), but once another
+        // peer-learned - the weight 32768 behaviour), but once another
         // protocol contributes, the zebra layer ranks the copy at its
         // local distance: the source protocol (OSPF 110) beats it, so a
         // redistribution loop cannot feed itself on distance.

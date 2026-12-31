@@ -1,18 +1,18 @@
-//! Transport-agnostic RTR client state machine (RFC 8210 §6-§8),
+//! Transport-agnostic RTR client state machine (RFC 8210 sections 6-8),
 //! driving the [`super::pdu`] codec.
 //!
 //! The embedder owns the TCP connection, the clock and the live
 //! [`crate::roa::RoaTable`]; [`RtrClient`] owns the protocol:
 //!
-//! * **Connect** — [`RtrClient::on_connect`] returns the query to
-//!   send: a Reset Query when the client holds no session (§8.1), a
+//! * **Connect** - [`RtrClient::on_connect`] returns the query to
+//!   send: a Reset Query when the client holds no session (section 8.1), a
 //!   Serial Query carrying the remembered `(session, serial)` when
 //!   it does.
-//! * **Receive** — [`RtrClient::on_pdu`] consumes one decoded PDU
+//! * **Receive** - [`RtrClient::on_pdu`] consumes one decoded PDU
 //!   and returns a [`ClientStep`]: bytes to transmit (a query, an
-//!   Error Report), whether to drop the session, and — at End of
-//!   Data — the atomic ROA deltas of the completed sync.
-//! * **Time** — [`RtrClient::poll`] applies the §6 timing rules:
+//!   Error Report), whether to drop the session, and - at End of
+//!   Data - the atomic ROA deltas of the completed sync.
+//! * **Time** - [`RtrClient::poll`] applies the section 6 timing rules:
 //!   refresh polls while synced, data-expiry reporting once the
 //!   expire interval passes without a successful sync.
 //!
@@ -24,18 +24,18 @@
 //! never observes a half-applied database: one sync = one atomic
 //! delta batch (or one [`RtrClient::snapshot`] swap). This also
 //! coalesces the cache-side churn the protocol allows (multiple
-//! changes to one record inside a single serial window, §5.3),
-//! duplicates (§5.6 "Duplicate Announcement Received" — logged, not
-//! fatal here) and unknown withdrawals (§12 code 6 — logged and
+//! changes to one record inside a single serial window, section 5.3),
+//! duplicates (section 5.6 "Duplicate Announcement Received" - logged, not
+//! fatal here) and unknown withdrawals (section 12 code 6 - logged and
 //! diffed to a no-op, BIRD's lenient channel semantics).
 //!
-//! # Version negotiation (§7)
+//! # Version negotiation (section 7)
 //!
 //! The client starts at [`RTR_VERSION_MAX`]. Until the first
 //! completed sync, any PDU received at a lower known version
 //! downgrades the session to it (the same first-PDU rule BIRD's
 //! `rpki_check_pdu` applies). Serial Notify PDUs are ignored during
-//! the startup period regardless of their version (§7).
+//! the startup period regardless of their version (section 7).
 
 use std::collections::{BTreeSet, HashSet};
 
@@ -44,15 +44,15 @@ use lr_core::addr::Asn;
 use super::pdu::{encode, RtrErrorCode, RtrPdu, RTR_VERSION_MAX};
 use crate::roa::RoaEntry;
 
-/// Default refresh interval (RFC 8210 §6: "reasonable default ... an
+/// Default refresh interval (RFC 8210 section 6: "reasonable default ... an
 /// hour"); v0 End-of-Data carries no intervals, so these stand in.
 pub const DEFAULT_REFRESH_INTERVAL: u32 = 3600;
-/// Default retry interval (§6: "reasonable default ... ten minutes").
+/// Default retry interval (section 6: "reasonable default ... ten minutes").
 pub const DEFAULT_RETRY_INTERVAL: u32 = 600;
-/// Default expire interval (§6: "an hour or so" — one hour).
+/// Default expire interval (section 6: "an hour or so" - one hour).
 pub const DEFAULT_EXPIRE_INTERVAL: u32 = 7200;
 
-/// Where the client sits in the §8 conversation.
+/// Where the client sits in the section 8 conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {
     /// A Reset Query is in flight (no session, or one being rebuilt).
@@ -73,13 +73,13 @@ pub struct RoaDelta {
     pub entry: RoaEntry,
 }
 
-/// One BGPsec Router Key (RFC 8210 §5.10) the cache vouches for.
+/// One BGPsec Router Key (RFC 8210 section 5.10) the cache vouches for.
 ///
-/// The wire identity of a Router Key is `(ski, asn)` — §5.10 names
+/// The wire identity of a Router Key is `(ski, asn)` - section 5.10 names
 /// the SKI as "the 20-byte Subject Key Identifier" and scopes the key
 /// by AS. Equality and hashing cover only those two fields, so two
-/// PDUs for the same `(ski, asn)` — an announcement and a re-announcement
-/// with a different SPKI, or an announcement and a withdrawal — collapse
+/// PDUs for the same `(ski, asn)` - an announcement and a re-announcement
+/// with a different SPKI, or an announcement and a withdrawal - collapse
 /// onto one entry in the client's [`HashSet`]. The [`Vec`] SPKI the
 /// cache attests is carried as data: a re-announcement with a different
 /// SPKI replaces the prior attestation in the batch, and the diff at
@@ -87,18 +87,18 @@ pub struct RoaDelta {
 /// (see [`diff_router_keys`]).
 #[derive(Debug, Clone)]
 pub struct RouterKeyEntry {
-    /// RFC 8210 §5.10: the 20-byte SHA-1 hash of the SPKI. The cache
+    /// RFC 8210 section 5.10: the 20-byte SHA-1 hash of the SPKI. The cache
     /// identifies the key by this hash; the client treats it as the
     /// primary identity inside one ASN.
     pub ski: [u8; 20],
-    /// The AS number the router key is valid for. RFC 8210 §5.10
+    /// The AS number the router key is valid for. RFC 8210 section 5.10
     /// scopes a key by `(ski, asn)`; two keys with the same SKI for
     /// different ASNs are distinct records.
     pub asn: u32,
     /// The full DER `subjectPublicKeyInfo` (tag + length + value). The
-    /// client does not parse the SPKI — it stores the blob verbatim
+    /// client does not parse the SPKI - it stores the blob verbatim
     /// and surfaces it on the delta so an embedder that does
-    /// BGPsec validation (RFC 8210 §5.10 references the RPKI
+    /// BGPsec validation (RFC 8210 section 5.10 references the RPKI
     /// certification path) can use the exact bytes the cache attested.
     pub subject_public_key_info: Vec<u8>,
 }
@@ -118,10 +118,10 @@ impl std::hash::Hash for RouterKeyEntry {
     }
 }
 
-/// One ASPA record (RFC 8210 §5.11, SIDROPS ASPA profile) the cache
+/// One ASPA record (RFC 8210 section 5.11, SIDROPS ASPA profile) the cache
 /// vouches for.
 ///
-/// The wire identity of an ASPA record is the customer ASN — §5.11:
+/// The wire identity of an ASPA record is the customer ASN - section 5.11:
 /// "A withdrawal deletes the entire ASPA object for the customer
 /// ASN." Equality and hashing cover only `customer_asn`, so two PDUs
 /// for the same customer collapse onto one entry in the client's
@@ -131,7 +131,7 @@ impl std::hash::Hash for RouterKeyEntry {
 /// withdraw + announce pair (see [`diff_aspa_records`]). The provider
 /// set is canonicalised into a [`BTreeSet`] so two announcements that
 /// list the same providers in different wire order compare equal
-/// (RFC 8210 §5.11 does not pin a wire order; the set is what matters
+/// (RFC 8210 section 5.11 does not pin a wire order; the set is what matters
 /// semantically).
 #[derive(Debug, Clone)]
 pub struct AspaEntry {
@@ -160,7 +160,7 @@ impl std::hash::Hash for AspaEntry {
 
 /// One Router Key delta at a completed sync: `announce = true` adds
 /// the entry to the authoritative set, `announce = false` removes it.
-/// Mirrors [`RoaDelta`] for the §5.10 Router Key PDU.
+/// Mirrors [`RoaDelta`] for the section 5.10 Router Key PDU.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouterKeyDelta {
     pub announce: bool,
@@ -169,7 +169,7 @@ pub struct RouterKeyDelta {
 
 /// One ASPA delta at a completed sync: `announce = true` adds the
 /// entry to the authoritative set, `announce = false` removes it.
-/// Mirrors [`RoaDelta`] for the §5.11 ASPA PDU.
+/// Mirrors [`RoaDelta`] for the section 5.11 ASPA PDU.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AspaDelta {
     pub announce: bool,
@@ -184,17 +184,17 @@ pub struct ClientStep {
     /// ROA record deltas of a completed sync (empty unless `synced`).
     pub roa_deltas: Vec<RoaDelta>,
     /// BGPsec Router Key deltas of a completed sync (empty unless
-    /// `synced`). Populated from the §5.10 Router Key PDUs the cache
+    /// `synced`). Populated from the section 5.10 Router Key PDUs the cache
     /// sent inside the just-closed batch; the client does not run
-    /// BGPsec validation itself — the deltas surface the cache's
+    /// BGPsec validation itself - the deltas surface the cache's
     /// attestation so an embedder that does (or a future validation
     /// hook) sees the atomic update. Empty for v0 caches (Router Key
     /// is a v1+ PDU; a v0 session never carries one).
     pub router_key_deltas: Vec<RouterKeyDelta>,
     /// ASPA deltas of a completed sync (empty unless `synced`).
-    /// Populated from the §5.11 ASPA PDUs the cache sent inside the
+    /// Populated from the section 5.11 ASPA PDUs the cache sent inside the
     /// just-closed batch; the client does not run ASPA validation
-    /// itself — the deltas surface the cache's attestation so an
+    /// itself - the deltas surface the cache's attestation so an
     /// embedder that does (or a future validation hook) sees the
     /// atomic update. Empty for v0/v1 caches (ASPA is a v2+ PDU).
     pub aspa_deltas: Vec<AspaDelta>,
@@ -204,7 +204,7 @@ pub struct ClientStep {
     /// True when the transport connection should be closed.
     pub drop: bool,
     /// True when the last synced data exceeded its expire interval
-    /// without a successful poll (§6) — validation on it must stop.
+    /// without a successful poll (section 6) - validation on it must stop.
     pub expired: bool,
     /// Diagnostic log lines for the embedder's logging surface.
     pub logs: Vec<String>,
@@ -214,7 +214,7 @@ pub struct ClientStep {
 #[derive(Debug, Clone)]
 pub struct RtrClient {
     /// The protocol version in use (starts at [`RTR_VERSION_MAX`],
-    /// downgrades per §7 until the first completed sync).
+    /// downgrades per section 7 until the first completed sync).
     version: u8,
     /// The cache session ID (None until the first Cache Response).
     session_id: Option<u16>,
@@ -226,7 +226,7 @@ pub struct RtrClient {
     /// The batch accumulating since the current Cache Response.
     batch: HashSet<RoaEntry>,
     /// Authoritative BGPsec Router Key set of the last completed
-    /// sync (RFC 8210 §5.10). The client does not run BGPsec
+    /// sync (RFC 8210 section 5.10). The client does not run BGPsec
     /// validation; the set is the cache's attestation, surfaced
     /// through [`ClientStep::router_key_deltas`] at End of Data.
     router_keys: HashSet<RouterKeyEntry>,
@@ -236,7 +236,7 @@ pub struct RtrClient {
     /// the ROA batch's lifecycle.
     router_key_batch: HashSet<RouterKeyEntry>,
     /// Authoritative ASPA record set of the last completed sync
-    /// (RFC 8210 §5.11, SIDROPS ASPA profile). The client does not
+    /// (RFC 8210 section 5.11, SIDROPS ASPA profile). The client does not
     /// run ASPA validation; the set is the cache's attestation,
     /// surfaced through [`ClientStep::aspa_deltas`] at End of Data.
     aspa_records: HashSet<AspaEntry>,
@@ -245,7 +245,7 @@ pub struct RtrClient {
     /// the authoritative set (AwaitingSerial), matching the ROA
     /// batch's lifecycle.
     aspa_batch: HashSet<AspaEntry>,
-    /// Cache-provided timing (§6): v1+ End-of-Data values override;
+    /// Cache-provided timing (section 6): v1+ End-of-Data values override;
     /// v0 End-of-Data leaves the configured values standing.
     refresh_interval: u32,
     retry_interval: u32,
@@ -262,7 +262,7 @@ impl Default for RtrClient {
 
 impl RtrClient {
     /// A client starting at [`RTR_VERSION_MAX`] with no session
-    /// memory — the cold-start state of §8.1.
+    /// memory - the cold-start state of section 8.1.
     pub fn new() -> Self {
         Self {
             version: RTR_VERSION_MAX,
@@ -282,7 +282,7 @@ impl RtrClient {
         }
     }
 
-    /// The protocol version currently spoken (post-§7 downgrade).
+    /// The protocol version currently spoken (post-section 7 downgrade).
     pub fn version(&self) -> u8 {
         self.version
     }
@@ -307,8 +307,8 @@ impl RtrClient {
     }
 
     /// The authoritative BGPsec Router Key set after the last completed
-    /// sync (RFC 8210 §5.10), sorted for deterministic snapshots. The
-    /// client does not run BGPsec validation — the snapshot is the
+    /// sync (RFC 8210 section 5.10), sorted for deterministic snapshots. The
+    /// client does not run BGPsec validation - the snapshot is the
     /// cache's attestation, surfaced for an embedder that does.
     pub fn router_key_snapshot(&self) -> Vec<RouterKeyEntry> {
         let mut out: Vec<RouterKeyEntry> = self.router_keys.iter().cloned().collect();
@@ -317,8 +317,8 @@ impl RtrClient {
     }
 
     /// The authoritative ASPA record set after the last completed sync
-    /// (RFC 8210 §5.11, SIDROPS ASPA profile), sorted for deterministic
-    /// snapshots. The client does not run ASPA validation — the
+    /// (RFC 8210 section 5.11, SIDROPS ASPA profile), sorted for deterministic
+    /// snapshots. The client does not run ASPA validation - the
     /// snapshot is the cache's attestation, surfaced for an embedder
     /// that does.
     pub fn aspa_snapshot(&self) -> Vec<AspaEntry> {
@@ -338,7 +338,7 @@ impl RtrClient {
         }
     }
 
-    /// The §6 timing intervals currently in effect (from the last
+    /// The section 6 timing intervals currently in effect (from the last
     /// End of Data, or the defaults).
     pub fn intervals(&self) -> (u32, u32, u32) {
         (
@@ -348,10 +348,10 @@ impl RtrClient {
         )
     }
 
-    /// Override the initial §6 intervals (refresh, retry, expire —
+    /// Override the initial section 6 intervals (refresh, retry, expire -
     /// seconds). The embedder calls this once at construction from
     /// its configuration; a v1+ cache replaces all three from every
-    /// End-of-Data PDU (§6), so this only shapes the behaviour before
+    /// End-of-Data PDU (section 6), so this only shapes the behaviour before
     /// the first End of Data and for v0 caches.
     pub fn set_intervals(&mut self, refresh: u32, retry: u32, expire: u32) {
         self.refresh_interval = refresh;
@@ -359,7 +359,7 @@ impl RtrClient {
         self.expire_interval = expire;
     }
 
-    /// Bytes to transmit when the transport comes up (§8.1): a Serial
+    /// Bytes to transmit when the transport comes up (section 8.1): a Serial
     /// Query when the client remembers an unexpired session, a Reset
     /// Query otherwise. Also (re)arms the phase tracking.
     pub fn on_connect(&mut self) -> Vec<u8> {
@@ -386,19 +386,19 @@ impl RtrClient {
     pub fn on_pdu(&mut self, version: u8, pdu: &RtrPdu, now_ms: u64) -> ClientStep {
         let mut step = ClientStep::default();
 
-        // §5.11 / §12 code 8: a PDU at a HIGHER version than the
-        // session speaks is a protocol violation — report and drop.
-        // (The §7 downgrade below only ever moves the session DOWN;
+        // section 5.11 / section 12 code 8: a PDU at a HIGHER version than the
+        // session speaks is a protocol violation - report and drop.
+        // (The section 7 downgrade below only ever moves the session DOWN;
         // a higher version cannot be honored because the client has
         // already encoded its queries at the session version.)
         if version > self.version && !matches!(pdu, RtrPdu::Aspa { .. }) {
             // The SIDROPS ASPA profile pins the ASPA PDU at version 2
             // (the codec's per-type gate); a v2 ASPA inside a v1
-            // session is legal — BIRD's parser accepts exactly that.
-            // Any other PDU above the session version is a §5.11
+            // session is legal - BIRD's parser accepts exactly that.
+            // Any other PDU above the session version is a section 5.11
             // violation: report and drop.
             step.logs.push(format!(
-                "rtr: unexpected protocol version {version} (session speaks {}) — reporting and dropping",
+                "rtr: unexpected protocol version {version} (session speaks {}) - reporting and dropping",
                 self.version
             ));
             self.error_report(
@@ -410,7 +410,7 @@ impl RtrClient {
             return step;
         }
 
-        // §7: during startup (before the first completed sync) any
+        // section 7: during startup (before the first completed sync) any
         // PDU at a lower *known* version downgrades the session.
         // Serial Notify is ignored outright in this window, whatever
         // its version.
@@ -432,9 +432,9 @@ impl RtrClient {
 
         match pdu {
             RtrPdu::SerialNotify { session_id, serial } => {
-                // §5.2: an immediate Serial Query is allowed once
+                // section 5.2: an immediate Serial Query is allowed once
                 // synced; a different session means the cache
-                // restarted — a Reset Query rebuilds from scratch.
+                // restarted - a Reset Query rebuilds from scratch.
                 if self.phase == Phase::Synced {
                     if Some(*session_id) == self.session_id {
                         step.logs.push(format!(
@@ -468,8 +468,8 @@ impl RtrClient {
                     }
                     Phase::AwaitingSerial => {
                         if Some(*session_id) != self.session_id {
-                            // §6/§8.1: the serial numbers would not be
-                            // commensurate — rebuild via Reset Query.
+                            // section 6/section 8.1: the serial numbers would
+                            // not be commensurate - rebuild via Reset Query.
                             step.logs.push(format!(
                                 "rtr: session changed {:#06x} -> {session_id:#06x}, resetting",
                                 self.session_id.unwrap_or(0)
@@ -534,14 +534,15 @@ impl RtrClient {
                 };
                 if *announce {
                     if self.records.contains(&entry) && self.batch.contains(&entry) {
-                        // §5.6 duplicate announcement — logged, coalesced.
+                        // section 5.6 duplicate announcement - logged,
+                        // coalesced.
                         step.logs
                             .push(format!("rtr: duplicate announcement {entry:?}"));
                     }
                     self.batch.insert(entry);
                 } else {
                     if !self.batch.remove(&entry) {
-                        // §12 code 6 in spirit — a withdrawal of a
+                        // section 12 code 6 in spirit - a withdrawal of a
                         // record we do not hold. The diff makes it a
                         // no-op; BIRD's channel semantics are equally
                         // lenient. Logged for the operator.
@@ -557,15 +558,15 @@ impl RtrClient {
                 retry_interval,
                 expire_interval,
             } => {
-                // Phase gate (§5.8): End of Data only closes a batch a
-                // Cache Response opened. A stray or duplicate EoD —
-                // unsolicited, or while still awaiting the response —
+                // Phase gate (section 5.8): End of Data only closes a batch a
+                // Cache Response opened. A stray or duplicate EoD -
+                // unsolicited, or while still awaiting the response -
                 // would otherwise swap the (possibly empty) batch in
                 // as authoritative and emit a spurious withdraw-all;
-                // §10 treats the exchange as corrupt instead.
+                // section 10 treats the exchange as corrupt instead.
                 if self.phase != Phase::ReceivingPayload {
                     step.logs.push(format!(
-                        "rtr: end-of-data in state {} — corrupt data, dropping",
+                        "rtr: end-of-data in state {} - corrupt data, dropping",
                         self.phase_name()
                     ));
                     self.error_report(
@@ -589,17 +590,16 @@ impl RtrClient {
                     step.drop = true;
                     return step;
                 }
-                // The batch is now authoritative (§5.8): swap and
+                // The batch is now authoritative (section 5.8): swap and
                 // emit the atomic diff.
                 let old = core::mem::replace(&mut self.records, core::mem::take(&mut self.batch));
                 step.roa_deltas = diff_records(&old, &self.records);
-                // §5.10 / §5.11: the same swap-and-diff applies to the
-                // BGPsec Router Key and ASPA batches the cache sent
-                // inside this sync. The client does not run BGPsec or
-                // ASPA validation itself — the deltas surface the
-                // cache's attestation so an embedder (or a future
-                // validation hook) sees the atomic update alongside
-                // the ROA deltas.
+                // section 5.10 / section 5.11: the same swap-and-diff applies
+                // to the BGPsec Router Key and ASPA batches the cache sent
+                // inside this sync. The client does not run BGPsec or ASPA
+                // validation itself - the deltas surface the cache's
+                // attestation so an embedder (or a future validation hook) sees
+                // the atomic update alongside the ROA deltas.
                 let old_keys = core::mem::replace(
                     &mut self.router_keys,
                     core::mem::take(&mut self.router_key_batch),
@@ -613,7 +613,7 @@ impl RtrClient {
                 self.serial = Some(*serial);
                 self.phase = Phase::Synced;
                 self.last_sync_ms = Some(now_ms);
-                // A v1+ cache's values override (§6); a v0 cache carries
+                // A v1+ cache's values override (section 6); a v0 cache carries
                 // no intervals, so the embedder's configured ones keep
                 // governing (they default to the RFC values when unset).
                 self.refresh_interval = refresh_interval.unwrap_or(self.refresh_interval).max(1);
@@ -634,8 +634,8 @@ impl RtrClient {
                 ));
             }
             RtrPdu::CacheReset => {
-                // §5.9/§8.3: the cache cannot serve the increment —
-                // ask for the full database again.
+                // section 5.9/section 8.3: the cache cannot serve the increment
+                // - ask for the full database again.
                 step.logs.push("rtr: cache reset, re-querying".into());
                 self.phase = Phase::AwaitingReset;
                 self.batch.clear();
@@ -654,7 +654,7 @@ impl RtrClient {
                     error_code.name(),
                     text
                 ));
-                // §12: everything but No Data Available is fatal; even
+                // section 12: everything but No Data Available is fatal; even
                 // No Data closes this session (the retry interval
                 // governs reconnecting).
                 step.drop = true;
@@ -665,11 +665,11 @@ impl RtrClient {
                 asn,
                 subject_public_key_info,
             } => {
-                // §5.10: BGPsec Router Key PDU (v1+). The client does
+                // section 5.10: BGPsec Router Key PDU (v1+). The client does
                 // not run BGPsec validation; the entry is accumulated
                 // into the per-sync batch so End of Data surfaces it
                 // as a typed delta. Outside a sync the PDU is logged
-                // and ignored — the same phase gate the ROA path
+                // and ignored - the same phase gate the ROA path
                 // applies to a stray prefix PDU. Previously this arm
                 // silently swallowed every Router Key PDU, so an
                 // embedder that wanted to consume the cache's
@@ -680,7 +680,7 @@ impl RtrClient {
                 // The entry identity is `(ski, asn)` (see
                 // [`RouterKeyEntry`]'s `PartialEq`/`Hash`); the SPKI
                 // is the attested data. A re-announcement with a
-                // different SPKI replaces the prior attestation —
+                // different SPKI replaces the prior attestation -
                 // `HashSet::insert` would no-op on a duplicate
                 // identity, so remove first to make the replacement
                 // stick.
@@ -709,14 +709,14 @@ impl RtrClient {
                 customer_asn,
                 providers,
             } => {
-                // §5.11 (SIDROPS ASPA profile, v2+): the provider set
+                // section 5.11 (SIDROPS ASPA profile, v2+): the provider set
                 // of one customer AS. The client does not run ASPA
                 // validation; the entry is accumulated into the
                 // per-sync batch so End of Data surfaces it as a typed
                 // delta. Outside a sync the PDU is logged and ignored
-                // — the same phase gate the ROA path applies. A
+                // - the same phase gate the ROA path applies. A
                 // withdrawal (`announce = false`) deletes the whole
-                // customer record (RFC 8210 §5.11), so any entry
+                // customer record (RFC 8210 section 5.11), so any entry
                 // whose `customer_asn` matches is removed regardless
                 // of the providers vec the withdrawal carries.
                 //
@@ -724,7 +724,7 @@ impl RtrClient {
                 // [`AspaEntry`]'s `PartialEq`/`Hash`); the providers
                 // set is the attested data. A re-announcement with a
                 // different provider set replaces the prior
-                // attestation — `HashSet::insert` would no-op on a
+                // attestation - `HashSet::insert` would no-op on a
                 // duplicate identity, so remove first to make the
                 // replacement stick.
                 if self.phase != Phase::ReceivingPayload {
@@ -742,7 +742,7 @@ impl RtrClient {
                     self.aspa_batch.remove(&entry);
                     self.aspa_batch.insert(entry);
                 } else {
-                    // §5.11: a withdrawal deletes the entire customer
+                    // section 5.11: a withdrawal deletes the entire customer
                     // record. `HashSet::remove` with the custom
                     // identity-only `Hash`/`Eq` matches any entry
                     // for `customer_asn`, so a withdrawal with an
@@ -766,7 +766,7 @@ impl RtrClient {
         step
     }
 
-    /// Apply the §6 timing rules. Returns the step for this tick:
+    /// Apply the section 6 timing rules. Returns the step for this tick:
     /// while synced past the refresh interval a Serial Query goes
     /// out; once past the expire interval without a sync the data is
     /// reported expired (every call until a sync succeeds).
@@ -796,7 +796,7 @@ impl RtrClient {
         step
     }
 
-    /// Queue an Error Report for the cache (§5.11).
+    /// Queue an Error Report for the cache (section 5.11).
     fn error_report(&self, step: &mut ClientStep, code: RtrErrorCode, text: &str) {
         let pdu = RtrPdu::ErrorReport {
             error_code: code,
@@ -830,13 +830,13 @@ fn diff_records(old: &HashSet<RoaEntry>, new: &HashSet<RoaEntry>) -> Vec<RoaDelt
 }
 
 /// The atomic diff between the old and new authoritative BGPsec Router
-/// key sets (RFC 8210 §5.10). The entry identity is `(ski, asn)` —
+/// key sets (RFC 8210 section 5.10). The entry identity is `(ski, asn)` -
 /// [`RouterKeyEntry`]'s `PartialEq` and `Hash` cover only those two
 /// fields. Two entries that share `(ski, asn)` but disagree on the
 /// SPKI therefore hash to the same bucket; the diff walks both sets
 /// and, for each entry in `new` whose `(ski, asn)` is also in `old`,
 /// compares the SPKI verbatim. A SPKI change surfaces as a withdraw of
-/// the old entry plus an announce of the new one (matching §5.10: a
+/// the old entry plus an announce of the new one (matching section 5.10: a
 /// re-announcement with a different SPKI is by definition a
 /// re-attestation, not a no-op).
 fn diff_router_keys(
@@ -858,9 +858,9 @@ fn diff_router_keys(
                     entry: new_entry.clone(),
                 });
             }
-            // Else: identical (ski, asn, spki) — no delta.
+            // Else: identical (ski, asn, spki) - no delta.
         } else {
-            // New (ski, asn) — announce.
+            // New (ski, asn) - announce.
             out.push(RouterKeyDelta {
                 announce: true,
                 entry: new_entry.clone(),
@@ -869,7 +869,7 @@ fn diff_router_keys(
     }
     for old_entry in old {
         if !new.contains(old_entry) {
-            // Removed (ski, asn) — withdraw.
+            // Removed (ski, asn) - withdraw.
             out.push(RouterKeyDelta {
                 announce: false,
                 entry: old_entry.clone(),
@@ -880,12 +880,12 @@ fn diff_router_keys(
 }
 
 /// The atomic diff between the old and new authoritative ASPA record
-/// sets (RFC 8210 §5.11, SIDROPS ASPA profile). The entry identity is
-/// `customer_asn` — [`AspaEntry`]'s `PartialEq` and `Hash` cover only
+/// sets (RFC 8210 section 5.11, SIDROPS ASPA profile). The entry identity is
+/// `customer_asn` - [`AspaEntry`]'s `PartialEq` and `Hash` cover only
 /// that field. The diff walks both sets and, for each entry in `new`
 /// whose `customer_asn` is also in `old`, compares the provider set
 /// verbatim. A provider-set change surfaces as a withdraw of the old
-/// entry plus an announce of the new one (matching §5.11's "replace
+/// entry plus an announce of the new one (matching section 5.11's "replace
 /// the entire ASPA object" semantics).
 fn diff_aspa_records(old: &HashSet<AspaEntry>, new: &HashSet<AspaEntry>) -> Vec<AspaDelta> {
     let mut out = Vec::new();
@@ -903,9 +903,9 @@ fn diff_aspa_records(old: &HashSet<AspaEntry>, new: &HashSet<AspaEntry>) -> Vec<
                     entry: new_entry.clone(),
                 });
             }
-            // Else: identical (customer_asn, providers) — no delta.
+            // Else: identical (customer_asn, providers) - no delta.
         } else {
-            // New customer — announce.
+            // New customer - announce.
             out.push(AspaDelta {
                 announce: true,
                 entry: new_entry.clone(),
@@ -914,7 +914,7 @@ fn diff_aspa_records(old: &HashSet<AspaEntry>, new: &HashSet<AspaEntry>) -> Vec<
     }
     for old_entry in old {
         if !new.contains(old_entry) {
-            // Removed customer — withdraw.
+            // Removed customer - withdraw.
             out.push(AspaDelta {
                 announce: false,
                 entry: old_entry.clone(),
