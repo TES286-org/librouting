@@ -37,8 +37,9 @@ Design ground rules:
   variables, side effects.
 - **Fail closed where it matters.** Unknown keys inside the protocol
   and policy sections (`ospf`, `babel`, `ldp`, `damping`, `bgp.rpki`,
-  `roa`, `filter`, `redistribute`, `aggregate`, `static.route`,
-  `peer-template` and the policy bank) are hard errors (typo
+  `kernel`, `roa`, `filter`, `redistribute`, `aggregate`,
+  `static.route`, `peer-template` and the policy bank) are hard
+  errors (typo
   protection). Unknown keys under `bgp`, inside a `peer` block and at
   top level stay tolerated-with-warning for forward compatibility — the
   exact posture of the TOML frontend, because it is the same code.
@@ -129,6 +130,7 @@ lowers to:
 | `ldp { targeted ADDR { } }`     | `address`          | `[[ldp.targeted]]`        |
 | `ldp { bind P { } }`            | `prefix`           | `[[ldp.bind]]`            |
 | `damping { }`                   | —                  | `[damping]`               |
+| `kernel { }`                    | —                  | `[kernel]`                |
 | `bgp-ls { }`                    | —                  | `[bgp_ls]`                |
 | `peer NAME { }`                 | `name`             | `[[peer]]`                |
 | `peer-template NAME { }`        | template name      | `[peer-template.NAME]`    |
@@ -152,10 +154,8 @@ lowers to:
   TOML spelling (`hello_interval_ms`, `origin_as`, `match_prefix`, …).
   This is what makes one shared dispatch possible.
 - Every block may appear more than once. A single-section block
-  (`bgp`, `ospf`, `babel`, `ldp`, `damping`, `bgp.rpki`, `bgp-ls`,
-  `logging`, `safety`, `shutdown`, `bgp.peer-health`) merges its keys
-  in file order, exactly like repeated TOML tables; an array block
-  (`peer`, `roa`, `route-map`, …) appends a new entry each time, so two
+  merges its keys in file order, exactly like repeated TOML tables;
+  an array block appends a new entry each time, so two
   `route-map "x"` blocks are two entries of one map. Same-named
   `prefix-list` / `as-path-list` / `community-list` blocks are entries
   of one list, in file order — FRR applies same-named
@@ -238,7 +238,8 @@ Top-level keys select the protocol set: `protocol bgp;` (one name) or
 `protocol "bgp,ospf";` (quoted list) or `protocols [bgp, ospf];` (list
 form). Omitting them lets the daemon infer the set from the engine
 content the file wires — BGP peers, a listen address, originated
-networks or a spelled local AS activate `bgp`; OSPF area/interface
+networks, a spelled peer AS or labelled networks activate `bgp`;
+OSPF area/interface
 blocks activate `ospf`; Babel interface blocks activate `babel`; LDP
 bind tables activate `ldp`; a file with no engine content keeps BGP.
 `lr-daemon.md` ("Running several protocols in one process") documents
@@ -273,9 +274,11 @@ key name may carry different units in different sections
 - **Seconds** (`s` ×1, `m` ×60, `h` ×3600): `hold_time`,
   `graceful_restart_time`, `llgr_stale_time`, `llgr_max_stale_time`,
   `grace_period`, `helper_grace_cap`, `dead_interval`, `hello_interval`
-  (OSPF — hello/dead intervals are seconds per RFC 2328),
-  `keepalive_time`, `link_hold_time`, `targeted_hold_time`,
-  `decay_interval_s`.
+  (OSPF — hello/dead intervals are seconds per RFC 2328; OSPFv3 caps
+  `dead_interval` at 65535, the 16-bit Hello field of RFC 5340
+  §A.3.2), `keepalive_time`, `link_hold_time`, `targeted_hold_time`,
+  `decay_interval_s`, `rxmt_interval` (the `retransmit_interval`
+  alias takes the same suffixes).
 - **Milliseconds** (`ms` ×1, `s` ×1000): `bfd_min_rx_ms`, `bfd_min_tx_ms`
   (both capped at `4294967` — RFC 5880 encodes the intervals as a
   u32-microsecond field), `gr_reconnect_ms`, `gr_recovery_ms`,
@@ -332,8 +335,9 @@ include "peers/lab.lr";
   existing directory records a warning
   (`include 'peers/*.lr' matched 0 files`) and parsing continues; a
   directory that cannot be read is an error.
-- Cycle detection (via canonical paths) and an include stack capped at 16
-  frames fail closed.
+- Cycle detection (via canonical paths) and an include nesting depth
+  capped at 16 include statements fail closed — a glob with many
+  matches is one statement, not one per file.
 
 ## Name resolution
 
@@ -346,12 +350,14 @@ Babel RTT bounds and key scopes, static routes, redistribution pipes,
 aggregates).
 
 The references between policy objects are resolved later, when the
-daemon builds its policy set: `daemon_policy::build_policy_set` resolves
-route-map → prefix-list / as-path-list / community-list,
-`daemon_policy::bind_peer_policies` resolves peer → route-map,
-`daemon_policy::build_filters` compiles every filter body, and the
-startup wiring in `daemon_bgp.rs` resolves peer → filter. All of them
-fail closed. `config check` does not run these steps (see below).
+daemon builds its policy set: `DaemonConfig::finalize_policy_references`
+resolves every peer's `import` / `export` route-map and
+`import_filter` / `export_filter` names against the declared policy
+bank, `daemon_policy::build_policy_set` resolves route-map →
+prefix-list / as-path-list / community-list, and
+`daemon_policy::build_filters` compiles every filter body. All of
+them fail closed. `config check` does not run these steps (see
+below).
 
 ## The `config` subcommands
 
@@ -410,10 +416,13 @@ templates and would destroy source-level structure. It prints the
 equivalent `.lr` program on stdout.
 
 - **Deterministic**: one fixed block order (top-level keys, `bgp` with
-  its nested `rpki`, `peer`s in IR order, `peer-template`s sorted by
-  name, the policy bank, `filter`s, `roa`, `redistribute`, `aggregate`,
-  `static`, `ospf`, `babel`, `ldp`, `damping`); keys inside a block in
-  schema order; unset fields omitted. Rendering the same IR twice is
+  its nested `rpki` and `peer-health`, `peer`s in IR order,
+  `peer-template`s sorted by name, the policy bank, `filter`s,
+  `filter-function`s sorted by name, `roa`, `redistribute`, `aggregate`,
+  `bgp.network_route_map`, `bgp.roa_source`, `static`, `ospf`,
+  `ospf_auth`, `babel`, `ldp`, `damping`, `logging`, `safety`,
+  `kernel`, `bgp-ls`, `shutdown`); keys inside a block in schema
+  order; unset fields omitted. Rendering the same IR twice is
   byte-identical.
 - **Never silent**: it refuses with exit code 1 and writes nothing to
   stdout when the IR cannot be represented faithfully. Refusals are:
@@ -427,9 +436,10 @@ equivalent `.lr` program on stdout.
   load bookkeeping and are never emitted.
 
 Exit codes are the same three as `config check`: 0 on success, 1 when
-the load or the conversion fails, 2 for a usage error. `to-dsl` is the
-one TOML reader left and keeps its stderr clean for redirection
-scripts.
+the load or the conversion fails, 2 for a usage error. `to-dsl` is
+the one TOML reader left; it writes the program to stdout only, so
+redirection (`> file.lr`) is safe, and failure diagnostics go to
+stderr.
 
 ## Example
 
