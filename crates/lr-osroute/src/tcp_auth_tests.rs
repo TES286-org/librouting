@@ -426,4 +426,72 @@ mod live {
         );
         client.write_all(b"ping").unwrap();
     }
+
+    /// A dual-stack listener — an AF_INET6 socket with `IPV6_V6ONLY`
+    /// off — takes IPv4 connections on the v4-mapped path, and the
+    /// kernel matches MD5 keys by the *connection's* family: the
+    /// `::/0` wildcard alone never matches an IPv4 SYN (the handshake
+    /// times out; the SYN's hash counts as unexpected), and an
+    /// `AF_INET` sockaddr key is refused outright on an `AF_INET6`
+    /// socket. `arm_listener` installs the `::ffff:0.0.0.0` wildcard
+    /// alongside, which the kernel stores as the IPv4 wildcard. The
+    /// v4-mapped handshake must therefore authenticate like the
+    /// native one, and a keyless IPv4 SYN must still be refused.
+    #[test]
+    fn md5_dual_stack_listener_authenticates_the_v4_mapped_path() {
+        let auth = TcpAuth::md5(b"dual-stack-secret".as_slice()).unwrap();
+        // A plain std bind to `[::]` is dual-stack wherever the
+        // kernel's `net.ipv6.bindv6only` is 0 (the universal default).
+        // Probe it: a v6-only kernel config skips the test rather
+        // than asserting a property the platform cannot express.
+        let listener = match TcpListener::bind("[::]:0") {
+            Ok(l) => l,
+            Err(_) => {
+                eprintln!("skipped (kernel): no IPv6 support");
+                return;
+            }
+        };
+        let port = listener.local_addr().unwrap().port();
+        let probe = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port));
+        match std::net::TcpStream::connect_timeout(&probe, Duration::from_secs(2)) {
+            Ok(_) => {}
+            Err(_) => {
+                eprintln!("skipped (kernel): the v6 listener refuses v4-mapped connections");
+                return;
+            }
+        }
+        if let Err(e) = arm_listener(&listener, &auth) {
+            if skip(&e) {
+                eprintln!("skipped (kernel): {e}");
+                return;
+            }
+            panic!("arm_listener (dual-stack): {e}");
+        }
+        let v4 = probe;
+        // Drain the probe connection: it sits in the accept queue
+        // ahead of the authenticated handshake below.
+        drop(listener.accept().expect("the probe connection is queued"));
+
+        // The v4-mapped handshake authenticates and exchanges bytes.
+        let mut client = match connect_auth(v4, &auth, Duration::from_secs(5), None, None) {
+            Ok(s) => s,
+            Err(e) if skip(&e) => {
+                eprintln!("skipped (kernel): {e}");
+                return;
+            }
+            Err(e) => panic!("v4-mapped connect_auth: {e}"),
+        };
+        let (mut server, _) = listener.accept().expect("authenticated v4-mapped accept");
+        client.write_all(b"ping").unwrap();
+        server.write_all(b"pong").unwrap();
+        let mut buf = [0u8; 4];
+        server.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"ping");
+
+        // A keyless IPv4 SYN is dropped: the wildcard key is in force
+        // for the v4-mapped path too, not just the native one.
+        if std::net::TcpStream::connect_timeout(&v4, Duration::from_secs(2)).is_ok() {
+            panic!("keyless v4-mapped connection was accepted");
+        }
+    }
 }

@@ -734,6 +734,19 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Dual-stack listeners authenticate their IPv4 peers (RFC 2385).**
+  `tcp_auth::arm_listener` installed only the listener's own-family
+  wildcard MD5 key. The kernel matches MD5 keys by the connection's
+  family, so on the common `IPV6_V6ONLY`-off listener an IPv4 peer
+  either never established (its SYN hash found no key) or connected
+  unauthenticated (a hashless SYN found no key either) — the LDP
+  session listener is dual-stack whenever the speaker has an IPv6
+  transport address. The arm now installs the `::ffff:0.0.0.0`
+  wildcard alongside `::/0`, which the kernel stores as the IPv4
+  wildcard; a live-loopback regression test pins the v4-mapped
+  handshake. TCP-AO keeps its single family: the kernel has no
+  prefix-0 v4-mapped MKT spelling, so `ao_required` rejects those
+  connections instead (AO deployments bind per-family listeners).
 - **NEXT_HOP value validation (RFC 4271 §6.3 via RFC 7606 §5.2(e)).** A
   NEXT_HOP whose value is not a valid IPv4 host address — `0.0.0.0/8`
   or `224.0.0.0/4` — now treats the whole message as withdrawn while
