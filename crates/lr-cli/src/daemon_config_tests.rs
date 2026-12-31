@@ -800,6 +800,32 @@ fn peer_templates_inherit_administrative_toggles() {
 }
 
 #[test]
+fn peer_templates_inherit_mrai_ms() {
+    // The pacing key the merge previously dropped: a template's
+    // `mrai_ms` is the natural place to centralise a per-neighbour
+    // advertisement interval, and a peer extending the template
+    // without its own key silently fell back to the global/role
+    // default (30 s eBGP / 5 s iBGP) instead. A per-peer spelling
+    // still wins, and `0` (pacing off, FRR's posture) inherits like
+    // any other value.
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 65000\nrouter_id = \"10.0.0.1\"\n\n\
+             [peer-template.transit]\npeer_as = 64500\nmrai_ms = 5000\n\n\
+             [[peer]]\nextends = \"transit\"\nremote = \"192.0.2.2:179\"\n\n\
+             [[peer]]\nextends = \"transit\"\nremote = \"192.0.2.3:179\"\nmrai_ms = 250\n",
+        &mut cfg,
+    )
+    .unwrap();
+    cfg.finalize().unwrap();
+    assert_eq!(cfg.peers.len(), 2);
+    // The template's interval reaches a peer that leaves it unset.
+    assert_eq!(cfg.peers[0].mrai_ms, Some(5000));
+    // A per-peer key overrides the template's spelling.
+    assert_eq!(cfg.peers[1].mrai_ms, Some(250));
+}
+
+#[test]
 fn unknown_template_and_cycles_fail_closed() {
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
@@ -4633,6 +4659,81 @@ fn hold_time_below_three_fails_the_load() {
     parse_toml_subset("[bgp]\nhold_time = 3\n", &mut cfg)
         .and_then(|_| cfg.finalize())
         .expect("hold_time 3 is the RFC 4271 floor");
+}
+
+// --- finalize_local_addresses: the source-address keys fail closed ----
+
+/// A `local_address` a consumer cannot parse previously made the key
+/// silently inert: the session ran with no configured source, the
+/// load said nothing. The load now refuses the spelling at the
+/// source — the posture the other address keys already take — while
+/// the forms every consumer reads (bare literal, bracketed IPv6,
+/// `%zone`, `host:port`, and a wrong-family value the dial path
+/// documents as ignored) stay admissible.
+#[test]
+fn local_address_spellings_fail_closed() {
+    let base = || {
+        let mut cfg = DaemonConfig::with_defaults();
+        cfg.router_id = "192.0.2.254".to_string();
+        cfg.local_as = 64512;
+        cfg
+    };
+
+    // A garbage global spelling refuses the load.
+    let mut cfg = base();
+    let err = parse_toml_subset("[bgp]\nlocal_address = \"not-an-ip\"\n", &mut cfg)
+        .and_then(|_| cfg.finalize())
+        .expect_err("a garbage bgp.local_address must fail the load");
+    assert!(err.contains("bgp.local_address 'not-an-ip'"), "{err}");
+
+    // A hostname is not a bindable source here: no consumer resolves
+    // it, so it fails the same way.
+    let mut cfg = base();
+    let err = parse_toml_subset("[bgp]\nlocal_address = \"router.example:179\"\n", &mut cfg)
+        .and_then(|_| cfg.finalize())
+        .expect_err("a hostname source must fail the load");
+    assert!(err.contains("not an address literal"), "{err}");
+
+    // A garbage per-peer spelling names the peer.
+    let mut cfg = base();
+    let err = parse_toml_subset(
+        "[[peer]]\nname = \"edge\"\nremote = \"192.0.2.2:179\"\nlocal_address = \"typo\"\n",
+        &mut cfg,
+    )
+    .and_then(|_| cfg.finalize())
+    .expect_err("a garbage peer local_address must fail the load");
+    assert!(err.contains("peer edge: local_address 'typo'"), "{err}");
+
+    // The same gate covers the v6 key.
+    let mut cfg = base();
+    let err = parse_toml_subset("[bgp]\nlocal_address_v6 = \"fd00::zz\"\n", &mut cfg)
+        .and_then(|_| cfg.finalize())
+        .expect_err("a garbage bgp.local_address_v6 must fail the load");
+    assert!(err.contains("bgp.local_address_v6 'fd00::zz'"), "{err}");
+
+    // Every form the consumers read stays admissible: bare v4 and v6,
+    // a bracketed v6, a zone-annotated v6, host:port, and a v4 in the
+    // v6 key (the dial path documents a wrong family as ignored, not
+    // an error — the dual-stack split depends on it).
+    let mut cfg = base();
+    parse_toml_subset(
+        "[bgp]\nlocal_address = \"192.0.2.1\"\nlocal_address_v6 = \"[fd00::1]:0\"\n",
+        &mut cfg,
+    )
+    .and_then(|_| {
+        parse_toml_subset(
+            "[[peer]]\nremote = \"192.0.2.2:179\"\nlocal_address = \"fd00::1%eth0\"\n",
+            &mut cfg,
+        )
+    })
+    .and_then(|_| {
+        parse_toml_subset(
+            "[[peer]]\nremote = \"192.0.2.3:179\"\nlocal_address_v6 = \"10.9.9.9\"\n",
+            &mut cfg,
+        )
+    })
+    .and_then(|_| cfg.finalize())
+    .expect("the admissible forms parse and finalize");
 }
 
 // --- finalize_speaker_identity: the startup gates at config time ------

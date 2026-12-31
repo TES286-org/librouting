@@ -2254,7 +2254,14 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
     // the v6 next-hop even on a v4 transport.
     let v6_source = p.local_address_v6.as_ref().or(g.local_address_v6.as_ref());
     if let Some(v6) = v6_source {
-        if let Ok(ip) = IpAddr::from_str(v6) {
+        // The same forms the dial path (`dial_local_address`) reads:
+        // a bare literal, a bracketed one, an optional `%zone` or
+        // `:port`. `finalize_local_addresses` refuses anything else
+        // at load time; the parse here keeps a non-finalized caller
+        // (a test-built spec) honest instead of silently dropping
+        // the key.
+        let parsed = IpAddr::from_str(v6).ok().or_else(|| transport_ip(v6));
+        if let Some(ip) = parsed {
             if matches!(ip, IpAddr::V6(_)) {
                 // The session transport: the remote address for outbound
                 // peers, the listeners for inbound/legacy ones (any

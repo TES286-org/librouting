@@ -352,7 +352,7 @@ decay_interval_s = 20
 decay_factor_active = 0.95
 decay_factor_withdrawn = 0.6
 "#;
-    let mut first = DaemonConfig::default();
+    let mut first = DaemonConfig::with_defaults();
     parse_toml_subset(toml, &mut first).expect("kitchen-sink TOML parses");
     assert!(
         first.warnings.is_empty(),
@@ -360,7 +360,7 @@ decay_factor_withdrawn = 0.6
         first.warnings
     );
     let dsl = to_dsl(&first).expect("converts");
-    let mut second = DaemonConfig::default();
+    let mut second = DaemonConfig::with_defaults();
     parse_dsl_text(&dsl, None, &mut second).expect("rendered DSL parses");
     assert_eq!(first, second, "IR must survive TOML → DSL → IR");
 }

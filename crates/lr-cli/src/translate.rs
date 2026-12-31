@@ -4373,9 +4373,13 @@ fn peer_label(peer: &PeerOut) -> String {
 
 /// Build the daemon IR from a converted config: every mapped source
 /// field lands in one [`DaemonConfig`]. The IR is built on
-/// [`DaemonConfig::default`] — the same base `config_dsl::to_dsl`
-/// diffs against — so the rendered DSL carries exactly the mapping,
-/// nothing inherited.
+/// [`DaemonConfig::with_defaults`] — the same defaults the daemon
+/// seeds its own parse with and the same base `config_dsl::to_dsl`
+/// diffs against — so the rendered DSL carries exactly the mapping:
+/// a source knob the converter leaves unset renders to nothing (the
+/// daemon's shipped default stands, as it did before), while an
+/// explicit off/zero posture the source carries renders as the key
+/// that says so, instead of falling back to the shipped default.
 ///
 /// Returns the IR plus every unmapped note (source lines with no lr
 /// equivalent, failed filter translations, `lr:` directives that do
@@ -4389,7 +4393,7 @@ fn peer_label(peer: &PeerOut) -> String {
 /// rendered config would have produced under the daemon's loader,
 /// instead of silently running with a substituted default.
 fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), String> {
-    let mut cfg = DaemonConfig::default();
+    let mut cfg = DaemonConfig::with_defaults();
     let mut notes: Vec<String> = Vec::new();
 
     // Static bgp globals first; `lr:` directives apply after them so a

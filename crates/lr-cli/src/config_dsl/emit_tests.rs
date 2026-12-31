@@ -3,12 +3,16 @@ use crate::config_dsl::parse_dsl_text;
 use crate::daemon_config::parse_toml_subset;
 
 /// The round-trip property: parse TOML, render `.lr`, parse the
-/// `.lr`, compare IRs byte-for-byte (`PartialEq`).
+/// `.lr`, compare IRs byte-for-byte (`PartialEq`). Both parses seed
+/// with `with_defaults()` — the same defaults the daemon and
+/// `config to-dsl` seed with — and `to_dsl` diffs against the same
+/// baseline, so an explicit off/zero posture survives the trip
+/// instead of collapsing into the shipped default.
 fn round_trip(toml: &str) -> (DaemonConfig, DaemonConfig) {
-    let mut first = DaemonConfig::default();
+    let mut first = DaemonConfig::with_defaults();
     parse_toml_subset(toml, &mut first).expect("toml parses");
     let dsl = to_dsl(&first).expect("converts");
-    let mut second = DaemonConfig::default();
+    let mut second = DaemonConfig::with_defaults();
     parse_dsl_text(&dsl, None, &mut second).expect("dsl parses");
     (first, second)
 }
@@ -77,7 +81,7 @@ fn round_trips_the_shipped_template() {
 
 #[test]
 fn refuses_configs_with_parse_warnings() {
-    let mut cfg = DaemonConfig::default();
+    let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset("[mystery]\nx = 1\n", &mut cfg).unwrap();
     let err = to_dsl(&cfg).unwrap_err();
     assert!(err.contains("refusing to convert"), "{err}");
@@ -85,7 +89,7 @@ fn refuses_configs_with_parse_warnings() {
 
 #[test]
 fn refuses_filters_with_descriptions() {
-    let mut cfg = DaemonConfig::default();
+    let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
         "[[filter]]\nname = \"f\"\nbody = \"accept;\"\ndescription = \"why\"\n",
         &mut cfg,
@@ -301,4 +305,73 @@ permit = true
     let (first, second) = round_trip(toml);
     assert_eq!(first, second);
     assert_eq!(first.route_maps[0].set_tag, Some(42));
+}
+
+/// An explicit off/zero posture survives the migration. The emitter
+/// diffs against `DaemonConfig::with_defaults()` — the same defaults
+/// the daemon seeds its own parse with — so a key the TOML file sets
+/// to the value the *derived* zero default happens to hold (hold
+/// time 0, graceful shutdown off, an SPF hold of 0, …) is emitted as
+/// the key that says so. Diffing against the derived zeros instead
+/// made the migration silently revert every one of these postures to
+/// the shipped default: the round-trip IR test stayed green because
+/// both of its parses shared the wrong seed, while the daemon read
+/// the emitted file with the shipped one. This test pins both the
+/// emitted lines (the part the IR equality cannot see) and the IR.
+#[test]
+fn round_trips_explicit_off_and_zero_postures() {
+    let toml = r#"
+[bgp]
+local_as = 64512
+router_id = "10.0.0.1"
+hold_time = 0
+max_prefix_threshold = 0
+graceful_shutdown = false
+bestpath_compare_routerid = false
+prefer_externals = false
+compare_igp_metric = false
+prefer_next_hop_self = false
+default_ipv4_unicast = false
+[ospf]
+spf_hold_ms = 0
+[babel]
+split_unicast_multicast = false
+[ldp]
+prefer_ipv6 = false
+transit_allocation = false
+"#;
+    let (first, second) = round_trip(toml);
+    assert_eq!(first, second);
+    // The postures the daemon would otherwise re-default.
+    assert_eq!(first.hold_time, 0);
+    assert!(!first.graceful_shutdown);
+    assert!(!first.bestpath_compare_routerid);
+    assert!(!first.prefer_externals);
+    assert!(!first.compare_igp_metric);
+    assert!(!first.prefer_next_hop_self);
+    assert!(!first.default_ipv4_unicast);
+    assert_eq!(first.max_prefix_threshold, 0);
+    assert_eq!(first.ospf_spf_hold_ms, 0);
+    assert!(!first.babel_split_unicast_multicast);
+    assert!(!first.ldp_prefer_ipv6);
+    assert!(!first.ldp_transit_allocation);
+    // The emitted DSL names each off/zero key: the artifact carries
+    // the posture, not just the in-memory IR.
+    let dsl = to_dsl(&first).expect("converts");
+    for line in [
+        "hold_time 0;",
+        "max_prefix_threshold 0;",
+        "graceful_shutdown false;",
+        "bestpath_compare_routerid false;",
+        "prefer_externals false;",
+        "compare_igp_metric false;",
+        "prefer_next_hop_self false;",
+        "default_ipv4_unicast false;",
+        "spf_hold_ms 0;",
+        "split_unicast_multicast false;",
+        "prefer_ipv6 false;",
+        "transit_allocation false;",
+    ] {
+        assert!(dsl.contains(line), "missing {line} in:\n{dsl}");
+    }
 }
