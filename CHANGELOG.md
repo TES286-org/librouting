@@ -734,6 +734,28 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **OSPF natural age-out flushes (RFC 2328 §14).** An LSA whose age
+  reaches MaxAge now leaves the router as a flooded MaxAge instance —
+  age rewritten to 3600, sequence number and checksum left alone
+  (§14.1) — riding the regular flood path with its retransmission
+  lists. The silent removal let a missed expiry re-introduce the
+  expired instance through a neighbour's late retransmission, whose
+  sequence number would compare as new again.
+- **OSPF Exchange-phase newer-LSA reliability (RFC 2328 §13.3
+  step 1(d)).** The newer instance a Database Description page's older
+  header provokes is now recorded on the neighbour's Link state
+  retransmission list, so a dropped LS-Update (or dropped LS-Ack)
+  retransmits at `RxmtInterval` instead of healing only through the
+  30-minute refresh ladder. The `ExchangeStep` gained a `flooded` field
+  that separates these floods from LS-Request replies (§10.7 keeps
+  those off the list), and the C ABI step struct gained the matching
+  `out_flooded_lsas` array.
+- **OSPF SPF equal-cost inheritance.** A vertex deeper than an
+  equal-cost parent inherits the parent's full next-hop set instead of
+  its first entry, so an equal-cost path found at one depth keeps every
+  first hop it discovered for all deeper vertices (RFC 2328 §16.1 (4),
+  RFC 5340 §4.8) — both the v2 and v3 calculations truncated the set at
+  depth 3 and deeper, silently dropping equal-cost members from the FIB.
 - **LDP error model (RFC 5036 §3.4.1, §3.5.1.2.1, §3.5.11.1).** A
   message carrying a U=0 unknown TLV now answers with an Unknown TLV
   notification and the message is ignored instead of being processed;

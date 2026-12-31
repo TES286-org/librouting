@@ -1,6 +1,7 @@
 #![allow(unused_unsafe)]
 
 use lr_ospf::exchange::{DbExchange, ExchangeStep, Phase};
+use lr_ospf::lsa::Lsa;
 use lr_ospf::packet::{OspfBody, OspfPacket, OspfVersion};
 use lr_ospf::{codec::OspfCodec, lsdb::Lsdb};
 
@@ -404,6 +405,14 @@ pub struct lr_ospf_exchange_step_t {
     pub out_lsas: *mut lr_ospf_lsa_box_t,
     pub out_lsa_count: usize,
     pub newly_full: u8,
+    /// LSAs the step transmitted as reliable floods — the caller must
+    /// record each on the neighbor's Link state retransmission list
+    /// (RFC 2328 §13.3 step 1(d); the list the `lr_ospf_retransmit_*`
+    /// functions drive). Distinct from `out_lsas`, the LSAs the step
+    /// *received* for install and flood. LS-Request replies never
+    /// appear here (§10.7 keeps them off the retransmission list).
+    pub out_flooded_lsas: *mut lr_ospf_lsa_box_t,
+    pub out_flooded_lsa_count: usize,
 }
 
 impl Default for lr_ospf_exchange_step_t {
@@ -414,12 +423,46 @@ impl Default for lr_ospf_exchange_step_t {
             out_lsas: std::ptr::null_mut(),
             out_lsa_count: 0,
             newly_full: 0,
+            out_flooded_lsas: std::ptr::null_mut(),
+            out_flooded_lsa_count: 0,
         }
     }
 }
 
 fn box_packet(p: OspfPacket) -> lr_ospf_packet_t {
     Box::into_raw(Box::new(p)) as lr_ospf_packet_t
+}
+
+/// Box `lsas` into a freshly allocated `lr_ospf_lsa_box_t` array the
+/// step's free path releases. `flooded` selects the target slot: the
+/// received LSAs (`out_lsas`) or the reliable-flood LSAs the caller
+/// must record on a retransmission list (`out_flooded_lsas`).
+fn pack_lsa_array(
+    lsas: Vec<Lsa>,
+    out: &mut lr_ospf_exchange_step_t,
+    flooded: bool,
+) -> Result<(), ()> {
+    if lsas.is_empty() {
+        return Ok(());
+    }
+    let n = lsas.len();
+    let layout = std::alloc::Layout::array::<lr_ospf_lsa_box_t>(n).map_err(|_| ())?;
+    let arr = unsafe { std::alloc::alloc_zeroed(layout) as *mut lr_ospf_lsa_box_t };
+    if arr.is_null() {
+        return Err(());
+    }
+    for (i, lsa) in lsas.into_iter().enumerate() {
+        let h = Box::into_raw(Box::new(lsa)) as lr_ospf_lsa_box_t;
+        unsafe { *arr.add(i) = h };
+    }
+    if flooded {
+        out.out_flooded_lsas = arr;
+        out.out_flooded_lsa_count = n;
+    } else {
+        out.out_lsas = arr;
+        out.out_lsa_count = n;
+    }
+    Ok(())
 }
 
 fn pack_step(step: ExchangeStep) -> Result<lr_ospf_exchange_step_t, ()> {
@@ -440,32 +483,42 @@ fn pack_step(step: ExchangeStep) -> Result<lr_ospf_exchange_step_t, ()> {
         out.out_packets = arr;
         out.out_packet_count = n;
     }
-    if !step.lsas.is_empty() {
-        let n = step.lsas.len();
-        let layout = std::alloc::Layout::array::<lr_ospf_lsa_box_t>(n).map_err(|_| {
-            if !out.out_packets.is_null() {
-                unsafe {
-                    lr_ospf_db_exchange_packet_array_free(out.out_packets, out.out_packet_count);
-                }
-            }
-        })?;
-        let arr = unsafe { std::alloc::alloc_zeroed(layout) as *mut lr_ospf_lsa_box_t };
-        if arr.is_null() {
-            if !out.out_packets.is_null() {
-                unsafe {
-                    lr_ospf_db_exchange_packet_array_free(out.out_packets, out.out_packet_count);
-                }
-            }
-            return Err(());
+    if pack_lsa_array(step.lsas, &mut out, false).is_err()
+        || pack_lsa_array(step.flooded, &mut out, true).is_err()
+    {
+        // A half-packed step must never reach the caller: release
+        // whatever was already boxed before reporting the failure.
+        unsafe {
+            release_step_arrays(&mut out);
         }
-        for (i, lsa) in step.lsas.into_iter().enumerate() {
-            let h = Box::into_raw(Box::new(lsa)) as lr_ospf_lsa_box_t;
-            unsafe { *arr.add(i) = h };
-        }
-        out.out_lsas = arr;
-        out.out_lsa_count = n;
+        return Err(());
     }
     Ok(out)
+}
+
+/// Release every array a step owns and reset the counts — the shared
+/// body of [`lr_ospf_db_exchange_step_free`] and `pack_step`'s
+/// failure path. The struct itself is left to the caller.
+unsafe fn release_step_arrays(s: &mut lr_ospf_exchange_step_t) {
+    if !s.out_packets.is_null() && s.out_packet_count > 0 {
+        unsafe {
+            lr_ospf_db_exchange_packet_array_free(s.out_packets, s.out_packet_count);
+        }
+    }
+    s.out_packets = std::ptr::null_mut();
+    s.out_packet_count = 0;
+    for (arr, count) in [
+        (&mut s.out_lsas, &mut s.out_lsa_count),
+        (&mut s.out_flooded_lsas, &mut s.out_flooded_lsa_count),
+    ] {
+        if !arr.is_null() && *count > 0 {
+            unsafe {
+                crate::ospf_lsdb::lr_ospf_lsa_array_free(*arr, *count);
+            }
+        }
+        *arr = std::ptr::null_mut();
+        *count = 0;
+    }
 }
 
 unsafe fn decode_packet_v2(data: *const u8, len: usize) -> Result<Option<OspfPacket>, ()> {
@@ -689,20 +742,7 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_step_free(step: *mut lr_ospf_exchan
                 return;
             }
             let s = unsafe { &mut *step };
-            if !s.out_packets.is_null() && s.out_packet_count > 0 {
-                unsafe {
-                    lr_ospf_db_exchange_packet_array_free(s.out_packets, s.out_packet_count);
-                }
-                s.out_packets = std::ptr::null_mut();
-                s.out_packet_count = 0;
-            }
-            if !s.out_lsas.is_null() && s.out_lsa_count > 0 {
-                unsafe {
-                    crate::ospf_lsdb::lr_ospf_lsa_array_free(s.out_lsas, s.out_lsa_count);
-                }
-                s.out_lsas = std::ptr::null_mut();
-                s.out_lsa_count = 0;
-            }
+            unsafe { release_step_arrays(s) };
             s.newly_full = 0;
         },
         (),
@@ -718,6 +758,7 @@ fn set_alloc_failure() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lr_ospf::lsa::LsaHeader;
 
     #[test]
     fn ffi_db_exchange_new_and_phase() {
@@ -797,6 +838,172 @@ mod tests {
         // Free the retransmitted packet array.
         unsafe { lr_ospf_db_exchange_packet_array_free(packets, count) };
         unsafe { lr_ospf_db_exchange_free(e) };
+    }
+
+    /// RFC 2328 §13.3 step 1(d) at the C ABI: the Exchange-phase
+    /// newer-instance answer reaches the caller through the step's
+    /// `out_flooded_lsas` array (what the caller must record on its
+    /// retransmission list), while the LS-Request reply path reports
+    /// none (§10.7). The step's free path must release the new array.
+    #[test]
+    fn ffi_db_exchange_on_db_desc_reports_the_newer_lsa_flood() {
+        let us_rid = 0x0a00_0001;
+        let peer_rid = 0x0a00_0002; // higher router-id → peer is master
+        let x_rid = 0x0a00_0003;
+
+        let e = lr_ospf_db_exchange_new(us_rid, 0, 1500);
+        let nbr = crate::ospf_neighbor::lr_ospf_neighbor_new(peer_rid);
+        let lsdb = crate::ospf_lsdb::lr_ospf_lsdb_new();
+
+        // Our LSDB holds X's Router-LSA at 0x80000002; the peer's page
+        // below lists the older 0x80000001.
+        let mut ours_x = Lsa {
+            header: LsaHeader {
+                ls_age: 0,
+                options: 0x02,
+                ls_type: 1,
+                link_state_id: x_rid,
+                advertising_router: x_rid,
+                ls_sequence_number: 0x8000_0002,
+                ls_checksum: 0,
+                length: 0,
+            },
+            body: vec![0, 0, 0, 0],
+        };
+        ours_x.finalize();
+        unsafe {
+            crate::ospf_lsdb::borrow_lsdb_mut(lsdb)
+                .expect("lsdb handle")
+                .install(ours_x.clone(), 0);
+        }
+
+        // Encode one v2 DBD packet as bytes (checksum finalized the
+        // way the egress path does — the receive decoder checks it).
+        let dbd_bytes = |flags: u8, seq: u32, headers: Vec<LsaHeader>| -> Vec<u8> {
+            let packet = OspfPacket {
+                header: lr_ospf::packet::OspfHeader {
+                    version: 2,
+                    kind: lr_ospf::packet::OspfPacketType::DatabaseDescription as u8,
+                    length: 0,
+                    router_id: peer_rid,
+                    area_id: 0,
+                    checksum: 0,
+                    au_type_or_instance: 0,
+                    auth_data: 0,
+                },
+                body: OspfBody::DbDesc(lr_ospf::packet::DbDescBody {
+                    mtu: 1500,
+                    options: 0x02,
+                    flags,
+                    dd_seq: seq,
+                    lsa_headers: headers,
+                }),
+            };
+            let mut bytes = OspfCodec::v2().encode_vec(&packet).expect("encode DBD");
+            lr_ospf::origination::finalize_v2_stream(&mut bytes);
+            bytes
+        };
+        let run_step = |data: &[u8], now_ms: u64| -> lr_ospf_exchange_step_t {
+            let mut step = lr_ospf_exchange_step_t::default();
+            let rc = unsafe {
+                lr_ospf_db_exchange_on_db_desc_packet(
+                    e,
+                    nbr,
+                    lsdb,
+                    data.as_ptr(),
+                    data.len(),
+                    now_ms,
+                    &raw mut step,
+                )
+            };
+            assert_eq!(rc, 0, "on_db_desc_packet succeeds");
+            step
+        };
+
+        // Negotiation: the peer's initial DBD makes us the slave.
+        let init_seq = 0x3000_0000;
+        let init_flags =
+            lr_ospf::exchange::DD_I | lr_ospf::exchange::DD_M | lr_ospf::exchange::DD_MS;
+        let mut step = run_step(&dbd_bytes(init_flags, init_seq, vec![]), 1_000);
+        assert_eq!(step.out_flooded_lsa_count, 0);
+        assert_eq!(step.out_packet_count, 1, "the slave answer DBD");
+        unsafe { lr_ospf_db_exchange_step_free(&raw mut step) };
+
+        // The master's page lists the older X — the answer's newer
+        // instance is reported as a flood the caller must record.
+        let older_x = LsaHeader {
+            ls_age: 0,
+            options: 0x02,
+            ls_type: 1,
+            link_state_id: x_rid,
+            advertising_router: x_rid,
+            ls_sequence_number: 0x8000_0001,
+            ls_checksum: 0,
+            length: 0,
+        };
+        let mut step = run_step(
+            &dbd_bytes(lr_ospf::exchange::DD_MS, init_seq + 1, vec![older_x]),
+            2_000,
+        );
+        assert_eq!(step.out_flooded_lsa_count, 1, "one reported flood");
+        let flooded = unsafe {
+            let boxed = *step.out_flooded_lsas.add(0);
+            &*(boxed as *const Lsa)
+        };
+        assert_eq!(flooded.header.ls_sequence_number, 0x8000_0002);
+        assert_eq!(flooded.header, ours_x.header);
+        unsafe { lr_ospf_db_exchange_step_free(&raw mut step) };
+
+        // The LS-Request reply path never reports floods (§10.7): the
+        // peer asks for our X, we answer, the flooded array is empty.
+        // (The router reached Loading after the page above: our
+        // database had nothing to request.)
+        let lsreq_bytes = {
+            let packet = OspfPacket {
+                header: lr_ospf::packet::OspfHeader {
+                    version: 2,
+                    kind: lr_ospf::packet::OspfPacketType::LinkStateRequest as u8,
+                    length: 0,
+                    router_id: peer_rid,
+                    area_id: 0,
+                    checksum: 0,
+                    au_type_or_instance: 0,
+                    auth_data: 0,
+                },
+                body: OspfBody::LsRequest(lr_ospf::packet::LsRequestBody {
+                    entries: vec![lr_ospf::packet::LsRequestEntry {
+                        ls_type: 1,
+                        ls_id: x_rid,
+                        adv_router: x_rid,
+                    }],
+                }),
+            };
+            let mut bytes = OspfCodec::v2().encode_vec(&packet).expect("encode LSR");
+            lr_ospf::origination::finalize_v2_stream(&mut bytes);
+            bytes
+        };
+        let mut step = lr_ospf_exchange_step_t::default();
+        let rc = unsafe {
+            lr_ospf_db_exchange_on_ls_request_packet(
+                e,
+                nbr,
+                lsdb,
+                lsreq_bytes.as_ptr(),
+                lsreq_bytes.len(),
+                3_000,
+                &raw mut step,
+            )
+        };
+        assert_eq!(rc, 0);
+        assert_eq!(step.out_packet_count, 1, "the reply LS-Update");
+        assert_eq!(step.out_flooded_lsa_count, 0, "no flood to record");
+        unsafe { lr_ospf_db_exchange_step_free(&raw mut step) };
+
+        unsafe {
+            lr_ospf_db_exchange_free(e);
+            crate::ospf_neighbor::lr_ospf_neighbor_free(nbr);
+            crate::ospf_lsdb::lr_ospf_lsdb_free(lsdb);
+        }
     }
 
     #[test]

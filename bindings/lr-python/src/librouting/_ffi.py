@@ -2437,6 +2437,8 @@ typedef struct lr_ospf_exchange_step_t {
     lr_ospf_lsa_box_t * out_lsas;
     uintptr_t out_lsa_count;
     uint8_t newly_full;
+    lr_ospf_lsa_box_t * out_flooded_lsas;
+    uintptr_t out_flooded_lsa_count;
 } lr_ospf_exchange_step_t;
 typedef struct lr_ospf_nssa_calc_opts_t {
     uint8_t border_router;

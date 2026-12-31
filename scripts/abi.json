@@ -41772,6 +41772,16 @@
           "name": "newly_full",
           "type": "uint8_t",
           "array": null
+        },
+        {
+          "name": "out_flooded_lsas",
+          "type": "lr_ospf_lsa_box_t *",
+          "array": null
+        },
+        {
+          "name": "out_flooded_lsa_count",
+          "type": "uintptr_t",
+          "array": null
         }
       ]
     },

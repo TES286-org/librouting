@@ -32,8 +32,9 @@ queues missing and newer LSAs, and requests them in Loading until the
 adjacency reaches Full. Sequence mismatches restart the negotiation
 (§10.9); duplicates are answered per §10.6; pending DBDs and LS-Requests
 retransmit on RxmtInterval from `tick()`. LSA refresh at 1800 s and
-MaxAge removal at 3600 s are also `tick()` work (§14), so an embedder
-that stops ticking stops aging. Received LSAs carrying the DoNotAge bit
+the MaxAge flush at 3600 s are also `tick()` work (§14) — an expired
+LSA leaves as a flooded MaxAge instance, not a silent removal, so an
+embedder that stops ticking stops aging. Received LSAs carrying the DoNotAge bit
 in the LS age field (RFC 1793 §2.2) stay in the database unaged —
 never refreshed, never aged out locally — and still leave through a
 received MaxAge instance; the accessors `LsaHeader::do_not_age()` and
@@ -43,7 +44,10 @@ The exchange driver is public for embedders that own their transport:
 `DbExchange::new(router_id, area_id, iface_mtu)`, then
 `on_ls_update(&lsas, &mut neighbor) -> ExchangeStep` with `poll(now_ms)`
 returning the packets to transmit. An `ExchangeStep` carries `outbound`
-packets, the arrived `lsas` to install and flood, and `newly_full`;
+packets, the arrived `lsas` to install and flood, `newly_full`, and the
+`flooded` LSAs the step transmitted as reliable floods — the caller
+records each on the neighbour's retransmission list (RFC 2328 §13.3
+step 1(d); LS-Request replies never appear there, §10.7);
 `phase()` and `is_full()` report the negotiation state. Every Loading
 phase packet is bounded by the MTU passed at construction: LS-Requests
 carry at most one page of the request queue per packet (the page in

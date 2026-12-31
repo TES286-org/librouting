@@ -4277,6 +4277,16 @@ typedef struct lr_ospf_exchange_step_t {
   lr_ospf_lsa_box_t *out_lsas;
   uintptr_t out_lsa_count;
   uint8_t newly_full;
+  /**
+   * LSAs the step transmitted as reliable floods — the caller must
+   * record each on the neighbor's Link state retransmission list
+   * (RFC 2328 §13.3 step 1(d); the list the `lr_ospf_retransmit_*`
+   * functions drive). Distinct from `out_lsas`, the LSAs the step
+   * *received* for install and flood. LS-Request replies never
+   * appear here (§10.7 keeps them off the retransmission list).
+   */
+  lr_ospf_lsa_box_t *out_flooded_lsas;
+  uintptr_t out_flooded_lsa_count;
 } lr_ospf_exchange_step_t;
 
 /**
@@ -16485,8 +16495,9 @@ int32_t lr_ospf_lsdb_refresh_due(lr_ospf_lsdb_t r,
 /**
  * Ages out LSAs that have reached `MaxAge` (RFC 2328 §14 — MaxAge
  * is 3600 seconds). Returns the LSAs that were purged from the
- * LSDB; the embedder re-floods them as MaxAge LSAs to flush them
- * from neighbors' LSDBs.
+ * LSDB, each already rewritten to the MaxAge instance (age 3600,
+ * sequence number and checksum untouched, §14.1); the embedder
+ * re-floods them as-is to flush them from neighbors' LSDBs.
  *
  * Writes a freshly-allocated `lr_ospf_lsa_box_t*` array to `*out`
  * and the count to `*out_count`. The caller owns the array and each
