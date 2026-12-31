@@ -1304,15 +1304,22 @@ pub(crate) fn write_mrt_rib_dump(
         asn: lr_core::addr::Asn(0),
     });
     // One peer per BGP session that contributed at least one route.
+    // The membership set is built in one pass over the table; the
+    // per-summary `.any()` scan it replaces walked the whole table
+    // once per session — O(sessions × routes) over a full Internet
+    // table.
+    let mut contributed: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    for r in routes {
+        if r.protocol == Protocol::Bgp {
+            contributed.insert(r.origin.peer);
+        }
+    }
     let mut session_peer: std::collections::BTreeMap<u64, u16> = std::collections::BTreeMap::new();
     for s in summaries {
         if s.kind != "bgp" {
             continue;
         }
-        if !routes
-            .iter()
-            .any(|r| r.origin.peer == s.handle.0 && r.protocol == Protocol::Bgp)
-        {
+        if !contributed.contains(&s.handle.0) {
             continue;
         }
         let index = dump.add_peer(PeerEntry {

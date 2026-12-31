@@ -769,7 +769,9 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
                 // session summaries stay on the router read lock.
                 let (routes, summaries) = {
                     let summaries = deps.router.read().unwrap().session_summaries();
-                    (deps.rib.iter_paths().collect::<Vec<_>>(), summaries)
+                    // The owned snapshot itself — see the Unix side's
+                    // note on `iter_paths().collect()`.
+                    (deps.rib.snapshot_paths(), summaries)
                 };
                 let records = crate::write_mrt_rib_dump(&routes, &summaries, router_id, path);
                 match records {

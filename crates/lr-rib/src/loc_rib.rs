@@ -748,7 +748,14 @@ impl LocRib {
             .collect()
     }
 
-    fn snapshot_paths(&self) -> Vec<Route> {
+    /// The owned whole-table path snapshot behind [`iter_paths`]:
+    /// every path as a `Route` value, families in [`NlriFamily`]
+    /// order and keys in [`RouteKey`] order within each. Public for
+    /// the operators' whole-table consumers (the runtime API's
+    /// `routes` / `mrt` dumps) that want the snapshot exactly once —
+    /// `iter_paths().collect()` would allocate a second full-table
+    /// `Vec` on top of this one.
+    pub fn snapshot_paths(&self) -> Vec<Route> {
         self.family_arcs()
             .into_iter()
             .flat_map(|(_, shard)| {

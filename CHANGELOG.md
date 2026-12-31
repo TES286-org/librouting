@@ -755,6 +755,15 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Operator whole-table dumps stop re-walking the table per session.**
+  The `mrt <path>` runtime-API command built the peer index with one
+  full-table scan per BGP session — O(sessions × routes) over a full
+  Internet table before a single record was written. One pass now
+  builds the set of contributing sessions, and the `routes` reply
+  streams the snapshot iterator instead of collecting it: both
+  operator paths hold exactly the one path snapshot `LocRib` hands
+  out (`snapshot_paths`), where `iter_paths().collect()` allocated a
+  second full-table `Vec` on top of it.
 - **Dual-stack listeners authenticate their IPv4 peers (RFC 2385).**
   `tcp_auth::arm_listener` installed only the listener's own-family
   wildcard MD5 key. The kernel matches MD5 keys by the connection's
