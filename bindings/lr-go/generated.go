@@ -4062,7 +4062,7 @@ func (x *BgpPeer) ExtendedNextHopFor(nlri_afi uint16, nlri_safi uint8, nexthop_a
 
 func (x *BgpPeer) NegotiatedGracefulRestartTime() (int32, error) {
 	rc := C.lr_bgp_peer_negotiated_graceful_restart_time(x.ptr)
-	if rc < 0 {
+	if rc < -1 {
 		return 0, fmt.Errorf("lr_bgp_peer_negotiated_graceful_restart_time: %s", LastError())
 	}
 	return int32(rc), nil
@@ -6634,7 +6634,7 @@ func (x *Route) BestPathCompareMultipath(b *Route, cfg C.lr_best_path_config_t) 
 
 func (x *Route) BestPathCompareOut(b *Route, cfg C.lr_best_path_config_t, out *C.int32_t) (int32, error) {
 	rc := C.lr_best_path_compare_out(x.ptr, b.ptr, cfg, out)
-	if rc < -1 {
+	if rc < 0 {
 		return 0, fmt.Errorf("lr_best_path_compare_out: %s", LastError())
 	}
 	return int32(rc), nil
@@ -6642,7 +6642,7 @@ func (x *Route) BestPathCompareOut(b *Route, cfg C.lr_best_path_config_t, out *C
 
 func (x *Route) BestPathCompareMultipathOut(b *Route, cfg C.lr_best_path_config_t, out *C.int32_t) (int32, error) {
 	rc := C.lr_best_path_compare_multipath_out(x.ptr, b.ptr, cfg, out)
-	if rc < -1 {
+	if rc < 0 {
 		return 0, fmt.Errorf("lr_best_path_compare_multipath_out: %s", LastError())
 	}
 	return int32(rc), nil

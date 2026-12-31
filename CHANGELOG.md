@@ -785,6 +785,29 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **The bindings return the C ABI's sentinel answers instead of
+  raising on them.** The generated Go and Python wrappers turned every
+  negative `int32` into an error, so an ordering comparator's -1
+  ("first operand preferred", `lr_best_path_compare`,
+  `lr_best_path_compare_multipath`, `lr_ldp_compare_transport_addrs`,
+  `lr_route_selector_compare`) and
+  `lr_bgp_peer_negotiated_graceful_restart_time`'s -1 ("the peer did
+  not advertise the GR capability", RFC 4724 section 4) surfaced as
+  failures with an empty message. Both generators carry a per-entry
+  sentinel-floor table now; the status-only `*_out` comparators keep
+  their whole negative range as errors - the previous Go heuristic
+  (a "compare" substring) also lumped those in, so a NULL-handle -1
+  sailed through as a result.
+- **Python exposes the best-path comparison entry points.** The
+  generator's owner heuristic filed `lr_best_path_compare*` and
+  `lr_route_selector_compare` as methods of the hand-written `Route`
+  class, and methods of hand-written classes are dropped - the
+  comparison family had no Python wrapper at all (Go and C++ had all
+  of them). The two-route operations render at module level now.
+- **The generator test runners execute the tests defined after their
+  main loop.** Both `gen_go_test.py` and `gen_python_test.py` placed
+  the `__main__` block before later-added tests, so those never ran;
+  the block moved to the end of each file and every test passes.
 - **STATUS.md's pending CI-gate bullets state the gate, not the
   build colour of the day.** Each bullet claimed "the cross-build job
   is green on `main`" - a statement that rots with every push; the

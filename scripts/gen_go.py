@@ -114,6 +114,31 @@ BORROWED_RETURNS: dict[str, str] = {
 }
 
 
+# int32 entry points whose negative range carries a legitimate
+# non-error result, mapped to the lowest legitimate value. The
+# ordering comparators return -1 for "first operand preferred" (0
+# tie, 1 second preferred) with LR_ERR_NULL=-1 deliberately never
+# returned by them - a NULL handle maps to LR_ERR_INVALID_HANDLE(-2)
+# or is refused by the caller - so only values below -1 are error
+# codes. The hand-written BestPathCompare / RouteSelector.Compare
+# wrappers use the same rc < -1 guard.
+# lr_bgp_peer_negotiated_graceful_restart_time answers -1 when the
+# peer did not advertise the GR capability (RFC 4724 section 4) - a
+# state, not a failure. The *_out compare variants are NOT here:
+# they report the status alone (0 success, LR_ERR_NULL on a NULL
+# handle or out pointer) with the ordering written to *out, so their
+# whole negative range is errors - the previous "compare" substring
+# heuristic lumped them in there and a NULL-handle -1 sailed through
+# as a result.
+INT32_SENTINEL_FLOORS: dict[str, int] = {
+    "lr_best_path_compare": -1,
+    "lr_best_path_compare_multipath": -1,
+    "lr_bgp_peer_negotiated_graceful_restart_time": -1,
+    "lr_ldp_compare_transport_addrs": -1,
+    "lr_route_selector_compare": -1,
+}
+
+
 def _raw_local(param_name: str) -> str:
     """The local variable holding a consumed handle's raw pointer."""
     return "raw" + "".join(p[:1].upper() + p[1:] for p in param_name.split("_") if p)
@@ -500,7 +525,7 @@ def render_method_body(name: str, ret: str, call_args: list[str],
     if ret == "void":
         return _after_call(f"\t{call}" + (f"\n{detach_on_success}" if detach_on_success else ""))
     if ret == "int32_t":
-        if "compare" in name:
+        if name in INT32_SENTINEL_FLOORS:
             # Ordering comparison (-1 = first operand preferred, 0 =
             # tie, 1 = second preferred): -1 is a legitimate result,
             # only values below -1 are error codes. The hand-written

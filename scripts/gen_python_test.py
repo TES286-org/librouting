@@ -222,22 +222,6 @@ def test_class_free_resolves_the_alias_handle():
     assert "_lib.lr_ospf_external_route_vec_free" not in text, text
 
 
-if __name__ == "__main__":
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
-    passed = 0
-    failed = 0
-    for t in tests:
-        try:
-            t()
-            print(f"PASS: {t.__name__}")
-            passed += 1
-        except AssertionError as e:
-            print(f"FAIL: {t.__name__}: {e}")
-            failed += 1
-    print(f"\n{passed} passed, {failed} failed")
-    sys.exit(1 if failed else 0)
-
-
 def test_every_session_config_chainer_is_registered_borrowed():
     """Invariant stronger than the render check: EVERY
     `lr_session_config_with_*` entry point in the ABI is a
@@ -254,3 +238,63 @@ def test_every_session_config_chainer_is_registered_borrowed():
     }
     missing = chainers - set(m.BORROWED_RETURNS)
     assert not missing, f"unregistered same-handle chainers: {sorted(missing)}"
+
+
+def test_sentinel_floors_name_real_int32_symbols():
+    abi = json.loads(m.ABI.read_text(encoding="utf-8"))
+    by_name = {f["name"]: f for f in abi["functions"]}
+    for entry, floor in m.INT32_SENTINEL_FLOORS.items():
+        assert entry in by_name, (
+            f"INT32_SENTINEL_FLOORS names unknown symbol {entry}")
+        assert by_name[entry]["return_type"] == "int32_t", (
+            f"{entry} must return int32_t for a floor to apply")
+
+
+def test_two_route_operations_name_real_symbols():
+    abi = json.loads(m.ABI.read_text(encoding="utf-8"))
+    names = {f["name"] for f in abi["functions"]}
+    for entry in m.TWO_ROUTE_OPERATIONS:
+        assert entry in names, (
+            f"TWO_ROUTE_OPERATIONS names unknown symbol {entry}")
+
+
+def test_sentinel_floor_lands_in_the_rendered_guard():
+    """The floor must reach the emitted body: the GR time wrapper
+    returns the -1 sentinel instead of raising on it."""
+    abi = json.loads(m.ABI.read_text(encoding="utf-8"))
+    f = next(x for x in abi["functions"]
+             if x["name"] == "lr_bgp_peer_negotiated_graceful_restart_time")
+    body = m.render_method(f, None)
+    assert "if rc < -1:" in body, body
+
+
+def test_two_route_operations_render_as_module_functions():
+    """A hand-written class's tabled methods render at module level,
+    with the floor applied to the ordering comparators."""
+    abi = json.loads(m.ABI.read_text(encoding="utf-8"))
+    f = next(x for x in abi["functions"]
+             if x["name"] == "lr_best_path_compare")
+    body = m.render_method(f, None)
+    assert body.startswith("def best_path_compare(")
+    assert "if rc < -1:" in body, body
+    f = next(x for x in abi["functions"]
+             if x["name"] == "lr_best_path_compare_out")
+    body = m.render_method(f, None)
+    assert body.startswith("def best_path_compare_out(")
+    assert "if rc < 0:" in body, body
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    passed = 0
+    failed = 0
+    for t in tests:
+        try:
+            t()
+            print(f"PASS: {t.__name__}")
+            passed += 1
+        except AssertionError as e:
+            print(f"FAIL: {t.__name__}: {e}")
+            failed += 1
+    print(f"\n{passed} passed, {failed} failed")
+    sys.exit(1 if failed else 0)

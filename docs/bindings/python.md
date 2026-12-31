@@ -106,6 +106,19 @@ Two silent-success shapes to watch for, because they are not exceptions:
   route count. `RoaStore.validate` returns one of `ROA_VALID`,
   `ROA_NOT_FOUND` or `ROA_INVALID` and raises only on a genuine failure.
 
+A few entry points answer a negative value that is a result, not a
+failure - the generated wrappers of these return it instead of raising:
+the ordering comparators (`best_path_compare`,
+`best_path_compare_multipath`, `route_selector_compare`, and Go's
+`BestPathCompare` method family) answer -1 for "first operand
+preferred" with 0 for a tie and 1 for the reverse, and
+`BgpPeer.negotiated_graceful_restart_time` answers -1 when the peer did
+not advertise the graceful-restart capability (RFC 4724 section 4) - a
+state, not a failure. The status-only `*_out` variants of the
+comparators raise on every negative code and report the ordering
+through their out parameter, so callers that must tell a NULL-handle
+refusal from the -1 ordering use those.
+
 ## Resource management
 
 `Router` is a context manager: `__enter__` returns the router and

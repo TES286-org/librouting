@@ -95,6 +95,40 @@ BORROWED_RETURNS: dict[str, str] = {
 }
 
 
+# int32 entry points whose negative range carries a legitimate
+# non-error result, mapped to the lowest legitimate value: the
+# ordering comparators return -1 for "first operand preferred" (a NULL
+# handle maps to LR_ERR_INVALID_HANDLE(-2), never LR_ERR_NULL), and
+# lr_bgp_peer_negotiated_graceful_restart_time answers -1 when the
+# peer did not advertise the GR capability (RFC 4724 section 4) - a
+# state, not a failure. Every return at or above the floor passes
+# through; below it the wrapper raises. The *_out compare variants are
+# NOT here: they report the status alone (0 success, LR_ERR_NULL(-1)
+# on a NULL handle or out pointer) with the ordering written to *out,
+# so their whole negative range is errors.
+INT32_SENTINEL_FLOORS: dict[str, int] = {
+    "lr_best_path_compare": -1,
+    "lr_best_path_compare_multipath": -1,
+    "lr_bgp_peer_negotiated_graceful_restart_time": -1,
+    "lr_ldp_compare_transport_addrs": -1,
+    "lr_route_selector_compare": -1,
+}
+
+# C ABI entry points the by_handle owner heuristic files under
+# lr_route_t (the first parameter is a route handle) but that are not
+# methods of one route object - they relate two routes. The hand-written
+# Route class does not carry them, so a generated module-level wrapper
+# is the only Python surface they get; without this table they were
+# silently dropped from the module entirely.
+TWO_ROUTE_OPERATIONS = {
+    "lr_best_path_compare",
+    "lr_best_path_compare_multipath",
+    "lr_best_path_compare_out",
+    "lr_best_path_compare_multipath_out",
+    "lr_route_selector_compare",
+}
+
+
 def existing_python_cdef() -> str:
     text = FFI.read_text(encoding="utf-8")
     m = re.search(r'_HEADER\s*=\s*r"""(.*?)"""', text, re.DOTALL)
@@ -342,10 +376,11 @@ def render_method(f: dict, class_handle: str | None) -> str:
     elif ret in {"int32_t", "int64_t", "int16_t", "int8_t", "uint8_t",
                   "uint16_t", "uint32_t", "uint64_t", "uintptr_t"}:
         if ret == "int32_t":
+            floor = INT32_SENTINEL_FLOORS.get(name, 0)
             body_lines.append(f"    rc = {call_expr}")
             if detach_self:
                 body_lines.append(f"    self._ptr = ffi.NULL  # the C ABI consumed this handle")
-            body_lines.append(f"    if rc < 0:")
+            body_lines.append(f"    if rc < {floor}:")
             body_lines.append(f"        raise LrError(last_error())")
             if consumed_detach:
                 body_lines.extend(consumed_detach)
@@ -588,6 +623,17 @@ def render_generated_module(abi: dict, existing_classes: set[str]) -> str:
         if rendered:
             lines.append(rendered)
             n_classes += 1
+        else:
+            # A hand-written class: its by_handle methods are normally
+            # provided by the hand-written module with friendlier
+            # semantics, but the two-route operations have no such
+            # wrapper - emit them at module level so the entry points
+            # exist at all.
+            for f in methods:
+                if f["name"] in TWO_ROUTE_OPERATIONS:
+                    lines.append(render_method(f, None))
+                    lines.append("")
+                    n_free += 1
             n_methods += sum(1 for f in methods
                              if f["params"] and f["params"][0].get("type") == handle
                              and f["name"] != f"lr_{handle[3:-2]}_free"
