@@ -870,10 +870,21 @@ mod tests {
         };
         assert!(!support(false, Some("xterm-256color"), None));
         assert!(support(true, Some("xterm-256color"), None));
-        assert!(!support(true, Some("dumb"), None));
-        assert!(!support(true, None, None));
         assert!(support(true, Some("xterm"), Some("")));
         assert!(!support(true, Some("xterm-256color"), Some("1")));
+        // The TERM consultation is Unix-only (a Windows console does
+        // not carry TERM), so the unset/dumb answers are asserted on
+        // Unix where the check runs.
+        #[cfg(unix)]
+        {
+            assert!(!support(true, Some("dumb"), None));
+            assert!(!support(true, None, None));
+        }
+        #[cfg(not(unix))]
+        {
+            assert!(support(true, Some("dumb"), None));
+            assert!(support(true, None, None));
+        }
     }
 
     #[test]
