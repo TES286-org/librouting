@@ -2417,6 +2417,7 @@ impl DaemonConfig {
         self.finalize_exchange_plane()?;
         self.finalize_hold_time()?;
         self.finalize_next_hop_policy()?;
+        self.finalize_local_addresses()?;
         self.finalize_speaker_identity()?;
         self.finalize_mrt_feed()?;
         Ok(())
@@ -2515,6 +2516,53 @@ impl DaemonConfig {
                     "peer {label}: next_hop_self_force without next_hop_self has no effect; \
                      set next_hop_self too"
                 ));
+            }
+        }
+        Ok(())
+    }
+
+    /// The source-address keys (`bgp.local_address`,
+    /// `bgp.local_address_v6`, and both per-peer spellings) take an
+    /// address literal: a bare IP, a bracketed IPv6 with an optional
+    /// `%zone` or `:port`, or `host:port` whose host is a literal.
+    /// Every consumer reads exactly those forms — the dial-time bind
+    /// (`daemon_bgp::dial_local_address`) and the next-hop-self
+    /// egress source (`daemon_bgp::peer_local_address`) — so any
+    /// other value (a hostname, a typo'd address) made the key
+    /// silently inert: the session ran with no configured source and
+    /// the load produced no diagnostic. Fail the load at the source
+    /// instead, the posture the other address keys (`remote`,
+    /// `address`, the BFD endpoints) already take. A value of the
+    /// wrong family stays admissible: the dial path documents it as
+    /// ignored, and a dual-stack peer legitimately carries both
+    /// keys.
+    fn finalize_local_addresses(&mut self) -> Result<(), String> {
+        let shape = |key: &str, value: &str| {
+            format!(
+                "{key} '{value}': not an address literal (expected a bare IP, \
+                 [v6] with optional %zone or :port, or host:port with a literal host)"
+            )
+        };
+        for (key, value) in [
+            ("bgp.local_address", self.local_address.as_ref()),
+            ("bgp.local_address_v6", self.local_address_v6.as_ref()),
+        ] {
+            if let Some(v) = value {
+                if crate::resolve::transport_ip(v).is_none() {
+                    return Err(shape(key, v));
+                }
+            }
+        }
+        for peer in &self.peers {
+            for (key, value) in [
+                ("local_address", peer.local_address.as_ref()),
+                ("local_address_v6", peer.local_address_v6.as_ref()),
+            ] {
+                if let Some(v) = value {
+                    if crate::resolve::transport_ip(v).is_none() {
+                        return Err(format!("peer {}: {}", peer.label(), shape(key, v)));
+                    }
+                }
             }
         }
         Ok(())

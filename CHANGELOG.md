@@ -750,6 +750,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   template's `mrai_ms` was silently ignored by a peer extending it and
   the peer fell back to the global/role default. The key inherits like
   every other per-peer knob; a per-peer spelling still wins.
+- **`local_address` spellings fail closed.** The `bgp.local_address` /
+  `bgp.local_address_v6` keys (and both per-peer spellings) accepted any
+  string, and a value no consumer can parse (a hostname, a typo'd
+  address) made the key silently inert: the session ran with no
+  configured source address and the load produced no diagnostic.
+  `finalize` refuses such spellings with the key named — the posture
+  the other address keys (`remote`, `address`, the BFD endpoints)
+  already take. The v6 egress source accepts the same forms the dial
+  path reads (a bare literal, `[v6]`, `%zone`, `host:port`), and a
+  wrong-family value stays admissible: the dial path documents it as
+  ignored, and a dual-stack peer legitimately carries both keys.
 - **NEXT_HOP value validation (RFC 4271 §6.3 via RFC 7606 §5.2(e)).** A
   NEXT_HOP whose value is not a valid IPv4 host address — `0.0.0.0/8`
   or `224.0.0.0/4` — now treats the whole message as withdrawn while
