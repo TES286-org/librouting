@@ -272,7 +272,7 @@ import/export evaluation takes the bytecode path.
 | `bgp.communities += [ asn:val ]` | yes | yes |
 | `bgp.as_path.prepend(N)` | yes | yes |
 | `accept` / `reject` | yes | yes |
-| `case` | yes | yes |
+| `case` | yes, arms match by equality | yes, arms also match `{ge,le}` ranges (`val_in_range`) |
 | `len(bgp.as_path)` | yes | yes |
 | `roa.state == "invalid"` | yes | `roa_check()` |
 | Bytecode compilation | yes, stack VM | yes, `f_line` |

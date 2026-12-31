@@ -1015,8 +1015,10 @@ impl HookChain {
         Self::default()
     }
 
-    /// Run all import hooks on the route. The final verdict is determined by
-    /// the *last* hook that returns `Drop`/`Replace`; otherwise `Keep`.
+    /// Run all import hooks on the route. The first hook that returns
+    /// `Drop` ends the chain with `Drop`; a `Replace` substitutes the
+    /// route and the chain keeps running; when no hook drops, the
+    /// verdict is `Keep`.
     pub fn run_import(&self, route: &mut Route) -> HookVerdict {
         let mut verdict = HookVerdict::Keep;
         for h in &self.import {

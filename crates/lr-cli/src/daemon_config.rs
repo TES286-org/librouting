@@ -5948,12 +5948,9 @@ fn apply_kernel_key(
     Ok(true)
 }
 
-/// Apply one `key = value` pair to the OSPF schema: the `[ospf]`
-/// globals plus the `[[ospf.area]]` / `[[ospf.interface]]` tables.
-/// Unknown keys are errors (fail closed — see the parser). Returns
-/// `Ok(false)` for non-OSPF sections so the caller falls through.
-/// Babel `[babel]` globals and `[[babel.key]]` tables. Fail-closed like
-/// the OSPF schema: an unknown key may mean authentication silently
+/// Apply one `key = value` pair to the Babel schema: the `[babel]`
+/// globals plus the `[[babel.key]]` tables. Fail-closed like the
+/// OSPF schema: an unknown key may mean authentication silently
 /// disabled, so it is a hard error.
 /// Returns `Ok(true)` when the key was consumed here, `Ok(false)` to fall
 /// through to the next section schema.

@@ -123,7 +123,7 @@ Loc-RIB deltas.
 
 ## RIB pipeline
 
-`lr_router::DefaultRouter` (`crates/lr-router/src/instance.rs`)
+`lr_router::DefaultRouter` (`crates/lr-router/src/instance/mod.rs`)
 implements the pipeline end to end:
 
 ```text
@@ -154,7 +154,7 @@ withdrawal.
 
 `DefaultRouter` is the Layer 3 orchestrator. Every cross-protocol
 concern lives on one struct that the embedder drives through the
-poll-based `RouterInstance` trait (`crates/lr-router/src/instance.rs`):
+poll-based `RouterInstance` trait (`crates/lr-router/src/instance/mod.rs`):
 sessions, Adj-RIBs, Loc-RIB, policy hooks, redistribution, aggregates,
 MRAI, Graceful Restart, maximum-prefix, OSPF areas and virtual links,
 and the Babel runtime. The doc comment on each field is the
@@ -550,7 +550,8 @@ sockets and no OS calls. Everything platform-specific lives in
   `list_routes`.
 - **Linux**: `linux::RtNetlink` speaks raw rtnetlink over `AF_NETLINK`
   sockets and builds `RTM_NEWROUTE` / `RTM_DELROUTE` messages with
-  `RTA_DST`, `RTA_GATEWAY`, `RTA_OIF` and `RTA_PRIORITY`.
+  `RTA_DST`, the gateway (`RTA_GATEWAY` or cross-family `RTA_VIA`),
+  `RTA_OIF` and `RTA_PREFSRC`.
 - **BSD**: the `route(4)` socket backend.
 - **Windows**: the IP Helper API backend.
 - **Stub**: `StubRouteTable` for platforms without a backend and for

@@ -53,7 +53,7 @@ the advertised EPE segment blackholes. The work is the configuration
 surface (`[[bgp.epe]]` peer blocks or a per-peer `peer_node_sid` key
 carrying an absolute label or an SRGB index the operator allocated
 from their SRGB plan) and the same surface for the optional PeerAdj /
-PeerSet SIDs the projection currently omits. Done when a configured
+PeerSet SIDs the projection omits. Done when a configured
 SID round-trips into the BGP-LS NLRI a controller receives and
 resolves to a label the SRGB actually holds.
 
@@ -204,5 +204,5 @@ a decision, not an oversight.
 
 BGPsec, NBMA and point-to-multipoint OSPF interface types, and OSPFv3
 virtual links stay out of scope. They are recorded in
-[`STATUS.md`](STATUS.md) and [`RELEASE-PLAN.md`](RELEASE-PLAN.md)
-§4.4. Reopening one needs a concrete deployment scenario first.
+[`RELEASE-PLAN.md`](RELEASE-PLAN.md) §4.4. Reopening one needs a
+concrete deployment scenario first.

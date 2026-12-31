@@ -757,6 +757,16 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **ROA URL fetches back off after a failure (issue #348).** The URL
+  loader scheduled the next fetch from the last successful load, so
+  after a failure the deadline was already in the past and a failing
+  origin was retried in a tight loop (every second after a startup
+  failure). Both outcomes now schedule an explicit next attempt —
+  `now + interval` on success, an exponential 60 s-to-one-hour ladder
+  per consecutive failure — a numeric `Retry-After` response header
+  is honoured as a lower bound (capped at 24 h), the ladder resets on
+  success or a repointed source, and an interrupt-driven reload does
+  not duplicate the poll.
 - **STATUS.md's legend describes the `partial` rows it carries.** The
   "Outstanding work" preamble claimed every row above is `yes` and no
   single row is `partial` — while the tables above it carry `partial`
