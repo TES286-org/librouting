@@ -233,7 +233,16 @@ fn config_to_dsl(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
 
-    let mut cfg = DaemonConfig::default();
+    // Seed with the same defaults the daemon itself starts from —
+    // the `config check` path above states why: the derived
+    // `Default::default()` zeros differ from the shipped defaults
+    // (hold_time 90 vs 0, graceful_shutdown on vs off, …), and a
+    // converter seeded with the zeros cannot tell "unset" apart from
+    // an explicit off/zero posture. `to_dsl` diffs against the same
+    // baseline, so a key the file sets explicitly survives the
+    // conversion even when its value is the zero the derived default
+    // would have swallowed.
+    let mut cfg = DaemonConfig::with_defaults();
     if let Err(e) = load_config_file(path, forced, &mut cfg, crate::compat::TomlLoad::Convert) {
         eprintln!("config to-dsl: {path}: {e}");
         return ExitCode::from(1);

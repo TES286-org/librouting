@@ -17,12 +17,16 @@
 //!   template.
 //!
 //! Emission rule for scalars: a field is emitted when its value
-//! differs from [`DaemonConfig::default`]. Omitted fields therefore
-//! re-parse to the same default regardless of the caller's seed
-//! (`default()` or `with_defaults()`), which is what makes the
-//! round-trip property hold in both contexts. Load bookkeeping
-//! (`config_path`, `config_dialect`, `warnings`, `explicit_peers`)
-//! is never emitted.
+//! differs from [`DaemonConfig::with_defaults`] — the same defaults
+//! the daemon itself seeds its parse with (`parse_args`), and the
+//! seed `config to-dsl` and `lr translate` hand the loader. An
+//! omitted key therefore re-parses to the shipped default, and an
+//! explicit off/zero posture (`hold_time = 0`,
+//! `graceful_shutdown = false`, …) differs from that default and is
+//! emitted rather than silently reverting to it. The caller must seed
+//! the parse with `with_defaults()` for the contract to hold; the
+//! round-trip tests pin it. Load bookkeeping (`config_path`,
+//! `config_dialect`, `warnings`, `explicit_peers`) is never emitted.
 
 use crate::daemon_config::{BabelKeySpec, DaemonConfig, DampingSpec};
 
@@ -46,7 +50,7 @@ pub(crate) fn to_dsl(cfg: &DaemonConfig) -> Result<String, String> {
         }
     }
 
-    let base = DaemonConfig::default();
+    let base = DaemonConfig::with_defaults();
     let mut e = Emitter::default();
 
     // --- top-level keys -------------------------------------------------

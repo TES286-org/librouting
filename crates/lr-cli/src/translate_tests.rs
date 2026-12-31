@@ -3585,7 +3585,11 @@ router bgp 64512
 fn assert_dsl_is_ir_complete(out: &super::ConfigOut) {
     let (built, notes) = super::to_daemon_config(out).expect("to_daemon_config");
     let dsl = super::render_dsl(out).expect("render_dsl");
-    let mut parsed = DaemonConfig::default();
+    // The same seed `to_daemon_config` builds on — the emitter omits
+    // keys equal to the shipped defaults, so the re-parse must start
+    // from those defaults for the omitted keys to land back on the
+    // built values.
+    let mut parsed = DaemonConfig::with_defaults();
     crate::config_dsl::parse_dsl_text(&dsl, None, &mut parsed)
         .unwrap_or_else(|e| panic!("generated DSL must parse: {e}\n---\n{dsl}"));
     assert_eq!(built, parsed, "IR must survive ConfigOut → DSL → IR");

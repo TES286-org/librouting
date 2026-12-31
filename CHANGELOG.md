@@ -734,6 +734,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **`config to-dsl` keeps explicit off/zero postures.** The converter
+  seeded its parse with the derived all-zero defaults and diffed
+  against them, while the daemon loads with the shipped defaults
+  (`hold_time 90`, `graceful_shutdown` on, `spf_hold_ms 50`, …), so an
+  explicit off/zero spelling (`hold_time = 0`, `graceful_shutdown =
+  false`, `spf_hold_ms = 0`, `prefer_ipv6 = false`, …) was omitted from
+  the emitted `.lr` file and re-loaded as the shipped default — the
+  round-trip tests stayed green because both of their parses shared the
+  wrong seed. Both the converter's parse and the emitter's baseline use
+  the shipped defaults now, and `lr translate` builds on the same
+  baseline.
 - **NEXT_HOP value validation (RFC 4271 §6.3 via RFC 7606 §5.2(e)).** A
   NEXT_HOP whose value is not a valid IPv4 host address — `0.0.0.0/8`
   or `224.0.0.0/4` — now treats the whole message as withdrawn while
