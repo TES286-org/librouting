@@ -446,10 +446,17 @@ impl SessionConfig {
             long_lived_gr: false,
             long_lived_stale_time: 0,
             llgr_max_stale_time: None,
-            // RFC 4271 §9.2.1.1: common defaults are 30 seconds for eBGP
-            // and 5 seconds for iBGP. `DefaultRouter` selects the latter
-            // automatically when local and peer ASNs are equal.
-            mrai_ms: if local_as == peer_as { 5_000 } else { 30_000 },
+            // RFC 4271 §9.2.1.1 *suggests* 30 s for eBGP and 5 s for
+            // iBGP, but both references ship no pacing: FRR's
+            // `neighbor PEER advertisement-interval` defaults to 0 and
+            // BIRD does not implement MRAI at all (its roadmap tracks
+            // it as a missing feature). The default matches them — a
+            // paced lr peer re-advertises a steady-state change up to
+            // 30 s later than either, and pays one pacing anchor per
+            // advertised prefix per session they never allocate.
+            // `with_mrai_ms` (or the daemon's `[bgp]` / per-peer
+            // `mrai_ms` key) restores the interval, 0..=600000 ms.
+            mrai_ms: 0,
             // Advertise MP-BGP for IPv4 unicast (RFC 4760). Modern
             // speakers (BIRD 2, FRR) require the capability to match one
             // of their channels — without it BIRD refuses the session
