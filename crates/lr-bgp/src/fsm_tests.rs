@@ -4077,6 +4077,99 @@ fn enh_v4_v6_next_hop_without_negotiation_is_treated_as_withdraw() {
         .any(|ac| matches!(ac, BgpAction::Emit(lr_core::event::Event::Log(_)))));
 }
 
+/// RFC 4271 §6.3 via RFC 7606 §5.2(e) on the MP_REACH arm: an IPv4
+/// next hop that is not a valid host address (0.0.0.0/8,
+/// 224.0.0.0/4 — see `is_martian_v4`) treats every route the
+/// attribute advertises as withdrawn while the session stays up,
+/// with the RFC 7606 reason in the log. A valid unicast address in
+/// the same wire form installs normally.
+#[test]
+fn martian_mp_reach_next_hop_is_treated_as_withdraw() {
+    for bad in [
+        [0u8, 0, 0, 0],
+        [0, 1, 2, 3],
+        [224, 0, 0, 1],
+        [239, 255, 0, 1],
+    ] {
+        let (mut a, _b) = enh_pair(true);
+        let actions = a.step(BgpEvent::Message(enh_v4_update(&bad)));
+        assert!(
+            !actions
+                .iter()
+                .any(|ac| matches!(ac, BgpAction::InstallRoute(_))),
+            "a martian MP_REACH next hop {:?} must not install",
+            bad
+        );
+        assert!(
+            actions
+                .iter()
+                .any(|ac| matches!(ac, BgpAction::WithdrawRoute { .. })),
+            "the routes are treated as withdrawn (RFC 7606 §2)"
+        );
+        assert!(actions
+            .iter()
+            .any(|ac| matches!(ac, BgpAction::Emit(lr_core::event::Event::Log(_)))));
+    }
+    // The complement: a unicast, a loopback and a 240.0.0.0/4 next
+    // hop in the same 4-octet MP_REACH form install.
+    for good in [[192u8, 0, 2, 1], [127, 0, 0, 2], [240, 0, 0, 1]] {
+        let (mut a, _b) = enh_pair(true);
+        let actions = a.step(BgpEvent::Message(enh_v4_update(&good)));
+        assert!(
+            actions
+                .iter()
+                .any(|ac| matches!(ac, BgpAction::InstallRoute(_))),
+            "a usable MP_REACH next hop {:?} installs",
+            good
+        );
+    }
+}
+
+/// RFC 4271 §4.2: "An implementation MUST reject Hold Time values of
+/// one or two seconds" — every conformant peer refuses such an OPEN
+/// with Unacceptable Hold Time, so proposing one can only kill the
+/// session on arrival. A locally configured 1–2 used to reach the
+/// wire anyway (only the receive side checked); the session now
+/// refuses to start, and the Cease NOTIFICATION names the knob.
+#[test]
+fn one_or_two_second_hold_time_never_reaches_the_wire() {
+    for bad in [1u16, 2] {
+        let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+        cfg.hold_time = bad;
+        let mut a = BgpPeer::new(cfg);
+        a.step(BgpEvent::ManualStart);
+        a.step(BgpEvent::TransportOpen);
+        let out = a.drain_outgoing();
+        assert!(
+            out.len() >= 21,
+            "a NOTIFICATION is enqueued instead of an OPEN"
+        );
+        assert_eq!(out[18], 3, "message type NOTIFICATION");
+        assert_eq!(out[19], BgpErrorCode::Cease as u8);
+        // The Data field names the offending value and the RFC clause.
+        let text = String::from_utf8_lossy(&out[21..]).to_string();
+        assert!(
+            text.contains("RFC 4271"),
+            "the reason cites the RFC: {text}"
+        );
+        assert!(
+            text.contains(&bad.to_string()),
+            "the reason names the value: {text}"
+        );
+        assert!(!a.is_established());
+        // Zero and 3+ are the proposable values — the OPEN leaves.
+        for good in [0u16, 3, 90] {
+            let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+            cfg.hold_time = good;
+            let mut b = BgpPeer::new(cfg);
+            b.step(BgpEvent::ManualStart);
+            b.step(BgpEvent::TransportOpen);
+            let out = b.drain_outgoing();
+            assert_eq!(out[18], 1, "an OPEN leaves for hold_time {good}");
+        }
+    }
+}
+
 /// With (1, 1, 2) negotiated the 16-octet global form installs the
 /// route with the IPv6 next hop (RFC 8950 §3).
 #[test]

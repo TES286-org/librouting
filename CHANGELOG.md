@@ -734,6 +734,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **NEXT_HOP value validation (RFC 4271 §6.3 via RFC 7606 §5.2(e)).** A
+  NEXT_HOP whose value is not a valid IPv4 host address — `0.0.0.0/8`
+  or `224.0.0.0/4` — now treats the whole message as withdrawn while
+  the session stays up, for the well-known attribute and both the plain
+  and labelled MP_REACH_NLRI arms; only the length was checked before,
+  so an eBGP peer could feed an unusable next hop into the RIB.
+  `127.0.0.0/8` stays admissible (the loopback-lab transport two
+  daemons or a daemon and a BIRD/FRR reference peer peer over) and
+  `240.0.0.0/4` follows the reclamation drafts; the policy layer's
+  `reject_invalid_next_hop` remains the strict posture.
+- **Local hold-time proposal guard (RFC 4271 §4.2).** A `PeerConfig`
+  with `hold_time` 1 or 2 — values every conformant peer MUST reject —
+  no longer reaches the wire: the session refuses to start and a Cease
+  NOTIFICATION names the knob, the same posture an oversized capability
+  takes. The daemon's config layer already rejected the values; this
+  is the library-side guard for embedders constructing `PeerConfig`
+  directly.
 - **OSPF natural age-out flushes (RFC 2328 §14).** An LSA whose age
   reaches MaxAge now leaves the router as a flooded MaxAge instance —
   age rewritten to 3600, sequence number and checksum left alone
