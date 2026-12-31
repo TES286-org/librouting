@@ -734,6 +734,15 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Operator whole-table dumps stop re-walking the table per session.**
+  The `mrt <path>` runtime-API command built the peer index with one
+  full-table scan per BGP session — O(sessions × routes) over a full
+  Internet table before a single record was written. One pass now
+  builds the set of contributing sessions, and the `routes` reply
+  streams the snapshot iterator instead of collecting it: both
+  operator paths hold exactly the one path snapshot `LocRib` hands
+  out (`snapshot_paths`), where `iter_paths().collect()` allocated a
+  second full-table `Vec` on top of it.
 - **NEXT_HOP value validation (RFC 4271 §6.3 via RFC 7606 §5.2(e)).** A
   NEXT_HOP whose value is not a valid IPv4 host address — `0.0.0.0/8`
   or `224.0.0.0/4` — now treats the whole message as withdrawn while

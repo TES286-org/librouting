@@ -71,9 +71,13 @@ pub(crate) fn write_routes(
     out: &mut dyn std::io::Write,
     prefix: Option<lr_core::addr::Prefix>,
 ) {
-    let routes: Vec<lr_core::rib::Route> = match prefix {
-        Some(p) => rib.paths_for_prefix(&p),
-        None => rib.iter_paths().collect(),
+    // The prefix form keeps its bounded `paths_for_prefix` slice; the
+    // whole-table form streams the snapshot iterator directly — a
+    // collected intermediate would be a second full-table `Vec` for
+    // rows the reply consumes once, in order, and nothing else.
+    let routes: Box<dyn Iterator<Item = lr_core::rib::Route>> = match prefix {
+        Some(p) => Box::new(rib.paths_for_prefix(&p).into_iter()),
+        None => Box::new(rib.iter_paths()),
     };
     for route in routes {
         let _ = writeln!(
@@ -1019,7 +1023,11 @@ mod imp {
                     // the router (BGP hold timers expire).
                     let (routes, summaries) = {
                         let summaries = deps.router.read().unwrap().session_summaries();
-                        (deps.rib.iter_paths().collect::<Vec<_>>(), summaries)
+                        // The owned snapshot itself — `iter_paths()` would
+                        // hand back an iterator over this same `Vec`, and
+                        // collecting it back into a slice would allocate
+                        // the table a second time.
+                        (deps.rib.snapshot_paths(), summaries)
                     };
                     let records = crate::write_mrt_rib_dump(&routes, &summaries, router_id, path);
                     match records {
