@@ -540,6 +540,10 @@ warning, not a value.
 | `prefer_externals` | bool | true | RFC 4271 §9.1.2.2 (e) |
 | `compare_igp_metric` | bool | true | RFC 4271 §9.1.2.2 (f) |
 | `prefer_next_hop_self` | bool | true | lr tiebreak; see `PARITY.md` |
+| `next_hop_self` | bool | false | FRR `next-hop-self` / BIRD `next hop self`; the per-session egress policy layers over the role default |
+| `next_hop_self_force` | bool | false | FRR `next-hop-self force` — also rewrites iBGP next hops; no effect without `next_hop_self` |
+| `next_hop_preserve` | bool | false | BIRD `next hop keep`; contradicts `next_hop_self` — the load rejects both set |
+| `route_reflector_cluster_id` | string | router id | RFC 4456 §10 — dotted quad, validated at parse |
 | `graceful_shutdown` | bool | true | RFC 8326 |
 | `default_ipv4_unicast` | bool | true | |
 | `allow_local_as` | int/word | 0 | `N`, `any`, `true`, `false` |
@@ -557,6 +561,7 @@ opted-in session (the peers classify as a restart) |
 | `max_prefixes` | int | none | 0 rejected: ≥ 1; omit for no limit |
 | `max_prefix_action` | enum | `warn` | |
 | `max_prefix_threshold` | int | 75 | Percent |
+| `max_prefix_restart_time` | int | 0 | Seconds before reconnecting after a max-prefix teardown (`restart` action); 0 = the hold-time default |
 | `bfd` | bool | false | |
 | `bfd_multihop` | bool | false | |
 | `bfd_min_tx_ms` | int | 100 | |
@@ -658,11 +663,14 @@ posture there as well (the session's OPEN checks still apply).
 | `max_prefixes` | int | global | |
 | `max_prefix_action` | enum | global | |
 | `max_prefix_threshold` | int | global | |
+| `max_prefix_restart_time` | int | global | Cooldown seconds after a `restart` teardown; 0 = no cooldown |
 | `bfd` | bool | global | |
 | `bfd_multihop` | bool | global | |
 | `extended_message` | bool | global | RFC 8654 |
 | `bgp_role` | string | global | RFC 9234 |
 | `fqdn` | string | global | `"hostname,domain"` pair |
+| `hostname` | string | global | Half of `fqdn`; both spellings set the same state |
+| `domain_name` | string | global | The domain half of `fqdn` (keeps any hostname already set) |
 | `bfd_strict_mode` | bool | global | draft-ietf-idr-bgp-bfd-strict-mode-19 |
 | `software_version` | string | global | draft-abraitis-bgp-version-capability-18 |
 | `software_version_encoding` | enum | global | `latest` or `draft-11` |
@@ -673,6 +681,9 @@ posture there as well (the session's OPEN checks still apply).
 | `orf` | string | global | RFC 5291 |
 | `orf_entries` | string | global | RFC 5291 §6 |
 | `route_reflector_client` | bool | global | `true` marks an RFC 4456 RR client |
+| `next_hop_self` | bool | global | FRR `next-hop-self` / BIRD `next hop self` |
+| `next_hop_self_force` | bool | global | FRR `next-hop-self force` |
+| `next_hop_preserve` | bool | global | BIRD `next hop keep` |
 | `shutdown` | bool | `false` | `true` keeps the connector passive and refuses inbound SYNs (FRR `neighbor X shutdown` / BIRD `disabled`; RFC 4486 §3 + RFC 8203 §2). `false` is the explicit un-shutdown (FRR `no neighbor X shutdown` / BIRD `disabled no`). |
 
 Every field left unset inherits the `[bgp]` global of the same name, so
@@ -719,6 +730,7 @@ applies neither a session restart nor a listener replacement for it.
 | Key | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `version` | enum | `v2` | `v2`/`2`, `v3`/`3`; selects the OSPF engine at startup (change requires a restart) |
+| `area` | int | 0 | Default area for interfaces that name none; the `[ospf] area` spelling takes the plain 32-bit integer (`--ospf-area` and the `[[ospf.area]] id` / `[[ospf.interface]] area` keys also take the dotted quad) |
 | `hello_interval` | int | 10 | Seconds |
 | `dead_interval` | int | 40 | Seconds |
 | `rxmt_interval` | int | 5 | Seconds; alias `retransmit_interval`. RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR `retransmit-interval`); the gap at which an unacknowledged Database Description, LS-Request or LSA-Update is retransmitted. A 0 s value is rejected (the underlying `DbExchange::with_rxmt_interval` clamps 0 ms to 1 ms as a poll-loop busy-spin guard, but the config layer surfaces the typo at parse time). |
@@ -890,6 +902,7 @@ authentication on the intended interface.
 | `update_interval_ms`, `update_interval` | int | 3 × hello | Milliseconds; must be > 0 |
 | `rxcost` | int | 96 | The interface's nominal receive cost (RFC 8966 §A.2.1): the value the interface's IHUs advertise toward its peers (§3.4.2) and the rxcost its own neighbours report while their Hello history passes the k-out-of-j selection. 96 wired, 256 wireless |
 | `rtt_cost` | int | 0 / 96 | 96 on a `tunnel` interface |
+| `rtt_send` | bool | per `[babel]` | Send-side RTT exchange (RFC 8966 §A.2.4) |
 | `rtt_min_us`, `rtt_min` | int | 10000 | Microseconds |
 | `rtt_max_us`, `rtt_max` | int | 120000 | Microseconds |
 | `next_hop_ipv4`, `next_hop_v4` | string | interface | |
@@ -1418,8 +1431,9 @@ lr-daemon config check daemon.lr
 `config to-dsl` is deterministic: blocks and keys come out in schema
 order, `peer-template` blocks in name order, unset fields omitted. It
 works on the pre-`finalize` IR, so peer templates survive as templates
-instead of being flattened into peers. It is the one TOML reader left,
-and it keeps stderr clean for redirection scripts.
+instead of being flattened into peers. It is the one TOML reader
+left; it writes the program to stdout only (redirection is safe)
+and failure diagnostics to stderr.
 
 It refuses rather than emitting a file that means less than its input,
 and exits 1:
@@ -1442,6 +1456,13 @@ and exits 1:
 
   `refusing to convert: filter '<name>' has no body — the DSL has no
   spelling for a body-less filter`
+
+- A list element with commas, quotes, backslashes or leading/trailing
+  whitespace —
+
+  `refusing to convert: list element <item> cannot round-trip through
+  the config's array channel (commas, quotes, backslashes and
+  leading/trailing whitespace are not representable)`
 
 A load failure exits 1 with `config to-dsl: <path>: <error>`. Bad usage
 exits 2. The contract is round-trip equality:
