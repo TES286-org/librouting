@@ -325,17 +325,17 @@ per unit:
 | peer | `[[peer]]` removed | Live transports closed with the RFC 4486 §4.1 Peer De-configured Cease (subcode 3), sessions removed, connector retired, BFD session stopped |
 | peer | `[[peer]]` reconfigured | Session-affecting fields (AS, auth, timers, capability set, `bfd`) restart exactly that peer with the Administrative Reset Cease (subcode 4) |
 | peer | `shutdown` flag | `true` closes the live sessions with the Administrative Shutdown Cease (subcode 2) and parks the connector; `false` re-arms the same sessions and starts the connector (FRR `neighbor X shutdown`) |
-| policy | `[[route-map]]`, `[[prefix-list]]`, `[[as-path-list]]`, `[[community-list]]`, `[[filter]]`, per-peer `import` / `export` / `import_filter` / `export_filter` | Recompiled and swapped in place. Sessions re-apply the inbound policy without a bounce: a peer with `soft_reconfig_inbound` re-imports from its pre-policy snapshot through the full import pipeline (RFC 8212 check, safety net, import hooks), every other peer gets an RFC 2918 ROUTE-REFRESH. The egress side re-runs for every online session (`DefaultRouter::soft_reconfig_outbound`, FRR `clear soft out` semantics): each Adj-RIB-Out is re-derived from the Loc-RIB through the fresh export pipeline — prior advertisements the new policy no longer permits are withdrawn, locally originated routes included — with no session bounce. A session that can do neither inbound re-application (no refresh capability, no retained pre-policy slice) is named in the reload report |
+| policy | `[[route-map]]`, `[[prefix-list]]`, `[[as-path-list]]`, `[[community-list]]`, `[[filter]]`, per-peer `import` / `export` / `import_filter` / `export_filter` | Recompiled and swapped in place; sessions re-apply without a bounce — see below |
 | origination | `networks` | Added prefixes are originated, removed ones unoriginated |
 | origination | `[[bgp.network_route_map]]` | A network whose route-map binding or route-map content changed is re-originated through the fresh route-map |
 | data plane | `[[static.route]]` | Added and changed routes installed, removed ones withdrawn |
-| data plane | `[[roa]]` | The static ROA layer is replaced wholesale (on a multi-protocol daemon the BGP engine's reload applies the same re-sync through the shared store — an unchanged layer stays quiet) |
-| data plane | `[bgp.rpki]` | Cache address change re-points the RTR client; same address re-syncs; removing the `[bgp.rpki] cache` block tears the live RTR thread down (transport closed, RTR-sourced ROAs withdrawn, thread exits) — restart the daemon to re-enable RPKI from a re-added block. Adding a cache to a daemon started without one reports the same restart requirement: the RTR thread spawns at startup only, so the reload answers with a receipt instead of looking applied |
-| listener | `listen_addr`, inbound session auth, inbound GTSM | One unit per listen address (the statement is repeatable — several addresses serve simultaneously). An added address binds and arms its fresh socket while the serving sockets keep running, then attaches it: an add never opens a window without a listener. A removed address detaches only after every fresh socket the plan built is serving — when no fresh address serves (a foreign process holds the fresh port), the removals are skipped and the previous table keeps serving. A kept address whose armed identity changed (an auth or GTSM change — the RFC 5082 min-TTL filter is a socket option on the listener, so a peer restart alone would leave it stale; or an inbound-gate strictness change — the gate's source-matching rule is baked into the attach, so a reload that reshapes the peer set must rebuild it or the accept-any posture a bare `--listen` startup armed keeps serving) takes the detach-first path: the old socket closes, the fresh one binds the same address, and a failure in that window restores the recorded identity. A fresh address that overlaps a kernel bind slot the same reload frees (a wildcard-to-specific move reusing the port) closes the old socket before the retry and restores it on failure. A fresh table whose inbound peers configure different session auth or different GTSM hop counts, or whose addresses overlap an address that keeps serving, refuses the reload before anything is applied — the same rules startup fails closed over |
+| data plane | `[[roa]]` | The static ROA layer is replaced wholesale — see below |
+| data plane | `[bgp.rpki]` | Cache change re-points, re-syncs or tears down the RTR thread — see below |
+| listener | `listen_addr`, inbound session auth, inbound GTSM | One unit per listen address — see below |
 | BFD | `[bgp]` BFD timers (`bfd_min_tx_ms` / `bfd_min_rx_ms` / `bfd_multiplier`) | Every session re-points via `BfdSession::update_timers` — both intervals (RFC 5880 §6.8.3 poll sequences) and the detect multiplier, which rides the next packet each session transmits (§6.8.4) |
-| posture | `ebgp_policy`, `enforce_first_as`, `bestpath_compare_routerid`, `always_compare_med`, `missing_med_as_infinity`, `count_confed_in_path_len`, `prefer_externals`, `compare_igp_metric`, `prefer_next_hop_self`, `graceful_shutdown`, `add_path_max_paths`, `[safety]`, `roa_validate` / `roa_invalid_action` | The router-global knobs startup sets once re-apply live, one report line per knob that moved: the setters govern every import, selection and Add-Path dump after the swap (installed best paths re-evaluate as routes change), `graceful_shutdown` flips the RFC 8326 §3.1/§4.1 hooks' shared flag in place, the safety net re-arms from the fresh block (a fresh config with no safety block removes it), and the RFC 6811 validation hook is replaced in place — behind the route-map dispatch — when validation arms, disarms or changes its invalid action. A bad safety block refuses the reload before anything is touched |
+| posture | `ebgp_policy`, `enforce_first_as`, `bestpath_compare_routerid`, `always_compare_med`, `missing_med_as_infinity`, `count_confed_in_path_len`, `prefer_externals`, `compare_igp_metric`, `prefer_next_hop_self`, `graceful_shutdown`, `add_path_max_paths`, `[safety]`, `roa_validate` / `roa_invalid_action` | Re-apply live, one report line per knob that moved — see below |
 | BFD | per-peer `bfd` / `bfd_multihop` / `local_address` | A peer restart re-points its session: a session whose supervision key (peer address, local address, mode) is unchanged survives the BGP restart in place; `bfd` turned off, a `bfd_multihop` flip or a re-pointed local address tears the old session down and builds its replacement with the fresh key |
-| logging | `[logging]` (and `--log-file`) | Every daemon mode replays the fresh `[logging]` block — the standard `logrotate` postrotate contract plus level, format, colour and target changes. A fresh `file = ...` calls `init_logger`, drops the old fd and opens the new path so the next record lands in the new file (no in-place rename tracking, no inode games); a fresh block with no `file` re-opens the live/startup `--log-file` path. The OSPF / OSPFv3 / LDP / BMP daemons follow the same path on SIGHUP; when their reload cannot parse or support the fresh config they still re-open the live destination and report it. |
+| logging | `[logging]` (and `--log-file`) | The fresh block replays with the `logrotate` contract — see below |
 | LDP | `[[ldp.bind]]` (LDP daemon only) | Added / changed FEC-label bindings are advertised to every operational peer via Label Mapping messages; removed ones are withdrawn via Label Withdraw messages (RFC 5036 §3.5.7 / §3.5.10). A label change for an existing FEC reaches peers as a withdraw of the old label followed by an advertise of the new one. The kernel MPLS mirror (`[ldp] install_kernel`, Linux only) is updated in lockstep: pop routes for new tail labels are installed, pop routes for removed labels are deleted. |
 | LDP restart-required | `[ldp]` keys outside the bind table (timers, `port`, loop detection, label range / `transit_allocation`, graceful restart, transport addresses, `prefer_ipv6`, `install_kernel`), the `[[ldp.interface]]` / `[[ldp.targeted]]` discovery scope, `router_id` | Reported as requiring a restart, one line per changed group: the session timers, the loop-detection limits, the label space, the graceful-restart knobs, the transport addresses, the kernel-install toggle, the discovery scope and the speaker identity all live in engine state the reload cannot re-derive in place. The report compares the fresh file against a snapshot of the file the daemon booted with, so a steady-state SIGHUP over an unedited file stays quiet. |
 | OSPF interface | `[[ospf.interface]]` (OSPF daemon, v2 and v3) | One configured interface is one unit. A removal closes its adjacencies, flushes its LSAs (the v2 Network-LSA and Extended-Link LSA; the v3 Link-LSA, Network-LSA and network-referenced Intra-Area-Prefix-LSA) and re-originates the area's Router-LSA without its links — when it was the area's last interface, the area's LSAs flush (MaxAge) and the anchor session closes. An add resolves against the kernel and starts from interface-down. A re-tune updates cost / timers / priority (and the v2 `adj_sid`, the v3 `srv6_end_x*`) in place with the adjacencies kept; a cost change re-originates the Router-LSA. Every other interface's adjacencies keep running |
@@ -354,6 +354,79 @@ per unit:
 | peer health tuning | `[bgp.peer_health]` windows, multipliers, budgets, the EWMA / baseline / dwell knobs | Reported as requiring a restart: the tuning shapes the window state a session entered the table with, so a live re-tune would leave every held window measuring against numbers it was not built with (the rollout flip above is the only live knob) |
 | management and startup-only protocol config | `api_socket`, `metrics_addr`, `install_kernel` (the `bgp` block), `kernel { export_filter }`, the `local_address` / `local_address_v6` preferred source, `bmp_target` (where a BGP engine runs — it spawns the sender), `user` / `group`, `protocol` / `protocols`, `[[redistribute]]` / `[[aggregate]]`, `labeled_networks`, `mrt_feed` / `mrt_feed_cap`, `[shutdown]` (mode, drain rate, max wait) | Reported as requiring a restart, one line per changed group: the runtime API listener, the metrics endpoint, the kernel mirror, the BMP sender and the privilege drop are spawned at boot and a reload re-spawns none of them; the protocol set, redistribution pipes, aggregates and locally originated labelled networks are installed once at startup (gated to the engines that consume them: `labeled_networks` only on a BGP engine, pipes/aggregates on BGP, Babel and OSPF). Each daemon diffs the fresh file against a snapshot of the file it booted with (a file-only parse seeded with the running identity, so a CLI flag that set a key never raises a false line), and the diff base stays the startup snapshot — a SIGHUP that still carries the edit reports the line again (the key is still unapplied) |
 | everything else | | Reported as needing a restart |
+
+### Reload units in detail
+
+**Policy.** The policy bank recompiles and swaps in place. Sessions
+re-apply the inbound policy without a bounce: a peer with
+`soft_reconfig_inbound` re-imports from its pre-policy snapshot
+through the full import pipeline (RFC 8212 check, safety net, import
+hooks), every other peer gets an RFC 2918 ROUTE-REFRESH. The egress
+side re-runs for every online session
+(`DefaultRouter::soft_reconfig_outbound`, FRR `clear soft out`
+semantics): each Adj-RIB-Out is re-derived from the Loc-RIB through
+the fresh export pipeline — prior advertisements the new policy no
+longer permits are withdrawn, locally originated routes included —
+with no session bounce. A session that can do neither inbound
+re-application (no refresh capability, no retained pre-policy slice)
+is named in the reload report.
+
+**ROA and RPKI.** The static `[[roa]]` layer is replaced wholesale
+(on a multi-protocol daemon the BGP engine's reload applies the same
+re-sync through the shared store — an unchanged layer stays quiet).
+A `[bgp.rpki]` cache address change re-points the RTR client; the
+same address re-syncs; removing the `[bgp.rpki] cache` block tears
+the live RTR thread down (transport closed, RTR-sourced ROAs
+withdrawn, thread exits) — restart the daemon to re-enable RPKI
+from a re-added block. Adding a cache to a daemon started without
+one reports the same restart requirement: the RTR thread spawns at
+startup only, so the reload answers with a receipt instead of
+looking applied.
+
+**Listeners.** One unit per listen address (the statement is
+repeatable — several addresses serve simultaneously). An added
+address binds and arms its fresh socket while the serving sockets
+keep running, then attaches it: an add never opens a window without
+a listener. A removed address detaches only after every fresh
+socket the plan built is serving — when no fresh address serves (a
+foreign process holds the fresh port), the removals are skipped and
+the previous table keeps serving. A kept address whose armed
+identity changed (an auth or GTSM change — the RFC 5082 min-TTL
+filter is a socket option on the listener, so a peer restart alone
+would leave it stale; or an inbound-gate strictness change — the
+gate's source-matching rule is baked into the attach, so a reload
+that reshapes the peer set must rebuild it or the accept-any posture
+a bare `--listen` startup armed keeps serving) takes the
+detach-first path: the old socket closes, the fresh one binds the
+same address, and a failure in that window restores the recorded
+identity. A fresh address that overlaps a kernel bind slot the same
+reload frees (a wildcard-to-specific move reusing the port) closes
+the old socket before the retry and restores it on failure. A fresh
+table whose inbound peers configure different session auth or
+different GTSM hop counts, or whose addresses overlap an address
+that keeps serving, refuses the reload before anything is applied —
+the same rules startup fails closed over.
+
+**Posture.** The router-global knobs startup sets once re-apply
+live, one report line per knob that moved: the setters govern every
+import, selection and Add-Path dump after the swap (installed best
+paths re-evaluate as routes change), `graceful_shutdown` flips the
+RFC 8326 §3.1/§4.1 hooks' shared flag in place, the safety net
+re-arms from the fresh block (a fresh config with no safety block
+removes it), and the RFC 6811 validation hook is replaced in place
+— behind the route-map dispatch — when validation arms, disarms or
+changes its invalid action. A bad safety block refuses the reload
+before anything is touched.
+
+**Logging.** Every daemon mode replays the fresh `[logging]` block
+— the standard `logrotate` postrotate contract plus level, format,
+colour and target changes. A fresh `file = ...` calls `init_logger`,
+drops the old fd and opens the new path so the next record lands in
+the new file (no in-place rename tracking, no inode games); a fresh
+block with no `file` re-opens the live/startup `--log-file` path.
+The OSPF / OSPFv3 / LDP / BMP daemons follow the same path on
+SIGHUP; when their reload cannot parse or support the fresh config
+they still re-open the live destination and report it.
 
 If nothing changed, reload prints `reload: no network changes`. The
 reload ends with a per-daemon posture note: the BGP daemon's says peer,

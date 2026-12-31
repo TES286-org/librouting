@@ -39,7 +39,7 @@ for the removal error and the one-line migration.
 | Signal (Unix) / event (Windows) | Effect |
 | --- | --- |
 | `SIGTERM`, `SIGINT` | Graceful: Cease NOTIFICATION per session, RIB torn down, exit 0 |
-| `SIGHUP` | Reload: `networks`, static routes, `[[roa]]`, `[bgp.rpki]`, `[logging]` replay + destination reopen, LDP `[[ldp.bind]]`, OSPF/Babel interface sets; peer, policy, auth and BFD changes apply per unit; startup-only surfaces (management endpoints, protocol set, redistribute/aggregate, `labeled_networks`, `babel import_kernel_routes`, `ospf_version`) report restart-required |
+| `SIGHUP` | Reload — the surfaces below |
 | Ctrl-C, console close/logoff/shutdown (Windows) | Graceful shutdown |
 
 Every log record renders as
@@ -71,6 +71,14 @@ reload: config warning: line 12: unknown key 'bgp.typo' (ignored)
 reload: no network changes
 reload: note: peer, auth, BFD and policy changes applied per unit; the router-global posture (RFC 8212, enforce-first-as, bestpath knobs, graceful shutdown, the safety net, the ROA validation) applies live and re-evaluates as routes change; a local AS or router-id change restarts every session with the fresh identity
 ```
+
+The reload re-applies the networks and static routes, replaces the
+`[[roa]]` layer, re-points `[bgp.rpki]`, replays `[logging]` (with the
+destination reopen above), and re-applies the LDP `[[ldp.bind]]` table
+and the OSPF/Babel interface sets. Peer, policy, auth and BFD changes
+apply per unit. The startup-only surfaces — management endpoints, the
+protocol set, redistribute/aggregate, `labeled_networks`, Babel
+`import_kernel_routes`, `ospf_version` — report restart-required.
 
 The `reload: log destination re-opened (SIGHUP)` line is the standard
 `logrotate` postrotate contract: the daemon replays the fresh
