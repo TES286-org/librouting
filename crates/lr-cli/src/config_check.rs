@@ -25,6 +25,8 @@
 
 use std::process::ExitCode;
 
+use crate::usage::{usage_line, Stream};
+
 use crate::compat::Dialect;
 use crate::daemon_config::{load_config_file, DaemonConfig};
 
@@ -36,8 +38,28 @@ pub(super) fn config_check(args: &[String]) -> ExitCode {
         Some("to-dsl") => config_to_dsl(&args[1..]),
         _ => {
             eprintln!("error: unknown config subcommand (expected 'check' or 'to-dsl')");
-            eprintln!("usage: lr-daemon config check [--dialect lr|toml|bird|frr] <config-file>");
-            eprintln!("       lr-daemon config to-dsl [--dialect lr|toml|bird|frr] <config-file>");
+            eprintln!(
+                "{}",
+                usage_line!(
+                    "lr-daemon",
+                    "config",
+                    "check",
+                    "[--dialect lr|toml|bird|frr]",
+                    "<config-file>"
+                )
+                .render_for(Stream::Stderr)
+            );
+            eprintln!(
+                "{}",
+                usage_line!(
+                    "lr-daemon",
+                    "config",
+                    "to-dsl",
+                    "[--dialect lr|toml|bird|frr]",
+                    "<config-file>"
+                )
+                .render_for(Stream::Stderr)
+            );
             ExitCode::from(2)
         }
     }
@@ -66,11 +88,31 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
             i += 2;
         } else if a.starts_with('-') && a != "-" {
             eprintln!("config check: unknown option '{a}'");
-            eprintln!("usage: lr-daemon config check [--dialect lr|toml|bird|frr] <config-file>");
+            eprintln!(
+                "{}",
+                usage_line!(
+                    "lr-daemon",
+                    "config",
+                    "check",
+                    "[--dialect lr|toml|bird|frr]",
+                    "<config-file>"
+                )
+                .render_for(Stream::Stderr)
+            );
             return ExitCode::from(2);
         } else if path.is_some() {
             eprintln!("config check: unexpected extra argument '{a}'");
-            eprintln!("usage: lr-daemon config check [--dialect lr|toml|bird|frr] <config-file>");
+            eprintln!(
+                "{}",
+                usage_line!(
+                    "lr-daemon",
+                    "config",
+                    "check",
+                    "[--dialect lr|toml|bird|frr]",
+                    "<config-file>"
+                )
+                .render_for(Stream::Stderr)
+            );
             return ExitCode::from(2);
         } else {
             path = Some(a);
@@ -78,7 +120,17 @@ fn config_check_cmd(args: &[String]) -> ExitCode {
         }
     }
     let Some(path) = path else {
-        eprintln!("usage: lr-daemon config check [--dialect lr|toml|bird|frr] <config-file>");
+        eprintln!(
+            "{}",
+            usage_line!(
+                "lr-daemon",
+                "config",
+                "check",
+                "[--dialect lr|toml|bird|frr]",
+                "<config-file>"
+            )
+            .render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     };
 
@@ -217,11 +269,31 @@ fn config_to_dsl(args: &[String]) -> ExitCode {
             i += 2;
         } else if a.starts_with('-') && a != "-" {
             eprintln!("config to-dsl: unknown option '{a}'");
-            eprintln!("usage: lr-daemon config to-dsl [--dialect lr|toml|bird|frr] <config-file>");
+            eprintln!(
+                "{}",
+                usage_line!(
+                    "lr-daemon",
+                    "config",
+                    "to-dsl",
+                    "[--dialect lr|toml|bird|frr]",
+                    "<config-file>"
+                )
+                .render_for(Stream::Stderr)
+            );
             return ExitCode::from(2);
         } else if path.is_some() {
             eprintln!("config to-dsl: unexpected extra argument '{a}'");
-            eprintln!("usage: lr-daemon config to-dsl [--dialect lr|toml|bird|frr] <config-file>");
+            eprintln!(
+                "{}",
+                usage_line!(
+                    "lr-daemon",
+                    "config",
+                    "to-dsl",
+                    "[--dialect lr|toml|bird|frr]",
+                    "<config-file>"
+                )
+                .render_for(Stream::Stderr)
+            );
             return ExitCode::from(2);
         } else {
             path = Some(a);
@@ -229,7 +301,17 @@ fn config_to_dsl(args: &[String]) -> ExitCode {
         }
     }
     let Some(path) = path else {
-        eprintln!("usage: lr-daemon config to-dsl [--dialect lr|toml|bird|frr] <config-file>");
+        eprintln!(
+            "{}",
+            usage_line!(
+                "lr-daemon",
+                "config",
+                "to-dsl",
+                "[--dialect lr|toml|bird|frr]",
+                "<config-file>"
+            )
+            .render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     };
 

@@ -39,6 +39,7 @@
 //! one). An unknown `show <sub>` returns `None` so the caller can fall
 //! back to the unknown-command reply.
 
+use crate::usage::usage_line;
 use std::fmt::Write as _;
 use std::sync::{Arc, RwLock};
 
@@ -314,7 +315,10 @@ pub fn dispatch(rest: &str, ctx: &ShowCtx<'_>) -> Option<String> {
         _ if sub.starts_with("session ") => {
             let target = sub["session ".len()..].trim();
             if target.is_empty() {
-                return Some("error: usage: show session <name | handle>\n".into());
+                return Some(format!(
+                    "{}\n",
+                    usage_line!("show", "session", "<name | handle>").error()
+                ));
             }
             render_show_session(ctx, target)
         }
@@ -428,7 +432,9 @@ fn render_show_protocols(ctx: &ShowCtx<'_>, args: &str) -> String {
     } else if args.split_whitespace().count() == 1 {
         Some(args)
     } else {
-        return "error: usage: show protocols [name]".into();
+        return usage_line!("show", "protocols", "[name]")
+            .error()
+            .to_string();
     };
 
     struct Row {
@@ -582,7 +588,12 @@ fn render_show_ospf(ctx: &ShowCtx<'_>, args: &str) -> String {
         "state" => render_ospf_state(ctx, rest.first().copied()),
         "lsadb" => render_ospf_lsadb(ctx, rest.first().copied()),
         other if rest.is_empty() => render_ospf_summary(ctx, Some(other)),
-        _ => "error: usage: show ospf [name] | neighbors [iface] | interface [iface] | topology | state | lsadb".into(),
+        _ => usage_line!(
+            "show",
+            "ospf [name] | neighbors [iface] | interface [iface] | topology | state | lsadb"
+        )
+        .error()
+        .to_string(),
     }
 }
 
@@ -1078,7 +1089,12 @@ fn render_show_babel(ctx: &ShowCtx<'_>, args: &str) -> String {
         "entries" | "entry" => render_babel_routes(ctx, rest.first().copied(), false),
         "routes" | "route" => render_babel_routes(ctx, rest.first().copied(), true),
         other if rest.is_empty() => render_babel_summary(ctx, Some(other)),
-        _ => "error: usage: show babel [name] | interfaces | neighbors | entries | routes".into(),
+        _ => usage_line!(
+            "show",
+            "babel [name] | interfaces | neighbors | entries | routes"
+        )
+        .error()
+        .to_string(),
     }
 }
 

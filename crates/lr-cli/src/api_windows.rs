@@ -756,39 +756,48 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
         if cmd.is_empty() {
             continue;
         }
-        // The MRT dump command takes a path argument.
-        if let Some(path) = cmd.strip_prefix("mrt ") {
+        // The MRT dump command takes a path argument. The line is
+        // trimmed before dispatch, so a bare `mrt` (and a path that is
+        // only whitespace) reaches this arm — it answers with the
+        // usage hint, not the unknown-command reply.
+        if cmd == "mrt"
+            || cmd
+                .strip_prefix("mrt ")
+                .is_some_and(|rest| rest.trim().is_empty())
+        {
+            let _ = writeln!(out, "{}", crate::usage::usage_line!("mrt", "<path>"));
+            if out.flush().is_err() {
+                return;
+            }
+            continue;
+        } else if let Some(path) = cmd.strip_prefix("mrt ") {
             let path = path.trim();
-            if path.is_empty() {
-                let _ = writeln!(out, "usage: mrt <path>");
-            } else {
-                let router_id = core::str::FromStr::from_str(&deps.info.router_id)
-                    .unwrap_or(lr_core::addr::RouterId::from_u32(0));
-                // The RIB snapshot reads through the shared Loc-RIB
-                // handle (per-family shard locks); the
-                // session summaries stay on the router read lock.
-                let (routes, summaries) = {
-                    let summaries = deps.router.read().unwrap().session_summaries();
-                    // The owned snapshot itself — see the Unix side's
-                    // note on `iter_paths().collect()`.
-                    (deps.rib.snapshot_paths(), summaries)
-                };
-                let records = crate::write_mrt_rib_dump(&routes, &summaries, router_id, path);
-                match records {
-                    Ok(n) => {
-                        let _ = writeln!(
-                            out,
-                            "mrt-dump {} records={n}",
-                            crate::display_escape::escape_display(path)
-                        );
-                    }
-                    Err(e) => {
-                        let _ = writeln!(
-                            out,
-                            "mrt-dump failed: {}",
-                            crate::display_escape::escape_display(&e.to_string())
-                        );
-                    }
+            let router_id = core::str::FromStr::from_str(&deps.info.router_id)
+                .unwrap_or(lr_core::addr::RouterId::from_u32(0));
+            // The RIB snapshot reads through the shared Loc-RIB
+            // handle (per-family shard locks); the
+            // session summaries stay on the router read lock.
+            let (routes, summaries) = {
+                let summaries = deps.router.read().unwrap().session_summaries();
+                // The owned snapshot itself — see the Unix side's
+                // note on `iter_paths().collect()`.
+                (deps.rib.snapshot_paths(), summaries)
+            };
+            let records = crate::write_mrt_rib_dump(&routes, &summaries, router_id, path);
+            match records {
+                Ok(n) => {
+                    let _ = writeln!(
+                        out,
+                        "mrt-dump {} records={n}",
+                        crate::display_escape::escape_display(path)
+                    );
+                }
+                Err(e) => {
+                    let _ = writeln!(
+                        out,
+                        "mrt-dump failed: {}",
+                        crate::display_escape::escape_display(&e.to_string())
+                    );
                 }
             }
             if out.flush().is_err() {
@@ -884,37 +893,7 @@ fn serve_connection(stream: NamedPipeStream, deps: &ConnDeps<'_>) {
         match cmd {
             "quit" => return,
             "help" => {
-                let _ = writeln!(
-                    out,
-                    "commands:\n  \
-                     status    daemon summary (version, identity, uptime, counters)\n  \
-                     sessions  one line per neighbour (bidirectional peers merge)\n  \
-                     sessions directions  one line per session direction\n  \
-                     routes    Loc-RIB dump (one route per line)\n  \
-                     routes <prefix>  Loc-RIB paths of one prefix (point read)\n  \
-                     mrt PATH  write the Loc-RIB as an MRT dump (RFC 6396)\n  \
-                     show status            extended summary (per-protocol counts, memory)\n  \
-                     show sessions [directions] [detail] per-neighbour stats (name, direction, transitions, uptime, last error)\n  \
-                     show session <name>    deep dive for one session (name or numeric handle)\n  \
-                     show routes count     Loc-RIB grouped by protocol\n  \
-                     show route [prefix] [all] [protocol <name>]  BIRD-style Loc-RIB view\n  \
-                     show protocols [name]  BGP sessions and OSPF/Babel engines\n  \
-                     show ospf [name|neighbors|interface|topology|state|lsadb]  OSPF view\n  \
-                     show babel [name|interfaces|neighbors|entries|routes]  Babel view\n  \
-                     show memory           process RSS and virtual size\n  \
-                     show roa              ROA table dump (BIRD `show roa` parity)\n  \
-                     show roa count        ROA table summary line only\n  \
-                     show peer-health      per-session peer-health state (rollout tier, flap counters)\n  \
-                     session <name> soft-in     re-evaluate import policy (FRR `clear ip bgp * soft in`)\n  \
-                     session <name> refresh-in [family]  RFC 2918 route-refresh request\n  \
-                     reload    re-apply configuration (SIGHUP equivalent)\n  \
-                     shutdown           graceful shutdown (immediate)\n  \
-                     shutdown drain     issue #53 graceful drain (rate-limited)\n  \
-                     shutdown status    drain lifecycle (running | draining | drained)\n  \
-                     shutdown abort     cancel a drain in progress (best-effort)\n  \
-                     help      this text\n  \
-                     quit      close this connection"
-                );
+                let _ = writeln!(out, "{}", super::help_reply());
             }
             "status" => {
                 // The RIB count reads through the shared handle's

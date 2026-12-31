@@ -35,6 +35,9 @@ use lr_core::codec::Decoder;
 mod bench;
 mod mrt_feed;
 mod parity;
+mod usage;
+
+use usage::{usage_doc, usage_line, Stream};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// The workspace crate list, emitted by `build.rs` from the workspace
@@ -72,41 +75,47 @@ fn main() -> ExitCode {
     }
 }
 
+/// The `lr` usage banner, declared as data and rendered by
+/// `crate::usage`.
+fn usage() -> crate::usage::UsageDoc {
+    usage_doc! {
+        title: ["librouting", VERSION, "— CLI tool"],
+        synopsis: ["lr <command> [args]"],
+        section "COMMANDS" {
+            "version" => "Print library version + crate list",
+            "decode <kind> <hex>" =>
+                "Decode a wire message (kind: bgp-open|bgp-keepalive|bfd)",
+            "routes list" => "Dump kernel routing table",
+            "routes add <prefix> <gw> <if_index>" => "Add a route to the kernel",
+            "routes del <prefix>" => "Delete a route from the kernel",
+            "mrt parse <file>" => "Decode an MRT dump record by record",
+            "mrt rib <file>" => "Print the RIB an MRT dump carries",
+            "mrt diff <a> <b>" => "Content-diff two MRT RIB dumps",
+            "mrt diff --prefixes <a> <b>" => "Prefix-set diff of two MRT RIB dumps",
+            "mrt to-bird <file>" => "Render an MRT RIB dump as bird-format rows",
+            "mrt diff-frr <json> <mrt>..." =>
+                "Compare FRR's selected paths to MRT dumps",
+            "parity-replay" =>
+                "Replay a captured BGP stream into an offline router, dump the Loc-RIB as MRT",
+            "bench replay --mrt <file>" =>
+                "Replay a real MRT RIB dump into a fresh Loc-RIB, report processing time, memory and path-selection correctness",
+            "bench fetch <url>" => "Download a bench source to the cache",
+            "bench diff <a> <b>" => "Compare two bench runs' reports",
+            "help" => "Show this message",
+        }
+    }
+}
+
 fn print_usage() {
-    println!("librouting {} — CLI tool", VERSION);
-    println!();
-    println!("USAGE:");
-    println!("    lr <command> [args]");
-    println!();
-    println!("COMMANDS:");
-    println!("    version            Print library version + crate list");
-    println!("    decode <kind> <hex> Decode a wire message");
-    println!("                       kind: bgp-open|bgp-keepalive|bfd");
-    println!("    routes list         Dump kernel routing table");
-    println!("    routes add <prefix> <gw> <if_index>");
-    println!("                       Add a route to the kernel");
-    println!("    routes del <prefix> Delete a route from the kernel");
-    println!("    mrt parse <file>    Decode an MRT dump record by record");
-    println!("    mrt rib <file>      Print the RIB an MRT dump carries");
-    println!("    mrt diff <a> <b>    Content-diff two MRT RIB dumps");
-    println!("    mrt diff --prefixes <a> <b>");
-    println!("                       Prefix-set diff of two MRT RIB dumps");
-    println!("    mrt to-bird <file> Render an MRT RIB dump as bird-format rows");
-    println!("    mrt diff-frr <json> <mrt>...  Compare FRR's selected paths to MRT dumps");
-    println!("    parity-replay       Replay a captured BGP stream into an");
-    println!("                       offline router, dump the Loc-RIB as MRT");
-    println!("    bench replay --mrt <file>");
-    println!("                       Replay a real MRT RIB dump into a");
-    println!("                       fresh Loc-RIB, report processing time,");
-    println!("                       memory and path-selection correctness");
-    println!("    bench fetch <url>   Download a bench source to the cache");
-    println!("    bench diff <a> <b>  Compare two bench runs' reports");
-    println!("    help                Show this message");
+    println!("{}", usage().render_for(Stream::Stdout));
 }
 
 fn decode(args: &[String]) -> ExitCode {
     if args.len() < 2 {
-        eprintln!("usage: lr decode <kind> <hex>");
+        eprintln!(
+            "{}",
+            usage_line!("lr", "decode", "<kind>", "<hex>").render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     let kind = args[0].as_str();
@@ -165,7 +174,10 @@ fn decode(args: &[String]) -> ExitCode {
 
 fn routes(args: &[String]) -> ExitCode {
     if args.is_empty() {
-        eprintln!("usage: lr routes <list|add|del>");
+        eprintln!(
+            "{}",
+            usage_line!("lr", "routes", "<list|add|del>").render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     let sub = args[0].as_str();
@@ -203,7 +215,11 @@ fn routes(args: &[String]) -> ExitCode {
         }
         "add" => {
             if args.len() < 4 {
-                eprintln!("usage: lr routes add <prefix> <gw> <if_index>");
+                eprintln!(
+                    "{}",
+                    usage_line!("lr", "routes", "add", "<prefix>", "<gw>", "<if_index>")
+                        .render_for(Stream::Stderr)
+                );
                 return ExitCode::from(2);
             }
             let prefix: lr_core::addr::Prefix = match args[1].parse() {
@@ -244,7 +260,10 @@ fn routes(args: &[String]) -> ExitCode {
         }
         "del" | "delete" => {
             if args.len() < 2 {
-                eprintln!("usage: lr routes del <prefix>");
+                eprintln!(
+                    "{}",
+                    usage_line!("lr", "routes", "del", "<prefix>").render_for(Stream::Stderr)
+                );
                 return ExitCode::from(2);
             }
             let prefix: lr_core::addr::Prefix = match args[1].parse() {
@@ -279,7 +298,16 @@ fn routes(args: &[String]) -> ExitCode {
 /// `lr mrt <parse|rib> <file>` — MRT dump tooling on top of `lr-mrt`.
 fn mrt(args: &[String]) -> ExitCode {
     if args.is_empty() {
-        eprintln!("usage: lr mrt <parse|rib|diff|diff --prefixes|diff-frr|to-bird> <files...>");
+        eprintln!(
+            "{}",
+            usage_line!(
+                "lr",
+                "mrt",
+                "<parse|rib|diff|diff --prefixes|diff-frr|to-bird>",
+                "<files...>"
+            )
+            .render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     let sub = args[0].as_str();
@@ -289,13 +317,20 @@ fn mrt(args: &[String]) -> ExitCode {
         // locally-originated routes carry no fingerprints.
         if args.get(1).map(String::as_str) == Some("--prefixes") {
             if args.len() < 4 {
-                eprintln!("usage: lr mrt diff --prefixes <a.mrt> <b.mrt>");
+                eprintln!(
+                    "{}",
+                    usage_line!("lr", "mrt", "diff", "--prefixes", "<a.mrt>", "<b.mrt>")
+                        .render_for(Stream::Stderr)
+                );
                 return ExitCode::from(2);
             }
             return parity::cmd_mrt_diff_prefixes(&args[2], &args[3]);
         }
         if args.len() < 3 {
-            eprintln!("usage: lr mrt diff <a.mrt> <b.mrt>");
+            eprintln!(
+                "{}",
+                usage_line!("lr", "mrt", "diff", "<a.mrt>", "<b.mrt>").render_for(Stream::Stderr)
+            );
             return ExitCode::from(2);
         }
         return parity::cmd_mrt_diff(&args[1], &args[2]);
@@ -305,7 +340,11 @@ fn mrt(args: &[String]) -> ExitCode {
     }
     if sub == "diff-frr" {
         if args.len() < 3 {
-            eprintln!("usage: lr mrt diff-frr <frr.json> <reference.mrt>...");
+            eprintln!(
+                "{}",
+                usage_line!("lr", "mrt", "diff-frr", "<frr.json>", "<reference.mrt>...")
+                    .render_for(Stream::Stderr)
+            );
             return ExitCode::from(2);
         }
         return parity::cmd_frr_diff(&args[1], &args[2..]);
@@ -315,11 +354,23 @@ fn mrt(args: &[String]) -> ExitCode {
     // the usage line instead of indexing past the argument list.
     if sub != "parse" && sub != "rib" {
         eprintln!("error: unknown mrt subcommand '{}'", sub);
-        eprintln!("usage: lr mrt <parse|rib|diff|diff --prefixes|diff-frr|to-bird> <files...>");
+        eprintln!(
+            "{}",
+            usage_line!(
+                "lr",
+                "mrt",
+                "<parse|rib|diff|diff --prefixes|diff-frr|to-bird>",
+                "<files...>"
+            )
+            .render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     let Some(path) = args.get(1) else {
-        eprintln!("usage: lr mrt {sub} <file.mrt>");
+        eprintln!(
+            "{}",
+            usage_line!("lr", "mrt", &sub, "<file.mrt>").render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     };
     let path = path.as_str();
@@ -473,7 +524,46 @@ fn decode_hex(s: &str) -> Result<Vec<u8>, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::CRATE_LIST;
+    use super::{usage, CRATE_LIST, VERSION};
+    use crate::usage::RenderOptions;
+
+    /// The banner names every subcommand `main` dispatches. A missing
+    /// entry makes an operator read the source to learn a door exists.
+    #[test]
+    fn banner_lists_every_dispatched_subcommand() {
+        let rendered = usage().render(&RenderOptions::default());
+        for sub in [
+            "version",
+            "decode <kind> <hex>",
+            "routes list",
+            "routes add <prefix> <gw> <if_index>",
+            "routes del <prefix>",
+            "mrt parse <file>",
+            "mrt rib <file>",
+            "mrt diff <a> <b>",
+            "mrt diff --prefixes <a> <b>",
+            "mrt to-bird <file>",
+            "mrt diff-frr <json> <mrt>...",
+            "parity-replay",
+            "bench replay --mrt <file>",
+            "bench fetch <url>",
+            "bench diff <a> <b>",
+            "help",
+        ] {
+            assert!(rendered.contains(sub), "banner misses {sub}");
+        }
+    }
+
+    /// The banner's title carries the version, and the rendered lines
+    /// stay within the plain width.
+    #[test]
+    fn banner_carries_the_version_and_stays_in_width() {
+        let rendered = usage().render(&RenderOptions::default());
+        assert!(rendered.starts_with(&format!("librouting {VERSION}")));
+        for line in rendered.lines() {
+            assert!(line.chars().count() <= 80, "line over the width: {line:?}");
+        }
+    }
 
     /// The list comes from the workspace manifest; these members must
     /// always be present.

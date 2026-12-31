@@ -26,6 +26,8 @@ use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::process::ExitCode;
 
+use crate::usage::{usage_doc, usage_line, Stream};
+
 use lr_core::addr::{Asn, RouterId};
 use lr_mrt::{MrtRecord, MrtRibDump, PeerEntry, RibEntry, RibTable};
 use lr_router::session::SessionConfig;
@@ -488,15 +490,18 @@ fn print_diff_report(report: &DiffReport, a: &str, b: &str) -> ExitCode {
 // CLI wiring
 // ---------------------------------------------------------------------------
 
-const PARITY_REPLAY_USAGE: &str = "\
-usage: lr parity-replay --capture FILE [--direction up|down] \
---local-as N --peer-as N --router-id A.B.C.D --output FILE.mrt
-
-Replay a captured BGP message stream (one JSON line per message, as
-recorded by tests/parity/capture_proxy.py) into an offline librouting
-router and dump the resulting Loc-RIB as an MRT TABLE_DUMP_V2 file.
-Compare against the reference implementation's own dump with
-`lr mrt diff` — see docs/PARITY.md and ROADMAP.md W5.3.";
+/// The `lr parity-replay` usage banner, declared as data and
+/// rendered by `crate::usage`.
+fn parity_replay_usage() -> crate::usage::UsageDoc {
+    usage_doc! {
+        synopsis: [
+            "lr parity-replay --capture FILE [--direction up|down] --local-as N --peer-as N --router-id A.B.C.D --output FILE.mrt",
+        ],
+        trailer: [
+            "Replay a captured BGP message stream (one JSON line per message, as recorded by tests/parity/capture_proxy.py) into an offline librouting router and dump the resulting Loc-RIB as an MRT TABLE_DUMP_V2 file. Compare against the reference implementation's own dump with `lr mrt diff` — see docs/PARITY.md and ROADMAP.md W5.3.",
+        ],
+    }
+}
 
 pub fn cmd_parity_replay(args: &[String]) -> ExitCode {
     let mut cfg = ReplayConfig {
@@ -552,14 +557,14 @@ pub fn cmd_parity_replay(args: &[String]) -> ExitCode {
             },
             other => {
                 eprintln!("error: unknown parity-replay option '{other}'");
-                eprintln!("{PARITY_REPLAY_USAGE}");
+                eprintln!("{}", parity_replay_usage().render_for(Stream::Stderr));
                 return ExitCode::from(2);
             }
         }
         i += 1;
     }
     if cfg.capture.is_empty() || cfg.router_id.is_empty() || cfg.output.is_empty() {
-        eprintln!("{PARITY_REPLAY_USAGE}");
+        eprintln!("{}", parity_replay_usage().render_for(Stream::Stderr));
         return ExitCode::from(2);
     }
     match run_replay(&cfg) {
@@ -659,7 +664,11 @@ pub fn cmd_mrt_to_bird(args: &[String]) -> ExitCode {
                 match args.get(i).and_then(|v| v.parse::<usize>().ok()) {
                     Some(n) => cap = n,
                     None => {
-                        eprintln!("usage: lr mrt to-bird <file.mrt> [--cap N]");
+                        eprintln!(
+                            "{}",
+                            usage_line!("lr", "mrt", "to-bird", "<file.mrt>", "[--cap N]")
+                                .render_for(Stream::Stderr)
+                        );
                         return ExitCode::from(2);
                     }
                 }
@@ -672,7 +681,11 @@ pub fn cmd_mrt_to_bird(args: &[String]) -> ExitCode {
                 if path.is_none() {
                     path = Some(other);
                 } else {
-                    eprintln!("usage: lr mrt to-bird <file.mrt> [--cap N]");
+                    eprintln!(
+                        "{}",
+                        usage_line!("lr", "mrt", "to-bird", "<file.mrt>", "[--cap N]")
+                            .render_for(Stream::Stderr)
+                    );
                     return ExitCode::from(2);
                 }
             }
@@ -680,7 +693,11 @@ pub fn cmd_mrt_to_bird(args: &[String]) -> ExitCode {
         i += 1;
     }
     let Some(path) = path else {
-        eprintln!("usage: lr mrt to-bird <file.mrt> [--cap N]");
+        eprintln!(
+            "{}",
+            usage_line!("lr", "mrt", "to-bird", "<file.mrt>", "[--cap N]")
+                .render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     };
     let records = match lr_mrt::parse_file(path) {

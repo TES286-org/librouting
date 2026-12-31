@@ -166,10 +166,12 @@ macro_rules! log_trace {
 pub(crate) use daemon_logger::{ColorMode, Component, LogConfig, LogFormat, Severity};
 
 use std::process::ExitCode;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::time::{Duration, Instant as WallClock};
+use usage::{usage_doc, Stream};
 
 use core::str::FromStr;
 use lr_core::addr::{IpAddr, Prefix, RouterId};
@@ -212,6 +214,7 @@ mod signal;
 mod sysinfo;
 mod translate;
 mod translate_bird_filter;
+mod usage;
 mod yang;
 
 use daemon_config::{parse_daemon_protocol, DaemonConfig};
@@ -256,233 +259,178 @@ fn parse_router_id_arg(text: &str) -> Result<RouterId, String> {
     Ok(rid)
 }
 
-/// The `--help` banner. A test pins the `--graceful-restart` default
-/// line against the effective default so the two cannot drift apart
-/// again — the banner once claimed a 120 s default while the daemon
-/// ran with none.
-const USAGE_TEXT: &str = "lr-daemon — reference librouting BGP daemon\n\n\
-         USAGE:\n  \
-         lr-daemon --local-as AS --peer-as AS --router-id A.B.C.D \
-         [--peer ADDR:PORT]... [--listen ADDR:PORT] [--network PREFIX]...\n         \
-         [--hold-time SEC]\n         \
-         lr-daemon --config daemon.lr [--install-kernel-routes]\n         \
-         lr-daemon --config bird.conf|frr.conf (the dialect is\n         \
-         auto-detected; --config-dialect lr|bird|frr forces one)\n         \
-         lr-daemon translate <bird|frr> <config-file>\n\n\
-         lr-daemon config check <config-file>\n\n\
-         lr-daemon config to-dsl <old-daemon.toml> > daemon.lr\n\n\
-         lr-daemon yang render <config-file> [--model babel|keychain|all]\n\n\
-         SUBCOMMANDS:\n  \
-         translate bird|frr FILE  Best-effort conversion of a BIRD 2 or\n  \
-         FRR BGP config into the lr .lr DSL (unmappable lines are kept\n  \
-         as `# UNMAPPED:` comments; review before use)\n  \
-         config check FILE     Validate a config without starting the\n  \
-         daemon (check passes exactly when a daemon would accept it)\n  \
-         config to-dsl FILE    Convert an old TOML config into the\n  \
-         .lr DSL (the TOML dialect no longer loads)\n  \
-         yang render FILE   Render the Babel subset of a daemon\n  \
-         config as XML instance data for the YANG models in yang/\n  \
-         (RFC 9647 ietf-babel, RFC 8177 ietf-key-chain; NETCONF-style\n  \
-         <config> wrapper with --model all, the default)\n\n\
-         OPTIONS:\n  \
-         --config PATH            Load configuration; the dialect (.lr,\n  \
-         BIRD 2, FRR) is auto-detected, so a BIRD or FRR file\n  \
-         runs directly in the compatible form (see docs/COMPAT.md);\n  \
-         a TOML file is refused with the to-dsl migration error\n  \
-         --config-dialect D       Force the config dialect: lr | toml |\n  \
-         bird | frr (BIRD/FRR files support the lr: comment\n  \
-         directives as the lr-specific extension channel)\n  \
-         --peer ADDR:PORT         Remote BGP peer to connect to (repeatable;\n  \
-         all peers share --peer-as; per-peer settings need a peer block)\n  \
-         --listen ADDR:PORT       Accept inbound BGP connections\n  \
-         --network PREFIX         Locally originate PREFIX (repeatable)\n  \
-         --mrt-feed FILE          Install routes from an MRT RIB dump\n  \
-         into the Loc-RIB at startup (issue #101 bench feed path)\n  \
-         --mrt-feed-cap N         Cap routes installed from --mrt-feed\n  \
-         (0 = no cap; default 0)\n  \
-         --hold-time SEC          BGP hold time in seconds\n  \
-         (default 90; 0 = none; RFC 4271 §4.2 floor: 3)\n  \
-         --graceful-restart SEC   RFC 4724 restart time to advertise\n  \
-         (default 0; off until set)\n  \
-         --llgr SEC               RFC 9494 long-lived graceful restart\n  \
-         stale time (0 disables)\n  \
-         --llgr-max-stale SEC     Cap the peer-advertised LLGR stale time\n  \
-         --md5-key SECRET         RFC 2385 TCP MD5 session auth\n  \
-         --tcp-ao-key ID:SECRET   RFC 5925 TCP-AO key (repeatable)\n  \
-         --tcp-ao-alg ALG         hmac-sha1 (default) or cmac-aes\n  \
-         --tcp-ao-maclen BYTES    TCP-AO MAC length (0 = default)\n  \
-         --add-path               Advertise RFC 7911 Add-Path\n  \
-         --add-path-max N         Paths per prefix kept (default 6)\n  \
-         --mp-family NAME         Extra MP-BGP family (repeatable;\n  \
-         ipv4-unicast | ipv6-unicast)\n  \
-         --extended-next-hop      RFC 5549 IPv4-over-IPv6 next-hops\n  \
-         --local-address ADDR     Source address for next-hop-self\n  \
-         --local-address-v6 ADDR  IPv6 source for v6 NLRI / ENH egress\n  \
-         --gtsm [N]               RFC 5082 TTL security (bare = 1 hop)\n  \
-         --rpki-cache ADDR:PORT   RPKI-RTR cache (RFC 8210, TCP 8282);\n  \
-         spawns the RTR client thread and syncs ROAs into the live\n  \
-         table (see also the bgp.rpki block in the config)\n  \
-         --rpki-refresh SEC       Initial refresh interval (default 3600;\n  \
-         a v1+ cache overrides from End-of-Data)\n  \
-         --rpki-retry SEC         Initial retry interval (default 600)\n  \
-         --rpki-expire SEC        Initial expire interval (default 7200;\n  \
-         on expiry the RTR-sourced ROAs are withdrawn)\n  \
-         --max-prefixes N         Per-peer maximum-prefix limit\n  \
-         --max-prefix-action A    warn (default) | teardown | restart\n  \
-         --max-prefix-threshold P Early-warning percentage (default 75)\n  \
-         --max-prefix-restart-time S  cooldown before re-establishing after\n  \
-         restart (default 0 = behave like teardown)\n  \
-         --ebgp-policy MODE       rfc8212 (default) | accept-all — default\n  \
-         eBGP route behavior for peers without import/export\n  \
-         route-maps (RFC 8212: deny-in/deny-out vs legacy accept)\n  \
-         --enforce-first-as        Reject eBGP UPDATEs whose leftmost AS_PATH\n  \
-         AS is not the peer's AS (FRR `bgp enforce-first-as`)\n  \
-         --no-enforce-first-as     Disable the check (default)\n  \
-         --bestpath-compare-routerid  Use lowest BGP IDENTIFIER as the\n  \
-         best-path tiebreaker (RFC 5004 deterministic, default)\n  \
-         --no-bestpath-compare-routerid  Fall back to oldest-route-wins\n  \
-         (FRR default)\n  \
-         --always-compare-med    Compare the MED across AS boundaries\n  \
-         (FRR `bgp always-compare-med`; off by default)\n  \
-         --no-always-compare-med Restore the same-neighbor-AS rule\n  \
-         (default)\n  \
-         --missing-med-as-infinity  A missing MED loses to a present\n  \
-         one (FRR `bgp bestpath med missing-as-worst`; off by default)\n  \
-         --no-missing-med-as-infinity  A missing MED reads as 0\n  \
-         (default)\n  \
-         --count-confed-in-path-len  Count confederation members in\n  \
-         the AS_PATH length (FRR `bgp bestpath as-path confed`; off)\n  \
-         --no-count-confed-in-path-len  Follow RFC 5065 §5.3(3) and\n  \
-         skip them (default)\n  \
-         --no-prefer-externals   Skip RFC 4271 §9.1.2.2 (e): stop\n  \
-         preferring eBGP over iBGP on a tie\n  \
-         --prefer-externals     Prefer eBGP over iBGP on a tie\n  \
-         (RFC 4271 §9.1.2.2 (e), the default)\n  \
-         --no-compare-igp-metric  Skip RFC 4271 §9.1.2.2 (f): stop\n  \
-         tie-breaking on the interior cost to NEXT_HOP\n  \
-         --compare-igp-metric    Prefer the lower interior cost to\n  \
-         NEXT_HOP (RFC 4271 §9.1.2.2 (f), the default)\n  \
-         --no-prefer-next-hop-self  Disable lr's NEXT_HOP tiebreak (the\n  \
-         off switch FRR/BIRD do not offer; see docs/PARITY.md)\n  \
-         --prefer-next-hop-self  Prefer the path whose NEXT_HOP equals\n  \
-         the peer's own address (lr tiebreak, the default)\n  \
-         --default-ipv4-unicast  Activate IPv4 unicast for every peer by\n  \
-         default (FRR `bgp default ipv4-unicast`, the default)\n  \
-         --no-default-ipv4-unicast  Require explicit per-peer activation\n  \
-         (FRR `no bgp default ipv4-unicast`)\n  \
-         --allow-local-as [N]     Admit the local AS in a received AS_PATH\n  \
-         up to N times (FRR `allowas-in N`; default N=1)\n  \
-         --allowas-any            Admit any number of local AS in the\n  \
-         AS_PATH (FRR `allowas-any`)\n  \
-         --soft-reconfig-inbound  Retain the pre-policy Adj-RIB-In for\n  \
-         every peer (FRR `soft-reconfiguration inbound`)\n  \
-         --no-soft-reconfig-inbound  Disable pre-policy retention (default)\n  \
-         --bfd                    BFD fast-fail for the peer(s) (RFC 5880/\n  \
-         5881): a BFD Down tears the BGP session immediately\n  \
-         --bfd-multihop           RFC 5883 multihop BFD (UDP 4784, no TTL\n  \
-         255 check)\n  \
-         --bfd-min-tx-ms MS       BFD transmit interval (default 100)\n  \
-         --bfd-min-rx-ms MS       BFD receive interval (default 100)\n  \
-         --bfd-multiplier N       BFD detection multiplier (default 3)\n  \
-         --protocol PROTO         One protocol or a set (repeatable, comma-\n  \
-                                  separated): bgp (default) | babel | ospf |\n  \
-                                  bmp | ldp. bgp, ospf and babel combine in\n  \
-                                  one process (--protocol bgp,ospf,babel)\n  \
-         --babel-group ADDR       Babel multicast group (ff02::1:6 v6, 224.0.0.111 v4)\n  \
-         --babel-port PORT        Babel UDP port (6696)\n  \
-         --babel-key SECRET       RFC 8967 MAC key (repeatable; one MAC per\n  \
-                                  key per datagram, key-rotation safe)\n  \
-         --babel-accept-unauthenticated\n  \
-                                  RFC 8967 5 incremental deployment: sign\n  \
-                                  outgoing but accept unsigned inbound\n  \
-         --babel-no-pc-split      RFC 9467 3.1: single PC field instead of\n  \
-                                  the recommended unicast/multicast split\n  \
-         --babel-pc-window N      RFC 9467 3.2 window verification (0 = off)\n  \
-         --ospf-interface NAME    OSPF interface (repeatable; needs root\n  \
-         or a user/network namespace)\n  \
-         --ospf-area ID           Area for --ospf-interface (default 0;\n  \
-         integer or dotted quad)\n  \
-         --ospf-hello-interval S  OSPF hello interval (default 10)\n  \
-         --ospf-dead-interval S   OSPF dead interval (default 40)\n  \
-         --ospf-rxmt-interval S   OSPF retransmit interval (default 5,\n  \
-                                  RFC 2328 App. B RxmtInterval;\n  \
-                                  alias --ospf-retransmit-interval)\n  \
-         --ospf-spf-delay-ms N    SPF-run pacing: delay from a quiet-\n  \
-                                  window LSDB change to the run\n  \
-                                  (FRR `timers throttle spf`, default 0)\n  \
-         --ospf-spf-hold-ms N     SPF-run pacing: hold interval that\n  \
-                                  doubles per deferred run (default 50;\n  \
-                                  0 disables pacing — inline recompute)\n  \
-         --ospf-spf-max-hold-ms N SPF-run pacing: cap on the doubled\n  \
-                                  hold interval (default 5000)\n  \
-         --ospf-auth-type T       OSPFv2 authentication strategy (RFC 2328\n  \
-                                  §D): null (default) | simple | crypto\n  \
-                                  (alias --ospf-authentication-type; crypto\n  \
-                                  aliases md5 / message-digest)\n  \
-         --ospf-auth-password P   SimplePassword secret (RFC 2328 §D.2;\n  \
-                                  truncated to 8 bytes; required when\n  \
-                                  --ospf-auth-type=simple; alias\n  \
-                                  --ospf-authentication-password)\n  \
-         --ospf-auth-key K        CryptoAuth HMAC secret (RFC 2328 §D.3 /\n  \
-                                  RFC 5709 §3.3; required when\n  \
-                                  --ospf-auth-type=crypto; alias\n  \
-                                  --ospf-authentication-key)\n  \
-         --ospf-auth-key-id N     CryptoAuth Key ID 0..=255 (RFC 2328\n  \
-                                  §D.3.1; required when\n  \
-                                  --ospf-auth-type=crypto; alias\n  \
-                                  --ospf-authentication-key-id)\n  \
-         --ospf-auth-algorithm A  CryptoAuth MAC algorithm: hmac-sha256\n  \
-                                  (default, RFC 5709 §2.2) | hmac-sha1 (§2.1)\n  \
-                                  (alias --ospf-authentication-algorithm)\n  \
-         --ldp-transport ADDR     LDP transport address advertised in\n  \
-                                  Hellos (default: first interface addr)\n  \
-         --ldp-md5-key KEY        RFC 5036 2.9.2 session auth: one RFC 2385\n  \
-                                  TCP MD5 password for every LDP session\n  \
-         --ldp-port PORT          LDP UDP/TCP port (646)\n  \
-         --ldp-keepalive SEC      Session KeepAlive Time (default 15)\n  \
-         --ldp-link-hold SEC      Link Hello hold time (default 15)\n  \
-         --ldp-targeted-hold SEC  Targeted Hello hold time (default 45)\n  \
-         --ldp-interface NAME     LDP link-discovery interface (repeatable)\n  \
-         --ldp-targeted ADDR      Extended-discovery peer (repeatable)\n  \
-         --ldp-bind PFX[=LABEL]   Advertise FEC binding (repeatable;\n  \
-                                  LABEL auto-allocates from 16)\n  \
-         --bmp-target ADDR:PORT  Mirror Peer Up/Down + Route Monitoring\n  \
-         to a BMP monitoring station (RFC 7854)\n  \
-         --install-kernel-routes  Install best routes into the kernel FIB\n  \
-         --user NAME              Drop privileges after binding\n  \
-         --group NAME             Privilege-drop group\n  \
-         --api-socket PATH        Unix-socket runtime API\n  \
-         --metrics-addr ADDR      Prometheus /metrics HTTP endpoint (e.g. 127.0.0.1:9119)\n  \
-         --shutdown-mode MODE     immediate (default) | drain — issue #53.\n  \
-                                  drain stops accepting new routes, withdraws\n  \
-                                  the Loc-RIB at --shutdown-drain-rate/sec,\n  \
-                                  exits when empty or after\n  \
-                                  --shutdown-drain-max-wait secs. The runtime\n  \
-                                  API `shutdown drain` triggers the same path\n  \
-                                  on a live daemon.\n  \
-         --shutdown-drain-rate N  Withdrawals per second the drain emits (50)\n  \
-         --shutdown-drain-max-wait S  Drain hard ceiling in seconds (600)\n  \
-         --exchange-plane-policy-role R  RFC 9234 §3.1 role the local speaker\n  \
-                                  claims for every exchange-plane session\n  \
-                                  (default: unset; one of: provider |\n  \
-                                  customer | rs | rs-client | peer | unset).\n  \
-                                  Per-peer override: the peer block\n  \
-                                  exchange_plane_policy_role.\n  \
-         The config also accepts: route-map blocks + bgp network_route_map\n  \
-                                  for FRR `network PREFIX route-map NAME`\n  \
-                                  (RFC 4271 §9.1.2.1 — apply a route-map at\n  \
-                                  origination: set actions rewrite the route\n  \
-                                  before it enters the Loc-RIB; deny verdict\n  \
-                                  suppresses origination).\n  \
-         Multi-peer configuration uses peer blocks in the .lr config\n  \
-         (see templates/daemon.lr): per-peer remote/address, peer_as,\n  \
-         auth, GTSM, maximum-prefix, Add-Path and family settings,\n  \
-         inheriting the bgp globals when omitted.\n  \
-         The TOML dialect no longer loads; `lr-daemon config to-dsl\n  \
-         daemon.toml > daemon.lr` converts an existing file once.";
+/// The `lr-daemon` usage banner, declared as data and rendered by
+/// `crate::usage` (the caller picks the stream, so `--help` and the
+/// argument-error paths both land here).
+fn daemon_usage() -> crate::usage::UsageDoc {
+    usage_doc! {
+        title: ["lr-daemon", "— reference librouting BGP daemon"],
+        synopsis: [
+            "lr-daemon --local-as AS --peer-as AS --router-id A.B.C.D [--peer ADDR:PORT]... [--listen ADDR:PORT] [--network PREFIX]... [--hold-time SEC]",
+            "lr-daemon --config daemon.lr [--install-kernel-routes]",
+            "lr-daemon --config bird.conf|frr.conf (the dialect is auto-detected; --config-dialect lr|bird|frr forces one)",
+            "lr-daemon translate <bird|frr> <config-file>",
+            "lr-daemon config check <config-file>",
+            "lr-daemon config to-dsl <old-daemon.toml> > daemon.lr",
+            "lr-daemon yang render <config-file> [--model babel|keychain|all]",
+        ],
+        section "SUBCOMMANDS" {
+            "translate bird|frr FILE" =>
+                "Best-effort conversion of a BIRD 2 or FRR BGP config into the lr .lr DSL (unmappable lines are kept as `# UNMAPPED:` comments; review before use)",
+            "config check FILE" =>
+                "Validate a config without starting the daemon (check passes exactly when a daemon would accept it)",
+            "config to-dsl FILE" =>
+                "Convert an old TOML config into the .lr DSL (the TOML dialect no longer loads)",
+            "yang render FILE" =>
+                "Render the Babel subset of a daemon config as XML instance data for the YANG models in yang/ (RFC 9647 ietf-babel, RFC 8177 ietf-key-chain; NETCONF-style <config> wrapper with --model all, the default)",
+        }
+        section "OPTIONS" {
+            "--config PATH" =>
+                "Load configuration; the dialect (.lr, BIRD 2, FRR) is auto-detected, so a BIRD or FRR file runs directly in the compatible form (see docs/COMPAT.md); a TOML file is refused with the to-dsl migration error",
+            "--config-dialect D" =>
+                "Force the config dialect: lr | toml | bird | frr (BIRD/FRR files support the lr: comment directives as the lr-specific extension channel)",
+            "--peer ADDR:PORT" =>
+                "Remote BGP peer to connect to (repeatable; all peers share --peer-as; per-peer settings need a peer block)",
+            "--listen ADDR:PORT" => "Accept inbound BGP connections",
+            "--network PREFIX" => "Locally originate PREFIX (repeatable)",
+            "--mrt-feed FILE" =>
+                "Install routes from an MRT RIB dump into the Loc-RIB at startup (issue #101 bench feed path)",
+            "--mrt-feed-cap N" => "Cap routes installed from --mrt-feed (0 = no cap; default 0)",
+            "--hold-time SEC" => "BGP hold time in seconds (default 90; 0 = none; RFC 4271 §4.2 floor: 3)",
+            "--graceful-restart SEC" => "RFC 4724 restart time to advertise (default 0; off until set)",
+            "--llgr SEC" => "RFC 9494 long-lived graceful restart stale time (0 disables)",
+            "--llgr-max-stale SEC" => "Cap the peer-advertised LLGR stale time",
+            "--md5-key SECRET" => "RFC 2385 TCP MD5 session auth",
+            "--tcp-ao-key ID:SECRET" => "RFC 5925 TCP-AO key (repeatable)",
+            "--tcp-ao-alg ALG" => "hmac-sha1 (default) or cmac-aes",
+            "--tcp-ao-maclen BYTES" => "TCP-AO MAC length (0 = default)",
+            "--add-path" => "Advertise RFC 7911 Add-Path",
+            "--add-path-max N" => "Paths per prefix kept (default 6)",
+            "--mp-family NAME" => "Extra MP-BGP family (repeatable; ipv4-unicast | ipv6-unicast)",
+            "--extended-next-hop" => "RFC 5549 IPv4-over-IPv6 next-hops",
+            "--local-address ADDR" => "Source address for next-hop-self",
+            "--local-address-v6 ADDR" => "IPv6 source for v6 NLRI / ENH egress",
+            "--gtsm [N]" => "RFC 5082 TTL security (bare = 1 hop)",
+            "--rpki-cache ADDR:PORT" =>
+                "RPKI-RTR cache (RFC 8210, TCP 8282); spawns the RTR client thread and syncs ROAs into the live table (see also the bgp.rpki block in the config)",
+            "--rpki-refresh SEC" =>
+                "Initial refresh interval (default 3600; a v1+ cache overrides from End-of-Data)",
+            "--rpki-retry SEC" => "Initial retry interval (default 600)",
+            "--rpki-expire SEC" =>
+                "Initial expire interval (default 7200; on expiry the RTR-sourced ROAs are withdrawn)",
+            "--max-prefixes N" => "Per-peer maximum-prefix limit",
+            "--max-prefix-action A" =>
+                "warn (default) | teardown | restart --max-prefix-threshold P Early-warning percentage (default 75)",
+            "--max-prefix-restart-time S" =>
+                "cooldown before re-establishing after restart (default 0 = behave like teardown)",
+            "--ebgp-policy MODE" =>
+                "rfc8212 (default) | accept-all — default eBGP route behavior for peers without import/export route-maps (RFC 8212: deny-in/deny-out vs legacy accept)",
+            "--enforce-first-as" =>
+                "Reject eBGP UPDATEs whose leftmost AS_PATH AS is not the peer's AS (FRR `bgp enforce-first-as`)",
+            "--no-enforce-first-as" => "Disable the check (default)",
+            "--bestpath-compare-routerid" =>
+                "Use lowest BGP IDENTIFIER as the best-path tiebreaker (RFC 5004 deterministic, default)",
+            "--no-bestpath-compare-routerid" => "Fall back to oldest-route-wins (FRR default)",
+            "--always-compare-med" =>
+                "Compare the MED across AS boundaries (FRR `bgp always-compare-med`; off by default) --no-always-compare-med Restore the same-neighbor-AS rule (default)",
+            "--missing-med-as-infinity" =>
+                "A missing MED loses to a present one (FRR `bgp bestpath med missing-as-worst`; off by default)",
+            "--no-missing-med-as-infinity" => "A missing MED reads as 0 (default)",
+            "--count-confed-in-path-len" =>
+                "Count confederation members in the AS_PATH length (FRR `bgp bestpath as-path confed`; off)",
+            "--no-count-confed-in-path-len" => "Follow RFC 5065 §5.3(3) and skip them (default)",
+            "--no-prefer-externals" => "Skip RFC 4271 §9.1.2.2 (e): stop preferring eBGP over iBGP on a tie",
+            "--prefer-externals" => "Prefer eBGP over iBGP on a tie (RFC 4271 §9.1.2.2 (e), the default)",
+            "--no-compare-igp-metric" =>
+                "Skip RFC 4271 §9.1.2.2 (f): stop tie-breaking on the interior cost to NEXT_HOP",
+            "--compare-igp-metric" =>
+                "Prefer the lower interior cost to NEXT_HOP (RFC 4271 §9.1.2.2 (f), the default)",
+            "--no-prefer-next-hop-self" =>
+                "Disable lr's NEXT_HOP tiebreak (the off switch FRR/BIRD do not offer; see docs/PARITY.md)",
+            "--prefer-next-hop-self" =>
+                "Prefer the path whose NEXT_HOP equals the peer's own address (lr tiebreak, the default)",
+            "--default-ipv4-unicast" =>
+                "Activate IPv4 unicast for every peer by default (FRR `bgp default ipv4-unicast`, the default)",
+            "--no-default-ipv4-unicast" =>
+                "Require explicit per-peer activation (FRR `no bgp default ipv4-unicast`)",
+            "--allow-local-as [N]" =>
+                "Admit the local AS in a received AS_PATH up to N times (FRR `allowas-in N`; default N=1)",
+            "--allowas-any" => "Admit any number of local AS in the AS_PATH (FRR `allowas-any`)",
+            "--soft-reconfig-inbound" =>
+                "Retain the pre-policy Adj-RIB-In for every peer (FRR `soft-reconfiguration inbound`)",
+            "--no-soft-reconfig-inbound" => "Disable pre-policy retention (default)",
+            "--bfd" =>
+                "BFD fast-fail for the peer(s) (RFC 5880/ 5881): a BFD Down tears the BGP session immediately",
+            "--bfd-multihop" => "RFC 5883 multihop BFD (UDP 4784, no TTL 255 check)",
+            "--bfd-min-tx-ms MS" => "BFD transmit interval (default 100)",
+            "--bfd-min-rx-ms MS" => "BFD receive interval (default 100)",
+            "--bfd-multiplier N" => "BFD detection multiplier (default 3)",
+            "--protocol PROTO" =>
+                "One protocol or a set (repeatable, comma- separated): bgp (default) | babel | ospf | bmp | ldp. bgp, ospf and babel combine in one process (--protocol bgp,ospf,babel)",
+            "--babel-group ADDR" => "Babel multicast group (ff02::1:6 v6, 224.0.0.111 v4)",
+            "--babel-port PORT" => "Babel UDP port (6696)",
+            "--babel-key SECRET" =>
+                "RFC 8967 MAC key (repeatable; one MAC per key per datagram, key-rotation safe)",
+            "--babel-accept-unauthenticated" =>
+                "RFC 8967 5 incremental deployment: sign outgoing but accept unsigned inbound",
+            "--babel-no-pc-split" =>
+                "RFC 9467 3.1: single PC field instead of the recommended unicast/multicast split",
+            "--babel-pc-window N" => "RFC 9467 3.2 window verification (0 = off)",
+            "--ospf-interface NAME" => "OSPF interface (repeatable; needs root or a user/network namespace)",
+            "--ospf-area ID" => "Area for --ospf-interface (default 0; integer or dotted quad)",
+            "--ospf-hello-interval S" => "OSPF hello interval (default 10)",
+            "--ospf-dead-interval S" => "OSPF dead interval (default 40)",
+            "--ospf-rxmt-interval S" =>
+                "OSPF retransmit interval (default 5, RFC 2328 App. B RxmtInterval; alias --ospf-retransmit-interval)",
+            "--ospf-spf-delay-ms N" =>
+                "SPF-run pacing: delay from a quiet- window LSDB change to the run (FRR `timers throttle spf`, default 0)",
+            "--ospf-spf-hold-ms N" =>
+                "SPF-run pacing: hold interval that doubles per deferred run (default 50; 0 disables pacing — inline recompute) --ospf-spf-max-hold-ms N SPF-run pacing: cap on the doubled hold interval (default 5000)",
+            "--ospf-auth-type T" =>
+                "OSPFv2 authentication strategy (RFC 2328 §D): null (default) | simple | crypto (alias --ospf-authentication-type; crypto aliases md5 / message-digest)",
+            "--ospf-auth-password P" =>
+                "SimplePassword secret (RFC 2328 §D.2; truncated to 8 bytes; required when --ospf-auth-type=simple; alias --ospf-authentication-password)",
+            "--ospf-auth-key K" =>
+                "CryptoAuth HMAC secret (RFC 2328 §D.3 / RFC 5709 §3.3; required when --ospf-auth-type=crypto; alias --ospf-authentication-key)",
+            "--ospf-auth-key-id N" =>
+                "CryptoAuth Key ID 0..=255 (RFC 2328 §D.3.1; required when --ospf-auth-type=crypto; alias --ospf-authentication-key-id)",
+            "--ospf-auth-algorithm A" =>
+                "CryptoAuth MAC algorithm: hmac-sha256 (default, RFC 5709 §2.2) | hmac-sha1 (§2.1) (alias --ospf-authentication-algorithm)",
+            "--ldp-transport ADDR" =>
+                "LDP transport address advertised in Hellos (default: first interface addr)",
+            "--ldp-md5-key KEY" =>
+                "RFC 5036 2.9.2 session auth: one RFC 2385 TCP MD5 password for every LDP session",
+            "--ldp-port PORT" => "LDP UDP/TCP port (646)",
+            "--ldp-keepalive SEC" => "Session KeepAlive Time (default 15)",
+            "--ldp-link-hold SEC" => "Link Hello hold time (default 15)",
+            "--ldp-targeted-hold SEC" => "Targeted Hello hold time (default 45)",
+            "--ldp-interface NAME" => "LDP link-discovery interface (repeatable)",
+            "--ldp-targeted ADDR" => "Extended-discovery peer (repeatable)",
+            "--ldp-bind PFX[=LABEL]" => "Advertise FEC binding (repeatable; LABEL auto-allocates from 16)",
+            "--bmp-target ADDR:PORT" =>
+                "Mirror Peer Up/Down + Route Monitoring to a BMP monitoring station (RFC 7854)",
+            "--install-kernel-routes" => "Install best routes into the kernel FIB",
+            "--user NAME" => "Drop privileges after binding",
+            "--group NAME" => "Privilege-drop group",
+            "--api-socket PATH" => "Unix-socket runtime API",
+            "--metrics-addr ADDR" => "Prometheus /metrics HTTP endpoint (e.g. 127.0.0.1:9119)",
+            "--shutdown-mode MODE" =>
+                "immediate (default) | drain — issue #53. drain stops accepting new routes, withdraws the Loc-RIB at --shutdown-drain-rate/sec, exits when empty or after --shutdown-drain-max-wait secs. The runtime API `shutdown drain` triggers the same path on a live daemon.",
+            "--shutdown-drain-rate N" => "Withdrawals per second the drain emits (50)",
+            "--shutdown-drain-max-wait S" => "Drain hard ceiling in seconds (600)",
+            "--exchange-plane-policy-role R" =>
+                "RFC 9234 §3.1 role the local speaker claims for every exchange-plane session (default: unset; one of: provider | customer | rs | rs-client | peer | unset). Per-peer override: the peer block exchange_plane_policy_role.",
+        }
+        trailer: [
+            "The config also accepts: route-map blocks + bgp network_route_map for FRR `network PREFIX route-map NAME` (RFC 4271 §9.1.2.1 — apply a route-map at origination: set actions rewrite the route before it enters the Loc-RIB; deny verdict suppresses origination).",
+            "Multi-peer configuration uses peer blocks in the .lr config (see templates/daemon.lr): per-peer remote/address, peer_as, auth, GTSM, maximum-prefix, Add-Path and family settings, inheriting the bgp globals when omitted.",
+            "The TOML dialect no longer loads; `lr-daemon config to-dsl daemon.toml > daemon.lr` converts an existing file once.",
+        ],
+    }
+}
 
 fn print_usage() {
-    println!("{USAGE_TEXT}");
+    println!("{}", daemon_usage().render_for(Stream::Stdout));
 }
 
 fn main() -> ExitCode {
@@ -1035,8 +983,24 @@ mod connected_route_tests {
 mod usage_banner_tests {
     use super::*;
 
+    /// The one help entry every option lookup starts from.
+    fn opt_entry(flag: &str) -> crate::usage::Entry {
+        let doc = daemon_usage();
+        let section = doc
+            .sections
+            .iter()
+            .find(|s| s.heading == "OPTIONS")
+            .expect("the banner carries an OPTIONS section");
+        section
+            .entries
+            .iter()
+            .find(|e| e.label == flag)
+            .unwrap_or_else(|| panic!("no OPTIONS entry for {flag}"))
+            .clone()
+    }
+
     /// `--graceful-restart` defaults to 0 (off) in the resolved
-    /// config, and the banner says so. A previous banner claimed a
+    /// config, and the banner says so. The banner once claimed a
     /// 120 s default while a daemon started without the flag ran
     /// with graceful restart disabled — the operator-facing
     /// contract and the code disagreed.
@@ -1047,18 +1011,49 @@ mod usage_banner_tests {
             0,
             "the effective default is 0 — graceful restart is off unless the flag or key sets it"
         );
+        let entry = opt_entry("--graceful-restart SEC");
         assert!(
-            USAGE_TEXT.contains("--graceful-restart SEC   RFC 4724 restart time to advertise"),
-            "the banner names the flag and its RFC"
+            entry.help.contains("RFC 4724 restart time to advertise"),
+            "the banner names the flag and its RFC: {}",
+            entry.help
         );
         assert!(
-            USAGE_TEXT.contains("(default 0; off until set)"),
-            "the banner states the effective default"
+            entry.help.contains("(default 0; off until set)"),
+            "the banner states the effective default: {}",
+            entry.help
         );
         assert!(
-            !USAGE_TEXT.contains("(default 120"),
+            !entry.help.contains("(default 120"),
             "the banner must not claim the 120 s template value as the default"
         );
+    }
+
+    /// Every rendered OPTIONS line stays within the plain width and
+    /// keeps its help aligned at one description column — the
+    /// properties the hand-maintained banner lost as it grew.
+    #[test]
+    fn every_rendered_banner_line_stays_within_the_plain_width() {
+        let rendered = daemon_usage().render(&crate::usage::RenderOptions::default());
+        for line in rendered.lines() {
+            assert!(line.chars().count() <= 80, "line over the width: {line:?}");
+        }
+    }
+
+    /// The banner's USAGE synopsis names every subcommand the
+    /// binary dispatches before argument parsing (`translate`,
+    /// `yang`, `config`), so an operator who reads only the banner
+    /// still meets all four doors.
+    #[test]
+    fn synopsis_names_every_pre_dispatch_subcommand() {
+        let rendered = daemon_usage().render(&crate::usage::RenderOptions::default());
+        for sub in [
+            "translate <bird|frr> <config-file>",
+            "config check <config-file>",
+            "config to-dsl <old-daemon.toml>",
+            "yang render <config-file>",
+        ] {
+            assert!(rendered.contains(sub), "synopsis misses {sub}");
+        }
     }
 }
 

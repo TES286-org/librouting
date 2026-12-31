@@ -31,6 +31,8 @@ use std::env;
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
+use usage::{usage_doc, usage_line, Stream};
+
 // The display escape is shared with the `lr-daemon` binary, which
 // links this file's sibling `display_escape.rs` under its own crate
 // root: the daemon renders (escape), this client decodes and
@@ -41,6 +43,7 @@ mod display_escape;
 mod lrctl_json;
 mod lrctl_pretty;
 mod pipe_name;
+mod usage;
 
 use lrctl_json::{JArray, JObject, JValue};
 use lrctl_pretty::{Format, JsonFormat, Output};
@@ -242,7 +245,11 @@ fn main() -> ExitCode {
                 [a] if a == "directions" => "sessions directions",
                 [a, b] if a == "list" && b == "directions" => "sessions directions",
                 _ => {
-                    eprintln!("usage: lrctl sessions [list | directions]");
+                    eprintln!(
+                        "{}",
+                        usage_line!("lrctl", "sessions", "[list | directions]")
+                            .render_for(Stream::Stderr)
+                    );
                     return ExitCode::from(2);
                 }
             };
@@ -365,80 +372,86 @@ fn extract_socket_flag(args: &[String]) -> (Option<String>, Vec<String>) {
     (socket, rest)
 }
 
+/// The `lrctl` usage banner, declared as data and rendered by
+/// `crate::usage`.
+fn usage() -> crate::usage::UsageDoc {
+    usage_doc! {
+        title: ["lrctl", VERSION, "— librouting operational CLI"],
+        synopsis: [
+            "lrctl [--socket PATH] [--format FORMAT] [--color MODE] [--json[=pretty]] <command> [args]",
+        ],
+        lead: [
+            format!(
+                "The default socket is {DEFAULT_SOCKET} (see templates/daemon.lr). Without \
+                 --socket the path resolves from LRCTL_SOCKET, then the api_socket key of \
+                 ./daemon.lr or /etc/lr-daemon/daemon.lr."
+            ),
+        ],
+        section "GLOBAL FLAGS" {
+            "--socket PATH" => format!(
+                "API socket path (default: LRCTL_SOCKET, then the api_socket of \
+                 ./daemon.lr or /etc/lr-daemon/daemon.lr, then {DEFAULT_SOCKET})"
+            ),
+            "--format FORMAT" =>
+                "Output format: plain | pretty | json | json:pretty (default: pretty when stdout is a TTY, plain otherwise)",
+            "--color MODE" =>
+                "Colour output (pretty only): auto | always | never (default: auto — colour when stdout is a TTY)",
+            "--json" => "Alias for --format=json (machine-readable JSON)",
+            "--json=pretty" => "Alias for --format=json:pretty (2-space indent)",
+            "-j" => "Alias for --json",
+        }
+        section "DAEMON COMMANDS (proxy the runtime API)" {
+            "status" => "Daemon summary (version, identity, uptime, counters)",
+            "sessions [list]" =>
+                "One line per neighbour (a bidirectional peer's two directions merge into the live one's row)",
+            "sessions directions" =>
+                "One line per session direction (the challenger slot is visible again)",
+            "neighbor [name]" => "BIRD-style alias for sessions / show session",
+            "ping" => "Round-trip the API socket (health check)",
+            "metrics [--metrics-addr ADDR]" => "Scrape the daemon's /metrics HTTP endpoint",
+            "routes show [prefix]" => "Loc-RIB dump, optionally filtered by prefix",
+            "routes count" => "Loc-RIB grouped by protocol (alias for show routes count)",
+            "routes dump <path>" => "Write the Loc-RIB as an MRT dump (RFC 6396)",
+            "show status" => "Extended summary (per-protocol session counts, memory)",
+            "memory" => "Alias of show memory (uptime, RSS, vsize)",
+            "show sessions [directions] [detail]" =>
+                "Per-neighbour stats (name, direction, transitions, uptime, last error)",
+            "show session <name>" =>
+                "Deep dive for one session (configured peer name or the numeric session handle)",
+            "show routes [prefix]" => "Alias for routes show",
+            "show routes count" => "Loc-RIB grouped by protocol",
+            "show memory" => "Process RSS and virtual size",
+            "show peer-health" =>
+                "Per-session peer-health state (rollout tier, flap counters, suppression tier)",
+            "show roa [count]" => "ROA table dump, or its summary line only",
+            "roa list" => "ROA table dump (BIRD `show roa` parity)",
+            "roa count" => "ROA table summary line only",
+            "session <name> soft-in" => "Re-evaluate import policy (FRR `clear ip bgp * soft in`)",
+            "session <name> refresh-in [family]" => "RFC 2918 route-refresh request",
+            "reload" => "Re-apply configuration (SIGHUP equivalent)",
+            "shutdown" => "Graceful shutdown (immediate)",
+            "shutdown drain" =>
+                "Issue #53: rate-limited drain (stop accepting new routes, withdraw Loc-RIB at the configured rate, exit when empty)",
+            "shutdown status" => "Drain lifecycle (running | draining | drained)",
+            "shutdown abort" => "Cancel a drain in progress (best-effort)",
+        }
+        section "CLIENT-SIDE COMMANDS (no daemon required)" {
+            "filter compile <body>" => "Validate a filter DSL body",
+        }
+        section "OTHER" {
+            "version" => "Print lrctl version",
+            "help" => "Show this message",
+        }
+        section "OUTPUT FORMATS" {
+            "plain" => "The daemon's line-oriented wire shape (key value / key=value). The default when stdout is not a TTY — what scripts and pipes see.",
+            "pretty" => "Section headings, aligned tables, colour-coded state, human-friendly uptime and memory. The default when stdout is a TTY.",
+            "json" => "A JSON value per the shapes in docs/bindings/lrctl-json.md. Use --json=pretty for a 2-space indent.",
+        }
+    }
+}
+
 fn print_usage() {
-    println!("lrctl {} — librouting operational CLI", VERSION);
-    println!();
-    println!("USAGE:");
-    println!("    lrctl [--socket PATH] [--format FORMAT] [--color MODE] [--json[=pretty]] <command> [args]");
-    println!();
-    println!("The default socket is {DEFAULT_SOCKET} (see templates/daemon.lr).");
-    println!("Without --socket the path resolves from LRCTL_SOCKET, then the");
-    println!("api_socket key of ./daemon.lr or /etc/lr-daemon/daemon.lr.");
-    println!();
-    println!("GLOBAL FLAGS:");
-    println!("    --socket PATH       API socket path (default: LRCTL_SOCKET, then the");
-    println!("                        api_socket of ./daemon.lr or /etc/lr-daemon/daemon.lr,");
-    println!("                        then {DEFAULT_SOCKET})");
-    println!("    --format FORMAT     Output format: plain | pretty | json | json:pretty");
-    println!("                        (default: pretty when stdout is a TTY, plain otherwise)");
-    println!("    --color MODE        Colour output (pretty only): auto | always | never");
-    println!("                        (default: auto — colour when stdout is a TTY)");
-    println!("    --json              Alias for --format=json (machine-readable JSON)");
-    println!("    --json=pretty       Alias for --format=json:pretty (2-space indent)");
-    println!("    -j                  Alias for --json");
-    println!();
-    println!("DAEMON COMMANDS (proxy the runtime API):");
-    println!("    status              Daemon summary (version, identity, uptime, counters)");
-    println!("    sessions [list]     One line per neighbour (a bidirectional peer's");
-    println!("                        two directions merge into the live one's row)");
-    println!("    sessions directions One line per session direction (the challenger");
-    println!("                        slot is visible again)");
-    println!("    neighbor [name]     BIRD-style alias for sessions / show session");
-    println!("    ping                Round-trip the API socket (health check)");
-    println!("    metrics [--metrics-addr ADDR]  Scrape the daemon's /metrics HTTP endpoint");
-    println!("    routes show [prefix]  Loc-RIB dump, optionally filtered by prefix");
-    println!("    routes count        Loc-RIB grouped by protocol (alias for show routes count)");
-    println!("    routes dump <path>  Write the Loc-RIB as an MRT dump (RFC 6396)");
-    println!("    show status         Extended summary (per-protocol session counts, memory)");
-    println!("    memory              Alias of show memory (uptime, RSS, vsize)");
-    println!("    show sessions [directions] [detail]  Per-neighbour stats (name, direction,");
-    println!("                                          transitions, uptime, last error)");
-    println!("    show session <name>   Deep dive for one session (configured peer name");
-    println!("                         or the numeric session handle)");
-    println!("    show routes [prefix]  Alias for routes show");
-    println!("    show routes count   Loc-RIB grouped by protocol");
-    println!("    show memory         Process RSS and virtual size");
-    println!("    show peer-health    Per-session peer-health state (rollout tier,");
-    println!("                        flap counters, suppression tier)");
-    println!("    show roa [count]    ROA table dump, or its summary line only");
-    println!("    roa list            ROA table dump (BIRD `show roa` parity)");
-    println!("    roa count          ROA table summary line only");
-    println!(
-        "    session <name> soft-in       Re-evaluate import policy (FRR `clear ip bgp * soft in`)"
-    );
-    println!("    session <name> refresh-in [family]  RFC 2918 route-refresh request");
-    println!("    reload              Re-apply configuration (SIGHUP equivalent)");
-    println!("    shutdown            Graceful shutdown (immediate)");
-    println!("    shutdown drain      Issue #53: rate-limited drain (stop accepting");
-    println!("                        new routes, withdraw Loc-RIB at the configured");
-    println!("                        rate, exit when empty)");
-    println!("    shutdown status     Drain lifecycle (running | draining | drained)");
-    println!("    shutdown abort      Cancel a drain in progress (best-effort)");
-    println!();
-    println!("CLIENT-SIDE COMMANDS (no daemon required):");
-    println!("    filter compile <body>  Validate a filter DSL body");
-    println!();
-    println!("OTHER:");
-    println!("    version             Print lrctl version");
-    println!("    help                Show this message");
-    println!();
-    println!("OUTPUT FORMATS:");
-    println!("    plain   The daemon's line-oriented wire shape (key value / key=value).");
-    println!("            The default when stdout is not a TTY — what scripts and pipes see.");
-    println!("    pretty  Section headings, aligned tables, colour-coded state, human-friendly");
-    println!("            uptime and memory. The default when stdout is a TTY.");
-    println!("    json    A JSON value per the shapes in docs/bindings/lrctl-json.md.");
-    println!("            Use --json=pretty for a 2-space indent.");
+    println!("{}", usage().render_for(Stream::Stdout));
 }
 
 /// Validate one operator-supplied token before it becomes part of a
@@ -448,10 +461,10 @@ fn print_usage() {
 /// write the dump and then shut the daemon down); a space would
 /// split the argument mid-token. The `show session` / `neighbor`
 /// paths enforced this rule first; it now lives in one place.
-fn wire_token_err(token: &str, usage: &str) -> Option<ExitCode> {
+fn wire_token_err(token: &str, usage: &usage::UsageLine) -> Option<ExitCode> {
     if token.is_empty() || token.contains(char::is_whitespace) {
         eprintln!("error: invalid argument '{token}' (expected one token without whitespace)");
-        eprintln!("usage: {usage}");
+        eprintln!("{}", usage.render_for(Stream::Stderr));
         return Some(ExitCode::from(2));
     }
     None
@@ -461,13 +474,20 @@ fn wire_token_err(token: &str, usage: &str) -> Option<ExitCode> {
 /// sub-commands have different argument shapes.
 fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
     if rest.is_empty() {
-        eprintln!("usage: lrctl routes <show [prefix] | count | dump <path>>");
+        eprintln!(
+            "{}",
+            usage_line!("lrctl", "routes", "<show [prefix] | count | dump <path>>")
+                .render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     match rest[0].as_str() {
         "show" if rest.len() <= 2 => routes_show(socket, rest.get(1).map(String::as_str), output),
         "show" => {
-            eprintln!("usage: lrctl routes show [prefix]");
+            eprintln!(
+                "{}",
+                usage_line!("lrctl", "routes", "show", "[prefix]").render_for(Stream::Stderr)
+            );
             ExitCode::from(2)
         }
         // `routes count` is a BIRD-style alias for `show routes
@@ -478,11 +498,16 @@ fn routes(socket: &str, rest: &[String], output: Output) -> ExitCode {
         "count" => routes_count(socket, output),
         "dump" => {
             if rest.len() < 2 {
-                eprintln!("usage: lrctl routes dump <path>");
+                eprintln!(
+                    "{}",
+                    usage_line!("lrctl", "routes", "dump", "<path>").render_for(Stream::Stderr)
+                );
                 return ExitCode::from(2);
             }
             let path = &rest[1];
-            if let Some(code) = wire_token_err(path, "lrctl routes dump <path>") {
+            if let Some(code) =
+                wire_token_err(path, &usage_line!("lrctl", "routes", "dump", "<path>"))
+            {
                 return code;
             }
             // The daemon expects `mrt <path>` on the wire — `dump` is
@@ -510,7 +535,10 @@ fn routes_show(socket: &str, prefix: Option<&str>, output: Output) -> ExitCode {
             Ok(_) => format!("routes {p}"),
             Err(_) => {
                 eprintln!("error: invalid prefix '{p}'");
-                eprintln!("usage: lrctl routes show [prefix]");
+                eprintln!(
+                    "{}",
+                    usage_line!("lrctl", "routes", "show", "[prefix]").render_for(Stream::Stderr)
+                );
                 return ExitCode::from(2);
             }
         },
@@ -551,7 +579,10 @@ fn routes_count(socket: &str, output: Output) -> ExitCode {
 /// poll the table size without parsing the entry list.
 fn roa(socket: &str, rest: &[String], output: Output) -> ExitCode {
     if rest.is_empty() {
-        eprintln!("usage: lrctl roa <list | count>");
+        eprintln!(
+            "{}",
+            usage_line!("lrctl", "roa", "<list | count>").render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     match rest[0].as_str() {
@@ -577,7 +608,10 @@ fn roa(socket: &str, rest: &[String], output: Output) -> ExitCode {
         }
         other => {
             eprintln!("error: unknown roa subcommand '{other}'");
-            eprintln!("usage: lrctl roa <list | count>");
+            eprintln!(
+                "{}",
+                usage_line!("lrctl", "roa", "<list | count>").render_for(Stream::Stderr)
+            );
             ExitCode::from(2)
         }
     }
@@ -619,7 +653,11 @@ fn shutdown(socket: &str, rest: &[String], output: Output) -> ExitCode {
         "now" => proxy(socket, "shutdown"),
         other => {
             eprintln!("error: unknown shutdown subcommand '{other}'");
-            eprintln!("usage: lrctl shutdown [drain | status | abort | now]");
+            eprintln!(
+                "{}",
+                usage_line!("lrctl", "shutdown", "[drain | status | abort | now]")
+                    .render_for(Stream::Stderr)
+            );
             ExitCode::from(2)
         }
     }
@@ -720,13 +758,21 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
                     _ => proxy(socket, "show sessions detail"),
                 }
             } else {
-                eprintln!("usage: lrctl show sessions [directions] [detail]");
+                eprintln!(
+                    "{}",
+                    usage_line!("lrctl", "show", "sessions", "[directions]", "[detail]")
+                        .render_for(Stream::Stderr)
+                );
                 ExitCode::from(2)
             }
         }
         "session" => {
             if rest.len() != 2 {
-                eprintln!("usage: lrctl show session <name | handle>");
+                eprintln!(
+                    "{}",
+                    usage_line!("lrctl", "show", "session", "<name | handle>")
+                        .render_for(Stream::Stderr)
+                );
                 return ExitCode::from(2);
             }
             // The target is the configured peer name or the numeric
@@ -735,7 +781,10 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
             // unknown ones, so the client does not duplicate the
             // lookup — it forwards the single token.
             let target = &rest[1];
-            if let Some(code) = wire_token_err(target, "lrctl show session <name | handle>") {
+            if let Some(code) = wire_token_err(
+                target,
+                &usage_line!("lrctl", "show", "session", "<name | handle>"),
+            ) {
                 return code;
             }
             match output.format {
@@ -755,7 +804,11 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
             [] => routes_show(socket, None, output),
             [prefix] => routes_show(socket, Some(prefix), output),
             _ => {
-                eprintln!("usage: lrctl show routes [prefix | count]");
+                eprintln!(
+                    "{}",
+                    usage_line!("lrctl", "show", "routes", "[prefix | count]")
+                        .render_for(Stream::Stderr)
+                );
                 ExitCode::from(2)
             }
         },
@@ -767,9 +820,15 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
         // argument would smuggle a second daemon command.
         "route" | "protocols" | "ospf" | "babel" => {
             for arg in &rest[1..] {
-                if let Some(code) =
-                    wire_token_err(arg, "lrctl show route | protocols | ospf | babel [args]")
-                {
+                if let Some(code) = wire_token_err(
+                    arg,
+                    &usage_line!(
+                        "lrctl",
+                        "show",
+                        "route | protocols | ospf | babel",
+                        "[args]"
+                    ),
+                ) {
                     return code;
                 }
             }
@@ -832,18 +891,27 @@ fn show(socket: &str, rest: &[String], output: Output) -> ExitCode {
             [sub] if sub == "count" => proxy(socket, "show roa count"),
             _ => {
                 eprintln!("error: unknown roa subcommand");
-                eprintln!("usage: lrctl show roa [count]");
+                eprintln!(
+                    "{}",
+                    usage_line!("lrctl", "show", "roa", "[count]").render_for(Stream::Stderr)
+                );
                 ExitCode::from(2)
             }
         },
         other => {
             eprintln!("error: unknown show subcommand '{other}'");
             eprintln!(
-                "usage: lrctl show [status | sessions [detail] | session <handle> | \
-                 route [prefix] [all] [protocol <name>] | protocols [name] | \
-                 ospf [name|neighbors|interface|topology|state|lsadb] | \
-                 babel [name|interfaces|neighbors|entries|routes] | \
-                 routes [prefix | count] | memory | peer-health | roa [count]]"
+                "{}",
+                usage_line!(
+                    "lrctl",
+                    "show",
+                    "[status | sessions [detail] | session <handle> | route [prefix] [all] \
+                     [protocol <name>] | protocols [name] | ospf \
+                     [name|neighbors|interface|topology|state|lsadb] | babel \
+                     [name|interfaces|neighbors|entries|routes] | routes [prefix | count] | \
+                     memory | peer-health | roa [count]]"
+                )
+                .render_for(Stream::Stderr)
             );
             ExitCode::from(2)
         }
@@ -880,7 +948,8 @@ fn neighbor(socket: &str, rest: &[String], output: Output) -> ExitCode {
     // `neighbor <target>` — alias for `show session <target>`. The
     // daemon resolves the name (or validates the handle).
     let target = &rest[0];
-    if let Some(code) = wire_token_err(target, "lrctl neighbor [name | handle]") {
+    if let Some(code) = wire_token_err(target, &usage_line!("lrctl", "neighbor", "[name | handle]"))
+    {
         return code;
     }
     match output.format {
@@ -1033,7 +1102,10 @@ fn metrics(_socket: &str, rest: &[String]) -> ExitCode {
             continue;
         }
         eprintln!("error: unexpected argument '{a}'");
-        eprintln!("usage: lrctl metrics [--metrics-addr ADDR]");
+        eprintln!(
+            "{}",
+            usage_line!("lrctl", "metrics", "[--metrics-addr ADDR]").render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     // A plain TCP `GET /metrics HTTP/1.0` — the daemon's metrics
@@ -1109,7 +1181,16 @@ const DEFAULT_METRICS_ADDR: &str = "127.0.0.1:9119";
 ///   (default `ipv4-unicast`).
 fn session(socket: &str, rest: &[String]) -> ExitCode {
     if rest.is_empty() {
-        eprintln!("usage: lrctl session <name | handle> <soft-in | refresh-in [family]>");
+        eprintln!(
+            "{}",
+            usage_line!(
+                "lrctl",
+                "session",
+                "<name | handle>",
+                "<soft-in | refresh-in [family]>"
+            )
+            .render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     // `rest[0]` is the target; `rest[1]` is the op; `rest[2..]` is
@@ -1119,7 +1200,12 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
     let target = &rest[0];
     if let Some(code) = wire_token_err(
         target,
-        "lrctl session <name | handle> <soft-in | refresh-in [family]>",
+        &usage_line!(
+            "lrctl",
+            "session",
+            "<name | handle>",
+            "<soft-in | refresh-in [family]>"
+        ),
     ) {
         return code;
     }
@@ -1134,7 +1220,10 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
         "soft-in" => {
             // No extra args expected.
             if rest.len() != 2 {
-                eprintln!("usage: lrctl session {target} soft-in");
+                eprintln!(
+                    "{}",
+                    usage_line!("lrctl", "session", &target, "soft-in").render_for(Stream::Stderr)
+                );
                 return ExitCode::from(2);
             }
             proxy(socket, &format!("session {target} soft-in"))
@@ -1146,20 +1235,39 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
             } else if rest.len() == 3 {
                 if let Some(code) = wire_token_err(
                     &rest[2],
-                    "lrctl session <name | handle> refresh-in [family]",
+                    &usage_line!(
+                        "lrctl",
+                        "session",
+                        "<name | handle>",
+                        "refresh-in",
+                        "[family]"
+                    ),
                 ) {
                     return code;
                 }
                 rest[2].as_str()
             } else {
-                eprintln!("usage: lrctl session {target} refresh-in [family]");
+                eprintln!(
+                    "{}",
+                    usage_line!("lrctl", "session", &target, "refresh-in", "[family]")
+                        .render_for(Stream::Stderr)
+                );
                 return ExitCode::from(2);
             };
             proxy(socket, &format!("session {target} refresh-in {family}"))
         }
         other => {
             eprintln!("error: unknown session op '{other}'");
-            eprintln!("usage: lrctl session <name | handle> <soft-in | refresh-in [family]>");
+            eprintln!(
+                "{}",
+                usage_line!(
+                    "lrctl",
+                    "session",
+                    "<name | handle>",
+                    "<soft-in | refresh-in [family]>"
+                )
+                .render_for(Stream::Stderr)
+            );
             ExitCode::from(2)
         }
     }
@@ -1173,13 +1281,19 @@ fn session(socket: &str, rest: &[String]) -> ExitCode {
 /// when the daemon reloads.
 fn filter(rest: &[String]) -> ExitCode {
     if rest.is_empty() {
-        eprintln!("usage: lrctl filter compile <body>");
+        eprintln!(
+            "{}",
+            usage_line!("lrctl", "filter", "compile", "<body>").render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     match rest[0].as_str() {
         "compile" => {
             if rest.len() < 2 {
-                eprintln!("usage: lrctl filter compile <body>");
+                eprintln!(
+                    "{}",
+                    usage_line!("lrctl", "filter", "compile", "<body>").render_for(Stream::Stderr)
+                );
                 return ExitCode::from(2);
             }
             // The body is a single shell-quoted argument. Multiple
@@ -1221,7 +1335,10 @@ fn filter(rest: &[String]) -> ExitCode {
         }
         other => {
             eprintln!("error: unknown filter subcommand '{other}'");
-            eprintln!("usage: lrctl filter compile <body>");
+            eprintln!(
+                "{}",
+                usage_line!("lrctl", "filter", "compile", "<body>").render_for(Stream::Stderr)
+            );
             ExitCode::from(2)
         }
     }
@@ -2646,6 +2763,47 @@ mod socket_discovery_tests {
                 path.starts_with('/') || !path.contains(std::path::MAIN_SEPARATOR),
                 "unexpected search path {path:?}"
             );
+        }
+    }
+}
+
+/// The banner pins the command surface the dispatcher actually
+/// serves, so an operator who reads only the banner meets every
+/// door the binary opens.
+#[cfg(test)]
+mod usage_banner_tests {
+    use super::usage;
+    use crate::usage::RenderOptions;
+
+    #[test]
+    fn banner_lists_the_primary_commands() {
+        let rendered = usage().render(&RenderOptions::default());
+        for sub in [
+            "status",
+            "sessions [list]",
+            "neighbor [name]",
+            "ping",
+            "metrics [--metrics-addr ADDR]",
+            "routes show [prefix]",
+            "show status",
+            "show session <name>",
+            "show peer-health",
+            "roa list",
+            "session <name> soft-in",
+            "reload",
+            "shutdown drain",
+            "filter compile <body>",
+            "version",
+            "help",
+        ] {
+            assert!(rendered.contains(sub), "banner misses {sub}");
+        }
+    }
+
+    #[test]
+    fn banner_stays_within_the_plain_width() {
+        for line in usage().render(&RenderOptions::default()).lines() {
+            assert!(line.chars().count() <= 80, "line over the width: {line:?}");
         }
     }
 }
