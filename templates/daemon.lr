@@ -77,10 +77,12 @@ bgp {
     hold_time 90s;
 
     # RFC 4271 §9.2.1.1 Minimum Route Advertisement Interval in
-    # milliseconds. Unset keeps the role-based defaults (30s eBGP /
-    # 5s iBGP); 0 disables the pacing, the posture FRR ships by
-    # default. A SIGHUP that changes it applies the fresh interval
-    # in place - no session bounce. Per-peer `mrai_ms` overrides this.
+    # milliseconds. Unset keeps the default 0 (no pacing - the
+    # posture FRR ships and BIRD's only option; the RFC's 30s eBGP /
+    # 5s iBGP are suggestions neither implements). An explicit value
+    # turns the pacing on. A SIGHUP that changes it applies the fresh
+    # interval in place - no session bounce. Per-peer `mrai_ms`
+    # overrides this.
     # mrai_ms 30000;
 
     # Install best routes into the kernel FIB (root + Linux; the CLI

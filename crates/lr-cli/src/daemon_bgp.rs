@@ -2040,17 +2040,12 @@ pub(crate) fn peer_effective_families(g: &DaemonConfig, p: &PeerSpec) -> Vec<Nlr
 
 /// The RFC 4271 §9.2.1.1 interval one session paces its UPDATEs at:
 /// the per-peer `mrai_ms` override, else the `[bgp]` global, else the
-/// role-based default `SessionConfig::bgp` picks (30 s eBGP / 5 s
-/// iBGP). Shared by the session build and the reload apply pass so the
-/// two can never disagree about what a configuration resolves to.
+/// library default `SessionConfig::bgp` picks — 0, the posture FRR
+/// ships and BIRD's only option (it has no MRAI). Shared by the
+/// session build and the reload apply pass so the two can never
+/// disagree about what a configuration resolves to.
 pub(crate) fn effective_mrai_ms(g: &DaemonConfig, p: &PeerSpec) -> u64 {
-    p.mrai_ms
-        .or(g.mrai_ms)
-        .unwrap_or(if g.local_as == g.effective_peer_as(p) {
-            5_000
-        } else {
-            30_000
-        })
+    p.mrai_ms.or(g.mrai_ms).unwrap_or(0)
 }
 
 /// Build the `SessionConfig` for one peer, resolving all per-peer

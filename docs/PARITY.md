@@ -389,7 +389,7 @@ FRR peer's, or when a convergence-time comparison is being made.
 
 | Speaker | Knob | Default |
 | --- | --- | --- |
-| lr | `bgp { mrai_ms }`, per-peer `mrai_ms` override (library: `SessionConfig::with_mrai_ms`) | 30 s eBGP / 5 s iBGP |
+| lr | `bgp { mrai_ms }`, per-peer `mrai_ms` override (library: `SessionConfig::with_mrai_ms`) | 0 (off) |
 | FRR | `neighbor PEER advertisement-interval (0-600)` | 0 (off) |
 | BIRD | none | off |
 
@@ -397,17 +397,17 @@ FRR peer's, or when a convergence-time comparison is being made.
   two iBGP shapes: either the internal interval is shorter, or the
   procedure does not apply to internal peers at all. §10 suggests
   30 s for eBGP connections and 5 s for iBGP connections.
-- **lr implements the RFC's suggested defaults.** Every session picks
-  its interval at creation from the local-versus-peer ASN comparison —
-  30 s for eBGP, 5 s for iBGP — so a lr peer paces its announcements
-  where a same-topology FRR or BIRD peer does not. `mrai_ms 0;` (or
-  `with_mrai_ms(0)` in a library embedder) disables the pacing; the
-  daemon key resolves per-peer override over `[bgp]` global over the
-  role default, and a SIGHUP that changes the resolved interval
-  applies it in place — no session bounce (FRR's
-  `neighbor PEER advertisement-interval` also takes effect without a
-  reset). The value is capped at 600000 ms, the ceiling FRR's knob
-  also enforces.
+- **lr ships MRAI off, matching both references.** An unset
+  `mrai_ms` keeps 0 — no pacing — so a lr peer re-advertises
+  steady-state changes as promptly as a same-topology FRR or BIRD
+  peer and allocates none of the per-destination pacing state they
+  never carry. An explicit `mrai_ms N;` (or `with_mrai_ms(N)` in a
+  library embedder) turns the interval on; the daemon key resolves
+  per-peer override over `[bgp]` global over the 0 default, and a
+  SIGHUP that changes the resolved interval applies it in place — no
+  session bounce (FRR's `neighbor PEER advertisement-interval` also
+  takes effect without a reset). The value is capped at 600000 ms,
+  the ceiling FRR's knob also enforces.
 - **FRR ships MRAI off.** The `neighbor PEER advertisement-interval`
   command restores the pacing per peer; its user guide states the
   default advertisement interval is 0.

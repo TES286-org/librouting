@@ -2088,22 +2088,27 @@ mod route_reflector_wiring_tests {
             mrai_ms: mrai,
             ..PeerSpec::default()
         };
-        // eBGP role default: 30 s.
+        // The unset default is 0 — the posture FRR ships and BIRD's
+        // only option (it has no MRAI); the RFC's 30 s / 5 s are
+        // suggestions neither reference implements as a default.
         let mut g = DaemonConfig::with_defaults();
         g.local_as = 64512;
+        assert_eq!(build_session_config(&g, &peer(64513, None), rid).mrai_ms, 0);
+        assert_eq!(build_session_config(&g, &peer(64512, None), rid).mrai_ms, 0);
+        // The global restores the pacing for every peer that leaves
+        // the key unset...
+        g.mrai_ms = Some(30_000);
         assert_eq!(
             build_session_config(&g, &peer(64513, None), rid).mrai_ms,
             30_000
         );
-        // iBGP role default: 5 s.
         assert_eq!(
             build_session_config(&g, &peer(64512, None), rid).mrai_ms,
-            5_000
+            30_000
         );
-        // The global overrides both role defaults...
+        // ...0 is a legal explicit value, not "unset"...
         g.mrai_ms = Some(0);
         assert_eq!(build_session_config(&g, &peer(64513, None), rid).mrai_ms, 0);
-        assert_eq!(build_session_config(&g, &peer(64512, None), rid).mrai_ms, 0);
         // ...and the per-peer key wins over the global.
         assert_eq!(
             build_session_config(&g, &peer(64513, Some(7_500)), rid).mrai_ms,

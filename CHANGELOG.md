@@ -382,6 +382,16 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Changed
 
+- **MRAI defaults to off.** An unset `mrai_ms` keeps 0 — no RFC 4271
+  §9.2.1.1 pacing — instead of the RFC's suggested 30 s eBGP / 5 s
+  iBGP, matching both references: FRR's
+  `neighbor PEER advertisement-interval` defaults to 0 and BIRD does
+  not implement MRAI. A paced lr peer re-advertised steady-state
+  changes up to 30 s later than either and held one pacing anchor per
+  advertised prefix per session they never allocate. An explicit
+  `[bgp]` / per-peer `mrai_ms` (or `with_mrai_ms` in a library
+  embedder) turns the interval on as before; the value keeps its
+  600000 ms ceiling and the in-place SIGHUP apply.
 - **Filter reject visibility.** Every filter series the metrics endpoint
   already carries gains `lr_filter_rejects_total{direction,filter}` — a
   `Drop` verdict is otherwise silent (the route never reaches the RIB and
