@@ -97,10 +97,7 @@ pub enum EvalErrorKind {
     AsnOutOfRange(i64),
     /// A u32-valued route-field assignment outside `0..=u32::MAX`
     /// (LOCAL_PREF, MED) — reports the field, not an ASN.
-    FieldOutOfRange {
-        field: &'static str,
-        value: i64,
-    },
+    FieldOutOfRange { field: &'static str, value: i64 },
     /// A community value (asn, val) where asn > u16::MAX or val > u16::MAX.
     CommunityOutOfRange { asn: i64, val: i64 },
     /// A user-function call chain exceeded [`MAX_CALL_DEPTH`] —
