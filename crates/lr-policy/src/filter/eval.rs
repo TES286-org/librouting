@@ -2747,6 +2747,13 @@ fn value_eq(a: &Value, b: &Value) -> bool {
         (Value::Str(x), Value::Str(y)) => x == y,
         (Value::Ip(x), Value::Ip(y)) => x == y,
         (Value::Prefix(x), Value::Prefix(y)) => x == y,
+        // A pattern equals the prefix it names: the {ge,le} bounds are
+        // a constraint the `~` membership test applies, not part of
+        // the value's identity, so `net == 10.0.0.0/8` and the same
+        // spelling through a variable keep comparing the bare prefix
+        // (the comparison the pattern's value always was).
+        (Value::Prefix(p), Value::PrefixSet { prefix, .. }) => p == prefix,
+        (Value::PrefixSet { prefix, .. }, Value::Prefix(p)) => p == prefix,
         (
             Value::PrefixSet {
                 prefix: pa,

@@ -366,6 +366,31 @@ fn prefix_range_survives_a_variable_on_both_engines() {
 }
 
 #[test]
+fn prefix_pattern_equality_keeps_comparing_the_bare_prefix() {
+    // `net == 198.51.100.0/24` and the same spelling through a
+    // variable keep comparing the prefix the pattern names - the
+    // {ge,le} bounds belong to the `~` membership test, not to the
+    // value's identity. A regression walked `==` into always-false
+    // once the pattern value stopped being a bare prefix.
+    for src in [
+        "if net == 198.51.100.0/24 then accept; reject;",
+        "let p = 198.51.100.0/24; if net == p then accept; reject;",
+        "let p = 198.51.100.0/24{24,24}; if net == p then accept; reject;",
+    ] {
+        let mut exact = route_with("198.51.100.0/24", 100, 0);
+        assert_eq!(run(src, &mut exact.clone()), EvalResult::Accept, "{src}");
+        let mut exact = route_with("198.51.100.0/24", 100, 0);
+        assert_eq!(run_vm(src, &mut exact), EvalResult::Accept, "{src}");
+        for other in ["198.51.100.0/25", "203.0.113.0/24"] {
+            let mut r = route_with(other, 100, 0);
+            assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None), "{src} vs {other}");
+            let mut r = route_with(other, 100, 0);
+            assert_eq!(run_vm(src, &mut r), EvalResult::Reject(None), "{src} vs {other}");
+        }
+    }
+}
+
+#[test]
 fn case_prefix_arms_match_with_the_pattern_semantics_on_both_engines() {
     // A `case` arm's prefix pattern matches under the same rule as
     // the identical `~` test: covering for a bare pattern, the
