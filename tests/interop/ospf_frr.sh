@@ -254,7 +254,10 @@ LR_PID=$!
 
 echo "== waiting for Full adjacency on both routers =="
 wait_log "$OUT/r1.log" "ospf neighbor 2.2.2.2 Full (area" 30
-adjacency=Full
+# The lr side above is fatal on timeout (set -e); the ospfd side polls
+# its vty. `adjacency` starts empty and fills only on a real Full
+# sighting, so the line below asserts the loop actually saw it.
+adjacency=""
 for i in $(seq 1 60); do
     if vty_cmd 26113 "show ip ospf neighbor" 2>/dev/null | grep -q "1.1.1.1.*Full"; then
         adjacency=Full
@@ -262,7 +265,12 @@ for i in $(seq 1 60); do
     fi
     sleep 0.5
 done
-echo "   adjacency: OK (lr Full + ospfd Full)"
+if [ -n "$adjacency" ]; then
+    echo "   adjacency: OK (lr Full + ospfd Full)"
+else
+    echo "FAIL: ospfd never reported the neighbour as Full"
+    exit 1
+fi
 
 echo "== waiting for route propagation =="
 wait_log "$OUT/r1.log" "route installed 10.99.3.0/24" 30
