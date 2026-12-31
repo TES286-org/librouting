@@ -734,6 +734,14 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **STATUS.md's legend describes the `partial` rows it carries.** The
+  "Outstanding work" preamble claimed every row above is `yes` and no
+  single row is `partial` — while the tables above it mark three rows
+  `partial` (EPE SR-MPLS Peering SID TLVs, the v3 half of NSSA
+  type-7 → type-5 translation, the requester side of LDP Downstream
+  On Demand). The preamble now states the actual contract: `partial`
+  names the shipped capability and its documented missing subset, and
+  work not started lives in `ROADMAP.md`.
 - **NEXT_HOP value validation (RFC 4271 §6.3 via RFC 7606 §5.2(e)).** A
   NEXT_HOP whose value is not a valid IPv4 host address — `0.0.0.0/8`
   or `224.0.0.0/4` — now treats the whole message as withdrawn while
