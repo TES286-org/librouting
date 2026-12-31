@@ -383,7 +383,7 @@ fn type2_ties_broken_by_internal_cost() {
     // ASBR 8 and ASBR 9 both advertise 198.51.100.0/24 type-2 metric
     // 5; ASBR 8 is nearer. The nearer one must win.
     let mut lsdb = Lsdb::new();
-    let link = |adv: u32, to: u32, metric: u16| {
+    let router_lsa = |adv: u32, links: Vec<(u32, u16)>| {
         let mut lsa = Lsa {
             header: LsaHeader {
                 ls_age: 0,
@@ -397,22 +397,28 @@ fn type2_ties_broken_by_internal_cost() {
             },
             body: crate::spf::encode_router_lsa_body(
                 0,
-                vec![crate::lsa::RouterLink {
-                    link_id: to,
-                    link_data: 0,
-                    link_type: 1,
-                    tos: 0,
-                    metric,
-                }],
+                links
+                    .into_iter()
+                    .map(|(to, metric)| crate::lsa::RouterLink {
+                        link_id: to,
+                        link_data: 0,
+                        link_type: 1,
+                        tos: 0,
+                        metric,
+                    })
+                    .collect(),
             ),
         };
         lsa.finalize();
         lsa
     };
-    lsdb.install(link(1, 8, 3), 0);
-    lsdb.install(link(8, 1, 3), 0);
-    lsdb.install(link(1, 9, 9), 0);
-    lsdb.install(link(9, 1, 9), 0);
+    // One LSA per router, both links in router 1's body: two
+    // same-key installs would collide on §13.1's sequence-number
+    // comparison, and which copy survived would depend on the
+    // checksum tie-break rather than the test's topology.
+    lsdb.install(router_lsa(1, vec![(8, 3), (9, 9)]), 0);
+    lsdb.install(router_lsa(8, vec![(1, 3)]), 0);
+    lsdb.install(router_lsa(9, vec![(1, 9)]), 0);
     for asbr in [8u32, 9u32] {
         lsdb.install(
             originate_external_lsa(

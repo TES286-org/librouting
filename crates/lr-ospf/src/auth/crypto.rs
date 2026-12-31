@@ -195,6 +195,22 @@ impl CryptoAuth {
         self
     }
 
+    /// RFC 2328 §D.5.3: the neighbor's recorded cryptographic sequence
+    /// number "is initialized to zero, and is also set to zero
+    /// whenever the neighbor's state transitions to 'Down'". The
+    /// record lives in this shared table (keyed by the sending
+    /// neighbor's IPv4 source) rather than in a per-neighbor struct
+    /// that a Down transition would discard, so the reset is an
+    /// explicit call: the driver forgets the peer when the neighbor
+    /// dies. Without it, a peer that rolled its sending sequence back
+    /// to 0 (the §D.3 rollover the RFC itself prescribes — the
+    /// neighbors reject its packets for RouterDeadInterval and the
+    /// adjacencies then re-establish) could never re-establish: every
+    /// fresh packet would compare below the stale record forever.
+    pub fn forget_peer(&mut self, src: [u8; 4]) {
+        self.peer_seqs.remove(&src);
+    }
+
     /// Advance the cryptographic sequence number for the next packet.
     pub fn advance_seq(&mut self) {
         self.crypto_seq = self.crypto_seq.wrapping_add(1);
@@ -509,6 +525,53 @@ mod tests {
         packet.extend_from_slice(&body);
         let mut verifier = CryptoAuth::new(1, b"shared-secret".to_vec());
         assert!(verifier.verify(&packet, &trailer), "MAC must verify");
+    }
+
+    #[test]
+    fn forget_peer_clears_the_replay_record() {
+        // RFC 2328 §D.5.3: the record "is set to zero whenever the
+        // neighbor's state transitions to 'Down'" — the recovery path
+        // for the §D.3 rollover, where a peer that hit the sequence
+        // ceiling resets its sending sequence to 0 and the
+        // adjacencies re-establish. Without the reset, the first
+        // post-rollover packet (sequence 0, below any stale record)
+        // is rejected forever.
+        let key = b"shared-secret".to_vec();
+        let signer = CryptoAuth::new(1, key.clone());
+        let mut verifier = CryptoAuth::new(1, key.clone());
+        let src = [10, 0, 0, 1];
+        let signed = |signer: &CryptoAuth, seq: u32| {
+            let header = make_header(2, auth_field(1, 32, seq));
+            let body: Vec<u8> = vec![1, 2, 3];
+            let trailer = signer.sign_trailer(&header, &body);
+            let mut packet = header;
+            packet.extend_from_slice(&body);
+            (packet, trailer)
+        };
+
+        // A high-sequence packet from the peer is accepted and
+        // recorded.
+        let (high, high_trailer) = signed(&signer, 1_000);
+        assert!(verifier.verify_from(&high, &high_trailer, src));
+
+        // The peer rolls over: its next packet carries sequence 0.
+        // While the stale record stands, it reads as a replay
+        // (0 < 1000).
+        let (rolled, rolled_trailer) = signed(&signer, 0);
+        assert!(!verifier.verify_from(&rolled, &rolled_trailer, src));
+
+        // The neighbor went Down and back up: the record resets, and
+        // the rolled packet bootstraps a fresh one.
+        verifier.forget_peer(src);
+        assert!(verifier.verify_from(&rolled, &rolled_trailer, src));
+
+        // Another peer's record is untouched by the reset.
+        let (other, other_trailer) = signed(&signer, 500);
+        let other_src = [10, 0, 0, 2];
+        verifier.forget_peer(src);
+        assert!(verifier.verify_from(&other, &other_trailer, other_src));
+        let (low, low_trailer) = signed(&signer, 400);
+        assert!(!verifier.verify_from(&low, &low_trailer, other_src));
     }
 
     #[test]

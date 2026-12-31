@@ -393,6 +393,20 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Changed
 
+- **The RFC 2328 §13.1 LSA comparison carries every rule, and a dead
+  neighbour's crypto-auth record resets.** Which of two instances of
+  an LSA is more recent is decided by the full §13.1 order — sequence
+  number, then (equal sequences) the larger checksum, then the
+  MaxAge-only instance, then the younger instance when the ages
+  differ by more than MaxAgeDiff (15 minutes) — with the stored copy
+  comparing at its age now, aged locally since install, and the same
+  comparator serving both the receive-install path and the Database
+  Exchange procedure (§13.1's own requirement that the two agree).
+  The OSPFv2/v3 crypto-auth anti-replay records reset when the
+  neighbour transitions to Down (§D.5.3's explicit rule): a peer that
+  rolled its sending sequence back to 0 (the §D.3 rollover the RFC
+  prescribes) re-establishes after RouterDeadInterval as specified,
+  instead of comparing below the stale record forever.
 - **Usage banners are declared and rendered.** The `lr`, `lrctl` and
   `lr-daemon` banners — and every one-line `usage:` hint, including the
   runtime API's refusal replies — come from one renderer

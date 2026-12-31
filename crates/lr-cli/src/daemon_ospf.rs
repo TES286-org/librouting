@@ -292,6 +292,19 @@ struct Neighbor {
 /// keys the record by the packet's IPv4 source address, so one shared
 /// key on a multi-access segment never lets neighbor A's sequence
 /// number make neighbor B's legitimate packets look like replays.
+impl OspfAuthState {
+    /// RFC 2328 §D.5.3: the anti-replay record of a neighbor that
+    /// went Down is reset — the neighbor's next session bootstraps a
+    /// fresh record from its first accepted packet. No-op for the
+    /// null and simple-password strategies (they keep no per-neighbor
+    /// record).
+    fn forget_peer(&mut self, ip: u32) {
+        if let OspfAuthState::Crypto(arc) = self {
+            arc.lock().unwrap().forget_peer(Ipv4Addr::from(ip).octets());
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 enum OspfAuthState {
     /// AuType 0 (NullAuth, the default).
@@ -3381,6 +3394,12 @@ impl OspfDaemon {
             .filter(|(_, n)| n.helper.is_active())
             .map(|((area, rid), _)| (*area, *rid))
             .collect();
+        // RFC 2328 §D.5.3: a neighbor's death resets its anti-replay
+        // record ("set to zero whenever the neighbor's state
+        // transitions to 'Down'") — collect the dying sources' IPv4
+        // addresses alongside the expiry so the auth table forgets
+        // them below.
+        let mut dead_ips: Vec<u32> = Vec::new();
         for iface in &mut self.interfaces {
             let dead_ms = u64::from(iface.dead_interval) * 1000;
             let gone: Vec<u32> = iface
@@ -3393,9 +3412,14 @@ impl OspfDaemon {
                 .map(|(rid, _)| *rid)
                 .collect();
             for rid in gone {
-                iface.heard.remove(&rid);
+                if let Some(h) = iface.heard.remove(&rid) {
+                    dead_ips.push(h.ip);
+                }
                 expired.push((iface.area, rid));
             }
+        }
+        for ip in dead_ips {
+            self.auth.forget_peer(ip);
         }
         if expired.is_empty() {
             return;
