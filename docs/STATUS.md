@@ -135,7 +135,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | Infeasible updates generate a unicast Seqno Request toward the origin through the neighbour that delivered the claim, gated by the improvement and seqno-distance rules (RFC 8966 §3.8.2.2) | yes | `lr-router::instance::babel::BabelRuntime::consider_seqno_request`, `lr-router::RouterInstance::babel_take_generated_seqno_requests`, `crates/lr-cli/src/daemon_babel.rs` |
 | Source records carry freshness: a record past the GC window stops gating, is replaced by the claim that broke through it, and is collected when no live route references it (babeld `SOURCE_GC_TIME`, BIRD `BABEL_GARBAGE_INTERVAL`) | yes | `lr-babel::route_cache::BabelRouteCache` |
 | A Hello with interval 0 keeps the previously learned cadence; a neighbour that never announced one fails dead on the first expiry sweep (RFC 8966 §4.6.2) | yes | `lr-babel::neighbor::BabelNeighbor::hello`, `lr-babel::neighbor::BabelNeighbor::expire_hellos` |
-| The neighbour table flushes a peer whose Hello history is fully clear; its routes age out on their own hold time and the peer is re-created by its next frame (BIRD `babel_flush_neighbor`) | yes | `lr-router::instance::babel::BabelRuntime::gc` |
+| The neighbour table flushes a peer whose Hello history is empty; its routes age out on their own hold time and the peer is re-created by its next frame (BIRD `babel_flush_neighbor`) | yes | `lr-router::instance::babel::BabelRuntime::gc` |
 | Source-specific Route and Seqno Requests (RFC 9079 §4/§5): the Source Prefix sub-TLV is parsed, and a wildcard/unknown-AE/AE-3/degenerate-router-id request is rejected | yes | `lr-babel::message::{RouteRequest, SeqnoRequest}` |
 | Every Plen the decoder reads is bounded by the AE's address family — an Update's, a Route/Seqno Request's, the Source Prefix sub-TLV's (RFC 8966 §4.1.4) | yes | `lr-babel::message` |
 | An Update of an AE the receiver does not apply (AE 3, link-local IPv6; an unknown AE) is skipped whole — no parser state derives from it, so its Prefix flag cannot seed another encoding's compression slot (RFC 8966 §4.5.2); an AE 3 Update with Omitted non-zero does not decode (§4.6.9 MUST) | yes | `lr-babel::message::PrefixCache::decode_update`, `lr-babel::message::DecodedUpdate::Skip` |
@@ -280,15 +280,13 @@ scope. The major ones:
   tunnel-encapsulations attribute today. See [`ROADMAP.md`](ROADMAP.md)
   §Protocol coverage, `BGP SR Policy (RFC 9256) with the SRv6 binding
   (RFC 9430)`.
-- **RISC-V CI gate** — pending. The cross-build job is green on
-  `main`; the gate closes when the `riscv-native` job has been green
-  for a release window without an arch-specific patch landing. See
+- **RISC-V CI gate** — pending. The gate closes when the
+  `riscv-native` job has been green for a release window without an
+  arch-specific patch landing. See
   [`ROADMAP.md`](ROADMAP.md) §Compatibility, `RISC-V targeted
   compatibility improvements`.
 - **IBM Power (ppc64le) and IBM Z (s390x) CI gate** — pending.
-  The cross-build job is green on `main` for both
-  `powerpc64le-unknown-linux-gnu` and `s390x-unknown-linux-gnu`; the
-  gate closes when the nightly `ibm-pz-native` matrix (the IBM
+  The gate closes when the nightly `ibm-pz-native` matrix (the IBM
   Power-Z App runners `ubuntu-26.04-s390x` and
   `ubuntu-26.04-ppc64le-p10`, the images the Power-Z service
   approved for this repository) has been green for a release window
@@ -297,9 +295,8 @@ scope. The major ones:
   Power (ppc64le) and IBM Z (s390x) targeted compatibility
   improvements`.
 - **ARM64 (aarch64) Linux and Windows CI gate** — pending. The
-  cross-build job is green on `main` for
-  `aarch64-unknown-linux-gnu`; the gate closes when the native
-  `arm-native` (Linux) and `windows-arm-native` (Windows) jobs have
+  gate closes when the native `arm-native` (Linux) and
+  `windows-arm-native` (Windows) jobs have
   been green for a release window without an arch-specific patch
   landing. See [`ROADMAP.md`](ROADMAP.md) §Compatibility, `ARM64
   (aarch64) targeted compatibility improvements`.

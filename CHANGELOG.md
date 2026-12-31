@@ -757,6 +757,18 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **STATUS.md's pending CI-gate bullets state the gate, not the
+  build colour of the day.** Each bullet claimed "the cross-build job
+  is green on `main`" — a statement that rots with every push; the
+  gate condition (green for a release window) already carries the
+  meaning. RFC_MAP's RFC 8966 row also had a sentence truncated
+  mid-clause (Router-ID 0 acceptance), its tail displaced into the
+  IHU sentence; both read whole again.
+- **The filter DSL's `bgp.local_pref` and `bgp.med` assignment range
+  error names the field.** Both re-used the AS_PATH prepend's
+  `AsnOutOfRange` variant, so an out-of-range value reported "ASN -1
+  out of u32 range"; a dedicated `FieldOutOfRange` now reads
+  "bgp.local_pref value -1 out of u32 range".
 - **ROA URL fetches back off after a failure (issue #348).** The URL
   loader scheduled the next fetch from the last successful load, so
   after a failure the deadline was already in the past and a failing

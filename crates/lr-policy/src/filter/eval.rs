@@ -95,6 +95,12 @@ pub enum EvalErrorKind {
     /// An `i64` to `u32` narrowing failure (AS_PATH prepend with
     /// negative AS, etc.).
     AsnOutOfRange(i64),
+    /// A u32-valued route-field assignment outside `0..=u32::MAX`
+    /// (LOCAL_PREF, MED) — reports the field, not an ASN.
+    FieldOutOfRange {
+        field: &'static str,
+        value: i64,
+    },
     /// A community value (asn, val) where asn > u16::MAX or val > u16::MAX.
     CommunityOutOfRange { asn: i64, val: i64 },
     /// A user-function call chain exceeded [`MAX_CALL_DEPTH`] —
@@ -150,6 +156,9 @@ impl fmt::Display for EvalErrorKind {
             }
             EvalErrorKind::Overflow => write!(f, "arithmetic overflow"),
             EvalErrorKind::AsnOutOfRange(n) => write!(f, "ASN {n} out of u32 range"),
+            EvalErrorKind::FieldOutOfRange { field, value } => {
+                write!(f, "{field} value {value} out of u32 range")
+            }
             EvalErrorKind::CommunityOutOfRange { asn, val } => {
                 write!(f, "community {asn}:{val} has a component out of u16 range")
             }
@@ -1649,7 +1658,13 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 let n = as_int(&value)
                     .ok_or_else(|| type_mismatch("=", &value, "int", span, self.line_index))?;
                 if !(0..=u32::MAX as i64).contains(&n) {
-                    return Err(self.err(span, EvalErrorKind::AsnOutOfRange(n)));
+                    return Err(self.err(
+                        span,
+                        EvalErrorKind::FieldOutOfRange {
+                            field: "bgp.local_pref",
+                            value: n,
+                        },
+                    ));
                 }
                 self.ctx.set_bgp_local_pref(route, n as u32);
             }
@@ -1657,7 +1672,13 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 let n = as_int(&value)
                     .ok_or_else(|| type_mismatch("=", &value, "int", span, self.line_index))?;
                 if !(0..=u32::MAX as i64).contains(&n) {
-                    return Err(self.err(span, EvalErrorKind::AsnOutOfRange(n)));
+                    return Err(self.err(
+                        span,
+                        EvalErrorKind::FieldOutOfRange {
+                            field: "bgp.med",
+                            value: n,
+                        },
+                    ));
                 }
                 self.ctx.set_bgp_med(route, n as u32);
             }

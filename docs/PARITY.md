@@ -348,7 +348,7 @@ default, so no knob changes the outcome:
   `no-advertise` withholds the route everywhere, `no-export` outside
   the local confederation, `no-export-subconfed` outside the local
   member-AS. BIRD and FRR enforce the same three gates; FRR relaxes
-  them only for a fully transparent route-server client pair, which
+  them only for a transparent route-server client pair, which
   lr does not model.
 
 ## 17. Administrative distance model

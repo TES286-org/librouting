@@ -239,11 +239,12 @@ impl Lsdb {
             let mut lsa = entry.lsa.clone();
             let Some(sequence) = next_sequence(Some(lsa.header.ls_sequence_number)) else {
                 // §14.1: the advance refuses to leave the usable
-                // space (§12.1.2) — at MAX_SEQUENCE_NUMBER the LSA
-                // must be flushed rather than refreshed, and at the
+                // space (§12.1.2) — at MAX_SEQUENCE_NUMBER and at the
                 // 0xffffffff wrap edge the successor falls in the
                 // wrap region the in-range gate rejects. Either way
-                // the LSA skips this refresh round.
+                // the LSA skips this refresh round and leaves via the
+                // age-out flush path instead (aged to MaxAge and
+                // flooded).
                 continue;
             };
             lsa.header.ls_sequence_number = sequence;
