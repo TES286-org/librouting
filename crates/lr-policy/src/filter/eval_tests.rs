@@ -377,15 +377,23 @@ fn prefix_pattern_equality_keeps_comparing_the_bare_prefix() {
         "let p = 198.51.100.0/24; if net == p then accept; reject;",
         "let p = 198.51.100.0/24{24,24}; if net == p then accept; reject;",
     ] {
-        let mut exact = route_with("198.51.100.0/24", 100, 0);
+        let exact = route_with("198.51.100.0/24", 100, 0);
         assert_eq!(run(src, &mut exact.clone()), EvalResult::Accept, "{src}");
         let mut exact = route_with("198.51.100.0/24", 100, 0);
         assert_eq!(run_vm(src, &mut exact), EvalResult::Accept, "{src}");
         for other in ["198.51.100.0/25", "203.0.113.0/24"] {
+            let r = route_with(other, 100, 0);
+            assert_eq!(
+                run(src, &mut r.clone()),
+                EvalResult::Reject(None),
+                "{src} vs {other}"
+            );
             let mut r = route_with(other, 100, 0);
-            assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None), "{src} vs {other}");
-            let mut r = route_with(other, 100, 0);
-            assert_eq!(run_vm(src, &mut r), EvalResult::Reject(None), "{src} vs {other}");
+            assert_eq!(
+                run_vm(src, &mut r),
+                EvalResult::Reject(None),
+                "{src} vs {other}"
+            );
         }
     }
 }
