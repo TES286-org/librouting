@@ -63,6 +63,8 @@
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use crate::usage::{usage_doc, usage_line, Stream};
+
 use lr_bgp::best_path::{BestPath, BestPathConfig};
 use lr_core::rib::{Route, RouteKey};
 use lr_rib::LocRib;
@@ -70,7 +72,7 @@ use lr_rib::LocRib;
 /// Entry point — `lr bench <replay|diff|fetch> [args]`.
 pub fn cmd_bench(args: &[String]) -> ExitCode {
     if args.is_empty() {
-        eprintln!("{BENCH_USAGE}");
+        eprintln!("{}", bench_usage().render_for(Stream::Stderr));
         return ExitCode::from(2);
     }
     match args[0].as_str() {
@@ -78,44 +80,42 @@ pub fn cmd_bench(args: &[String]) -> ExitCode {
         "diff" => cmd_diff(&args[1..]),
         "fetch" => cmd_fetch(&args[1..]),
         "help" | "--help" | "-h" => {
-            println!("{BENCH_USAGE}");
+            println!("{}", bench_usage().render_for(Stream::Stdout));
             ExitCode::SUCCESS
         }
         other => {
             eprintln!("error: unknown bench subcommand '{other}'");
-            eprintln!("{BENCH_USAGE}");
+            eprintln!("{}", bench_usage().render_for(Stream::Stderr));
             ExitCode::from(2)
         }
     }
 }
 
-const BENCH_USAGE: &str = "\
-lr bench — real-data benchmark against a public MRT RIB dump (issue #101)
-
-USAGE:
-    lr bench replay --mrt <file.mrt> [--cap N] [--json] [--no-soft-reload]
-    lr bench diff   <lr-loc-rib.mrt> <reference.mrt>
-    lr bench fetch  --to <dir>
-
-replay:
-    Parse the MRT dump, rank each prefix's candidate paths with the
-    BGP decision process, install the ranked sets into a fresh
-    Loc-RIB, and print the metrics. --json emits the same fields as
-    one JSON object. --cap N keeps the first N prefixes per address
-    family (0 = all); a full public RIB is hundreds of MiB and
-    millions of entries, so the harness caps it. --no-soft-reload
-    skips the decision-process re-run pass.
-
-diff:
-    Content-level diff of two MRT RIB dumps (delegates to `lr mrt
-    diff`). Used to compare lr's Loc-RIB dump against the reference
-    implementation's dump after a parity-replay run.
-
-fetch:
-    Download a public RIB dump (RIPE RIS RRC26 latest-bview.gz by
-    default) into <dir>. The URL is overridable through
-    LR_BENCH_MRT_URL. Prints the local path on success and exits
-    with status 1 on a download or write failure.";
+/// The `lr bench` usage banner, declared as data and rendered by
+/// `crate::usage` (the caller picks the stream, so `--help` and the
+/// error paths both land here).
+fn bench_usage() -> crate::usage::UsageDoc {
+    usage_doc! {
+        title: ["lr", "bench — real-data benchmark against a public MRT RIB dump"],
+        synopsis: [
+            "lr bench replay --mrt <file.mrt> [--cap N] [--json] [--no-soft-reload]",
+            "lr bench diff <lr-loc-rib.mrt> <reference.mrt>",
+            "lr bench fetch --to <dir>",
+        ],
+        section "replay" {
+            "--mrt <file.mrt>" => "Parse the MRT dump, rank each prefix's candidate paths with the BGP decision process, install the ranked sets into a fresh Loc-RIB, and print the metrics.",
+            "--json" => "Emit the same fields as one JSON object.",
+            "--cap N" => "Keep the first N prefixes per address family (0 = all); a full public RIB is hundreds of MiB and millions of entries, so the harness caps it.",
+            "--no-soft-reload" => "Skip the decision-process re-run pass.",
+        }
+        section "diff" {
+            "<lr-loc-rib.mrt> <reference.mrt>" => "Content-level diff of two MRT RIB dumps (delegates to `lr mrt diff`). Used to compare lr's Loc-RIB dump against the reference implementation's dump after a parity-replay run.",
+        }
+        section "fetch" {
+            "--to <dir>" => "Download a public RIB dump (RIPE RIS RRC26 latest-bview.gz by default) into <dir>. The URL is overridable through LR_BENCH_MRT_URL. Prints the local path on success and exits with status 1 on a download or write failure.",
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // replay
@@ -161,12 +161,12 @@ pub fn cmd_replay(args: &[String]) -> ExitCode {
                 None => break,
             },
             "help" | "--help" | "-h" => {
-                println!("{BENCH_USAGE}");
+                println!("{}", bench_usage().render_for(Stream::Stdout));
                 return ExitCode::SUCCESS;
             }
             other => {
                 eprintln!("error: unknown replay option '{other}'");
-                eprintln!("{BENCH_USAGE}");
+                eprintln!("{}", bench_usage().render_for(Stream::Stderr));
                 return ExitCode::from(2);
             }
         }
@@ -174,7 +174,7 @@ pub fn cmd_replay(args: &[String]) -> ExitCode {
     }
     if cfg.mrt.is_empty() {
         eprintln!("error: --mrt <file> is required");
-        eprintln!("{BENCH_USAGE}");
+        eprintln!("{}", bench_usage().render_for(Stream::Stderr));
         return ExitCode::from(2);
     }
     match run_replay(&cfg) {
@@ -500,7 +500,11 @@ fn correctness_vs_feed(rib: &LocRib, sets: &[(RouteKey, Vec<Route>)]) -> Correct
 
 fn cmd_diff(args: &[String]) -> ExitCode {
     if args.len() < 2 {
-        eprintln!("usage: lr bench diff <lr-loc-rib.mrt> <reference.mrt>");
+        eprintln!(
+            "{}",
+            usage_line!("lr", "bench", "diff", "<lr-loc-rib.mrt>", "<reference.mrt>")
+                .render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     crate::parity::cmd_mrt_diff(&args[0], &args[1])
@@ -525,12 +529,12 @@ fn cmd_fetch(args: &[String]) -> ExitCode {
                 }
             }
             "help" | "--help" | "-h" => {
-                println!("{BENCH_USAGE}");
+                println!("{}", bench_usage().render_for(Stream::Stdout));
                 return ExitCode::SUCCESS;
             }
             other => {
                 eprintln!("error: unknown fetch option '{other}'");
-                eprintln!("{BENCH_USAGE}");
+                eprintln!("{}", bench_usage().render_for(Stream::Stderr));
                 return ExitCode::from(2);
             }
         }
@@ -538,7 +542,7 @@ fn cmd_fetch(args: &[String]) -> ExitCode {
     }
     if to.is_empty() {
         eprintln!("error: --to <dir> is required");
-        eprintln!("{BENCH_USAGE}");
+        eprintln!("{}", bench_usage().render_for(Stream::Stderr));
         return ExitCode::from(2);
     }
     let url = std::env::var("LR_BENCH_MRT_URL").unwrap_or_else(|_| DEFAULT_FETCH_URL.to_string());

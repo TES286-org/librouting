@@ -52,6 +52,7 @@ can run any of them without a parser framework.
 | `daemon_rpki.rs` | RPKI-RTR cache client thread |
 | `daemon_logger.rs` | Process-wide console logger |
 | `show.rs` | `show <subsystem>` command dispatcher |
+| `usage.rs` | Declarative usage banners and one-line usage hints, and their renderer |
 | `roa_view.rs` | `show roa` renderer |
 | `peer_health_view.rs` | `show peer-health` renderer |
 | `shutdown.rs` | Graceful drain shutdown controller |
@@ -394,7 +395,8 @@ they run on every desktop OS.
    in both dialects and cannot drift. Register a per-peer override in the
    same match when the key has one.
 4. Consume the value in the right `run_*_daemon` function.
-5. Document the flag in `print_usage()` and in `templates/daemon.lr`.
+5. Declare the flag's help entry in the `usage_doc!` OPTIONS section of
+   `print_usage()` (see `usage.rs`) and in `templates/daemon.lr`.
    Update the deprecated `templates/daemon.toml` twin only when the
    migration surface changes.
 6. Add a daemon e2e test under `crates/lr-cli/tests/`; one of the
@@ -407,7 +409,7 @@ they run on every desktop OS.
 1. Add the module and the function in `main.rs`, mirroring `decode`,
    `mrt` or `parity_replay`.
 2. Wire the dispatch in `main()`'s `match cmd { ... }`.
-3. Add the subcommand to `print_usage()`.
+3. Add the subcommand's entry to the `usage_doc!` block in `print_usage()`.
 4. Add a test under `crates/lr-tests/tests/` that exercises the
    subcommand end to end.
 

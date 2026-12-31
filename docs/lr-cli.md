@@ -13,6 +13,26 @@ cargo build --release -p lr-cli
 # target/release/lr, lr-daemon, lrctl
 ```
 
+## Usage banners
+
+Every binary's `--help` output — and the one-line `usage:` hints its
+error paths print — comes from one renderer,
+`crates/lr-cli/src/usage.rs`. A banner is declared as data: a title,
+usage synopsis lines, prose paragraphs and `label => help` entries. The
+renderer computes the column alignment and the word wrapping, so an
+entry can be reworded without re-counting spaces; a label longer than
+the label column cap moves its help to the next line.
+
+A banner printed to a terminal carries colour: bold title and section
+headings, grey labels. The colour turns on when the destination is a
+terminal, `TERM` names a real terminal type (not `dumb`) and `NO_COLOR`
+is unset or empty — the <https://no-color.org> convention. A pipe or a
+redirect always receives plain bytes. The banner also wraps at the
+terminal's own width on a terminal, and at 80 columns otherwise.
+
+The runtime API's replies — the daemon's `help` command among them —
+always render plain: their bytes are protocol.
+
 ## `lr` — the inspection CLI
 
 The subcommands are `version`, `decode <kind> <hex>`, `routes

@@ -51,6 +51,50 @@ pub(crate) fn route_label(route: &lr_core::rib::Route) -> Option<u32> {
     stack.labels().first().map(|l| l.value)
 }
 
+/// The `help` command's reply: every command the runtime API
+/// dispatches, declared as one table and rendered by `crate::usage`.
+/// Both transports (the Unix socket and the Windows named pipe)
+/// print the same bytes, and the reply stays plain ASCII — it is a
+/// wire surface.
+pub(crate) fn help_reply() -> String {
+    let doc = crate::usage::usage_doc! {
+        section "commands" {
+            "status" => "daemon summary (version, identity, uptime, counters)",
+            "sessions" => "one line per neighbour (bidirectional peers merge)",
+            "sessions directions" => "one line per session direction",
+            "routes" => "Loc-RIB dump (one route per line)",
+            "routes <prefix>" => "Loc-RIB paths of one prefix (point read)",
+            "mrt PATH" => "write the Loc-RIB as an MRT dump (RFC 6396)",
+            "show status" => "extended summary (per-protocol counts, memory)",
+            "show sessions [directions] [detail]" =>
+                "per-neighbour stats (name, direction, transitions, uptime, last error)",
+            "show session <name>" => "deep dive for one session (name or numeric handle)",
+            "show routes count" => "Loc-RIB grouped by protocol",
+            "show route [prefix] [all] [protocol <name>]" => "BIRD-style Loc-RIB view",
+            "show protocols [name]" => "BGP sessions and OSPF/Babel engines",
+            "show ospf [name|neighbors|interface|topology|state|lsadb]" => "OSPF view",
+            "show babel [name|interfaces|neighbors|entries|routes]" => "Babel view",
+            "show memory" => "process RSS and virtual size",
+            "show roa" => "ROA table dump (BIRD `show roa` parity)",
+            "show roa count" => "ROA table summary line only",
+            "show peer-health" => "per-session peer-health state (rollout tier, flap counters)",
+            "session <name> soft-in" => "re-evaluate import policy (FRR `clear ip bgp * soft in`)",
+            "session <name> refresh-in [family]" => "RFC 2918 route-refresh request",
+            "reload" => "re-apply configuration (SIGHUP equivalent)",
+            "shutdown" => "graceful shutdown (immediate)",
+            "shutdown drain" => "issue #53 graceful drain (rate-limited)",
+            "shutdown status" => "drain lifecycle (running | draining | drained)",
+            "shutdown abort" => "cancel a drain in progress (best-effort)",
+            "help" => "this text",
+            "quit" => "close this connection",
+        }
+    };
+    doc.render(&crate::usage::RenderOptions {
+        indent: 2,
+        ..crate::usage::RenderOptions::default()
+    })
+}
+
 /// Write the `routes` dump — one line per stored path, with RFC 7911
 /// Add-Path a prefix can hold several ranked paths, distinguished by
 /// their path identifiers. Labelled routes (RFC 8277 BGP-LU, RFC 8665
@@ -1007,47 +1051,56 @@ mod imp {
                 continue;
             }
             // Argument-bearing command: `mrt <path>` writes a dump of
-            // the current Loc-RIB (RFC 6396 TABLE_DUMP_V2).
-            if let Some(path) = cmd.strip_prefix("mrt ") {
+            // the current Loc-RIB (RFC 6396 TABLE_DUMP_V2). The line is
+            // trimmed before dispatch, so a bare `mrt` (and a path that
+            // is only whitespace) reaches this arm — it answers with
+            // the usage hint, not the unknown-command reply.
+            if cmd == "mrt"
+                || cmd
+                    .strip_prefix("mrt ")
+                    .is_some_and(|rest| rest.trim().is_empty())
+            {
+                let _ = writeln!(out, "{}", crate::usage::usage_line!("mrt", "<path>"));
+                if out.flush().is_err() {
+                    return;
+                }
+                continue;
+            } else if let Some(path) = cmd.strip_prefix("mrt ") {
                 let path = path.trim();
-                if path.is_empty() {
-                    let _ = writeln!(out, "usage: mrt <path>");
-                } else {
-                    let router_id = core::str::FromStr::from_str(&deps.info.router_id)
-                        .unwrap_or(lr_core::addr::RouterId::from_u32(0));
-                    // Copy the RIB snapshot through the shared Loc-RIB
-                    // handle (the per-family shard locks — never the
-                    // router's writer lock) and the session summaries
-                    // under the read lock, then write the file outside
-                    // both: disk I/O on a hung filesystem must not stall
-                    // the router (BGP hold timers expire).
-                    let (routes, summaries) = {
-                        let summaries = deps.router.read().unwrap().session_summaries();
-                        // The owned snapshot itself — `iter_paths()` would
-                        // hand back an iterator over this same `Vec`, and
-                        // collecting it back into a slice would allocate
-                        // the table a second time.
-                        (deps.rib.snapshot_paths(), summaries)
-                    };
-                    let records = crate::write_mrt_rib_dump(&routes, &summaries, router_id, path);
-                    match records {
-                        Ok(n) => {
-                            let _ = writeln!(
-                                out,
-                                "mrt-dump {} records={n}",
-                                crate::display_escape::escape_display(path)
-                            );
-                        }
-                        Err(e) => {
-                            // The IO error embeds the operator's path;
-                            // the display escape keeps the line intact
-                            // whatever bytes the path carried.
-                            let _ = writeln!(
-                                out,
-                                "mrt-dump failed: {}",
-                                crate::display_escape::escape_display(&e.to_string())
-                            );
-                        }
+                let router_id = core::str::FromStr::from_str(&deps.info.router_id)
+                    .unwrap_or(lr_core::addr::RouterId::from_u32(0));
+                // Copy the RIB snapshot through the shared Loc-RIB
+                // handle (the per-family shard locks — never the
+                // router's writer lock) and the session summaries
+                // under the read lock, then write the file outside
+                // both: disk I/O on a hung filesystem must not stall
+                // the router (BGP hold timers expire).
+                let (routes, summaries) = {
+                    let summaries = deps.router.read().unwrap().session_summaries();
+                    // The owned snapshot itself — `iter_paths()` would
+                    // hand back an iterator over this same `Vec`, and
+                    // collecting it back into a slice would allocate
+                    // the table a second time.
+                    (deps.rib.snapshot_paths(), summaries)
+                };
+                let records = crate::write_mrt_rib_dump(&routes, &summaries, router_id, path);
+                match records {
+                    Ok(n) => {
+                        let _ = writeln!(
+                            out,
+                            "mrt-dump {} records={n}",
+                            crate::display_escape::escape_display(path)
+                        );
+                    }
+                    Err(e) => {
+                        // The IO error embeds the operator's path;
+                        // the display escape keeps the line intact
+                        // whatever bytes the path carried.
+                        let _ = writeln!(
+                            out,
+                            "mrt-dump failed: {}",
+                            crate::display_escape::escape_display(&e.to_string())
+                        );
                     }
                 }
                 if out.flush().is_err() {
@@ -1151,37 +1204,7 @@ mod imp {
             match cmd {
                 "quit" => return,
                 "help" => {
-                    let _ = writeln!(
-                        out,
-                        "commands:\n  \
-                         status    daemon summary (version, identity, uptime, counters)\n  \
-                         sessions  one line per neighbour (bidirectional peers merge)\n  \
-                         sessions directions  one line per session direction\n  \
-                         routes    Loc-RIB dump (one route per line)\n  \
-                         routes <prefix>  Loc-RIB paths of one prefix (point read)\n  \
-                         mrt PATH  write the Loc-RIB as an MRT dump (RFC 6396)\n  \
-                         show status            extended summary (per-protocol counts, memory)\n  \
-                         show sessions [directions] [detail] per-neighbour stats (name, direction, transitions, uptime, last error)\n  \
-                         show session <name>    deep dive for one session (name or numeric handle)\n  \
-                         show routes count     Loc-RIB grouped by protocol\n  \
-                         show route [prefix] [all] [protocol <name>]  BIRD-style Loc-RIB view\n  \
-                         show protocols [name]  BGP sessions and OSPF/Babel engines\n  \
-                         show ospf [name|neighbors|interface|topology|state|lsadb]  OSPF view\n  \
-                         show babel [name|interfaces|neighbors|entries|routes]  Babel view\n  \
-                         show memory           process RSS and virtual size\n  \
-                         show roa              ROA table dump (BIRD `show roa` parity)\n  \
-                         show roa count        ROA table summary line only\n  \
-                         show peer-health      per-session peer-health state (rollout tier, flap counters)\n  \
-                         session <name> soft-in     re-evaluate import policy (FRR `clear ip bgp * soft in`)\n  \
-                         session <name> refresh-in [family]  RFC 2918 route-refresh request\n  \
-                         reload    re-apply configuration (SIGHUP equivalent)\n  \
-                         shutdown           graceful shutdown (immediate)\n  \
-                         shutdown drain     issue #53 graceful drain (rate-limited)\n  \
-                         shutdown status    drain lifecycle (running | draining | drained)\n  \
-                         shutdown abort     cancel a drain in progress (best-effort)\n  \
-                         help      this text\n  \
-                         quit      close this connection"
-                    );
+                    let _ = writeln!(out, "{}", super::help_reply());
                 }
                 "status" => {
                     // The RIB count reads through the shared handle's
@@ -1683,6 +1706,15 @@ mod imp {
 
             let unknown = ask(&mut probe, "bogus");
             assert!(unknown.contains("error: unknown command"));
+
+            // A bare `mrt` — and a path that is only whitespace —
+            // answers with the usage hint, not the unknown-command
+            // reply (the line is trimmed before dispatch, so both
+            // spellings reach the mrt arm).
+            let bare_mrt = ask(&mut probe, "mrt");
+            assert_eq!(bare_mrt.trim_end(), "usage: mrt <path>");
+            let blank_mrt = ask(&mut probe, "mrt   ");
+            assert_eq!(blank_mrt.trim_end(), "usage: mrt <path>");
 
             let help = ask(&mut probe, "help");
             assert!(help.contains("shutdown"));

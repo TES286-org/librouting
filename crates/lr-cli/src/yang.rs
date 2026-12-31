@@ -23,6 +23,8 @@
 use std::fs;
 use std::process::ExitCode;
 
+use crate::usage::{usage_doc, Stream};
+
 use crate::daemon_config::DaemonConfig;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -355,18 +357,22 @@ pub(crate) fn cmd_yang(rest: &[String]) -> ExitCode {
     }
 }
 
+/// The `lr-daemon yang render` usage banner, declared as data and
+/// rendered by `crate::usage`.
 fn print_usage() {
-    println!("usage: lr yang render <config> [--model babel|keychain|all]");
-    println!();
-    println!("Render the Babel subset of a librouting daemon config as");
-    println!("XML instance data conforming to the YANG models in yang/:");
-    println!("  babel     ietf-babel (RFC 9647): enable, constants, mac-key-set");
-    println!("  keychain  ietf-key-chain (RFC 8177): the same keys as a key chain");
-    println!("            (blake2s keys are rejected: no RFC 8177 identity exists)");
-    println!("  all       both, wrapped in a NETCONF <config> element (default)");
-    println!();
-    println!("The config dialect is auto-detected (.lr, TOML, BIRD, FRR);");
-    println!("there is no --dialect flag.");
+    let doc = usage_doc! {
+        synopsis: ["lr-daemon yang render <config> [--model babel|keychain|all]"],
+        lead: [
+            "Render the Babel subset of a librouting daemon config as XML instance data conforming to the YANG models in yang/:",
+        ],
+        section "MODEL" {
+            "babel" => "ietf-babel (RFC 9647): enable, constants, mac-key-set",
+            "keychain" => "ietf-key-chain (RFC 8177): the same keys as a key chain (blake2s keys are rejected: no RFC 8177 identity exists)",
+            "all" => "both, wrapped in a NETCONF <config> element (default)",
+        }
+        trailer: ["The config dialect is auto-detected (.lr, TOML, BIRD, FRR); there is no --dialect flag."],
+    };
+    println!("{}", doc.render_for(Stream::Stdout));
 }
 
 #[cfg(test)]

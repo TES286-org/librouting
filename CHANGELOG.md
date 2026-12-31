@@ -393,6 +393,23 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Changed
 
+- **Usage banners are declared and rendered.** The `lr`, `lrctl` and
+  `lr-daemon` banners — and every one-line `usage:` hint, including the
+  runtime API's refusal replies — come from one renderer
+  (`crates/lr-cli/src/usage.rs`): the banner is data (title, synopsis,
+  sections of `label => help` entries) and the renderer computes the
+  column alignment, the word wrapping and the terminal width, so an
+  entry can be reworded without re-counting spaces. A colour variant
+  (bold headings, grey labels) turns on when the destination is a
+  terminal that advertises colour support; `NO_COLOR` opts out and the
+  runtime API's wire replies stay plain. Riding along: `lr translate`
+  usage hints name the binary that actually dispatches the subcommand
+  (`lr-daemon translate …`), the daemon's `help` reply renders the same
+  command table on the Unix socket and the Windows named pipe from one
+  declaration, and a bare `mrt` on the runtime API answers with
+  `usage: mrt <path>` instead of the unknown-command reply (the line
+  is trimmed before dispatch, so the spelling never reached the arm
+  the reply was written for).
 - **MRAI defaults to off.** An unset `mrai_ms` keeps 0 — no RFC 4271
   §9.2.1.1 pacing — instead of the RFC's suggested 30 s eBGP / 5 s
   iBGP, matching both references: FRR's

@@ -185,6 +185,8 @@
 
 use std::process::ExitCode;
 
+use crate::usage::{usage_line, Stream};
+
 use crate::daemon_config::{
     self, AggregateSpec, BabelInterfaceSpec, DaemonConfig, FilterSpec, NetworkRouteMapSpec,
     OspfAreaSpec, OspfIfSpec, PeerSpec, RedistributeSpec, RoaSpec, StaticRouteSpec,
@@ -509,7 +511,11 @@ pub(super) struct ConfigOut {
 /// Entry point: `lr translate <bird|frr> <file>`.
 pub(super) fn translate(args: &[String]) -> ExitCode {
     if args.len() < 2 {
-        eprintln!("usage: lr translate <bird|frr> <config-file>");
+        eprintln!(
+            "{}",
+            usage_line!("lr-daemon", "translate", "<bird|frr>", "<config-file>")
+                .render_for(Stream::Stderr)
+        );
         return ExitCode::from(2);
     }
     let dialect = args[0].as_str();

@@ -231,8 +231,8 @@ prefix that does not parse replies `error: cannot parse prefix
 
 `mrt PATH` writes the current Loc-RIB as an RFC 6396 `TABLE_DUMP_V2`
 file and answers `mrt-dump <path> records=<n>`; a write failure answers
-`mrt-dump failed: <error>`. A bare `mrt` is an unknown command;
-`mrt ` with a blank path answers `usage: mrt <path>`.
+`mrt-dump failed: <error>`. A bare `mrt` (or a path that is only
+whitespace) answers `usage: mrt <path>`.
 
 The `show …` family is the BIRD-style operational surface:
 `show status` extends the legacy `status` reply with per-protocol
