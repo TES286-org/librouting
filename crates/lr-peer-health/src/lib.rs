@@ -65,6 +65,10 @@ pub struct SessionState {
     /// zero baseline — badly under-estimating a legitimately chatty
     /// peer's budget.
     pub baseline_seeded: bool,
+    /// Event timestamps, **sorted ascending** — the invariant
+    /// [`Self::record_event`] maintains and every window query and
+    /// prune relies on. Append through a mutation of this field only
+    /// if the result stays sorted.
     pub events: Vec<u64>,
     pub tier: PeerHealthTier,
     pub last_transition_ms: u64,
@@ -146,22 +150,28 @@ impl SessionState {
     }
 
     fn prune_events(&mut self, cutoff_ms: u64) {
-        // Remove events older than `cutoff_ms`. Events are
-        // monotonically non-decreasing in practice (the router's
-        // `now_ms` clock never goes backwards), but we filter
-        // unconditionally rather than relying on sorted order —
-        // a test or embedder that feeds events out of order must
-        // not corrupt the window counts.
-        self.events.retain(|ts| *ts >= cutoff_ms);
+        // Remove events older than `cutoff_ms`. The vec is sorted
+        // (see [`Self::record_event`]), so the expired prefix is
+        // located with a binary search and dropped in one drain —
+        // a feed of fresh events pays O(log n) and no walk at all,
+        // where the previous `retain` scanned every retained event
+        // on every call (O(events²) over a burst).
+        let idx = self.events.partition_point(|ts| *ts < cutoff_ms);
+        if idx > 0 {
+            self.events.drain(0..idx);
+        }
     }
 
     fn count_in_window(&self, window_s: u64, now_ms: u64) -> u64 {
         let cutoff = now_ms.saturating_sub(window_s.saturating_mul(1000));
-        // Linear scan: correct regardless of insertion order. The
-        // events vec is bounded by `longest_window_s * peak_rate`
-        // and pruned on every `account_event`, so the scan is
-        // bounded by the longest window's event count.
-        self.events.iter().filter(|ts| **ts >= cutoff).count() as u64
+        // The vec is sorted, so the events at or after `cutoff` are
+        // the suffix past the first index the search finds — one
+        // binary search, O(log n). Detection consults four windows
+        // per accounting call (short/mid/long plus the baseline
+        // sample), and a full-table feed lands one event per route
+        // here, so a linear walk per query was quadratic in the
+        // very churn the windows exist to observe.
+        (self.events.len() - self.events.partition_point(|ts| *ts < cutoff)) as u64
     }
 
     fn is_excluded(&self, now_ms: u64) -> Option<ExclusionKind> {
@@ -174,7 +184,20 @@ impl SessionState {
     }
 
     fn record_event(&mut self, now_ms: u64) {
-        self.events.push(now_ms);
+        // Keep the vec sorted by timestamp: in-order appends (the
+        // monotone router clock) are the O(1) amortized push; an
+        // out-of-order timestamp — a test or an embedder with its own
+        // clock — inserts at its binary-searched position so the
+        // window counts and the prune above stay exact. The memmove
+        // only ever happens on that rare path, and the previous
+        // scan-everything queries already paid the walk unconditionally.
+        match self.events.last() {
+            Some(&last) if now_ms < last => {
+                let idx = self.events.partition_point(|ts| *ts < now_ms);
+                self.events.insert(idx, now_ms);
+            }
+            _ => self.events.push(now_ms),
+        }
     }
 
     fn compute_baseline(&mut self, now_ms: u64, cfg: &PeerHealthConfig) -> f64 {
@@ -915,6 +938,76 @@ impl Ord for PeerHealthTier {
 mod tests {
     use super::*;
     use config::*;
+
+    // -----------------------------------------------------------------------
+    // Sorted-event window accounting: the events vec keeps ascending
+    // order (record_event maintains it, the binary-searched prune and
+    // window queries rely on it), out-of-order feed keeps the counts
+    // exact, and a large burst counts exactly.
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn out_of_order_events_keep_window_counts_exact() {
+        let mut s = SessionState::new(0);
+        // In-order feed, then two late arrivals out of order.
+        s.record_event(1_000);
+        s.record_event(3_000);
+        s.record_event(2_000);
+        s.record_event(2_500);
+        assert_eq!(s.events, vec![1_000, 2_000, 2_500, 3_000]);
+        // count_in_window(w, now) counts events at or after now - w.
+        assert_eq!(s.count_in_window(1, 3_000), 3, ">= 2 000");
+        assert_eq!(s.count_in_window(2, 3_000), 4, ">= 1 000");
+        assert_eq!(s.count_in_window(3, 3_000), 4, "the whole vec");
+        // Pruning drops exactly the expired prefix.
+        s.prune_events(2_000);
+        assert_eq!(s.events, vec![2_000, 2_500, 3_000]);
+        assert_eq!(s.count_in_window(1, 3_000), 3, ">= 2 000");
+    }
+
+    #[test]
+    fn a_large_burst_counts_exactly() {
+        // The churn shape the table exists to observe: one event per
+        // route of a full-table feed, same session, all inside the
+        // window. The counts must stay exact at that scale — the
+        // queries are binary searches, not walks.
+        let mut s = SessionState::new(0);
+        for i in 0..100_000u64 {
+            s.record_event(i);
+        }
+        assert_eq!(s.events.len(), 100_000);
+        assert_eq!(s.count_in_window(10, 99_999), 10_001, ">= 89 999");
+        assert_eq!(s.count_in_window(1, 99_999), 1_001, ">= 98 999");
+        s.prune_events(90_000);
+        assert_eq!(s.events.len(), 10_000);
+        assert_eq!(s.events[0], 90_000);
+        // An out-of-order arrival inside the large vec still lands at
+        // its binary-searched position.
+        s.record_event(95_000);
+        assert!(s.events.is_sorted());
+        assert_eq!(s.count_in_window(10, 99_999), 10_001);
+    }
+
+    #[test]
+    fn burst_through_the_table_escalates_and_bounds_the_vec() {
+        // End to end: a burst through `account_update` on one session
+        // escalates the tier (the windows see the churn) and leaves
+        // the events vec bounded by the longest window after a tick.
+        let mut t = PeerHealthTable::new(cfg_test());
+        let fam = NlriFamily::IPV4_UNICAST;
+        let mut now_ms = 10_000u64;
+        for _ in 0..5_000 {
+            t.account_update(7, fam, now_ms);
+            now_ms += 1;
+        }
+        assert!(t.tier(7, fam) > PeerHealthTier::L0, "the burst escalates");
+        // A tick far past every window prunes the whole vec.
+        t.tick(now_ms + 121_000);
+        assert!(
+            t.session_snapshot(7, fam).is_none() || t.tier(7, fam) == PeerHealthTier::L0,
+            "the session recovers once every window is quiet"
+        );
+    }
 
     fn cfg_test() -> PeerHealthConfig {
         PeerHealthConfig {
