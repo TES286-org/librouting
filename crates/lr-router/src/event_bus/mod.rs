@@ -1,11 +1,11 @@
 //! Bounded MPMC broadcast bus for [`RouterEvent`].
 //!
-//! Issue #101 (the daemon-refactoring block of the 2.x plan): the
-//! daemon's publisher (the ticker thread that drains `poll_events`)
-//! broadcasts every router event here, and the read-side consumers
-//! subscribe in place of taking the `Arc<RwLock<DefaultRouter>>`
-//! read - the kernel mirror is the first subscriber, so kernel route
-//! I/O runs on its own thread and never under the router's writer
+//! The daemon's publisher (the ticker thread that drains
+//! `poll_events`) broadcasts every router event here, and the
+//! read-side consumers subscribe in place of taking the
+//! `Arc<RwLock<DefaultRouter>>` read - the kernel mirror is the first
+//! subscriber, so kernel route I/O runs on its own thread and never
+//! under the router's writer
 //! lock. [`EventBus::close`] is the shutdown handshake: the daemon's
 //! exit path closes the bus after the last publish, every subscriber
 //! drains its queue, sees `Disconnected`, and exits - the join then
@@ -119,7 +119,7 @@ struct BusInner {
 /// still sees the close. The bus sets the flag during `close()` in
 /// the same critical section that clears the subscriber list, so a
 /// subscriber either observes `closed == true` or is still in the
-/// list (and will be on the next publish).
+/// list and will be on the next publish.
 struct SubscriberInner {
     ring: Arc<MpmcRing<RouterEvent>>,
     closed: AtomicBool,
@@ -420,7 +420,7 @@ impl Default for EventBus {
 /// deadline. [`EventSubscriber::recv_timeout`] returns
 /// `Err(RecvTimeoutError::Timeout)` when the deadline elapses and
 /// `Err(RecvTimeoutError::Disconnected)` when the bus has been
-/// closed (and the queue drained).
+/// closed and the queue drained.
 ///
 /// This is a convenience wrapper that converts the disconnected case
 /// to `None` (the subscriber treats "bus gone" the same as "no more

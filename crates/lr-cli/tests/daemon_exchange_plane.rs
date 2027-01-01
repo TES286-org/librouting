@@ -45,7 +45,7 @@ impl Daemon {
         static LOG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let seq = LOG_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let log = std::env::temp_dir().join(format!(
-            "lr-daemon-w63-{tag}-{}-{seq}.log",
+            "lr-daemon-exchange-plane-{tag}-{}-{seq}.log",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&log);
@@ -201,7 +201,7 @@ fn write_xp_config(path: &std::path::Path, outbound: bool, port: u16, key: &str)
 #[test]
 fn exchange_plane_negotiates_and_records_flow() {
     let port_b = free_port();
-    let dir = std::env::temp_dir().join(format!("lr-w63-flow-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lr-exchange-plane-flow-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let cfg_a = dir.join("daemon.lr");
     let cfg_b = dir.join("daemon-b.lr");

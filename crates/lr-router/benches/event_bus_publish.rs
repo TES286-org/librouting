@@ -1,6 +1,5 @@
 //! `cargo bench -p lr-router --bench event_bus_publish` - measure
-//! the publish-path throughput of the event bus (issue #101 - the
-//! daemon-refactoring block's lock-free event bus).
+//! the publish-path throughput of the lock-free event bus.
 //!
 //! The benchmark covers the two shapes the daemon's publish hot path
 //! takes:

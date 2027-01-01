@@ -488,14 +488,11 @@ fn summary_ls_infinity_and_garbage_ignored() {
     assert!(summary_routes(&db, &spf).is_empty());
 }
 
-// Regression for the TOS-metric-skip bug in `decode_router_links`
-// (defects.txt spf.rs L501-L503). Before the fix, the parser advanced
-// `i += 12` per link unconditionally, ignoring the `# TOS` byte; a
-// router-LSA whose link declared `# TOS > 0` would have its trailing
-// TOS-specific metric entries misread as the next link's (Link ID,
-// Link Data, Type, # TOS) header, silently corrupting the rest of
-// the list. RFC 2328 section A.4.2 sizes each additional TOS entry at 4
-// octets: `TOS:1 | 0:1 | TOS metric:2`.
+// TOS-metric handling in `decode_router_links`. A router-LSA whose
+// link declares `# TOS > 0` carries trailing
+// TOS-specific metric entries before the next link's (Link ID, Link
+// Data, Type, # TOS) header. RFC 2328 section A.4.2 sizes each
+// additional TOS entry at 4 octets: `TOS:1 | 0:1 | TOS metric:2`.
 //
 // Pushes one router-LSA link entry to `body` - the 12-byte base
 // (link_id, link_data, type, #tos, tos0_metric) followed by `tos_metrics`
@@ -737,8 +734,8 @@ fn ecmp_deep_vertex_inherits_the_full_parent_next_hop_set() {
     // next-hop set carries both R2's address (10.0.0.1) and R3's
     // (10.0.0.2). R5 hangs off R4 alone: its only path to the root is
     // through R4, so its next-hop set must be R4's full set - the
-    // inheritance path (R2/R3 -> R4 -> R5) is what the first-entry
-    // truncation used to cut.
+    // inheritance path (R2/R3 -> R4 -> R5) must carry every inherited
+    // next hop, not just the first.
     let mut db = Lsdb::new();
     db.install(
         router_lsa(
@@ -1064,7 +1061,7 @@ fn ecmp_dedupes_identical_next_hops_from_equal_cost_parents() {
 // vertices in order to necessarily find all equal-cost paths." The
 // heap's equal-distance ordering settles the network first; the
 // observable is the ECMP hop order of the tied child - the path
-// through the transit network is discovered (and therefore recorded)
+// through the transit network is discovered and therefore recorded
 // before the path through the equal-cost router.
 #[test]
 fn tie_break_settles_network_vertices_before_router_vertices() {

@@ -85,7 +85,7 @@ impl JObject {
     /// status fields (`cpu-percent`, `load-average`, ...) once the
     /// daemon emits one. Non-finite values (`NaN`, `+/-Infinity`) are
     /// accepted here for symmetry with `push_uint` / `push_bool`, but
-    /// the writer guards them at the wire (it emits `null`).
+    /// the writer guards them at the wire; it emits `null`.
     pub fn push_float<K: Into<String>>(&mut self, key: K, value: f64) -> &mut Self {
         self.entries.push((key.into(), JValue::Float(value)));
         self
@@ -355,12 +355,11 @@ mod tests {
         assert_eq!(JValue::Bool(false).to_json(), "false");
     }
 
-    // ---- `JValue::Float` - the previously-dead-code path the
-    // `push_typed` change below now reaches. The write arms must
-    // produce JSON-grammar-conformant output for finite values and
-    // degrade to `null` for `NaN` / `+/-Infinity` (ECMA-404 section 9 forbids
-    // non-finite numbers; ECMAScript's `JSON.stringify` does the same
-    // `null`-mapping).
+    // ---- `JValue::Float` - the path `push_typed` reaches. The write
+    // arms must produce JSON-grammar-conformant output for finite
+    // values and degrade to `null` for `NaN` / `+/-Infinity` (ECMA-404
+    // section 9 forbids non-finite numbers; ECMAScript's
+    // `JSON.stringify` does the same `null`-mapping).
 
     #[test]
     fn float_finite_renders_as_json_number() {
@@ -421,9 +420,8 @@ mod tests {
         assert_eq!(JValue::Object(o).to_json(), r#"{"x":null}"#);
     }
 
-    // ---- `JArray::len` - the previously-dead-code accessor. The
-    // `push_typed` change below now uses it to short-circuit the
-    // empty-array case, and the unit test here pins the contract.
+    // ---- `JArray::len` - the `push_typed` short-circuit for an empty
+    // array uses it, and the unit test here pins the contract.
 
     #[test]
     fn array_len_counts_pushed_items() {

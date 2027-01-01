@@ -487,8 +487,7 @@ mod tests {
     }
 
     /// The originate entry points refuse the wrap edge instead of
-    /// panicking on it (the regression: `Some(p) => p + 1` with
-    /// `p = 0xffffffff` overflowed in a debug build).
+    /// panicking on `0xffffffff + 1`.
     #[test]
     fn originate_refuses_the_sequence_wrap_edge() {
         let dest = SummaryDestination::new(net(1, 32), 5);
@@ -528,7 +527,7 @@ mod tests {
         );
         assert!(flush.checksum_ok());
         // The section 12.1.2 edge: the MaxSequence instance must still
-        // flush (this is the re-origination path's first step).
+        // flush, the re-origination path's first step.
         let flush = flush_summary_lsa(&{
             let mut m = lsa.clone();
             m.header.ls_sequence_number = MAX_SEQUENCE_NUMBER;

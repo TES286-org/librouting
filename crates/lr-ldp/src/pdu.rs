@@ -16,7 +16,7 @@
 //! ```
 //!
 //! `PDU Length` is the total length in octets excluding the Version and
-//! PDU Length fields (i.e. the 6-byte LDP Identifier plus every message).
+//! PDU Length fields: the 6-byte LDP Identifier plus every message.
 
 use core::fmt;
 

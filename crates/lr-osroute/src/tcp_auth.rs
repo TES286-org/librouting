@@ -52,7 +52,7 @@
 //! | BSD/macOS/Windows | no ([`TcpAuthError::Unsupported`]) |
 //!
 //! The BSDs do ship a `TCP_MD5SIG` option, but with a struct layout that
-//! differs from Linux (and no TCP-AO), so this crate implements neither
+//! differs from Linux and offers no TCP-AO, so this crate implements neither
 //! there. Embedders on those
 //! systems implement their own socket arming and keep using [`TcpAuth`]
 //! as the configuration model.
@@ -581,7 +581,7 @@ mod imp {
         }
     }
 
-    /// Encodes an IP address (and optional port) as the
+    /// Encodes an IP address and optional port as the
     /// `sockaddr_storage` payload of a key structure. Port is zeroed:
     /// both `TCP_MD5SIG` and `TCP_AO_ADD_KEY` match on address only.
     fn key_addr(ip: IpAddr) -> SockaddrStorage {
@@ -628,7 +628,7 @@ mod imp {
     }
 
     /// Full sockaddr (with port) for connect(2). Field offsets inside
-    /// `__pad` (which starts at absolute offset 2):
+    /// `__pad`, which starts at absolute offset 2:
     /// `sockaddr_in`  - port `0..2`, address `2..6`.
     /// `sockaddr_in6` - port `0..2`, flowinfo `2..6`, address `6..22`,
     /// scope-id `22..26` (host byte order - `sin6_scope_id` is a
@@ -935,9 +935,8 @@ mod imp {
 
     /// Whether the AF_INET6 socket refuses v4-mapped connections
     /// (`IPV6_V6ONLY`). A read failure counts as v6-only: arming one
-    /// family is the safe half of the ambiguity (the historical
-    /// behaviour), and the listener will simply not accept the
-    /// family whose key is missing.
+    /// family is the safe half of the ambiguity, and the listener
+    /// will simply not accept the family whose key is missing.
     fn is_v6only(fd: i32) -> bool {
         let mut v: i32 = 1;
         // SAFETY: `getsockopt` writes a plain `i32` into `v` when it
@@ -1190,22 +1189,17 @@ mod imp {
         #[test]
         fn invalid_fd_read_failure_counts_as_v6only() {
             // `getsockopt` fails on a bad fd; the ambiguity resolves
-            // to the v6-only half so the arm keeps the historical
-            // single-family wildcard instead of pairing an IPv4 key
-            // onto a socket that may refuse v4-mapped connections.
+            // to the v6-only half so the arm keeps the single-family
+            // wildcard instead of pairing an IPv4 key onto a socket
+            // that may refuse v4-mapped connections.
             assert!(is_v6only(-1));
         }
 
         #[test]
         fn sock_addr_writes_scope_id_in_host_byte_order() {
             // `sin6_scope_id` is a plain `__u32` in the kernel uapi -
-            // host byte order, unlike `sin6_port` (`__be16`). The
-            // sockaddr builder previously wrote it big-endian, so on
-            // every little-endian target a link-local peer with scope
-            // id 42 armed its key against scope 0x2A000000
-            // (704643072) - a scope that does not exist, so
-            // TCP-MD5/AO key matching silently failed for link-local
-            // peers.
+            // host byte order, unlike `sin6_port` (`__be16`). It must
+            // be written in host byte order on every target.
             use std::net::{Ipv6Addr, SocketAddrV6};
             let sa = SocketAddrV6::new(Ipv6Addr::LOCALHOST, 179, 0, 42);
             let (storage, len) = sock_addr(std::net::SocketAddr::V6(sa));

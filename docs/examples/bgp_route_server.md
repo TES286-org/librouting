@@ -4,7 +4,7 @@ An Internet exchange route server peers with many clients over one
 shared segment and re-advertises their routes without changing
 `AS_PATH` or `NEXT_HOP`, so each client forwards straight to the
 originator. This page shows the per-client configuration and the
-community rewriting an IX usually wants. Read it if you are embedding a
+community rewriting an IX wants. Read it if you are embedding a
 route server.
 
 ## Topology
@@ -52,12 +52,12 @@ fn main() {
 for that session (RFC 7947 section 2.3.4), so a client sees the originator's own
 path and next hop rather than one through the route server.
 
-`client` is the only field the live code path reads today. The optional
+`client` is the only field the live code path reads. The optional
 `inbound_policy`, `outbound_policy`, `strip_communities` and
 `add_communities` fields are reserved API surface for per-client filter
 chain wiring (RFC 7947 section 2.3.4 community rewriting and per-client
-route-maps): they ship on the struct so a downstream embedder can populate
-them now and the daemon's egress path can pick them up later without a
+route-maps): they ship on the struct so a downstream embedder can
+populate them and the daemon's egress path can pick them up without a
 semver break. The fields are intentionally kept `pub` rather than tagged
 `#[allow(dead_code)]`: the public struct shape is part of the C ABI freeze,
 so removing them would be a major-version bump. Tracked as future work
@@ -65,7 +65,7 @@ under the route-server stanza in [`../ROADMAP.md`](../ROADMAP.md).
 
 ## Per-client community rewriting
 
-IXes usually tag inbound routes with the source peer, then filter
+IXes tag inbound routes with the source peer, then filter
 outbound on those tags. Do that with an export hook, which sees the route
 body:
 

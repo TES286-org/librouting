@@ -166,7 +166,7 @@ def render_python_method(cls_name: str, handle: str, fn: dict) -> str | None:
 
     ret_kind = classify_return(fn["return_type"])
     if ret_kind in ("value_struct", "handle", "unknown"):
-        return None  # too complex for now
+        return None  # too complex
 
     # Heuristic: methods that return multi-byte arrays via a uint8_t*
     # out parameter are unsafe to auto-wrap (we'd only read the first
@@ -239,7 +239,7 @@ def render_python_method(cls_name: str, handle: str, fn: dict) -> str | None:
             body_pre.append(f"    _b{i} = {pname}.encode('utf-8') if isinstance({pname}, str) else {pname}")
             call_args.append(f"_b{i}")
         elif kind == "handle":
-            # Passing another handle - skip for now (complex)
+            # Passing another handle - skip (complex)
             return None
         elif kind == "value_struct":
             # Passing a value struct - skip (complex)

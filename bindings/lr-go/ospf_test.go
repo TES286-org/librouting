@@ -557,7 +557,7 @@ func TestOspfRedistributeV2RejectsV6Prefix(t *testing.T) {
 	}
 }
 
-// ----- OspfAreaType value-type wrapper tests (issue #92) -----
+// ----- OspfAreaType value-type wrapper tests -----
 
 func TestOspfAreaTypeConstructorsRoundTrip(t *testing.T) {
 	normal := NewOspfAreaTypeNormal()
@@ -894,7 +894,7 @@ func TestRouterReadersRoundTrip(t *testing.T) {
 
 // RFC 9513 section 5 - the v3 SRv6 locator route-type and internal-cost
 // accessors mirror the existing C ABI null-safety contract: 0 for
-// route_type (a value never used by RFC 9513 section 7.1 route types 1-6)
+// route_type, a value RFC 9513 section 7.1 route types 1-6 never use
 // and 2**64-1 for internal_cost (the LR_ERR_INVALID_HANDLE shape
 // used elsewhere in the C ABI). The Go wrapper surfaces the same
 // sentinels; the diagnostic ends up in LastError()'s thread-local
@@ -1084,8 +1084,8 @@ func TestOspfLsdbInstallCarriesTheClock(t *testing.T) {
 }
 
 // A documented Install error (a closed LSDB handle) does not consume
-// the LSA - the caller keeps owning it. The old shape detached the
-// finalizer before the call, so every error return leaked the handle.
+// the LSA - the caller keeps owning it. The finalizer stays attached
+// across the call so an error return does not leak the handle.
 func TestOspfLsdbInstallErrorKeepsTheLsaOwned(t *testing.T) {
 	d := NewOspfLsdb()
 	d.Free() // the error path: a closed LSDB
@@ -1103,7 +1103,7 @@ func TestOspfLsdbInstallErrorKeepsTheLsaOwned(t *testing.T) {
 	if lsa.ptr == nil {
 		t.Fatalf("the LSA handle was consumed by the failed Install")
 	}
-	// The handle is still owned - freeing it here is the regression
-	// assertion (no double free, no leak).
+	// The handle is still owned - freeing it here proves that (no
+	// double free, no leak).
 	lsa.Free()
 }

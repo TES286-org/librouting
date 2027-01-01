@@ -208,10 +208,10 @@ prefix = "203.0.113.0/24"
 
 #[test]
 fn native_rejects_missing_prefix() {
-    // Regression: a `[[roa]]` block that sets `asn` but omits
-    // `prefix` must NOT default to `0.0.0.0/0` - doing so would
-    // silently authorise the entire IPv4 unicast space for the
-    // configured ASN. RFC 6482 section 3.1 requires the prefix.
+    // A `[[roa]]` block that sets `asn` but omits `prefix` must NOT
+    // default to `0.0.0.0/0` - doing so would silently authorise the
+    // entire IPv4 unicast space for the configured ASN. RFC 6482
+    // section 3.1 requires the prefix.
     let text = r#"
 [[roa]]
 asn = 64512

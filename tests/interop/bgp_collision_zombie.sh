@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# RFC 4271 section 6.8 collision zombie regression: the peer holds a live
+# RFC 4271 section 6.8 collision zombie: the peer holds a live
 # session to a DEAD instance of us (restart during a link flap - the
 # RST never reached it), and every fresh dial of the restarted daemon
 # bounces off the peer's Established-protection rule with Cease /
 # Connection Collision Resolution (RFC 4486 subcode 7).
 #
-# The rc.4 defect: the connector redialed ~1 s after every loss (the
-# backoff reset on every successful TCP connect) and the churn guard
-# required a sibling session already in Established - which never
-# happens while the peer's surviving session is the zombie - so the
-# daemon hammered the peer once a second until the zombie's hold timer
-# expired, each round pinning a bogus RFC 4724 retention. The fix:
-# latch the loss, wait out the peer's hold window before dialing again,
-# and stay passive once ANY sibling session establishes.
+# The connector must latch the loss, wait out the peer's hold window
+# before dialing again, and stay passive once ANY sibling session
+# establishes. Redialing ~1 s after every loss (because a successful
+# TCP connect resets the backoff) would hammer the peer once a second
+# until the zombie's hold timer expires and pin a bogus RFC 4724
+# retention on each round.
 #
 # Topology (mirrors the production report: iBGP RR + client):
 #   netns r1: BIRD 2, router id 172.23.10.98, rr client, cluster id
@@ -24,9 +22,8 @@
 # Success criteria:
 #   1. fresh start converges to Established (one collision at most);
 #   2. after the zombie is created, the restarted daemon accumulates at
-#      most 2 collision losses (pre-fix: one per second, dozens) and
-#      never enters RFC 4724 retention for a session that was never
-#      established;
+#      most 2 collision losses and never enters RFC 4724 retention for
+#      a session that was never established;
 #   3. both sides converge to exactly one Established session again
 #      once the zombie dies (first keepalive retransmission after the
 #      link relight) and BIRD redials.

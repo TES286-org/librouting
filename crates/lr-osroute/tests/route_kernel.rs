@@ -2,15 +2,10 @@
 //!
 //! What is verified here cannot be checked by the mock-socket unit tests
 //! in `linux.rs`: how the kernel's own matcher treats the requests lr
-//! sends. The regression that motivated this file: `delete_route` sent
-//! `rtm_type = RTN_UNICAST`, and the IPv4 fib delete matcher compares the
-//! requested type against every candidate row - a delete naming unicast
-//! never matched an installed `RTN_BLACKHOLE` row, failed with ESRCH, and
-//! the blackhole stayed in the kernel after the operator removed the
-//! static route (or shut the daemon down). Only v4 exhibited it: IPv6's
-//! fib6 ignores the type on delete. The delete now sends the
-//! `RTN_UNSPEC` wildcard, which is exactly what iproute2's plain
-//! `ip route del PREFIX` relies on.
+//! sends. The IPv4 fib delete matcher compares the requested type against
+//! every candidate row, so the delete sends the `RTN_UNSPEC` wildcard,
+//! which is exactly what iproute2's plain `ip route del PREFIX` relies
+//! on. IPv6's fib6 ignores the type on delete.
 //!
 //! The RFC 5549 case belongs here for the same reason: the IPv4 FIB
 //! accepts an IPv6 next hop only when the gateway travels as `RTA_VIA`,
@@ -160,9 +155,10 @@ fn blackhole_install_and_delete_round_trip() {
             "blackhole {prefix} must be in the kernel after add_blackhole_route"
         );
 
-        // The regression: this used to fail with ESRCH on IPv4 (the
-        // delete named RTN_UNICAST, which never matches an
-        // RTN_BLACKHOLE row) and the blackhole survived the delete.
+        // IPv4 blackhole deletion must remove the row: the delete
+        // matcher compares the requested type against every candidate
+        // row, so a delete naming RTN_UNICAST would never match an
+        // RTN_BLACKHOLE row and fail with ESRCH.
         t.delete_route(prefix)
             .unwrap_or_else(|e| panic!("delete_route({prefix}) failed: {}", e));
         assert!(
@@ -244,11 +240,11 @@ fn unicast_install_and_delete_round_trip() {
 /// <prefix>` prints `src` for it (asserted on Linux; other backends
 /// ignore the value, which is the default impl's contract).
 ///
-/// The regression: lr never set `RTA_PREFSRC` on installs, so Babel
-/// routes egressed with the kernel's own source selection - BIRD's
-/// `protocol kernel` export filter writes `krt_prefsrc = MAIN_V4 /
-/// MAIN_V6` on every FIB row (`ip krt_prefsrc`, bird.sgml) and lr's
-/// mirror had no equivalent, leaving `ip route show` with no `src`.
+/// BIRD's `protocol kernel` export filter writes `krt_prefsrc = MAIN_V4
+/// / MAIN_V6` on every FIB row (`ip krt_prefsrc`, bird.sgml); lr's
+/// mirror must set `RTA_PREFSRC` on installs so `ip route show` prints
+/// the same `src` instead of relying on the kernel's own source
+/// selection.
 #[test]
 #[ignore = "kernel-gated: requires CAP_NET_ADMIN (run as root or in a rootless netns)"]
 fn unicast_install_with_prefsrc_is_visible() {
@@ -320,13 +316,13 @@ fn ip_show(prefix: Prefix) -> String {
 /// RFC 5549: an IPv4 route whose next hop is IPv6, over an interface
 /// that carries no IPv4 address at all.
 ///
-/// The regression: `add_route_tagged` put the 16-byte IPv6 next hop in
-/// `RTA_GATEWAY` on an `AF_INET` rtmsg. The IPv4 FIB reads that
-/// attribute with `nla_get_in_addr()` (4 bytes), so it saw the first
-/// four bytes of the IPv6 address as an IPv4 gateway - unreachable, and
-/// the install failed with `ENETUNREACH`. The same next hop as
-/// `RTA_VIA` (`struct rtvia`) is accepted, which is the form iproute2
-/// emits for `ip route add PREFIX via inet6 GW dev IFACE`.
+/// `add_route_tagged` must put a 16-byte IPv6 next hop in `RTA_VIA`
+/// (`struct rtvia`), not in `RTA_GATEWAY` on an `AF_INET` rtmsg: the
+/// IPv4 FIB reads `RTA_GATEWAY` with `nla_get_in_addr()` (4 bytes), so
+/// it would see the first four bytes of the IPv6 address as an IPv4
+/// gateway - unreachable, and the install fails with `ENETUNREACH`.
+/// `RTA_VIA` is the form iproute2 emits for
+/// `ip route add PREFIX via inet6 GW dev IFACE`.
 ///
 /// The dump assertion also pins the read side: the kernel returns such
 /// a gateway as `RTA_VIA` (`fib_nexthop_info()`), never `RTA_GATEWAY`,

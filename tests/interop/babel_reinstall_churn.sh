@@ -19,9 +19,9 @@
 #   Two lr-daemon speakers share the loopback. Speaker A advertises
 #   10.99.3.0/24; speaker B listens, learns it via Babel, installs
 #   it into the kernel FIB. We then count the `mirror: route
-#   installed` log lines for the prefix - with the fix the count is
-#   exactly 1 (the initial install); pre-fix the count grew on every
-#   Babel UPDATE re-advertisement (multiple per second).
+#   installed` log lines for the prefix - the count must be exactly 1
+#   (the initial install), not grow on every Babel UPDATE
+#   re-advertisement (multiple per second).
 #
 # Success criteria:
 #   1. Speaker B installs the route exactly once (one
@@ -117,8 +117,8 @@ for _ in $(seq 1 100); do
 done
 
 # Let the session run a bit longer so Babel's periodic UPDATE
-# re-advertisements have a chance to fire (pre-fix these would
-# produce extra `daemon: route installed` lines).
+# re-advertisements fire and must not produce extra `daemon: route
+# installed` lines.
 sleep 5
 
 # Kill the daemons (clean shutdown).
@@ -126,9 +126,9 @@ for p in $DAEMONS; do kill "$p" 2>/dev/null || true; done
 trap - EXIT
 cleanup || true
 
-# Count the `daemon: route installed 10.99.3.0/24` log lines.
-# With the fix: exactly 1 (the initial install).
-# Pre-fix: >= 2 (re-installed on every Babel UPDATE re-advertisement).
+# Count the `daemon: route installed 10.99.3.0/24` log lines: exactly 1
+# (the initial install), not re-installed on every Babel UPDATE
+# re-advertisement.
 COUNT=$(grep -c "route installed 10.99.3.0/24" "$OUT/b.log" || true)
 echo "install count: $COUNT"
 

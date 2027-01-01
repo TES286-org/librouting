@@ -10,7 +10,7 @@ fn test_netlink() -> MplsNetlink {
     }
 }
 
-/// Walk the RTA attributes of a built request (they start at offset 28)
+/// Walk the RTA attributes of a built request; they start at offset 28
 /// and return the payload of the one with type `want`, if present.
 /// The attribute-type bits are masked with `NLA_TYPE_MASK` so a nested
 /// attribute (type | NLA_F_NESTED) still matches its plain type.
@@ -401,8 +401,8 @@ fn parse_getroute_reply_error_message_is_an_error() {
 }
 
 /// A truncated NLMSG_ERROR (16-19 bytes) reaches the errno read; the
-/// parser must return an error, not panic on the `resp[16..20]`
-/// slice. Before the fix the 16-byte header guard was the only one.
+/// parser must return an error, not panic on the `resp[16..20]` slice.
+/// The header guard must check the full error header, not just 16 bytes.
 #[test]
 fn parse_getroute_reply_short_error_reply_is_an_error_not_a_panic() {
     for len in 16..20 {
@@ -436,11 +436,10 @@ fn parse_getroute_reply_handles_v6_gateway() {
 
 #[test]
 fn parse_getroute_reply_reads_v6_prefsrc() {
-    // Regression: RTA_PREFSRC for an IPv6 lookup must NOT be truncated
-    // to its first four bytes as an IPv4 address. Before the fix, the
-    // parser hardcoded IpAddr::V4([data[0..4]]) for type 7, so an IPv6
-    // preferred source was wrongly reported as an IPv4 address built
-    // from its first four octets.
+    // RTA_PREFSRC for an IPv6 lookup must NOT be truncated to its first
+    // four bytes as an IPv4 address: the parser must read the
+    // family-sized address (16 bytes for IPv6), not hardcode
+    // IpAddr::V4([data[0..4]]).
     let oif = 9u32.to_ne_bytes();
     let prefsrc: [u8; 16] = [
         0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x01,

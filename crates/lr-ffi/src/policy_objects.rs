@@ -6,7 +6,7 @@
 //! data model the library uses internally - attributes set through the
 //! `lr_route_set_*` entries are the exact bytes the DSL and the
 //! route-map engine read and mutate. It is the embedder-side companion
-//! to D5.2's filter entries: describe a route, run a filter or a
+//! to the filter entries: describe a route, run a filter or a
 //! route-map, read the mutations back.
 //!
 //! The route-map ([`lr_route_map_t`]) mirrors FRR `route-map` /
@@ -1308,7 +1308,7 @@ pub unsafe extern "C" fn lr_route_map_evaluate(
 }
 
 /// Fail-closed stand-in for a missing resolver: every list-backed
-/// match denies, `protocol is` still works (it needs no lists).
+/// match denies, while `protocol is` still works; it needs no lists.
 struct DenyAllResolver;
 
 impl lr_policy::action::MatchResolver for DenyAllResolver {

@@ -184,7 +184,7 @@ unsafe fn sockaddr_ipv4(ptr: *mut core::ffi::c_void) -> Option<[u8; 4]> {
     if family != AF_INET as u16 {
         return None;
     }
-    // SAFETY: for AF_INET the pointer really is a sockaddr_in; the
+    // SAFETY: for AF_INET the pointer is a sockaddr_in; the
     // address field sits at offset 4..8.
     let s = unsafe { &*(ptr as *const SockaddrIn) };
     Some(s.sin_addr)
@@ -293,10 +293,10 @@ pub fn interface_v6_addrs(interface: &str) -> Result<Vec<InterfaceV6Addr>, OspfT
 
 /// Enumerate the IPv4 addresses and prefix lengths of `interface`.
 ///
-/// The mask is converted to a prefix length; non-contiguous masks
-/// (legal historically, never used by OSPF) are skipped rather than
-/// approximated. An interface that exists but has no IPv4 address
-/// yields an empty vector; a missing interface is an error.
+/// The mask is converted to a prefix length; non-contiguous masks,
+/// legal but never used by OSPF, are skipped rather than approximated.
+/// An interface that exists but has no IPv4 address yields an empty
+/// vector; a missing interface is an error.
 pub fn interface_v4_addrs(interface: &str) -> Result<Vec<InterfaceV4Addr>, OspfTransportError> {
     let mut head: *mut Ifaddrs = std::ptr::null_mut();
     // SAFETY: getifaddrs writes one fresh, self-linked list into head.
@@ -1132,13 +1132,11 @@ mod tests {
     fn dst_cmsg_reads_a_pktinfo_that_follows_another_ancillary_message() {
         // A recvmsg chain with two ancillary messages: a hop-limit
         // entry first, then the IPV6_PKTINFO entry the walker is
-        // looking for. The pre-fix slice (`control[off +
-        // CMSGHDR_LEN..len]`, an absolute end) panicked on this
-        // shape whenever the PKTINFO entry was not first in the
-        // chain, because its start (`off + CMSGHDR_LEN`) sat past
-        // the entry's own length. `CMSG_DATA` in the libc macros
-        // slices relative to the message's own start; the walker
-        // must match.
+        // looking for. Slicing from `off + CMSGHDR_LEN` to an absolute
+        // end panics on this shape whenever the PKTINFO entry is not
+        // first in the chain, because its start sits past the entry's
+        // own length. `CMSG_DATA` in the libc macros slices relative to
+        // the message's own start; the walker must match.
         let mut control = Vec::new();
         // Ancillary message 1: IPV6_HOPLIMIT, 20 bytes of content
         // padded to the 8-byte CMSG_NXTHDR alignment (24 total).
@@ -1274,10 +1272,10 @@ mod tests {
     fn bind_owns_exactly_one_fd() {
         // The transport owns its raw socket: constructing one holds
         // exactly one descriptor and dropping it closes exactly that
-        // one. The construction error paths used to close the fd by
-        // hand before returning into `Drop` - a second close that
-        // races another thread acquiring the same descriptor number
-        // in the multi-threaded daemon.
+        // one. Construction error paths must not close the fd by hand
+        // before returning into `Drop` - a second close races another
+        // thread acquiring the same descriptor number in the
+        // multi-threaded daemon.
         fn open_fd_count() -> usize {
             // The `read_dir` handle itself is a descriptor, present in
             // every call alike - the comparison stays consistent.

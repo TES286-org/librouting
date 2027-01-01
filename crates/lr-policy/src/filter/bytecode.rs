@@ -16,7 +16,7 @@
 //!   subtree, so the two engines can never disagree.
 //! * The VM shares the [`crate::filter::eval::Evaluator`] state (scope
 //!   stack, user functions, call-depth counter), so `let` scoping,
-//!   D3.1 call semantics and the route-mutation behaviour are
+//!   call semantics and the route-mutation behaviour are
 //!   bit-identical with the interpreter.
 //! * `accept` / `reject` inside a user-function body latch a pending
 //!   verdict exactly like the interpreter (BIRD `f_cmd` semantics).
@@ -35,8 +35,8 @@ pub use crate::filter::eval::execute;
 pub struct CompiledFunction {
     pub params: Vec<String>,
     pub code: Vec<Instr>,
-    /// Byte span per instruction, parallel to `code` (issue #18
-    /// Phase 0). Populated by the compiler, preserved by the peephole
+    /// Byte span per instruction, parallel to `code`. Populated by the
+    /// compiler, preserved by the peephole
     /// passes; read on the cold error path only.
     pub spans: Vec<Span>,
 }
@@ -69,7 +69,7 @@ pub enum MatchRhs {
     /// containment lookup instead of the O(n) linear scan in
     /// [`MatchRhs::Set`]; non-prefix items (values, dynamic exprs)
     /// stay in `others` for a linear scan. The trie borrows its
-    /// structure from `lr-bgp::roa_trie` (D8.4) - a path-compressed
+    /// structure from `lr-bgp::roa_trie` - a path-compressed
     /// Patricia trie with a flat node arena, two family roots, and a
     /// covering walk that stops at the first divergence. The trie
     /// is only built when the set contains at least one prefix
@@ -91,7 +91,7 @@ pub enum MatchRhs {
 /// exactly at that node. The walk follows the query prefix's bits
 /// root-to-leaf, consulting each node whose prefix is a bit-prefix of
 /// the query, and stops at the first divergence. The structure
-/// mirrors `lr-bgp::roa_trie::RoaTrie` (D8.4) - the same high-aligned
+/// mirrors `lr-bgp::roa_trie::RoaTrie` - the same high-aligned
 /// `u128` key encoding, the same flat node arena with `u32` indices,
 /// the same two-family root layout - but stores `(ge, le)` pairs
 /// instead of ROA entry indices.
@@ -447,7 +447,7 @@ pub enum Instr {
     /// the `unwrap_or(0)` semantics of the int-typed field read - an
     /// absent attribute reads as 0, exactly like the unfused path.
     /// Stack traffic: zero push, zero pop (vs three pushes + two
-    /// pops in the unfused four-instruction sequence). GitHub #19 P6.
+    /// pops in the unfused four-instruction sequence).
     BranchFieldIntCmp {
         field: RouteField,
         op: BinaryOp,
@@ -520,8 +520,8 @@ pub enum Instr {
 pub struct CompiledFilter {
     pub name: String,
     pub code: Vec<Instr>,
-    /// Source span per instruction, parallel to `code` (issue #18
-    /// Phase 0): the VM reads it on the cold error path to position
+    /// Source span per instruction, parallel to `code`: the VM reads it
+    /// on the cold error path to position
     /// runtime errors. Zero cost on the hot fetch loop.
     pub spans: Vec<Span>,
     /// Offset -> (line, col) table for the filter source, so VM errors
@@ -556,7 +556,7 @@ impl CompiledFilter {
 /// transparent (preserve verdict + route state for every route, as
 /// pinned by the equivalence tables in `eval.rs`).
 ///
-/// GitHub #19 P2: the compiler builds a name -> index map for user
+/// The compiler builds a name -> index map for user
 /// functions *first*, then compiles the body and function bodies with
 /// that map in scope. `Expr::Call { name, .. }` resolves to
 /// `CallFn { idx, argc }` when `name` is a user function, and to

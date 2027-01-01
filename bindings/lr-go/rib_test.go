@@ -139,8 +139,7 @@ func TestLocRibInstallSetAndIter(t *testing.T) {
 	}
 
 	// InstallSet consumed the handles: the wrappers hold nothing
-	// (Free is a no-op, the finalizer is gone) and the LocRib owns
-	// the memory from here on.
+	// and Free is a no-op. The LocRib owns the memory from here on.
 	if r1.ptr != nil || r2.ptr != nil {
 		t.Fatalf("InstallSet must consume the route handles")
 	}

@@ -384,7 +384,7 @@ fn build_record_set_exhausted_scope_strips_provenance() {
         igp_metric: None,
         damp_fom: None,
     };
-    // Hints are still rebuilt fresh (they are ours, not relayed).
+    // Hints are still rebuilt fresh; they are ours, not relayed.
     let out = build_record_set(&local, &session, &input, 1).expect("hint attached");
     assert!(out
         .record
@@ -533,14 +533,13 @@ fn chain_verification_detects_tampering() {
 
 // ----- HintRecord igp_cost / damp_fom wiring -----
 //
-// defects.txt flagged `build_record_set` for hard-coding the
-// HintRecord's `igp_cost` and `damp_fom` to 0. The IGP cost is now
-// wired through `EgressInput::igp_metric` (the embedder-populated
-// private `LrIgpMetric` tag, RFC 4271 section 9.1.2.2 step (e)). The damping
-// FoM field exists on `EgressInput` for a follow-up that wires the
-// daemon's `DampingTable` through a private attribute tag; the FSM
-// passes `None` for now and the hint records 0 (the documented "off"
-// value).
+// `build_record_set` fills HintRecord's `igp_cost` and `damp_fom`. The
+// IGP cost is wired through `EgressInput::igp_metric` (the
+// embedder-populated private `LrIgpMetric` tag, RFC 4271 section
+// 9.1.2.2 step (e)). The damping FoM field exists on `EgressInput` for
+// a follow-up that wires the daemon's `DampingTable` through a private
+// attribute tag; the FSM passes `None` and the hint records 0 (the
+// documented "off" value).
 
 /// Pull the first `HintRecord` out of a record set, or panic. Used by
 /// the wiring tests below so each can assert on the hint's fields

@@ -617,7 +617,7 @@ fn decode_peer_header(buf: &[u8]) -> Result<PeerHeader, ParseError> {
     // - surface the wire byte as an `UnknownType` parse error so
     // the collector can drop the frame and log the peer byte
     // instead of installing routes attributed to a peer that did
-    // not really send them.
+    // not send them.
     let peer_type = match buf[0] {
         0 => PeerType::Global,
         1 => PeerType::Rd,
@@ -875,13 +875,11 @@ mod tests {
         assert_eq!(BmpMsgType::PeerUp.to_string(), "PeerUp");
     }
 
-    // Regression for the silent peer_type -> Global fallback. Before
-    // the fix, `decode_peer_header` mapped unassigned peer_type values
-    // to `Global`, masking malformed input as a real global peer. The
-    // strict decoder surfaces an `UnknownType` error so the collector
-    // can drop the frame and log the wire byte instead. Byte 3 is the
-    // assigned Loc-RIB type (RFC 9069 section 4.1) and must decode; byte 4 is
-    // unassigned and must not.
+    // An unassigned peer_type must surface as an `UnknownType` error
+    // rather than silently mapping to `Global`. The strict decoder lets
+    // the collector drop the frame and log the wire byte instead. Byte 3
+    // is the assigned Loc-RIB type (RFC 9069 section 4.1) and must
+    // decode; byte 4 is unassigned and must not.
     #[test]
     fn decode_rejects_unassigned_peer_type() {
         let peer = sample_peer_header();
@@ -933,7 +931,7 @@ mod tests {
     }
 
     // ---------------------------------------------------------------------------
-    // Audit H65 batch: error-path resynchronization, unknown-type skip,
+    // Error-path resynchronization, unknown-type skip,
     // the peer-header presence check and the extended-UPDATE size bound.
     // ---------------------------------------------------------------------------
 

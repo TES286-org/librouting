@@ -735,7 +735,7 @@ route-map "to-customer" {
 #         rxcost 256;
 #     }
 #
-#     # Per-interface authentication (D1.3): keys without an
+#     # Per-interface authentication: keys without an
 #     # `interface` pattern apply everywhere; keys with one only to
 #     # matching interfaces. algorithm: hmac-sha256 | blake2s.
 #     key {
@@ -838,7 +838,7 @@ route-map "to-customer" {
 # Reusable filter functions
 # ---------------------------------------------------------------------
 # Functions declared here are prepended to every filter body before
-# compilation, so any filter (and any other shared function) can
+# compilation, so any filter and any other shared function can
 # call them by name. This is the BIRD top-level `function` analogue;
 # the per-filter `function` keyword stays for filter-private helpers.
 #

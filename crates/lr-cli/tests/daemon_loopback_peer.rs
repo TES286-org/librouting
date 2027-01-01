@@ -8,12 +8,9 @@
 //! from 127.0.0.1 - the loopback interface's primary address. The
 //! self-connect guard exists for the opposite shape (a non-loopback
 //! destination whose SYN the kernel delivered to the daemon's own
-//! listener via loopback), but its destination test used to demand
-//! exactly 127.0.0.1, so every alias peer was refused as a
-//! self-connect with a doubling backoff - the session could never
-//! establish. This test pins the fixed rule: a loopback destination is
-//! a peer, whatever address inside 127/8 (or ::1) the kernel picked as
-//! the source.
+//! listener via loopback), but its destination test must accept any
+//! loopback destination: a loopback destination is a peer, whatever
+//! address inside 127/8 (or ::1) the kernel picked as the source.
 //!
 //! The pure decision table lives in
 //! `crates/lr-cli/src/daemon_bgp.rs` (`self_connect_guard_tests`).
@@ -104,7 +101,7 @@ fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
 /// the dialer (whose kernel-chosen source is 127.0.0.1) must run the
 /// BGP OPEN exchange, not the self-connect abort. The dialer sets no
 /// `--local-address`, so the source is whatever the kernel picks -
-/// exactly the shape the guard used to refuse.
+/// the alias shape the guard must accept.
 #[test]
 fn loopback_alias_peer_session_establishes() {
     // Linux treats the whole 127/8 as local: a bind inside it needs

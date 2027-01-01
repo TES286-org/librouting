@@ -62,7 +62,7 @@ pub fn grace_lsa_type() -> u16 {
 
 /// The OSPFv2 options-field O-bit - RFC 5250 section 3: the sender is willing
 /// to receive and forward Opaque LSAs. Meaningful in Database
-/// Description packets (and opaque-LSA headers); RFC 5250 section 3 says it
+/// Description packets and opaque-LSA headers; RFC 5250 section 3 says it
 /// "SHOULD NOT be set and MUST be ignored when received in packets
 /// other than Database Description packets". This is *not* a
 /// Graceful-Restart capability signal - RFC 3623/5187 define none; the

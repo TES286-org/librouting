@@ -323,7 +323,7 @@ pub fn encode_mp_reach(
 /// Compatibility (3 octets) | Prefix`; the entry's label stack is not
 /// encoded because a withdrawal identifies the binding by prefix only.
 /// Entries whose prefix length cannot fit the one-octet Length are
-/// skipped (they cannot form a valid withdrawal).
+/// skipped, as they cannot form a valid withdrawal.
 pub fn encode_mp_unreach(family: NlriFamily, entries: &[LabeledNlri], add_path: bool) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&family.afi.to_be_bytes());

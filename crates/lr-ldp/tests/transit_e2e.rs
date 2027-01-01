@@ -673,10 +673,9 @@ fn hop_count_cap_stops_propagation() {
 
 #[test]
 fn transit_teardown_on_transport_close() {
-    // A abrupt transport close (kill -9 of the peer) must tear the
+    // An abrupt transport close (kill -9 of the peer) must tear the
     // transit LSP down exactly like a Label Withdraw does: label
-    // released, upstream advertisement withdrawn (regression: the
-    // on_closed path once bypassed the transit bookkeeping).
+    // released, upstream advertisement withdrawn.
     let mut lab = Lab::new(|_| {});
     let mut now_ms = 0u64;
     wait_for_session_up(&mut lab, &mut now_ms);
@@ -847,8 +846,7 @@ fn oversized_pdu_teardown_flushes_transit_state() {
     // RFC 5036 section 3.5.3: a PDU longer than the negotiated Max PDU
     // Length is a fatal Bad PDU Length error. The session teardown
     // must run the full transit bookkeeping, exactly like the
-    // transport-close path (regression: this hand-rolled teardown
-    // once skipped it).
+    // transport-close path.
     let mut lab = Lab::new(|_| {});
     let mut now_ms = 0u64;
     wait_for_session_up(&mut lab, &mut now_ms);
@@ -871,7 +869,7 @@ fn oversized_pdu_teardown_flushes_transit_state() {
 
     // 513 KeepAlive messages: 6 + 513*8 = 4110 octets of PDU body -
     // one message past the 4096 default maximum. The sender is C's
-    // honest LDP-ID (this is a size violation, not a spoof).
+    // honest LDP-ID; this is a size violation, not a spoof.
     let keepalives = 513usize;
     let mut oversized = Vec::with_capacity(4 + 6 + keepalives * 8);
     oversized.extend_from_slice(&1u16.to_be_bytes());

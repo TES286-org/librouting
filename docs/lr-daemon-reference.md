@@ -321,7 +321,7 @@ The CLI equivalent is `--ospf-auth-type crypto --ospf-auth-key-id 1
 OSPFv3 (RFC 5340) removed the `auth_data` field from the header
 (section A.3.1 replaced it with the Instance ID), so the only cryptographic
 strategy on v3 is the RFC 7166 Authentication Trailer - appended to
-every packet after the body (and after the optional LLS data block)
+every packet after the body and after the optional LLS data block,
 and NOT covered by the OSPF checksum. The same `[ospf.auth] type =
 "crypto"` block (with `key`, `key_id`, `algorithm`) drives the v3
 trailer; the `key_id` (0..=255) widens to the v3 16-bit SA ID, and
@@ -624,7 +624,7 @@ template it is a hard error. A peer with `remote` dials out; one with
 
 Every listener matches accepted connections to peers by source
 address: a connection whose source matches no configured peer is
-refused. A peer with `remote` (and no `address`) is matched by the
+refused. A peer with `remote` and no `address` is matched by the
 remote's host part, so the same peer claims both directions. The only
 accept-any listener is the legacy bare `--listen` form configured with
 no peer address at all - a listener the operator asked for without
@@ -738,7 +738,7 @@ applies neither a session restart nor a listener replacement for it.
 | `area` | int | 0 | Default area for interfaces that name none; the `[ospf] area` spelling takes the plain 32-bit integer (`--ospf-area` and the `[[ospf.area]] id` / `[[ospf.interface]] area` keys also take the dotted quad) |
 | `hello_interval` | int | 10 | Seconds |
 | `dead_interval` | int | 40 | Seconds |
-| `rxmt_interval` | int | 5 | Seconds; alias `retransmit_interval`. RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR `retransmit-interval`); the gap at which an unacknowledged Database Description, LS-Request or LSA-Update is retransmitted. A 0 s value is rejected (the underlying `DbExchange::with_rxmt_interval` clamps 0 ms to 1 ms as a poll-loop busy-spin guard, but the config layer surfaces the typo at parse time). |
+| `rxmt_interval` | int | 5 | Seconds; alias `retransmit_interval`. RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR `retransmit-interval`); the gap at which an unacknowledged Database Description, LS-Request or LSA-Update is retransmitted. A 0 s value is rejected. |
 | `graceful_restart` | bool | false | RFC 3623 / RFC 5187 |
 | `grace_period` | int | 120 | 1..=1800 |
 | `graceful_restart_helper` | bool | true | |
@@ -1046,7 +1046,7 @@ radius is one peer. Off by default.
 | `long_window_s` | int | 120 | Long detection window |
 | `baseline_window_s` | int | 480 | Baseline rate window (>= `long_window_s`) |
 | `min_transition_interval_s` | int | 10 | Min seconds between tier transitions |
-| `min_recovery_interval_s` | int | 60 | Recovery cooldown (separate from above) |
+| `min_recovery_interval_s` | int | 60 | Recovery cooldown |
 | `max_stale_age_s` | int | 300 | Max age before a stale prefix is swept |
 | `tick_interval_s` | int | 5 | Peer-health ticker period |
 | `soft_degraded` | int | 10 | Rate-limit recovery to one transition per tick at/above this many degraded sessions |
@@ -1059,7 +1059,7 @@ Rollout modes gate how far the mechanism reaches:
 - `shadow` - full state machine runs; tiers computed but not stamped
   on routes. The speaker's standard `BestPath::rank` selects the best
   path; routing is unaffected.
-- `shadow-best-path` - like `shadow` (no tier attribute stamped), plus
+- `shadow-best-path` - like `shadow`, plus
   a `PeerHealthShadowSelectionHook` records the divergence between the
   standard and tiered orderings. The hook always returns `None` so the
   default comparator runs unchanged - routing is unaffected. The
@@ -1167,7 +1167,7 @@ pointing a `[[bgp.roa_source]]` block at the file or URL.
 | `user_agent` | string | `lr-daemon/<version>` | URL fetch UA |
 
 Exactly one of `program` / `program_file` must be set when `format`
-is `jq` or `awk`; both are ignored (and must be absent) for `native`
+is `jq` or `awk`; both are ignored and must be absent for `native`
 and `bird`.
 
 Formats:
@@ -1193,8 +1193,8 @@ Formats:
   `gawk` is the baseline; `mawk` and onetrueawk work too).
 
 BIRD format is the canonical intermediate that both `jq` and `awk`
-programs are expected to emit: it is line-oriented (natural for awk)
-and trivial to produce with jq's string interpolation
+programs are expected to emit: it is line-oriented and trivial to
+produce with jq's string interpolation
 (`"roa \(.prefix) max \(.maxLength) as \(.asn);"`). The `jq` and `awk`
 formats let the operator own the conversion step instead of the daemon
 shipping a fixed-format parser.
@@ -1437,8 +1437,8 @@ lr-daemon config check daemon.lr
 order, `peer-template` blocks in name order, unset fields omitted. It
 works on the pre-`finalize` IR, so peer templates survive as templates
 instead of being flattened into peers. It is the one TOML reader
-left; it writes the program to stdout only (redirection is safe)
-and failure diagnostics to stderr.
+left; it writes the program to stdout only and failure diagnostics to
+stderr.
 
 It refuses rather than emitting a file that means less than its input,
 and exits 1:

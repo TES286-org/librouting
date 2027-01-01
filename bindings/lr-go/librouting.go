@@ -268,7 +268,7 @@ func (r *Router) SetEbgpRequiresPolicy(enabled bool) error {
 }
 
 // SetEnforceFirstAs enables or disables FRR `bgp enforce-first-as`
-// (router-wide, W2.2). When enabled, an UPDATE from an external BGP
+// (router-wide). When enabled, an UPDATE from an external BGP
 // peer (eBGP or a confederation boundary) whose AS_PATH leftmost
 // sequence segment's first AS is not the peer's negotiated AS is
 // dropped before Adj-RIB-In. When off (the default - `no bgp
@@ -441,7 +441,7 @@ func (r *Router) SetNextHopPolicy(session uint64, policy NextHopPolicy) error {
 }
 
 // SetDefaultIPv4Unicast configures FRR `bgp default ipv4-unicast`
-// (W2.1) for one BGP session. When `enabled` is true (the default),
+// for one BGP session. When `enabled` is true (the default),
 // IPv4 unicast is implicitly active even when SetMpFamilies did not
 // list it. When false, IPv4 unicast must be added explicitly via
 // SetMpFamilies to be active - the FRR `no bgp default ipv4-unicast`
@@ -460,7 +460,7 @@ func (r *Router) SetDefaultIPv4Unicast(session uint64, enabled bool) error {
 }
 
 // SetLocalAsTolerance configures FRR `neighbor X allowas-in N` / BIRD
-// `allow local as` (W2.3) for one BGP session. tolerance = 0 (the
+// `allow local as` for one BGP session. tolerance = 0 (the
 // default) rejects any occurrence of the local AS in a received
 // AS_PATH (RFC 4271 section 9.1.2.15). N > 0 admits up to N occurrences
 // (FRR `allowas-in N`, default N=1). math.MaxUint32 admits any
@@ -480,7 +480,7 @@ func (r *Router) SetLocalAsTolerance(session uint64, tolerance uint32) error {
 }
 
 // SetSoftReconfigInbound configures FRR `neighbor X soft-reconfiguration
-// inbound` (W2.4) for one BGP session. When enabled is true, the
+// inbound` for one BGP session. When enabled is true, the
 // router retains the pre-policy Adj-RIB-In for the session - the raw
 // received routes before the import hook chain runs - so
 // SoftReconfigInbound can re-evaluate the policy without re-fetching
@@ -500,7 +500,7 @@ func (r *Router) SetSoftReconfigInbound(session uint64, enabled bool) error {
         return nil
 }
 
-// SoftReconfigInbound is FRR `clear ip bgp * soft in` (W2.4):
+// SoftReconfigInbound is FRR `clear ip bgp * soft in`:
 // re-evaluate the import policy against the pre-policy Adj-RIB-In
 // for the session, replacing the session's entries in the
 // post-policy RIB with the re-imported routes. Returns the number of
@@ -655,7 +655,8 @@ func (r *Router) InstallStaticV6(prefix [16]byte, prefixLen uint8, nextHop *[16]
 
 // UninstallStaticV4 removes a previously-installed static IPv4 route.
 // Returns nil and withdrawn=false when the prefix was not a static
-// route (idempotent no-op, matching WithdrawV4's contract).
+// route. Repeating the call is an idempotent no-op, matching
+// WithdrawV4's contract.
 func (r *Router) UninstallStaticV4(prefix [4]byte, prefixLen uint8) (withdrawn bool, err error) {
         rc := C.lr_router_uninstall_static_v4(
                 r.ptr,
@@ -824,7 +825,7 @@ func MplsPlatformLabels() uint32 {
         return uint32(C.lr_mpls_platform_labels())
 }
 
-// Event is one serialized router event (ROADMAP-v3 D5.5): a peer-state
+// Event is one serialized router event: a peer-state
 // change, a route install/withdrawal, an advertisement or retraction,
 // a log line, a protocol error or one of the maximum-prefix signals.
 type Event struct {
@@ -927,7 +928,7 @@ func (r *Router) SessionsDump() (string, error) {
         return string(copyBytes(&b)), nil
 }
 
-// ===== Structured inspection surface (issue #92) =====
+// ===== Structured inspection surface =====
 //
 // Mirrors the Rust pub API of DefaultRouter::session_summaries /
 // ospf_area_ids / ospf_area_topology_version / ospf_area_lsa /
@@ -1167,7 +1168,7 @@ func (r *Router) OspfAddVirtualLink(transitArea uint32, endpoint uint32) (bool, 
 }
 
 // OspfRemoveVirtualLink removes a configured virtual link, tearing
-// down its backbone adjacency (and the routes it justified) when it
+// down its backbone adjacency and the routes it justified when it
 // was up. Returns (true, nil) when the link existed and was removed;
 // (false, nil) when no such link was configured.
 func (r *Router) OspfRemoveVirtualLink(transitArea uint32, endpoint uint32) (bool, error) {
@@ -2371,7 +2372,7 @@ func copyBytes(b *C.struct_lr_bytes_t) []byte {
         return out
 }
 
-// ---- ROA store (RFC 6482 / RFC 6811 / RFC 8210, ROADMAP-v3 D2.3) ----
+// ---- ROA store (RFC 6482 / RFC 6811 / RFC 8210) ----
 
 // ROA validation outcomes (RFC 6811 section 2) returned by RoaStore.Validate.
 const (
@@ -2578,7 +2579,7 @@ func (s *RoaStore) Validate(prefixAddr []byte, prefixLen uint8, originAS uint32,
         return int(state), nil
 }
 
-// ===== D4.4 - redistribution / aggregation / damping =====
+// ===== Redistribution / aggregation / damping =====
 
 // Wire protocol identifiers for AddRedistributionPipe. Mirrors
 // LrProtocol in lr_ffi.h.
@@ -2760,7 +2761,7 @@ func (d *Damping) Destroy() {
         }
 }
 
-// ===== D5.3 - policy objects: route handle, prefix-list, route-map,
+// ===== Policy objects: route handle, prefix-list, route-map,
 // resolver =====
 
 // Route-map match condition kinds (LR_MATCH_*).
@@ -4079,7 +4080,7 @@ func (r *Resolver) AddCommunityList(name string, entries []CommunityEntry) (int3
         return int32(id), nil
 }
 
-// ===== D5.2 - Filter DSL: compile / evaluate / free =====
+// ===== Filter DSL: compile / evaluate / free =====
 
 // lr_filter_evaluate verdicts (LR_FILTER_*).
 const (
@@ -4088,7 +4089,7 @@ const (
         FilterFallthrough = C.LR_FILTER_FALLTHROUGH
 )
 
-// Compile parses and compiles a BIRD-like filter body to the D3.7
+// Compile parses and compiles a BIRD-like filter body to the
 // stack VM (the daemon's hot path). Returns an error on a parse
 // failure; LastError carries the line/column diagnostic.
 func Compile(name, body string) (*CompiledFilter, error) {

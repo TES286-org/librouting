@@ -86,7 +86,7 @@ fn legacy_nlri_rejects_trailing_add_path_path_id() {
         "a second entry reduced to a bare path-id must be rejected"
     );
     // Without Add-Path the guard is inert - a well-formed section
-    // decodes exactly as before the fix.
+    // decodes unchanged.
     let plain = decode_nlri_set(&[24, 203, 0, 113], false).unwrap();
     assert_eq!(plain.len(), 1);
     assert_eq!(plain[0].prefix, Prefix::new_v4([203, 0, 113, 0], 24));
@@ -897,14 +897,13 @@ fn bad_marker_returns_error() {
     assert!(res.is_err());
 }
 
-/// Regression: an IPv4 prefix length above 32 bits is invalid (RFC 4271
-/// section 4.3) and must be rejected - never panic on the fixed-size address
-/// buffer (a crafted UPDATE used to crash the process).
+/// An IPv4 prefix length above 32 bits is invalid (RFC 4271
+/// section 4.3) and must be rejected without panicking on the fixed-size
+/// address buffer.
 #[test]
 fn legacy_nlri_rejects_prefix_length_above_32() {
     // Hand-build an UPDATE: withdrawn(0) + attrs(0) + NLRI with plen=255
-    // followed by 32 address octets. The old decoder indexed a [u8; 4]
-    // buffer with n = ceil(255/8) = 32 -> panic.
+    // followed by 32 address octets.
     let mut body = Vec::new();
     body.extend_from_slice(&0u16.to_be_bytes()); // withdrawn len
     body.extend_from_slice(&0u16.to_be_bytes()); // path attrs len
@@ -922,10 +921,9 @@ fn legacy_nlri_rejects_prefix_length_above_32() {
     assert!(res.is_err(), "invalid prefix length must error, not panic");
 }
 
-/// Regression: when a feed completes a frame started by an earlier feed
-/// and contains more complete frames, every complete frame must decode
-/// exactly once. The old decoder re-appended the source tail to the
-/// carryover and decoded phantom messages.
+/// When a feed completes a frame started by an earlier feed and contains
+/// more complete frames, every complete frame must decode exactly once
+/// without phantom messages.
 #[test]
 fn streaming_decoder_splits_feed_without_duplication() {
     let codec = BgpCodec::new();
@@ -952,18 +950,16 @@ fn streaming_decoder_splits_feed_without_duplication() {
     }
 }
 
-/// Regression: an IPv6 prefix placed in the legacy IPv4 NLRI section of
-/// an UPDATE must be rejected by the encoder with `EncodeError::InvalidValue`
-/// -- never panic via `unreachable!()`. RFC 4271 section 4.3 reserves the
+/// An IPv6 prefix placed in the legacy IPv4 NLRI section of an UPDATE
+/// must be rejected by the encoder with `EncodeError::InvalidValue` -
+/// never panic via `unreachable!()`. RFC 4271 section 4.3 reserves the
 /// top-level NLRI list for IPv4; IPv6 NLRI must travel inside
 /// `MP_REACH_NLRI` / `MP_UNREACH_NLRI` (RFC 4760 section 3).
 ///
-/// The legacy `encode_nlri` had a `_ => unreachable!()` arm in its
-/// `match p.addr` block. The guard at function entry already returned
-/// `InvalidValue` for `!p.is_ipv4()`, but the `unreachable!()` arm was
-/// a `panic!` landmine if a future refactor dropped the guard. The
-/// `IpAddr::V6(_)` arm now returns `InvalidValue` so the encoder is
-/// panic-free on the data path regardless of the guard.
+/// The legacy `encode_nlri` matches on the address family and returns
+/// `InvalidValue` for `IpAddr::V6(_)` rather than relying on an
+/// `unreachable!()` arm behind an entry guard: the encoder stays
+/// panic-free on the data path even if a refactor drops the guard.
 #[test]
 fn encode_nlri_rejects_ipv6_prefix_without_panicking() {
     let mut u = Update::new();
@@ -1001,15 +997,15 @@ fn encode_nlri_rejects_ipv6_prefix_without_panicking() {
     );
 }
 
-/// Regression: an IPv4 prefix length above 32 in the legacy NLRI or
-/// withdrawn section must fail encoding with `EncodeError::InvalidValue` -
-/// never panic. RFC 4271 section 4.3 bounds the legacy prefix length at 32; a
-/// `Prefix` built through its public fields can carry more, and the old
-/// `encode_nlri` sliced a fixed `[u8; 4]` address buffer with
-/// `n = ceil(33 / 8) = 5` octets, panicking before any byte reached the
-/// wire. Both sections route through `encode_nlri`, so both directions
-/// are pinned. The decoder already rejects the same input (see
-/// `legacy_nlri_rejects_prefix_length_above_32`); the encoder now agrees.
+/// An IPv4 prefix length above 32 in the legacy NLRI or withdrawn
+/// section must fail encoding with `EncodeError::InvalidValue` - never
+/// panic. RFC 4271 section 4.3 bounds the legacy prefix length at 32;
+/// a `Prefix` built through its public fields can carry more, and
+/// slicing a fixed `[u8; 4]` address buffer with `n = ceil(33 / 8) = 5`
+/// octets would panic before any byte reached the wire. Both sections
+/// route through `encode_nlri`, so both directions are pinned. The
+/// decoder rejects the same input (see
+/// `legacy_nlri_rejects_prefix_length_above_32`); the encoder agrees.
 #[test]
 fn encode_nlri_rejects_prefix_length_above_32_without_panicking() {
     // Announced route (the NLRI section).
@@ -1134,8 +1130,8 @@ fn extended_message_encoder_allocates_for_the_negotiated_ceiling() {
     assert_eq!(ext_bytes.len(), 19);
 }
 
-/// Regression: the librouting-private internal code points (243-255,
-/// minus the type-251 exchange-plane wire attribute) carry
+/// The librouting-private internal code points (243-255, minus the
+/// type-251 exchange-plane wire attribute) carry
 /// router-internal state that "never appears on the wire" - the encoder
 /// strips all of them (see `encode_update`). The decoder must not
 /// map them back into the private `AttrType::Lr*` variants either: a

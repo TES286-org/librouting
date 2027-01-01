@@ -201,7 +201,7 @@ protocol-specific runtime.
   and RFC 3101 LSA acceptance gate), and a monotonic `topology_version`
   bumped on every _content_ topology change (RFC 3623 section 3.2 (3)).
   Embedders use `topology_version` to terminate Graceful-Restart helper
-  mode when the topology actually moves; periodic refreshes that only
+  mode when the topology moves; periodic refreshes that only
   bump age or sequence do not increment it.
 
 - **`BabelRuntime`** - one Babel adjacency: the neighbor table, the
@@ -444,7 +444,7 @@ The daemon does exactly this in `crates/lr-cli/src/daemon.rs`, keeping
 its own `Arc` clone of the table so it can answer operational queries
 about the same state the hook mutates.
 
-Ordering rules worth knowing before writing a hook:
+Hook ordering rules:
 
 - Import hooks run in insertion order and a `HookVerdict::Drop`
   short-circuits the rest of the chain.
@@ -898,7 +898,7 @@ differences are deliberate.
 ## Performance
 
 `crates/*/benches/` holds the criterion benches. Run them with
-`cargo bench -p <crate>`. The two hot paths worth knowing about:
+`cargo bench -p <crate>`. The two hot paths:
 
 - **ROA validation** - `lr_bgp::roa::RoaTable::validate` walks a
   path-compressed (Patricia) prefix trie. The covering ROAs of a route

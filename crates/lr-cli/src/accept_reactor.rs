@@ -74,7 +74,7 @@ trait AcceptSource: mio::event::Source + Sized {
     /// The `std` stream shape a connection thread takes over.
     type StdStream;
 
-    /// Accept once; `Ok(None)` means the queue is drained for now.
+    /// Accept once; `Ok(None)` means the queue is drained.
     fn accept_std(&mut self) -> io::Result<Option<Self::StdStream>>;
 }
 

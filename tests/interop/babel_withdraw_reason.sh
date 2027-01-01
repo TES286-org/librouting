@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
-# Babel wildcard-retraction withdraw-reason regression (end-to-end).
+# Babel wildcard-retraction withdraw-reason check (end-to-end).
 #
-# The production-report defect: a BIRD peer whose BGP upstreams
-# disconnected sent a wildcard retraction (RFC 8966 section 4.6.9 - AE 0,
-# metric 0xFFFF). lr's `apply_update` flushed the route table on this
-# signal but returned without setting `last_withdraw_reason`, so
-# `handle_frame` fell back to the misleading "babel best-path
-# displacement" string. The operator (correctly) concluded the
-# message was wrong: with one upstream, no "best-path election" can
-# produce zero paths - the actual cause is an explicit peer-side
-# retraction.
+# RFC 8966 section 4.6.9: a wildcard retraction (AE 0, metric 0xFFFF)
+# from a peer whose BGP upstreams disconnected flushes the route table
+# and must annotate the withdrawal with the "wildcard retraction"
+# reason, not the misleading "babel best-path displacement" fallback:
+# with one upstream, no "best-path election" can produce zero paths -
+# the actual cause is an explicit peer-side retraction.
 #
 # This test crafts the stimulus bytes with `babel_send.py` (the
 # daemon's own codec is the code under test, so we cannot use it to

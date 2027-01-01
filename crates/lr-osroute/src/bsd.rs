@@ -584,7 +584,7 @@ fn sockaddr_netmask(prefix_len: u8, addr: &IpAddr) -> Vec<u8> {
 /// Walk one sockaddr out of a message at `cursor`; returns `(family, copied
 /// address bytes block, advanced cursor)`. The stride is the
 /// platform's routing-socket alignment ([`roundup`]) - the same one
-/// the kernel used to place the sockaddrs in the message.
+/// the kernel uses to place the sockaddrs in the message.
 fn next_sockaddr(buf: &[u8], cursor: &mut usize) -> Option<(u8, usize)> {
     if *cursor + 2 > buf.len() {
         return None;
@@ -1096,8 +1096,7 @@ mod tests {
     /// and no netmask sockaddr - the host-route shape every BSD's
     /// dump emits (FreeBSD `dump_route_entry`: netmask NULL when
     /// RTF_HOST; xnu `sysctl_dumpentry`: `rt_mask(rt)` NULL) - so
-    /// their prefix length is the family maximum, not the /0 a bare
-    /// missing-netmask read produced before the fix.
+    /// their prefix length is the family maximum, not /0.
     #[cfg(target_os = "macos")]
     #[test]
     fn dump_parser_steps_entries_at_their_exact_length() {

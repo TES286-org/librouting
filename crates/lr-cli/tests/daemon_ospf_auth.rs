@@ -1,17 +1,12 @@
 //! End-to-end coverage for the OSPFv2 authentication CLI surface
 //! (RFC 2328 section D - NullAuth, SimplePassword, CryptoAuth).
 //!
-//! defects.txt `crates/lr-cli/src/daemon_ospf.rs:L42-L47` recorded
-//! that "OSPFv2 only; authentication is not wired into the daemon
-//! yet." The prior `feat(daemon): OSPFv2 SimplePassword auth wiring
-//! end-to-end` (commit `47a330e`) and `feat(daemon):
-//! OSPFv2 CryptoAuth daemon wiring end-to-end` (commit
-//! `52086d7`) landed the apply/verify round-trip in the daemon's
-//! send/receive paths and the `--ospf-auth-type` /
-//! `--ospf-auth-password` / `--ospf-auth-key` / `--ospf-auth-key-id`
-//! / `--ospf-auth-algorithm` CLI flags. The unit tests in
-//! `daemon_ospf_tests.rs` cover the apply/verify codec round-trip
-//! and the TOML parse surface for `[ospf.auth]`.
+//! The daemon applies and verifies authentication on the send/receive
+//! paths and exposes the `--ospf-auth-type` / `--ospf-auth-password` /
+//! `--ospf-auth-key` / `--ospf-auth-key-id` / `--ospf-auth-algorithm`
+//! CLI flags. The unit tests in `daemon_ospf_tests.rs` cover the
+//! apply/verify codec round-trip and the TOML parse surface for
+//! `[ospf.auth]`.
 //!
 //! These tests exercise the operator-visible CLI / `config check`
 //! surface end-to-end through the real `lr-daemon` binary, so a
@@ -35,12 +30,9 @@ use std::process::{Command, Stdio};
 const BIN: &str = env!("CARGO_BIN_EXE_lr-daemon");
 
 /// `lr-daemon --help` advertises every `--ospf-auth-*` flag the
-/// parser accepts. The previous shape of the help text omitted
-/// the entire auth cluster - the daemon silently accepted the
-/// flags but an operator scanning `--help` had no way to discover
-/// them without reading the docs. Each flag is matched on its own
-/// line so a regression that drops one (but keeps the others) is
-/// visible per flag, not just as a count delta.
+/// parser accepts. Each flag is matched on its own line so a
+/// regression that drops one but keeps the others is visible per
+/// flag, not just as a count delta.
 #[test]
 fn help_advertises_ospf_auth_flags() {
     let out = Command::new(BIN)

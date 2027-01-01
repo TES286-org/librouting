@@ -431,7 +431,7 @@ fn usage() -> crate::usage::UsageDoc {
             "reload" => "Re-apply configuration (SIGHUP equivalent)",
             "shutdown" => "Graceful shutdown (immediate)",
             "shutdown drain" =>
-                "Issue #53: rate-limited drain (stop accepting new routes, withdraw Loc-RIB at the configured rate, exit when empty)",
+                "Rate-limited drain (stop accepting new routes, withdraw Loc-RIB at the configured rate, exit when empty)",
             "shutdown status" => "Drain lifecycle (running | draining | drained)",
             "shutdown abort" => "Cancel a drain in progress (best-effort)",
         }
@@ -617,7 +617,7 @@ fn roa(socket: &str, rest: &[String], output: Output) -> ExitCode {
     }
 }
 
-/// `lrctl shutdown [drain|status|abort|now]` - issue #53 daemon-wide
+/// `lrctl shutdown [drain|status|abort|now]` - daemon-wide
 /// graceful drain. The bare `lrctl shutdown` (no args) preserves the
 /// historical behaviour: proxy the `shutdown` command and exit
 /// immediately. The sub-commands map 1:1 to the runtime API's
@@ -663,7 +663,7 @@ fn shutdown(socket: &str, rest: &[String], output: Output) -> ExitCode {
     }
 }
 
-/// `lrctl show <subsystem>` - issue #52 BIRD-style operational
+/// `lrctl show <subsystem>` - BIRD-style operational
 /// visibility. Each sub-command is a thin proxy to the daemon's
 /// matching `show ...` runtime API command, so the wire framing stays
 /// in one place (the daemon's `serve_connection`). The client only
@@ -1165,9 +1165,8 @@ fn metrics(_socket: &str, rest: &[String]) -> ExitCode {
 const DEFAULT_METRICS_ADDR: &str = "127.0.0.1:9119";
 
 /// `lrctl session <target> <op> [args]` - write-side fine-grained
-/// operations on one session (issue #52 follow-up: "the lrctl
-/// controller must support fine-grained operations on the running
-/// daemon"). Both sub-commands are thin proxies to the daemon's
+/// operations on one session. Both sub-commands are thin proxies to
+/// the daemon's
 /// `session <target> <op>` runtime API command; the client validates
 /// the argument shape locally so a typo is loud rather than
 /// round-tripped. The target is the configured peer name - the daemon
@@ -1455,14 +1454,12 @@ mod transport {
 
 // ---------------------------------------------------------------------------
 // Windows named-pipe client - the counterpart of `api_windows.rs`'s
-// server. `lr-daemon` already listens on `\\.\pipe\<name>`; without this
-// transport `lrctl` could not talk to it (issue #43: the runtime API was
-// inconsistent across the CLI binaries - the daemon listened, the client
-// refused). The shape mirrors the Unix transport: write the command plus
+// server. `lr-daemon` already listens on `\\.\pipe\<name>`. The shape
+// mirrors the Unix transport: write the command plus
 // the pipelined `quit`, then read until the pipe breaks (EOF) with a
 // silence deadline that guards a hung daemon.
 //
-// `PIPE_NOWAIT` (the legacy non-blocking mode from LAN Manager 2.0) is
+// `PIPE_NOWAIT`, the legacy non-blocking mode from LAN Manager 2.0, is
 // the same knob the server already uses for its idle read loop; we keep
 // the two ends symmetric rather than reaching for overlapped I/O, which
 // would not buy anything for a single-shot request/response client.
@@ -1632,8 +1629,8 @@ mod transport {
     impl Read for NamedPipeClientStream {
         fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
             // Probe the pipe's input buffer without blocking - the
-            // modern alternative to the legacy `PIPE_NOWAIT` mode
-            // (which fails with `ERROR_PIPE_BUSY` on some handles).
+            // modern alternative to the legacy `PIPE_NOWAIT` mode,
+            // which fails with `ERROR_PIPE_BUSY` on some handles.
             // `PeekNamedPipe` returns immediately with the number of
             // bytes the next `ReadFile` would yield; 0 means the read
             // would block, which surfaces as `WouldBlock` so the
@@ -2098,8 +2095,7 @@ fn parse_show_status_body(body: &str) -> JValue {
         // alongside the per-protocol array - a monitoring/alerting
         // consumer can read `protocol_count` to alert on "expected
         // 3 protocols, got N" without parsing the array. Uses
-        // `JArray::len` (the previously-dead-code accessor on
-        // `JArray`) so the count is read off the same array the
+        // `JArray::len` so the count is read off the same array the
         // serializer iterates, not a hand-maintained counter that
         // could drift if the parsing loop ever grows more push
         // sites.
@@ -2274,12 +2270,12 @@ fn push_typed(o: &mut JObject, key: &str, value: &str) {
 /// Heuristic: does `value` carry a decimal point or an exponent
 /// marker that signals "this is a fractional number, not an
 /// integer"? `u64` and `i64` parsing already absorbed the integer
-/// forms before `push_typed` reaches the float arm, so this gate's
-/// only job is to keep strings like `"NaN"` / `"inf"` / `"-inf"`
-/// (which `f64::parse` accepts and would otherwise produce a
-/// non-finite `f64`) out of the float path entirely. The set is
-/// small enough that a linear scan beats a regex; the strings are
-/// short (status-line tokens are at most a few dozen bytes).
+/// forms before `push_typed` reaches the float arm, so this gate
+/// keeps strings like `"NaN"` / `"inf"` / `"-inf"` out of the float
+/// path entirely: `f64::parse` accepts them and would otherwise
+/// produce a non-finite `f64`. The set is small enough that a linear
+/// scan beats a regex; the strings are short (status-line tokens are
+/// at most a few dozen bytes).
 fn looks_numeric(value: &str) -> bool {
     value.bytes().any(|b| matches!(b, b'.' | b'e' | b'E'))
 }
@@ -2574,7 +2570,7 @@ mod push_typed_tests {
 
     /// A negative fractional value (e.g. `offset -0.5`) lands in
     /// the float arm too - `i64::parse` rejects the `-0.5` form
-    /// (it has a fractional part), so the float arm picks it up.
+    /// because it has a fractional part, so the float arm picks it up.
     #[test]
     fn negative_fraction_becomes_float() {
         let mut o = JObject::new();
@@ -2623,7 +2619,7 @@ mod push_typed_tests {
         assert_eq!(v.to_json(), r#"{"as":64512,"neg":-42}"#);
     }
 
-    /// `JArray::len` (the previously-dead-code accessor) returns
+    /// `JArray::len` returns
     /// the number of items pushed - used by tests that assert an
     /// exact count, and by the empty-array short-circuit in
     /// `parse_show_status_body`.

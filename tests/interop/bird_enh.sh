@@ -8,13 +8,10 @@
 # Both speakers advertise RFC 5549 (1,1,2) so IPv4 NLRI is carried over
 # an IPv6 next-hop - no IPv4 transport or IPv4 next-hop is needed.
 #
-# History: this test used to SKIP by default. The skip reason claimed the 5-byte
-# ENH tuple (AFI:2, SAFI:1, NH-AFI:2) was the RFC 5549 standard form and that
-# only BIRD used 6-byte tuples. That was backwards: RFC 5549 section 4 and its
-# successor RFC 8950 section 4 both define the capability value as 6-byte tuples
-# (AFI:2, SAFI:2, NH-AFI:2), and both BIRD 2.x and FRR encode exactly that while
-# rejecting any length that is not a multiple of 6 with an OPEN error.
-# librouting now sends the standard 6-byte form, so the test runs for real.
+# The ENH capability value is 6-byte tuples (AFI:2, SAFI:2, NH-AFI:2)
+# per RFC 5549 section 4 and RFC 8950 section 4; BIRD 2.x and FRR
+# encode that form and reject any other length with an OPEN error.
+# librouting sends the standard 6-byte form.
 #
 # Env overrides:
 #   BIRD / BIRDC   paths to the bird / birdc binaries (default: from $PATH)

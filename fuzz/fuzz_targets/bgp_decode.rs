@@ -1,4 +1,4 @@
-//! Fuzz target: `BgpCodec::decode_slice` (ROADMAP-v3 D6.4).
+//! Fuzz target: `BgpCodec::decode_slice`.
 //!
 //! BGP is a TCP-streaming protocol; the codec receives arbitrary
 //! bytes from a possibly-hostile peer and must either return

@@ -669,9 +669,9 @@ pub fn decode(buf: &[u8]) -> Result<Option<(u8, RtrPdu, usize)>, RtrDecodeError>
         RtrPduType::EndOfData => {
             // section 5.8: v0 = 12 bytes (session + serial only); v1+ = 24
             // bytes with the three timing intervals. Validate the
-            // length before reading any field - every other PDU branch
-            // checks first; an 8..11-byte End-of-Data used to read the
-            // serial past the buffer before the check rejected it.
+            // length before reading any field: an 8..11-byte End-of-Data
+            // must not read the serial past the buffer before the check
+            // rejects it.
             if version >= RTR_VERSION_1 {
                 expect_len(pdu_type, len, 24)?;
             } else {

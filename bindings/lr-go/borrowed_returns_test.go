@@ -5,13 +5,13 @@
 // `lr_babel_frame_array_at` and the BGP-LS / OSPF external-route vec
 // element accessors as returning pointers the C side still owns ("NOT
 // owned - do not free it" / "a pointer into `routes`, NOT a fresh
-// allocation"). The generated wrappers used to attach the runtime
-// finalizer to these returns like they do for owning constructors; the
-// finalizer then freed a handle the owner still held, and the owner's
-// own free released it a second time (a deterministic double-free once
-// the GC ran between the two). scripts/gen_go_test.py pins the
-// generator-side rule (no finalizer on a borrowed return, the doc
-// comment names the owner); this file pins the runtime behaviour an
+// allocation"). The generated wrappers must not attach the runtime
+// finalizer to these returns the way they do for owning constructors:
+// a finalizer would free a handle the owner still holds, and the
+// owner's own free would release it a second time (a deterministic
+// double-free once the GC ran between the two). scripts/gen_go_test.py
+// pins the generator-side rule (no finalizer on a borrowed return, the
+// doc comment names the owner); this file pins the runtime behaviour an
 // embedder sees:
 //
 //   - the returned wrapper carries the caller's own handle, not a copy;

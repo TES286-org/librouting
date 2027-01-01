@@ -747,7 +747,7 @@ fn frr_late_peer_group_declaration_converts_the_stub() {
     assert!(dsl.contains("peer-template INTERNAL"), "{dsl}");
 }
 
-// ---- D14.1: BIRD filter translation through the public path ----
+// ---- BIRD filter translation through the public path ----
 
 #[test]
 fn bird_named_filter_translates_and_attaches() {
@@ -811,11 +811,9 @@ protocol bgp uplink {
 fn bird_unnamed_protocol_keeps_its_filter_attachments() {
     // BIRD accepts an unnamed `protocol bgp { ... }` and gives it a
     // generated bgpN name (conf/cf-lex.l cf_default_name with BGP's
-    // "bgp%d" template). The conversion used to leave the peer
-    // unnamed, so the deferred `import filter` attachment found no
-    // peer and dropped the filter silently - the peer ran accept-all
-    // where BIRD filtered. The generated name is referenceable the
-    // same way BIRD's is.
+    // "bgp%d" template). The generated name is referenceable the same
+    // way BIRD's is, so a deferred `import filter` attachment finds
+    // the peer instead of dropping the filter silently.
     let dsl = render(translate_bird(
         r#"
 router id 10.0.0.1;
@@ -1903,8 +1901,8 @@ fn frr_ospf_unmapped_area_options_are_noted() {
 fn frr_ospfv3_router_block_sets_the_version_key() {
     // `router ospfv3` maps onto the daemon's OSPF wire-version key
     // directly - the converted config runs OSPFv3 without a manual
-    // `ospf_version` edit (the note the converter used to print told
-    // the operator to set the key by hand).
+    // `ospf_version` edit or a converter note telling the operator to
+    // set the key by hand.
     let dsl = render(translate_frr(
         "router ospfv3\n\
          router-id 1.1.1.1\n\
@@ -2428,8 +2426,8 @@ fn frr_redistribute_route_map_translates_to_allow_list() {
     // The happy path: `redistribute connected route-map RM-REDIST`
     // where RM-REDIST is a single permit entry whose only match is
     // `match ip address prefix-list PL-ALLOWED`, and PL-ALLOWED is a
-    // pure all-permit prefix-list whose every row carries `le 32`
-    // (i.e. "any prefix inside this network"). The FRR semantics is
+    // pure all-permit prefix-list whose every row carries `le 32`,
+    // meaning "any prefix inside this network". The FRR semantics is
     // exactly `RedistributionPipe::matches`'s bit-level containment
     // check, so the converter copies the prefixes onto the pipe's
     // `allow` list. FRR permits the prefix-list to be defined after
@@ -2583,11 +2581,10 @@ fn frr_redistribute_route_map_with_set_tag_is_unmapped() {
 
 #[test]
 fn frr_redistribute_route_map_with_ge_qualifier_is_unmapped() {
-    // FRR's `permit PREFIX ge G` is a stricter-than-containment match
-    // (prefix length >= G AND inside the network). Flattening it onto
-    // `allow` (which is pure containment) would silently admit more
-    // routes, so the converter refuses the translation and notes the
-    // gap.
+    // FRR's `permit PREFIX ge G` is a stricter-than-containment match:
+    // prefix length >= G AND inside the network. Flattening it onto a
+    // pure-containment `allow` would silently admit more routes, so the
+    // converter refuses the translation and notes the gap.
     let dsl = render(translate_frr(
         "router bgp 64512\n\
              address-family ipv4 unicast\n\
@@ -2674,7 +2671,7 @@ fn frr_redistribute_route_map_undefined_prefix_list_is_unmapped() {
     // The existing route-map reference-validation pass clears the
     // dangling `match_prefix` (pushing an unmapped note onto the
     // route-map row), and our resolver then sees the route-map has
-    // no `match_prefix` (and an unmapped clause) - both surface as
+    // no `match_prefix` and an unmapped clause - both surface as
     // reasons in the redistribute's unmapped note.
     let dsl = render(translate_frr(
         "router bgp 64512\n\
@@ -2976,7 +2973,7 @@ fn frr_no_bgp_enforce_first_as_overrides_the_dialect_default() {
 
 #[test]
 fn frr_network_with_route_map_emits_bgp_network_route_map_table() {
-    // (defects.txt L75): FRR `network PREFIX route-map NAME`
+    //: FRR `network PREFIX route-map NAME`
     // now maps onto a `[[bgp.network_route_map]]` row + the prefix
     // joining `networks` - the daemon applies the route-map at
     // origination (RFC 4271 section 9.1.2.1). The previous shape noted the

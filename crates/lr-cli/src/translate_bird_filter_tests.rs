@@ -758,7 +758,7 @@ fn unfaithful_function_blocks_the_filter() {
     assert!(out.failed.iter().any(|(n, _)| n == "f" || n == "debug"));
 }
 
-// --- D14.5/D14.6: case + !~ translation ------------------------
+// --- case + !~ translation --------------------------------------
 //
 // BIRD's `case` syntax (`pat: body; else: body;`) and `!~`
 // operator now translate faithfully. These tests pin the
@@ -882,11 +882,10 @@ fn case_and_not_match_together_compile() {
 
 /// A BIRD config pasted from a word processor can carry smart quotes,
 /// em-dashes or CJK text outside the `#` comment strip. The tokenizer
-/// used to slice a two-byte operator probe at `text[i..i+2]`, which
-/// panics when `i` starts a multi-byte UTF-8 character - a non-ASCII
-/// body crashed the daemon at startup instead of failing closed. Each
-/// body below must survive tokenization (any Err outcome is fine; a
-/// panic is not).
+/// must not slice a two-byte operator probe at `text[i..i+2]` when `i`
+/// starts a multi-byte UTF-8 character: that panics instead of failing
+/// closed. Each body below must survive tokenization (any Err outcome
+/// is fine; a panic is not).
 #[test]
 fn non_ascii_input_never_panics_the_tokenizer() {
     let c = ctx(&[], 0);

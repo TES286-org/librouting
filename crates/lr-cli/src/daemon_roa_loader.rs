@@ -113,7 +113,7 @@ const URL_RETRY_AFTER_MAX: Duration = Duration::from_secs(24 * 3600);
 /// years of VRP growth plus operator-local additions.
 const MAX_BODY_BYTES: usize = 256 * 1024 * 1024;
 
-/// Delay before retrying a failed URL fetch (issue #348).
+/// Delay before retrying a failed URL fetch.
 ///
 /// `failures` is the consecutive-failure count (`1` after the first
 /// failure). The exponential ladder starts at
@@ -598,7 +598,7 @@ struct LoaderLoop {
     /// outcome (success -> `now + interval`; failure -> `now +
     /// backoff`) so a failed fetch always leaves a future deadline
     /// instead of spinning against an already-expired `last_load +
-    /// interval` (issue #348).
+    /// interval`.
     next_url_poll: Option<Instant>,
     /// Consecutive URL fetch failures; drives the exponential backoff
     /// ladder and resets on success or a SIGHUP repoint.
@@ -853,8 +853,8 @@ impl LoaderLoop {
                 _ => text,
             };
             // The transform program's output is BIRD-format text -
-            // parse it with the BIRD parser, not the transform format
-            // (which `parse_roa` rejects with `TransformFormatDirect`).
+            // parse it with the BIRD parser, not the transform format,
+            // which `parse_roa` rejects with `TransformFormatDirect`.
             (transformed, RoaFormat::Bird)
         } else {
             (text, format)
@@ -930,7 +930,7 @@ impl LoaderLoop {
     /// for `now + interval`; on failure the previous snapshot is
     /// preserved (the layer registry's `apply` is only called from
     /// `fetch_and_apply` on success) and a URL source is scheduled
-    /// against the exponential retry backoff (issue #348).
+    /// against the exponential retry backoff.
     fn record_result(&mut self, result: Result<usize, LoadFailure>) {
         let now = Instant::now();
         match result {
@@ -1126,15 +1126,14 @@ fn spawn_pipe_reader<R: std::io::Read + Send + 'static>(
 }
 
 /// Spawn a transform binary with a custom timeout. Production code
-/// uses [`run_transform`] (which passes [`TRANSFORM_TIMEOUT`]); tests
+/// uses [`run_transform`], which passes [`TRANSFORM_TIMEOUT`]; tests
 /// pass a shorter timeout to verify the kill path quickly.
 ///
 /// The subprocess is killed if it runs longer than `timeout`; its
 /// stdout and stderr are drained concurrently so a large transform
-/// output cannot deadlock on a full pipe buffer (the prior
-/// `wait_with_output` shape relied on the child finishing its stdout
-/// write before the stdin pipe filled, which is fine for small inputs
-/// but can deadlock on a real-world 100 MB Routinator JSON dump).
+/// output cannot deadlock on a full pipe buffer. Draining both pipes
+/// keeps a real-world 100 MB Routinator JSON dump from stalling while
+/// the stdin pipe fills.
 fn run_transform_with_timeout(
     bin: &str,
     args: &[&str],
@@ -1204,7 +1203,7 @@ fn run_transform_with_timeout(
 
     // Wait for the child to exit, polling so we can enforce the
     // timeout. On timeout we kill the entire process group so
-    // grandchildren (which hold inherited pipe fds) die too -
+    // grandchildren, which hold inherited pipe fds, die too -
     // otherwise the reader thread would block on `read_to_end`
     // until every grandchild exits.
     let deadline = Instant::now() + timeout;
@@ -1343,8 +1342,7 @@ extern "C" {
 ///
 /// `new` returns `Option<Self>`: any modern Windows has the Job
 /// Object APIs, but a defensive `None` lets the caller fall back
-/// to `child.kill()` (the prior behaviour) if the APIs are
-/// unavailable.
+/// to `child.kill()` if the APIs are unavailable.
 #[cfg(windows)]
 struct KillOnCloseJob {
     handle: windows_sys::Win32::Foundation::HANDLE,
@@ -1395,7 +1393,7 @@ impl KillOnCloseJob {
         use windows_sys::Win32::System::JobObjects::AssignProcessToJobObject;
         // SAFETY: `as_raw_handle` yields the child's process handle
         // (valid for the child's lifetime). `AssignProcessToJobObject`
-        // takes the job handle (we hold it) and the process handle.
+        // takes the job handle we hold and the process handle.
         // Modern Windows (Vista+) allows a process to be assigned to
         // a job after it has started running.
         let proc_handle = child.as_raw_handle() as windows_sys::Win32::Foundation::HANDLE;

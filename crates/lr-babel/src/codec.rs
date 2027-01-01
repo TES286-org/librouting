@@ -551,13 +551,12 @@ mod tests {
         assert_eq!(packed[0].body.len(), frame.body.len());
     }
 
-    /// The production bug: 200 Updates in one frame overflow the 1496
-    /// byte body budget. Before `pack_frames` existed the encoder
-    /// returned `BufferFull` and `unwrap_or_default()` produced an
-    /// empty `Vec` - the wire saw an empty UDP payload and tcpdump
-    /// rendered it as `babel [|babel]`. After `pack_frames`, the same
-    /// announcement splits into multiple frames, each <= the budget,
-    /// and the first frame still carries the Hello and IHU.
+    /// RFC 8966 section 4 caps a frame body at 1496 bytes. An
+    /// announcement with 200 Updates exceeds that budget and must split
+    /// into multiple frames, each <= the budget; the first frame still
+    /// carries the Hello and IHU. A single oversized frame would fail to
+    /// encode and send an empty UDP payload (`babel [|babel]` in
+    /// tcpdump).
     #[test]
     fn pack_frames_large_announcement_splits() {
         use crate::message::{Ihu, NextHop, RouterId as RouterIdTlv};

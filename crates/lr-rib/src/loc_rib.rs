@@ -8,8 +8,7 @@
 //! instead of the O(log N) single-map case, where F is the family
 //! count (typically 1-3 in practice).
 //!
-//! Multi-threaded RIB (issue #101, ROADMAP section "Scaling" - the interior
-//! concurrency half): every shard owns its own `RwLock`, the
+//! Multi-threaded RIB: every shard owns its own `RwLock`, the
 //! generation counter and the history ring share one `Mutex`, and
 //! every method takes `&self`. A write locks only the written
 //! family's shard; reads lock the families they walk. An update in
@@ -1975,7 +1974,7 @@ mod tests {
         let incomplete_key = incomplete_best.key.clone();
         rib.install_set(&incomplete_key, vec![incomplete_best, incomplete_second]);
         // The covering key itself: no ORIGIN attribute, contributes
-        // nothing (and is not more specific anyway).
+        // nothing and is not more specific anyway.
         rib.install(route([10, 0, 0, 0], 24));
 
         let summary = rib.origin_summary_more_specific(

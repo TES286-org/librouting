@@ -1,7 +1,6 @@
-// Core foundational types + remaining codec surfaces for the new
-// C ABI modules landed in issue #92 (bfd is in bfd.go, mpls is in
-// mpls.go). This file groups the smaller surfaces together to keep
-// the per-file diff readable.
+// Core foundational types and the remaining codec surfaces. bfd is
+// in bfd.go and mpls is in mpls.go; this file groups the smaller
+// surfaces together.
 
 package librouting
 

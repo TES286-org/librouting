@@ -240,7 +240,7 @@ fn lrctl_sessions_lists_configured_session() {
         "sessions stdout: {stdout}"
     );
 
-    // `sessions list` is the alias form the D12 roadmap names.
+    // `sessions list` is the alias form.
     let (ok, stdout, _stderr) = lrctl(&["--socket", socket.to_str().unwrap(), "sessions", "list"]);
     assert!(ok, "lrctl sessions list failed");
     assert!(stdout.contains("kind=bgp"));
@@ -799,7 +799,7 @@ fn lrctl_show_sessions_extends_legacy_output() {
         stdout.contains("peer-as=64513"),
         "show sessions stdout: {stdout}"
     );
-    // New issue #52 fields present.
+    // Session-state fields.
     assert!(
         stdout.contains("transitions="),
         "show sessions stdout: {stdout}"
@@ -1044,10 +1044,7 @@ fn lrctl_show_unknown_subcommand_exits_nonzero() {
 
 /// `lrctl show peer-health` proxies the daemon's per-session
 /// peer-health view. An unconfigured daemon (peer-health flap
-/// suppression off) answers with the `rollout=off` summary line -
-/// the documented client-side command used to exit 2 with "unknown
-/// show subcommand" although the daemon command and the command
-/// table in docs/lr-cli.md both existed.
+/// suppression off) answers with the `rollout=off` summary line.
 #[test]
 fn lrctl_show_peer_health_proxies_the_daemon_view() {
     let (socket, d) = spawn_show_daemon("peer-health", "18107");
@@ -1108,7 +1105,8 @@ fn lrctl_rejects_whitespace_tokens_before_they_reach_the_wire() {
     let (socket, d) = spawn_show_daemon("wire-token", "18109");
     let sock = socket.to_str().unwrap();
 
-    // `routes dump $'/tmp/a\nshutdown'` used to send two commands.
+    // A newline in the dump path must be rejected as one argument,
+    // not sent as two commands.
     let hostile_path = "/tmp/lrctl-inject.mrt\nshutdown";
     let (ok, _stdout, stderr) = lrctl(&["--socket", sock, "routes", "dump", hostile_path]);
     assert!(!ok, "a newline in the dump path must exit non-zero");
@@ -1887,8 +1885,8 @@ fn lrctl_roa_unknown_subcommand_exits_nonzero() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// `lrctl session <handle> soft-in` / `refresh-in` - issue #52 follow-up:
-// write-side fine-grained operations on the running daemon. The e2e
+// `lrctl session <handle> soft-in` / `refresh-in` - write-side
+// fine-grained operations on the running daemon. The e2e
 // tests exercise the client surface against a real `lr-daemon` with one
 // Idle BGP session - the session never connects, so `soft-in` reports
 // `re-evaluated=0` and `refresh-in` reports an error (RFC 2918 needs
@@ -2049,14 +2047,13 @@ fn lrctl_session_missing_op_exits_nonzero() {
 }
 
 // ---------------------------------------------------------------------------
-// `lrctl --format=plain|pretty|json` and `--color=never|always` - the
-// issue #101 "Enhancing and Enriching Status Output in `lrctl`"
-// surface. The integration tests verify each format end-to-end through
-// the real `lrctl` binary against a running `lr-daemon`. The default
-// (no `--format` flag) is `plain` under a piped stdout (the test
-// harness uses `Command::output()`), so the existing assertions stay
-// green; these tests pin the explicit `--format=pretty` and
-// `--format=plain` shapes.
+// `lrctl --format=plain|pretty|json` and `--color=never|always` -
+// the status-output formatting surface. The integration tests verify
+// each format end-to-end through the real `lrctl` binary against a
+// running `lr-daemon`. The default (no `--format` flag) is `plain`
+// under a piped stdout (the test harness uses `Command::output()`), so
+// the existing assertions stay green; these tests pin the explicit
+// `--format=pretty` and `--format=plain` shapes.
 // ---------------------------------------------------------------------------
 
 /// `lrctl --format=plain status` reproduces the daemon's verbatim
@@ -2291,8 +2288,8 @@ fn lrctl_format_pretty_ping_renders_check_mark() {
     let _ = d.wait_exit();
 }
 
-/// `lrctl --format=json status` matches `--json status` byte-for-byte
-/// (the new flag is an alias for the legacy one).
+/// `lrctl --format=json status` matches `--json status` byte-for-byte;
+/// the new flag is an alias for the legacy one.
 #[test]
 fn lrctl_format_json_matches_legacy_json_flag() {
     let (socket, d) = spawn_show_daemon("fmt-json-alias", "18148");

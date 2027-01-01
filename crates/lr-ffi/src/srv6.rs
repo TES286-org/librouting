@@ -715,7 +715,7 @@ pub unsafe extern "C" fn lr_srv6_sid_is_inside_locator(
 ///
 /// # Safety
 /// `sid` must be a valid handle. The caller must not free the returned
-/// pointer (it borrows from the SID handle).
+/// pointer, which borrows from the SID handle.
 #[no_mangle]
 pub unsafe extern "C" fn lr_srv6_sid_as_ptr(sid: lr_srv6_sid_t) -> *const u8 {
     guarded(
@@ -851,11 +851,11 @@ mod tests {
     }
 
     /// `len` comes straight from C. A length above the wire maximum's
-    /// byte width used to reach `Vec::with_capacity(len / 16)` - the
-    /// capacity overflow aborts the process before `Srh::new` can
-    /// answer its own too-many-segments error. The gate answers -1
-    /// with the length named in the last-error string; `data` points
-    /// at one valid SID and nothing is read.
+    /// byte width would reach `Vec::with_capacity(len / 16)` and abort
+    /// the process on capacity overflow before `Srh::new` can answer
+    /// its own too-many-segments error. The gate answers -1 with the
+    /// length named in the last-error string; `data` points at one
+    /// valid SID and nothing is read.
     #[test]
     fn ffi_srh_encode_rejects_len_above_the_wire_maximum() {
         let one_sid = [0u8; 16];

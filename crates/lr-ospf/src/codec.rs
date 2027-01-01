@@ -163,7 +163,7 @@ impl Encoder<OspfPacket> for OspfCodec {
         // the checksum before the wire too.
         //
         // On receive, [`decode_slice`](OspfCodec::decode_slice) verifies
-        // the v2 checksum (it has no IP header dependency); v3 verification
+        // the v2 checksum; it has no IP header dependency. v3 verification
         // requires the IPv6 pseudo-header, so the codec offers the
         // optional [`decode_slice_v3_with_checksum`](OspfCodec::decode_slice_v3_with_checksum)
         // path for embedders that can supply the observed source and
@@ -599,9 +599,9 @@ fn decode_lsupdate(b: &[u8], version: OspfVersion) -> Result<LsUpdateBody, Parse
     // The declared count is attacker-controlled and up to 2^32-1;
     // every LSA is at least one header, so the buffer can never hold
     // more than b.len() / LEN entries. Clamp the capacity to that
-    // bound (the v3 sibling decoders use the same min() pattern) - a
-    // forged 24-byte LSU declaring 0xFFFFFFFF LSAs used to ask the
-    // allocator for ~200 GB and abort the process.
+    // bound (the v3 sibling decoders use the same min() pattern); a
+    // forged 24-byte LSU declaring 0xFFFFFFFF LSAs would otherwise ask
+    // the allocator for ~200 GB and abort the process.
     let mut lsas = Vec::with_capacity(declared_count.min(b.len() / LsaHeader::LEN));
     let mut i = 4;
     while i + LsaHeader::LEN <= b.len() {
@@ -875,10 +875,10 @@ mod tests {
     }
 
     /// A zero-LSA LSU with only the count word is valid; a count word
-    /// alone with a non-zero declared count is rejected. The latter
-    /// previously returned a body with `lsa_count=N, lsas=[]`, which
-    /// would re-emit as a malformed LSU declaring N LSAs but containing
-    /// none. Verified on both v2 and v3.
+    /// alone with a non-zero declared count is rejected rather than
+    /// returning a body with `lsa_count=N, lsas=[]`, which would
+    /// re-emit as a malformed LSU declaring N LSAs but containing none.
+    /// Verified on both v2 and v3.
     #[test]
     fn lsupdate_zero_count_is_valid_and_non_zero_count_with_no_lsas_is_rejected() {
         for version in [OspfVersion::V2, OspfVersion::V3] {
@@ -927,7 +927,7 @@ mod tests {
     }
 
     // ------------------------------------------------------------------
-    // OSPFv3 codec tests (RFC 5340) - previously untested (audit M1).
+    // OSPFv3 codec tests (RFC 5340).
     // ------------------------------------------------------------------
 
     fn v3_header(kind: u8, router_id: u32) -> OspfHeader {
@@ -1236,7 +1236,7 @@ mod tests {
     }
 
     // ------------------------------------------------------------------
-    // Robustness: malformed input must not wedge the decoder (audit C3),
+    // Robustness: malformed input must not wedge the decoder,
     // and bad v2 checksums are dropped on receive (RFC 2328 section 8.2).
     // ------------------------------------------------------------------
 

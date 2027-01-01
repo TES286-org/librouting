@@ -255,7 +255,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                 Err(_) => log_error!(Component::Bgp, "invalid network '{}'", net),
             }
         }
-        // MRT feed (issue #101 bench feed path) - the BGP daemon's
+        // MRT feed - the BGP daemon's
         // startup path carries the canonical install site; the Babel
         // daemon shares the same `--mrt-feed` flag through
         // `crate::mrt_feed` but installs here when running in
@@ -386,14 +386,14 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         return ExitCode::from(1);
     }
 
-    // The reload coordination (issue #101): built from the startup
+    // The reload coordination: built from the startup
     // config's interface table and the LIVE unit set (a unit skipped
     // at startup - a bind failure - stays out, so a later SIGHUP
     // retries it); shared between the reload closure (standalone:
     // `runtime.reload`; embedded: the supervisor's engine-reload
     // registry) and the engine loop's drain.
     let babel_reload_coord = Arc::new(BabelReloadCoord::new(cfg, &ifaces));
-    // The engine-reload closure (issue #101): validates the fresh
+    // The engine-reload closure: validates the fresh
     // configuration, enumerates the system interfaces, builds every
     // new unit (the UDP binds) and queues the plan the loop applies.
     let babel_engine_reload: crate::EngineReloadFn = {
@@ -455,7 +455,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
                 // `reload_config`'s damping toggle is skipped entirely
                 // - the Babel daemon never has a `DampingController`
                 // to flip. The engine-reload slice carries the babel
-                // interface-set closure (issue #101): it runs before
+                // interface-set closure: it runs before
                 // the daemon-level sections and an `Err` from it
                 // aborts the whole reload (nothing half-applied).
                 move || {
@@ -533,7 +533,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
     let ticker = match &host {
         None => {
             // Privileged work is done: every interface's UDP unicast
-            // and multicast sockets were bound (and the groups joined)
+            // and multicast sockets were bound and the groups joined
             // in `resolve_babel_interfaces` above. Standalone: drop
             // root, then create the management socket as the reduced
             // user - the same shape as the BGP, OSPF and LDP
@@ -635,7 +635,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         }
     };
     // (iface index, transport index, multicast?) - the token demux.
-    // The reload (issue #101) rewrites this table in place: a removed
+    // The reload rewrites this table in place: a removed
     // unit's slots die ([`BABEL_SOCK_TABLE_DEAD`], their registered
     // clones dropped) and added units append at the tail, so every
     // token's registration stays valid. `registered` mirrors the
@@ -689,7 +689,7 @@ pub(crate) fn run_babel_daemon(cfg: &DaemonConfig, host: Option<EngineHost>) -> 
         if !running.load(Ordering::Relaxed) {
             break;
         }
-        // Reload plans (issue #101): the closure validated the fresh
+        // Reload plans: the closure validated the fresh
         // configuration and queued the unit ops; apply them before the
         // receive sweep so a newly added interface joins the same pass.
         // See [`drain_babel_reload`] for the socket-table contract.
@@ -1350,8 +1350,8 @@ pub(crate) struct BabelIface {
     /// without a `[[babel.interface]]` block). The startup logger uses
     /// this instead of `name.is_empty()` to keep the manual-path log
     /// line even when the device resolved and `name` is populated
-    /// (issue #39: the manual path now polls the link state when the
-    /// device resolves, matching BIRD `check link` parity).
+    /// The manual path polls the link state when the device resolves,
+    /// matching BIRD `check link` parity.
     pub(crate) manual: bool,
     /// The per-family transports (v6 first, then v4).
     pub(crate) transports: Vec<BabelTransport>,
@@ -1580,8 +1580,8 @@ pub(crate) fn resolve_babel_interfaces(cfg: &DaemonConfig) -> Result<Vec<BabelIf
 }
 
 /// Resolve the link-state polling parameters for the manual
-/// single-socket path from the local address (issue #39: BIRD
-/// `check link` parity).
+/// single-socket path from the local address (BIRD `check link`
+/// parity).
 ///
 /// The manual path has no `[[babel.interface]]` block to name a
 /// device, but the device *is* resolvable out of the local address
@@ -1665,15 +1665,12 @@ pub(crate) fn babel_iface_manual(
     // Resolve the device for transport pinning and link-state polling.
     // When the device resolves, `name` lets the per-second check-link
     // poll match this interface and `if_index` seeds the egress-pinning
-    // registry; when it does not, the historical fallback (empty name,
-    // no poll, if_index 0) keeps the daemon running.
+    // registry; when it does not, the fallback (empty name, no poll,
+    // if_index 0) keeps the daemon running.
     let (name, check_link, if_index) = manual_iface_link_state(local);
     let device: Option<&str> = if name.is_empty() { None } else { Some(&name) };
-    // The daemon-global `--babel-group` / `[babel] group` knob: the
-    // manual path used to hardcode the family default, so a configured
-    // custom group silently never applied (and a SIGHUP that changed
-    // it reported a restart requirement for a setting that had never
-    // taken effect).
+    // The daemon-global `--babel-group` / `[babel] group` knob applies
+    // on the manual path as well as the spec path.
     let group: Option<std::net::IpAddr> = match cfg.babel_group.as_deref() {
         Some(g) => Some(
             g.parse()
@@ -1984,7 +1981,7 @@ pub(crate) fn babel_iface_from_spec(
 }
 
 // ---------------------------------------------------------------------
-// Configuration reload - the interface set as units (issue #101).
+// Configuration reload - the interface set as units.
 //
 // The unit model mirrors the OSPF daemons' interface reload:
 //
@@ -2196,8 +2193,8 @@ impl BabelIfRetune {
     }
 
     /// Whether the retune touches the session-side link-cost parameters
-    /// (they ride `set_babel_link_cost_params`, not the iface struct):
-    /// the RTT bounds and the nominal receive cost.
+    /// that ride `set_babel_link_cost_params`, not the iface struct: the
+    /// RTT bounds and the nominal receive cost.
     fn link_cost_params_changed(&self) -> bool {
         self.rtt_cost.is_some()
             || self.rtt_min_us.is_some()
@@ -2502,7 +2499,7 @@ pub(crate) fn plan_babel_reload(
     }
 
     let target = coord.target.lock().unwrap().clone();
-    // Removals (and the teardown half of a replace) first, so a unit
+    // Removals and the teardown half of a replace first, so a unit
     // restarted under the same name lands in a clean slot.
     for name in target.keys() {
         if !fresh_eff.iter().any(|f| f.name == *name) {
@@ -2646,7 +2643,7 @@ pub(crate) fn plan_babel_reload(
 }
 
 /// Apply every reload plan the reload closure queued since the last
-/// pass, in order (issue #101). The plans were fully validated and
+/// pass, in order. The plans were fully validated and
 /// built by [`plan_babel_reload`]; this pass is infallible by
 /// construction.
 ///
@@ -3252,7 +3249,7 @@ const BABEL_SAFE_BODY_LENGTH: usize = 1228;
 ///   the Babel metric either - and re-advertise the routes learned on
 ///   the speaker's *other* Babel interfaces with the origin's
 ///   (router-id, seqno) preserved (section 3.7.5) and the route's full local
-///   metric (which already includes the upstream link cost) unchanged,
+///   metric unchanged, as it already includes the upstream link cost,
 ///   grouped per source claim so each Router-Id TLV (section 4.6.7) applies to
 ///   exactly its Updates. Per-session split horizon comes from
 ///   `babel_reachable(exclude)`.

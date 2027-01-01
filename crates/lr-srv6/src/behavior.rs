@@ -81,10 +81,10 @@ pub enum Behavior {
     /// node decrements `segments_left`, sets the destination to the
     /// next segment, and forwards. If `segments_left == 0`, drop.
     End = 1,
-    /// End with PSP (Penultimate Segment Pop) (RFC 8986 section 4.1 + section
+    /// End with PSP (Penultimate Segment Pop, RFC 8986 section 4.1 + section
     /// 4.16).
     EndPsp = 2,
-    /// End with USP (Ultimate Segment Pop) (RFC 8986 section 4.1 + section
+    /// End with USP (Ultimate Segment Pop, RFC 8986 section 4.1 + section
     /// 4.16).
     EndUsp = 3,
     /// End with PSP & USP (RFC 8986 section 4.1 + section 4.16).
@@ -1061,7 +1061,7 @@ mod tests {
         assert!(Behavior::EndDtmc4.is_table_lookup());
         assert!(Behavior::EndDtmc6.is_table_lookup());
         assert!(Behavior::EndDtmc46.is_table_lookup());
-        // DTMC is not a cross-connect (it is a table lookup).
+        // DTMC is not a cross-connect; it is a table lookup.
         assert!(!Behavior::EndDtmc4.is_cross_connect());
         // End.LBS / End.XLBS with NEXT-CSID (RFC 9800 sections 4.4-4.5)
         // are neither cross-connect nor table-lookup - they are a

@@ -1,5 +1,4 @@
-//! End-to-end tests for `lr-daemon config check <file>` (ROADMAP-v3
-//! D16 Phase 1, GitHub #18).
+//! End-to-end tests for `lr-daemon config check <file>`.
 //!
 //! Each test runs the real `lr-daemon` binary as a subprocess and
 //! asserts the exit code plus the stdout/stderr report. `config check`
@@ -319,9 +318,8 @@ fn typoed_numeric_value_fails_the_check() {
 /// A Babel-only file without a `protocol` key reports the babel
 /// engine and needs no router-id: the protocol set follows the
 /// configured content, so the check names the engine the file
-/// actually wires (it used to report `protocols: bgp` and demand the
-/// router-id the Babel engine does not need - RFC 8966 section 3.3 derives
-/// its router-id from the local address).
+/// actually wires (RFC 8966 section 3.3 derives the Babel router-id
+/// from the local address).
 #[test]
 fn babel_only_file_reports_the_babel_engine_and_needs_no_router_id() {
     let path = fixture(

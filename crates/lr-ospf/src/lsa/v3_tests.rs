@@ -138,11 +138,11 @@ fn prefix_addr_bytes_len_rounding() {
     assert_eq!(V3Prefix::addr_bytes_len(128), 16);
 }
 
-/// An out-of-range `prefix_len` used to slice past the 16-byte
-/// address (`ceil(200/32)x4 = 28` bytes) and panic. The encoder
-/// clamps the slice to the full address, like the SRv6 locator
-/// encoder in the same tree; the decoder rejects the result on the
-/// wire, so the value is never accepted into an LSDB.
+/// An out-of-range `prefix_len` must not slice past the 16-byte
+/// address (`ceil(200/32)x4 = 28` bytes). The encoder clamps the slice
+/// to the full address, like the SRv6 locator encoder in the same tree;
+/// the decoder rejects the result on the wire, so the value is never
+/// accepted into an LSDB.
 #[test]
 fn prefix_encode_never_panics_above_128() {
     let p = V3Prefix {

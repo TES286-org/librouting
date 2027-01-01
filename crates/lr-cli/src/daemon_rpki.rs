@@ -79,7 +79,7 @@ const READ_BURST: usize = 64;
 #[derive(Debug)]
 pub(crate) enum RpkiCommand {
     /// Drop the transport and re-sync. With a new address the session
-    /// memory is reset too (the old cache's serial is meaningless);
+    /// memory is reset too because the old cache's serial is meaningless;
     /// with the same address the remembered `(session, serial)`
     /// survives and the next sync is incremental (RFC 8210 section 8.1).
     /// The intervals are the freshly validated section 6 timers from the
@@ -110,7 +110,7 @@ enum Control {
     /// Nothing pending - keep doing what the loop was doing.
     Continue,
     /// A Reconnect was processed - skip any backoff in progress and
-    /// return to the loop head (it reconnects immediately).
+    /// return to the loop head, which reconnects immediately.
     Interrupt,
     /// A Shutdown was processed - the outer loop breaks, the thread
     /// exits, the RTR-sourced ROAs are withdrawn from the store.
@@ -335,24 +335,13 @@ impl RpkiLoop {
             }
             // A previous loop iteration may have applied a Shutdown
             // command inside `read_available()`'s inline control
-            // drain (the loop-body `drain_control()` call would not
-            // re-see it because the channel is now empty, so without
-            // this check the thread would fall through to
-            // `connect()` and re-establish the transport against the
-            // removed cache). The `stopped` flag latches in
-            // `handle_shutdown()` and never clears, so a single
-            // check here is sufficient: the loop breaks before
-            // `connect()` runs, the post-loop `client thread
-            // stopping` log line lands, and the next `status` poll
-            // observes `phase=stopped` + `roas=1 (static=1 rtr=0)`
-            // (the static `[[roa]]` layer survives because
-            // `handle_shutdown()` only calls `clear_rtr()`, not
-            // `clear_static()`). On Linux the `drain_control()` arm
-            // happened to win the race in CI (the reload command was
-            // queued while the thread was idle, not mid-`read`), so
-            // the bug did not surface there; on macOS / Windows the
-            // tighter read-timeout granularity let the inline drain
-            // consume the command first, exposing the gap.
+            // drain. The `stopped` flag latches in `handle_shutdown()`
+            // and never clears, so check it before `connect()`: the loop
+            // breaks, the post-loop `client thread stopping` log line
+            // lands, and the next `status` poll observes
+            // `phase=stopped` + `roas=1 (static=1 rtr=0)` (the static
+            // `[[roa]]` layer survives because `handle_shutdown()` only
+            // calls `clear_rtr()`, not `clear_static()`).
             if self.stopped {
                 break;
             }
@@ -805,7 +794,7 @@ impl RpkiLoop {
         // phase as `stopped` so the runtime API `status` line matches
         // the live state (the cold-start client's `phase_name` would
         // otherwise say `awaiting-reset`, suggesting a reconnect is
-        // imminent when the thread is in fact gone).
+        // imminent when the thread is gone).
         st.phase = if self.stopped {
             "stopped"
         } else {

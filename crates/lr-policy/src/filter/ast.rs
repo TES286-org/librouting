@@ -26,9 +26,9 @@ pub struct Filter {
     /// from anywhere in this filter.
     pub functions: Vec<FunctionDecl>,
     /// Byte-offset -> (line, col) translation table for the source
-    /// this filter was parsed from. Carried so evaluation-time errors
-    /// (which only have spans) can render `line:col` without keeping
-    /// the source text alive.
+    /// this filter was parsed from. Carried so evaluation-time errors,
+    /// which only have spans, can render `line:col` without keeping the
+    /// source text alive.
     pub line_index: LineIndex,
 }
 
@@ -93,7 +93,7 @@ pub enum Stmt {
         span: Span,
     },
     /// `route.attr += expr;` - append to a settable list-like
-    /// attribute (currently only `bgp.communities`).
+    /// attribute, currently only `bgp.communities`.
     AppendRouteField {
         field: RouteField,
         value: Expr,
@@ -833,51 +833,52 @@ pub enum RouteFieldKind {
     /// same way it fuses `ospf.router_id` / `ospf.metric2` /
     /// `ospf.tag`.
     BabelRouterId,
-    /// `bgp.lrxp.verified` - issue #81, true when the route carries a
+    /// `bgp.lrxp.verified` - true when the route carries a
     /// verified LRXP record set (tag-checked at ingress). Read-only;
     /// `false` when the route carries no LRXP attribute (the non-LRXP
     /// peer fallback), partial-transit forwarding material, or a
     /// malformed store. The single bool an operator gates on when a
     /// policy should apply only to LRXP-carrying routes.
     LrxpVerified,
-    /// `bgp.lrxp.partial_transit` - issue #81, true when the route
-    /// carries partial-transit LRXP forwarding material (the
-    /// attribute crossed a non-lr hop, design section 7). Read-only.
+    /// `bgp.lrxp.partial_transit` - true when the route carries
+    /// partial-transit LRXP forwarding material: the attribute crossed a
+    /// non-lr hop (`docs/research/EXCHANGE-PLANE.md` section 7).
+    /// Read-only.
     LrxpPartialTransit,
-    /// `bgp.lrxp.hint.rank` - issue #81 / design section 5.1, the sender's
+    /// `bgp.lrxp.hint.rank` - the sender's
     /// best-path rank for this path among its alternates (1 = the
     /// path the sender itself uses). Read-only; `0` when the route
     /// carries no verified hint record (the non-LRXP peer fallback).
     LrxpHintRank,
-    /// `bgp.lrxp.hint.damp_fom` - issue #81 / design section 5.1, the
+    /// `bgp.lrxp.hint.damp_fom` - the
     /// sender's route-flap figure of merit (0 when damping is off).
     /// Read-only; `0` when absent.
     LrxpHintDampFom,
-    /// `bgp.lrxp.hint.igp_cost` - issue #81 / design section 5.1, the
+    /// `bgp.lrxp.hint.igp_cost` - the
     /// sender's IGP cost to this path's next hop. Read-only; `0` when
     /// absent.
     LrxpHintIgpCost,
-    /// `bgp.lrxp.policy.role` - issue #81 / design section 5.2, the sender's
+    /// `bgp.lrxp.policy.role` - the sender's
     /// RFC 9234 role claim for this session (advisory). Read-only;
     /// `255` (unspecified) when absent.
     LrxpPolicyRole,
-    /// `bgp.lrxp.policy.import_digest` - issue #81 / design section 5.2, the
+    /// `bgp.lrxp.policy.import_digest` - the
     /// sender's SipHash-2-4 import-filter digest as a lowercase hex
     /// string. Read-only; empty string when absent.
     LrxpPolicyImportDigest,
-    /// `bgp.lrxp.policy.export_digest` - issue #81 / design section 5.2, the
+    /// `bgp.lrxp.policy.export_digest` - the
     /// sender's SipHash-2-4 export-filter digest as a lowercase hex
     /// string. Read-only; empty string when absent.
     LrxpPolicyExportDigest,
-    /// `bgp.lrxp.origin.origin_as` - issue #81 / design section 5.3, the
+    /// `bgp.lrxp.origin.origin_as` - the
     /// origin AS the attestation authorises. Read-only; `0` when
     /// absent.
     LrxpOriginAs,
-    /// `bgp.lrxp.origin.max_valid_len` - issue #81 / design section 5.3, the
+    /// `bgp.lrxp.origin.max_valid_len` - the
     /// maximum prefix length the origin authorises. Read-only; `0`
     /// when absent.
     LrxpOriginMaxValidLen,
-    /// `bgp.lrxp.origin.expiry` - issue #81 / design section 5.3, the
+    /// `bgp.lrxp.origin.expiry` - the
     /// absolute timestamp after which the record expires. Read-only;
     /// `0` when absent.
     LrxpOriginExpiry,

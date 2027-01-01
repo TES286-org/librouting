@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# YANG surface gate (W3.8): `lr-daemon yang render` output must validate
+# YANG surface gate: `lr-daemon yang render` output must validate
 # against the shipped RFC 9647 / RFC 8177 modules with yanglint (libyang).
 #
 #   phase 1: the shipped yang/ modules parse (and their transitive

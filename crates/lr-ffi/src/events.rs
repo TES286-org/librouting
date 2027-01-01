@@ -223,9 +223,9 @@ fn max_prefix_action_id(action: lr_bgp::MaxPrefixAction) -> i32 {
 /// Poll up to `cap` router events into `out`:
 /// peer-state changes, route installs/withdrawals, advertisements and
 /// retractions, logs, protocol errors and the maximum-prefix signals.
-/// Returns the number of events written; 0 means the queue is empty
-/// for now. Events beyond the buffer are requeued - nothing is lost,
-/// the next call delivers them first. Negative on error.
+/// Returns the number of events written; 0 means the queue is empty.
+/// Events beyond the buffer are requeued - nothing is lost, the next
+/// call delivers them first. Negative on error.
 ///
 /// Transport-plane events (`SendBytes`, `TimerFired`) are consumed
 /// and dropped by the poll: outgoing bytes ride

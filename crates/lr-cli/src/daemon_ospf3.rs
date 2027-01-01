@@ -572,7 +572,7 @@ impl OspfV3AuthState {
 }
 
 // ---------------------------------------------------------------------
-// Configuration reload - the interface set as units (issue #101).
+// Configuration reload - the interface set as units.
 //
 // The v3 mirror of the v2 daemon's reload section: one configured
 // interface is one unit (add / remove / retune with only that
@@ -1181,7 +1181,7 @@ struct Ospf3Daemon {
     /// explicitly through the `*_with_source` variants.
     auth: OspfV3AuthState,
     /// The reload coordination state shared with the reload closure
-    /// (issue #101): the closure queues validated plans, the pump
+    ///: the closure queues validated plans, the pump
     /// drains them - see [`Ospf3ReloadCoord`].
     reload_coord: Arc<Ospf3ReloadCoord>,
     /// The engine loop's registration handle (unix, mio loop): a
@@ -1384,7 +1384,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         Some(h) => h.runtime.event_bus.clone(),
         None => lr_router::event_bus::EventBus::new(),
     };
-    // The reload coordination (issue #101): built from the startup
+    // The reload coordination: built from the startup
     // config's interface table; shared between the reload closure
     // (standalone: `runtime.reload`; embedded: the supervisor's
     // engine-reload registry) and the daemon's pump.
@@ -1587,7 +1587,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     }
     // ---- Signals + runtime API + ticker. ----
     // Signal installs are idempotent; the multi-protocol supervisor
-    // already did them (and owns dispatch - see signal::set_supervised).
+    // already did them and owns dispatch - see signal::set_supervised.
     if let Err(sig) = crate::signal::init() {
         log_error!(
             Component::Daemon,
@@ -1647,7 +1647,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
     // status view registered into its MultiStatus registry and a
     // startup gate between the raw-socket binds above and the LSA
     // origination + main loop below.
-    // The engine-reload closure (issue #101, the v2 twin's shape):
+    // The engine-reload closure (the v2 twin's shape):
     // validates the fresh configuration, resolves every new interface
     // and queues the plan the pump applies. Registered twice -
     // standalone, wrapped in the config-file re-parse the
@@ -1731,10 +1731,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
                         // means detection, exactly like a startup
                         // without `--config-dialect` - the same
                         // contract the BGP/Babel and supervisor
-                        // reloads follow. (This arm once forced the
-                        // TOML dialect; with TOML removed it would
-                        // answer every unstamped reload with the
-                        // migration error instead of reloading.)
+                        // reloads follow.
                         let forced = match config_dialect.as_deref() {
                             Some(name) => match crate::compat::Dialect::from_flag(name) {
                                 Ok(d) => Some(d),
@@ -1841,11 +1838,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
             // reduced user. Embedded: the supervisor does the drop
             // before releasing this engine's startup gate. The drop is
             // a no-op when `--user` is unset, so unconditional invocation
-            // matches the BGP, LDP, and OSPFv2 shapes - previously the
-            // v3 daemon silently kept root when `--user` was passed, so
-            // the flag had no effect at all (defects.txt
-            // `daemon_ospf.rs:L359-L366` neighbour gap; v3 had no early
-            // reject either, it just silently ignored the flag).
+            // matches the BGP, LDP, and OSPFv2 shapes.
             if let Err(e) = crate::do_privdrop(cfg) {
                 log_error!(Component::Daemon, "{e}");
                 return ExitCode::from(1);
@@ -2278,7 +2271,7 @@ impl Ospf3Daemon {
     }
 
     /// Apply every reload plan the reload closure queued since the
-    /// last pass, in order (issue #101, the v2 twin's contract). The
+    /// last pass, in order (the v2 twin's contract). The
     /// plans were fully validated and resolved by [`plan_ospf3_reload`];
     /// this pass is infallible by construction.
     fn drain_reload_queue(&mut self, now_ms: u64) {

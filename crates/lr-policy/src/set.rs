@@ -374,7 +374,7 @@ mod tests {
         let mut ok = route_for(&[203, 0, 113, 0]);
         assert!(matches!(hooks.on_import(&mut ok), HookVerdict::Keep));
         // SetLocalPref writes the LOCAL_PREF path attribute, not the
-        // cross-protocol admin distance (which stays 20 for BGP).
+        // cross-protocol admin distance, which stays 20 for BGP.
         assert_eq!(ok.preference.admin_distance, 20);
         assert_eq!(crate::bgp::local_pref(&ok), Some(250));
 
@@ -464,7 +464,7 @@ mod tests {
         assert!(matches!(hooks.on_import(&mut untagged), HookVerdict::Drop));
     }
 
-    // ---- issue #92 (defects.txt L75): PolicyHooks::route_map() + MatchResolver impl ----
+    // ---- PolicyHooks::route_map() + MatchResolver impl ----
 
     /// `PolicyHooks::route_map(name)` looks up a named route-map on
     /// the underlying `PolicySet`. Used by the daemon's per-network

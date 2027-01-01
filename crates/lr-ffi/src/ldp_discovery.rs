@@ -1,10 +1,7 @@
-//! lr-ldp gap-closure FFI - mirrors `lr_ldp::discovery` pub API.
-//!
-//! Issue #92 - gap closure: the entire `lr_ldp::discovery` module
+//! lr-ldp discovery FFI - mirrors the `lr_ldp::discovery` pub API
 //! (LdpDiscovery, LdpDiscoveryConfig, HelloAdjacency, DiscoveryKind,
-//! DiscoveryEvent, OutgoingHello) had no C ABI exposure. The session
-//! engine and TLV surface were covered; this batch adds the
-//! discovery FSM so a C embedder can drive Hello adjacencies.
+//! DiscoveryEvent, OutgoingHello) so a C embedder can drive Hello
+//! adjacencies.
 //!
 //! Surface (16 new extern "C" entry points + 1 enum + 2 opaque
 //! handle types):

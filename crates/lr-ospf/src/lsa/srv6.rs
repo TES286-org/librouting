@@ -761,7 +761,7 @@ impl Srv6LocatorTlv {
     /// Encode into `out` (appended), 4-octet padded per section 7.
     ///
     /// A `locator_len` above 128 encodes the full 16 address bytes -
-    /// the decoder (and the RFC) reject the TLV; the encoder never
+    /// the decoder and the RFC reject the TLV; the encoder never
     /// panics on out-of-range input.
     pub fn encode(&self, out: &mut Vec<u8>) {
         // Route Type | Algorithm | Locator Length | PrefixOptions.

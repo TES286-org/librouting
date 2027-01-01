@@ -2196,7 +2196,7 @@ mod tests {
     /// The crate's null-checking contract: a NULL scalar out-pointer
     /// fails the whole call with `LR_ERR_NULL` instead of writing to
     /// the null page, and the rejection happens before any field is
-    /// written (the caller's other slots keep their prior values).
+    /// written; the caller's other slots keep their prior values.
     #[test]
     fn engine_adjacency_at_rejects_null_scalar_out_pointers() {
         let c = unsafe { lr_ldp_engine_config_new(0x01020304, 0, [10u8, 0, 0, 1].as_ptr()) };

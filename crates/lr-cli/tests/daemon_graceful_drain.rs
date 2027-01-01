@@ -410,7 +410,7 @@ fn drain_abort_cancels_in_progress_drain() {
     );
 
     // The daemon is still alive - verify by issuing a plain status
-    // command (which would fail to connect if the daemon had exited).
+    // command, which would fail to connect if the daemon had exited.
     let general_status = api_ask(&socket, "status");
     assert!(
         general_status.contains("version"),
@@ -437,7 +437,7 @@ fn drain_abort_cancels_in_progress_drain() {
 /// chain, and the API must report `state=running`. The LDP daemon
 /// uses UDP discovery + TCP sessions on the configured `--ldp-port`
 /// (default 646 - needs root; the test uses 6460 so it runs without
-/// privileges). Covers item (a) of the issue #53 follow-up - drain
+/// privileges). Covers item (a) of the drain follow-up - drain
 /// support for the standalone non-BGP engines.
 #[test]
 fn ldp_standalone_drain_mode_is_wired() {

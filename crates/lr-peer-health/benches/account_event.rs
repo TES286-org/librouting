@@ -83,10 +83,7 @@ criterion_main!(benches);
 /// The churn shape the windows exist to observe: a full-table feed
 /// lands one UPDATE event per route on the SAME session inside one
 /// window - the vec the detection queries walk grows to the burst
-/// size. The window queries used to scan it linearly (four scans per
-/// event), which was quadratic in the burst size and made the table
-/// its own bottleneck exactly during the churn it measures; the
-/// sorted-vec queries make the per-event cost logarithmic.
+/// size. The sorted-vec queries keep the per-event cost logarithmic.
 fn bench_burst_account(c: &mut Criterion) {
     for burst in [10_000u64, 100_000, 1_000_000] {
         let mut group = c.benchmark_group(format!("burst/{burst}_events"));

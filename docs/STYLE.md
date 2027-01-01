@@ -37,6 +37,26 @@ parentheses, split it.
 - **Prefer a concrete number or a pointer over a qualifier.** "Sends the
   next UPDATE after `mrai` elapses" beats "handles advertisement timing
   appropriately".
+- **No parenthetical asides.** Parentheses may carry an RFC or section
+  citation, a first-use expansion of an abbreviation, a compact API
+  result contract, an example, or a code/file pointer. Do not park a
+  second sentence, a rationale, a caveat, an `i.e.` restatement or an
+  `and ...` aside in parentheses; write it as a sentence, fold it into
+  the clause, or delete it. Do not stack adjacent parentheticals; merge
+  or rewrite them.
+- **No bug story.** Comments, scripts, tests, templates and generated
+  headers state what is true now and what the code must do, not how an
+  earlier version failed. Phrases such as `Root cause:`, `History:`,
+  `before the fix`, `pre-fix`, `used to` and `the old decoder` do not
+  belong. A regression test states the invariant it protects and the
+  failure mode without narrating the old bug. The past belongs in
+  `CHANGELOG.md` or the commit body.
+- **No tracking identifiers.** Do not put issue or PR numbers, task
+  codes, phase labels or audit tags in prose, comments, templates or
+  user-visible strings. Keep RFC section citations and stable design
+  references to files under `docs/`. A user-visible string names the
+  option, behaviour or default it describes; sync its tests and docs
+  when the wording changes.
 
 ## 3. Say what is true today
 
@@ -71,6 +91,13 @@ enforced by `tests/lint_docs.sh`.
   overflow is one unbreakable token is allowed, and so are fenced code,
   indented code, table rows and bare URLs - none of those can be wrapped
   without changing what they mean.
+- **Rewrap every touched block.** When editing a sentence in prose or a
+  comment block, rewrap the whole touched paragraph or comment block to
+  the width it already uses. Markdown wraps at 80 columns; source,
+  script and template comments follow the surrounding block's width (80
+  columns where the block is already wrapped). Do not leave orphan
+  words, half-filled lines or a line over the width because only one
+  line changed.
 - **Fence every code block and tag its language** (` ```sh `, ` ```rust `,
   ` ```toml `, ` ```text `).
 - **One level-1 heading per file**, at the top. Use `##` and below for
@@ -90,6 +117,12 @@ enforced by `tests/lint_docs.sh`.
   budget are a sign of that.
 - Prefer relative links (`../README.md`) over bare paths in prose, and
   check they resolve - the lint fails on a dead relative link.
+- **Comments and scripts follow the same rules.** Whole-line comments in
+  Rust, Go, Python, C/C++, shell, TOML, YAML, `.lr` templates and tests
+  obey the same truth-today, no-aside, no-tracking and rewrap rules as
+  Markdown prose. Generated headers and binding docs inherit the Rust
+  doc comments they mirror; regenerate and sync them per
+  [`ffi_design.md`](ffi_design.md).
 
 ## 5. Point at the code
 
@@ -140,3 +173,10 @@ request.
 4. Does every code block compile, or is it marked as illustrative?
 5. Does every relative link resolve?
 6. Do the claims still match the code? Open the file and check.
+7. Is the text about current behaviour rather than a `Root cause` or
+   `before the fix` story, and is every parenthetical aside folded in or
+   removed?
+8. Is every touched paragraph rewrapped, and are tracking identifiers
+   and user-visible issue numbers gone?
+9. If an FFI doc comment changed, did you regenerate `include/lr_ffi.h`
+   and sync the copied comments in the C++ header and binding docs?

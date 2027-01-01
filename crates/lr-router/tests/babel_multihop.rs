@@ -207,8 +207,8 @@ fn feed_input_at_drives_the_rtt_measurement() {
 fn babel_gc_expires_stale_routes() {
     let mut r = DefaultRouter::new();
     let a = babel_session(&mut r, IpAddr::V4([127, 10, 0, 2]));
-    // Peer announces 10.99.1.0/24 with a 3 s update interval at t=1 s
-    // (hold 30 s - the 30 s floor applies since 6 x 3s = 18s < 30s),
+    // Peer announces 10.99.1.0/24 with a 3 s update interval at t=1 s;
+    // the 30 s floor applies since 6 x 3s = 18s < 30s,
     // Hellos and IHUs both with a 60 s interval - their k-out-of-j
     // window and IHU hold time (RFC 8966 section 3.4.2: 3.5 x the advertised
     // interval) stay far past the horizon, so the neighbour's link

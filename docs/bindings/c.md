@@ -125,7 +125,7 @@ Two details that trip up C callers:
 
 The header defines `LR_ERR_OK`, `LR_ERR_NULL`, `LR_ERR_INVALID_HANDLE`,
 `LR_ERR_BAD_UTF8`, `LR_ERR_PANIC`, `LR_ERR_CODEC` and `LR_ERR_OTHER`
-for the codes a caller is likely to branch on; an entry point whose doc
+for the codes a caller branches on; an entry point whose doc
 comment names a different value is authoritative for that call.
 [`../ffi_design.md`](../ffi_design.md) section 10 lists every value and notes
 where the Rust variant names do not match the practice - `-5`

@@ -139,9 +139,8 @@ mod tests {
 
     /// FRR route-map semantics: a deny sequence's verdict is decided
     /// before its set actions - a rejected route never carries the
-    /// policy's edits. The sets used to run first, so a consumer that
-    /// reused the route after the rejection (an Adj-RIB-In snapshot, a
-    /// BMP export) observed a mutated route the map had refused.
+    /// policy's edits, including to consumers that reuse the route
+    /// after rejection (an Adj-RIB-In snapshot, a BMP export).
     #[test]
     fn deny_sequence_never_applies_its_sets() {
         let mut map = RouteMap::new();

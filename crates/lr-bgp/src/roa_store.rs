@@ -126,7 +126,8 @@ impl RoaStore {
 
     /// Remove one entry from the **static** layer. Returns `true` when
     /// the entry was present (the snapshot is rebuilt), `false` when
-    /// it was not in the table (no-op). Mirrors [`Self::add_static`].
+    /// it was not in the table; removal is a no-op. Mirrors
+    /// [`Self::add_static`].
     pub fn remove_static(&self, entry: &RoaEntry) -> bool {
         let mut inner = self.lock();
         if inner.static_entries.remove(entry) {
@@ -555,10 +556,10 @@ mod tests {
 
     #[test]
     fn provenance_of_checked_returns_none_for_orphan() {
-        // The checked API surfaces the orphan case the unchecked
-        // `provenance_of` historically reported as `Static`. New
-        // callers should prefer `provenance_of_checked` so an unknown
-        // entry is reported as `None`, not mislabeled as static.
+        // The checked API surfaces the orphan case that the unchecked
+        // `provenance_of` reports as `Static`. New callers should prefer
+        // `provenance_of_checked` so an unknown entry is reported as
+        // `None`, not mislabeled as static.
         let store = RoaStore::new();
         let orphan = entry(p4([192, 0, 2, 0], 24), 24, 64514);
         assert_eq!(store.provenance_of_checked(&orphan), None);

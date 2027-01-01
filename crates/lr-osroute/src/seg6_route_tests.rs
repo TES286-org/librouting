@@ -14,7 +14,7 @@ fn test_netlink() -> Seg6Netlink {
     }
 }
 
-/// Walk the RTA attributes of a built request (they start at offset 28)
+/// Walk the RTA attributes of a built request; they start at offset 28
 /// and return the payload of the one with type `want`, if present.
 fn find_attr(req: &[u8], want: u16) -> Option<&[u8]> {
     let msg_len = u32::from_ne_bytes(req[0..4].try_into().unwrap()) as usize;
@@ -93,7 +93,7 @@ fn seg6_route_build_request_shape() {
 #[test]
 fn seg6_route_srh_payload_matches_iproute2_wire_order() {
     // Byte-level iproute2/kernel parity for the SEG6_IPTUNNEL_SRH
-    // payload (issue #101, RFC 8754 section 2). `ip -6 route add ...
+    // payload (RFC 8754 section 2). `ip -6 route add ...
     // encap seg6 mode encap segs fcbb:bb00::1,fcbb:bb01::1` has
     // iproute2's parse_encap_seg6 REVERSE the user-given visit order
     // into the wire list: Segment List[0] carries the LAST segment of

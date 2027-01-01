@@ -276,14 +276,11 @@ fn remove_aggregate_withdraws() {
     assert!(!has_aggregate, "aggregate must be withdrawn after removal");
 }
 
-/// Regression: the aggregate is
-/// originated from `apply_selection` (a specific just arrived) while
-/// the peer session is already Established - the newly originated
-/// route must still be flushed through the export pipeline and reach
-/// the peer, not merely appear in the local Loc-RIB. The daemon e2e
-/// surfaced this: the aggregating daemon's downstream peer never saw
-/// the aggregate because `recompute_aggregates` bypassed
-/// `export_selection`.
+/// The aggregate is originated from `apply_selection` (a specific just
+/// arrived) while the peer session is already Established - the newly
+/// originated route must still be flushed through the export pipeline
+/// and reach the peer, not merely appear in the local Loc-RIB.
+/// `recompute_aggregates` must not bypass `export_selection`.
 #[test]
 fn aggregate_originated_after_session_up_reaches_the_peer() {
     let mut a = DefaultRouter::new();
@@ -494,7 +491,7 @@ fn aggregate_summary_only_release_re_advertises_specifics() {
     // re-registration triggers `recompute_aggregates`, which in turn
     // calls `export_selection` for the aggregate prefix key - but
     // the specific's prefix key needs a fresh `export_selection` run
-    // too (so its `desired` no longer skips under summary-only). A
+    // too, so its `desired` no longer skips under summary-only. A
     // re-originated specific from B re-enters A's Loc-RIB and triggers
     // `apply_selection` -> `export_selection` for the specific prefix
     // key, so the Adj-RIB-Out diff re-advertises it to C.

@@ -19,9 +19,8 @@ bench = false
 # lr-tests is a test-only crate: `src/lib.rs` is entirely behind
 # `#[cfg(test)]`, and the `tests/*.rs` integration files are the
 # primary surface. Every dependency is therefore a dev-dependency -
-# `cargo build --workspace` (which does not compile test targets)
-# would otherwise flag each one as unused. `lr-rib` was previously
-# declared but never imported by any module; removed.
+# `cargo build --workspace`, which does not compile test targets,
+# would otherwise flag each one as unused.
 [dev-dependencies]
 lr-core = { workspace = true }
 lr-bgp = { workspace = true }

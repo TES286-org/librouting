@@ -931,7 +931,7 @@ fn read_exactly(mut peer: TcpStream, want: usize) -> std::thread::JoinHandle<Vec
     })
 }
 
-/// The contract the pre-fix path broke: when the send buffer fills
+/// When the send buffer fills
 /// mid-payload, the unsent tail stays queued instead of being
 /// discarded, and resuming the flush reproduces the exact byte stream
 /// the engine produced - no gap, no duplicated prefix (RFC 5036 section 1.2:
@@ -977,7 +977,7 @@ fn flush_parks_on_a_zero_byte_write() {
 }
 
 /// A hard write error surfaces so the pump can drop the connection and
-/// tell the engine, instead of the pre-fix `let _ =` swallowing it.
+/// tell the engine instead of swallowing it.
 #[test]
 fn flush_surfaces_a_hard_error() {
     struct Broken;

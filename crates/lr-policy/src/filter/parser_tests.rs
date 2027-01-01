@@ -432,9 +432,9 @@ fn prefix_set_range_at_family_max_parses() {
 #[test]
 fn prefix_set_omitted_lower_bound_parses() {
     // The grammar doc's `{,M}` form: the lower bound stays open and
-    // the upper bound pins the top of the range. The pre-fix parser
-    // rejected it - the leading comma consumed, the following integer
-    // read where the separator belonged.
+    // the upper bound pins the top of the range. The parser must not
+    // consume the leading comma and read the following integer where
+    // the separator belongs.
     let f = parse_ok("if net ~ [ 10.0.0.0/8{,24} ] then accept;");
     let Stmt::If { cond, .. } = &f.body.stmts[0] else {
         unreachable!()
@@ -476,8 +476,8 @@ fn prefix_set_open_upper_bound_parses() {
 #[test]
 fn prefix_set_range_junk_tokens_fail_closed() {
     // A non-integer where a bound belongs is a parse error, not a
-    // silently swallowed token: `{foo,32}` used to parse as the plain
-    // `{,32}` range and `{foo}` evaporated into a boundless set.
+    // silently swallowed token: `{foo,32}` must not parse as `{,32}`
+    // and `{foo}` must not become a boundless set.
     for src in [
         "if net ~ [ 10.0.0.0/8{foo,32} ] then accept;",
         "if net ~ [ 10.0.0.0/8{foo} ] then accept;",

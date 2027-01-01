@@ -115,7 +115,7 @@ pub(super) struct PollRegistry {
 }
 
 impl PollRegistry {
-    /// Register one interface fd READABLE. Returns false (and logs)
+    /// Register one interface fd READABLE. Returns false and logs
     /// when the registration fails - the interface still runs, at
     /// the pump's timeout ceiling instead of immediate wakeups.
     pub(super) fn register_interface_fd(&mut self, fd: i32) -> bool {

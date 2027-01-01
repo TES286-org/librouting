@@ -5,7 +5,7 @@
 # docs/RELEASE-PLAN.md section 2.2 requires the interop matrix in INTEROP.md
 # to be the *live* tests/interop/ directory listing, not a curated
 # subset. This guard makes that requirement machine-checked: when a
-# new lab lands without a documentation row, CI (and this script)
+# new lab lands without a documentation row, CI and this script
 # fails with the exact list of undocumented labs.
 #
 # Shared helper libraries (leading underscore, e.g. `_lib.sh`) are

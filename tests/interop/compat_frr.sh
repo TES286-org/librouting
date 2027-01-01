@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# FRR interop test for the compat surface (W5.4): lr-daemon runs an
+# FRR interop test for the compat surface: lr-daemon runs an
 # FRR configuration file NATIVELY (`lr-daemon --config frr.conf`) and
 # exchanges real BGP with FRR's bgpd.
 #

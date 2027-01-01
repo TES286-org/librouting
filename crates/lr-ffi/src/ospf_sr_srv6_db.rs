@@ -18,7 +18,7 @@
 //! The `label_for` (SrDatabase) and `node` / `end_sids` (Srv6Database)
 //! methods take SpfResult references or return trait iterators that
 //! do not cross the C ABI cleanly; those surfaces stay on the Rust
-//! side for now. The opaque handles here let an embedder pre-compute
+//! side. The opaque handles here let an embedder pre-compute
 //! the databases once per SPF run and pass them back to Rust-side
 //! helpers (e.g. a `RouterInstance` extension) for the actual lookups.
 //!

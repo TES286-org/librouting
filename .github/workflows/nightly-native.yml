@@ -9,7 +9,7 @@ name: Nightly-native
 # (https://github.com/marketplace/power-z-gha-runner,
 # https://github.com/IBM/actionspz). The repository is approved for
 # the `ubuntu-26.04-s390x` and `ubuntu-26.04-ppc64le-p10` images
-# (issue #95); any other Power-Z label matches no runner, and a job
+#; any other Power-Z label matches no runner, and a job
 # whose label matches no runner does not fail fast: it sits queued,
 # and GitHub cancels it 24 hours later. A queued job holds the whole
 # workflow run in the "queued" state for that day, so the native
@@ -25,7 +25,7 @@ name: Nightly-native
 # architectures run here - one daily pass covering the day's commits -
 # instead of on every pull request, so the per-push `cross` matrix
 # entry (cross-build, link-only) is the in-CI safety net and this job
-# is the native execution. The open work is tracked on issue #95.
+# is the native execution.
 #
 # Both targets are Rust Tier 2 with host tools on stable
 # (https://forge.rust-lang.org/release/platform-support.html), so the

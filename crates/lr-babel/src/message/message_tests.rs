@@ -451,10 +451,10 @@ fn ihu_truncated_subtlv_invalidates_the_tlv() {
 /// RFC 8966 section 4.1.4: "AE 3: Link-local IPv6 address. Compression is not
 /// allowed. The value is 8 octets long, a prefix of fe80::/64 is
 /// implied." The 8 wire octets are the interface identifier - bytes
-/// 8..16 of the reconstructed address. The old codec wrote/expected
-/// the first 8 bytes instead, so an AE-3 address round-tripped as
-/// `XXXX::` (the fe80 prefix dropped, the interface id lost) and never
-/// matched a compliant peer's IHU or next-hop.
+/// 8..16 of the reconstructed address. The codec must write and expect
+/// those 8 bytes; writing the first 8 instead round-trips the address
+/// as `XXXX::` (the fe80 prefix dropped, the interface id lost) and
+/// never matches a compliant peer's IHU or next-hop.
 #[test]
 fn ae3_ihu_roundtrips_with_implied_fe80_prefix() {
     let ihu = Ihu {
@@ -609,9 +609,9 @@ fn ackreq_unknown_mandatory_subtlv_invalidates_the_tlv() {
 
 #[test]
 fn ack_accepts_legal_optional_subtlvs() {
-    // RFC 8966 section 4.6.4 allows sub-TLVs in the Acknowledgment TLV; the
-    // old decoder demanded exactly 2 octets and rejected every Ack
-    // carrying one, mandatory or not.
+    // RFC 8966 section 4.6.4 allows sub-TLVs in the Acknowledgment TLV;
+    // the decoder must accept a legal optional sub-TLV rather than
+    // demanding exactly 2 octets, mandatory or not.
     let enc = Ack { opaque: 9 }.encode();
     let mut with_subtlv = enc.to_vec();
     with_subtlv.extend_from_slice(&[42, 3, 1, 2, 3]); // unknown optional

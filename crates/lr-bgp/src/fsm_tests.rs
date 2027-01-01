@@ -2909,12 +2909,10 @@ fn trait_adapter_surfaces_end_of_rib() {
 // `enhanced_route_refresh_emits_demarcation_messages` (above) covers the
 // *send* side: the FSM produces a BoRR/EoRR on the wire when the local
 // config calls `begin_enhanced_route_refresh` /
-// `end_enhanced_route_refresh`. The receive side previously dropped
-// the demarcation subtypes silently - only `Normal` produced an action
-// - so an embedder that negotiated RFC 7313 and relied on the
-// demarcation to coordinate a route-refresh response saw the markers
-// vanish at the wire boundary. The fix dispatches `BeginOfRib` /
-// `EndOfRib` through the FSM receive arm; these tests pin the contract.
+// `end_enhanced_route_refresh`. The receive side must dispatch
+// `BeginOfRib` / `EndOfRib` through the FSM receive arm so an embedder
+// that negotiated RFC 7313 can rely on the demarcation to coordinate a
+// route-refresh response; the tests below pin that contract.
 
 /// A negotiated BoRR received by peer `a` surfaces through
 /// `BgpPeer::step()` as `BgpAction::BeginOfRouteRefresh(family)`. The
@@ -2945,7 +2943,7 @@ fn enhanced_route_refresh_borr_emits_action_when_negotiated() {
         "the FSM must surface a negotiated BoRR as \
          BgpAction::BeginOfRouteRefresh; if this assertion fails, the \
          receive-side dispatch has regressed to silently dropping the \
-         demarcation marker (issue #92 fix)"
+         demarcation marker"
     );
 }
 
@@ -2972,7 +2970,7 @@ fn enhanced_route_refresh_eorr_emits_end_of_rib_action_when_negotiated() {
         "the FSM must surface a negotiated EoRR as BgpAction::EndOfRib \
          (reused for RFC 4724 section 4 implicit EoR marker); if this \
          assertion fails, the receive-side dispatch has regressed to \
-         silently dropping the demarcation marker (issue #92 fix)"
+         silently dropping the demarcation marker"
     );
 }
 
@@ -3321,8 +3319,7 @@ fn bfd_strict_mode_not_advertised_without_bfd() {
 /// A second OPEN while the BFD strict-mode gate holds the FSM in
 /// OpenSent is a duplicate of the one already processed - the same
 /// Finite State Machine Error (RFC 4271 section 6.6, code 5) the OpenConfirm
-/// and Established arms raise. The normal arm used to re-run the whole
-/// OPEN negotiation on it.
+/// and Established arms raise, not a fresh OPEN negotiation.
 #[test]
 fn duplicate_open_while_bfd_pending_is_an_fsm_error() {
     let (mut a, mut b) = bfd_strict_pair(90);
@@ -3574,7 +3571,7 @@ fn bfd_admin_down_recorded_in_open_confirm_still_establishes() {
 }
 
 /// section 8.6.2's letter for a probe that never came up: a non-strict
-/// handshake seeded with BFD Down (and no Up behind it) completes -
+/// handshake seeded with BFD Down and no Up behind it completes -
 /// the draft's event-driven reading, and FRR's (only an Up->Down
 /// transition on an established peer tears the session). The entry
 /// check's `bfd_was_up` gate keeps this case establishing while the
@@ -4131,9 +4128,9 @@ fn martian_mp_reach_next_hop_is_treated_as_withdraw() {
 /// RFC 4271 section 4.2: "An implementation MUST reject Hold Time values of
 /// one or two seconds" - every conformant peer refuses such an OPEN
 /// with Unacceptable Hold Time, so proposing one can only kill the
-/// session on arrival. A locally configured 1-2 used to reach the
-/// wire anyway (only the receive side checked); the session now
-/// refuses to start, and the Cease NOTIFICATION names the knob.
+/// session on arrival. A locally configured 1-2 must be refused before
+/// it reaches the wire; the session does not start, and the Cease
+/// NOTIFICATION names the knob.
 #[test]
 fn one_or_two_second_hold_time_never_reaches_the_wire() {
     for bad in [1u16, 2] {
@@ -4356,7 +4353,7 @@ fn zero_hold_time_session_survives_keepalive_and_update() {
     assert_eq!(b.negotiated_hold_time(), 0);
 
     // A KEEPALIVE in Established must not arm a zero-interval HOLD
-    // timer (the old code emitted SetTimer(HOLD, once(0)) here).
+    // timer: a zero hold time disables the timer.
     a.step(BgpEvent::Message(BgpMessage::Keepalive(
         crate::message::keepalive::Keepalive,
     )));
@@ -4464,7 +4461,7 @@ fn established_stale_keepalive_timer_is_cancelled_on_hold_time_zero() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 4271 section 8.2 FSM timer completeness (audit H-1 through H-5).
+// RFC 4271 section 8.2 FSM timer completeness.
 // ---------------------------------------------------------------------------
 
 /// RFC 4271 section 8.2.1.5 + section 10: on the Connect/Active -> OpenSent
@@ -4594,10 +4591,9 @@ fn open_confirm_keepalive_timer_sends_keepalive_and_re_arms() {
 /// `OpenSentBfdUpPending` session, the KEEPALIVE the OPEN path
 /// deferred must be sent unconditionally - only the HoldTimer and
 /// KeepaliveTimer are gated on a non-zero negotiated hold time. The
-/// main OPEN path stopped gating the KEEPALIVE on hold-time-0
-/// sessions (PR #150); the BFD release path matched it. Without this
-/// fix a hold-time-0 + BFD-strict session never reached Established:
-/// the peer never received the OpenConfirm KEEPALIVE.
+/// main OPEN path and the BFD release path both send the KEEPALIVE
+/// unconditionally; a hold-time-0 + BFD-strict session must reach
+/// Established and the peer must receive the OpenConfirm KEEPALIVE.
 #[test]
 fn leave_bfd_pending_sends_keepalive_unconditionally_on_zero_hold_time() {
     let (mut a, mut b) = bfd_strict_pair(0);
@@ -5026,9 +5022,9 @@ fn unrecognized_well_known_attribute_treats_the_message_as_withdrawn() {
     assert!(a.is_established(), "the session survives");
 }
 
-/// An UPDATE whose NLRI arrives without the mandatory attributes used to
-/// be dropped silently - the route the peer advertised earlier stayed
-/// installed. RFC 7606 section 3d withdraws it.
+/// An UPDATE whose NLRI arrives without the mandatory attributes must
+/// withdraw that NLRI rather than leave the route the peer advertised
+/// earlier installed. RFC 7606 section 3d withdraws it.
 #[test]
 fn missing_mandatory_attributes_withdraw_the_nlri() {
     let (mut a, mut b) = make_peer_pair();
@@ -5758,10 +5754,9 @@ fn connect_retry_expiry_in_active_rearms_and_moves_to_connect() {
 
 /// RFC 4271 section 8.2.3 (Active): a transport failure "restarts the
 /// ConnectRetryTimer (with the initial value)" on its way to Idle.
-/// The catch-all below used to drop the timer restart, so a death in
-/// Active looked exactly like a ManualStop to the embedder - nothing
-/// was left armed and nothing distinguished a retryable dial failure
-/// from a deliberate shutdown.
+/// The Active arm must re-arm the timer so a retryable dial failure
+/// stays distinguishable from a deliberate shutdown and the next retry
+/// can fire.
 #[test]
 fn transport_failure_in_active_restarts_connect_retry_on_the_way_to_idle() {
     let (mut a, _b) = make_peer_pair();

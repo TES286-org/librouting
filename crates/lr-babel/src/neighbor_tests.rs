@@ -218,8 +218,8 @@ fn rtt_wraparound_keeps_small_deltas_correct() {
 }
 
 // ---------------------------------------------------------------------------
-// rxcost - regression for the missed-hellos computation that used to
-// confuse "history length" with "missed count" (defects.txt L244-L249).
+// rxcost - missed-hellos computation must distinguish "history length"
+// from "missed count".
 // ---------------------------------------------------------------------------
 
 /// First Hello: no missed packets to count yet - the bitmask has one
@@ -387,8 +387,8 @@ fn expire_ihu_without_any_ihu_is_a_noop() {
 /// The interface's nominal receive cost C (RFC 8966 section A.2.1) - the
 /// `rxcost` key - is the rxcost a passing Hello history reports, not
 /// the hardcoded wired default: a wireless interface (rxcost 256)
-/// measures 256 while the link is up. The pre-fix code ignored the
-/// configured value entirely on the receive side.
+/// measures 256 while the link is up, and the configured value must be
+/// honoured on the receive side.
 #[test]
 fn rxcost_reports_the_configured_nominal_cost() {
     let mut n = BabelNeighbor::new(IpAddr::V4([10, 0, 0, 1]), 0);

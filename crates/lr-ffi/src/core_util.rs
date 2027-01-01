@@ -229,19 +229,19 @@ pub extern "C" fn lr_nlri_family_ipv6_mpls_vpn() -> lr_nlri_family_t {
     lr_nlri_family_t { afi: 2, safi: 128 }
 }
 
-/// `NlriFamily::IPV4_LABELED_UNICAST` = (afi=1, safi=4) (RFC 8277).
+/// `NlriFamily::IPV4_LABELED_UNICAST` = (afi=1, safi=4; RFC 8277).
 #[no_mangle]
 pub extern "C" fn lr_nlri_family_ipv4_labeled_unicast() -> lr_nlri_family_t {
     lr_nlri_family_t { afi: 1, safi: 4 }
 }
 
-/// `NlriFamily::IPV6_LABELED_UNICAST` = (afi=2, safi=4) (RFC 8277).
+/// `NlriFamily::IPV6_LABELED_UNICAST` = (afi=2, safi=4; RFC 8277).
 #[no_mangle]
 pub extern "C" fn lr_nlri_family_ipv6_labeled_unicast() -> lr_nlri_family_t {
     lr_nlri_family_t { afi: 2, safi: 4 }
 }
 
-/// `NlriFamily::BGP_LS` = (afi=16388, safi=71) (RFC 7752).
+/// `NlriFamily::BGP_LS` = (afi=16388, safi=71; RFC 7752).
 #[no_mangle]
 pub extern "C" fn lr_nlri_family_bgp_ls() -> lr_nlri_family_t {
     lr_nlri_family_t {
@@ -250,7 +250,7 @@ pub extern "C" fn lr_nlri_family_bgp_ls() -> lr_nlri_family_t {
     }
 }
 
-/// `NlriFamily::BGP_LS_VPN` = (afi=16388, safi=72) (RFC 7752 section 3).
+/// `NlriFamily::BGP_LS_VPN` = (afi=16388, safi=72; RFC 7752 section 3).
 #[no_mangle]
 pub extern "C" fn lr_nlri_family_bgp_ls_vpn() -> lr_nlri_family_t {
     lr_nlri_family_t {

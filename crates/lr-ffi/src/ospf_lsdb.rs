@@ -543,8 +543,8 @@ pub unsafe extern "C" fn lr_ospf_lsa_handle_checksum_ok(lsa: lr_ospf_lsa_box_t) 
 /// more recent through section 13.1's "same sequence, MaxAge wins" rule).
 /// Writes a new LSA handle to `*out` (caller frees with
 /// `lr_ospf_lsa_free`). Returns 1 when a flush was produced, 0 when
-/// the LSA cannot be flushed (it is already MaxAge) or the input
-/// handle is NULL.
+/// the LSA cannot be flushed because it is already MaxAge, or the
+/// input handle is NULL.
 ///
 /// # Safety
 /// `lsa` must be a valid LSA handle. `out` must point to a writable
@@ -678,7 +678,7 @@ pub unsafe extern "C" fn lr_ospf_lsa_header_free(h: lr_ospf_lsa_hdr_box_t) {
 /// Writes a freshly-allocated `lr_ospf_lsa_box_t*` array to `*out`
 /// and the count to `*out_count`. The caller owns the array and each
 /// LSA handle inside it; free the array via
-/// [`lr_ospf_lsa_array_free`] (which also frees each LSA handle).
+/// [`lr_ospf_lsa_array_free`], which also frees each LSA handle.
 ///
 /// Returns 0 on success, `LR_ERR_NULL` (-1) on a null handle / null
 /// out pointer, `LR_ERR_PANIC` (-4) on a panic.

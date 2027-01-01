@@ -153,7 +153,7 @@ fn wait_log_any(path: &std::path::Path, needles: &[&str]) -> String {
 fn wait_collision_or_desync(logs: [&std::path::Path; 2]) {
     // 60 s, matching the file's other bounded waits: this is a
     // wall-clock budget and the slow RISC-V CI runner under nextest
-    // parallel load needs more than the 30 s it used to allow.
+    // parallel load needs generous headroom.
     let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let texts: Vec<String> = logs
@@ -352,16 +352,13 @@ fn bidirectional_collision_converges_to_one_session() {
 
 /// Outbound-only peers (no `address` field) with the listener up.
 ///
-/// Reproduces the Windows RR-loop regression: before the fix the daemon
-/// dispatched an inbound connection from the remote onto the SAME
-/// `SessionHandle` as the outbound connector (`handle_in` was `None`
-/// because the peer was not flagged bidirectional), so
-/// `start_session`'s `peer.reset()` clobbered the outbound FSM
-/// mid-handshake and the remote's `Cease / Connection Collision
-/// Resolution` notifications looped forever. With the fix the daemon
-/// treats any outbound peer as bidirectional for collision purposes
-/// whenever the listener is up, so a challenger session exists and
-/// the router resolves the collision in-house.
+/// The daemon must treat any outbound peer as bidirectional for
+/// collision purposes whenever the listener is up, so a challenger
+/// session exists and the router resolves the collision in-house.
+/// Dispatching an inbound connection from the remote onto the same
+/// `SessionHandle` as the outbound connector clobbers the outbound FSM
+/// mid-handshake and loops on `Cease / Connection Collision
+/// Resolution`.
 #[test]
 fn outbound_only_with_listener_converges_to_one_session() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-collide-out-{}", std::process::id()));
@@ -442,9 +439,9 @@ fn outbound_only_with_listener_converges_to_one_session() {
     wait_exactly_one_established([&a.log, &b.log]);
 
     // Stability: no second Established cycle on either side for a
-    // full hold-time window after convergence. The pre-fix bug
-    // re-dialed every 1 s, so a 5 s quiet window is more than enough
-    // to detect a regression.
+    // full hold-time window after convergence; a regression that
+    // re-dials every 1 s would show a second Established cycle within
+    // the 5 s quiet window.
     let a_text = std::fs::read_to_string(&a.log).unwrap();
     let a_established_count = a_text.matches("-> Established").count();
     let b_text = std::fs::read_to_string(&b.log).unwrap();
@@ -572,21 +569,21 @@ fn outbound_dial_log_shows_both_endpoints() {
 /// A static blackhole for the daemon's own listener address must NOT
 /// prevent the listener from accepting inbound connections.
 ///
-/// Reproduces the Windows production issue: the operator's
-/// `static { route <own-ip>/32 next_hop "blackhole" }` idiom (used to
-/// keep the /32 in BGP's Loc-RIB across interface flaps) was being
-/// installed as a parallel NetMgmt on-link row, shadowing the kernel's
-/// local-delivery route. Inbound SYNs to the daemon's own BGP listener
-/// died as the blackhole's ARP-fail discard, the peer's outbound
-/// connection never reached the listener, and the bidirectional peer
-/// churned forever (every retry ended with a Cease / Connection
-/// Collision Resolution notification from the peer, because the
-/// inbound side never established to compete in the section 6.8 resolution).
+/// On Windows the operator's
+/// `static { route <own-ip>/32 next_hop "blackhole" }` idiom keeps the
+/// /32 in BGP's Loc-RIB across interface flaps, but installing it as a
+/// parallel NetMgmt on-link row shadows the kernel's local-delivery
+/// route: inbound SYNs to the daemon's own BGP listener die as the
+/// blackhole's ARP-fail discard, the peer's outbound connection never
+/// reaches the listener, and the bidirectional peer churns forever
+/// (every retry ends with a Cease / Connection Collision Resolution
+/// notification because the inbound side never established to compete
+/// in the section 6.8 resolution).
 ///
-/// The daemon's mirror logic now detects that the prefix is a kernel
-/// connected route (own interface address) and skips the kernel
-/// blackhole install - the static route still enters the Loc-RIB for
-/// BGP export, but no parallel kernel blackhole row is created.
+/// The daemon's mirror detects that the prefix is a kernel connected
+/// route (own interface address) and skips the kernel blackhole
+/// install - the static route still enters the Loc-RIB for BGP export,
+/// but no parallel kernel blackhole row is created.
 #[test]
 fn static_blackhole_for_own_listener_ip_skips_kernel_install() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-collide-bh-own-{}", std::process::id()));
@@ -598,11 +595,11 @@ fn static_blackhole_for_own_listener_ip_skips_kernel_install() {
     // loopback interface - the kernel holds it as a local-delivery
     // route) and configures a static blackhole for 127.0.0.1/32. The
     // operator's intent is to keep the /32 in BGP's Loc-RIB for
-    // export; without the fix the mirror would install a parallel
-    // kernel blackhole row that, on Windows, shadows local delivery
-    // and the listener goes dark. `local_address` stays a
-    // documentation IP so the EBGP NEXT_HOP for A's advertisements
-    // is not 127.0.0.1 (which A's safety check would reject).
+    // export; the mirror must not install a parallel kernel blackhole
+    // row that, on Windows, shadows local delivery and darkens the
+    // listener. `local_address` stays a documentation IP so the EBGP
+    // NEXT_HOP for A's advertisements is not 127.0.0.1, which A's
+    // safety check would reject.
     // `hold_time = 9` keeps the section 6.8 collision-loss backoff at its
     // 10 s clamp floor so a collision storm (both sides' resolvers
     // firing during the OPEN exchange) retries within the 60 s

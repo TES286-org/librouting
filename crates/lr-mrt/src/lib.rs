@@ -819,7 +819,7 @@ const ATTR_FLAG_EXT_LEN: u8 = 0x10;
 pub fn encode_attributes(attrs: &lr_core::attr::Attributes) -> Vec<u8> {
     let mut out = Vec::new();
     for a in attrs.iter() {
-        // librouting-private tags (the RFC 8277 label stack, the W6.3
+        // librouting-private tags (the RFC 8277 label stack, the
         // exchange-plane record store, and the Loc-RIB-only metadata
         // tags the router stamps - peer-health tier/stale, source
         // address, IGP metric, protocol router ids) live in the

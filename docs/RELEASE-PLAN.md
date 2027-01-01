@@ -26,7 +26,7 @@ in the strict form the Rust ecosystem expects of a library:
 | New public API (function, type, trait)                                            | **minor**                                                   |
 | New feature flag, new protocol crate, new daemon flag                             | **minor**                                                   |
 | Bug fix that does not change a documented public contract                         | **patch**                                                   |
-| Wire-format / RFC-correctness fix that changes which messages are accepted        | **minor** (the old behaviour was a defect; this is the fix) |
+| Wire-format / RFC-correctness fix that changes which messages are accepted        | **minor**                                                   |
 | MSRV bump (minimum supported Rust version)                                        | **minor**, documented in the release notes                  |
 
 The workspace `version` lives under `[workspace.package]` in `Cargo.toml`. A
@@ -264,10 +264,10 @@ The tag push triggers `.github/workflows/release.yml`:
    `ubuntu-24.04-riscv` runner), macOS Intel, macOS Apple Silicon,
    Windows x86_64, Windows ARM64 (native build on GitHub's
    `windows-11-arm` runner). Each entry builds the workspace in
-   release mode and stages the platform's shared library,
-   the static archive (where the toolchain emits one), the C and C++
-   headers, and the `lr`, `lr-daemon` and `lrctl` binaries into a
-   tarball (or `.zip` on Windows). The RISC-V entry requires the RISE
+   release mode and stages the platform's shared library, the static
+   archive, the C and C++ headers, and the `lr`, `lr-daemon` and
+   `lrctl` binaries into a tarball (or `.zip` on Windows). The RISC-V
+   entry requires the RISE
    RISC-V Runners GitHub App to be installed on the repository; without
    it, the entry fails with "no runner found" and the cut proceeds only
    after the App is installed or the entry is removed. The ARM64

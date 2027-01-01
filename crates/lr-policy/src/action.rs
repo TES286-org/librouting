@@ -7,11 +7,9 @@
 //! mandatory dependency of this crate. [`apply_set_checked`] keeps
 //! its `Result` shape for the frozen C ABI - the
 //! `LR_APPLY_SET_ERROR_*` discriminants in the FFI map its error
-//! variant - but no current action can fail: the variant is
-//! retained the same way the FFI's reserved codes are, and the
-//! historical no-BGP build that produced it never compiled. The
-//! legacy [`apply_set`] keeps its infallible signature for
-//! embedders that prefer it.
+//! variant - but no current action can fail: the variant is retained
+//! the same way the FFI's reserved codes are. The legacy [`apply_set`]
+//! keeps its infallible signature for embedders that prefer it.
 
 use core::fmt;
 use lr_core::addr::Prefix;

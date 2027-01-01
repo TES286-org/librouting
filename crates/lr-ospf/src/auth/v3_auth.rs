@@ -3,7 +3,7 @@
 //! OSPFv3 removed the authentication fields from the header (they were
 //! replaced by the Instance ID). RFC 7166 re-introduces authentication
 //! by appending a trailer to every OSPFv3 packet, carried after the
-//! body (and after the optional LLS data block) and NOT covered by the
+//! body and after the optional LLS data block, and NOT covered by the
 //! OSPF checksum.
 //!
 //! # Wire format (RFC 7166 section 4.1)

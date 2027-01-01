@@ -63,9 +63,9 @@ unsafe fn borrow_packet(p: lr_ospf_packet_t) -> Option<&'static OspfPacket> {
 // ---- Version / packet-type constants ----
 //
 // Literal values, not enum casts: cbindgen cannot evaluate
-// `OspfVersion::V2 as u8` and previously dropped the whole set from
-// `lr_ffi.h`. The pinned test below fails if the Rust enum ever
-// moves off the RFC 2328/5340 numbering.
+// `OspfVersion::V2 as u8` and would drop the whole set from
+// `lr_ffi.h`. The pinned test below fails if the Rust enum moves off
+// the RFC 2328/5340 numbering.
 
 /// OSPFv2 version number (RFC 2328 Appendix A).
 pub const LR_OSPF_VERSION_V2: u8 = 2;
@@ -392,7 +392,7 @@ pub unsafe extern "C" fn lr_ospf_v2_packet_checksum_ok(bytes: *const u8, len: us
 /// received v3 packet the kernel handed them, with the IPv6 source and
 /// destination the kernel reported for the datagram, and discard frames that
 /// return 0 - the receive-side gate the codec's `decode_slice` cannot perform
-/// itself (it never sees the IPv6 header).
+/// itself, since it never sees the IPv6 header.
 ///
 /// # Safety
 /// `bytes` must point to `len` readable bytes. `src` / `dst` must each
@@ -720,7 +720,7 @@ mod tests {
             rc, 1,
             "finalized packet must verify against its own pseudo-header"
         );
-        // A different destination -> 0 (the sum no longer folds to 0).
+        // A different destination -> 0, because the sum no longer folds to 0.
         let dst2 = [0xff_u8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6];
         let rc = unsafe {
             lr_ospf_v3_packet_checksum_ok(pkt.as_ptr(), pkt.len(), src.as_ptr(), dst2.as_ptr())

@@ -1,13 +1,12 @@
 //! Smoke tests for the three crates the cross-crate integration
-//! suite historically did not exercise: `lr-mrt`, `lr-damping` and
-//! `lr-srv6`. None of these are on the daemon's critical path - the
-//! daemon consumes them transitively through `lr-router` / `lr-cli` -
-//! so the integration suite used to rely on each crate's own unit
-//! tests for regression coverage. That worked, but the suite gave no
-//! end-to-end guarantee that a downstream consumer could actually
-//! reach the public API. These tests close that gap: each pulls the
-//! crate's primary entry point through a representative round-trip or
-//! state transition and asserts the public contract holds.
+//! suite exercises through their public APIs: `lr-mrt`, `lr-damping`
+//! and `lr-srv6`. None of these are on the daemon's critical path -
+//! the daemon consumes them transitively through `lr-router` /
+//! `lr-cli` - so each crate's own unit tests are the primary coverage.
+//! These tests add the end-to-end guarantee that a downstream consumer
+//! can reach the public API: each pulls the crate's primary entry point
+//! through a representative round-trip or state transition and asserts
+//! the public contract holds.
 //!
 //! Coverage is intentionally narrow - these are smoke tests, not
 //! exhaustiveness tests. Each crate has its own unit-test surface for
@@ -184,7 +183,7 @@ mod damping {
 
         // Drive FoM up to 6000 (six flaps, each paired with a
         // re-announce), then re-announce: the entry is reachable
-        // (and suppressed) from here on.
+        // and suppressed from here on.
         for i in 0..6 {
             table.on_withdraw(&prefix, i);
             table.on_announce(&prefix, i);

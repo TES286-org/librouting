@@ -9,10 +9,10 @@
 //! - `Up` - link is up; both sides are exchanging packets.
 //!
 //! Transitions follow section 6.8.6 exactly. Two of them matter for
-//! interoperability and were historically implemented wrong in many
-//! stacks: receiving `Init` while `Down` goes **straight to `Up`**, and
-//! receiving `Init` while `Init` also goes **straight to `Up`** -
-//! otherwise two conforming peers deadlock in `Init` forever.
+//! interoperability and trip up non-conforming stacks: receiving `Init`
+//! while `Down` goes **straight to `Up`**, and receiving `Init` while
+//! `Init` also goes **straight to `Up`** - otherwise two conforming
+//! peers deadlock in `Init` forever.
 //!
 //! Timing (sections 6.8.2-6.8.4):
 //!

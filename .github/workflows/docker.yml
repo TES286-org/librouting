@@ -1,6 +1,6 @@
 name: Docker
 
-# Docker image build verification (ROADMAP-v3 D12.3).
+# Docker image build verification.
 #
 # Builds the multi-stage Dockerfile on every push and pull request to
 # `main`, plus a nightly run on schedule. The job does NOT push to a
@@ -87,7 +87,7 @@ jobs:
         # `--load` makes the built image available to `docker images`
         # so the next step can inspect it. Without `--load` Buildx
         # would build the image but not register it with the local
-        # Docker daemon (it would be in the BuildKit cache only).
+        # Docker daemon; it would be in the BuildKit cache only.
         uses: docker/build-push-action@v7
         with:
           context: .

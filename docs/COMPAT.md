@@ -63,7 +63,7 @@ routes.
 | FRR `frr defaults datacenter` | `ebgp_policy "accept-all"` (the profile runs without the requires-policy gate) |
 | FRR `[no] bgp ebgp-requires-policy` | `ebgp_policy "accept-all"` for the `no` form; the on-form re-arms the default-deny. Neither appears as a note - the rendered config carries the intent |
 | FRR `no bgp default ipv4-unicast` | per-peer `default_ipv4_unicast = false` (an explicit `neighbor ... activate` inside `address-family ipv4 unicast` re-arms the per-peer default; a group-level activate reaches the member through the group the same way) |
-| FRR `ospf router-id A.B.C.D` (and the hidden bare `router-id` form) | `bgp.router_id` |
+| FRR `ospf router-id A.B.C.D`, plus the hidden bare `router-id` form | `bgp.router_id` |
 | FRR `no bgp network import-check` | consumed silently - unconditional origination is lr's own behaviour |
 | FRR `neighbor X shutdown` / `no neighbor X shutdown`, BIRD `disabled (yes\|no\|"reason")` | per-peer `shutdown` (RFC 4486 section 3 + RFC 8203 section 2: `true` keeps the connector passive and refuses inbound SYNs; the RFC 8203 message is silently stripped) |
 

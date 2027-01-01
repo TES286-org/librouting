@@ -8,7 +8,7 @@ deployment.
 Work that has landed is not recorded here.
 [`../CHANGELOG.md`](../CHANGELOG.md) and `git log` are the record, and
 [`STATUS.md`](STATUS.md) and [`RFC_MAP.md`](RFC_MAP.md) describe what
-the code does today. Open issues are the canonical task list and live
+the code does. Open issues are the canonical task list and live
 on the project's issue tracker. Each item names the crate, module or
 RFC that defines it; the code wins over any sentence here.
 
@@ -55,7 +55,7 @@ carrying an absolute label or an SRGB index the operator allocated
 from their SRGB plan) and the same surface for the optional PeerAdj /
 PeerSet SIDs the projection omits. Done when a configured
 SID round-trips into the BGP-LS NLRI a controller receives and
-resolves to a label the SRGB actually holds.
+resolves to a label the SRGB holds.
 
 ## Daemon and kernel
 

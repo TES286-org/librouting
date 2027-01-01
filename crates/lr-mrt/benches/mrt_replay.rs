@@ -2,12 +2,11 @@
 //! throughput: parse a public MRT RIB dump, install every route into
 //! a fresh `LocRib`, measure the install rate.
 //!
-//! The bench is the criterion harness for the issue #101 "Benchmark
-//! Based on Real Data" item. The CLI tool `lr bench replay --mrt
-//! <file>` runs the same workload outside criterion and also reports
-//! memory and path-selection correctness; this bench focuses on the
-//! install-throughput axis so criterion's regression-detection bot
-//! can track drift on the storage hot path.
+//! The CLI tool `lr bench replay --mrt <file>` runs the same workload
+//! outside criterion and also reports memory and path-selection
+//! correctness; this bench focuses on the install-throughput axis so
+//! criterion's regression-detection bot can track drift on the storage
+//! hot path.
 //!
 //! # Dump selection
 //!
@@ -130,9 +129,9 @@ fn bench_mrt_replay_install(c: &mut Criterion) {
     // with the last entry winning - the end state a raw replay
     // reaches, and the only accounting the assertions below can
     // check against. A real multipath dump carries several entries
-    // per prefix (one per peer), where the pre-fix bench asserted
-    // `rib.len() == routes.len()` - unique prefixes against entry
-    // count - and panicked on the first real RouteViews bview.
+    // per prefix (one per peer), so asserting `rib.len() ==
+    // routes.len()` would compare unique prefixes against entry count
+    // and fail on a real RouteViews bview.
     let mut replay = std::collections::BTreeMap::<(RouteKey, u32), Route>::new();
     for r in dump_routes {
         replay.insert((r.key.clone(), r.path_id), r);

@@ -294,7 +294,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
     // also lets the runtime API's `show roa` and the `lr_roa_entries`
     // metric see the live table.
     let roa_store = Arc::new(lr_bgp::RoaStore::new());
-    // Engine-level reload closures (issue #101): the engines register
+    // Engine-level reload closures: the engines register
     // here as they start (the BGP engine's peer-set reload); the
     // daemon-wide reload drains the registry after the fresh
     // configuration validates.

@@ -404,7 +404,7 @@ def test_ospf_redistribute_v3_marks_asbr_and_unredistribute():
         # With only a v2 area attached, no v3 LSA was ever originated,
         # so unredistribute_v3 returns False (nothing was flushed);
         # the ASBR flag flipping back to False confirms the intent was
-        # in fact dropped.
+        # dropped.
         r.ospf_unredistribute_v3("2001:db8::/48")
         assert r.ospf_is_asbr() is False
     finally:
@@ -448,7 +448,7 @@ def test_ospf_redistribute_v2_rejects_v6_prefix_via_dest_handle():
         dest.close()
 
 
-# ----- OspfAreaType value-type wrapper tests (issue #92) -----
+# ----- OspfAreaType value-type wrapper tests -----
 
 
 def test_ospf_area_type_constructors_round_trip_through_readers():
@@ -624,7 +624,7 @@ def test_router_readers_round_trip():
 
 # ---------------------------------------------------------------------------
 # C ABI smoke for the v3 SRv6 locator route-type / internal-cost accessors
-# (issue #92 - RFC 9513 section 5). Mirrors the Rust-side FFI tests in
+# (RFC 9513 section 5). Mirrors the Rust-side FFI tests in
 # crates/lr-ffi/src/ospf_spf.rs::ffi_spf_v3_locator_route_type_and_internal_cost_handle_oob.
 # The high-level Python binding does not yet wrap the v3 SPF surface as a
 # dedicated class; the test exercises the C ABI surface directly through

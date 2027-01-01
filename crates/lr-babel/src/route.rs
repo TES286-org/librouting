@@ -106,7 +106,7 @@ impl BabelRouteTable {
     /// keeps the feasible entry and skips the infeasible one, so
     /// `best_routes()` and `diff()` never turn a still-reachable prefix
     /// into a withdrawal. babeld's `update_route` ignores infeasible
-    /// updates entirely (and optionally sends a unicast seqno request);
+    /// updates entirely and optionally sends a unicast seqno request;
     /// this mirrors that.
     ///
     /// A retraction (metric `0xFFFF`, section 3.5.5) never meets that gate: a

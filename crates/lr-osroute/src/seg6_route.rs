@@ -1334,7 +1334,7 @@ impl Drop for Seg6Netlink {
 /// Parse the netlink ACK/NAK response. The kernel replies to a
 /// `NLM_F_ACK`-flagged request with either a `NLMSG_DONE` (success)
 /// or a `NLMSG_ERROR` carrying a non-zero errno (failure). The errno
-/// is in host byte order (it's a plain `int`). When the socket opts
+/// is in host byte order; it's a plain `int`. When the socket opts
 /// of [`Seg6Netlink::connect`] were honoured, the error reply also
 /// carries the kernel's extended-ack attributes -
 /// `NLMSGERR_ATTR_MSG` is the netlink-level reason in the kernel's

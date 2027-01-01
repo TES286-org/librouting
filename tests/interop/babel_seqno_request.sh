@@ -2,11 +2,11 @@
 # Babel end-to-end: an infeasible update generates a unicast Seqno
 # Request toward the origin (RFC 8966 section 3.8.2.2 / section 4.6.11).
 #
-# Root cause: the router dropped infeasible updates with no follow-up
-# at all - an origin that re-announced the same claim at the same seqno
-# with a worse metric could only return once it bumped its seqno on
-# its own. The reference implementations ask the origin for a fresh
-# seqno through the neighbour that delivered the claim: babeld's
+# An infeasible update must generate a follow-up Seqno Request: an
+# origin that re-announces the same claim at the same seqno with a
+# worse metric can only return once it bumps its seqno on its own.
+# The reference implementations ask the origin for a fresh seqno
+# through the neighbour that delivered the claim: babeld's
 # send_unfeasible_request, BIRD's one-off babel_generate_seqno_request.
 #
 # Topology (one lr-daemon, one crafted neighbour on the loopback):

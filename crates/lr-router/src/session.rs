@@ -120,8 +120,8 @@ impl OspfAreaType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OspfNetworkType {
     /// RFC 2328 section 9.1 point-to-point: every bidirectional neighbor
-    /// becomes adjacent (the historical lr behavior - matches the
-    /// `type ptp` BIRD/FRR configurations the interop labs pin).
+    /// becomes adjacent, matching the `type ptp` BIRD/FRR configurations
+    /// the interop labs pin.
     PointToPoint,
     /// RFC 2328 section 9.1 broadcast: the segment elects a DR/BDR (section
     /// 9.4) and adjacencies follow section 10.4. Hellos carry the elected
@@ -258,7 +258,7 @@ pub struct SessionConfig {
     /// underlying `DbExchange::poll` clock is millisecond-grained; the
     /// daemon converts the operator's seconds-grained config / argv
     /// value to ms at session-build time. The default 5_000 matches
-    /// BIRD/FRR (and [`lr_ospf::exchange::RXMT_INTERVAL_MS`]); the
+    /// BIRD/FRR and [`lr_ospf::exchange::RXMT_INTERVAL_MS`]; the
     /// field is per-session so a noisy satellite link can sit at 30 s
     /// without slowing a LAN neighbour on the same router. The OSPF
     /// runtime clamps a 0 ms value to 1 ms so the poll loop cannot
@@ -298,7 +298,8 @@ pub struct SessionConfig {
     /// transport. The section 6.8 convention - retain the connection initiated
     /// by the speaker with the higher BGP Identifier - is a statement
     /// about transport roles, which the router core cannot observe on
-    /// its own (it is transport-agnostic), so the embedder supplies it.
+    /// its own because it is transport-agnostic, so the embedder
+    /// supplies it.
     /// Only meaningful together with `collision_group`.
     pub locally_initiated: bool,
     /// True when the peer on the other end of this session is an RFC 4456
@@ -461,7 +462,7 @@ impl SessionConfig {
             // of their channels - without it BIRD refuses the session
             // with "Required capability missing".
             mp_families: vec![lr_core::nlri::NlriFamily::IPV4_UNICAST],
-            // W2.1: FRR `bgp default ipv4-unicast` defaults to on. The
+            // FRR `bgp default ipv4-unicast` defaults to on. The
             // daemon overrides per-peer when `[bgp] default_ipv4_unicast
             // = false` is set, then `add_session` propagates it here.
             default_ipv4_unicast: true,
@@ -1020,9 +1021,9 @@ pub struct SessionStats {
     /// than threading a timestamp through the FSM's `feed_bytes`,
     /// so the FSM's public API stays unchanged.
     ///
-    /// This is the "peer response speed" health metric issue #52
-    /// asks for: a recent `last_keepalive_received_ms` means the
-    /// peer is alive and responsive; a stale value (relative to
+    /// This is the "peer response speed" health metric: a recent
+    /// `last_keepalive_received_ms` means the peer is alive and
+    /// responsive; a stale value (relative to
     /// `now_ms` and the negotiated hold time) means the session is
     /// heading for a hold-timer expiry.
     pub last_keepalive_received_ms: u64,

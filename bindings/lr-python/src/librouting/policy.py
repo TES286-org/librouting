@@ -1,4 +1,4 @@
-"""Policy objects over the C ABI (ROADMAP-v3 D5.3): route handles,
+"""Policy objects over the C ABI: route handles,
 prefix-lists, route-maps and the match resolver.
 
 The route handle boxes a real Rust `Route`, so policy evaluation runs
@@ -1242,7 +1242,7 @@ class Resolver:
         return int(rc)
 
 
-# ===== D5.2 - Filter DSL: compile / evaluate / free =====
+# ===== Filter DSL: compile / evaluate / free =====
 
 FILTER_ACCEPT = 0
 FILTER_REJECT = 1
@@ -1360,7 +1360,7 @@ class FilterContext:
 
 
 class CompiledFilter:
-    """An owned compiled filter (the D3.7 stack VM - the same hot
+    """An owned compiled filter (the stack VM - the same hot
     path the daemon executes per route)."""
 
     def __init__(self, name: str, body: str):

@@ -84,7 +84,7 @@ pub unsafe extern "C" fn lr_bgp_codec_set_asn4(c: lr_bgp_codec_t, asn4: u8) -> i
 }
 
 /// Read the codec's `asn4` flag. Returns 1 when 4-byte AS is in use,
-/// 0 otherwise (and 0 on a NULL codec).
+/// 0 otherwise or on a NULL codec.
 ///
 /// # Safety
 /// `c` must be a valid handle.

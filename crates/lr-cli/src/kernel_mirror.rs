@@ -208,8 +208,8 @@ pub(crate) fn spawn_ticker(
                     let mut r = rt.router.write().unwrap();
                     r.tick(lr_core::time::Instant(now_ms));
                     let events = r.poll_events();
-                    // RFC 7752 BGP-LS projection driver (issue #60
-                    // daemon wiring). After the router's tick has
+                    // RFC 7752 BGP-LS projection driver (daemon
+                    // wiring). After the router's tick has
                     // applied OSPF LSDB changes (the topology_version
                     // bump happens inside `tick` for timer-driven
                     // refresh and inside `feed_input` for network
@@ -294,7 +294,7 @@ const BUS_DROP_LOG_INTERVAL: Duration = Duration::from_secs(30);
 /// The watcher remembers the last count it saw and the last time it
 /// spoke: the first drop logs immediately, sustained drops speak at
 /// most once per [`BUS_DROP_LOG_INTERVAL`], and a counter that holds
-/// steady stays silent. `observe` takes the counters (and the clock)
+/// steady stays silent. `observe` takes the counters and the clock
 /// as arguments so the tests can drive the cadence without sleeping.
 pub(crate) struct EventBusDropWatcher {
     last_seen: u64,
@@ -418,7 +418,7 @@ pub(crate) fn nexthop_oifs() -> &'static std::sync::Mutex<std::collections::BTre
 pub(crate) const LO_IF_INDEX: u32 = 1;
 
 /// What the kernel dataplane should do for a Loc-RIB best route
-/// (RFC 8277 BGP-LU -> Linux MPLS, W3-extra.3).
+/// (RFC 8277 BGP-LU -> Linux MPLS).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LspDecision {
     /// LSP **tail**: a locally originated labelled route carries the

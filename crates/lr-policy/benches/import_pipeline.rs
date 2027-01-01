@@ -1,6 +1,5 @@
 //! `cargo bench -p lr-policy --bench import_pipeline` - measure the
-//! per-route cost of the BGP import pipeline the daemon runs (ROADMAP-v3
-//! D6.2, GitHub issue #19 P0).
+//! per-route cost of the BGP import pipeline the daemon runs.
 //!
 //! The DSL-level bench (`filter_eval.rs`) measures the evaluator in
 //! isolation; this bench measures the *pipeline* the daemon runs per
@@ -197,7 +196,7 @@ fn make_route(i: u32) -> Route {
 /// daemon's `import_route` (see `lr-router/src/instance.rs`) walks
 /// after those gates pass - keeping it as a free function means the
 /// bench measures the same hot path the daemon runs, without
-/// depending on `lr-router` (which would create a dev-dep cycle).
+/// depending on `lr-router`, which would create a dev-dep cycle.
 fn import_pipeline(
     route: Route,
     cf: &CompiledFilter,

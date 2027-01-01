@@ -73,7 +73,7 @@ fn same_family_prefixes(n: usize) -> impl Strategy<Value = Vec<Prefix>> {
 
 proptest! {
     /// `Prefix::contains_prefix` is reflexive - every prefix contains
-    /// itself. Trivially true by construction but cheap to assert and
+    /// itself. True by construction but cheap to assert and
     /// catches a future refactor that swaps the comparison direction.
     #[test]
     fn prefix_contains_self(p in any_prefix()) {

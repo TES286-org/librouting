@@ -877,7 +877,7 @@ mod tests {
 
     /// `advance` and `get_bytes` take their length straight from C.
     /// A plain `pos + n` bound wraps before the comparison when
-    /// overflow checks are off, so a huge `n` used to slip the check,
+    /// overflow checks are off, letting a huge `n` slip the check,
     /// report success and wrap the cursor (`advance`) or panic on the
     /// slice (`get_bytes`, an abort under `panic = "abort"`). The
     /// subtractive comparison must reject the wrapped range outright.

@@ -2,8 +2,7 @@
 
 use crate::tier::PeerHealthTier;
 
-/// Rollout phase for the flap-suppression mechanism (issue #99
-/// section Rollout).
+/// Rollout phase for the flap-suppression mechanism.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
 pub enum RolloutMode {
@@ -42,11 +41,10 @@ impl RolloutMode {
 
     /// True when the import hook stamps the `LrPeerHealthTier`
     /// attribute on routes so `BestPath::rank_tiered` runs and
-    /// actually changes selection. Only `limited` and `full` do
-    /// this - issue #99 section Rollout: shadow modes must not affect
-    /// routing. The `shadow-best-path` mode observes the would-be
-    /// best path via `PeerHealthShadowSelectionHook` without
-    /// stamping.
+    /// changes selection. Only `limited` and `full` do this - shadow
+    /// modes must not affect routing. The `shadow-best-path` mode
+    /// observes the would-be best path via
+    /// `PeerHealthShadowSelectionHook` without stamping.
     pub fn stamps_tier(self) -> bool {
         matches!(self, Self::Limited | Self::Full)
     }

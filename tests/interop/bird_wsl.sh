@@ -18,7 +18,7 @@
 #
 # Earlier revisions relied on WSL2's `LocalhostForwarding`, which
 # advertises services bound to 0.0.0.0 inside WSL2 on the Windows
-# host's 127.0.0.1 (and the reverse). That mechanism was unreliable
+# host's 127.0.0.1 and the reverse. That mechanism was unreliable
 # on Windows Server 2025 runners (the new `windows-latest` label
 # resolves to `windows-2025-vs2026`): BIRD connecting to 127.0.0.1
 # from inside WSL2 hit its own loopback, never the host's listener,
@@ -199,8 +199,8 @@ fi
 # listener by default - BIRD then sits in `Connect` for the whole
 # script deadline and the daemon observes no connection attempt at
 # all. The listener port moves every run, so the allow rule must
-# follow it: the lab opens (and closes, on every exit path) its own
-# rule scoped to the one port it is using. `netsh` needs an
+# follow it: the lab opens and closes its own rule on every exit
+# path, scoped to the one port it is using. `netsh` needs an
 # elevated shell - the CI runner shell is elevated; a developer
 # shell without elevation prints the warning and keeps whatever
 # firewall state the machine already has.

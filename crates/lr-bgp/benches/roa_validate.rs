@@ -1,7 +1,7 @@
 //! `cargo bench -p lr-bgp --bench roa_validate` - measure ROA
 //! validation throughput.
 //!
-//! Since D8.4, `RoaTable::validate` walks a path-compressed prefix
+//! `RoaTable::validate` walks a path-compressed prefix
 //! trie: the covering ROAs of a route are exactly the trie nodes on
 //! the root-to-route path, so a query costs `O(prefix_len)` node
 //! visits instead of an `O(n)` scan over the entry list. The bench

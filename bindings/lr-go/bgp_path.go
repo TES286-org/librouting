@@ -392,8 +392,7 @@ func (a *BgpPathAttrs) Get(attrType uint8) (PathAttr, bool, error) {
 }
 
 // Remove removes the attribute with IANA type code attrType.
-// Returns true when the attribute was present (and is now gone),
-// false when it was absent.
+// Returns true when the attribute was present, false when it was absent.
 func (a *BgpPathAttrs) Remove(attrType uint8) bool {
 	if a == nil || a.ptr == nil {
 		return false

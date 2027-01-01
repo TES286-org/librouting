@@ -204,7 +204,7 @@ for RFC 8277 BGP-LU: a locally originated labelled route installs an
 AF_MPLS pop route, the LSP tail, and a peer-advertised labelled route
 installs an encap route pushing the label stack, the LSP head. The
 classification function `lsp_decision` is pure, so off-Linux builds
-compile and the kernel-table half simply has no work to do. The
+compile and the kernel-table half has no work to do. The
 runtime API's route dumps and the metrics endpoint's RIB counters read
 through the shared Loc-RIB handle (`DefaultRouter::rib_handle`,
 per-family shard locks) instead of the router's `RwLock` - an API
@@ -390,10 +390,10 @@ they run on every desktop OS.
    an existing flag's shape. Repeatable arguments need the repeatable
    flag handled explicitly.
 3. Add the config key to the shared `apply_config_key` dispatch in
-   `daemon_config.rs`. Both frontends - the native `.lr` DSL and the
-   TOML subset - fail closed through it, so a key registered there works
-   in both dialects and cannot drift. Register a per-peer override in the
-   same match when the key has one.
+   `daemon_config.rs`. The native `.lr` DSL and the TOML migration
+   converter share it, so a key registered there reaches both and cannot
+   drift. Register a per-peer override in the same match when the key has
+   one.
 4. Consume the value in the right `run_*_daemon` function.
 5. Declare the flag's help entry in the `usage_doc!` OPTIONS section of
    `print_usage()` (see `usage.rs`) and in `templates/daemon.lr`.

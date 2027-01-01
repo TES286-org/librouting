@@ -460,7 +460,7 @@ remote "127.0.0.1:{port_c}";
     std::fs::remove_file(&cfg_a).ok();
 }
 
-// ---- issue #92 (defects.txt L75): [[bgp.network_route_map]] e2e ----
+// ---- [[bgp.network_route_map]] e2e ----
 // FRR `network PREFIX route-map NAME` qualifier applied at origination.
 
 /// A `[[bgp.network_route_map]]` that permits with `set_local_pref`

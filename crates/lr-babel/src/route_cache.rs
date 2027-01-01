@@ -556,7 +556,6 @@ mod tests {
         assert_eq!(chosen[0].neighbor, v6(3));
     }
 
-    /// Regression for the production "babel best-path displacement" churn.
     /// Four peers all advertise the same route with the same metric. The
     /// incumbent (from the previous election's `keep` map) must stay
     /// selected across successive elections - the route must NOT cycle
@@ -749,8 +748,8 @@ mod tests {
     /// `update_feasible` answers feasible for a source past
     /// `SOURCE_GC_TIME` ("never mind what is probably stale data"), so a
     /// peer that restarted with a lower seqno re-learns instead of
-    /// starving on the record it left behind. Before the fix the record
-    /// gated forever - no escape, and no expiry ever collected it.
+    /// starving on the record it left behind. The record must expire
+    /// through the GC sweep once it passes the window.
     #[test]
     fn stale_source_record_stops_gating() {
         let mut c = BabelRouteCache::new();
@@ -815,13 +814,12 @@ mod tests {
     /// place, so no retraction names the old origin. The GC sweep
     /// collects the orphaned record past the window - babeld's
     /// `expire_sources` frees the same shape (`route_count == 0` and
-    /// `src->time` past `SOURCE_GC_TIME`). Before the fix the record
-    /// lived forever.
+    /// `src->time` past `SOURCE_GC_TIME`).
     #[test]
     fn a_router_id_change_does_not_leak_the_old_origin() {
         let mut c = BabelRouteCache::new();
         // Neighbour v6(1) claims dest for origin 1 at seqno 5. The
-        // interval is 5 000 cs (50 s, hold 300 s) so the route itself
+        // interval is 5 000 cs, 50 s with a 300 s hold, so the route itself
         // outlives the source GC window - the sweep under test must be
         // the record GC, not the route expiry.
         let mut first = route(v6(1), 1, 10, 5);

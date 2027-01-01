@@ -1,6 +1,6 @@
 //! `lr translate bird|frr <config>` - best-effort conversion of BIRD 2
 //! and FRR BGP configurations into the native `.lr` DSL (the
-//! W5.1 compatibility-layer slice).
+//! compatibility-layer slice).
 //!
 //! The converter is deliberately *line-based and shallow*: it maps the
 //! shapes operators actually deploy - peers (AS, transport, auth,
@@ -139,7 +139,7 @@
 //!   section 9.1.2.1 - `set` actions rewrite the route before it enters
 //!   the Loc-RIB; `deny` verdict suppresses origination). The
 //!   route-map name is resolved by the daemon's finalize step
-//!   (fail-closed on typos); see issue #92 (defects.txt L75).
+//!   (fail-closed on typos).
 //!
 //! Policy semantics: BIRD admits every route a peer sends unless a
 //! filter says otherwise (its BGP has no RFC 8212 gate), so a BIRD
@@ -364,8 +364,8 @@ pub(super) struct ConfigOut {
     /// Locally originated prefixes (FRR `network`, BIRD static
     /// `route` inside a static protocol).
     networks: Vec<String>,
-    /// FRR `network PREFIX route-map NAME` qualifiers (issue #92 -
-    /// defects.txt L75). Each entry names one prefix in `networks`
+    /// FRR `network PREFIX route-map NAME` qualifiers. Each entry names
+    /// one prefix in `networks`
     /// and one `route_map` already pushed to `route_maps`. The
     /// render pass emits one `[[bgp.network_route_map]]` table per
     /// entry; the daemon applies the route-map at origination (RFC
@@ -377,14 +377,14 @@ pub(super) struct ConfigOut {
     as_path_lists: Vec<AsPathListRow>,
     community_lists: Vec<CommunityListRow>,
     route_maps: Vec<RouteMapRow>,
-    /// BIRD filters translated into lr filter DSL bodies (D14.1).
+    /// BIRD filters translated into lr filter DSL bodies.
     filters: Vec<FilterRow>,
     /// ROA entries captured from BIRD `roa table` blocks.
     roas: Vec<RoaRow>,
     /// BIRD filters that could not be translated faithfully:
     /// `(bird name, notes)` - rendered as UNMAPPED.
     failed_filters: Vec<(String, Vec<String>)>,
-    /// BIRD `protocol babel` interface blocks (D14.2): the spec plus
+    /// BIRD `protocol babel` interface blocks: the spec plus
     /// the per-interface unmapped notes.
     babel_ifaces: Vec<(BabelInterfaceSpec, Vec<String>)>,
     /// OSPF areas and interfaces captured from BIRD `protocol ospf` or
@@ -634,7 +634,7 @@ fn translate_bird(text: &str) -> ConfigOut {
     // same role in the converted config, so they carry over.
     let mut in_static = false;
     let mut static_depth = 0usize;
-    // D14.1 captures: BIRD top-level `filter` / `function` /
+    // Captures: BIRD top-level `filter` / `function` /
     // `roa table` blocks and `define` constants. Filter attachment is
     // deferred - BIRD lets a filter be defined after the protocol
     // that uses it.
@@ -803,7 +803,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                     continue;
                 }
                 "protocol" if tokens.len() >= 3 && tokens[1] == "babel" => {
-                    // D14.2: `protocol babel NAME { interface ...; }` -
+                    // `protocol babel NAME { interface ...; }` -
                     // per-interface parameter capture (RFC 8966 section A.2).
                     capture = Some(BirdCapture::new(
                         BirdCaptureKind::Babel(Box::default()),
@@ -864,7 +864,7 @@ fn translate_bird(text: &str) -> ConfigOut {
                     Some(n) => Some(n.to_string()),
                     None => {
                         // BIRD accepts an unnamed `protocol bgp { ... }`
-                        // (and `protocol bgp from TEMPLATE { ... }`) and
+                        // and `protocol bgp from TEMPLATE { ... }` and
                         // gives it a generated `bgpN` name. The name is
                         // referenceable - a filter attachment finds the
                         // protocol through it - so the conversion must
@@ -1362,7 +1362,7 @@ fn translate_bird(text: &str) -> ConfigOut {
             }
         }
     }
-    // D14.1: translate the captured filter set, then resolve the
+    // Translate the captured filter set, then resolve the
     // deferred `import|export filter NAME` / `where EXPR` attachments.
     let src = BirdFilterSource {
         defines,
@@ -1565,7 +1565,7 @@ impl BirdCapture {
 
 /// One line inside a `protocol babel` stanza: interface-block
 /// bookkeeping plus the parameter statements that map onto
-/// [`BabelInterfaceSpec`] (D14.2, RFC 8966 section A.2).
+/// [`BabelInterfaceSpec`] (RFC 8966 section A.2).
 fn absorb_babel_line(proto: &mut BabelProtoCapture, line: &str) {
     let trimmed = line.trim();
     let mut tokens = trimmed.split_whitespace();
@@ -1815,7 +1815,7 @@ fn absorb_ospf_line(proto: &mut OspfProtoCapture, line: &str) {
         absorb_ospf_iface_line(proto, trimmed, t0);
         return;
     }
-    // Inside an area block (but not an interface): map area-level
+    // Inside an area block, but not an interface: map area-level
     // statements.
     if proto.area.is_some() {
         absorb_ospf_area_line(proto, trimmed, t0, tokens);
@@ -1872,7 +1872,7 @@ fn absorb_ospf_area_line(
         "stub" => {
             // `stub yes;` / `stub no;` - only the `yes` form flips the
             // kind; BIRD's default is non-stub, so `stub no;` is a
-            // no-op (and stays silent rather than emitting a note).
+            // no-op and stays silent rather than emitting a note.
             if trimmed.contains("yes") {
                 area.kind = Some("stub".to_string());
             }
@@ -2377,7 +2377,7 @@ fn translate_frr(text: &str) -> ConfigOut {
         // inside `router bgp` (between the peer lines and the
         // `address-family` block, between AF blocks, etc.) - those `!`
         // lines do NOT close the BGP stanza. Only `interface` blocks
-        // (and the OSPF `router ospf` stanza in older vtysh output)
+        // and the OSPF `router ospf` stanza in older vtysh output
         // are actually closed by `!`. We therefore clear `iface_ctx`
         // and the OSPF context on `!` (matching the vtysh convention
         // for OSPF) but keep `in_router_bgp` set so a later
@@ -2838,13 +2838,11 @@ fn translate_frr(text: &str) -> ConfigOut {
                 // - locally originated, same as lr's `networks`. The
                 // optional `route-map NAME` qualifier (FRR's per-route
                 // attribute hook on origination, RFC 4271 section 9.1.2.1)
-                // maps onto `[[bgp.network_route_map]]` (issue #92 -
-                // defects.txt L75); the daemon applies the route-map
-                // at origination (set actions rewrite the route
-                // before it enters the Loc-RIB; deny verdict
-                // suppresses origination). When no route-map is named,
-                // the plain prefix joins `networks` (the historical
-                // shape).
+                // maps onto `[[bgp.network_route_map]]`; the daemon
+                // applies the route-map at origination (set actions
+                // rewrite the route before it enters the Loc-RIB; deny
+                // verdict suppresses origination). When no route-map is
+                // named, the plain prefix joins `networks`.
                 out.networks.push(tokens[1].to_string());
                 if let Some(idx) = tokens.iter().position(|t| *t == "route-map") {
                     if let Some(name) = tokens.get(idx + 1) {
@@ -4550,7 +4548,7 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
             asn: Some(row.asn),
         });
     }
-    // BIRD `protocol babel` interface parameters (D14.2).
+    // BIRD `protocol babel` interface parameters.
     for (spec, spec_notes) in &out.babel_ifaces {
         cfg.babel_interfaces.push(spec.clone());
         for n in spec_notes {
@@ -4602,10 +4600,9 @@ fn to_daemon_config(out: &ConfigOut) -> Result<(DaemonConfig, Vec<String>), Stri
     }
     // FRR `aggregate-address ... [summary-only] [as-set]` (RFC 4271
     // section 9.2.2.2) and `network PREFIX route-map NAME` (RFC 4271
-    // section 9.1.2.1 - issue #92, defects.txt L75): the parse side already
-    // built the daemon's own spec shapes - clone them across. The
-    // route-map name is resolved by the daemon's finalize step
-    // (fail-closed on typos).
+    // section 9.1.2.1): the parse side already built the daemon's own
+    // spec shapes - clone them across. The route-map name is resolved
+    // by the daemon's finalize step (fail-closed on typos).
     for agg in &out.aggregates {
         cfg.aggregates.push(agg.clone());
     }

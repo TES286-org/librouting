@@ -1,6 +1,6 @@
 // Package librouting tests for the auto-generated wrappers in generated.go.
 //
-// The previous round of the FFI bindings parity work (issue #92) added a
+// The previous round of the FFI bindings parity work added a
 // mechanical auto-gen layer covering every `lr_*` C ABI entry point that
 // did not already have a hand-written Go wrapper. The auto-gen layer had
 // no test coverage of its own - this file closes that gap.

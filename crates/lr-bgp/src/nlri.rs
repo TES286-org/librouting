@@ -84,8 +84,8 @@ mod tests {
 
     /// RFC 4271 section 4.3: a prefix-length above 32 has no IPv4
     /// representation. The fixed `[u8; 4]` address buffer cannot satisfy
-    /// `n = ceil(prefix_len / 8)` - the previous encoder sliced into it and
-    /// panicked (verified on the pre-fix code, debug and release alike).
+    /// `n = ceil(prefix_len / 8)`, so the encoder must return an error
+    /// instead of slicing past the buffer.
     #[test]
     fn encode_rejects_prefix_length_above_32() {
         let res = encode_ipv4_nlri(&[Prefix::new_v4([10, 0, 0, 0], 33)]);

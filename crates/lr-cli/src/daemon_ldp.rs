@@ -517,10 +517,7 @@ fn reload_ldp_binds(
     // uses, so a `--config-dialect bird` daemon re-parses through
     // the BIRD path. No stamped dialect means detection, exactly
     // like a startup without `--config-dialect` - the same contract
-    // the BGP/Babel and supervisor reloads follow. (This arm once
-    // forced the TOML dialect; with TOML removed it would answer
-    // every unstamped reload with the migration error instead of
-    // reloading.)
+    // the BGP/Babel and supervisor reloads follow.
     let forced = match dialect {
         Some(name) => match crate::compat::Dialect::from_flag(name) {
             Ok(d) => Some(d),
@@ -1791,10 +1788,10 @@ fn bind_ldp_udp(port: u16, interfaces: &[LdpInterface]) -> std::io::Result<(Sock
 /// (`nbr_gtsm_enabled` returns true for AF_INET6), dropping session
 /// TCP packets that arrive with a hop limit below 255. Every TCP
 /// socket riding an IPv6 LDP session therefore sends with hop limit
-/// 255: the listener (so the SYN-ACK passes the peer's check), the
-/// accepted sockets (SYN-ACK options are not inherited), and active
-/// connects. The peer's SYN-ACK similarly arrives at 255 only if it
-/// does the same.
+/// 255: the listener so the SYN-ACK passes the peer's check, the
+/// accepted sockets because SYN-ACK options are not inherited, and
+/// active connects. The peer's SYN-ACK similarly arrives at 255 only
+/// if it does the same.
 ///
 /// The receive-side min-TTL filter (`IPV6_MINHOPCOUNT = 255`) is the
 /// listener's job and is armed separately by `arm_listener_gtsm`
@@ -1931,7 +1928,7 @@ impl LdpDaemon {
     /// produced are serviced without a sleep in between.
     fn pump(&mut self, now_ms: u64, now: Instant, registry: &Registry) {
         // SIGHUP-driven reload: dispatch_signals already ran the
-        // reload closure (which pushed [`RebindOp`]s to the queue)
+        // reload closure, which pushed [`RebindOp`]s to the queue,
         // before pump() was called. Drain the queue first so the
         // engine + kernel mirror reflect the freshly-reloaded binds
         // before any packet processing sees them - a session that
@@ -2027,15 +2024,15 @@ impl LdpDaemon {
                     {
                         // A label change for an existing FEC reaches
                         // us as Withdraw + Advertise, so the prior
-                        // tail install (under the old label) was
+                        // tail install under the old label was
                         // already uninstalled by the matching
-                        // RebindOp::Withdraw. A pure add (new FEC)
-                        // installs a fresh tail here; a label-change
-                        // (the `Occupied` arm of the entry) records
-                        // the new label so a future withdraw
-                        // uninstalls the right one. The kernel route
-                        // is already in place under the new label
-                        // (the Withdraw arm deleted the old one).
+                        // RebindOp::Withdraw. A pure add, a new FEC,
+                        // installs a fresh tail here; in the Occupied
+                        // arm a label change records the new label so
+                        // a future withdraw uninstalls the right one.
+                        // The kernel route is already in place under
+                        // the new label because the Withdraw arm
+                        // deleted the old one.
                         match self.tails.entry(prefix) {
                             std::collections::hash_map::Entry::Occupied(mut e) => {
                                 e.insert(label);
@@ -2311,7 +2308,7 @@ impl LdpDaemon {
     /// Originate link Hellos on every interface whose hold-time third
     /// has elapsed (section 3.5.2.1). Each interface's Hello is transmitted
     /// with the interface as the multicast egress so the source address
-    /// (and thus the adjacency) is per-link; TTL 1 keeps the discovery
+    /// and therefore the adjacency is per-link; TTL 1 keeps the discovery
     /// datagram link-local. A dual-stack interface originates both
     /// families (RFC 7552 section 5: "the LSR MUST periodically transmit both
     /// IPv6 and IPv4 LDP Link Hellos ... using the same LDP
@@ -2319,7 +2316,7 @@ impl LdpDaemon {
     fn pump_link_hellos(&mut self, now_ms: u64) {
         // section 3.5.2: a 0 hold-time proposal selects the 15 s link
         // default; the cadence follows the effective hold time, not
-        // the raw 0 (which would schedule a Hello every millisecond).
+        // the raw 0, which would schedule a Hello every millisecond.
         // The daemon config validation rejects 0 hold times, so this
         // is defense-in-depth for embedder-built engine configs.
         let hold_secs = match self.engine.config().link_hello_hold {

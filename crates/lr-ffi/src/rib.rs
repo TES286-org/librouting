@@ -2,7 +2,7 @@
 //!
 //! Mirrors the public Rust API of `lr_rib::{LocRib, AdjRibIn, AdjRibOut,
 //! RibMux, RouteSelector, RibDiff}` so an embedder can build, populate
-//! and inspect a Loc-RIB (and the Adj-RIBs around it) without going
+//! and inspect a Loc-RIB and the Adj-RIBs around it without going
 //! through the daemon's `DefaultRouter`. This is the foundation for
 //! embedders that want to bring their own protocol plumbing (e.g. a
 //! custom BGP daemon that wires `BgpPeer` to its own Adj-RIB-In and a
@@ -2293,9 +2293,9 @@ mod tests {
         let rib = lr_loc_rib_new();
         let key = build_key_v4([203, 0, 113, 0], 24);
         // A NULL entry mid-array must abort without consuming any
-        // handle: r1 stays owned by the caller (freeing it below is
-        // the regression - the old clone-and-keep shape leaked it
-        // while the documented contract said consumed).
+        // handle: r1 stays owned by the caller (freeing it below proves
+        // the documented contract, rather than a clone-and-keep shape
+        // that leaks it).
         let r1 = build_route_with_metric([203, 0, 113, 0], 24, 100);
         let routes = [r1, std::ptr::null_mut()];
         let rc = unsafe { lr_loc_rib_install_set(rib, &key, routes.as_ptr(), routes.len()) };

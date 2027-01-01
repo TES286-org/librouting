@@ -180,9 +180,7 @@ mod babel_router_id_tests {
     /// The configured router-id wins regardless of the transport
     /// family - a v6 link-local transport (the Babel default on
     /// Ethernet) still advertises the operator's chosen router-id,
-    /// not a random EUI-64. This is the bug that produced the
-    /// `7f:a2:de:dc:29:86:fb:75` random id on the BIRD peer's
-    /// `show babel routes` output.
+    /// not a random EUI-64.
     #[test]
     fn configured_router_id_overrides_v6_random_fallback() {
         let ll = std::net::IpAddr::V6("fe80::1".parse().unwrap());
@@ -259,8 +257,8 @@ mod babel_router_id_tests {
         let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
         assert_eq!(iface.router_id, [0, 0, 0, 0, 172, 23, 10, 102]);
         // Without a configured router-id, the manual path keeps the
-        // historical per-boot nonce - no regression for embedders
-        // that ship without `--router-id`.
+        // per-boot nonce - compatibility for embedders that ship
+        // without `--router-id`.
         cfg.router_id = String::new();
         let iface = babel_iface_manual(&cfg, "127.0.0.1", boot()).unwrap();
         assert_eq!(iface.router_id, [127, 0, 0, 1, 0x55, 0x66, 0x77, 0x88]);
@@ -308,8 +306,8 @@ mod babel_router_id_tests {
 
     /// The manual-path interface built from a loopback address (which
     /// resolves to `lo`/`lo0` on every Unix) carries the `manual`
-    /// marker and now resolves `check_link: true` from the device -
-    /// issue #39's BIRD `check link` parity. The startup logger relies
+    /// marker and resolves `check_link: true` from the device, matching
+    /// BIRD `check link` parity. The startup logger relies
     /// on `manual` (not `name.is_empty()`) to keep the single-socket
     /// log line, so the two assertions together pin both halves of the
     /// fix.
@@ -419,9 +417,8 @@ mod peer_local_address_tests {
     /// `router-id` is the next-best source IP for outbound BGP - it
     /// is a real IPv4 on the host (BGP requires it as the
     /// BGP-IDENTIFIER) and sourcing from it makes the peer's
-    /// source-IP match succeed. This is the regression that produced
-    /// the `peer closed connection` loop on Windows when the kernel
-    /// picked a different interface's source IP.
+    /// source-IP match succeed instead of the kernel picking another
+    /// interface's source IP.
     #[test]
     fn router_id_is_default_source_when_local_address_unset() {
         let mut cfg = DaemonConfig::with_defaults();
@@ -880,9 +877,9 @@ mod kernel_mirror_tests {
 
     /// A blackhole static route (next_hop = None, protocol = Static)
     /// reaches the kernel via `add_blackhole_route` - not via
-    /// `add_route(None, ...)`. Pre-fix this test would fail because the
-    /// daemon's KernelMirror::apply had no blackhole path and skipped
-    /// every None-next-hop route (silently dropping the static discard).
+    /// `add_route(None, ...)`: the daemon's KernelMirror::apply must have
+    /// a blackhole path instead of skipping every None-next-hop route
+    /// (which would silently drop the static discard).
     #[test]
     fn blackhole_static_routes_use_add_blackhole_route() {
         let operations: Arc<Mutex<Vec<Operation>>> = Arc::new(Mutex::new(Vec::new()));
@@ -909,9 +906,9 @@ mod kernel_mirror_tests {
 
     /// A connected route (next_hop = None, protocol = Connected) must
     /// NOT reach the kernel - the kernel already has it from the
-    /// interface assignment. Pre-fix this test would fail because the
-    /// daemon installed every None-next-hop route as blackhole,
-    /// breaking OSPF HELLO reception on the interface's own prefix.
+    /// interface assignment; installing every None-next-hop route as
+    /// blackhole would break OSPF HELLO reception on the interface's
+    /// own prefix.
     #[test]
     fn connected_routes_with_none_next_hop_are_skipped() {
         let operations: Arc<Mutex<Vec<Operation>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1059,10 +1056,9 @@ mod kernel_mirror_tests {
     /// NextHop TLV value) was resolved by the kernel's longest-prefix
     /// against an APIPA 169.254.0.0/16 connected route on an
     /// unrelated adapter, so every learned route egressed the wrong
-    /// interface and the BGP sessions above them never connected.
-    /// Pre-fix the mirror only consulted the registry for link-local
-    /// v6 gateways and passed `oif 0` for v4, deferring to the very
-    /// resolution that was wrong.
+    /// interface and the BGP sessions above them never connected. The
+    /// mirror must consult the registry for v4 gateways too instead of
+    /// passing `oif 0` and deferring to that wrong resolution.
     #[test]
     fn registered_v4_nexthop_pins_the_egress_interface() {
         let operations: Arc<Mutex<Vec<Operation>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1557,14 +1553,14 @@ mod babel_retraction_tests {
     const ORIGIN: [u8; 8] = [8, 8, 8, 8, 0, 0, 0, 1];
     const PFX: [u8; 3] = [10, 99, 1];
 
-    /// RFC 8966 section 3.5.5 wire regression (the babel_multihop.sh e2e
-    /// failure): when the session a claim was learned on goes down, the
+    /// RFC 8966 section 3.5.5 wire contract (the babel_multihop.sh e2e
+    /// shape): when the session a claim was learned on goes down, the
     /// NEXT announcement on the other interfaces must carry the
-    /// infinity-metric retraction immediately - not defer it. The
-    /// carriage gate used to share `want_v4`/`want_v6` with fresh
-    /// announcements; those collapse to false the moment the family's
-    /// last route vanishes, so the retraction was silently dropped and
-    /// peers held the stale route until its hold time lapsed.
+    /// infinity-metric retraction immediately. The carriage gate must
+    /// not share `want_v4`/`want_v6` with fresh announcements, since
+    /// those collapse to false the moment the family's last route
+    /// vanishes and would drop the retraction, leaving peers with the
+    /// stale route until its hold time lapses.
     #[test]
     fn link_down_flush_retracts_the_lost_claim_on_the_wire() {
         let mut r = DefaultRouter::new();
@@ -1655,9 +1651,9 @@ mod babel_retraction_tests {
     /// A v6-only transport with `extended_next_hop` advertises an IPv4
     /// destination as an AE 4 Update. The NextHop TLV must be the v6
     /// one even when the announcement contains no IPv6 destination at
-    /// all: `need_v6_nh` used to be gated on `v6_ok`, so this exact
-    /// production shape emitted an AE 4 Update with no NextHop and BIRD
-    /// aborted the datagram ("Update must have next hop").
+    /// all: `need_v6_nh` must not be gated on `v6_ok`, or an AE 4
+    /// Update with no NextHop makes BIRD abort the datagram ("Update
+    /// must have next hop").
     #[test]
     fn ae4_ipv4_over_v6_carries_a_v6_next_hop() {
         let mut r = DefaultRouter::new();
@@ -1845,9 +1841,9 @@ mod babel_rtt_send_tests {
     /// WouldBlock, so a blocking socket parks the whole Babel loop inside
     /// `recv_from` on its first readable event - starving every other
     /// interface and every timer until another datagram lands on that one
-    /// socket. The startup path used to flip the sockets after resolving,
-    /// which left the reload-added units (the same builder, registered
-    /// without the flip) blocking.
+    /// socket. Flipping the sockets after resolving would leave
+    /// reload-added units (the same builder, registered without the
+    /// flip) blocking.
     #[test]
     fn interface_sockets_are_non_blocking_from_birth() {
         // The probe runs on its own thread with a deadline: a regression
@@ -2090,7 +2086,7 @@ mod route_reflector_wiring_tests {
             ..PeerSpec::default()
         };
         // The unset default is 0 - the posture FRR ships and BIRD's
-        // only option (it has no MRAI); the RFC's 30 s / 5 s are
+        // only option, since it has no MRAI. The RFC's 30 s / 5 s are
         // suggestions neither reference implements as a default.
         let mut g = DaemonConfig::with_defaults();
         g.local_as = 64512;
@@ -2430,9 +2426,8 @@ mod damping_reload_toggle_tests {
     /// An invalid `[damping]` block on an off->on reload must not
     /// half-apply the reload: damping stays off with a report line,
     /// and the sections after the damping block (the peer-health
-    /// rollout re-sync) still run. The old code returned from the
-    /// whole reload out of the damping arm, skipping everything
-    /// below it.
+    /// rollout re-sync) still run rather than returning from the whole
+    /// reload out of the damping arm.
     #[test]
     fn reload_invalid_damping_still_applies_the_rest() {
         let _logger_guard = crate::daemon_logger::LOGGER_TEST_GUARD
@@ -2614,7 +2609,7 @@ mod damping_reload_toggle_tests {
             controller.enabled.load(Ordering::Relaxed),
             "enabled flag must stay true after on->on reload"
         );
-        // The old decay_stop is now true (the old ticker exits).
+        // The old decay_stop is now true; the old ticker exits.
         assert!(
             original_decay_stop.load(Ordering::Relaxed),
             "old decay_stop must be true after on->on reload (old ticker exits)"
@@ -2849,7 +2844,7 @@ mod damping_reload_toggle_tests {
         }
 
         // A route for the suppressed prefix is dropped by the
-        // damping hook (FoM >= suppress_threshold -> Drop verdict).
+        // damping hook, where FoM >= suppress_threshold gives a Drop verdict.
         let mut route = lr_core::rib::Route {
             key: lr_core::rib::RouteKey::new(prefix, lr_core::nlri::NlriFamily::IPV4_UNICAST),
             origin: lr_core::rib::RouteOrigin { proto: 0, peer: 1 },
@@ -3082,7 +3077,7 @@ mod event_bus_wiring_tests {
     }
 }
 
-/// The reload gate (issue #101): a reload plans against a snapshot of
+/// The reload gate: a reload plans against a snapshot of
 /// the live state before applying the plan to that state, so two
 /// overlapping reloads would apply one reload's plan to a registry the
 /// other had already reordered. Both reload entry paths - SIGHUP on
@@ -3650,14 +3645,11 @@ mod babel_reload_tests {
 
 /// The decay ticker's RFC 2439 section 4.8.7 reuse step: a reactivated
 /// prefix's held announcement must actually come back through the
-/// import chain. `spawn_damping_decay_thread` used to hold the
-/// damping table's `MutexGuard` across `reimport_damped` - the
-/// re-import re-enters `DampingImportHook::on_import`, which takes
-/// the same non-reentrant lock, so the ticker self-deadlocked while
-/// it also held the router write lock (freezing the whole daemon
-/// with it - caught live by tests/interop/damping_frr.sh as "the
-/// decay ticker never reactivated the prefix"). These tests pin the
-/// wiring without FRR: suppress a prefix, hold the announcement,
+/// import chain. Holding the damping table's `MutexGuard` across
+/// `reimport_damped` would deadlock: the re-import re-enters
+/// `DampingImportHook::on_import`, which takes the same non-reentrant
+/// lock, while the ticker also holds the router write lock. These tests
+/// pin the wiring without FRR: suppress a prefix, hold the announcement,
 /// spawn the daemon's real decay ticker, and require the route back
 /// in the Loc-RIB within a bounded window - a deadlock fails the
 /// test instead of hanging it.
@@ -3861,9 +3853,8 @@ mod inbound_peer_match_tests {
 
     /// `transport_ip` must accept a bare IPv6 literal (the last colon is
     /// part of the address, not a port separator) and ignore a `%zone`
-    /// suffix. Pre-fix both forms returned `None`, so `expected_peer_ip`
-    /// skipped the peer and every inbound link-local was rejected with
-    /// "no configured peer matches".
+    /// suffix; otherwise `expected_peer_ip` skips the peer and every
+    /// inbound link-local is rejected with "no configured peer matches".
     #[test]
     fn transport_ip_parses_bare_and_scoped_ipv6() {
         let expected = "fe80::1".parse::<IpAddr>().unwrap();
@@ -3907,8 +3898,8 @@ mod inbound_peer_match_tests {
 
     /// A dual-stack IPv6 listener reports IPv4 endpoints in the
     /// IPv4-mapped form; the canonicalized source must match a peer
-    /// configured as the plain IPv4 address. Pre-fix the mapped source
-    /// matched nothing and the gate refused the connection.
+    /// configured as the plain IPv4 address, or the gate refuses the
+    /// connection.
     #[test]
     fn mapped_ipv4_source_matches_plain_ipv4_peer() {
         let entries = vec![entry(Some("192.0.2.7:179"), None)];
@@ -4532,8 +4523,8 @@ mod engine_daemon_level_resync_tests {
 
     /// A live table plus a fresh config that re-tunes a window or
     /// budget knob: the receipt names the restart the table's
-    /// contract promises (issue #99 section Rollout: online parameters stay
-    /// stable during comparison windows), and the live tuning is
+    /// contract promises ("online parameters stay stable during
+    /// comparison windows"), and the live tuning is
     /// verifiably untouched. An unchanged tuning with a rolled-out
     /// table stays quiet.
     #[test]
@@ -4823,8 +4814,7 @@ mod mrt_feed_reload_receipt_tests {
 /// The `[shutdown]` block's reload receipt: the drain controller and
 /// its front-of-chain import gate are a startup-only install, so a
 /// changed block reports the restart instead of applying nothing in
-/// silence (the "no network changes" reload the block used to
-/// produce).
+/// silence with a "no network changes" reload.
 mod shutdown_reload_receipt_tests {
     use super::*;
 

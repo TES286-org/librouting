@@ -4,15 +4,14 @@
 # prefix-compression state, so a compressed AE 2 Update that follows
 # installs nothing (RFC 8966 section 4.5.2 / section 4.1.4).
 #
-# Root cause: the receiver parsed and silently dropped the skipped-AE
-# Update, but not before its Prefix flag had saved the Update's octets
-# into the v6 default-prefix slot. A packet pairing [skipped AE,
-# Prefix flag, prefix X] with [AE 2, Omitted > 0] then expanded the
-# second Update against X and installed a route for a prefix the peer
-# never announced - X's leading octets glued onto the compressed
-# Update's in-band octets. BIRD answers PARSE_IGNORE for both shapes
-# and babeld's default-prefix switch has no AE 3 case, so neither
-# reference lets one encoding's state leak into another's.
+# A skipped-AE Update must not seed the v6 prefix-compression state,
+# even though the Update itself is dropped. A packet pairing [skipped
+# AE, Prefix flag, prefix X] with [AE 2, Omitted > 0] would otherwise
+# expand the second Update against X and install a route for a prefix
+# the peer never announced - X's leading octets glued onto the
+# compressed Update's in-band octets. BIRD answers PARSE_IGNORE for
+# both shapes and babeld's default-prefix switch has no AE 3 case, so
+# neither reference lets one encoding's state leak into another's.
 #
 # Topology (one lr-daemon, one crafted neighbour on the loopback):
 #   - the daemon listens on fd00:286:11e:6::1 (v6, the family the

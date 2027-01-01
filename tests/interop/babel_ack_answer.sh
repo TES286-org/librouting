@@ -2,11 +2,10 @@
 # Babel end-to-end: an Acknowledgment Request is answered (RFC 8966
 # section 3.3 / section 4.6.3).
 #
-# Root cause: the router's Babel TLV dispatch had no arm for the
-# AckReq TLV, so a peer that asked for an acknowledgment never got
-# one - RFC 8966 section 3.3 makes answering a MUST ("every Babel speaker
-# MUST be able to reply to such a request"), and the peer assumes the
-# packet was lost once its interval elapses.
+# RFC 8966 section 3.3 makes answering a MUST ("every Babel speaker
+# MUST be able to reply to such a request"); a peer assumes the
+# packet was lost once its interval elapses. The router must answer
+# the AckReq TLV rather than ignore it.
 #
 # Stimulus: one lr-daemon on the loopback; a neighbour socket bound
 # to a second loopback address (same port - acknowledgments go to the

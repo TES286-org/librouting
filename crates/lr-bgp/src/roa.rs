@@ -155,7 +155,7 @@ pub struct RoaTable {
 impl PartialEq for RoaTable {
     /// Two tables are equal when their canonical entry lists match.
     /// The trie index is a pure function of the entries and is not
-    /// consulted (it exists only to accelerate `validate`).
+    /// consulted; it exists only to accelerate `validate`.
     fn eq(&self, other: &Self) -> bool {
         self.entries == other.entries
     }

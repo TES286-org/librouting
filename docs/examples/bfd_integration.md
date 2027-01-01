@@ -80,7 +80,7 @@ uses UDP 3784 (RFC 5881); multihop uses 4784 (RFC 5883).
 
 ## Verify
 
-Startup confirms the timing that was actually configured:
+Startup confirms the timing that was configured:
 
 ```text
 daemon: bfd: 1 session(s), min tx 100 ms, min rx 100 ms, multiplier 3

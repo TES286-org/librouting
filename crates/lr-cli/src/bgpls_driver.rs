@@ -12,9 +12,9 @@ use lr_router::DefaultRouter;
 
 use crate::Component;
 
-/// BGP-LS projection driver (issue #60 daemon wiring + End.X
-/// follow-up, plus the Egress Peer Engineering follow-up that
-/// projects the daemon's BGP peer sessions). Owned by the ticker
+/// BGP-LS projection driver (OSPF topology and End.X plus the Egress
+/// Peer Engineering projection of the daemon's BGP peer sessions).
+/// Owned by the ticker
 /// thread; one pass per 50 ms tick polls each configured OSPF area's
 /// `topology_version` against the cached value and, on change, runs
 /// [`DefaultRouter::bgpls_republish`] to push an incremental

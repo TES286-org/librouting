@@ -464,8 +464,8 @@ pub unsafe extern "C" fn lr_damping_table_decay_all(
 }
 
 /// Forget a prefix entirely (e.g. after operator's manual reset).
-/// Returns 1 when the prefix was present (and is now removed), 0 when
-/// it was not in the table.
+/// Returns 1 when the prefix was present, 0 when it was not in the
+/// table.
 ///
 /// # Safety
 /// See [`lr_damping_table_on_withdraw`].
@@ -624,10 +624,11 @@ mod tests {
             // A flap is the reachable -> unreachable transition, so
             // each withdraw is paired with a re-announce (section 4.8.3
             // costs nothing; section 5 lands no penalty on the announce).
-            // First flap: FoM = 1000 (below suppress_threshold = 2000).
+            // First flap: FoM = 1000, below suppress_threshold = 2000.
             assert_eq!(lr_damping_table_on_withdraw(t, &raw const p, 0), 0);
             assert_eq!(lr_damping_table_on_announce(t, &raw const p, 0), 0);
-            // Second flap: FoM = 2000 (>= suppress_threshold -> suppress).
+            // Second flap: FoM = 2000, at or above suppress_threshold
+            // -> suppress.
             assert_eq!(lr_damping_table_on_withdraw(t, &raw const p, 0), 1);
             assert_eq!(lr_damping_table_on_announce(t, &raw const p, 0), 1);
             // Third flap: still suppressed (FoM capped at upper_limit).

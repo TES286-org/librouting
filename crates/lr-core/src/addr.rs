@@ -784,9 +784,9 @@ mod tests {
     }
 
     /// A leading '+' must not be accepted as a prefix length - the
-    /// same rejection the IPv4 octet and IPv6 hextet parsers apply
-    /// (`Prefix::from_str` used to let Rust's integer parse accept
-    /// "+8" where every other component of the grammar refuses it).
+    /// same rejection the IPv4 octet and IPv6 hextet parsers apply:
+    /// Rust's integer parse would accept "+8" where every other
+    /// component of the grammar refuses it.
     #[test]
     fn prefix_rejects_plus_prefix_length() {
         assert!("10.0.0.0/+8".parse::<Prefix>().is_err());
@@ -849,13 +849,12 @@ mod tests {
         );
     }
 
-    /// Regression for a bug discovered by the `prefix_network_is_contained`
-    /// proptest in `lr-policy/tests/proptest.rs`. The IPv6 path of
-    /// `Prefix::network` zeroed byte `full_bytes` *before* applying
-    /// the partial-byte mask, so the mask operated on `0x00` and the
-    /// partial-byte network bits were dropped. For `/31`, byte 3's
-    /// low bit is the only host bit; bytes 0..3 and the high 7 bits
-    /// of byte 3 must be preserved.
+    /// A proptest for `prefix_network_is_contained` exercises this. The
+    /// IPv6 path of `Prefix::network` must apply the partial-byte mask
+    /// before zeroing byte `full_bytes`; zeroing first makes the mask
+    /// operate on `0x00` and drops the partial-byte network bits. For
+    /// `/31`, byte 3's low bit is the only host bit; bytes 0..3 and the
+    /// high 7 bits of byte 3 must be preserved.
     #[test]
     fn network_v6_preserves_partial_byte_bits() {
         // 0:2:: = bytes [00 00 00 02 00 00 ...]. For /31, byte 3

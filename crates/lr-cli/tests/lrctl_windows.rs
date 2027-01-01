@@ -1,6 +1,4 @@
-//! Windows end-to-end test for `lrctl` <-> `lr-daemon` over a named pipe
-//! (issue #43: the runtime API was inconsistent across the CLI binaries -
-//! `lr-daemon` listened on a named pipe, `lrctl` had no client transport).
+//! Windows end-to-end test for `lrctl` <-> `lr-daemon` over a named pipe.
 //!
 //! Mirrors `tests/lrctl.rs`'s shape: spawn the real `lr-daemon` binary
 //! with `--api-socket`, wait for the "runtime API on" marker, then run
@@ -227,10 +225,7 @@ fn lrctl_shutdown_with_retry(pipe: &str) -> (bool, String, String) {
 }
 
 /// `lrctl status` round-trips through the daemon's named pipe and
-/// returns the daemon's `status` reply verbatim. This is the core
-/// regression for issue #43: before the Windows named-pipe transport
-/// landed, `lrctl` refused with "runtime API requires Unix domain
-/// sockets (not supported here)".
+/// returns the daemon's `status` reply verbatim.
 #[test]
 fn lrctl_status_round_trips_over_named_pipe() {
     let pipe = unique_pipe("status");
@@ -431,9 +426,8 @@ fn lrctl_sessions_lists_configured_session() {
 /// A Unix-style `--api-socket` path (the `templates/daemon.lr`
 /// default `/run/lr-daemon.api`) is normalized to a valid pipe name by
 /// both the daemon and `lrctl`, so the same config string works on
-/// every platform. This is the cross-platform-config regression: an
-/// operator who copies the Unix default to Windows must not need to
-/// edit it.
+/// every platform and an operator copying the Unix default to Windows
+/// need not edit it.
 #[test]
 fn unix_style_socket_path_works_on_windows() {
     // Use a bare name (no `\\.\pipe\` prefix, no directory) so the

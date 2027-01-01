@@ -148,7 +148,7 @@ pub enum AttrType {
     /// 244-254 unassigned range that the Exchange plane
     /// rides on for its wire attribute (type 251).
     LrMplsLabelStack = 255,
-    /// librouting-private exchange-plane record store (W6.3 prototype,
+    /// librouting-private exchange-plane record store (prototype,
     /// feature `exchange-plane`). Carries the last received exchange-plane
     /// record set for a route through the Loc-RIB so egress can forward
     /// the provenance chain (re-signed) and the router can expose the
@@ -199,7 +199,7 @@ pub enum AttrType {
     ///
     /// 252 is an internal-only code point: it never appears on the
     /// wire (the codec strips it at encode) and it deliberately
-    /// avoids the 244-254 unassigned range that the W6.3
+    /// avoids the 244-254 unassigned range that the
     /// exchange-plane prototype rides on for its wire attribute
     /// (type 251).
     ///
@@ -264,7 +264,7 @@ pub enum AttrType {
     /// Unknown attribute code. The explicit discriminant keeps the
     /// data-carrying variant out of the unit-like variants' implicit
     /// numbering (the six private tags above sit at
-    /// 249/250/252/253/254/255 - code point 251 is the W6.3
+    /// 249/250/252/253/254/255 - code point 251 is the
     /// exchange-plane wire attribute, not a private `AttrType`
     /// variant).
     /// librouting-private IGP metric to NEXT_HOP (RFC 4271 section 9.1.2.2
@@ -283,7 +283,7 @@ pub enum AttrType {
     ///
     /// 246 is an internal-only code point: it never appears on the
     /// wire (the codec strips it at encode) and it deliberately
-    /// avoids the 244-254 unassigned range that the W6.3
+    /// avoids the 244-254 unassigned range that the
     /// exchange-plane prototype rides on for its wire attribute
     /// (type 251).
     ///
@@ -312,7 +312,7 @@ pub enum AttrType {
     ///
     /// 245 is an internal-only code point: it never appears on the
     /// wire (the codec strips it at encode) and it deliberately
-    /// avoids the 244-254 unassigned range that the W6.3
+    /// avoids the 244-254 unassigned range that the
     /// exchange-plane prototype rides on for its wire attribute
     /// (type 251).
     ///
@@ -834,7 +834,7 @@ impl PathAttributes {
 
     /// Read back the MPLS label stack previously attached with
     /// [`Self::set_label_stack`]. Returns `None` when the route carries no
-    /// label stack (i.e. it is not a BGP-LU route).
+    /// label stack, meaning it is not a BGP-LU route.
     #[cfg(feature = "labeled_unicast")]
     pub fn label_stack(&self) -> Option<lr_mpls::LabelStack> {
         let a = self.get(AttrType::LrMplsLabelStack)?;

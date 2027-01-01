@@ -1,4 +1,4 @@
-//! Fuzz target: filter DSL parser (ROADMAP-v3 D6.4).
+//! Fuzz target: filter DSL parser.
 //!
 //! The filter DSL is fed operator-authored configuration strings
 //! -- both the `[[filter]]` TOML table body and the `lrctl filter
@@ -10,8 +10,8 @@
 //! The contract is: `compile(name, body)` returns `Ok(Filter)`
 //! or `Err(ParseError)` for **any** input - never panics, never
 //! aborts. The lexer is hand-rolled (no regex dependency), so
-//! this target is the regression catch for off-by-one errors in
-//! the lexer / Pratt parser state machines.
+//! this target catches off-by-one errors in the lexer / Pratt parser
+//! state machines.
 //!
 //! Run locally:
 //!

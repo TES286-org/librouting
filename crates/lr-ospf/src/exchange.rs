@@ -137,10 +137,9 @@ pub struct ExchangeStep {
     /// Neighbor-FSM actions produced while processing this step (RFC 2328
     /// section 10.1 - the FSM emits `Action::EmitEvent(Event::PeerStateChange
     /// { .. })` on every transition, plus `Action::EmitEvent(Event::Log
-    /// (..))` on restart / mismatch paths). The exchange driver used to
-    /// discard these with `let _ = neighbor.step(..)`; the caller now
-    /// drains them into its own event queue so OSPF neighbor state
-    /// transitions are observable to the embedder (the daemon's
+    /// (..))` on restart / mismatch paths). The caller drains them into
+    /// its own event queue so OSPF neighbor state transitions are
+    /// observable to the embedder (the daemon's
     /// `RouterEvent::PeerStateChange` channel) - matching the BGP
     /// peer-state surface.
     pub actions: Vec<Action>,
@@ -232,8 +231,8 @@ pub struct DbExchange {
 impl DbExchange {
     /// Create the driver. `iface_mtu` is clamped to at least
     /// [`DD_OVERHEAD_V2`] so the DBD/LSU paging arithmetic
-    /// (`iface_mtu - DD_OVERHEAD_V2`) can never underflow for tiny MTUs
-    /// (audit E1). Equivalent to
+    /// (`iface_mtu - DD_OVERHEAD_V2`) can never underflow for tiny MTUs.
+    /// Equivalent to
     /// [`DbExchange::with_version`]`(rid, area, mtu, OspfVersion::V2)`.
     pub fn new(router_id: u32, area_id: u32, iface_mtu: u16) -> Self {
         Self::with_version(router_id, area_id, iface_mtu, OspfVersion::V2)

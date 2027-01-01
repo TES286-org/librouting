@@ -233,7 +233,7 @@ pub unsafe extern "C" fn lr_attributes_get_u8(a: lr_attributes_t, tag: u8) -> u8
 }
 
 /// Remove one attribute by tag. Returns 1 when the attribute was
-/// present (and is now removed), 0 when it was not in the set.
+/// present, 0 when it was not in the set.
 ///
 /// # Safety
 /// `a` must be a valid handle.

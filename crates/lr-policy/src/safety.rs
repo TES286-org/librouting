@@ -18,10 +18,9 @@ use lr_core::rib::Route;
 /// Knobs that toggle individual safety checks. All default to `true`
 /// unless noted. The granular controls (`enabled`, `as_loop_exceptions`,
 /// `martian_exceptions`, `reject_martian_v4`, `reject_martian_v6`)
-/// implement the partial-deactivation and per-rule-exception surfaces
-/// asked for in issue #46: an operator can turn the whole net off, can
-/// exempt specific ASes from the loop check, and can exempt specific
-/// prefixes from the martian check or split the martian check by AFI.
+/// let an operator turn the whole net off, exempt specific ASes from
+/// the loop check, and exempt specific prefixes from the martian check
+/// or split the martian check by AFI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SafetyConfig {
     /// Global kill switch. When `false`, [`SafetyNet::check`] returns
@@ -194,7 +193,7 @@ impl SafetyNet {
         }
     }
 
-    /// Add an address owned by the local router (so we reject NEXT_HOP = me).
+    /// Add an address owned by the local router so we reject NEXT_HOP = me.
     pub fn with_local_addr(mut self, addr: IpAddr) -> Self {
         self.local_addrs.push(addr);
         self
@@ -228,10 +227,8 @@ impl SafetyNet {
         }
         // AS_PATH checks (BGP-specific - handled by the caller decoding AS_PATH
         // into the route's `attributes` field). The stored path is
-        // decoded once and shared by every gate below: the length
-        // gates and the loop counter previously decoded the same
-        // attribute twice, a second full walk of the same bytes on
-        // every eBGP route.
+        // decoded once and shared by every gate below instead of
+        // walking the same bytes twice on every eBGP route.
         if let Some(path) = self.stored_as_path(route) {
             let as_path_len = path.length();
             if self.cfg.reject_oversized_as_path && as_path_len > self.cfg.max_as_path_length {

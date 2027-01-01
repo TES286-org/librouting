@@ -124,7 +124,7 @@ fn roundtrip(dsl: &str) {
 /// CRLF under the default `core.autocrlf=true` - so a string compare
 /// of the converter's LF output against the file read from disk would
 /// fail on every case even though the line content is identical.
-/// Normalising both sides (and on regen) makes the gate
+/// Normalising both sides, including on regen, makes the gate
 /// platform-independent without depending on a per-repo `.gitattributes`.
 fn normalize_eol(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")

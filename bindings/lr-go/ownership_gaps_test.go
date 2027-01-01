@@ -1,28 +1,25 @@
-// Package librouting tests for the ownership gaps the generated layer
-// carried around handles the C ABI returns but does not freshly
-// allocate, or frees through a spelling the generator did not
-// recognise.
+// Package librouting tests for the ownership contracts the generated
+// layer enforces around handles the C ABI returns without a fresh
+// allocation, or frees through a spelling the generator must map.
 //
 //   - The `lr_session_config_with_*` chainers mutate the receiver and
 //     return the SAME handle ("Returns the same handle" in
-//     include/lr_ffi.h). The generated wrappers used to attach the
-//     runtime finalizer to the return like an owning constructor, so
-//     the receiver and every chained wrapper each held a finalizer
-//     over one C handle - a deterministic double-free once the GC ran
-//     between the two. scripts/gen_go_test.py pins the generator-side
-//     rule (a chainer renders borrowed, no finalizer); this file pins
-//     the runtime behaviour an embedder sees: the chain carries the
-//     receiver's own pointer, collecting the chained wrappers leaves
-//     the receiver usable, and the receiver frees exactly once.
+//     include/lr_ffi.h). The generated wrappers must not attach the
+//     runtime finalizer to the return like an owning constructor: that
+//     would leave the receiver and every chained wrapper each holding a
+//     finalizer over one C handle - a deterministic double-free once the
+//     GC ran between the two. scripts/gen_go_test.py pins the
+//     generator-side rule (a chainer renders borrowed, no finalizer);
+//     this file pins the runtime behaviour an embedder sees: the chain
+//     carries the receiver's own pointer, collecting the chained
+//     wrappers leaves the receiver usable, and the receiver frees
+//     exactly once.
 //
 //   - `lr_osroute_destroy` is the free function for `lr_osroute_t`
 //     (the `_destroy` spelling, not `_free`). The generated struct's
-//     `destroy()` was a no-op, so every `OsrouteConnect` leaked the
-//     backend; and the `Destroy()` method did not clear the pointer,
-//     so an explicit `Destroy()` followed by GC would have destroyed
-//     the backend a second time once `destroy()` learned the real
-//     free. Both are pinned here: `Free()` and `Destroy()` each leave
-//     the wrapper closed.
+//     `destroy()` calls it and clears the pointer, so `Free()` and
+//     `Destroy()` each leave the wrapper closed and GC cannot free the
+//     backend a second time.
 
 package librouting
 
@@ -58,9 +55,9 @@ func TestSessionConfigWithChainersShareTheReceiver(t *testing.T) {
 	if _, err := b.WithRouteReflectorClient(); err != nil {
 		t.Fatalf("b.WithRouteReflectorClient: %v", err)
 	}
-	// The graceful-restart-state chainer is the same class: it used to
-	// be missing from the generator's borrowed-returns table, so its
-	// wrapper carried a finalizer over the receiver's handle.
+	// The graceful-restart-state chainer is the same class: the
+	// generator's borrowed-returns table must include it so its wrapper
+	// carries no finalizer over the receiver's handle.
 	s, err := b.WithGracefulRestartState(true)
 	if err != nil {
 		t.Fatalf("b.WithGracefulRestartState: %v", err)

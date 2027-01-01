@@ -238,7 +238,7 @@ class Router:
             )
 
     def set_enforce_first_as(self, enabled: bool) -> None:
-        """Enable or disable FRR ``bgp enforce-first-as`` (W2.2).
+        """Enable or disable FRR ``bgp enforce-first-as``.
 
         When enabled, an UPDATE received from an external BGP peer (eBGP
         or a confederation boundary) whose AS_PATH leftmost sequence
@@ -372,7 +372,7 @@ class Router:
             )
 
     def set_default_ipv4_unicast(self, session: int, enabled: bool) -> None:
-        """Configure FRR ``bgp default ipv4-unicast`` (W2.1) for one session.
+        """Configure FRR ``bgp default ipv4-unicast`` for one session.
 
         When ``enabled`` is ``True`` (the default), IPv4 unicast is
         implicitly active even when :meth:`set_mp_families` did not list
@@ -391,7 +391,7 @@ class Router:
             )
 
     def set_local_as_tolerance(self, session: int, tolerance: int) -> None:
-        """Configure FRR ``neighbor X allowas-in N`` / BIRD ``allow local as`` (W2.3).
+        """Configure FRR ``neighbor X allowas-in N`` / BIRD ``allow local as``.
 
         ``tolerance = 0`` (the default) rejects any occurrence of the
         local AS in a received AS_PATH (RFC 4271 section 9.1.2.15). ``N > 0``
@@ -416,7 +416,7 @@ class Router:
             )
 
     def set_soft_reconfig_inbound(self, session: int, enabled: bool) -> None:
-        """Configure FRR ``neighbor X soft-reconfiguration inbound`` (W2.4).
+        """Configure FRR ``neighbor X soft-reconfiguration inbound``.
 
         When ``enabled`` is ``True``, the router retains the
         pre-policy Adj-RIB-In for this session - the raw received
@@ -437,7 +437,7 @@ class Router:
             )
 
     def soft_reconfig_inbound(self, session: int) -> int:
-        """FRR ``clear ip bgp * soft in`` (W2.4).
+        """FRR ``clear ip bgp * soft in``.
 
         Re-evaluate the import policy against the pre-policy
         Adj-RIB-In for this session, replacing the session's entries
@@ -703,7 +703,7 @@ class Router:
             )
 
     def poll_events(self, capacity: int = 32) -> list[dict]:
-        """Poll up to ``capacity`` pending router events (ROADMAP-v3 D5.5).
+        """Poll up to ``capacity`` pending router events.
 
         Returns a list of dicts with the fields ``kind`` (int),
         ``session``, ``prefix`` (bytes), ``prefix_len``, ``is_ipv6``,
@@ -768,7 +768,7 @@ class Router:
             free_bytes(b)
 
     # ------------------------------------------------------------------
-    # Structured inspection surface (issue #92).
+    # Structured inspection surface.
     #
     # These methods mirror the Rust pub API of `DefaultRouter` - same
     # names, same return shape - so an embedder no longer has to
@@ -1188,7 +1188,7 @@ class Router:
         )
 
     # ------------------------------------------------------------------
-    # Simple router-wide readers (issue #92). Mirror
+    # Simple router-wide readers. Mirror
     # ``DefaultRouter::enforce_first_as`` / ``add_path_max_paths`` /
     # ``roa_validate_enabled`` - the reader side of the existing
     # setters. Each returns the router-wide configuration value; a
@@ -1223,7 +1223,7 @@ class Router:
         return bool(get_lib().lr_router_roa_validate_enabled(self._ptr))
 
     # ------------------------------------------------------------------
-    # RouterInstance session-state + Babel runtime (issue #92, mirrors
+    # RouterInstance session-state + Babel runtime (mirrors
     # crates/lr-ffi/src/router_runtime.rs). The methods follow the
     # Rust trait hierarchy one-to-one so an embedder can read the Rust
     # docstring and translate the call site 1:1. The Python shape
@@ -1758,7 +1758,7 @@ class Router:
         if rc != 0:
             raise LrError(f"lr_router_set_roa_validate failed (rc={rc}): {last_error()}")
 
-    # ===== D4.4 - redistribution / aggregation / damping =====
+    # ===== Redistribution / aggregation / damping =====
 
     def add_redistribution_pipe(self, source: int, target: int,
                                 metric_policy: int = METRIC_INHERIT,
@@ -1959,7 +1959,7 @@ def _parse_v6_next_hop(next_hop: str | None):
 
 
 # ----------------------------------------------------------------------
-# Decoders for the structured inspection surface (issue #92).
+# Decoders for the structured inspection surface.
 #
 # Each helper translates one fixed-layout C struct returned by the C
 # ABI into a Python dict whose field names mirror the Rust pub API.

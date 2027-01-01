@@ -1,5 +1,5 @@
 //! Codec methods for the BGP capability codes added in the 2.x
-//! capability block (issue #101): ORF (RFC 5291), Extended Message
+//! capability block: ORF (RFC 5291), Extended Message
 //! (RFC 8654), BGP Role (RFC 9234), FQDN/Hostname
 //! (draft-walton-bgp-hostname-capability-02), BFD Strict-Mode
 //! (draft-ietf-idr-bgp-bfd-strict-mode-19), Software Version

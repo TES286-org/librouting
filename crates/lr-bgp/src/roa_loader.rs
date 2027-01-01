@@ -331,8 +331,8 @@ pub fn parse_native(text: &str) -> Result<Vec<RoaEntry>, RoaLoaderError> {
 /// to `.roas[] | "x";` verbatim.
 ///
 /// The native ROA loader uses this for `prefix`, `max_length` and `asn`
-/// values inside `[[roa]]` tables, which previously rejected literal
-/// strings because the parser only stripped `"` via `trim_matches`.
+/// values inside `[[roa]]` tables; the parser must strip one matching
+/// quote pair so literal strings parse as written.
 fn unquote_toml_value(value: &str) -> &str {
     let value = value.trim();
     let bytes = value.as_bytes();

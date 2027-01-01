@@ -37,10 +37,9 @@ const LR_ERR_OTHER: i32 = LrError::Other as i32;
 // ---- Constants (mirrors lr_ldp pub consts) ----
 
 // Literals, not cross-crate re-exports: cbindgen cannot evaluate
-// `lr_ldp::pdu::LDP_VERSION` and previously emitted the header as
-// `#define LR_LDP_VERSION LDP_VERSION` - an undefined bare identifier
-// in C. The pinned test below fails if lr_ldp ever moves off these
-// values.
+// `lr_ldp::pdu::LDP_VERSION` and would emit an undefined bare
+// identifier in C. The pinned test below fails if lr_ldp moves off
+// these values.
 pub const LR_LDP_VERSION: u16 = 1;
 pub const LR_LDP_PORT: u16 = 646;
 
@@ -370,10 +369,9 @@ pub unsafe extern "C" fn lr_ldp_pdu_free(pdu: lr_ldp_pdu_t) {
 // ---- Message-type constants ----
 //
 // Single crate-level definition in [`crate::ldp_constants`]; a second
-// definition here (even identical) made cbindgen's header emission
+// definition here (even identical) makes cbindgen's header emission
 // order-dependent. `LR_LDP_MSG_LABEL_ABORT` is this module's spelling
-// of `LABEL_ABORT_REQUEST` (both 0x0404, both historically in the
-// header), so it stays a local definition.
+// of `LABEL_ABORT_REQUEST` (both 0x0404), so it stays a local definition.
 pub use crate::ldp_constants::{
     LR_LDP_MSG_ADDRESS, LR_LDP_MSG_ADDRESS_WITHDRAW, LR_LDP_MSG_CAPABILITY, LR_LDP_MSG_HELLO,
     LR_LDP_MSG_INITIALIZATION, LR_LDP_MSG_KEEPALIVE, LR_LDP_MSG_LABEL_MAPPING,

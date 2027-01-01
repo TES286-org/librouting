@@ -540,7 +540,7 @@ pub struct RiSrBlock {
 /// and the node keeps resolving no labels).
 ///
 /// `None` - no usable SRGB - for anything outside the space: a base
-/// near `u32::MAX` is not merely unusual, it makes every
+/// near `u32::MAX` is unusual, it makes every
 /// `base + index` resolution wrap past `u32` (a debug-build panic on
 /// the resolution paths) and every resolved label sit outside the
 /// label space anyway. A zero range is the "no SRGB advertised"
@@ -754,7 +754,7 @@ pub fn encode_ext_link_tlv(advert: &SrLinkAdvert, sids: &[SrAdjSidTlv]) -> Vec<u
         value.extend_from_slice(&sid.encode());
     }
     // TLV wrapper: length is the unpadded value length; the value is
-    // padded so the next TLV (and the LSA length) stays 4-aligned.
+    // padded so the next TLV and the LSA length stay 4-aligned.
     let mut out = Vec::with_capacity(4 + value.len() + 3);
     out.extend_from_slice(&TLV_EXT_LINK.to_be_bytes());
     out.extend_from_slice(&(value.len() as u16).to_be_bytes());

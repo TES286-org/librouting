@@ -31,7 +31,7 @@ use super::{InterfaceEntry, InterfaceV4Addr, InterfaceV6Addr, OspfTransportError
 // Constants - *BSD/macOS values
 // ---------------------------------------------------------------------------
 
-/// `AF_INET` - identical on every BSD-flavoured Unix (and Linux).
+/// `AF_INET` - identical on every BSD-flavoured Unix and on Linux.
 const AF_INET: u8 = 2;
 
 /// `AF_INET6` - differs per BSD. macOS/iOS use 30, FreeBSD 28, NetBSD

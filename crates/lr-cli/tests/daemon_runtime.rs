@@ -590,28 +590,19 @@ fn sighup_reloads_networks_from_config_file() {
 /// SIGHUP re-opens the daemon's `--log-file` destination so the
 /// operator's `logrotate` postrotate workflow works: rename the live
 /// log file aside, send SIGHUP, verify the next log line lands in the
-/// re-opened path (and NOT in the rotated file).
+/// re-opened path and NOT in the rotated file.
 ///
-/// Defects.txt `daemon_logger.rs:L272 | FUTURE-WORK | "The file is
-/// opened append-only and never re-opened, so a log rotation tool must
-/// signal the daemon to reopen"` - this test pins the SIGHUP-driven
-/// reopen contract: a successful reload reports
-/// `reload: log destination re-opened (SIGHUP)` and the new fd writes
-/// to the original path the rotation tool just left in place.
+/// This test pins the SIGHUP-driven reopen contract: a successful
+/// reload reports `reload: log destination re-opened (SIGHUP)` and the
+/// new fd writes to the original path the rotation tool just left in
+/// place.
 #[test]
 fn sighup_reopens_log_file_for_rotation() {
     // Short dir name: macOS's $TMPDIR is typically
     // /var/folders/<xx>/<rest>/T/ (~50 chars), and the daemon's
     // Unix-socket runtime API bind fails with `path must be shorter
     // than SUN_LEN` (104 bytes) when the api-socket path exceeds
-    // that limit. The historical dir name
-    // `lr-daemon-test-hup-logrotate-{PID}-{NANOS}` was ~53 chars on
-    // its own; combined with $TMPDIR + `daemon.api` it crossed 104
-    // on the macOS CI runner and the daemon died at startup with
-    // `ERROR [api] runtime API: bind ...: path must be shorter than
-    // SUN_LEN` - which surfaced as the test's `got: ` (empty)
-    // symptom because the daemon exited before SIGHUP could be
-    // delivered. The short prefix `lr-hup-` + PID + nanos keeps the
+    // that limit. The short prefix `lr-hup-` + PID + nanos keeps the
     // full socket path under ~80 chars on macOS.
     let dir = std::env::temp_dir().join(format!(
         "lr-hup-{}-{}",
@@ -627,8 +618,7 @@ fn sighup_reopens_log_file_for_rotation() {
     let log_path = dir.join("daemon.log");
     let rotated_path = dir.join("daemon.log.1");
     // Unique port so the parallel `static_routes_install_and_reload`
-    // test (which used to share 17987 with this test) cannot race us
-    // for the bind on slow runners.
+    // test cannot race us for the bind on slow runners.
     let port = unique_listen_port();
     let listen_addr = format!("127.0.0.1:{port}");
 
@@ -694,19 +684,16 @@ fn sighup_reopens_log_file_for_rotation() {
     // line is written AFTER init_logger re-opened the file, so it
     // lands in the new file by construction. A reload that *failed*
     // to reopen would still write the failure line - but to the old
-    // fd (which now points at the rotated path), so the new path
-    // would stay empty.
+    // fd, which now points at the rotated path, so the new path would
+    // stay empty.
     //
-    // The wait ceiling is 30 s (was 15 s): the macOS CI runner
-    // (Apple Silicon macos-latest) sometimes schedules the daemon's
-    // SIGHUP dispatch up to ~2 s after the test's `kill(pid, SIGHUP)`
-    // returns, and the reopen + first `writeln!` to the new fd can
-    // land another ~100 ms behind that. 15 s was plenty on Linux but
-    // occasionally tripped the macOS runner's slower signal delivery;
-    // 30 s gives 10x slack over the worst observed macOS latency
-    // without losing the "this should be sub-second" intent - the
-    // poll cadence is still 100 ms, so a successful reopen surfaces
-    // in the first or second iteration.
+    // The 30 s wait ceiling gives slack for the macOS CI runner
+    // (Apple Silicon macos-latest), which sometimes schedules the
+    // daemon's SIGHUP dispatch up to ~2 s after the test's
+    // `kill(pid, SIGHUP)` returns and adds another ~100 ms before the
+    // reopen and first `writeln!` land. The poll cadence is 100 ms,
+    // so a successful reopen still surfaces in the first or second
+    // iteration.
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut new_text = String::new();
     while Instant::now() < deadline {
@@ -995,10 +982,9 @@ fn api_socket_failure_is_fatal() {
 }
 
 /// The standalone Babel daemon's reload closure must re-read the
-/// configuration file from disk - historically the closure was wired
-/// with `None` for the path and reported "no config file in use;
-/// nothing to reload" for every reload attempt. This test pins down
-/// the fix: writing a new network and sending SIGHUP applies it.
+/// configuration file from disk: writing a new network and sending
+/// SIGHUP applies it instead of reporting "no config file in use; nothing
+/// to reload".
 #[test]
 fn babel_sighup_reloads_networks_from_config_file() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-test-bhup-{}", std::process::id()));
@@ -1209,7 +1195,7 @@ fn babel_daemon_does_not_import_kernel_routes_by_default() {
     wait_log_all(&d.log, &["babel listening on", "runtime API on"]);
     // No connected routes in the Loc-RIB - on a host with UP
     // interfaces (the loopback is excluded, like BIRD's `protocol
-    // direct`) the pre-fix daemon would have listed at least one.
+    // direct`) a default-mode Babel daemon must not list any.
     let routes_count = api_ask(&socket, "show routes count");
     assert!(
         !routes_count.contains("proto=direct"),
@@ -1293,9 +1279,7 @@ fn static_routes_install_and_reload() {
     let conf = dir.join("daemon.toml");
     let socket = dir.join("daemon.api");
     // Unique port so the parallel `sighup_reopens_log_file_for_rotation`
-    // test (which used to share 17987 with this test) cannot race us
-    // for the bind on slow runners (RISC-V failed with `Address already
-    // in use` before this derivation landed).
+    // test cannot race us for the bind on slow runners.
     let port = unique_listen_port();
     let listen_addr = format!("127.0.0.1:{port}");
 

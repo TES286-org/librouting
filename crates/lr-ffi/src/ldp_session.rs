@@ -1374,8 +1374,8 @@ mod tests {
     }
 
     /// RFC 5036 section 3.1: the PDU header's LDP identifier is the sender's
-    /// own. `drain_outgoing` used to stamp the *peer's* identifier
-    /// there, making every PDU it produced invalid on the wire.
+    /// own. Stamping the *peer's* identifier there would make every PDU
+    /// it produced invalid on the wire.
     #[test]
     fn ffi_ldp_session_drain_outgoing_pdu_sender_is_local_id() {
         let s = lr_ldp_session_new(0x0a000001, 3, 0x0a000002, 7, 0, 0);

@@ -100,7 +100,7 @@ pub mod tlv_type {
     /// IEEE float.
     pub const MAX_RESERVABLE_BANDWIDTH: u16 = 1090;
     /// Unreserved Bandwidth (RFC 7752 section 3.3.2.2). 8 x 4-byte IEEE
-    /// floats (one per priority level 0-7).
+    /// floats, one per priority level 0-7.
     pub const UNRESERVED_BANDWIDTH: u16 = 1091;
     /// TE Default Metric (RFC 7752 section 3.3.2.3). 4-byte value per
     /// RFC 7752 (later RFCs extend this).

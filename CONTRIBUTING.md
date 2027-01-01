@@ -86,6 +86,41 @@ The comment is a reminder for the author and reviewers, not an
 automatic rejection: when a change genuinely needs a literal non-ASCII
 character, the reviewer can approve it with that justification.
 
+## Comments, scripts and test text
+
+Whole-line comments in source, tests, scripts, templates, bindings and
+generated headers are read like documentation. The rules in
+[`docs/STYLE.md`](docs/STYLE.md) apply to them as well as to Markdown:
+
+- **State the current contract.** No `Root cause:` or `History:`
+  sections, no `before the fix`, `pre-fix`, `used to`, `old code` or
+  `production bug` narrative. A regression test names the invariant it
+  protects and the failure mode without telling the old bug's story.
+  Put release history in [`CHANGELOG.md`](CHANGELOG.md) or the commit
+  body.
+- **No parenthetical asides.** Parentheses may hold an RFC or section
+  citation, a first-use abbreviation expansion, a compact API result
+  contract, an example or a code pointer. Rewrite or delete
+  parenthetical rationale, `i.e.` restatements and `and ...` asides.
+  Do not stack parentheses.
+- **No tracking identifiers.** Issue and PR numbers, task codes, phase
+  labels and audit tags do not belong in comments, docs, templates or
+  user-visible strings. Keep RFC section citations and stable references
+  to files under `docs/`. A user-visible string describes the option,
+  behaviour or default it names; update its tests and docs when it
+  changes.
+- **Rewrap every touched block.** Editing one sentence in a comment
+  paragraph means rewrapping the whole touched block to the surrounding
+  width; Markdown wraps at 80 columns. Do not leave orphan words or
+  half-filled lines. Keep the block ASCII-only with no trailing
+  whitespace.
+- **Sync generated text.** Rust doc comments on FFI items become
+  `include/lr_ffi.h`; rebuild with `cargo build -p lr-ffi` and sync the
+  copied comments in `include/librouting.hpp` and the binding docs per
+  [`docs/ffi_design.md`](docs/ffi_design.md). Templates, corpus headers
+  and interop lab headers follow the same rules as the source comments
+  they are.
+
 ## Changelog
 
 A user-visible change adds one bullet under `Unreleased` in
@@ -121,6 +156,15 @@ its own paragraph belongs in the commit body, not in the changelog.
 - [ ] A user-visible change carries its one-bullet changelog entry
       (see [Changelog](#changelog)).
 - [ ] No `println!` or `dbg!` in committed code - use `tracing`.
+- [ ] Comments, test headers, scripts, templates and generated headers
+      state current behaviour: no `Root cause`, `History` or
+      `before the fix` bug story, no parenthetical asides or tracking
+      identifiers (see
+      [Comments, scripts and test text](#comments-scripts-and-test-text)).
+- [ ] Every touched Markdown paragraph and source comment block is
+      rewrapped to its width.
+- [ ] FFI doc comment changes regenerated `include/lr_ffi.h` and synced
+      the copied comments in the C++ header and binding docs.
 - [ ] Documents follow [`docs/STYLE.md`](docs/STYLE.md), and
       `tests/lint_docs.sh` passes.
 

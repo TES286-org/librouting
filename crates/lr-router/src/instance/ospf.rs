@@ -763,12 +763,11 @@ impl OspfRuntime {
                 // greater demotes to Init, and the link state
                 // retransmission list, the database summary list
                 // and the link state request list are cleared. The
-                // demotion used to be swallowed here - the session
-                // kept the stale 2-Way-or-greater state forever
-                // while the peer silently dropped us from its
-                // Hellos, so a one-way-link failure left the
-                // adjacency (and every LSA derived from it)
-                // believing a neighbour that had long demoted us.
+                // demotion must not be swallowed: keeping the stale
+                // 2-Way-or-greater state while the peer silently dropped
+                // us from its Hellos would leave the adjacency and every
+                // LSA derived from it believing a neighbour that had long
+                // demoted us.
                 if !h.neighbors.contains(&self.router_id)
                     && self.neighbor.state >= NeighborState::TwoWay
                 {

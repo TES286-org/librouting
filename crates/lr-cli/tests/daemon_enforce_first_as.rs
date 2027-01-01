@@ -35,7 +35,7 @@ impl Daemon {
         static LOG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let seq = LOG_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let log = std::env::temp_dir().join(format!(
-            "lr-daemon-w22-{tag}-{}-{seq}.log",
+            "lr-daemon-first-as-{tag}-{}-{seq}.log",
             std::process::id()
         ));
         let _ = std::fs::remove_file(&log);

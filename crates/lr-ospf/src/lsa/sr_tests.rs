@@ -184,9 +184,8 @@ fn ri_body_with_srgb_base(base: u32) -> Vec<u8> {
 
 /// A received SRGB outside the MPLS label space contributes no SRGB
 /// (RFC 8665 section 3.1: the SID/Label sub-TLV carries the first *label* of
-/// the range). The regression: the decoder only checked `base != 0`,
-/// so a crafted base near u32::MAX entered the srgbs table and every
-/// `base + index` resolution overflowed (a debug-build panic, a
+/// the range). Accepting a crafted base near u32::MAX would make every
+/// `base + index` resolution overflow (a debug-build panic, a
 /// release-build wrap into a wrong MPLS label). FRR discards the same
 /// advertisement (ospf_sr.c: the lower bound must sit inside
 /// `MPLS_LABEL_UNRESERVED_MIN..MPLS_LABEL_MAX`).
@@ -234,11 +233,11 @@ fn ri_sr_lsa_decode_rejects_out_of_space_srgb() {
 }
 
 /// The label resolution refuses an unrepresentable base + index sum
-/// instead of overflowing. The regression: `base + sid` panicked in a
-/// debug build and wrapped to a small wrong label in a release build.
-/// The LSDB path cannot build this input any more (the decode gate
-/// rejects the block), but `RiSrBlock` is a public type an embedder
-/// can hand in directly - the arithmetic stays checked.
+/// instead of overflowing: `base + sid` would panic in a debug build
+/// and wrap to a small wrong label in a release build. The LSDB path
+/// cannot build this input any more (the decode gate rejects the
+/// block), but `RiSrBlock` is a public type an embedder can hand in
+/// directly - the arithmetic stays checked.
 #[test]
 fn remote_label_refuses_unrepresentable_sums() {
     let srgb = RiSrBlock {

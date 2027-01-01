@@ -450,7 +450,7 @@ fn rpki_client_reconnects_and_resyncs() {
 
 #[test]
 fn rpki_reload_repoints_the_cache_and_roa_table() {
-    // D2.5: SIGHUP re-applies the configuration. Cache A syncs first;
+    // SIGHUP re-applies the configuration. Cache A syncs first;
     // the rewritten config points at cache B (different session and
     // dataset serialization) and adds a second static [[roa]]. The
     // reload must swap the static table and re-sync from B.
@@ -547,15 +547,10 @@ fn rpki_reload_repoints_the_cache_and_roa_table() {
 
 #[test]
 fn rpki_reload_removing_cache_stops_thread_and_withdraws_rtr_roas() {
-    // SIGHUP that *removes* the `[bgp.rpki] cache` block
-    // tears the live RTR thread down. Before the fix the daemon
-    // only logged "removing the RTR thread live is not supported"
-    // and the thread kept running against the stale cache address
-    // - the import hook kept validating against the withdrawn-but-
-    // still-resident RTR ROAs. After the fix the thread exits, the
-    // RTR-sourced ROAs are withdrawn from the store, the static
-    // [[roa]] layer is untouched, and the status line reports
-    // phase=stopped.
+    // SIGHUP that *removes* the `[bgp.rpki] cache` block tears the
+    // live RTR thread down: the thread exits, the RTR-sourced ROAs are
+    // withdrawn from the store, the static [[roa]] layer is untouched,
+    // and the status line reports phase=stopped.
     let cache = spawn_mock_cache(0x00ff, 1, dataset(), true);
 
     let socket = std::env::temp_dir().join(format!(

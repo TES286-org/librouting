@@ -386,9 +386,8 @@ pub unsafe extern "C" fn lr_babel_router_id_bytes(r: lr_babel_router_id_t, out: 
             }
             let rid: &RouterId = unsafe { &*(r as *const RouterId) };
             // `encode()` is `Reserved(2) | Router-Id(8)`; the contract
-            // (and the frozen header) promise 8 bytes - the id proper.
-            // Writing the full 10-octet wire form used to overflow the
-            // caller's 8-byte buffer by two bytes.
+            // and the frozen header promise 8 bytes - the id proper, not
+            // the full 10-octet wire form.
             let bytes = rid.encode();
             unsafe {
                 std::ptr::copy_nonoverlapping(&bytes[2], out, 8);
@@ -634,7 +633,7 @@ pub unsafe extern "C" fn lr_babel_seqno_request_free(r: lr_babel_seqno_request_t
 //
 // Single definition in [`crate::babel`]; re-used here. A duplicate
 // definition (even with identical values) makes cbindgen's header
-// emission order-dependent and previously dropped the whole set from
+// emission order-dependent and can drop the whole set from
 // `lr_ffi.h`.
 pub use crate::babel::{
     LR_BABEL_TLV_ACK, LR_BABEL_TLV_ACK_REQ, LR_BABEL_TLV_CHALLENGE_REPLY,
@@ -1326,8 +1325,7 @@ mod tests {
         // An IPv4 address lands in the LAST 4 bytes of the 16-byte
         // buffer - the same v4-mapped layout the route-key and
         // next-hop accessors of this family use. Reading the first 4
-        // bytes (the old layout) would interoperate with none of
-        // them.
+        // bytes would interoperate with none of them.
         let mut m = lr_babel::message::Ihu::new(96, 200);
         // AE 1 = IPv4 (RFC 8966 section 4.1.2 Table 2).
         m.ae = 1;

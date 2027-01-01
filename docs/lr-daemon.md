@@ -111,7 +111,7 @@ peer "customer" {
 }
 ```
 
-Things worth knowing before you write one:
+Before you write one:
 
 - An **inbound** peer (`address`, or an inbound connection matched to an
   outbound peer) needs `--listen ADDR:PORT`; without it startup fails

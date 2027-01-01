@@ -1,19 +1,15 @@
 //! `RouterInstance` trait method exposure - the per-session hooks the
 //! daemon uses for BGP FSM state inspection, Babel runtime control and
-//! graceful shutdown that were previously unreachable from the C ABI
-//! (the trait's default no-op implementations kept mock
-//! implementations source-compatible, but the `DefaultRouter` overrides
-//! that actually do the work were never wired to FFI entry points).
+//! graceful shutdown.
 //!
 //! The functions here mirror the trait surface in
 //! `crates/lr-router/src/instance/mod.rs` one-to-one so a C embedder
 //! driving the daemon-equivalent runtime can:
 //!
 //! - inspect the BGP FSM state of a session by *handle*
-//!   ([`lr_router_session_peer_state`]) - the index-based
-//!   `lr_router_session_summary_at` already exists, but a transport
-//!   that owns a single `SessionHandle` previously had to walk the
-//!   whole summary list to find its own row;
+//!   ([`lr_router_session_peer_state`]) - `lr_router_session_summary_at`
+//!   indexes the summary list, while a transport that owns a single
+//!   `SessionHandle` looks up its own row directly;
 //! - read the max-prefix `Restart` cooldown remaining for a session
 //!   so the outbound connector can keep the backoff (BIRD `restart
 //!   time` / FRR `bgp maximum-prefix restart <secs>` parity);
@@ -55,10 +51,9 @@ use crate::handle::{lock_router, lr_route_t, lr_router_t};
 /// `"Idle"`, `"Connect"`, `"Active"`, `"OpenSent"`, `"OpenConfirm"`,
 /// `"Established"` for BGP; non-BGP / unknown sessions return NULL).
 ///
-/// The index-based [`lr_router_session_summary_at`] already exposes
-/// the same string, but a transport that owns a single session
-/// handle previously had to walk the whole summary list to find its
-/// own row - the handle-keyed reader makes the common-case O(1).
+/// The index-based [`lr_router_session_summary_at`] exposes the same
+/// string via a full summary lookup; the handle-keyed reader makes the
+/// common case O(1).
 ///
 /// Returns a NUL-terminated UTF-8 string (the FSM state name), or
 /// NULL when the router handle is invalid, the session is unknown,
@@ -363,8 +358,9 @@ pub unsafe extern "C" fn lr_router_babel_gc(r: lr_router_t, now_ms: u64) -> i32 
 /// (RFC 8966 section 3.3). Updates that echo it back - a peer re-advertising
 /// our own claims - are then ignored, exactly like BIRD's
 /// `babel_handle_update` self-router-id guard. Returns 0 on success
-/// (incl. non-Babel session, matching the trait's no-op default),
-/// `LR_ERR_INVALID_HANDLE` (-2) on an invalid router, `LR_ERR_NULL`
+/// for any session, including a non-Babel one, matching the trait's
+/// no-op default; `LR_ERR_INVALID_HANDLE` (-2) on an invalid router,
+/// `LR_ERR_NULL`
 /// (-1) on a NULL `id` pointer.
 ///
 /// # Safety

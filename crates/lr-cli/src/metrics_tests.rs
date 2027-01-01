@@ -319,10 +319,9 @@ fn spawn_serves_metrics_on_tcp() {
     // Body must carry the identity gauge (with the configured
     // local_as / peer_as / router_id / config_path / config_dialect
     // labels), the uptime gauge and at least one session / RIB
-    // counter line. The enrichment work in 1.3.0 added the `peer_as`
-    // and `config_path` labels to `lr_info`; issue #101 added the
-    // `config_dialect` label - the test pins them so a future rename
-    // of either does not silently break a scraper.
+    // counter line. The `peer_as`, `config_path` and `config_dialect`
+    // labels on `lr_info` are pinned so a future rename does not
+    // silently break a scraper.
     let body = resp.split("\r\n\r\n").nth(1).unwrap_or("");
     assert!(
         body.contains(
@@ -491,8 +490,7 @@ fn spawn_serves_root_pointer_and_404() {
 
 /// `spawn` returns a clear, descriptive error when the address
 /// is already bound - no platform-specific "Unix domain socket"
-/// wording (issue #47: the prior refusal mentioned Unix sockets
-/// even though the implementation uses TCP).
+/// wording: the implementation uses TCP.
 #[test]
 fn spawn_bind_failure_does_not_mention_unix_sockets() {
     // Occupy a port with a listener the spawn call cannot reuse.

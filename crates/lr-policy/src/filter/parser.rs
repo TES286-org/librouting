@@ -78,7 +78,7 @@ pub enum ParseErrorKind {
     DuplicateFunction(String),
     /// A call names neither a built-in nor a declared user function.
     /// Caught at compile time so a typo fails at startup instead of
-    /// silently falling through at route time (D3.1).
+    /// silently falling through at route time.
     UnknownFunctionCall,
 }
 
@@ -159,7 +159,7 @@ impl From<LexerError> for ParseError {
 /// opens) or `!!!!...` overflows the stack - found by the nightly
 /// `filter_parser` fuzz target (AddressSanitizer stack-overflow on a
 /// 3 911-byte input of nested `[`). The limit bounds parse recursion,
-/// the built AST's height (so recursive `Drop` glue is safe too) and
+/// the built AST's height, so recursive `Drop` glue is safe too, and
 /// the evaluator's recursive walk, which mirrors the tree shape. The
 /// value is calibrated against the worst-case per-level frame chain
 /// (a nested set literal descends through six parser frames per
@@ -493,7 +493,7 @@ impl Parser {
             TokenKind::Case => self.parse_case(),
             TokenKind::Let | TokenKind::Var => self.parse_let(),
             TokenKind::Ident(name) if name == "return" => {
-                // D3.1: `return expr;` / `return;` inside user
+                // `return expr;` / `return;` inside user
                 // functions.
                 self.advance();
                 let value = if matches!(self.peek_kind(), Some(TokenKind::Semicolon)) {
@@ -1530,7 +1530,7 @@ impl Parser {
             return Err(self.err(self.eof_span(), ParseErrorKind::UnexpectedEof));
         };
         // Large community triple FIRST: `int : int : int` (RFC 8092;
-        // roadmap D3.2 syntax `bgp.large_communities += [ 64512:100:200 ]`).
+        // syntax `bgp.large_communities += [ 64512:100:200 ]`).
         // The pair arm below would otherwise swallow `a:b` from the
         // triple and leave `:c` dangling.
         if matches!(tok_kind, TokenKind::Int(_))
@@ -1808,7 +1808,7 @@ enum ExtendedCommunityHead {
 pub(crate) const BUILTIN_FUNCTIONS: &[&str] =
     &["len", "delete", "filter", "empty", "count", "first", "last"];
 
-/// Compile-time call validation (D3.1): walk the statement tree and
+/// Compile-time call validation: walk the statement tree and
 /// reject `Call { name }` nodes that name neither a built-in nor a
 /// declared user function. The error carries the offending call's
 /// span so a typo fails with a position.
@@ -1919,10 +1919,9 @@ fn validate_calls(
 /// `{N}` is sugar for `{N,N}`, `{N,}` leaves the upper bound open and
 /// `{,M}` the lower, and a range carrying no bound at all (`{}` or
 /// `{,}`) is rejected. A token that is not an integer where a bound
-/// belongs is an error - a non-integer first token used to be
-/// swallowed silently, so `10.0.0.0/8{foo,32}` parsed as the plain
-/// `{,32}` range and `10.0.0.0/8{foo}` evaporated into a boundless
-/// set.
+/// belongs is an error: swallowing a non-integer first token would
+/// parse `10.0.0.0/8{foo,32}` as the plain `{,32}` range and
+/// `10.0.0.0/8{foo}` as a boundless set.
 fn parse_range_from_tokens(tokens: &[Token]) -> Result<(Option<u8>, Option<u8>), String> {
     if tokens.is_empty() {
         return Err("empty range".to_string());

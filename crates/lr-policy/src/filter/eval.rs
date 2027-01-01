@@ -579,7 +579,7 @@ enum ControlFlow {
     Continue,
     Accept,
     Reject(Option<String>),
-    /// `return expr;` inside a user-defined function (D3.1). The
+    /// `return expr;` inside a user-defined function. The
     /// payload is the returned value; `None` is a bare `return;`.
     Return(Option<Value>),
 }
@@ -604,7 +604,7 @@ impl Scope {
 pub const MAX_CALL_DEPTH: u32 = 64;
 
 /// The evaluator state - a scope stack, the route under evaluation
-/// and the user functions (D3.1) declared on the same filter.
+/// and the user functions declared on the same filter.
 struct Evaluator<'a, C: FilterContext + ?Sized> {
     ctx: &'a C,
     scopes: Vec<Scope>,
@@ -643,9 +643,8 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
 ///
 /// A verdict latched by `accept` / `reject` inside a user-function
 /// body (BIRD: terminates the whole filter) is consumed after the
-/// statement that caused it - including when that statement is the
-/// last one, which previously dropped the verdict and fell through
-/// (fail-open). A latch that fires while the statement's own
+/// statement that caused it, including when that statement is the
+/// last one. A latch that fires while the statement's own
 /// expressions are being evaluated overrides the statement's own
 /// flow, so `reject with admit();` accepts - the same verdict the VM
 /// returns, whose instruction loop never reaches the reject.
@@ -1390,7 +1389,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // contract). One `match` on `route.protocol` plus one `Option<u32>`
             // field read off `route.tag` - cheaper than `ospf.metric2` (which
             // pays a BTreeMap lookup plus a 4-byte read) and the same shape as
-            // `ospf.metric1` (which reads a struct field, no lookup). The v2
+            // `ospf.metric1`, which reads a struct field with no lookup. The v2
             // form always surfaces `Some(t)` (the v2 LSA body always carries a
             // 4-byte tag, zero being well-formed), so a v2 external reads as
             // `0` for `ospf.tag == 0` and `defined(ospf.tag)` is true; the v3
@@ -1589,7 +1588,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // `read_route_field` path pays, but skips the
             // `Value::Int` construction + `Vec::push` on the
             // comparison-branch hot path. The same shape as
-            // `ospf.metric2` (which reads a different private tag),
+            // `ospf.metric2`, which reads a different private tag,
             // cheaper than any `bgp_*` accessor that decodes a
             // multi-byte TLV stream. RFC 2328 section 3.1.b recommends a
             // non-zero Router-ID but does not forbid 0.0.0.0, so
@@ -1614,7 +1613,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
             // `Value::Int` construction + `Vec::push` on the
             // comparison-branch hot path. The same shape
             // `ospf.metric2` exposes for the OSPF type-2 external
-            // metric (which reads a different private tag).
+            // metric, which reads a different private tag.
             RouteFieldKind::BabelSeqno => i64::from(self.ctx.babel_seqno(route).unwrap_or(0)),
             // `babel.router_id` reads the private `LrBabelRouterId`
             // path-attribute tag the Babel route computation
@@ -1881,11 +1880,9 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     /// Coerce the operand of `bgp.communities += <set>` and
     /// `bgp.communities.add(<set>)` into concrete communities - the
     /// single source both spellings share, so the same input can
-    /// never mean different things. The method path used to silently
-    /// drop the integer items `+=` coerces (`add([ 64512 ])` was a
-    /// no-op while `bgp.communities += [ 64512 ]` added `64512:0`),
-    /// and a set literal bypassed its mismatched-operand guard, so a
-    /// wildcard or a wrong-typed item also vanished without a word.
+    /// never mean different things. Integer items are coerced
+    /// (`add([ 64512 ])` adds `64512:0`), and a wildcard or
+    /// wrong-typed item fails the evaluation.
     ///
     /// The 2-byte ASN bound is the one the `=` path
     /// ([`Self::communities_from_value`]) enforces: an out-of-range
@@ -2020,7 +2017,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
         route: &mut Route,
         span: Span,
     ) -> Result<Value, EvalError> {
-        // D3.1: user-defined functions shadow nothing (the parser
+        // User-defined functions shadow nothing (the parser
         // rejects shadowing a built-in), so look the name up first
         // and fall through to the built-ins otherwise.
         if let Some(f) = self.functions.get(name) {
@@ -2046,7 +2043,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                     )),
                 }
             }
-            // D3.4 - BIRD set operations (filter/config.Y `f_pair`
+            // BIRD set operations (filter/config.Y `f_pair`
             // delete/filter + set introspection).
             "delete" | "filter" => {
                 if args.len() != 2 {
@@ -2140,7 +2137,7 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
         }
     }
 
-    /// D3.1: bind arguments to formal parameters in a fresh scope
+    /// Bind arguments to formal parameters in a fresh scope
     /// frame and execute the body until `return` (or the end of the
     /// body - both yield `false` when no value is produced).
     ///
@@ -2398,12 +2395,9 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 // The same operand rule `+=` enforces (the shared
                 // coercion): a community-set, or a set literal whose
                 // items are communities, concrete patterns or
-                // integers. The method used to silently drop the
-                // integer items `+=` coerces - `add([ 64512 ])` was a
-                // no-op while `bgp.communities += [ 64512 ]` added
-                // 64512:0 - and a set literal bypassed the
-                // mismatched-operand guard entirely, so a wildcard or
-                // a wrong-typed item also vanished without a word.
+                // integers. Integer items are coerced (`add([ 64512 ])`
+                // adds 64512:0), and a wildcard or wrong-typed item
+                // fails the evaluation.
                 let to_add =
                     self.community_items_from_value(args[0].clone(), "bgp.communities.add", span)?;
                 for (asn, val) in to_add {
@@ -2768,7 +2762,7 @@ fn value_eq(a: &Value, b: &Value) -> bool {
         ) => pa == pb && ga == gb && la == lb,
         (Value::Asn(x), Value::Asn(y)) => x == y,
         // Asn vs Int - `first(bgp.as_path) == 64500`: AS numbers are
-        // not first-class literals (they parse as ints), so every
+        // not first-class literals; they parse as ints, so every
         // scalar comparison against an AS-valued expression crosses
         // this arm. u32 always fits i64, so the widening is exact.
         (Value::Asn(x), Value::Int(y)) => x.0 as i64 == *y,
@@ -2814,7 +2808,7 @@ fn value_match(l: &Value, r: &Value) -> bool {
         // the `bgp.next_hop ~ 10.0.0.0/8` containment. Reached when
         // the RHS evaluates to a `Value::Prefix` (a set literal's
         // element, or a dynamic expression). The range never gates an
-        // address scrutinee (it carries no length).
+        // address scrutinee; it carries no length.
         (Value::Ip(a), Value::Prefix(set)) => set.contains(a),
         (Value::Ip(a), Value::PrefixSet { prefix, .. }) => prefix.contains(a),
         (Value::AsPath(path), Value::Int(n)) => path.iter().any(|a| a.0 as i64 == *n),
@@ -2833,7 +2827,7 @@ fn value_match(l: &Value, r: &Value) -> bool {
         (Value::Communities(route_cs), Value::Communities(set_cs)) => {
             set_cs.iter().any(|c| route_cs.contains(c))
         }
-        // Wildcard-aware community pattern (D3.4): `[ 65000:*, *:1 ]`.
+        // Wildcard-aware community pattern: `[ 65000:*, *:1 ]`.
         (Value::Communities(route_cs), Value::CommPattern { asn, val }) => route_cs
             .iter()
             .any(|(a, v)| asn.is_none_or(|p| p == a.0) && val.is_none_or(|p| p == *v)),
@@ -2863,7 +2857,7 @@ fn pattern_items(pat: &Value) -> Vec<&Value> {
     }
 }
 
-/// D3.4 element matching for community `delete` / `filter`: a pattern
+/// Element matching for community `delete` / `filter`: a pattern
 /// item matches when both components match-or-wildcard
 /// (`65000:*` matches every value of AS 65000; `*:100` every ASN
 /// carrying value 100; `65000:1` is the exact form).
@@ -2877,7 +2871,7 @@ fn community_elem_matches(elem: &(Asn, u16), items: &[&Value]) -> bool {
     })
 }
 
-/// D3.4 element matching for AS-path `delete` / `filter`: pattern
+/// Element matching for AS-path `delete` / `filter`: pattern
 /// items are AS numbers (`[ 65001, 65002 ]`).
 fn as_path_elem_matches(asn: &Asn, items: &[&Value]) -> bool {
     items.iter().any(|p| match p {
@@ -2888,7 +2882,7 @@ fn as_path_elem_matches(asn: &Asn, items: &[&Value]) -> bool {
     })
 }
 
-/// Value-level BIRD set operation (D3.4): remove (`delete`) or keep
+/// Value-level BIRD set operation: remove (`delete`) or keep
 /// (`filter`) the elements of `coll` matching the pattern. Works on
 /// community sets, AS-paths and generic sets.
 fn apply_set_op(
@@ -3094,20 +3088,18 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                     _ => VmFlow::Continue,
                 });
             }
-            // GitHub #19 P7: the source span is read lazily inside
-            // the fallible arms, not at the dispatch top. The spans
-            // table is parallel to `code` (verified by the
-            // debug_assert above), and `ip` is bounds-checked by the
-            // loop, so a direct index is safe and infallible arms
-            // (Push, Jump, Accept, ...) pay zero span cost. The lazy
-            // read preserves the issue #18 Phase 0 contract - every
-            // error still carries the span of the instruction that
-            // produced it. Passing `spans` as a parameter (instead
-            // of reading `cf.spans`) also fixes the latent bug where
-            // a user-function body would index the *outer filter's*
-            // span table - `call_compiled_function` now passes
-            // `&f.spans`, so errors inside a function body point at
-            // the function's own source.
+            // The source span is read lazily inside the fallible arms,
+            // not at the dispatch top. The spans table is parallel to
+            // `code` (verified by the debug_assert above), and `ip` is
+            // bounds-checked by the loop, so a direct index is safe and
+            // infallible arms (Push, Jump, Accept, ...) pay zero span
+            // cost. Every error still carries the span of the
+            // instruction that produced it. Passing `spans` as a
+            // parameter (instead of reading `cf.spans`) also keeps a
+            // user-function body on its own span table -
+            // `call_compiled_function` passes `&f.spans`, so errors
+            // inside a function body point at the function's own
+            // source.
             match &code[ip] {
                 Instr::Push(v) => stack.push(v.clone()),
                 Instr::LoadVar(name) => {

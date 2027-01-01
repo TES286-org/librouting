@@ -241,7 +241,7 @@ pub fn has_metric2(route: &Route) -> bool {
 /// `Option<u32>` field read off [`Route::tag`] - no allocation, no
 /// codec, no BTreeMap lookup. Cheaper than [`metric2`] (which
 /// pays a BTreeMap lookup plus a 4-byte read) and the same shape
-/// as [`metric1`] (which reads a struct field, no lookup). The
+/// as [`metric1`], which reads a struct field with no lookup. The
 /// existing `SetTag` policy action overwrites [`Route::tag`] for
 /// the operator-side override; the read here is the receive-side
 /// input the OSPF daemon attaches.
@@ -307,7 +307,7 @@ pub fn has_tag(route: &Route) -> bool {
 /// [`Route::attributes`] - no allocation, no codec (the value
 /// layout is a fixed 4-byte big-endian `u32`). Cheaper than any
 /// `bgp_*` accessor that decodes a multi-byte TLV stream, the same
-/// shape as [`metric2`] (which reads a different private tag) and
+/// shape as [`metric2`], which reads a different private tag, and
 /// more expensive than [`metric1`] / [`tag`] (which read struct
 /// fields, no lookup). The BGP codec strips the tag at encode so
 /// peers never see it.

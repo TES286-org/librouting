@@ -423,10 +423,10 @@ fn v3_transit_network_resolves_members() {
 
 /// RFC 2328 section 16.1 step (2)(b) through RFC 5340 section 4.8: an attached
 /// router whose own Router-LSA carries no transit link back to the
-/// network must not enter the tree through the network vertex. The
-/// network->router relax used to admit every router the Network-LSA
-/// listed, so a stale or forged Network-LSA placed an unreachable
-/// router in the tree (and its Intra-Area-Prefix-LSA routes landed
+/// network must not enter the tree through the network vertex: the
+/// network->router relax must not admit every router the Network-LSA
+/// lists, or a stale or forged Network-LSA would place an unreachable
+/// router in the tree (and its Intra-Area-Prefix-LSA routes would land
 /// on a nonexistent adjacency).
 #[test]
 fn v3_network_edge_requires_attached_router_backlink() {
@@ -1821,9 +1821,7 @@ fn summary_routes_v3_e_inter_area_prefix() {
 ///
 /// This test injects two Router-LSA fragments from r2: fragment 0
 /// carries the back-link to r1, fragment 1 carries the forward link to
-/// r3. Before the fix, only fragment 0 was visible to the SPF walk and
-/// r3 was unreachable through r2 - the adjacency silently dropped, the
-/// SPF tree lost everything beyond fragment 0.
+/// r3. Both fragments must contribute to the merged vertex.
 #[test]
 fn v3_fragmented_router_lsa_merges_links_across_fragments() {
     let mut db = Lsdb::new();
@@ -1883,8 +1881,7 @@ fn v3_fragmented_router_lsa_merges_links_across_fragments() {
     let spf = run_spf_v3(&db, r1);
     let v3v = V3VertexId::Router(r3);
     // r3 is reachable at 10 (r1->r2) + 10 (r2->r3) = 20 - only because
-    // r2's two fragments were merged. Without the fix, the SPF walk
-    // never sees r2's link to r3 and the assertion fails.
+    // r2's two fragments were merged.
     assert_eq!(
         spf.vertices.get(&v3v),
         Some(&20),
@@ -2038,9 +2035,7 @@ fn v3_fragmented_router_lsa_merge_is_lsdb_order_stable() {
 /// receiver merges all E-Router-LSA fragments of the same advertising
 /// router into one virtual vertex; the first fragment supplies the
 /// bits/options, subsequent fragments append their Router-Link TLVs to
-/// the merged body. Before the fix, only fragment 0 was visible to the
-/// SPF walk - the E-Router-LSA pre-pass used a `BTreeSet::insert`
-/// sentinel that silently dropped every fragment after the first.
+/// the merged body, and every fragment's links must reach the SPF walk.
 #[test]
 fn v3_extended_fragmented_e_router_lsa_merges_links_across_fragments() {
     let mut db = Lsdb::new();

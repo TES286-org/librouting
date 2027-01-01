@@ -35,8 +35,8 @@ fn strict_cfg(local_as: u32, peer_as: u32, rid: [u8; 4], local: [u8; 4]) -> Sess
         .with_mrai_ms(0)
 }
 
-/// The OPEN is generated with the capability list; locate the first
-/// (and only) capability parameter and decode it.
+/// The OPEN is generated with the capability list; locate its one
+/// capability parameter and decode it.
 fn open_capabilities(open: &[u8]) -> Vec<lr_bgp::capabilities::Capability> {
     // BGP header (19) + version (1) + my_as (2) + hold (2) + bgp_id
     // (4) = 28, then the optional-parameter length.

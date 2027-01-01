@@ -145,8 +145,8 @@ impl BgpCodec {
     }
 
     /// Streaming decode preserving the [`BgpError`] payload. Unlike the
-    /// [`Decoder`] trait path (which flattens protocol errors into a
-    /// generic [`ParseError`]), this lets the FSM raise the exact
+    /// [`Decoder`] trait path, which flattens protocol errors into a
+    /// generic [`ParseError`], this lets the FSM raise the exact
     /// NOTIFICATION RFC 4271 requires on malformed input. The whole chunk
     /// is consumed into the carryover; frames are pulled one per call.
     pub fn decode_bgp(&mut self, src: &mut ReadBuf<'_>) -> Result<Option<BgpMessage>, BgpError> {
@@ -620,7 +620,7 @@ fn decode_nlri_set(bytes: &[u8], add_path: bool) -> Result<Vec<Nlri>, String> {
         i += n;
         // RFC 4271 section 4.3: the trailing bits are irrelevant - clear them
         // so a padded announcement and the canonical spelling of the
-        // same network share one RIB key (and one withdraw match).
+        // same network share one RIB key and one withdraw match.
         out.push(Nlri::new(path_id, Prefix::new_v4(a, pl).normalized()));
     }
     Ok(out)
@@ -950,8 +950,8 @@ fn encode_open(o: &Open, out: &mut WriteBuf<'_>) -> Result<(), EncodeError> {
     // RFC 9072 section 2: the base encoding caps the Optional Parameters
     // field at 255 octets; past that the extended encoding is
     // mandatory. Compute the size first so the choice is made before
-    // any length field is written - the base encoder used to cast the
-    // total to `u8` and silently corrupt an oversized OPEN.
+    // any length field is written; casting the total to `u8` would
+    // silently corrupt an oversized OPEN.
     let mut base_len = 0usize;
     let mut extended_len = 0usize;
     for p in &o.params {
@@ -1063,7 +1063,7 @@ fn is_never_wire_encoded(a: &PathAttribute) -> bool {
 
 /// Encode one UPDATE's path-attribute section into a flat vector - the same
 /// bytes [`encode_update`] writes between the withdrawn-routes length and the
-/// (legacy) NLRI section, in the same order, under the same private-tag skip
+/// legacy NLRI section, in the same order, under the same private-tag skip
 /// rule. The egress UPDATE packer uses the bytes as its attribute-sharing group
 /// key and for the message-size arithmetic (RFC 4271 section 4.1 / RFC 8654
 /// section 3 ceiling), so both the key and the size are exactly what the wire
@@ -1232,16 +1232,14 @@ fn encode_orf_entry(
     // field bounds the address-octet count at the family's address
     // size: 32 for IPv4, 128 for IPv6. `Prefix` exposes public fields
     // and `Prefix::new_v4` / `Prefix::new_v6` are `const fn` with no
-    // validation (the same shape that let the NLRI encoder corrupt the
-    // stream before PR #155 hardened it), so a producer with a length
-    // bug could hand the encoder a `prefix_len` past the family's
-    // ceiling. The previous shape wrote that length byte verbatim and
-    // truncated the address with `min(4)` / `min(16)` - a peer
-    // reading `ceil(len / 8)` octets then consumed the next entry's
-    // first byte, desynchronising the whole ORF block. Reject the
-    // entry up front, mirroring `encode_ipv4_nlri`'s posture: never
-    // accept an unrepresentable `Prefix`, never emit a corrupted
-    // stream.
+    // validation, so a producer with a length bug could hand the
+    // encoder a `prefix_len` past the family's ceiling; writing that
+    // length byte verbatim and truncating the address with `min(4)` /
+    // `min(16)` would make a peer reading `ceil(len / 8)` octets
+    // consume the next entry's first byte and desynchronise the whole
+    // ORF block. Reject the entry up front, mirroring
+    // `encode_ipv4_nlri`'s posture: never accept an unrepresentable
+    // `Prefix`, never emit a corrupted stream.
     let max_len = match value.prefix.addr {
         IpAddr::V4(_) => 32,
         IpAddr::V6(_) => 128,

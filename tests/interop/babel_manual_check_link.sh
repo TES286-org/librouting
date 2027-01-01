@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Babel manual-path check-link e2e (issue #39: BIRD `check link` parity).
+# Babel manual-path check-link e2e (BIRD `check link` parity).
 #
 # Two speakers, one network namespace each (same veth-pair shape the
 # babel_multihop lab uses):
@@ -7,13 +7,10 @@
 #   netns A (veth0a 192.0.2.1/24) -- veth0b (192.0.2.2/24) M (this namespace)
 #
 # Both A and M are single-interface MANUAL-path daemons (the legacy
-# `--local-address` shape, no `[[babel.interface]]` block). Before
-# issue #39, the manual path hardcoded `check_link: false`, so a
-# carrier loss on A's own interface was learned only through the RFC
-# 8966 section 3.2.5 route hold timer (30 s). After #39, the manual path
-# resolves the device from the local address and enables the 1 s
-# check-link poll - matching BIRD (`check link` defaults on) and the
-# spec path (`babel_iface_from_spec`).
+# `--local-address` shape, no `[[babel.interface]]` block). The
+# manual path resolves the device from the local address and enables
+# the 1 s check-link poll - matching BIRD (`check link` defaults on)
+# and the spec path (`babel_iface_from_spec`).
 #
 # Success criteria:
 #   1. A learns M's prefix 10.99.1.0/24 and installs it in its FIB.
@@ -21,15 +18,13 @@
 #      poll detects the carrier loss within ~1 s, logs
 #      "link down - withdrawing its routes (check link)", flushes the
 #      session, and the kernel route for 10.99.1.0/24 vanishes within
-#      3 s - NOT the 30 s hold-timer floor the pre-#39 manual path
-#      would have needed.
+#      3 s - far sooner than the 30 s hold-timer floor.
 #   3. `ip link set veth0a up`: A's check-link poll detects the
 #      carrier return, logs "link up - resuming announcements", and
 #      re-learns 10.99.1.0/24 within 10 s.
 #
-# The 3 s / 10 s windows are the regression: the pre-#39 manual path
-# would time out on the down case (30 s hold timer) and leave the
-# route absent far longer on the up case too.
+# The 3 s / 10 s windows leave headroom for the check-link poll on
+# both the down and the up transition.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 

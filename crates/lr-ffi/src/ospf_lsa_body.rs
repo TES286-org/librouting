@@ -967,7 +967,7 @@ mod tests {
         // End.DT4 (19) is a decap behavior, not an End SID.
         // The function's contract is about the End* family - verify
         // it returns 0 for a non-End behavior (use 0 = End - already
-        // tested above; use a clearly invalid value).
+        // tested above; use an invalid value).
         // The exact mapping is in lr_ospf::lsa::srv6 - the FFI just
         // forwards.
     }

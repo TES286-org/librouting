@@ -1,5 +1,5 @@
-//! End-to-end tests for positioned filter diagnostics (issue #18
-//! Phase 0 - spans + structured diagnostics).
+//! End-to-end tests for positioned filter diagnostics (spans and
+//! structured diagnostics).
 //!
 //! The daemon compiles every `[[filter]]` body at startup
 //! (`daemon_policy::build_filters`). When a body fails to parse, the

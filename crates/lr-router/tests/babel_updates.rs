@@ -139,9 +139,9 @@ fn snapshot_has(r: &dyn RouterInstance, prefix: Prefix, protocol: Protocol) -> b
 
 /// BIRD's exact v6 shape: a DEF_PREFIX-flagged /64 followed by sibling
 /// /64s that omit the shared leading octet, then a fully-compressed
-/// /48 (omit=6, zero in-band octets). Pre-fix, the siblings were
-/// learned with corrupted prefixes (the tail octets read as the head)
-/// and the /48 was dropped outright.
+/// /48 (omit=6, zero in-band octets). The siblings must expand with
+/// the shared leading octet rather than reading the tail octets as the
+/// head, and the /48 must install.
 #[test]
 fn compressed_v6_updates_install_correct_prefixes() {
     let (mut r, h) = babel_session();
@@ -442,7 +442,7 @@ fn static_route_is_not_displaced_by_babel_route() {
     assert!(snapshot_has(&r, prefix, Protocol::Static));
 
     // The peer announces the SAME aggregate over Babel (both tunnel ends
-    // originate it). Pre-fix this blindly replaced the static.
+    // originate it); it must not replace the static.
     let v4_nh = Tlv::new(
         TlvType::NextHop,
         NextHop {
@@ -649,12 +649,10 @@ fn retraction_withdrawal_carries_reason() {
 /// A wildcard retraction (RFC 8966 section 4.6.9 - AE 0, metric 0xFFFF) must
 /// annotate the withdrawal delta with the reason "babel peer wildcard
 /// retraction" - NOT the misleading fallback "babel best-path
-/// displacement". This is the production-report symptom: a BIRD peer
-/// whose BGP upstreams disconnected sent a wildcard retraction, and
-/// the operator saw "best-path displacement" and (correctly) concluded
-/// the message was wrong - with one upstream, no "election" can
-/// produce zero paths. The actual cause is an explicit peer-side
-/// retraction, not a local-decision displacement.
+/// displacement". A BIRD peer whose BGP upstreams disconnected sends a
+/// wildcard retraction; with one upstream, no "election" can produce
+/// zero paths, so the reason must name the explicit peer-side
+/// retraction rather than a local-decision displacement.
 #[test]
 fn wildcard_retraction_carries_reason() {
     let (mut r, h) = babel_session();
@@ -733,10 +731,9 @@ fn wildcard_retraction_carries_reason() {
 
 /// Multiple per-prefix retractions in one frame must produce a
 /// count-annotated reason ("N route(s)") rather than only naming the
-/// LAST prefix. Pre-fix, `last_withdraw_reason` was a single String
-/// overwritten on every retraction TLV - a 29-route retraction frame
-/// logged only the last prefix, hiding the scope of the retraction
-/// from the operator.
+/// LAST prefix: a single `last_withdraw_reason` string overwritten on
+/// every retraction TLV would log only the last prefix of a 29-route
+/// frame and hide the scope of the retraction from the operator.
 #[test]
 fn multi_prefix_retraction_carries_count() {
     let (mut r, h) = babel_session();
@@ -823,14 +820,11 @@ fn multi_prefix_retraction_carries_count() {
 }
 
 /// RFC 8966 section 3.5.2: an infeasible update (same seqno, worse metric)
-/// MUST NOT displace the existing feasible route. The production
-/// report showed a single-upstream tunnel flapping - routes
-/// installed, withdrawn with the misleading "babel best-path
-/// displacement" reason, re-installed - because the pre-fix
-/// `insert_timed` unconditionally overwrote the feasible route with
-/// the infeasible one. `best_routes()` then skipped the infeasible
-/// entry, `diff()` produced a withdrawal, and the reason renderer
-/// logged the "best-path displacement" fallback.
+/// MUST NOT displace the existing feasible route. Unconditionally
+/// inserting it into the route table would overwrite the feasible
+/// route; `best_routes()` would then skip the infeasible entry,
+/// `diff()` would produce a withdrawal, and the reason renderer would
+/// log the "best-path displacement" fallback.
 ///
 /// This test feeds the exact stimulus at the router level: a
 /// feasible Update, then an infeasible Update with the same seqno
@@ -871,8 +865,8 @@ fn infeasible_update_does_not_displace_feasible_route() {
 
     // 2. Re-advertise with the SAME seqno but a WORSE metric (1000).
     //    Per RFC 8966 section 3.5.1, this is infeasible: seqno == FD.seqno
-    //    AND metric >= FD.metric. The fix ignores it; the pre-fix
-    //    bug overwrote the feasible route and produced a withdrawal.
+    //    AND metric >= FD.metric, so the daemon ignores it and keeps
+    //    the feasible route.
     let worse = frame(vec![
         v6_nh,
         router_id_tlv(PEER_ID),
@@ -1090,12 +1084,11 @@ fn same_origin_claim_via_two_neighbours_is_an_alternate() {
 }
 
 /// RFC 8966 section 4.6.9: a prefix of Plen=0 carries zero in-band octets -
-/// the default route (::/0 for AE 2, 0.0.0.0/0 for AE 1). The
-/// production path used to read the empty octet vector as a malformed
-/// Update and return, so a peer's default-route announcement AND its
-/// retraction were both silently dropped (a stale default route then
-/// lingered until the neighbour expired). Both directions install and
-/// retract now.
+/// the default route (::/0 for AE 2, 0.0.0.0/0 for AE 1). Both a
+/// peer's default-route announcement and its retraction must install
+/// and withdraw: reading the empty octet vector as a malformed Update
+/// would silently drop both, leaving a stale default route until the
+/// neighbour expired.
 #[test]
 fn plen_zero_default_route_installs_and_retracts() {
     let (mut r, h) = babel_session();
@@ -1159,7 +1152,7 @@ fn plen_zero_default_route_installs_and_retracts() {
 /// spelling of a network and its canonical spelling are one route. The
 /// RIB key comes from the canonical form - a canonical retraction must
 /// withdraw a route whose announcement was padded, or the route is
-/// stuck forever (and every refresh re-adds a second spelling).
+/// stuck forever while every refresh re-adds a second spelling.
 #[test]
 fn padded_announcement_and_canonical_retraction_name_one_route() {
     let mut r = DefaultRouter::new();
@@ -1228,8 +1221,9 @@ fn padded_announcement_and_canonical_retraction_name_one_route() {
 /// carries the flag establishes the packet's router-id from the last
 /// 8 octets of the (zero-padded) prefix - babeld's wire shape for a
 /// /128 whose low half IS the router-id, sent with no Router-Id TLV at
-/// all. Pre-fix the flag was never consulted: such an Update fell back
-/// to the neighbour's stale router-id (or none) instead of the prefix.
+/// all. The flag must be consulted: without it such an Update would
+/// fall back to the neighbour's stale router-id (or none) instead of
+/// the prefix.
 #[test]
 fn r_flag_update_establishes_router_id_from_prefix() {
     let (mut r, h) = babel_session();
@@ -1322,7 +1316,7 @@ fn r_flag_overrides_the_preceding_router_id_tlv() {
 /// RFC 8966 section 4.6.9: a finite-metric Update with no router-id source -
 /// no Router-Id TLV and no R flag, ever - is ignored ("if there is no
 /// suitable TLV, then this update is ignored"); babeld and BIRD both
-/// reject the same packet. Pre-fix the zero initial router-id let such
+/// reject the same packet. A zero initial router-id must not let such
 /// routes install.
 #[test]
 fn finite_metric_update_without_router_id_source_is_ignored() {
@@ -1374,9 +1368,9 @@ fn finite_metric_update_without_router_id_source_is_ignored() {
 /// RFC 8966 section 4.6.6: an IHU names the destination node it prices - a
 /// sender aggregates IHUs for several neighbours into one multicast
 /// packet, and only the entry naming OUR address (or the wildcard)
-/// applies here. An IHU addressed to a different router used to
-/// overwrite this node's txcost anyway, so on a shared segment the
-/// last aggregated IHU - addressed to someone else - decided our link
+/// applies here. Applying an IHU addressed to a different router would
+/// overwrite this node's txcost, so on a shared segment the last
+/// aggregated IHU - addressed to someone else - would decide our link
 /// cost.
 #[test]
 fn ihu_addressed_to_another_router_is_ignored() {
@@ -1846,7 +1840,7 @@ fn an_old_selected_route_forces_the_seqno_request() {
     r.babel_note_peer(h, peer_a);
     r.feed_input_at(h, &teach, 0, 0).unwrap();
 
-    // 27 s later (hold = 30 s for interval 300: 7/8 = 26.25 s) the
+    // 27 s later, with hold = 30 s for interval 300 and 7/8 = 26.25 s, the
     // same marginal infeasible update that stayed silent above now
     // rings the origin - the selected route is old.
     let marginal = frame(vec![

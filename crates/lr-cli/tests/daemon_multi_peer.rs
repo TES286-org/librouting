@@ -80,11 +80,9 @@ extern "C" {
 
 /// Read a log file until it contains every needle (bounded wait).
 fn wait_log_all(path: &std::path::Path, needles: &[&str]) -> String {
-    // 60 s: the 30 s this used to allow is a wall-clock budget, and
-    // the slow RISC-V CI runner under nextest parallel load has
-    // expired it with the daemon otherwise healthy (observed on
-    // main's CI history: unmatched_inbound_connection_is_rejected
-    // finished at 30.06 s).
+    // 60 s: a wall-clock budget that leaves headroom for the slow
+    // RISC-V CI runner under nextest parallel load, where a healthy
+    // daemon can take longer than 30 s to log the expected line.
     let deadline = Instant::now() + Duration::from_secs(60);
     let mut text = String::new();
     while Instant::now() < deadline {
@@ -266,13 +264,11 @@ fn inbound_peer_matching_by_source_address() {
 fn unmatched_inbound_connection_is_rejected() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-mp-reject-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // 18601: this test's own port. It previously shared 18301 with the
-    // `bidirectional_collision_converges_to_one_session` daemon in
-    // daemon_collision.rs - nextest runs the two test binaries in
-    // parallel, and on a slow runner (the native RISC-V CI job) the
-    // collision test's daemons still held the listener when this
-    // test's daemon spawned, so the bind failed with EADDRINUSE and
-    // the "listening on" line never appeared.
+    // 18601: this test's own port, not shared with the daemon in
+    // daemon_collision.rs: nextest runs the two test binaries in
+    // parallel, and a shared number can fail with EADDRINUSE on a
+    // slow runner while the collision test's daemons still hold the
+    // listener.
     let port_a = 18601u16;
 
     // The configured peer expects connections from 127.0.0.99 - the
@@ -330,9 +326,8 @@ fn unmatched_inbound_connection_is_rejected() {
 /// The legacy single-peer form is gated by source address too once the
 /// peer's address is a known IP literal: a daemon configured with one
 /// `--peer <ip>` plus `--listen` must refuse a connection from any
-/// other source - pre-fix the historical accept-any bound the
-/// arbitrary connection to the peer's session (resetting a live one)
-/// before the OPEN's AS and router-id checks could run.
+/// other source rather than letting an arbitrary connection reset a
+/// live session before the OPEN's AS and router-id checks could run.
 #[test]
 fn legacy_single_peer_rejects_unmatched_source() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-legacy-reject-{}", std::process::id()));
@@ -404,7 +399,7 @@ fn per_peer_hold_time_reaches_the_session() {
     let port_b = 18401u16;
     let port_c = 18402u16;
 
-    // B and C: plain listeners (legacy accept-any mode).
+    // B and C: plain listeners in legacy accept-any mode.
     let b = Daemon::spawn(
         &[
             "--local-as",
@@ -496,12 +491,11 @@ fn per_peer_hold_time_reaches_the_session() {
 }
 
 /// A per-peer `import_filter` must not affect routes learned from any
-/// other neighbor (BIRD/FRR scope import policy per neighbor). The
-/// regression this guards against: one receive-only peer (a
-/// FlapAlerted-style collector with `reject;`) used to install its
-/// filter on the router-wide import chain, so every other peer's
-/// routes were silently discarded - the Loc-RIB stayed empty and
-/// nothing was re-advertised.
+/// other neighbor (BIRD/FRR scope import policy per neighbor). A
+/// receive-only peer (a FlapAlerted-style collector with `reject;`)
+/// installs its filter only on its own sessions, not on the
+/// router-wide import chain, so every other peer's routes stay in the
+/// Loc-RIB and keep being advertised.
 #[test]
 fn per_peer_import_filter_does_not_affect_other_peers() {
     let dir =
@@ -581,7 +575,7 @@ fn per_peer_import_filter_does_not_affect_other_peers() {
     );
 
     // B's route enters A's Loc-RIB despite C's reject-all filter, and
-    // A re-advertises it to C (which accepts it).
+    // A re-advertises it to C, which accepts it.
     wait_log_all(&a.log, &["route installed 198.51.100.0/24"]);
     wait_log_all(&c.log, &["route installed 198.51.100.0/24"]);
 
@@ -591,9 +585,8 @@ fn per_peer_import_filter_does_not_affect_other_peers() {
 /// A peer spelled in the IPv4-mapped form (`::ffff:127.0.0.1`) is the
 /// same peer as the plain spelling: the config layer stores the
 /// canonical form, so an inbound IPv4 connection from 127.0.0.1 must
-/// be claimed and reach Established. Pre-fix the mapped spelling
-/// expected an IPv6 source and every IPv4 connection was rejected
-/// with "no configured peer matches".
+/// be claimed and reach Established instead of expecting an IPv6 source
+/// and rejecting the connection with "no configured peer matches".
 #[test]
 fn mapped_peer_spelling_matches_ipv4_inbound() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-mp-mapped-{}", std::process::id()));
@@ -651,9 +644,8 @@ fn mapped_peer_spelling_matches_ipv4_inbound() {
 
 /// A dual-stack wildcard listener (`[::]:port`) reports IPv4 peers in
 /// the IPv4-mapped form; the inbound gate must canonicalize the
-/// kernel-reported source onto the plain-IPv4 configured peer.
-/// Pre-fix a v4-configured peer never matched a connection accepted
-/// through the IPv6 listener.
+/// kernel-reported source onto the plain-IPv4 configured peer, so a
+/// connection accepted through the IPv6 listener matches.
 #[test]
 fn dual_stack_listener_matches_ipv4_inbound() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-mp-dualstack-{}", std::process::id()));

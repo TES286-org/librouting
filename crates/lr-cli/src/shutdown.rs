@@ -229,7 +229,7 @@ impl ShutdownController {
 
     /// Number of routes still queued for withdrawal. Snapshotted
     /// under a read lock - cheap, but do not call from the drain
-    /// worker thread (it holds the write lock when draining).
+    /// worker thread; it holds the write lock when draining.
     pub fn routes_remaining(&self, router: &Arc<RwLock<DefaultRouter>>) -> usize {
         let r = router.read().unwrap();
         snapshot_queue(&r).len()
@@ -580,7 +580,7 @@ mod tests {
     /// and exits without further work.
     ///
     /// Constructed to be deterministic: rather than racing the
-    /// worker (which is timing-sensitive), this test directly
+    /// worker, which is timing-sensitive, this test directly
     /// exercises the abort() state transition on a controller
     /// whose state has been flipped to Draining manually. The
     /// end-to-end "begin_drain -> abort -> worker exits" race is

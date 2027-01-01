@@ -28,7 +28,7 @@ fn attr(route: &Route, tag: u8) -> Option<Vec<u8>> {
 
 impl FilterContext for StubCtx {
     fn bgp_local_pref(&self, route: &Route) -> Option<u32> {
-        // GitHub #19 P3: use the in-place `get_u32_be` fast path
+        // Use the in-place `get_u32_be` fast path
         // (matches production `lr_policy::bgp::local_pref`).
         route.attributes.get_u32_be(AttrTag::raw(TAG_LOCAL_PREF))
     }
@@ -345,10 +345,10 @@ fn prefix_set_with_range_rejects_too_specific() {
 #[test]
 fn prefix_range_survives_a_variable_on_both_engines() {
     // `let s = [ 10.0.0.0/8{16,24} ]; net ~ s` must keep the {16,24}
-    // bounds: the pattern used to evaluate to a bare prefix (the
-    // range dropped), and the membership test then covered every
-    // more-specific prefix - the same spelling inline was correct,
-    // so moving the set into a variable silently changed the filter.
+    // bounds: a pattern that evaluates to a bare prefix (dropping the
+    // range) would make the membership test cover every more-specific
+    // prefix, so moving the set into a variable would silently change
+    // the filter.
     for src in [
         "let s = [ 10.0.0.0/8{16,24} ]; if net ~ s then accept; reject;",
         "let p = 10.0.0.0/8{16,24}; if net ~ p then accept; reject;",
@@ -432,9 +432,9 @@ fn case_prefix_arms_match_with_the_pattern_semantics_on_both_engines() {
 
 #[test]
 fn prefix_set_matches_ipv6_with_letter_first_hextet() {
-    // Regression: the lexer used to split `fd00:1234:56ab::/48`
-    // into `Ident("fd00") Colon Prefix(1234:56ab::/48)` - a prefix
-    // set carrying it could not parse back.
+    // The lexer must keep `fd00:1234:56ab::/48` as one IPv6 prefix
+    // token, not split it into `Ident("fd00") Colon Prefix(...)` - a
+    // prefix set carrying it must parse back.
     let mut inside = route_with("fd00:1234:56ab::1/64", 100, 0);
     let mut outside = route_with("fd00:1234:56ac::1/64", 100, 0);
     let src = "if net ~ [ fd00:1234:56ab::/48 ] then accept; reject;";
@@ -452,13 +452,12 @@ fn route_with_next_hop(next_hop: &str) -> Route {
 
 #[test]
 fn address_scrutinee_matches_containing_prefix_patterns() {
-    // Regression: an IP scrutinee against a prefix pattern always
-    // evaluated to false - `eval_match`'s pattern arms accepted only
-    // a `Value::Prefix` scrutinee and `value_match` carried no
-    // `(Ip, Prefix)` arm, so a policy filtering on `bgp.next_hop`
-    // silently rejected everything it named. BIRD's `~` gives the
-    // containment reading (`val_in_range`: a `T_IP` scrutinee
-    // against a `T_NET` pattern runs `ipa_in_netX`).
+    // An IP scrutinee against a prefix pattern must evaluate
+    // containment: `eval_match`/`value_match` carry the `(Ip, Prefix)`
+    // arm so a policy filtering on `bgp.next_hop` does not reject
+    // everything it names. BIRD's `~` gives the containment reading
+    // (`val_in_range`: a `T_IP` scrutinee against a `T_NET` pattern
+    // runs `ipa_in_netX`).
     let mut inside = route_with_next_hop("10.1.2.3");
     let src = "if bgp.next_hop ~ [ 10.0.0.0/8 ] then accept; reject;";
     assert_eq!(run(src, &mut inside), EvalResult::Accept);
@@ -811,9 +810,9 @@ fn nested_case_scrutinees_do_not_alias() {
 
 /// A runtime error must reject the route on BOTH engines - the
 /// verdict an explicit `reject` produces, with the error text as
-/// the reason. Before the fix both entries mapped the error to
-/// Fallthrough, and the daemon maps Fallthrough to Keep: a filter
-/// with a typo on a taken branch was a permit-all (fail-open).
+/// the reason. Mapping the error to Fallthrough and then to Keep
+/// would turn a filter with a typo on a taken branch into a
+/// permit-all (fail-open).
 #[test]
 fn runtime_error_rejects_on_both_engines() {
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -880,11 +879,11 @@ fn route_with_proto(prefix: &str, protocol: Protocol) -> Route {
 
 #[test]
 fn proto_field_returns_bird_style_lowercase_name() {
-    // Regression for the Filter DSL `proto` string form: the
-    // previous implementation returned Rust Debug strings
-    // (`"Bgp"`, `"Ospfv2"`, ...). BIRD and the lr docs use the
-    // lowercase form, so `proto == "bgp"` must hold for a BGP
-    // route. Mirrors the docstring on `RouteFieldKind::Proto`.
+    // The Filter DSL `proto` string form returns BIRD-style lowercase
+    // names (`"bgp"`, `"ospfv2"`, ...), not Rust Debug strings. BIRD
+    // and the lr docs use the lowercase form, so `proto == "bgp"` must
+    // hold for a BGP route. Mirrors the docstring on
+    // `RouteFieldKind::Proto`.
     let mut r = route_with("203.0.113.0/24", 100, 0);
     assert_eq!(
         run("if proto == \"bgp\" then accept; reject;", &mut r),
@@ -933,7 +932,7 @@ fn proto_field_case_statement_routes_bird_names() {
     assert_eq!(run(src, &mut r), EvalResult::Accept);
 }
 
-// ===== D3.5 - defined() / exists() =====
+// ===== defined() / exists() =====
 
 #[test]
 fn defined_distinguishes_absent_from_zero_med() {
@@ -1010,7 +1009,7 @@ fn defined_never_false_for_readonly_core_fields() {
 fn defined_on_undefined_variable_is_false() {
     let mut r = route_with("203.0.113.0/24", 100, 0);
     // A variable never bound must report not-defined instead of
-    // aborting the evaluation (which would fall through).
+    // aborting the evaluation, which would fall through.
     assert_eq!(
         run("if defined(no_such_var) then accept; reject;", &mut r),
         EvalResult::Reject(None),
@@ -1029,7 +1028,7 @@ fn defined_requires_exactly_one_argument() {
     assert!(f.is_err(), "zero-arg defined() must fail to compile");
 }
 
-// ===== D3.4 - delete / filter / empty / count =====
+// ===== delete / filter / empty / count =====
 
 fn communities_to(set: &[(u32, u16)]) -> Vec<(Asn, u16)> {
     set.iter().map(|(a, v)| (Asn(*a), *v)).collect()
@@ -1246,7 +1245,7 @@ fn function_style_delete_filter_count_on_values() {
 #[test]
 fn wildcard_membership_now_matches() {
     // The `~` operator gained wildcard-pattern support alongside
-    // the D3.4 pattern machinery.
+    // the pattern machinery.
     let mut r = with_communities(route_with("203.0.113.0/24", 100, 0), &[(64512, 100)]);
     assert_eq!(
         run(
@@ -1290,7 +1289,7 @@ fn append_accepts_exact_pattern_literal() {
     assert_eq!(StubCtx.bgp_communities(&r), communities_to(&[(64512, 100)]));
 }
 
-// ===== D3.2 - large communities (RFC 8092) =====
+// ===== Large communities (RFC 8092) =====
 
 /// Stamp a LARGE_COMMUNITIES attribute onto a route (test helper).
 fn with_large(mut r: Route, set: &[(u32, u32, u32)]) -> Route {
@@ -1385,7 +1384,7 @@ fn large_communities_assignment_idiom() {
     assert_eq!(StubCtx.bgp_large_communities(&r), vec![(65000, 1, 2)]);
 }
 
-// ===== D3.3 - extended communities (RFC 4360) =====
+// ===== Extended communities (RFC 4360) =====
 
 #[test]
 fn ext_communities_tuple_literal_appends() {
@@ -1492,7 +1491,7 @@ fn ext_communities_reject_v6_admin_and_bad_local() {
 
 #[test]
 fn defined_works_for_community_attributes() {
-    // D3.5 interplay: the new list attributes report presence.
+    // Interplay: the new list attributes report presence.
     let mut r = route_with("203.0.113.0/24", 100, 0);
     assert_eq!(
         run(
@@ -1510,7 +1509,7 @@ fn defined_works_for_community_attributes() {
         );
 }
 
-// ===== D3.1 - user-defined functions =====
+// ===== User-defined functions =====
 
 #[test]
 fn user_function_returns_value() {
@@ -1652,7 +1651,7 @@ fn builtin_function_list_matches_evaluator() {
     }
 }
 
-// ===== D3.7 - bytecode VM equivalence =====
+// ===== Bytecode VM equivalence =====
 
 /// Run the same filter through the bytecode VM.
 fn run_vm(filter_src: &str, route: &mut Route) -> EvalResult {
@@ -1690,11 +1689,10 @@ fn neg_of_i64_min_overflows_not_panics() {
 }
 
 /// A `reject` latched by the LAST top-level statement must be the
-/// filter's verdict. The interpreter used to consume `pending_verdict`
-/// only at the START of the next loop iteration, so a latch on the
-/// final statement was dropped and the filter fell through - the
-/// daemon maps Fallthrough to Keep, the exact fail-open a `reject`
-/// must never produce.
+/// filter's verdict: consuming `pending_verdict` only at the START of
+/// the next loop iteration would drop a latch on the final statement
+/// and fall through - the daemon maps Fallthrough to Keep, the exact
+/// fail-open a `reject` must never produce.
 #[test]
 fn verdict_from_last_statement_is_consumed() {
     let mut r = route_with("203.0.113.0/24", 100, 0);
@@ -1716,9 +1714,9 @@ fn verdict_from_last_statement_is_consumed() {
 
 /// A verdict latched by a nested user function stops the OUTER
 /// function's remaining statements: the route below must keep its
-/// original LOCAL_PREF and the verdict must be the reject. The
-/// interpreter used to keep executing the outer body (mutating the
-/// route after the reject); the VM already returned.
+/// original LOCAL_PREF and the verdict must be the reject. Both
+/// engines must return the verdict without executing the outer body
+/// after the reject.
 #[test]
 fn nested_verdict_stops_outer_function_mutations() {
     let src = "function inner() { reject; } \
@@ -1758,10 +1756,10 @@ fn assignment_rhs_latch_does_not_mutate() {
 /// A verdict latched while a statement's own expressions are evaluated
 /// overrides the statement's own flow. `reject with admit();` latches
 /// `Accept` while the interpreter evaluates the reject reason; the
-/// interpreter used to return the `Reject` the statement spells, while
-/// the VM never executes the reject after the latching `CallFn` - the
-/// two engines disagreed, which `bytecode.rs` forbids. The dedicated
-/// cases pin each engine's verdict (not merely their agreement).
+/// interpreter must return that latched verdict, and the VM never
+/// executes the reject after the latching `CallFn`. The two engines
+/// must agree, as `bytecode.rs` requires. The dedicated cases pin each
+/// engine's verdict (not merely their agreement).
 #[test]
 fn latch_during_statement_expressions_overrides_flow() {
     // `reject with admit();` - the latched accept wins.
@@ -1781,8 +1779,8 @@ fn latch_during_statement_expressions_overrides_flow() {
         run_vm(src, &mut r),
         EvalResult::Reject(Some("policy".into()))
     );
-    // Top-level `return admit();` - the VM returns the latched accept;
-    // the interpreter used to treat it as a verdict-less return.
+    // Top-level `return admit();` - both engines return the latched
+    // accept, not a verdict-less return.
     let src = "function admit() { accept; } return admit();";
     let mut r = route_with("203.0.113.0/24", 100, 0);
     assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
@@ -1807,9 +1805,8 @@ fn latch_during_statement_expressions_overrides_flow() {
 /// the truthy value of `b`. The constant map must not adopt the
 /// fall-through literal (`StoreVar` already carries this guard).
 /// Route: local_pref 100 makes the left operand true, med 0 makes
-/// the right one true - `x` is true, so the interpreter accepts.
-/// The optimised VM used to fold `x` to the fall-through `false`
-/// and reject.
+/// the right one true - `x` is true, so both engines accept. The
+/// optimised VM must not fold `x` to the fall-through `false`.
 #[test]
 fn assign_var_join_point_not_constant_folded() {
     let src = "let x = false; x = bgp.local_pref > 50 && bgp.med < 10; if x then accept; reject;";
@@ -1819,7 +1816,7 @@ fn assign_var_join_point_not_constant_folded() {
     // The `||` form: both operands false on this route (local_pref
     // 42, med 100), so `x` is false and both engines must reject.
     // The fall-through literal here is `Push(Bool(true))`; folding
-    // it into the map used to flip the verdict to accept.
+    // it into the map would flip the verdict to accept.
     let src = "let x = true; x = bgp.local_pref > 50 || bgp.med < 10; if x then accept; reject;";
     let mut r = route_with("203.0.113.0/24", 42, 100);
     assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None));
@@ -1844,9 +1841,9 @@ fn vm_matches_interpreter_on_policy_table() {
             "if bgp.local_pref > 200 then accept; else reject;",
             "case proto { \"bgp\" => accept; default => reject; }",
             "case bgp.local_pref { 100 => accept; 200 => reject; default => accept; }",
-            // Multi-pattern arms: any pattern may match (OR). The VM
-            // used to compile these as AND - a two-pattern arm of
-            // literals never fired.
+            // Multi-pattern arms: any pattern may match (OR). Compiling
+            // these as AND would keep a two-pattern arm of literals
+            // from firing.
             "case bgp.local_pref { 42, 100 => accept; default => reject; }",
             "case bgp.local_pref { 7, 42, 200 => accept; default => reject; }",
             "case bgp.med { 1 => reject; 5, 100 => accept; default => reject; }",
@@ -1874,14 +1871,13 @@ fn vm_matches_interpreter_on_policy_table() {
             "function tag() { bgp.local_pref = 7; return true; } if tag() then accept; reject;",
             "function gated() { if bgp.local_pref > 50 then accept; return false; } gated(); reject;",
             // A verdict latched inside a user function must survive
-            // even when the call is the LAST top-level statement
-            // (the interpreter used to drop it and fall through).
+            // even when the call is the LAST top-level statement.
             "function deny() { reject with \"policy\"; } deny();",
             "function admit() { accept; } admit();",
             // A latch that fires while a statement's own expressions
             // are evaluated overrides the statement's flow - the VM
             // never reaches the reject / return after the CallFn, and
-            // the interpreter used to return the opposite verdict.
+            // the interpreter returns the same verdict.
             "function admit() { accept; } reject with admit();",
             "function deny() { reject with \"policy\"; } reject with deny();",
             "function admit() { accept; } return admit();",
@@ -2222,12 +2218,12 @@ fn p2_callfn_matches_interpreter_on_user_functions() {
 }
 
 /// User functions must resolve from the VM's tree-walking fallbacks.
-/// `execute` used to build the evaluator with an EMPTY function
-/// table, so `defined(f())`, a dynamic `~` set item and any
-/// `EvalTree` subtree that called a user function errored with
-/// UnknownFunction - the VM fell through on programs the interpreter
-/// accepts, flipping the verdict on the same source (the opposite
-/// verdict for `if defined(f()) then accept; reject;`).
+/// Building the evaluator with an EMPTY function table would make
+/// `defined(f())`, a dynamic `~` set item and any `EvalTree` subtree
+/// that calls a user function error with UnknownFunction - the VM
+/// would fall through on programs the interpreter accepts, flipping
+/// the verdict on the same source (the opposite verdict for
+/// `if defined(f()) then accept; reject;`).
 #[test]
 fn vm_resolves_user_functions_from_tree_fallbacks() {
     // defined() over a dynamic expression containing a user call.
@@ -2252,10 +2248,9 @@ fn vm_resolves_user_functions_from_tree_fallbacks() {
 
 /// AS numbers must compare against integer literals. `first(...)` /
 /// `last(...)` return `asn` values while AS numbers parse as `int`
-/// literals, so `first(bgp.as_path) == 64500` used to be
-/// unconditionally false (no (Asn, Int) arm in `value_eq`) and the
-/// ordering forms were a swallowed type error. Both engines must
-/// agree on every shape.
+/// literals, so `first(bgp.as_path) == 64500` must compare through the
+/// `(Asn, Int)` arm in `value_eq`, and the ordering forms must not
+/// swallow a type error. Both engines must agree on every shape.
 #[test]
 fn asn_values_compare_against_int_literals() {
     fn with_path() -> Route {
@@ -2327,8 +2322,9 @@ fn asn_values_compare_against_int_literals() {
 
 /// The read-only accessor methods on route fields - the BIRD
 /// `bgp.path.first` spelling. The grammar doc's flagship example
-/// (section 7.6) uses `bgp.as_path.first`, which used to be a runtime
-/// UnknownMethod error. Both engines must agree on every accessor.
+/// (section 7.6) uses `bgp.as_path.first`, which must resolve as a
+/// read-only method rather than an UnknownMethod error. Both engines
+/// must agree on every accessor.
 #[test]
 fn readonly_accessor_methods_read_the_field() {
     fn with_path() -> Route {
@@ -2477,12 +2473,10 @@ fn run_vm_err(filter_src: &str) -> EvalError {
     }
 }
 
-/// Regression for the VM-stack-underflow span bug (issue #18 Phase 0
-/// contract - every error carries the span of the instruction that
-/// produced it). Before the fix, `vm_stack_error` returned
-/// `Span::default()` with `line 0 col 0`; the synthetic underflow
-/// below would have produced a zero-position diagnostic instead of
-/// pointing at the offending op.
+/// The VM-stack-underflow span contract - every error carries the span
+/// of the instruction that produced it, so the synthetic underflow
+/// below points at the offending op rather than `Span::default()` with
+/// `line 0 col 0`.
 #[test]
 fn vm_stack_underflow_carries_real_instruction_span() {
     use crate::filter::bytecode::{CompiledFilter, Instr};
@@ -2600,32 +2594,25 @@ fn vm_error_spans_survive_peephole_optimisation() {
     assert_eq!((e.line, e.col), (2, 1));
 }
 
-/// GitHub #19 P7 - the lazy-span refactor moves `run_code` to
-/// take the spans slice as a parameter alongside `code`. This
-/// fixes a latent bug where a user-function body would index
-/// the *outer filter's* span table (`cf.spans`) instead of its
-/// own (`f.spans`): the outer table is parallel to `cf.code`,
-/// not to `f.code`, so an error at `f.code[ip]` read the wrong
-/// span (or `Span::default()` when `ip >= cf.spans.len()`).
-/// The fix threads `&f.spans` through `call_compiled_function`
-/// -> `run_code`, so the VM reads the function's own span at
+/// `run_code` takes the spans slice as a parameter alongside `code`,
+/// so a user-function body indexes its own span table (`f.spans`)
+/// rather than the *outer filter's* (`cf.spans`): the outer table is
+/// parallel to `cf.code`, not to `f.code`. `call_compiled_function`
+/// passes `&f.spans`, so the VM reads the function's own span at
 /// every `ip`.
 ///
 /// The test constructs a filter where the function body is
-/// *longer* than the outer filter body, so the pre-fix path
-/// would have indexed past the end of `cf.spans` and returned
-/// `Span::default()` - the slice assertion would fail with
-/// `Some(None)` vs `Some("missing")`.
+/// *longer* than the outer filter body, so indexing `cf.spans` would
+/// read past its end and return `Span::default()` - the slice
+/// assertion would fail with `Some(None)` vs `Some("missing")`.
 #[test]
 fn vm_error_inside_user_function_carries_function_span() {
     // The outer body is two statements (`bad(); accept;`); the
     // function body is three (`missing; return true; <Return>`).
     // The `missing` reference sits at index 0 of `f.code` but
     // the outer filter's span table only has entries for the
-    // outer body's instructions - pre-fix, the VM read
-    // `cf.spans[0]` (the span of the outer body's first
-    // instruction, `CallFn`) instead of `f.spans[0]` (the span
-    // of `missing`).
+    // outer body's instructions: reading `cf.spans[0]` would report
+    // the span of `CallFn` instead of `missing`.
     let src = "function bad() {\n  missing;\n  return true;\n}\nbad();\naccept;";
     let a = run_err(src);
     let b = run_vm_err(src);
@@ -5145,7 +5132,7 @@ fn babel_fields_independent_of_each_other() {
     );
 }
 
-// ---- Issue #81: bgp.lrxp.* (LRXP exchange-plane filter DSL surface) ----
+// ---- bgp.lrxp.* (LRXP exchange-plane filter DSL surface) ----
 //
 // The LRXP surface is feature-gated behind `exchange-plane`. The
 // codec lives in `lr-bgp::extensions::exchange_plane`; the typed
@@ -5154,11 +5141,11 @@ fn babel_fields_independent_of_each_other() {
 // parse -> eval -> accessor -> codec - against a real verified record
 // set built with the same `ExchangeKey` the production codec uses.
 //
-// The fallback requirement (issue #81: a filter that adjusts
-// `local-pref` based on `bgp.lrxp.hint.rank` no-ops on a non-LRXP
-// peer) is pinned by `lrxp_canonical_idiom_no_ops_on_non_lrxp_peer`
-// - the accessor returns 0, the filter's `rank > 1` test is false,
-// the local-pref write does not fire.
+// The fallback requirement - a filter that adjusts `local-pref` based
+// on `bgp.lrxp.hint.rank` no-ops on a non-LRXP peer - is pinned by
+// `lrxp_canonical_idiom_no_ops_on_non_lrxp_peer`: the accessor returns
+// 0, the filter's `rank > 1` test is false, the local-pref write does
+// not fire.
 
 #[cfg(feature = "exchange-plane")]
 mod lrxp_tests {
@@ -5517,11 +5504,10 @@ mod lrxp_tests {
     }
 }
 
-/// Regression: an IPv6 prefix whose hextets are all decimal must
-/// match the same prefix in a set. The lexer previously
-/// mis-classified `2001:1::/32` as `Int(2001) Colon Ip(1::/32)`,
-/// which the parser rejected. With the structured-peek fix the
-/// prefix lexes as one `Prefix` token and matches as expected.
+/// An IPv6 prefix whose hextets are all decimal must match the same
+/// prefix in a set: `2001:1::/32` must lex as one `Prefix` token, not
+/// `Int(2001) Colon Ip(1::/32)`, so the structured peek runs before
+/// the identifier path.
 #[test]
 fn ipv6_prefix_with_decimal_hextets_matches() {
     let mut r = Route {

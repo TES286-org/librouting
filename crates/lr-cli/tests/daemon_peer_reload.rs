@@ -240,8 +240,8 @@ fn sighup_replaces_peer_without_restart() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A SIGHUP that changes a session-affecting field (the hold time)
-/// restarts exactly that peer's sessions: the old transport closes
+/// A SIGHUP that changes a session-affecting field such as the hold
+/// time restarts exactly that peer's sessions: the old transport closes
 /// with the RFC 4486 section 4.1 Administrative Reset Cease and the connector
 /// re-dials under the fresh configuration.
 #[test]
@@ -555,12 +555,10 @@ fn sighup_invalid_reload_changes_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A SIGHUP that edits a router-global posture knob applies it live -
-/// the honest-reload contract issue #101 asks for: the report names
-/// the transition, the daemon keeps running the same process, and a
-/// steady-state reload over the already-applied posture reports
-/// nothing for it (the pre-reload behaviour silently kept the
-/// startup value running while reporting success).
+/// A SIGHUP that edits a router-global posture knob applies it live:
+/// the report names the transition, the daemon keeps running the same
+/// process, and a steady-state reload over the already-applied posture
+/// reports nothing for it.
 #[test]
 fn sighup_replays_the_router_global_posture() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-posture-{}", std::process::id()));
@@ -1060,7 +1058,7 @@ fn sighup_moves_wildcard_listener_to_specific_same_port() {
 /// address. The daemon starts with the inbound peer's MD5 key armed
 /// on the listener (a plain connection is dropped while a wildcard
 /// key is installed) and the reload removes the key: a plain
-/// connection succeeds afterwards, proving the swap really replaced
+/// connection succeeds afterwards, proving the swap replaced
 /// the MD5-armed socket with a fresh one on the same address.
 ///
 /// Linux-only: the listener's TCP-MD5 arming is a Linux socket
@@ -1229,14 +1227,14 @@ fn sighup_rearms_the_accept_any_gate_with_a_strict_one() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A GTSM-only change re-arms the listener (issue #101): the RFC 5082
+/// A GTSM-only change re-arms the listener: the RFC 5082
 /// min-TTL filter is a socket option on the listener socket, so a
 /// reload that only changes the peer's hop count must replace the
 /// socket - a peer restart alone would leave the stale filter
 /// serving. The test proves the filter is live after the reload:
 /// single-hop GTSM (min-TTL 255) drops the loopback connection's
 /// TTL-64 SYN in the kernel, where the pre-reload listener accepted
-/// it (and rejected it at the gate).
+/// it and rejected it at the gate.
 ///
 /// Linux-only: the min-TTL arming is a Linux socket option in
 /// librouting (the daemon fails closed at startup elsewhere).
@@ -1304,7 +1302,7 @@ fn sighup_gtsm_change_re_arms_the_listener() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Concurrent reloads serialize (issue #101): both reload entry paths
+/// Concurrent reloads serialize: both reload entry paths
 /// -- SIGHUP on the daemon's main loop and the runtime API's `reload`
 /// command on its own connection thread - drive the same reload
 /// closure, and a reload plans against a snapshot of the live state
@@ -1463,10 +1461,9 @@ fn wait_log_count(path: &std::path::Path, needle: &str, count: usize) {
 }
 
 /// A peer restart re-points its BFD registration to the fresh
-/// configuration (issue #101). The session a restarted peer owns
+/// configuration. The session a restarted peer owns
 /// survives only when its supervision key - peer address, local
-/// address, mode - is unchanged: `bfd` turned off removes it (the
-/// pre-fix code leaked the session into the supervisor forever),
+/// address, mode - is unchanged: `bfd` turned off removes it,
 /// turning it back on builds exactly one replacement, and a
 /// `bfd_multihop` flip replaces the session instead of keeping the
 /// old mode. The daemon runs one inbound BFD peer on its own loopback
@@ -1556,11 +1553,10 @@ fn sighup_repoints_a_restarted_peers_bfd_session() {
 
 /// Multiple simultaneous listen addresses: the daemon serves two
 /// loopback addresses at once, a reload adds a third without
-/// disturbing the two, and removing one keeps the others serving.
-/// Pre-fix the speaker could bind exactly one address; the second
-/// `listen_addr` statement was unreachable (a `Vec` of one, last
-/// write wins at the TOML schema level, one socket at the reactor
-/// level).
+/// disturbing the two, and removing one keeps the others serving. Each
+/// `listen_addr` statement must create its own listener rather than
+/// the last write winning at the schema level and one socket at the
+/// reactor level.
 #[test]
 fn multiple_listen_addresses_serve_simultaneously() {
     let dir = std::env::temp_dir().join(format!("lr-daemon-pr-multi-{}", std::process::id()));

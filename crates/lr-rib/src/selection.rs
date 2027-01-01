@@ -190,7 +190,7 @@ mod tests {
     #[test]
     fn younger_age_wins_on_tie() {
         // The age tiebreak lives in `RouteSelector::compare`, which
-        // ranks the non-BGP protocols' winners (and the zebra layer);
+        // ranks the non-BGP protocols' winners and the zebra layer;
         // the BGP layer runs `BestPath::compare`, whose decision
         // steps have no age. Two same-metric OSPF candidates: the
         // earlier arrival (smaller `age_ms` stamp) keeps the slot.

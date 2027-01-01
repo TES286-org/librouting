@@ -1,7 +1,7 @@
 //! `RouterInstance` OSPF runtime hooks - virtual-link management and
-//! AS-external redistribution that were previously unreachable from
-//! the C ABI. The Rust `DefaultRouter` already implements the
-//! underlying methods (RFC 2328 section 15 virtual links, section 12.4.3 type-5
+//! AS-external redistribution exposed to the C ABI. The Rust
+//! `DefaultRouter` implements the underlying methods (RFC 2328
+//! section 15 virtual links, section 12.4.3 type-5
 //! origination, RFC 5340 section 4.4.3.6 v3 AS-external origination,
 //! RFC 3101 section 2.4 / section 2.5 type-7 NSSA handling, the ASBR `E`-bit
 //! inspection the daemon's Router-LSA originator uses to re-originate
@@ -283,7 +283,7 @@ pub extern "C" fn lr_ospf_v3_external_dest_type2(d: lr_ospf_v3_external_dest_t) 
 
 /// Read the configured IPv6 forwarding address. Writes the 16-byte
 /// address into `out_addr` and returns `1` when the F bit is set;
-/// returns `0` (and leaves `out_addr` untouched) when the F bit is
+/// returns `0` and leaves `out_addr` untouched when the F bit is
 /// clear or the handle is NULL.
 ///
 /// # Safety
@@ -408,7 +408,7 @@ pub unsafe extern "C" fn lr_router_ospf_add_virtual_link(
 }
 
 /// Remove a configured virtual link, tearing down its backbone
-/// adjacency (and the routes it justified) when it was up. Returns
+/// adjacency and the routes it justified when it was up. Returns
 /// whether the link existed.
 ///
 /// Return codes: `1` when the link existed and was removed, `0`
@@ -466,7 +466,7 @@ pub unsafe extern "C" fn lr_router_ospf_virtual_link_up(
 /// wires its transport: drain it with `lr_router_drain_output` and
 /// deliver the bytes to the peer endpoint's virtual session
 /// (tunnelled through the transit area), feeding what returns the
-/// same way. Writes `0` into `*out_handle` (and returns `0`) when
+/// same way. Writes `0` into `*out_handle` and returns `0` when
 /// the link is down.
 ///
 /// Return codes: `1` when `*out_handle` was written (link up), `0`
@@ -842,7 +842,7 @@ pub unsafe extern "C" fn lr_router_ospf_router_lsa_flags(
 // `lr_router_ospf_set_area_type_ext` / `lr_router_ospf_area_type`
 // router entry points round-trip the full value. The pre-existing
 // `lr_router_ospf_set_area_type` is preserved as a back-compat thin
-// wrapper (it constructs a zero-default-metric value) so the ABI
+// wrapper that constructs a zero-default-metric value, so the ABI
 // freeze stays additive-only.
 // =========================================================================
 
@@ -1274,11 +1274,11 @@ mod tests {
         );
     }
 
-    /// `prefix_len > 128` used to be accepted here and later sliced
-    /// past the 16-byte address at LSA encode time - a panic, and an
-    /// abort in the release profile that kills the embedding
-    /// process. The decoder rejects such lengths on the wire; the
-    /// constructor must reject them at the handle boundary.
+    /// `prefix_len > 128` would be sliced past the 16-byte address at
+    /// LSA encode time - a panic, and an abort in the release profile
+    /// that kills the embedding process. The decoder rejects such
+    /// lengths on the wire; the constructor rejects them at the handle
+    /// boundary.
     #[test]
     fn v3_external_dest_new_rejects_prefix_len_above_128() {
         let addr: [u8; 16] = [0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
@@ -1425,7 +1425,7 @@ mod tests {
         // returns `changed=false` (the intent was removed but nothing
         // was flushed) - `0` is the documented return for "nothing
         // changed on the wire". The ASBR flag flipping back to `0`
-        // confirms the intent was in fact dropped.
+        // confirms the intent was dropped.
         let prefix = unsafe { crate::core::lr_core_prefix_v6(addr.as_ptr(), 48) };
         let _ = unsafe { lr_router_ospf_unredistribute_v3(r, prefix) };
         // No longer ASBR.

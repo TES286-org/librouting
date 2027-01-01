@@ -1,16 +1,13 @@
 //! End-to-end coverage for the per-session OSPF `RxmtInterval` knob
 //! (RFC 2328 Appendix B; BIRD `rxmtint`, FRR `retransmit-interval`).
 //!
-//! defects.txt `crates/lr-ospf/src/exchange.rs:L54` recorded that
-//! `RXMT_INTERVAL_MS = 5_000` was hardcoded and not configurable from
-//! the daemon. The prior `feat(ospf): DbExchange exposes per-neighbor
-//! RxmtInterval` commit (`93f3406`) added the lower-level
-//! `DbExchange::with_rxmt_interval` builder; this round wires the
-//! knob through `SessionConfig::with_ospf_rxmt_interval`, the daemon
-//! config schema (`[ospf] rxmt_interval`, `[[ospf.interface]]
-//! rxmt_interval`), the CLI flag (`--ospf-rxmt-interval`, alias
-//! `--ospf-retransmit-interval`), and the BIRD / FRR translation
-//! (`retransmit N;` / `ip ospf retransmit-interval N`).
+//! The per-session knob is built on `DbExchange::with_rxmt_interval`
+//! and wired through `SessionConfig::with_ospf_rxmt_interval`, the
+//! daemon config schema (`[ospf] rxmt_interval`,
+//! `[[ospf.interface]] rxmt_interval`), the CLI flag
+//! (`--ospf-rxmt-interval`, alias `--ospf-retransmit-interval`), and
+//! the BIRD / FRR translation (`retransmit N;` /
+//! `ip ospf retransmit-interval N`).
 //!
 //! These tests exercise the CLI surface end-to-end through the real
 //! `lr-daemon` binary's `--help` output (no root required - the

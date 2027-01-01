@@ -116,8 +116,7 @@ mod tests {
         assert!(list.evaluate(&Prefix::new_v4([10, 1, 0, 0], 8)));
         // FRR/Cisco semantics: without ge/le the entry matches the
         // prefix length exactly - a longer prefix under 10/8 does
-        // NOT match (it used to, which made every `permit 10/8`
-        // silently admit the covering space).
+        // NOT match.
         assert!(!list.evaluate(&Prefix::new_v4([10, 0, 0, 0], 16)));
         assert!(!list.evaluate(&Prefix::new_v4([10, 0, 0, 0], 9)));
         assert!(!list.evaluate(&Prefix::new_v4([11, 0, 0, 0], 8)));

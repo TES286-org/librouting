@@ -183,7 +183,7 @@ pub struct Srh {
     /// [`Srh::new`] enforces that.
     pub segments_left: u8,
     /// Last Entry (RFC 8754 section 2). The index of the last entry in the
-    /// segment list (i.e. `n - 1` for `n` segments).
+    /// segment list, i.e. `n - 1` for `n` segments.
     pub last_entry: u8,
     /// Flags (RFC 8754 section 2.1). Only [`FLAG_OAM`] and [`FLAG_HMAC`] are
     /// defined; other bits are reserved.
@@ -831,7 +831,8 @@ mod tests {
 
     #[test]
     fn srh_decode_rejects_length_mismatch() {
-        // Hdr Ext Len says total length 32 (so 4*8) but only 24 bytes present.
+        // Hdr Ext Len says total length 32, so 4*8, but only 24 bytes
+        // are present.
         let mut bytes = vec![0u8; 24];
         bytes[1] = 3; // (3+1)*8 = 32
         bytes[2] = ROUTING_TYPE_SRH;
@@ -841,7 +842,7 @@ mod tests {
 
     #[test]
     fn srh_decode_rejects_last_entry_inconsistent_with_length() {
-        // Hdr Ext Len says total length 16 (so 2*8) but last_entry = 5
+        // Hdr Ext Len says total length 16, so 2*8, but last_entry = 5
         // would mean 6 segments = 96 bytes of segment list alone.
         let mut bytes = vec![0u8; 16];
         bytes[1] = 1; // (1+1)*8 = 16
@@ -953,10 +954,9 @@ mod tests {
         assert_eq!(dec.len(), MAX_SEGMENTS);
     }
 
-    // Regression for the SRH 8-octet alignment bug. Before the fix,
-    // `encode_vec` left the TLV tail misaligned when the caller's TLVs
-    // did not themselves pad to an 8-octet boundary - RFC 8200 section 4.8 /
-    // RFC 8754 section 2.2 require the SRH total length to be a multiple of 8.
+    // The SRH total length must be a multiple of 8 (RFC 8200 section
+    // 4.8 / RFC 8754 section 2.2): `encode_vec` must pad a TLV tail that
+    // does not itself end on an 8-octet boundary.
     #[test]
     fn srh_encode_pads_unaligned_tlv_tail() {
         let segs = vec![sid("fcbb:bb00::1")];
@@ -1035,7 +1035,7 @@ mod tests {
 }
 
 // ---------------------------------------------------------------------------
-// Audit H65 batch: the PadN TLV type, the reduced-SRH Segments Left
+// The PadN TLV type, the reduced-SRH Segments Left
 // bound and the padding-aware Hdr Ext Len.
 // ---------------------------------------------------------------------------
 
@@ -1085,7 +1085,7 @@ mod audit_tests {
         // bytes the encoder writes - including the auto-padding that
         // reaches the 8-octet alignment RFC 8754 section 2.2 requires. With
         // one segment and a 3-octet TLV tail the padded total is 32,
-        // so Hdr Ext Len is 3 (the pre-fix method reported 2).
+        // so Hdr Ext Len is 3, not 2.
         let srh = Srh::new(vec![sid("fcbb:bb00::1")])
             .unwrap()
             .with_tlvs(vec![0xaa, 0xbb, 0xcc]);

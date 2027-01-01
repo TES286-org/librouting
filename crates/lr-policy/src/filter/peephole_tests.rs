@@ -404,7 +404,7 @@ fn does_not_fuse_when_jump_lands_in_pattern() {
     let opt = optimize(code.clone());
     // The pattern is unfused because `Push` at index 1 is a
     // jump target. The rest of the pass is also a no-op
-    // (nothing else to fold or thread).
+    // Nothing else to fold or thread.
     assert_eq!(opt, code);
 }
 

@@ -117,12 +117,12 @@ fn babel_metric(r: &DefaultRouter) -> u32 {
 /// flap. A Hello that refills the history past the threshold re-points
 /// the cached routes without a relearn.
 ///
-/// The pre-fix behaviour this replaces: the cost ignored the Hello
-/// history entirely, and the sweep compared the post-expiry rxcost
-/// against the recomputed cost - so a link that just went dead compared
-/// as "recovered" and its routes stayed selected for the whole 30 s
-/// route hold, forwarding over the dead link (babeld unselects them
-/// immediately; BIRD flushes the neighbour).
+/// The sweep must compare the pre-expiry Hello history rather than the
+/// post-expiry rxcost against the recomputed cost: otherwise a link
+/// that just went dead compares as "recovered" and its routes stay
+/// selected for the whole 30 s route hold, forwarding over the dead
+/// link (babeld unselects them immediately; BIRD flushes the
+/// neighbour).
 #[test]
 fn babel_gc_withdraws_a_dead_link_and_reinstalls_on_recovery() {
     let mut r = DefaultRouter::new();
@@ -239,9 +239,8 @@ fn babel_gc_expires_a_stale_ihu_and_reinstalls_on_a_fresh_one() {
 /// A cheaper IHU improves a retained route's metric without withdrawing
 /// it - an install-only Loc-RIB delta. section 3.4.2: the txcost update
 /// recomputes the cost and runs route selection; `diff` must carry the
-/// changed metric into the Loc-RIB or the improvement would stay
-/// invisible until the next full re-announcement (the pre-fix
-/// production symptom: metrics re-learned only on Update TLVs).
+/// changed metric into the Loc-RIB, or the improvement stays invisible
+/// until the next full re-announcement.
 #[test]
 fn babel_ihu_cost_change_propagates_an_install_only_delta() {
     let mut r = DefaultRouter::new();

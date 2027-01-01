@@ -1646,14 +1646,11 @@ fn run_spf_v3_mode_with_srv6(
     // receiver's supported algorithms (neither is LSDB data).
     //
     // The SRv6 database is supplied by the caller (the cache owner).
-    // The historical re-projection `Srv6Database::from_lsdb(lsdb)`
-    // happened unconditionally on every SPF run - `from_lsdb` walks
-    // the entire area LSDB. The cache keyed on `Lsdb::version`
-    // invalidates only when the LSDB body changes, so a stable LSDB
-    // (refresh ticks that rewrite the same body under a new sequence
-    // number, age updates that don't change the body, periodic SPF
-    // re-runs against the same LSDB) re-uses the prior projection
-    // without re-walking every LSA.
+    // The cache keyed on `Lsdb::version` invalidates only when the LSDB
+    // body changes, so a stable LSDB (refresh ticks that rewrite the
+    // same body under a new sequence number, age updates that don't
+    // change the body, periodic SPF re-runs against the same LSDB)
+    // re-uses the prior projection without re-walking every LSA.
     let mut locators = Vec::new();
     for (&adv, node) in &srv6.nodes {
         for loc in &node.locators {

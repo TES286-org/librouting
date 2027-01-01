@@ -40,8 +40,7 @@ use crate::{signal, Component};
 ///
 /// Scope note: the Loc-RIB keys routes by prefix, so a prefix monitored
 /// through several peers keeps the last-received path - the collector
-/// is an operational view, not a full Adj-RIB-In replay (W5.3's
-/// wire-parity harness will build that).
+/// is an operational view, not a full Adj-RIB-In replay.
 pub(crate) fn run_bmp_collector(cfg: &DaemonConfig, rid: RouterId) -> ExitCode {
     let Some(listen) = cfg.listen_addr() else {
         log_error!(Component::Bmp, "--protocol bmp requires --listen ADDR:PORT");
@@ -307,7 +306,7 @@ fn serve_bmp_station(
     // outlive the connection as phantoms - a reconnect builds a
     // fresh `installed` table whose withdrawal lookups can never
     // match the stranded keys, so the stale view would sit in the
-    // Loc-RIB (and every `routes` / MRT dump) forever.
+    // Loc-RIB and every `routes` / MRT dump forever.
     retract_installed(router, &installed);
 }
 

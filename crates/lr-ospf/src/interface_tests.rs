@@ -10,7 +10,7 @@ fn el(router_id: u32, ip: u32, priority: u8, stated_dr: u32, stated_bdr: u32) ->
     }
 }
 
-/// section 9.4 step 2: routers that declared themselves BDR (but not DR)
+/// section 9.4 step 2: routers that declared themselves BDR but not DR
 /// win BDR election; step 3: self-declared DR wins DR election.
 #[test]
 fn elect_basic() {
@@ -22,7 +22,7 @@ fn elect_basic() {
     let (dr, bdr) = elect(&electors, 0x0a00_0063);
     assert_eq!(dr, 0x0a00_0001);
     // bdr: 2 declared itself BDR; per section 9.4 step 2, only routers that
-    // declared themselves BDR (and not DR) are eligible - so 2 wins
+    // declared themselves BDR and not DR are eligible - so 2 wins
     // over the higher-priority 3.
     assert_eq!(bdr, 0x0a00_0002);
 }
@@ -190,7 +190,7 @@ fn el3(router_id: u32, priority: u8, stated_dr: u32, stated_bdr: u32) -> V3Elect
 /// produces. Round 1 at the *lower* Router ID elects router 2 into
 /// both roles (no step-4 repeat fires for a DR-Other router); the
 /// next election, run once the Hellos carry router 2's own repeat
-/// result (it claims DR, router 1 is its BDR), converges both
+/// result: it claims DR and router 1 is its BDR; converges both
 /// routers on (DR=2, BDR=1) - the same two-round convergence FRR's
 /// `dr_election` produces.
 #[test]

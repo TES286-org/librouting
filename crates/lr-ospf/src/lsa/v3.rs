@@ -124,7 +124,7 @@ impl V3Prefix {
     /// wire size - host bits are the caller's responsibility.
     ///
     /// A `prefix_len` above 128 encodes the full 16 address bytes -
-    /// the decoder (and the RFC) reject such a prefix; the encoder
+    /// the decoder and the RFC reject such a prefix; the encoder
     /// never panics on out-of-range input. Every in-tree constructor
     /// validates the length; this clamp keeps a library embedder's
     /// `Prefix::new_v6(.., 200)` from slicing past the address.

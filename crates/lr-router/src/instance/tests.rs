@@ -138,7 +138,7 @@ fn ospf_grace_lsa_flush_emits_purged_event() {
     let rid = RouterId::from_u32(0x01010101);
     let a = r.add_session(SessionConfig::ospfv2(rid, 0)).unwrap();
     let peer = 0x02020202u32;
-    // Fresh instance first (so the flush's sequence is newer).
+    // Fresh instance first, so the flush's sequence is newer.
     let lsa1 = grace_lsa(peer, 60, None);
     let seq = lsa1.header.ls_sequence_number;
     r.feed_input(a, &ospf_lsu_bytes(peer, 0, vec![lsa1]))
@@ -1189,10 +1189,10 @@ fn ospf_aged_lsa_leaves_as_a_flooded_max_age_instance() {
 /// RFC 2328 section 10.2 / section 10.5 - a Hello whose neighbour list omits us
 /// fires `1-WayReceived` and stops the packet's processing; a
 /// neighbour at 2-Way or greater demotes to Init and the exchange
-/// lists clear. The session driver used to swallow the demotion -
-/// the FSM kept the stale state forever, so a peer that silently
-/// dropped us from its Hellos left a Full adjacency (and every LSA
-/// derived from it) standing on a one-way link.
+/// lists clear. Swallowing the demotion would leave the FSM in the
+/// stale state forever, so a peer that silently dropped us from its
+/// Hellos would leave a Full adjacency (and every LSA derived from it)
+/// standing on a one-way link.
 ///
 /// The demotion must surface as the dedicated
 /// `SessionErrorKind::OspfOneWay`, and the abandoned exchange must
@@ -1638,9 +1638,7 @@ fn add_and_remove_bgp_session() {
 // copying the two flags through to BgpPeerConfig so the reflection
 // path in `lr_bgp::advertise` sees them. Without this test, a future
 // refactor that adds a new SessionConfig field but forgets to wire
-// it would silently drop the RR configuration on the floor (the same
-// shape of bug defects.txt L60 in `docs/examples/bgp_route_reflector.md`
-// called out for `RouteReflectorConfig::enabled`).
+// it would silently drop the RR configuration on the floor.
 #[test]
 fn add_session_propagates_route_reflector_config() {
     use lr_bgp::role::{ClusterId, RouteReflectorConfig};
@@ -1769,7 +1767,7 @@ fn originate_fills_rib() {
     assert_eq!(r.rib_len(), 0);
 }
 
-// ---- issue #92 (defects.txt L75): DefaultRouter::originate_family_with_route_map
+// ---- DefaultRouter::originate_family_with_route_map
 // ---- FRR `network PREFIX route-map NAME` qualifier at origination ----
 
 /// A trivial `MatchResolver` that approves every match condition. The
@@ -2081,12 +2079,13 @@ fn originated_route_beats_learned_path_with_shorter_as_path() {
 
 /// The reverse of `originated_route_beats_learned_path_with_shorter_as_path`:
 /// the learned path is already in the Adj-RIB-In when the operator
-/// originates the same prefix. The origination used to install its
-/// single route wholesale, evicting the peer paths from the Loc-RIB set
-/// (invisible to `iter_paths`, the BMP export and the Add-Path
-/// runner-ups) until the next event re-ranked the key; the install now
-/// re-runs the merged decision process, so every contribution holds a
-/// rank slot and the originated copy wins the BGP layer.
+/// originates the same prefix. Originating must re-run the merged
+/// decision process rather than install its single route wholesale:
+/// wholesale replacement would evict the peer paths from the Loc-RIB
+/// set (invisible to `iter_paths`, the BMP export and the Add-Path
+/// runner-ups) until the next event re-ranks the key. Every
+/// contribution holds a rank slot, and the originated copy wins the
+/// BGP layer.
 #[test]
 fn originating_over_a_learned_path_keeps_the_peer_contribution() {
     let (mut a, a_session, mut b, b_session) = ebgp_pair();
@@ -2410,11 +2409,11 @@ fn mrai_superseded_pending_sends_once() {
     let _ = key;
 }
 
-/// RFC 4271 section 9.2.1.1 paces advertisements only. A withdrawal used to
-/// anchor `last_sent` like an advertisement does, so a
-/// withdraw->re-announce flap near the interval boundary waited a full
-/// extra interval before the fresh UPDATE could leave - the withdrawal
-/// at t=95 pushed the re-announcement's due time from t=100 (one
+/// RFC 4271 section 9.2.1.1 paces advertisements only. A withdrawal must
+/// not anchor `last_sent` like an advertisement does: a
+/// withdraw->re-announce flap near the interval boundary would wait a
+/// full extra interval before the fresh UPDATE could leave - a withdrawal
+/// at t=95 would push the re-announcement's due time from t=100 (one
 /// interval after the t=0 advertisement) to t=195. The re-announcement
 /// is paced against the last UPDATE that actually carried an
 /// advertisement.
@@ -3572,7 +3571,7 @@ fn fast_reestablishment_survives_restart_window_expiry() {
     a.feed_input(a_session, &b_dump).unwrap();
     assert_eq!(a.rib_len(), 1);
 
-    // Long past the 1 s restart window (and past the 20 s LLST): the
+    // Long past the 1 s restart window and past the 20 s LLST: the
     // session is up and synchronized, so nothing may be purged.
     a.tick(Instant(30_000));
     assert_eq!(a.rib_len(), 1, "resynchronized routes survive expiry");
@@ -4351,7 +4350,7 @@ fn advertise_with_local_as_loop(
 
     // Build the AS_PATH: a single AS_SEQUENCE segment starting with
     // `first_as` followed by `count` copies of the local AS. Callers
-    // pass the peer's AS (so `enforce_first_as` admits the shape);
+    // pass the peer's AS, so `enforce_first_as` admits the shape;
     // the forged-first-AS tests pass a foreign AS.
     let mut ases = vec![lr_core::addr::Asn(first_as)];
     for _ in 0..count {
@@ -4559,8 +4558,7 @@ fn allowas_in_does_not_bypass_enforce_first_as() {
     // whose path carries the local AS once (admitted under
     // tolerance=1) but whose FIRST AS is not the peer's is still a
     // forged UPDATE, and `bgp enforce-first-as` must still reject it
-    // - the old code returned early on the tolerance branch and
-    // never reached the gate.
+    // rather than returning early on the tolerance branch.
     let (mut a, a_session, mut b, b_session) = ebgp_pair();
     a.set_enforce_first_as(true);
     a.set_session_local_as_tolerance(a_session, 1).unwrap();
@@ -4597,8 +4595,8 @@ fn set_session_local_as_tolerance_rejects_unknown_handle() {
 /// tolerance ceiling still rejects past N.
 #[test]
 fn allowas_in_covers_the_excessive_loop_gate() {
-    // tolerance=5, four occurrences: admitted (the old code rejected
-    // - the tolerance only matched the strict AsLoop variant).
+    // tolerance=5, four occurrences: admitted; the tolerance must cover
+    // both the strict and excessive loop gates.
     let (mut a, a_session, mut b, b_session) = ebgp_pair();
     let mut net = lr_policy::safety::SafetyNet::new(Asn(64512));
     net.cfg.reject_as_loop = false;
@@ -4884,9 +4882,9 @@ fn count_update_frames(bytes: &[u8]) -> usize {
 /// A soft reconfiguration whose import policy did not change is a
 /// no-op downstream: FRR's `clear soft in` feeds the retained routes
 /// back through `bgp_update`, which re-enters nothing for a route
-/// with unchanged attributes. Regression: the arrival age took part
-/// in the Loc-RIB best-path and Adj-RIB-Out differentials, so the age
-/// refresh alone re-fired `RouteInstalled` and re-advertised the whole
+/// with unchanged attributes. The arrival age must not take part in
+/// the Loc-RIB best-path and Adj-RIB-Out differentials: an age refresh
+/// alone would re-fire `RouteInstalled` and re-advertise the whole
 /// table toward every established peer.
 #[test]
 fn soft_reconfig_with_unchanged_policy_is_a_wire_noop() {
@@ -4936,8 +4934,8 @@ fn soft_reconfig_with_unchanged_policy_is_a_wire_noop() {
     assert_eq!(c.rib_len(), 1);
     // Clear the decision-process event backlog from the first import.
     let _ = a.poll_events();
-    // Advance the clock so the re-import's age refresh is visible
-    // (the import and the re-import no longer share an age).
+    // Advance the clock so the re-import's age refresh is visible,
+    // since the import and the re-import no longer share an age.
     a.tick(Instant(1_000));
     let n = a.soft_reconfig_inbound(ab).unwrap();
     assert_eq!(n, 1, "the route was re-evaluated");
@@ -5067,11 +5065,9 @@ fn find_notification(bytes: &[u8]) -> Option<(u8, u8)> {
     None
 }
 
-/// The FSM's `BgpAction::Close` (hold timer expiry) must tear the
+/// The FSM's `BgpAction::Close` on hold timer expiry must tear the
 /// session down like a transport close: the peer's routes are purged
-/// from Adj-RIB-In and Loc-RIB (RFC 4271 section 6.5 / section 6). Regression:
-/// Close used to be ignored, leaving the peer's routes installed and
-/// advertised forever.
+/// from Adj-RIB-In and Loc-RIB (RFC 4271 section 6.5 / section 6).
 #[test]
 fn fsm_close_purges_peer_routes_from_loc_rib() {
     let (mut a, a_session, mut b, b_session) = ebgp_pair();
@@ -5106,9 +5102,9 @@ fn fsm_close_purges_peer_routes_from_loc_rib() {
 
 /// `unoriginate` re-runs the decision process: a peer path that was
 /// beaten by the originated route is restored to the Loc-RIB
-/// (RFC 4271 section 9.1.2). Regression: unoriginate used to uninstall the
-/// key wholesale, leaving the prefix withdrawn until the peer
-/// re-advertised.
+/// (RFC 4271 section 9.1.2) rather than the key being uninstalled
+/// wholesale and the prefix staying withdrawn until the peer
+/// re-advertises.
 #[test]
 fn unoriginate_restores_beaten_peer_path() {
     let (mut a, a_session, mut b, b_session) = ebgp_pair();
@@ -5133,9 +5129,8 @@ fn unoriginate_restores_beaten_peer_path() {
 /// The initial table dump on re-establishment applies the same split
 /// horizon as steady-state export: a route retained by graceful
 /// restart is never advertised back to the peer it came from
-/// (RFC 4271 section 9.1.3 Phase 3). Regression: on_bgp_established dumped
-/// the whole Loc-RIB, handing GR-retained routes back to their origin
-/// (a route-leak loop).
+/// (RFC 4271 section 9.1.3 Phase 3), so the dump must not hand
+/// GR-retained routes back to their origin (a route-leak loop).
 #[test]
 fn established_dump_does_not_readvertise_retained_route_to_origin() {
     let (mut a, a_session, mut b, b_session) = llgr_pair();
@@ -5405,9 +5400,9 @@ fn max_prefix_teardown_arms_no_cooldown() {
 
 /// A BGP->BGP redistribution pipe must not re-advertise a route back
 /// to the session it was learned from (RFC 4271 section 9.1.3 Phase 3 /
-/// section 5.1.2 loop avoidance). Regression: the re-originated copy used
-/// peer=0, so the export split horizon never fired and the origin
-/// session received its own route back.
+/// section 5.1.2 loop avoidance): the re-originated copy must carry
+/// the source peer's identity so the export split horizon fires and
+/// the origin session never receives its own route back.
 #[test]
 fn redistribution_bgp_to_bgp_respects_split_horizon() {
     // A peers with B (route source) and with C (third party).
@@ -5504,10 +5499,9 @@ fn static_redistributed_into_bgp_is_exported_when_static_wins_best() {
     );
     // The static route is the Loc-RIB best the moment its copy
     // exists: the copy's creation runs the merged decision process,
-    // where admin distance 1 outranks the copy's 20. The ranking the
-    // pipe used to run considered only the copy, so the Loc-RIB set
-    // was replaced with the copy alone and the blackhole lost its
-    // own slot - this assertion is the regression pin.
+    // where admin distance 1 outranks the copy's 20. Ranking only the
+    // copy would replace the Loc-RIB set with the copy alone and lose
+    // the blackhole's own slot.
     let best = a
         .rib_snapshot()
         .into_iter()
@@ -5694,7 +5688,7 @@ fn remove_session_cleans_up_bookkeeping() {
     assert!(!a.adj_rib_out.is_empty(), "A advertised its route to B");
     assert_eq!(a.adj_rib_in.len(), 1);
     assert_eq!(a.adj_rib_in_snapshot(a_session).len(), 1);
-    // Seed the bookkeeping that used to leak.
+    // Seed the bookkeeping the teardown path must clear.
     a.llgr_caps.insert(a_session.0, 5);
     a.max_prefix_state.insert(
         a_session.0,
@@ -6020,9 +6014,9 @@ fn ospf_sr_labels_follow_the_prefix_sid_when_enabled() {
     // Default: SR reception off - the route installs unlabelled
     // but still carries the resolved next hop toward the prefix's
     // originator (the kernel FIB mirror needs the next hop to
-    // install the route; the OSPFv2 stub_route path used to
-    // discard it, which is why --install-kernel-routes did not
-    // mirror OSPF intra-area routes into the kernel).
+    // install the route; the OSPFv2 stub_route path must preserve the
+    // resolved next hop, or --install-kernel-routes does not mirror
+    // OSPF intra-area routes into the kernel).
     let (r, _) = build(false);
     let route = r
         .rib_snapshot()
@@ -6099,8 +6093,8 @@ fn ospf_sr_php_drops_the_label_for_adjacent_originators() {
     // Penultimate hop: no label (PHP), but the route's next hop
     // toward the originator is still populated - the kernel FIB
     // mirror needs it to install the route. The OSPFv2 stub-route
-    // path used to discard the resolved next hop, which made
-    // --install-kernel-routes silently skip OSPF intra-area
+    // path must preserve the resolved next hop instead of discarding
+    // it, or --install-kernel-routes silently skips OSPF intra-area
     // routes.
     assert_eq!(route.next_hop, Some(IpAddr::V4([10, 0, 0, 2])));
     assert!(route
@@ -8186,9 +8180,8 @@ fn apply_runtime_delta_deduplicates_identical_reinstalls() {
         .count();
     assert_eq!(installed_count, 1, "first install emits one RouteInstalled");
 
-    // Byte-identical re-install: must NOT emit a RouteInstalled
-    // event. This is the regression - pre-fix the daemon would
-    // re-emit and the kernel mirror would re-install.
+    // Byte-identical re-install: must NOT emit a RouteInstalled event,
+    // so the kernel mirror is not asked to re-install.
     r.apply_runtime_delta(RuntimeDelta {
         installed: vec![route.clone()],
         withdrawn: vec![],
@@ -8256,7 +8249,7 @@ fn apply_runtime_delta_withdrawal_after_identical_reinstall() {
     });
     let _ = r.poll_events();
 
-    // Identical re-install (no-op) followed by withdrawal: the
+    // Identical re-install, a no-op, followed by withdrawal: the
     // withdrawal must fire because the route IS still in the
     // direct_rib and Loc-RIB.
     r.apply_runtime_delta(RuntimeDelta {
@@ -8758,9 +8751,7 @@ fn bgpls_republish_end_x_unknown_area_is_noop() {
 }
 
 // ---------------------------------------------------------------------------
-// BGP-LS Egress Peer Engineering projection (RFC 9086) - daemon wiring
-// (issue #60 EPE follow-up; the codec landed in, the projection
-// is the natural follow-up the codec PR's scope-boundary section names).
+// BGP-LS Egress Peer Engineering projection (RFC 9086) - daemon wiring.
 //
 // `bgpls_republish_epe` ties the BGP peer session -> BGP-LS Link NLRI
 // projection (tested in `epe_tests`) to the live session table, the
@@ -9236,8 +9227,8 @@ fn ospf_session_with_rxmt_interval_clamps_zero_to_one_ms() {
 /// demotion resets the exchange driver. The rebuilt driver must keep the
 /// session's protocol version (a v2-constructed exchange on an OSPFv3 session
 /// pages with the wrong overhead and stamps version 2 on the next initial DBD)
-/// and its configured RxmtInterval. Regression for the reset path that called
-/// `DbExchange::new` unconditionally.
+/// and its configured RxmtInterval rather than calling `DbExchange::new`
+/// unconditionally.
 #[test]
 fn ospfv3_dr_demotion_rebuilds_exchange_with_version_and_rxmt_interval() {
     use lr_ospf::packet::{HelloBody, OspfBody, OspfHeader, OspfPacket, OspfPacketType};
@@ -9739,8 +9730,8 @@ fn ospf_partial_ack_leaves_other_lsas_pending() {
     );
 }
 
-/// Helper: build the body of a Router-LSA without the wrapping `Lsa`
-/// (used to assemble a second LSA with a distinct LS-ID).
+/// Helper: build the body of a Router-LSA without the wrapping `Lsa`,
+/// used to assemble a second LSA with a distinct LS-ID.
 fn router_lsa_body(links: Vec<(u32, u32, u8, u16)>) -> Vec<u8> {
     let mut body = Vec::new();
     body.extend_from_slice(&0u16.to_be_bytes()); // flags
@@ -9859,12 +9850,11 @@ fn connected_wins_over_static_same_prefix() {
 
 /// The reverse install order of `connected_wins_over_static_same_prefix`:
 /// the connected route is already in the Loc-RIB when the static for
-/// the same prefix arrives. The static install used to replace the
-/// whole set for the key with its single route, so the connected route
-/// (admin distance 0, the FIB row the kernel already holds) vanished
-/// from the Loc-RIB - the order of two installs decided the best path,
-/// not the distance table. The install now re-ranks through the merged
-/// decision process and the connected route keeps the slot.
+/// the same prefix arrives. The install must re-rank through the merged
+/// decision process rather than replace the whole set for the key with
+/// its single route: replacing would drop the connected route (admin
+/// distance 0, the FIB row the kernel already holds) from the Loc-RIB
+/// and let install order decide the best path instead of the distance table.
 #[test]
 fn static_install_over_a_connected_route_keeps_the_connected_best() {
     let mut r = router_for_connected_tests();
@@ -9912,7 +9902,7 @@ fn uninstall_connected_removes_and_returns_false_for_unknown() {
     // A second uninstall on the same key is a no-op.
     assert!(!r.uninstall_connected(&key), "second uninstall is a no-op");
 
-    // Uninstalling a static key (which is NOT a connected key) is also
+    // Uninstalling a static key, which is NOT a connected key, is also
     // a no-op for the connected path.
     let static_prefix = Prefix::new_v4([172, 16, 0, 0], 24);
     let static_key = r.install_static(static_prefix, family, None, 0, None);
@@ -9990,8 +9980,8 @@ fn connected_route_flows_through_redistribution_pipe() {
 /// process, where the connected route's admin distance 0 wins - not
 /// the direct-install path whose single-path `install` overwrites
 /// the Loc-RIB set. Without the connected arm in the presence check,
-/// the interface's own network lost its slot to a worse candidate
-/// until something else re-selected the key (and nothing did).
+/// the interface's own network would lose its slot to a worse
+/// candidate with nothing to re-select the key.
 #[test]
 fn learned_route_does_not_evict_a_connected_route() {
     use lr_core::rib::{Preference, Route, RouteOrigin};
@@ -10113,9 +10103,8 @@ fn dynamic_tier_excludes_degraded_peer_even_without_stamped_attr() {
     assert_eq!(candidates[0].origin.peer, 2);
 }
 
-/// When every candidate is degraded, the restriction falls back to
-/// all candidates (issue #99: "Fall back to all candidates if every
-/// path is degraded").
+/// When every candidate is degraded, the restriction falls back to all
+/// candidates.
 #[test]
 fn dynamic_tier_falls_back_when_all_degraded() {
     let r1 = ph_bgp_route([203, 0, 113, 0], 24, 1);
@@ -10579,9 +10568,7 @@ fn adj_rib_out_records_only_the_paths_that_were_advertised() {
 /// (section 4), and FRR's `bgp_otc_egress` returns before any OTC filtering
 /// when no role is configured (`PEER_FLAG_ROLE`). A receiver session
 /// with no role therefore gets the OTC-carrying path too, with the
-/// attribute preserved - the old gate treated "no role" as the
-/// strictest direction and silently withheld every OTC-tagged route
-/// from every role-less session.
+/// attribute preserved; "no role" is not the strictest direction.
 #[test]
 fn otc_route_reaches_a_session_without_a_configured_role() {
     // Hub A (AS 64512) with two eBGP upstreams - B's path carries an
@@ -11455,9 +11442,9 @@ fn next_hop_self_policy_flips_the_ibgp_egress_next_hop() {
 /// RFC 4271 section 4.3: "the value of the trailing bits is irrelevant". A peer
 /// that pads the last NLRI octet differently still describes the same
 /// network, so the announcement lands on the canonical RIB key - and the
-/// canonical withdrawal removes it. Pre-fix, the padded announcement
-/// and the canonical withdrawal keyed two different routes and the
-/// route never left the table (with a memory byte per refresh).
+/// canonical withdrawal removes it. Keying the padded announcement and
+/// the canonical withdrawal separately would leave the route in the
+/// table (with a memory byte per refresh).
 #[test]
 fn padded_nlri_announcement_and_canonical_withdrawal_name_one_route() {
     use lr_bgp::message::{update::Update, BgpMessage};

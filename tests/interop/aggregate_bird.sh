@@ -20,11 +20,11 @@
 #      from BIRD's table while the direct specifics linger in the
 #      static protocol.
 #
-# The flags bug this test pins: lr used to encode AGGREGATOR as
-# well-known (0x40) instead of optional transitive (0xC0) - BIRD
-# logged "Malformed aggregator attribute - conflicting flags" and
-# dropped the whole route. Unit tests asserted presence, not wire
-# flags; only a real receiver catches that class of error.
+# The AGGREGATOR flags must be optional transitive (0xC0), not
+# well-known (0x40): BIRD rejects an aggregate whose AGGREGATOR flags
+# are well-known with "Malformed aggregator attribute - conflicting
+# flags" and drops the whole route. Unit tests that assert presence
+# alone miss the wire flags; the real receiver checks them here.
 #
 # Env overrides:
 #   BIRD / BIRDC   paths to the bird / birdc binaries (default: from $PATH)

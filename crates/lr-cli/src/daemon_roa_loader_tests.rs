@@ -848,12 +848,10 @@ fn run_transform_kills_hung_subprocess_after_timeout() {
 
 #[test]
 fn run_transform_drains_large_stdout_without_deadlock() {
-    // Regression for the full-pipe deadlock that the prior
-    // `wait_with_output` shape carried: a child that writes more
-    // than the pipe buffer (64 KiB on Linux) while the parent is
-    // still writing stdin would block on stdout, and the parent
-    // would block on stdin (a classic stdio deadlock). The new
-    // concurrent-drain shape splits the writer and reader into
+    // A child that writes more than the pipe buffer (64 KiB on Linux)
+    // while the parent is still writing stdin would block on stdout,
+    // and the parent would block on stdin (a classic stdio deadlock).
+    // The concurrent-drain shape splits the writer and reader into
     // separate threads so neither pipe fills up.
     //
     // The fixture writes 1 MiB of input and the child writes 4 MiB
@@ -879,14 +877,13 @@ fn run_transform_drains_large_stdout_without_deadlock() {
 
 #[test]
 fn run_transform_drains_large_stderr_while_stdout_held_open() {
-    // Regression for the serial-reader deadlock: the two output
-    // pipes used to share one reader thread (stdout to EOF, then
-    // stderr), so a child writing a large error report to stderr
-    // while its stdout stayed open filled the stderr pipe (64 KiB
-    // on Linux), blocked the child and surfaced as the timeout kill
-    // - the transform's answer reported as a hang. The fixture
-    // writes 256 KiB to stderr (four pipe capacities) while stdout
-    // is held open, then echoes the answer: with one reader per
+    // The two output pipes require one reader per pipe: sharing one
+    // reader thread (stdout to EOF, then stderr) would block a child
+    // writing a large error report to stderr while stdout stays open,
+    // filling the stderr pipe (64 KiB on Linux) and surfacing as a
+    // timeout kill - the transform's answer reported as a hang. The
+    // fixture writes 256 KiB to stderr (four pipe capacities) while
+    // stdout is held open, then echoes the answer: with one reader per
     // pipe the call returns the answer long before the deadline.
     let out = run_transform_with_timeout(
         "sh",
@@ -899,16 +896,15 @@ fn run_transform_drains_large_stderr_while_stdout_held_open() {
 }
 
 // ============================================================
-// URL fetch - large body (regression for MAX_BODY_BYTES bump)
+// URL fetch - large body
 // ============================================================
 
 #[test]
 fn loader_thread_url_fetch_accepts_body_above_old_16_mib_limit() {
-    // Regression for issue #100 review: the previous `MAX_BODY_BYTES`
-    // was 16 MiB, which is too small for a real-world Routinator
-    // JSON dump (~100 MB for 1M VRPs). The limit is now 256 MiB.
-    // This test serves a 17 MiB body - above the old limit, well
-    // below the new one - and verifies the loader accepts it.
+    // A real-world Routinator JSON dump reaches ~100 MB for 1M VRPs;
+    // the 256 MiB `MAX_BODY_BYTES` limit covers that. This test serves
+    // a 17 MiB body, above the 16 MiB floor and well below the 256 MiB
+    // limit, and verifies the loader accepts it.
     //
     // The body is a BIRD-format dump (no `jq` transform needed) so
     // the test does not depend on `jq` being installed (every Unix
@@ -975,7 +971,7 @@ fn loader_thread_url_fetch_accepts_body_above_old_16_mib_limit() {
 }
 
 // ============================================================
-// URL fetch failure backoff (issue #348)
+// URL fetch failure backoff
 // ============================================================
 
 #[test]

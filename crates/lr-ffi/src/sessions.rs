@@ -29,7 +29,7 @@
 //! and transport threads (UDP/TCP 646), not by `RouterInstance`. An
 //! `lr_router_add_ldp_session` would advertise a capability the library
 //! does not have; if the engine ever grows a router-level session model
-//! the entry lands then (tracked in ROADMAP-v3 D5).
+//! the entry lands then.
 //!
 //! # Safety
 //!

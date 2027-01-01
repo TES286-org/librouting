@@ -1214,10 +1214,10 @@ mod tests {
 
     /// A received RI LSA whose SRGB sits outside the MPLS label space
     /// contributes no SRGB to the projection (the decode-side gate):
-    /// no label resolves through the advertising router. The
-    /// regression: the crafted base entered the srgbs table and every
-    /// `base + index` resolution overflowed (a debug-build panic, a
-    /// release-build wrap into a wrong MPLS label).
+    /// no label resolves through the advertising router. Accepting the
+    /// crafted base would make every `base + index` resolution overflow
+    /// (a debug-build panic, a release-build wrap into a wrong MPLS
+    /// label).
     #[test]
     fn from_lsdb_ignores_an_out_of_space_srgb() {
         let mut lsa = originate_sr_ri_lsa(0x03030303, 16_000, 8_000, None).unwrap();

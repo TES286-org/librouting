@@ -21,10 +21,7 @@ lr-core = { workspace = true }
 # Typed BGP path-attribute access is woven through the crate's core
 # surfaces - the filter AST's `Value` variants, `FilterContext`'s
 # default methods, the hook chains - so `lr-bgp` is a mandatory
-# dependency, not a feature. (It was previously optional behind a
-# `bgp` feature, but the no-BGP build never compiled: the same
-# surfaces that made it optional referenced `lr-bgp` types
-# unconditionally.)
+# dependency, not a feature.
 lr-bgp = { workspace = true }
 lr-damping = { workspace = true, optional = true }
 lr-peer-health = { workspace = true, optional = true }
@@ -35,10 +32,10 @@ default = []
 # RFC 2439 route flap damping import hook. Pulls in the `lr-damping`
 # crate and exposes `DampingImportHook`.
 damping = ["dep:lr-damping"]
-# Peer-level flap suppression import hook (issue #99). Pulls in
+# Peer-level flap suppression import hook. Pulls in
 # `lr-peer-health` and exposes `PeerHealthImportHook`.
 peer-health = ["dep:lr-peer-health"]
-# W6.3 LRXP exchange-plane filter DSL surface (issue #81). Exposes
+# LRXP exchange-plane filter DSL surface. Exposes
 # the scope-1 records a route carries (`bgp.lrxp.hint.*`,
 # `bgp.lrxp.policy.*`, `bgp.lrxp.origin.*`, `bgp.lrxp.verified`,
 # `bgp.lrxp.partial_transit`) to the filter DSL so an operator can

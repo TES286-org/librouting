@@ -1,4 +1,4 @@
-//! Fuzz target: `RoaTable::validate` (ROADMAP-v3 D6.4).
+//! Fuzz target: `RoaTable::validate`.
 //!
 //! RPKI-RTR (RFC 8210) is the future source of ROA data - the
 //! daemon will receive arbitrary prefix / max_length / ASN

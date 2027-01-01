@@ -59,7 +59,7 @@ fn expands_bird_style_compressed_v6_updates() {
 }
 
 /// BIRD's fully-compressed /48 announcement: plen 48, omitted 6,
-/// zero in-band octets. Pre-fix this TLV was dropped outright.
+/// zero in-band octets. This TLV must expand rather than be dropped.
 #[test]
 fn expands_fully_compressed_v6_update() {
     let mut cache = PrefixCache::default();

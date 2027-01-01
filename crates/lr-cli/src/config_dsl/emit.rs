@@ -1182,10 +1182,10 @@ fn ospf_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Vec<(String, String)> 
     if let Some(x) = &cfg.ospf_gr_state_file {
         v.push(("gr_state_file".into(), fmt_string(x)));
     }
-    // SPF pacing (RFC 2328 section 12.4 the "spf hold time" ladder): the three
-    // legs of the delay/hold/max-hold throttle. A migration that lost
-    // them reset the pacing to the defaults mid-churn - the exact
-    // tuning the operator set them for.
+    // SPF pacing per RFC 2328 section 12.4, the "spf hold time"
+    // ladder: the three legs of the delay/hold/max-hold throttle. A
+    // migration that lost them reset the pacing to the defaults
+    // mid-churn - the exact tuning the operator set them for.
     if cfg.ospf_spf_delay_ms != base.ospf_spf_delay_ms {
         v.push(("spf_delay_ms".into(), cfg.ospf_spf_delay_ms.to_string()));
     }
@@ -1691,7 +1691,7 @@ fn damping_block(cfg: &DaemonConfig, base: &DaemonConfig) -> Option<Vec<(String,
 
 /// Format a string value: a bare word when it re-lexes as a single
 /// ident, otherwise a quoted, escaped string. Bare-safe excludes
-/// `true`/`false` (they would lex as booleans) and anything starting
+/// `true`/`false`, which would lex as booleans, and anything starting
 /// with a digit (numbers, addresses - quoted for clarity).
 fn fmt_string(s: &str) -> String {
     fn bare_safe(s: &str) -> bool {

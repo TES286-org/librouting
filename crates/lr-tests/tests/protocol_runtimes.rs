@@ -67,8 +67,7 @@ fn ibgp_route_propagates_with_local_pref() {
 /// split-horizon is lifted for clients. Pins the full
 /// `DefaultRouter::add_session` -> `BgpPeer::advertise` reflection
 /// path so a future refactor that drops one of the two flags on
-/// the floor (the same shape of bug defects.txt L121-L130 called
-/// out for the previous shape of this test) fails here.
+/// the floor fails here.
 #[test]
 fn route_reflector_reflects_between_clients() {
     let mut rr = DefaultRouter::new();
@@ -138,13 +137,11 @@ fn route_reflector_reflects_between_clients() {
     //
     // ORIGINATOR_ID value (RFC 4456 section 8): the BGP Identifier of the
     // originator of the route in the local AS. C1 originated the
-    // route into iBGP (it called `originate` on the local router),
-    // so the originator is C1's BGP Identifier, 10.0.0.1. The RR's
-    // own BGP Identifier is 10.0.0.254 - distinct from 10.0.0.1, so
-    // a regression that stamps the RR's identifier (the historical
-    // `BgpPeer::advertise` behaviour before the
-    // `advertise_with_originator` plumbing) is observable in the
-    // wire bytes.
+    // route into iBGP by calling `originate` on the local router, so
+    // the originator is C1's BGP Identifier, 10.0.0.1. The RR's own
+    // BGP Identifier is 10.0.0.254 - distinct from 10.0.0.1, so a
+    // regression that stamps the RR's identifier instead of the
+    // originator is observable in the wire bytes.
     let attrs: lr_bgp::path::PathAttributes = c2_snap[0].attributes.clone().into();
     let originator_id = attrs
         .originator_id()

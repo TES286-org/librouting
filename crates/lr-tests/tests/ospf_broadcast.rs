@@ -340,8 +340,7 @@ fn ospf_neighbor_transitions_surface_as_peer_state_change() {
 /// The section 9.4 step 7 / section 10.3 path through `set_ospf_dr_state` (the
 /// daemon's election reports the neighbor as DR) opens the section 10.4 gate
 /// and transitions 2-Way -> ExStart - the same transition the Hello path
-/// can fire, but reached from a different call site that used to discard
-/// the FSM actions too.
+/// can fire; the actions must surface from this call site too.
 #[test]
 fn ospf_dr_election_transition_to_exstart_surfaces() {
     let mut r = DefaultRouter::new();

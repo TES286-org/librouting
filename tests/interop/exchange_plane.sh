@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# W6.3 exchange-plane fallback gate: lr-daemon with the plane ENABLED
+# exchange-plane fallback gate: lr-daemon with the plane ENABLED
 # peers with BIRD 2, which does not advertise the capability.
 #
 #   lr-daemon (AS64512, --exchange-plane, originates 203.0.113.0/24)

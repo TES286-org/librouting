@@ -2,7 +2,7 @@
 
 Golden-file regression net for `lr-daemon translate bird|frr`. Every
 `.conf` file in `bird/` or `frr/` is a real-world BIRD 2 or FRR
-configuration covering one shape the converter maps today; the matching
+configuration covering one shape the converter maps; the matching
 `.expected.lr` file is the exact `.lr` DSL the converter emits,
 committed to the repository. A new dialect quirk adds a corpus case
 (input + expected) instead of a bespoke assertion.

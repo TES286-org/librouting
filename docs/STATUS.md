@@ -1,6 +1,6 @@
 # Capability status
 
-What `librouting` implements today, one row per capability, with the
+What `librouting` implements, one row per capability, with the
 module that carries it. Read this before assuming a mechanism exists,
 then read the module's doc comment: a cell holds a few words, and the
 detail belongs next to the code. Planned work is in
@@ -271,13 +271,13 @@ scope. The major ones:
   and friends) cover the egress side only. A controller-mode daemon
   that ingests EPE Link NLRIs from its BGP-LS peers and surfaces them
   through its Loc-RIB is not started: the daemon's
-  `RouteKey { prefix, family }` does not fit a BGP-LS NLRI today, and
+  `RouteKey { prefix, family }` does not fit a BGP-LS NLRI, and
   the receiver-side ingestion path is independent of the projection.
   See [`ROADMAP.md`](ROADMAP.md) section Protocol coverage, `Egress Peer
   Engineering (RFC 9086)`.
 - **BGP SR Policy (RFC 9256) with the SRv6 binding (RFC 9430)** -
   not started. Nothing consumes an SR Policy address family or the
-  tunnel-encapsulations attribute today. See [`ROADMAP.md`](ROADMAP.md)
+  tunnel-encapsulations attribute. See [`ROADMAP.md`](ROADMAP.md)
   section Protocol coverage, `BGP SR Policy (RFC 9256) with the SRv6 binding
   (RFC 9430)`.
 - **RISC-V CI gate** - pending. The gate closes when the

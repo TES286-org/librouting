@@ -1,4 +1,4 @@
-//! Wire-level parity harness (ROADMAP.md W5.3): capture a BGP message
+//! Wire-level parity harness (ROADMAP.md): capture a BGP message
 //! stream, replay it into an offline `lr-router` pipeline and diff the
 //! resulting Loc-RIB against the reference implementation's dump.
 //!
@@ -160,7 +160,7 @@ pub fn run_replay(cfg: &ReplayConfig) -> Result<usize, String> {
     ))?;
     // ManualStart + transport "connected": the FSM emits our OPEN.
     router.start_session(h)?;
-    // Discard our own OPEN (and anything else queued): the replay is
+    // Discard our own OPEN and anything else queued: the replay is
     // one-directional, the reference never reads it back.
     let _ = router.drain_output(h);
 
@@ -498,7 +498,7 @@ fn parity_replay_usage() -> crate::usage::UsageDoc {
             "lr parity-replay --capture FILE [--direction up|down] --local-as N --peer-as N --router-id A.B.C.D --output FILE.mrt",
         ],
         trailer: [
-            "Replay a captured BGP message stream (one JSON line per message, as recorded by tests/parity/capture_proxy.py) into an offline librouting router and dump the resulting Loc-RIB as an MRT TABLE_DUMP_V2 file. Compare against the reference implementation's own dump with `lr mrt diff` - see docs/PARITY.md and ROADMAP.md W5.3.",
+            "Replay a captured BGP message stream (one JSON line per message, as recorded by tests/parity/capture_proxy.py) into an offline librouting router and dump the resulting Loc-RIB as an MRT TABLE_DUMP_V2 file. Compare against the reference implementation's own dump with `lr mrt diff` - see docs/PARITY.md and ROADMAP.md.",
         ],
     }
 }

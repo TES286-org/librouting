@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Reproduces the production scenario: lr-daemon with a static blackhole
-# for its own listener IP, BIRD as the peer. Before the fix, on Windows
-# the blackhole install would shadow local delivery and BIRD's inbound
-# SYN would never reach lr's listener - the BGP session would never
-# establish. On Linux the local route wins, but the daemon's "skipping
-# blackhole install" log line proves the fix is active.
+# A production scenario: lr-daemon with a static blackhole for its
+# own listener IP and BIRD as the peer. On Windows the blackhole
+# install would shadow local delivery and BIRD's inbound SYN would
+# never reach lr's listener, so the daemon skips it and logs the
+# "skipping blackhole install" line. On Linux the local route wins,
+# but the log line still proves the guard is active.
 #
 # Success criteria:
 #   1. lr-daemon logs "mirror: skipping blackhole install for 127.0.0.1/32".

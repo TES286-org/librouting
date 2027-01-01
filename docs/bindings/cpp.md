@@ -102,7 +102,7 @@ try {
 }
 ```
 
-Three properties are worth knowing:
+Three properties:
 
 - **`Error` has no error-code accessor.** It is constructed from a message
   string, so the `int32_t` code is not preserved. If you need to branch on

@@ -525,8 +525,8 @@ impl BestPath {
         Some(best)
     }
 
-    /// Multipath with tiering and stale exclusion (issue #99 section Recovery:
-    /// 'Stale paths are excluded from ECMP until re-admitted').
+    /// Multipath with tiering and stale exclusion: stale paths are
+    /// excluded from ECMP until re-admitted.
     /// The members come back best-first like [`Self::multipath`]; a
     /// stale best path is excluded from the walk, so the first member
     /// is the best of the non-stale eligible paths.
@@ -1266,10 +1266,9 @@ mod tests {
     /// The multipath set comes back best-first: the members tie on
     /// every multipath step, and the surviving tiebreakers (peer id
     /// here) order them the same way `select` picks the winner. The
-    /// collection pass used to return the input order, so a consumer
-    /// that treated the first member as the best path (the natural
-    /// reading, and what `rank` and `select` both guarantee) got an
-    /// arbitrary member instead.
+    /// consumer that treats the first member as the best path (the
+    /// natural reading, and what `rank` and `select` both guarantee)
+    /// must not get an arbitrary member.
     #[test]
     fn multipath_members_come_back_best_first() {
         let cfg = BestPathConfig {
@@ -1300,10 +1299,10 @@ mod tests {
     /// The multipath cap keeps the best members, not whichever tied
     /// first in input order: with more equal-cost paths than the
     /// `multipath` budget and the selection winner late in the input,
-    /// the collection walk used to fill the budget before reaching it
-    /// and the returned set missed the very path `select` picked.
-    /// FRR's walk starts at the best path of its best-first ordered
-    /// list, so the selected winner is always in (and first of) the
+    /// the collection walk must reach the selected winner before it
+    /// fills the budget. FRR's walk starts at the best path of its
+    /// best-first ordered
+    /// list, so the selected winner is always in and first of the
     /// capped set.
     #[test]
     fn multipath_cap_keeps_the_selected_best() {
@@ -2078,7 +2077,7 @@ mod tests {
         assert_eq!(mp[0].origin.peer, 1);
     }
 
-    // ===== issue #99 - peer-health tiering =====
+    // ===== peer-health tiering =====
 
     fn route_with_tier(tier: Option<u8>, peer: u64) -> Route {
         let mut attrs = Attributes::new();

@@ -605,12 +605,11 @@ fn truncated_value_rejected() {
 
 #[test]
 fn vpn_total_len_below_rd_size_rejected() {
-    // Regression for a fuzz-found crash: a VPN NLRI (SAFI=72) with a
-    // Total NLRI Length smaller than the 8-byte Route Distinguisher
-    // must be rejected, not slice-into-negative-range. The original
-    // bug was that `b[12..9]` underflowed because the buffer was
-    // long enough to satisfy the length check but the VPN branch
-    // advanced `i` past `value_end`.
+    // A VPN NLRI (SAFI=72) with a Total NLRI Length smaller than the
+    // 8-byte Route Distinguisher must be rejected, not slice into a
+    // negative range: the VPN branch advances `i` past `value_end`, so
+    // `b[12..9]` would underflow when the buffer is long enough to pass
+    // the outer length check.
     //
     // Byte 0 = 1 (is_vpn=true). NLRI Type = 0x05b1 = 1457 (unknown,
     // so the variant path is `Unknown`). Total NLRI Length = 5, which

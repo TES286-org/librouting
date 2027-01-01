@@ -4,7 +4,7 @@
 # Phase 1 - two lr-daemons on a broadcast segment (veth pair, one
 # netns per router, [[ospf.interface]] network_type = "broadcast"):
 #   * the section 9.4 election runs: higher router-id wins DR, the other
-#     becomes Backup (both priority 1);
+#     becomes Backup, both with priority 1;
 #   * both reach Full (section 10.4: DR <-> BDR become adjacent);
 #   * the DR originates the section 12.4.2 Network-LSA; the segment's own
 #     prefix (10.99.1.0/24) and both stub nets install on both sides;

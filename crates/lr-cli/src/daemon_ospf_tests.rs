@@ -297,8 +297,8 @@ fn authenticated_ospf_packet_null_requires_matching_au_type() {
         authenticated_ospf_packet(&mut auth, &au1, Ipv4Addr::from([10, 0, 0, 1])).is_none(),
         "an AuType-1 packet on a NullAuth interface is a method mismatch (RFC 2328 section D.5)"
     );
-    // AuType 2 under NullAuth: the path that used to reach the LSDB
-    // with no checksum and no digest - the crypto exemption in
+    // AuType 2 under NullAuth must not reach the LSDB with no checksum
+    // and no digest: the crypto exemption in
     // `v2_packet_checksum_gate_ok` must not open under a strategy
     // that never verifies a digest.
     let mut au2 = pkt.clone();
@@ -1292,11 +1292,11 @@ fn gr_status_test_neighbor(deadline_ms: u64) -> Neighbor {
 }
 
 /// `refresh_gr_status` reports the *remaining* grace for each
-/// helper, not the absolute deadline or the configured period. The
-/// pre-fix shape computed `grace_deadline_ms().saturating_sub(0) /
-/// 1_000` - a no-op subtraction that printed the absolute deadline in
-/// seconds, so a helper that started at daemon t=0 with a 60 s grace
-/// period read "60s grace left" forever, even when only 1 s remained.
+/// helper, not the absolute deadline or the configured period.
+/// Computing `grace_deadline_ms().saturating_sub(0) / 1_000` would be
+/// a no-op subtraction that prints the absolute deadline in seconds,
+/// so a helper that started at daemon t=0 with a 60 s grace period
+/// would read "60s grace left" forever, even when only 1 s remained.
 #[test]
 fn refresh_gr_status_reports_remaining_grace_for_helpers() {
     // Tracker: started at t=0 with a 60 s grace period -> deadline
@@ -1403,7 +1403,7 @@ fn refresh_gr_status_omits_inactive_helpers() {
 }
 
 // ---------------------------------------------------------------------
-// Configuration reload - the interface set as units (issue #101).
+// Configuration reload - the interface set as units.
 // Planner-level tests: everything the reload closure does before the
 // engine's apply pass. The kernel-touching paths (the Add op resolves
 // the fresh interface against the kernel) need raw OSPF sockets and
@@ -1594,10 +1594,9 @@ fn reload_plan_swaps_the_auth_strategy_in_place() {
 /// A crypto-to-crypto auth swap carries the runtime sequence state
 /// across (RFC 2328 section D.3.2: the sequence number is non-decreasing;
 /// section D.5.3(2): each neighbour's replay record outlives our key
-/// change). The pre-fix swap replaced the whole instance, restarting
-/// the counter at zero - every peer kept its replay records and
-/// discarded the session's next packets, so the adjacency never
-/// re-formed.
+/// change). Replacing the whole instance would restart the counter at
+/// zero - every peer keeps its replay records and discards the
+/// session's next packets, so the adjacency never re-forms.
 #[test]
 fn reload_auth_swap_carries_the_sequence_state() {
     let mut daemon = gr_status_test_daemon(BTreeMap::new(), BTreeMap::new());
@@ -1794,10 +1793,10 @@ fn authenticated_packet_strips_the_crypto_trailer_before_the_codec_sees_it() {
     );
 
     // The counterfactual that motivated the strip: a codec fed the
-    // un-stripped datagrams (the pre-fix receive path) decodes the
-    // first packet and then never decodes again - the carryover holds
-    // the trailer, the next length peek reads the digest's leading
-    // bytes and waits for a frame that never arrives.
+    // un-stripped datagrams decodes the first packet and then never
+    // decodes again - the carryover holds the trailer, the next length
+    // peek reads the digest's leading bytes and waits for a frame that
+    // never arrives.
     let mut wedged = OspfCodec::v2();
     assert!(
         matches!(wedged.decode_slice(&first), Ok(Some(_))),
@@ -2248,11 +2247,10 @@ fn source_is_on_link_follows_the_configured_prefixes() {
 
 /// The self-origination sequence floor compares **signed**
 /// (RFC 2328 section 12.1.2), the same comparison the install path uses.
-/// The regression: an unsigned `max` picked `0x80000005` over
-/// `0x7fffffff` (the larger bit pattern but the signed-older value),
-/// so a re-origination whose LSDB copy sat at the top of the space
-/// carried a sequence no receiver accepted as newer and the LSA
-/// could never refresh again.
+/// An unsigned `max` would pick `0x80000005` over `0x7fffffff` (the
+/// larger bit pattern but the signed-older value), so a re-origination
+/// whose LSDB copy sat at the top of the space would carry a sequence
+/// no receiver accepted as newer and the LSA could never refresh again.
 #[test]
 fn lsa_sequence_floor_compares_signed() {
     use crate::daemon_ospf::lsa_sequence_floor;

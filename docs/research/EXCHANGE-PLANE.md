@@ -200,7 +200,7 @@ One sub-record per address family per session, re-sent on change (and on RFC
   RS-client, 4 = peer, 255 = unspecified) as _claimed by the sender about this
   session_. The receiver may cross-check it against its own configured role for
   the session (RFC 9234 section 5 makes a mismatch an error for OTC purposes;
-  here a mismatch is merely a log + a downgrade of the record's trust level,
+  here a mismatch is a log + a downgrade of the record's trust level,
   because the plane is advisory).
 - `import-digest` / `export-digest`: SipHash-2-4 (keyed per session from the
   capability nonce) over the sender's canonical sorted prefix list for the

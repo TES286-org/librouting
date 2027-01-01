@@ -115,7 +115,7 @@ AGGREGATE_OPEN_RE = re.compile(
 # struct / enum / union / class line cannot match. It captures the
 # return type, the function name and the parameter list. C function
 # declarations end with `;`; C++ inline definitions end with `{ ... }`
-# (we strip the body before this regex runs so the form is the same).
+# We strip the body before this regex runs so the form is the same.
 FUNC_DECL_RE = re.compile(
     r"^(?!(?:typedef|struct|enum|union|class|#)\b)"
     r"(?P<ret>[A-Za-z_][A-Za-z0-9_\s\*]*?)\s*"
@@ -314,10 +314,9 @@ def join_logical_blocks(text: str) -> List[str]:
         depth += line.count("{") - line.count("}")
         # A logical block ends when brace depth returns to 0 AND
         # the line ends with `;` (declaration) or `}` (body). This
-        # distinguishes a function declaration's continuation line
-        # (which does not have `;` or `}`) from the final line (which
-        # does), so a multi-line declaration joins into a single
-        # block.
+        # distinguishes a function declaration's continuation line,
+        # which does not have `;` or `}`, from the final line, which
+        # does, so a multi-line declaration joins into a single block.
         if depth == 0 and (line.endswith(";") or line.endswith("}")):
             blocks.append(" ".join(buf))
             buf = []
@@ -388,7 +387,7 @@ def extract_surface(text: str) -> AbiSurface:
     # `join_logical_blocks` sees top-level constructs at depth 0.
     # Without this, every class / struct / inline function inside
     # `namespace librouting { ... }` is invisible to the extractor
-    # (it sits at depth >= 1 inside the namespace block).
+    # because it sits at depth >= 1 inside the namespace block.
     cleaned = unwrap_namespaces(cleaned)
     for block in join_logical_blocks(cleaned):
         block = normalise(block)

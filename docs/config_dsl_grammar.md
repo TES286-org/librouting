@@ -189,7 +189,7 @@ bgp {
     mp_families [ipv4-unicast, ipv6-unicast];
     install_kernel true;
     networks [203.0.113.0/24, 198.51.100.0/24];
-    # 2.x capability block (issue #101):
+    # 2.x capability block:
     extended_message true;              # RFC 8654
     bgp_role "provider strict";         # RFC 9234 (role + optional strict)
     hostname "border-r1";               # draft-walton-bgp-hostname-capability-02
@@ -403,10 +403,10 @@ Exit codes:
 Content detection keys on block headers only the DSL opens (`bgp {`,
 `peer "x" {`, ...), on `.lr` include lines, and on the protocol-set
 top-level keys (`protocol bgp;`, `protocol "bgp,ospf";`,
-`protocols [bgp, ospf];`) - those spellings carry no `{ ... }` body, so a
-BIRD protocol stanza (which always opens one) never collides with them.
-A file whose top-level statements are only `filter` blocks is ambiguous
-with a BIRD file and needs `--dialect lr`.
+`protocols [bgp, ospf];`) - those spellings carry no `{ ... }` body. A
+BIRD protocol stanza always opens a body, so it never collides with
+them. A file whose top-level statements are only `filter` blocks is
+ambiguous with a BIRD file and needs `--dialect lr`.
 
 ### `lr-daemon config to-dsl [--dialect lr|toml|bird|frr] <file>`
 
@@ -426,8 +426,8 @@ equivalent `.lr` program on stdout.
   byte-identical.
 - **Never silent**: it refuses with exit code 1 and writes nothing to
   stdout when the IR cannot be represented faithfully. Refusals are:
-  any parse warning (the emitted file would mean less than the input); a
-  filter with a `description`; a filter without a body; and a list
+  any parse warning; a filter with a `description`; a filter without a
+  body; and a list
   element that cannot round-trip through the array channel (empty, or
   containing a comma, a quote, a backslash or surrounding whitespace).
 - **Round-trip property**: `parse(TOML) -> to-dsl -> parse(.lr)` produces

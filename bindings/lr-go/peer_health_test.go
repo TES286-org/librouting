@@ -1,10 +1,9 @@
 // Package librouting tests for the PeerHealthTable generated wrapper
-// (issue #99 - peer-level BGP flap suppression).
+//.
 //
-// The peer-health C ABI surface (lr_peer_health_table_t handle, 9 entry
-// points) was added as part of issue #99. The generic generated_test.go
-// smoke suite does not drive the state machine. This file closes that
-// gap with an end-to-end test that:
+// The peer-health C ABI surface has one handle type and nine entry
+// points. The generic generated_test.go smoke suite does not drive the
+// state machine; this file does, end to end:
 //
 //   - constructs a PeerHealthTable with a Full-rollout config,
 //   - accounts a burst of UPDATEs to escalate the peer past L0,
@@ -12,7 +11,7 @@
 //   - reads back a session snapshot and checks the counters,
 //   - confirms the degraded-count aggregate tracks the escalation,
 //   - runs a tick and confirms it returns without error,
-//   - frees the table (and double-free is a safe no-op).
+//   - frees the table; double-free is a safe no-op.
 //
 // The test uses the Go-friendly PeerHealthConfig builder from
 // peer_health.go so it does not need `import "C"` (cgo is not allowed

@@ -355,11 +355,9 @@ fn metrics_endpoint_serves_prometheus_exposition() {
 
     // Identity gauge carries the daemon's local_as, peer_as,
     // router_id, config_path and config_dialect. The version string
-    // tracks the workspace version in Cargo.toml. The peer_as and
-    // config_path labels were added in 1.3.0; the config_dialect
-    // label landed in the issue #101 deprecation-cleanup pass - pin
-    // them so a future rename breaks loudly. A daemon started without
-    // a config file stamps an empty dialect.
+    // tracks the workspace version in Cargo.toml. Pin the labels so a
+    // future rename breaks loudly. A daemon started without a config
+    // file stamps an empty dialect.
     assert!(
         body.contains(&format!(
             "lr_info{{version=\"{}\",local_as=\"64512\",peer_as=\"64513\",router_id=\"10.0.0.1\",config_path=\"(none)\",config_dialect=\"\"}} 1",
@@ -488,11 +486,11 @@ fn metrics_disabled_by_default() {
         ],
         "disabled",
     );
-    // Wait for the daemon to come up (it prints the banner early).
+    // Wait for the daemon to come up; it prints the banner early.
     d.wait_log("librouting daemon (lr-daemon)", "daemon up");
-    // Give the daemon a moment to potentially start a metrics thread
-    // (it should not). 500 ms is well past the metrics thread spawn
-    // point in the daemon's startup sequence.
+    // Give the daemon a moment to potentially start a metrics thread,
+    // which it should not do. 500 ms is well past the metrics thread
+    // spawn point in the daemon's startup sequence.
     thread::sleep(Duration::from_millis(500));
     let log = std::fs::read_to_string(&d.log).unwrap_or_default();
     assert!(
@@ -612,13 +610,13 @@ fn _bufread_used(reader: &mut BufReader<&[u8]>) -> String {
 }
 
 /// Two daemons exchange real UPDATEs over TCP with DSL filter bindings
-/// on the subject daemon; a scrape then shows the D12.4 observability:
+/// on the subject daemon; a scrape then shows the observability:
 /// per-session UPDATE counters that moved in both directions and
 /// filter-eval histograms that recorded the import/export evaluations
 ///.
 #[test]
 fn metrics_updates_and_filter_histograms() {
-    let dir = std::env::temp_dir().join(format!("lr-metrics-d124-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("lr-metrics-hooks-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let bgp_port = 18410u16;
 
@@ -665,7 +663,7 @@ fn metrics_updates_and_filter_histograms() {
         let port = free_port();
         metrics_addr = format!("127.0.0.1:{port}");
         write_conf(&conf, &metrics_addr);
-        let mut d = Daemon::spawn(&["--config", conf.to_str().unwrap()], "d124-a");
+        let mut d = Daemon::spawn(&["--config", conf.to_str().unwrap()], "metrics-a");
         if matches!(wait_endpoint_up(&mut d), EndpointWait::Up) {
             a = Some(d);
             break;
@@ -695,7 +693,7 @@ fn metrics_updates_and_filter_histograms() {
             "--ebgp-policy",
             "accept-all",
         ],
-        "d124-b",
+        "metrics-b",
     );
 
     // Both directions carry a real prefix.

@@ -305,7 +305,7 @@ fn concurrent_publish_and_drain() {
 /// form computed `pos - head` on the producer's snapshot of `tail`
 /// and a snapshot the consumer had already passed - the wrapping
 /// subtraction underflowed to a huge value, `try_push` refused the
-/// push, and `EventBus::publish` (which does not retry) dropped the
+/// push, and `EventBus::publish`, which does not retry, dropped the
 /// event. The window needs nothing exotic: several publishers
 /// contending, a subscriber draining, and one producer preempted
 /// between its `tail` snapshot and the fullness check while the
@@ -589,7 +589,7 @@ fn recv_or_none_handles_timeout_and_disconnect() {
     let result = recv_or_none(&rx, Duration::from_millis(50));
     assert!(result.is_some(), "event received");
 
-    // Disconnect - drop the bus (and its clone) so every sender is
+    // Disconnect - drop the bus and its clone so every sender is
     // gone.
     drop(bus);
     let result = recv_or_none(&rx, Duration::from_millis(50));

@@ -514,8 +514,8 @@ fn multi_protocol_reload_applies_the_damping_block() {
     );
 
     // Flipping damping on: the engine's reload closure installs the
-    // hook and reports the enable (the pre-fix daemon answered with a
-    // restart-required note and left the block inert).
+    // hook and reports the enable rather than answering with a
+    // restart-required note and leaving the block inert.
     write_conf("damping {\n    enabled true;\n}\n");
     d.signal(SIGHUP);
     wait_log_all(&d.log, &["reload: damping enabled"]);

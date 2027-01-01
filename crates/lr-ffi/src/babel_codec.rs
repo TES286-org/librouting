@@ -171,8 +171,8 @@ pub(crate) unsafe fn take_frame_array(
         return None;
     }
     // The `Box<Vec<_>>` is intentional: the opaque handle is a stable
-    // pointer the C side can pass around, while the inner Vec can grow
-    // (it does not after construction, but the type allows it). A
+    // pointer the C side can pass around, while the inner Vec can grow.
+    // It does not grow after construction, but the type allows it. A
     // bare `Vec<_>` would not give us a stable address to cast into
     // the opaque handle.
     Some(unsafe { Box::from_raw(a as *mut Vec<lr_babel_frame_t>) })
@@ -409,7 +409,7 @@ mod tests {
         // Free the original frame handle (pack_frames borrows it, does
         // not take ownership).
         unsafe { crate::babel::lr_babel_frame_free(frame_h) };
-        // Free the array (this also frees every element).
+        // Free the array; this also frees every element.
         unsafe { lr_babel_frame_array_free(array) };
         unsafe { lr_babel_codec_free(c) };
     }

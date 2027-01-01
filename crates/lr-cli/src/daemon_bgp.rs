@@ -202,7 +202,7 @@ pub(crate) fn run_bgp_daemon(
     {
         let mut r = router.write().unwrap();
         // RFC 7911 Add-Path: cap how many paths per prefix survive the
-        // decision process (and reach Add-Path peers). Router-global.
+        // decision process and reach Add-Path peers. Router-global.
         r.set_add_path_max_paths(cfg.add_path_max_paths.max(1) as usize);
         // RFC 8212 default eBGP route behaviors: deny-in/deny-out for
         // external peers without explicit policy ("rfc8212", the
@@ -482,7 +482,7 @@ pub(crate) fn run_bgp_daemon(
     // `daemon_peer_reload::BgpReloadContext`.
     let registry: PeerRegistry = Arc::new(RwLock::new(entries));
 
-    // ---- D12.4 observability: filter histograms + session labels. ----
+    // ---- Observability: filter histograms + session labels. ----
     // The registry exists only when the metrics endpoint is
     // configured - the filter hooks then record per-route evaluation
     // latency into it; without `--metrics-addr` the hooks carry no
@@ -572,8 +572,8 @@ pub(crate) fn run_bgp_daemon(
     // Build the table even when `roa_validate` is off so the filter
     // DSL's `roa.state` accessor still works. The table lives in a
     // shared `RoaStore`: the static [[roa]] entries
-    // seed the store's config layer and the RTR client thread (below,
-    // D2.4) applies cache syncs on top - the filter contexts see both
+    // seed the store's config layer and the RTR client thread (below)
+    // applies cache syncs on top - the filter contexts see both
     // through one snapshot handle.
     let roa_table = match daemon_policy::build_roa_table(cfg) {
         Ok(t) => t,
@@ -634,10 +634,9 @@ pub(crate) fn run_bgp_daemon(
     }
     // Install the import hook whenever `roa_validate` is on AND
     // any source of ROA data exists: inline `[[roa]]` tables, a
-    // `[[bgp.roa_source]]` loader, or a `[bgp.rpki]` RTR cache
-    // (issue #100 - the loader sources will populate the store
-    // asynchronously after startup, so we install the hook before
-    // the first load lands).
+    // `[[bgp.roa_source]]` loader, or a `[bgp.rpki]` RTR cache. The
+    // loader sources populate the store asynchronously after startup,
+    // so the hook installs before the first load lands.
     let has_roa_data =
         !roa_store.is_empty() || !cfg.roa_sources.is_empty() || cfg.rpki.cache.is_some();
     if cfg.roa_validate && has_roa_data {
@@ -839,8 +838,8 @@ pub(crate) fn run_bgp_daemon(
     // In `shadow-best-path` mode, also installs a
     // PeerHealthShadowSelectionHook on the selection chain - it
     // records the divergence between the standard and tiered
-    // orderings without affecting routing (issue #99 section Rollout
-    // phase 3). The divergence counter is surfaced by
+    // orderings without affecting routing in rollout phase 3. The
+    // divergence counter is surfaced by
     // `lrctl show peer-health`.
     //
     // A `PeerHealthTableLookup` adapter is installed on the router
@@ -850,7 +849,7 @@ pub(crate) fn run_bgp_daemon(
     // ECMP / add-path.
     //
     // The table Arc is captured into `peer_health_table` so the
-    // Runtime (and thus the runtime API's `show peer-health`) can
+    // Runtime and thus the runtime API's `show peer-health` can
     // read it.
     let mut peer_health_table: Option<Arc<Mutex<lr_peer_health::PeerHealthTable>>> = None;
     if cfg.peer_health.is_enabled() {
@@ -1048,7 +1047,7 @@ pub(crate) fn run_bgp_daemon(
                 Ok(p) => {
                     let (p, family) = originate_family_for(p);
                     let nh = originate_next_hop(cfg, family);
-                    // (defects.txt L75): FRR `network PREFIX
+                    //: FRR `network PREFIX
                     // route-map NAME` qualifier. Look up the per-network
                     // route-map in `[[bgp.network_route_map]]` and apply
                     // it at origination (RFC 4271 section 9.1.2.1 - set
@@ -1139,8 +1138,7 @@ pub(crate) fn run_bgp_daemon(
                 ),
             }
         }
-        // MRT feed (issue #101 "Benchmark Based on Real Data" feed
-        // path): install every route from a TABLE_DUMP_V2 RIB dump
+        // MRT feed: install every route from a TABLE_DUMP_V2 RIB dump
         // into the Loc-RIB, preserving the dump's path attributes.
         // The daemon's existing BGP export path advertises them to
         // peers as if learned from a session; the harness in
@@ -1200,7 +1198,7 @@ pub(crate) fn run_bgp_daemon(
         None => Arc::new(AtomicUsize::new(0)),
     };
 
-    // ---- BFD fast-fail supervisor (RFC 5880/5881/5883, W1.3). ----
+    // ---- BFD fast-fail supervisor (RFC 5880/5881/5883). ----
     // One session per `bfd = true` peer; a BFD Down tears the BGP
     // session immediately instead of waiting out the hold timer.
     // Fails closed: configured BFD that cannot bind is fatal. The
@@ -1393,7 +1391,7 @@ pub(crate) fn run_bgp_daemon(
     let engine_peer_health = peer_health_table.clone();
     let runtime = match &host {
         Some(h) => {
-            // Embedded (multi-protocol supervisor): hand the D12.4
+            // Embedded (multi-protocol supervisor): hand the
             // observability state to the supervisor's runtime before
             // reporting Started - it spawns the metrics endpoint only
             // after every engine is up, so the registry and labels are
@@ -1751,7 +1749,7 @@ pub(crate) fn run_bgp_daemon(
     // cadence. See `bgp_reactor.rs` for the design. (The reactor
     // spawns before the Runtime - the reload context carries it.)
 
-    // ---- Configuration reload context (issue #101). ----
+    // ---- Configuration reload context. ----
     // Everything the peer-level reload drives: the live registry, the
     // reactor, the BFD supervisor handle, the policy swap boundary,
     // the RFC 8326 exemption set, the session labels and the listener
@@ -1794,7 +1792,7 @@ pub(crate) fn run_bgp_daemon(
                 gs_exempt: Arc::clone(&gs_exempt_sessions),
                 // The graceful-shutdown flag and the ROA store the
                 // posture replay drives: both created earlier in this
-                // function (the hooks hold clones of the same Arcs).
+                // function; the hooks hold clones of the same Arcs.
                 gs_enabled: Arc::clone(&gs_enabled),
                 roa_store: Arc::clone(&roa_store),
                 session_idents: Arc::clone(&session_idents_arc),
@@ -2041,7 +2039,7 @@ pub(crate) fn peer_effective_families(g: &DaemonConfig, p: &PeerSpec) -> Vec<Nlr
 /// The RFC 4271 section 9.2.1.1 interval one session paces its UPDATEs at:
 /// the per-peer `mrai_ms` override, else the `[bgp]` global, else the
 /// library default `SessionConfig::bgp` picks - 0, the posture FRR
-/// ships and BIRD's only option (it has no MRAI). Shared by the
+/// ships and BIRD's only option; it has no MRAI. Shared by the
 /// session build and the reload apply pass so the two can never
 /// disagree about what a configuration resolves to.
 pub(crate) fn effective_mrai_ms(g: &DaemonConfig, p: &PeerSpec) -> u64 {
@@ -2082,7 +2080,7 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
     if p.extended_next_hop.unwrap_or(g.extended_next_hop) {
         sc = sc.with_extended_next_hop();
     }
-    // 2.x capability block (issue #101): propagate each new
+    // 2.x capability block: propagate each new
     // capability field to SessionConfig. The per-peer override
     // inherits the router-wide default when unset, mirroring the
     // `add_path` / `extended_next_hop` pattern above.
@@ -2092,10 +2090,9 @@ pub(crate) fn build_session_config(g: &DaemonConfig, p: &PeerSpec, rid: RouterId
             sc.bgp_role = Some((role, *strict));
             // Reconcile with the OTC attribute path: when the
             // capability advertises a role, the OTC attribute path
-            // uses the same role. An explicit `peer.otc_role`
-            // (currently FFI-only) still takes precedence - the
-            // daemon does not expose a config key for `otc_role`
-            // yet.
+            // uses the same role. An explicit `peer.otc_role`,
+            // currently FFI-only, still takes precedence - the daemon
+            // does not expose a config key for `otc_role` yet.
             sc.otc_role = Some(role);
         } else {
             log_warn!(
@@ -2732,7 +2729,7 @@ pub(crate) fn peer_local_address(g: &DaemonConfig, p: &PeerSpec) -> Option<IpAdd
         if let Ok(ip) = IpAddr::from_str(s) {
             return Some(ip);
         }
-        // The configured string might be a `host:port` form (legacy).
+        // The configured string might be a legacy `host:port` form.
         if let Some(ip) = transport_ip(s) {
             return Some(ip);
         }
@@ -2894,12 +2891,11 @@ pub(crate) fn match_inbound_peer(
 }
 
 /// Build the inbound gate the BGP reactor runs per accepted
-/// connection (`BgpReactor::attach_listener`): the accept policy the
-/// main thread's accept loop used to run - source-address peer match,
-/// admin-down refusal, the busy guard, the RFC 4271 section 6.8 challenger
-/// rules - ending in the session the reactor registers. The reactor
-/// owns the transport (the accept queue, TCP_NODELAY); the gate owns
-/// the policy, so the decisions and their logs are unchanged from the
+/// connection (`BgpReactor::attach_listener`): source-address peer
+/// match, admin-down refusal, the busy guard, the RFC 4271 section 6.8
+/// challenger rules - ending in the session the reactor registers. The
+/// reactor owns the transport (the accept queue, TCP_NODELAY); the
+/// gate owns the policy, so the decisions and their logs match the
 /// main-thread loop.
 ///
 /// The gate reads the live [`PeerRegistry`] per connection, so a
@@ -3054,7 +3050,7 @@ pub(crate) fn expected_peer_ip(spec: &PeerSpec) -> Option<IpAddr> {
 /// connection from any other source - the accepted connection would
 /// be bound to that peer's session before the OPEN's AS and
 /// router-id are checked, so an arbitrary source could reset the
-/// peer's live session (or hold the challenger slot) without ever
+/// peer's live session or hold the challenger slot without ever
 /// speaking valid BGP. A hostname `remote` cannot be matched without
 /// resolving it, so it keeps the accept-any posture (the session's
 /// OPEN checks still apply). The only fully accept-any form left is
@@ -3121,10 +3117,10 @@ pub(crate) fn diagnose_source_address(cfg: &DaemonConfig, entry: &PeerEntry) {
             // source for the peer; macOS does not implement the
             // diagnostic and never enters this arm. The kernel's
             // default differs from the configured `local`, but the
-            // daemon binds (which overrides the default on Linux).
+            // daemon binds, which overrides the default on Linux.
             // This is informational - no warning needed unless the
-            // bind also fails (which the Linux diagnostic does not
-            // test; only the Windows diagnostic does a real `bind()`).
+            // bind also fails; the Linux diagnostic does not test
+            // that, only the Windows diagnostic does a real `bind()`.
             log_info!(
                 Component::Bgp,
                 "peer {}: kernel default source for {} is \
@@ -3609,7 +3605,7 @@ pub(crate) fn spawn_connector(
     // its hold-time window (clamped 10-120 s) before dialing again - BIRD/FRR
     // parity: the losing connection waits out its ConnectRetry instead of
     // hammering the peer at the base delay. The connector's end-handling
-    // narrows this to the shapes where the peer's surviving session is really
+    // narrows this to the shapes where the peer's surviving session is
     // unobservable from here (no listener) or is our own inbound challenger -
     // see the backoff-policy comment there.
     let collision_backoff_ms =
@@ -3781,8 +3777,8 @@ pub(crate) fn spawn_connector(
                         Component::Bgp,
                         "peer {label}: waiting for a kernel route to {remote} (covered by blackhole or no route yet)"
                     );
-                    // Short poll - don't consume the full backoff
-                    // (which would be 30 s on the ladder). Poll every
+                    // Short poll - don't consume the full backoff,
+                    // which would be 30 s on the ladder. Poll every
                     // 1 s so Babel's /32 route lands and the next dial
                     // happens immediately.
                     sleep_interruptible_peer(&rt, &stop, Duration::from_millis(1_000));
@@ -3870,10 +3866,9 @@ pub(crate) fn spawn_connector(
                         // reactor and block on the completion channel -
                         // the connector owns the peer lifecycle (dial,
                         // backoff ladder), the reactor owns the session
-                        // pump. The old shape called `run_peer_session`
-                        // inline on this thread; blocking on the
-                        // completion is the same lifecycle, minus the
-                        // per-session poll thread.
+                        // pump. Blocking on the completion gives the
+                        // same lifecycle as an inline per-session loop,
+                        // without a per-session poll thread.
                         let (end_tx, end_rx) = std::sync::mpsc::channel::<bgp_reactor::SessionEnd>();
                         let submitted =
                             reactor.submit(stream, handle, bfd.clone(), Box::new(move |end| {

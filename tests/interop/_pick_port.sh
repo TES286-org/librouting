@@ -5,14 +5,12 @@
 # Usage: _pick_port.sh [address] [count]
 #        (default 127.0.0.1, count 1)
 #
-# The interop labs used to pin one fixed port each (PORT=17993 and
-# kin). A lab whose daemons bind on the host network namespace holds
-# that port only while it runs, but a leftover daemon, BIRD or bgpd
-# from a crashed run holds it past its cleanup, and every later lab
-# on the same host then fails at its first bind with EADDRINUSE -
-# the classic flake a fixed port buys. The picker replaces the fixed
-# default: a candidate is free when nothing answers a TCP connect on
-# it, so the port the lab binds is free the moment it is chosen.
+# A fixed port per lab (PORT=17993 and kin) can be held by a
+# leftover daemon, BIRD or bgpd from a crashed run past its cleanup,
+# so every later lab on the same host fails at its first bind with
+# EADDRINUSE. The picker probes for a free candidate instead: a
+# candidate is free when nothing answers a TCP connect on it, so the
+# port the lab binds is free the moment it is chosen.
 #
 # A loopback connect to a closed port answers with RST immediately
 # on every platform the interop suite runs on (Linux, macOS, Windows

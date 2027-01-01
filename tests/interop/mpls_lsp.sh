@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# RFC 8277 BGP-LU -> Linux MPLS dataplane interop (W3-extra.3 router-
-# level integration): two lr-daemons in separate network namespaces
+# RFC 8277 BGP-LU -> Linux MPLS dataplane interop: two lr-daemons in
+# separate network namespaces
 # exchange a labelled route, and each daemon mirrors its half of the
 # LSP into the kernel.
 #

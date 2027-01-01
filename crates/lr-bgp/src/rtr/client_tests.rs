@@ -691,7 +691,7 @@ fn router_key_replacement_surfaces_as_withdraw_plus_announce() {
     );
     let step = feed(&mut c, &eod(1, 2), NOW + 61_000);
     assert!(step.synced);
-    // One withdraw (the old SPKI) and one announce (the new SPKI).
+    // One withdraw of the old SPKI and one announce of the new SPKI.
     assert_eq!(step.router_key_deltas.len(), 2);
     assert_eq!(
         step.router_key_deltas.iter().filter(|d| d.announce).count(),

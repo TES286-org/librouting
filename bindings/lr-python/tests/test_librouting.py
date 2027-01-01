@@ -196,7 +196,7 @@ def test_rfc8212_policy_abi():
 
 
 def test_enforce_first_as_abi():
-    """FRR `bgp enforce-first-as` (W2.2): the router-wide toggle is
+    """FRR `bgp enforce-first-as`: the router-wide toggle is
     callable from Python and round-trips through the C ABI."""
     with librouting.Router() as r:
         r.set_enforce_first_as(True)
@@ -204,7 +204,7 @@ def test_enforce_first_as_abi():
 
 
 def test_default_ipv4_unicast_abi():
-    """FRR `bgp default ipv4-unicast` (W2.1): the per-session toggle is
+    """FRR `bgp default ipv4-unicast`: the per-session toggle is
     callable from Python and round-trips through the C ABI. Unknown
     handles fail closed."""
     with librouting.Router() as r:
@@ -220,7 +220,7 @@ def test_default_ipv4_unicast_abi():
 
 
 def test_local_as_tolerance_abi():
-    """FRR `neighbor X allowas-in N` / BIRD `allow local as` (W2.3):
+    """FRR `neighbor X allowas-in N` / BIRD `allow local as`:
     the per-session tolerance is callable from Python and round-trips
     through the C ABI. Unknown handles fail closed; out-of-range
     tolerances are rejected client-side."""
@@ -248,7 +248,7 @@ def test_local_as_tolerance_abi():
 
 
 def test_soft_reconfig_inbound_abi():
-    """FRR `neighbor X soft-reconfiguration inbound` (W2.4): the
+    """FRR `neighbor X soft-reconfiguration inbound`: the
     per-session toggle + the soft reconfiguration op are callable from
     Python and round-trip through the C ABI. Unknown handles fail
     closed; the op is a no-op (returns 0) when the flag is off."""
@@ -297,8 +297,8 @@ def test_next_hop_policy_abi():
 
 
 def test_roa_store_lifecycle():
-    """The live ROA store (RFC 6482 / RFC 6811 / RFC 8210, ROADMAP-v3
-    D2.3): static layer replace, RTR delta batch with section 5.6 duplicate
+    """The live ROA store (RFC 6482 / RFC 6811 / RFC 8210): static
+    layer replace, RTR delta batch with section 5.6 duplicate
     coalescing, section 6 data-expiry clearing, and the three RFC 6811 section 2
     outcomes."""
     s = librouting.RoaStore()
@@ -353,7 +353,7 @@ def test_roa_store_lifecycle():
 
 
 
-# ===== D4.4 - redistribution / aggregation / damping =====
+# ===== Redistribution / aggregation / damping =====
 
 def test_add_redistribution_pipe_and_aggregates():
     with librouting.Router() as r:
@@ -670,7 +670,7 @@ def test_policy_objects():
     # NULL resolver: the list-backed match fails -> fallthrough.
     assert rm.evaluate(rt, None) == librouting.EVAL_FALLTHROUGH
 
-    # An explicit deny entry with a matching list really denies.
+    # An explicit deny entry with a matching list denies.
     deny = librouting.RouteMap()
     deny.add_entry([librouting.Match(librouting.MATCH_PREFIX_IN, list_id=0)], [],
                    librouting.VERDICT_DENY)
@@ -684,7 +684,7 @@ def test_policy_objects():
 
 def test_route_attribute_readers_and_replacers():
     """Round-trip coverage for the Route readers and bulk replacers that
-    were previously asymmetric with the C ABI (defects.txt L242):
+    were previously asymmetric with the C ABI:
     ``next_hop`` / ``origin`` / ``tag`` readers, and
     ``set_large_communities`` / ``set_ext_communities`` /
     ``ext_communities``."""
@@ -745,8 +745,8 @@ def test_route_attribute_readers_and_replacers():
     assert rt.tag() is None
 
 
-def test_route_d5_4_attribute_readers():
-    """Round-trip coverage for the D5.4 per-route BGP / Babel / OSPF
+def test_route_attribute_readers():
+    """Round-trip coverage for the per-route BGP / Babel / OSPF
     attribute readers (RFC 4271 section 5.1 / RFC 4456 section 8 / RFC 6514
     section 5 /
     RFC 7311 / RFC 9231 section 4 / RFC 8966 section 3.2/section 4.6.9 / RFC
@@ -1605,7 +1605,7 @@ def test_bgp_message_walk_all_variants_via_kind():
 
 
 # ----------------------------------------------------------------------
-# Structured inspection surface (issue #92).
+# Structured inspection surface.
 # ----------------------------------------------------------------------
 
 

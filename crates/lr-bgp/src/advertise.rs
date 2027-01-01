@@ -805,8 +805,8 @@ impl BgpPeer {
         // (RFC 4456 section 3 makes reflection a per-speaker behaviour; no
         // cluster is defined for a non-reflector). Within a reflector,
         // the attributes ride every REFLECTED UPDATE: to a client
-        // (section 6 rules 1 and 2), and - the case the old gate missed - to
-        // a NON-client iBGP peer receiving a client's route (section 6 rule
+        // (section 6 rules 1 and 2), and to a NON-client iBGP peer
+        // receiving a client's route (section 6 rule
         // 2), where section 8's "When an RR reflects a route, it MUST
         // prepend the local CLUSTER_ID to the CLUSTER_LIST" is the
         // downstream clusters' loop-detection input. An eBGP-learned
@@ -1273,7 +1273,7 @@ impl BgpPeer {
     /// The NLRI set is fragmented into as many UPDATEs as the negotiated
     /// message ceiling (RFC 4271 section 4.1, RFC 8654 section 3 when Extended
     /// Message is active) needs - never truncated, never silently lost. Returns
-    /// `false` (and sends nothing) when the session is not established, did not
+    /// `false` and sends nothing when the session is not established, did not
     /// negotiate the BGP-LS family in OPEN, or one NLRI alone cannot fit a
     /// maximum-size message. Returns the encoder result otherwise: `false`
     /// without a partial send when an UPDATE fails to encode.
@@ -1289,15 +1289,15 @@ impl BgpPeer {
         self.send_bgpls_updates(BgplsEgressKind::Reach, added, &mandatory, None)
     }
 
-    /// Withdraw BGP-LS NLRIs from this peer (RFC 7752 section 3
-    /// daemon wiring). Mirror of [`advertise_bgpls`] for the
-    /// MP_UNREACH_NLRI path - an RFC 4760 section 4 withdrawal carries no
-    /// mandatory attributes, so the UPDATE holds only the
-    /// MP_UNREACH_NLRI attribute. Like [`advertise_bgpls`] the NLRI
-    /// set is fragmented to the negotiated message ceiling and the
-    /// encoder result is propagated: `false` sends nothing. Returns
-    /// `false` (and sends nothing) when the session is not
-    /// established or did not negotiate the BGP-LS family in OPEN.
+    /// Withdraw BGP-LS NLRIs from this peer (RFC 7752 section 3 daemon
+    /// wiring). Mirror of [`advertise_bgpls`] for the MP_UNREACH_NLRI
+    /// path - an RFC 4760 section 4 withdrawal carries no mandatory
+    /// attributes, so the UPDATE holds only the MP_UNREACH_NLRI
+    /// attribute. Like [`advertise_bgpls`] the NLRI set is fragmented
+    /// to the negotiated message ceiling and the encoder result is
+    /// propagated: `false` sends nothing. Returns `false` and sends
+    /// nothing when the session is not established or did not
+    /// negotiate the BGP-LS family in OPEN.
     #[cfg(feature = "bgp_ls")]
     pub fn withdraw_bgpls(&mut self, removed: &[crate::path::bgp_ls::BgpLsNlri]) -> bool {
         if !self.is_established() || removed.is_empty() {
@@ -1316,16 +1316,16 @@ impl BgpPeer {
     /// the SRv6 Endpoint Behavior TLV that must accompany a
     /// projected SRv6 SID NLRI per RFC 9514 section 7.1.
     ///
-    /// The attribute is optional + non-transitive (RFC 7752 section 3.3).
-    /// A single `attr` value is attached to every NLRI in `added`
-    /// -- the BGP-LS Attribute does not key on individual NLRIs but
-    /// applies to the NLRI set in the same UPDATE. Callers that
-    /// need per-NLRI attributes must split the call across multiple
-    /// UPDATEs. Returns `false` (and sends nothing) when the
+    /// The attribute is optional + non-transitive (RFC 7752 section
+    /// 3.3). A single `attr` value is attached to every NLRI in
+    /// `added` -- the BGP-LS Attribute does not key on individual
+    /// NLRIs but applies to the NLRI set in the same UPDATE. Callers
+    /// that need per-NLRI attributes must split the call across
+    /// multiple UPDATEs. Returns `false` and sends nothing when the
     /// session is not established, did not negotiate the BGP-LS
     /// family, the NLRI set is empty, the attribute value is empty,
-    /// or its encoding does not fit a maximum-size message with
-    /// even one NLRI.
+    /// or its encoding does not fit a maximum-size message with even
+    /// one NLRI.
     #[cfg(feature = "bgp_ls")]
     pub fn advertise_bgpls_with_attr(
         &mut self,

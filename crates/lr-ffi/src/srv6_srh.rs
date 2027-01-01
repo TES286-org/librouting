@@ -1,17 +1,13 @@
-//! lr-srv6 gap-closure FFI - `Srh` opaque handle + builder methods +
+//! lr-srv6 FFI - `Srh` opaque handle + builder methods +
 //! `Sid` / `Locator` FromStr / Display.
 //!
-//! Issue #92 - gap closure: the SRH FFI exposed only the flat-bytes
-//! `lr_srv6_encode_srh` / `_decode_srh` codec pair. The structured
-//! `Srh` struct (with builder methods for `next_header`, `flags`,
-//! `tag`, `tlvs`, `segments_left`) was unreachable from C - a C
-//! embedder could encode a basic SRH but could not set any of the
-//! header fields beyond the segment list. This batch reifies the
-//! SRH as an opaque handle so the full builder surface is available.
+//! Reifies the structured `Srh` as an opaque handle so a C embedder
+//! can set `next_header`, `flags`, `tag`, `tlvs` and `segments_left`
+//! beyond the segment list, alongside the flat-bytes
+//! `lr_srv6_encode_srh` / `_decode_srh` codec pair.
 //!
-//! Also adds the missing `Sid::from_str` / `to_str` and
-//! `Locator::from_str` / `to_str` helpers (RFC 4291 textual form)
-//! that were uniformly absent from the C ABI per the gap analysis.
+//! Also provides `Sid::from_str` / `to_str` and
+//! `Locator::from_str` / `to_str` (RFC 4291 textual form).
 
 #![allow(unused_unsafe)]
 #![allow(dead_code)]
@@ -854,10 +850,10 @@ mod tests {
     }
 
     /// `count` comes straight from C. A count whose `count * 16` byte
-    /// length wraps, or one above the wire maximum, used to reach
-    /// `from_raw_parts` / `Vec::with_capacity` - the wrapped length
-    /// trusted an OOB read, and the huge capacity aborted the process
-    /// (uncatchable under `panic = "abort"`). Both constructors now
+    /// length wraps, or one above the wire maximum, must not reach
+    /// `from_raw_parts` / `Vec::with_capacity`: the wrapped length
+    /// would trust an OOB read, and the huge capacity would abort the
+    /// process (uncatchable under `panic = "abort"`). Both constructors
     /// answer NULL with the count named in the last-error string.
     #[test]
     fn ffi_srh_new_rejects_hostile_count() {

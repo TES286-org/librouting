@@ -1,6 +1,5 @@
 //! Real-data benchmark: replay a public MRT RIB dump into librouting's
-//! Loc-RIB and collect the metrics the issue #101 "Benchmark Based on
-//! Real Data" item names.
+//! Loc-RIB and collect the replay metrics.
 //!
 //! The bench is built on `lr-mrt`'s TABLE_DUMP_V2 reader (RFC 6396),
 //! `lr-rib::LocRib`'s `install` path and `lr-mrt::interpret::walk_attributes`
@@ -601,9 +600,7 @@ fn read_rss_kb() -> Option<u64> {
 /// `(VmHWM, VmRSS)` from `/proc/self/status`. The high-water mark is
 /// what "peak" metrics need; the CURRENT resident set is what "final"
 /// and "drift" metrics need - a peak sample never drops, so a final
-/// metric read from VmHWM could only rise (the pre-fix behavior made
-/// `rss_final_kb` a second peak sample and `steady_state_drift_kb`
-/// non-negative by construction).
+/// metric read from VmHWM could only rise.
 fn read_vm_status() -> Option<(u64, u64)> {
     if !cfg!(target_os = "linux") {
         return None;
@@ -719,9 +716,8 @@ mod tests {
     fn rss_metrics_read_peak_and_current_resident_set() {
         // The "final" and "drift" metrics need the CURRENT resident set
         // (VmRSS); the "peak" metrics need the high-water mark (VmHWM).
-        // The pre-fix reader returned VmHWM for both, so
-        // `rss_final_kb` was a second peak sample and
-        // `steady_state_drift_kb` was non-negative by construction.
+        // Reading VmHWM for both would make `rss_final_kb` a second peak
+        // sample and `steady_state_drift_kb` non-negative by construction.
         // On Linux, /proc always exposes both fields for this process.
         if !cfg!(target_os = "linux") {
             return;

@@ -30,7 +30,7 @@ impl DefaultRouter {
             // section 13.5 step 5: record the LSA on this neighbor's
             // retransmission list BEFORE sending, so a fast ack that
             // races the packet egress can still find the entry on the
-            // list (and not trigger a stray-ack diagnostic). The
+            // list and not trigger a stray-ack diagnostic. The
             // list keeps the most recently flooded instance per LSA
             // identity - overwriting the entry for a re-flood of the
             // same LSA is correct (section 13.3 step 4 - if the LSA is

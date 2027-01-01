@@ -294,7 +294,7 @@ fn daemon_usage() -> crate::usage::UsageDoc {
             "--listen ADDR:PORT" => "Accept inbound BGP connections",
             "--network PREFIX" => "Locally originate PREFIX (repeatable)",
             "--mrt-feed FILE" =>
-                "Install routes from an MRT RIB dump into the Loc-RIB at startup (issue #101 bench feed path)",
+                "Install routes from an MRT RIB dump into the Loc-RIB at startup",
             "--mrt-feed-cap N" => "Cap routes installed from --mrt-feed (0 = no cap; default 0)",
             "--hold-time SEC" => "BGP hold time in seconds (default 90; 0 = none; RFC 4271 section 4.2 floor: 3)",
             "--graceful-restart SEC" => "RFC 4724 restart time to advertise (default 0; off until set)",
@@ -415,7 +415,7 @@ fn daemon_usage() -> crate::usage::UsageDoc {
             "--api-socket PATH" => "Unix-socket runtime API",
             "--metrics-addr ADDR" => "Prometheus /metrics HTTP endpoint (e.g. 127.0.0.1:9119)",
             "--shutdown-mode MODE" =>
-                "immediate (default) | drain - issue #53. drain stops accepting new routes, withdraws the Loc-RIB at --shutdown-drain-rate/sec, exits when empty or after --shutdown-drain-max-wait secs. The runtime API `shutdown drain` triggers the same path on a live daemon.",
+                "immediate (default) | drain. drain stops accepting new routes, withdraws the Loc-RIB at --shutdown-drain-rate/sec, exits when empty or after --shutdown-drain-max-wait secs. The runtime API `shutdown drain` triggers the same path on a live daemon.",
             "--shutdown-drain-rate N" => "Withdrawals per second the drain emits (50)",
             "--shutdown-drain-max-wait S" => "Drain hard ceiling in seconds (600)",
             "--exchange-plane-policy-role R" =>
@@ -445,20 +445,20 @@ fn main() -> ExitCode {
 }
 
 fn daemon_main() -> ExitCode {
-    // `lr-daemon translate <dialect> <file>` - the W5.1 config
+    // `lr-daemon translate <dialect> <file>` - the config
     // converter rides the daemon binary so it can reuse the daemon's
-    // config schema (and round-trip test against the real parser).
+    // config schema and round-trip test against the real parser.
     let argv: Vec<String> = std::env::args().collect();
     if argv.len() >= 2 && argv[1] == "translate" {
         return translate::translate(&argv[2..]);
     }
-    // `lr-daemon yang render <file>` - the W3.8 YANG surface rides the
+    // `lr-daemon yang render <file>` - the YANG surface rides the
     // daemon binary for the same reason: it renders the real config
     // schema into RFC 9647 / RFC 8177 XML instance data.
     if argv.len() >= 2 && argv[1] == "yang" {
         return yang::cmd_yang(&argv[2..]);
     }
-    // `lr-daemon config check <file>` - the D16 Phase 1 validator
+    // `lr-daemon config check <file>` - the config validator
     // rides the daemon binary like translate/yang: it runs the real
     // loader + finalize against a file without starting the daemon.
     if argv.len() >= 2 && argv[1] == "config" {
@@ -1180,9 +1180,7 @@ fn spawn_damping_decay_thread(
             // intervals measured in seconds.
             let base = WallClock::now();
             // RFC 2439 section 4.2: decay once per `decay_interval_s`.
-            // The first tick fires after one interval so we do
-            // not decay a freshly-started table (which would be a
-            // no-op anyway - the FoM is 0 everywhere).
+            // The first tick fires after one interval.
             loop {
                 // SIGHUP-driven disable sets this flag and the
                 // thread exits at the next iteration; a re-enable
@@ -1195,9 +1193,7 @@ fn spawn_damping_decay_thread(
                 std::thread::sleep(std::time::Duration::from_secs(decay_interval_s));
                 // Re-check after the sleep so a SIGHUP that
                 // landed mid-sleep exits without one extra
-                // `decay_all` (which would be harmless - the FoM
-                // would decay once more - but it is wasted work
-                // and a confusing log line).
+                // `decay_all`.
                 if decay_stop.load(Ordering::Relaxed) {
                     break;
                 }
@@ -1276,7 +1272,7 @@ fn spawn_damping_decay_thread(
 /// Write the Loc-RIB as an RFC 6396 TABLE_DUMP_V2 dump.
 ///
 /// `routes` and `summaries` are caller-provided snapshots so the file I/O
-/// (which can block on a slow or hung filesystem) never runs while the
+/// that can block on a slow or hung filesystem never runs while the
 /// router lock is held.
 pub(crate) fn write_mrt_rib_dump(
     routes: &[lr_core::rib::Route],
@@ -1442,8 +1438,8 @@ fn originate_next_hop(cfg: &DaemonConfig, family: NlriFamily) -> Option<IpAddr> 
 struct Runtime {
     router: Arc<RwLock<DefaultRouter>>,
     running: Arc<AtomicBool>,
-    /// The daemon's router-event bus (issue #101 - the event-bus
-    /// wiring). The ticker publishes every event it drains from
+    /// The daemon's router-event bus. The ticker publishes every event
+    /// it drains from
     /// `poll_events`; subscribers (the kernel-mirror thread, a
     /// metrics scraper's bus counters) consume without taking the
     /// `Arc<RwLock<DefaultRouter>>` read. Clone-cheap (an `Arc`
@@ -1458,7 +1454,7 @@ struct Runtime {
     kernel_mirror: std::sync::OnceLock<Arc<KernelMirrorThread>>,
     /// Re-apply the configuration file (SIGHUP / API `reload`).
     reload: Arc<dyn Fn() -> Vec<String> + Send + Sync>,
-    /// Serializes reload executions (issue #101). Both reload paths -
+    /// Serializes reload executions. Both reload paths -
     /// SIGHUP on the main loop and the runtime API's `reload` command
     /// on a per-connection thread - call the same [`Self::reload`]
     /// closure, and a reload plans against a snapshot of the live
@@ -1493,17 +1489,16 @@ struct Runtime {
     /// absent the metric is omitted (rather than emitting a
     /// misleading zero).
     roa_len: Option<Arc<dyn Fn() -> usize + Send + Sync>>,
-    /// Live ROA store (issue #52 follow-up - `lrctl roa list` /
-    /// runtime API `show roa`). The BGP daemon populates this with
-    /// the same `Arc<RoaStore>` the RTR client thread and the import
-    /// filters share; `None` for daemon modes without one. Kept
-    /// separately from `roa_len` (which is a closure over the store)
-    /// because the renderer needs to enumerate the entries, not just
-    /// count them.
+    /// Live ROA store for `lrctl roa list` and the runtime API
+    /// `show roa`. The BGP daemon populates this with the same
+    /// `Arc<RoaStore>` the RTR client thread and the import filters
+    /// share; `None` for daemon modes without one. Kept separately
+    /// from `roa_len`, a closure over the store, because the renderer
+    /// needs to enumerate the entries, not just count them.
     roa_store: Option<Arc<lr_bgp::RoaStore>>,
     /// Peer-health table.
     /// `Some` when the daemon installed a `PeerHealthImportHook`
-    /// (i.e. `[bgp.peer_health]` rollout != `off`); the Arc is shared
+    /// for a `[bgp.peer_health]` rollout other than `off`; the Arc is shared
     /// with the hook and the ticker thread. `None` when peer-health
     /// is off so the renderer reports `rollout=off sessions=0`.
     peer_health_table: Option<Arc<Mutex<lr_peer_health::PeerHealthTable>>>,
@@ -1520,7 +1515,7 @@ struct Runtime {
     /// Session handle -> configured peer label, the `peer` label of
     /// `lr_bgp_updates_total`. Filled once by the BGP engine
     /// (standalone or embedded) after its sessions exist; other
-    /// engines leave it empty (they emit no BGP series).
+    /// engines leave it empty; they emit no BGP series.
     session_idents: crate::show::SessionIdents,
     /// Protocol snapshots published by the OSPF and Babel engines for
     /// the BIRD-style `show ospf` / `show babel` / `show protocols`
@@ -1528,7 +1523,7 @@ struct Runtime {
     /// reads it per command. Empty for daemon modes without those
     /// protocols (the renderer then reports "not running").
     protocol_views: Arc<proto_views::ProtoViews>,
-    /// Engine-level configuration reload closures (issue #101). The
+    /// Engine-level configuration reload closures. The
     /// multi-protocol supervisor's daemon-wide reload calls each
     /// registered closure with the freshly loaded, finalized
     /// configuration; an engine whose validation fails aborts the
@@ -1760,8 +1755,8 @@ fn spawn_api(cfg: &DaemonConfig, rt: &Arc<Runtime>) -> Result<(), String> {
             move || rt.speaker_identity()
         })),
         router: Arc::clone(&rt.router),
-        // The shared Loc-RIB handle (issue #101 - the multi-threaded
-        // RIB read path): the RIB-dumping commands (`routes`, `mrt`,
+        // The shared Loc-RIB handle for the multi-threaded RIB read
+        // path: the RIB-dumping commands (`routes`, `mrt`,
         // `show routes count`) read through the per-family shard
         // locks instead of the router's `RwLock`, so an API client
         // dumping routes never waits behind the writer's tick.
@@ -2016,7 +2011,7 @@ fn reload_config(
     // engine passes [`PeerHealthReload::EngineOwned`] - the engine's
     // own reload closure re-syncs its table.
     peer_health: PeerHealthReload<'_>,
-    // Engine-level reload closures (issue #101): each receives the
+    // Engine-level reload closures: each receives the
     // freshly loaded, finalized configuration, validates it against
     // its live state and applies it (the BGP engine's peer-set
     // reload: peer add/remove/replace, policy swap, BFD membership,
@@ -2030,9 +2025,10 @@ fn reload_config(
         return vec!["reload: no config file in use; nothing to reload".into()];
     };
     // The base carries the field defaults that differ from
-    // `Default::default()` (hold time 90, BFD timers 100/100/3, ...) -
-    // the same base the startup path uses, so a file that leaves a
-    // key unset reloads to the startup semantics rather than zeros.
+    // `Default::default()`, such as hold time 90 and BFD timers
+    // 100/100/3 - the same base the startup path uses, so a file that
+    // leaves a key unset reloads to the startup semantics rather than
+    // zeros.
     let mut fresh = DaemonConfig::with_defaults();
     // The running speaker identity rides the fresh parse (the file
     // still overrides every field it carries) - without the seed a
@@ -2123,7 +2119,7 @@ fn reload_config(
     // The `[shutdown]` block: the drain controller, its rate and its
     // hard ceiling are fixed once at startup - the import gate the
     // drain installs holds the controller's `drain_gate`, so a swap
-    // under a running daemon would leave the old gate guarding the
+    // under a running daemon would leave the existing gate guarding the
     // imports while a new controller accepted `shutdown drain`
     // commands. The receipt the reload contract owes every
     // startup-only key lands here; an unchanged block stays silent.
@@ -2812,8 +2808,8 @@ pub(crate) enum PeerHealthReload<'a> {
 /// `rollout` flips the live mode via `set_rollout_mode` - session state
 /// (baselines, counters, tiers, stale sets) is preserved across the
 /// transition. Window lengths, budgets, and other tuning parameters
-/// are NOT changed here (issue #99: "online parameters should remain
-/// stable during comparison windows"); a restart is required to
+/// are NOT changed here: online parameters remain stable during
+/// comparison windows. A restart is required to
 /// re-tune.
 ///
 /// When no table was installed at startup (rollout was `off` when the

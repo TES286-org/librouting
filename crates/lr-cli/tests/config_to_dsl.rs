@@ -1,5 +1,4 @@
-//! End-to-end tests for `lr-daemon config to-dsl <file>` (ROADMAP-v3
-//! D16 Phase 2, GitHub #18).
+//! End-to-end tests for `lr-daemon config to-dsl <file>`.
 //!
 //! Each test runs the real `lr-daemon` binary as a subprocess and
 //! asserts exit codes plus output. The converter loads through the
@@ -217,10 +216,9 @@ fn to_dsl_reads_toml_and_keeps_stderr_clean() {
 
 #[test]
 fn bgp_ls_instance_id_survives_the_round_trip() {
-    // `bgp_ls.instance_id` (RFC 9552 section 3.2) parses on both frontends;
-    // the emitter used to drop it, so a converted config silently
-    // lost the Instance-ID the operator configured. The round trip
-    // must keep it and the result must check.
+    // `bgp_ls.instance_id` (RFC 9552 section 3.2) parses on both
+    // frontends, and the round trip must keep the configured
+    // Instance-ID and check cleanly.
     let path = fixture(
         "bgpls-iid",
         "[bgp]\nlocal_as = 64512\nrouter_id = \"10.0.0.1\"\n\
@@ -324,7 +322,7 @@ fn converts_bgp_roa_source_blocks_to_dsl() {
     );
     // The jq program body survives verbatim - the converter does
     // not unescape the TOML literal string's `\(.prefix)`. The DSL
-    // emitter quotes the program (it carries spaces and quotes),
+    // emitter quotes the program because it carries spaces and quotes,
     // with `\\` for the backslash and `\"` for the inner quotes.
     // The raw stdout text contains `roa \\(.prefix)` (the `\\` is
     // the DSL-emitted escape of the jq `\`).
@@ -341,14 +339,10 @@ fn converts_bgp_roa_source_blocks_to_dsl() {
     assert!(stdout.contains("warnings: 0"), "{stdout}");
 }
 
-// ---- issue #101: `[[filter_function]]` end-to-end round-trip ----
+// ---- `[[filter_function]]` end-to-end round-trip ----
 
 /// A TOML config with `[[filter_function]]` round-trips through
-/// `lr-daemon config to-dsl` and the result checks as `.lr`. The
-/// shared-function path was previously broken in the DSL (the
-/// parser's `enter_array` had no `filter_function` arm), so the
-/// converted file failed `config check`. This test pins the
-/// end-to-end round-trip.
+/// `lr-daemon config to-dsl` and the result checks as `.lr`.
 #[test]
 fn filter_function_round_trips_through_config_to_dsl() {
     let path = fixture(
@@ -391,9 +385,9 @@ fn filter_function_round_trips_through_config_to_dsl() {
 
 /// A filter body that uses an IPv6 prefix whose hextets are all
 /// decimal (`2001:1::/32`) round-trips through `config to-dsl` and
-/// the converted file checks as `.lr`. The lexer previously
-/// mis-classified such prefixes as community pairs; this test pins
-/// the end-to-end fix so the regression cannot return.
+/// the converted file checks as `.lr`: the lexer must classify such
+/// prefixes as IPv6, not community pairs. This test pins the end-to-end
+/// contract.
 #[test]
 fn filter_body_with_decimal_only_ipv6_round_trips() {
     let path = fixture(

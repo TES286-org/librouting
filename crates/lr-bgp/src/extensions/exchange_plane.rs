@@ -1,5 +1,5 @@
-//! The lr Exchange Plane (LRXP) - W6.3 prototype (feature
-//! `exchange-plane`).
+//! The lr Exchange Plane (LRXP) prototype behind the `exchange-plane`
+//! feature.
 //!
 //! A capability-negotiated private data plane that lr speakers run
 //! alongside standard BGP to exchange state the base protocol cannot

@@ -137,8 +137,9 @@ pub(crate) fn build_policy_set(cfg: &DaemonConfig) -> Result<PolicySet, String> 
         // FRR `ip prefix-list` semantics: with neither `ge` nor `le`
         // the entry matches the prefix length exactly; with `ge`
         // alone the window is [ge, family max]; with `le` alone it is
-        // [plen, le]. (The old default - `le = 255` unconditionally -
-        // made `permit 10.0.0.0/8` silently admit 10.1.2.0/24.)
+        // [plen, le]. Without `ge`/`le` the match is exact, not a
+        // `le = 255` covering window (`permit 10.0.0.0/8` must not
+        // admit 10.1.2.0/24).
         let ge = spec.ge.unwrap_or(pl);
         let le = match (spec.ge, spec.le) {
             (_, Some(le)) => le,
@@ -387,7 +388,7 @@ pub(crate) fn build_filters(cfg: &DaemonConfig) -> Result<Vec<(String, DslFilter
         }
         // Prepend the shared functions so the filter body can call
         // them. The preamble carries no statements, so a filter with
-        // no body of its own still compiles (it falls through).
+        // no body of its own still compiles; it falls through.
         let body = spec.body.as_deref().unwrap_or("");
         let full = if shared_preamble.is_empty() {
             body.to_string()
@@ -495,7 +496,7 @@ impl FilterContext for DaemonFilterContext {
             .collect()
     }
     fn bgp_origin(&self, route: &lr_core::rib::Route) -> Option<u8> {
-        // GitHub #19 P3: read ORIGIN from the route's attribute set
+        // Read ORIGIN from the route's attribute set
         // in place (no Vec clone). Defaults to IGP (0) when absent -
         // BIRD's `f_new` default for locally originated routes.
         Some(lr_policy::bgp::origin(route).unwrap_or(0))

@@ -110,7 +110,7 @@ def test_frame_from_tlvs_consumes_handles():
     f = BabelFrame.from_tlvs([t1, t2])
     assert f.tlv_count == 2
     # The TLV handles are consumed by the frame; the Python Tlv
-    # objects must not free them again (close is a no-op).
+    # objects must not free them again; close is a no-op.
     t1.close()
     t2.close()
     f.close()

@@ -151,9 +151,9 @@ fn cli_value_flag_as_last_argument_needs_a_value() {
 }
 
 /// `--ospf-rxmt-interval 0` is rejected exactly like the config-file
-/// spelling. The CLI once clamped it to 1 silently, so the same
-/// directive behaved differently per frontend and a 0 was almost
-/// certainly a typo (it would busy-spin the retransmit poll loop).
+/// spelling. A 0 is almost certainly a typo, and clamping it to 1
+/// would make the same directive behave differently per frontend while
+/// still busy-spinning the retransmit poll loop.
 #[test]
 fn cli_ospf_rxmt_interval_zero_fails_like_the_dsl() {
     for flag in ["--ospf-rxmt-interval", "--ospf-retransmit-interval"] {
@@ -175,8 +175,8 @@ fn cli_max_prefix_threshold_above_100_fails() {
     let (code, out) = run(&["--max-prefix-threshold", "150"]);
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("percentage") && out.contains("150"), "{out}");
-    // 0 stays valid (it disables the early warning): the flag alone
-    // still exits 2 for the missing identity arguments, but the
+    // 0 stays valid because it disables the early warning: the flag
+    // alone still exits 2 for the missing identity arguments, but the
     // threshold itself must not be the reason.
     let (code, out) = run(&["--max-prefix-threshold", "0"]);
     assert_eq!(code, 2, "{out}");

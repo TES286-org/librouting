@@ -123,7 +123,7 @@ Notes:
   (`fd00:1234:56ab::/48`, `dead:beef::/48`) is recognized as one `Prefix`
   or `Ip` token before the identifier path runs. The identifier path is
   unchanged for anything that does not parse - `dead`, `bgp`,
-  `local_pref` still lex as identifiers (and keywords), because the
+  `local_pref` still lex as identifiers and keywords, because the
   parses of those runs fail on hextet count or missing `/`.
 - A raw newline is allowed inside a string literal (only `"` and `\` end it).
 - String literals do not accept `\xHH` hex escapes. Unknown escapes are fatal
@@ -488,7 +488,7 @@ A `set` RHS is walked element by element, so the type of each element decides
 which row applies. An `int` and an `asn` of the same numeric value are equal
 (AS numbers have no literal form, so `first(bgp.as_path) ~ [ 64500 ]` matches
 through the integer element). A `prefix` on the left only matches `prefix`
-elements; an element of another type in the same set is simply skipped.
+elements; an element of another type in the same set is skipped.
 
 The `ip` row includes the prefix patterns: an address matches a prefix
 element when the prefix contains the address - `bgp.next_hop ~
@@ -659,8 +659,8 @@ or peer (RFC 9234 section 5 egress rule 2). It reads as an `int` (`0` when
 absent or set to zero), so the canonical leak-detection idiom spells the same
 way it does in BIRD: `if bgp.otc != 0 then reject;`. The `defined(bgp.otc)`
 predicate distinguishes "absent" from "set to zero" - a present value of `0`
-(rare but legal) reports `true` on `defined` and `0` on read, exactly as BIRD's
-`bgp_otc` does. The BIRD translator renames `bgp_otc` to `bgp.otc`. The
+reports `true` on `defined` and `0` on read, exactly as BIRD's `bgp_otc`
+does. The BIRD translator renames `bgp_otc` to `bgp.otc`. The
 attribute is read-only: the daemon's RFC 9234 role logic (`lr-bgp::role::otc`)
 sets OTC on ingress and gates it on egress, so a filter that mutates it would
 fight the role FSM.

@@ -288,8 +288,8 @@ struct AsbrLeg {
 ///    the best candidate per prefix (section 16.4 (6)).
 ///
 /// This legacy entry point does not filter self-originated LSAs: the
-/// historical route computation kept the local router's own type-5
-/// entries visible. Callers with a local Router-ID should use
+/// local router's own type-5 entries remain visible. Callers with a
+/// local Router-ID should use
 /// [`external_routes_excluding_self`] to apply section 16.4 (2).
 pub fn external_routes(lsdb: &Lsdb, spf_result: &SpfResult) -> Vec<ExternalRoute> {
     external_routes_mode(lsdb, spf_result, None)

@@ -250,9 +250,9 @@ fn prefix_list_frr_ge_le_defaults() {
     // FRR `ip prefix-list` defaults at the C boundary: a bare entry
     // (the natural zero-initialized ge/le) matches the prefix length
     // exactly; `ge` alone widens to the family maximum; `le = 255`
-    // means no upper bound. The old shape copied ge/le verbatim, so
-    // the zero-initialized spelling produced [0, 0] - a window that
-    // never matches - and `ge = 0, le = 255` matched every length.
+    // means no upper bound. Copying ge/le verbatim would turn the
+    // zero-initialized spelling into [0, 0] - a window that never
+    // matches - and `ge = 0, le = 255` into every length.
     let p8 = {
         let mut p = lr_prefix_t {
             addr: [0u8; 16],

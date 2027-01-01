@@ -4,7 +4,7 @@
 //! computed by [`lr-rib`] into the kernel routing table and for reading the
 //! current state of the kernel routing table back into the library's RIB.
 //!
-//! ## What this crate is (and isn't)
+//! ## What this crate is and is not
 //!
 //! - **It is**: a portable abstraction ([`OsRouteTable`] trait) over the
 //!   platform-specific route-table manipulation API (Linux `rtnetlink`,
@@ -108,7 +108,7 @@ pub mod tcp_bind;
 /// connections. Asks the kernel "what source address would you use
 /// to reach this destination?" and reports a mismatch when the
 /// configured `local_address` is not on the kernel's chosen egress
-/// interface - the root cause of the Windows Strong Host Model
+/// interface - the usual cause of the Windows Strong Host Model
 /// "peer sent NOTIFICATION code=6 sub=7" storm.
 #[cfg(feature = "std")]
 pub mod source_check;
@@ -154,9 +154,9 @@ pub mod windows;
     )
 ))]
 pub use bsd::RouteSocket as RtNetlink;
-/// The rtnetlink backend (Linux). Historically exported under this name;
-/// on non-Linux platforms it aliases the platform's native backend so
-/// embedders written against old code keep compiling.
+/// The rtnetlink backend (Linux). Exported under this name; on
+/// non-Linux platforms it aliases the platform's native backend so
+/// embedders written against the alias keep compiling.
 #[cfg(all(feature = "std", target_os = "linux"))]
 pub use linux::RtNetlink;
 #[cfg(all(

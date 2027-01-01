@@ -33,7 +33,7 @@ GO_DIR = ROOT / "bindings" / "lr-go"
 OUT = GO_DIR / "generated.go"
 
 # Symbols that are only exported by `liblr_ffi.so` when the
-# `exchange-plane` cargo feature is enabled (issue #92 / LRXP). The
+# `exchange-plane` cargo feature is enabled (LRXP). The
 # C ABI header (`include/lr_ffi.h`) declares them unconditionally
 # because cbindgen doesn't emit cfg-gated declarations, but the
 # default-feature build of `liblr_ffi.so` (used by the CI ffi-bindings

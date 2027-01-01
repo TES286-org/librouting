@@ -1,9 +1,9 @@
 //! Filter DSL over the C ABI.
 //!
 //! `lr_filter_compile` parses a BIRD-like filter body and compiles it
-//! to the D3.7 stack VM - the same hot path the daemon executes on
-//! every import/export. `lr_filter_evaluate` runs the compiled filter
-//! against a route handle ([`lr_route_t`], D5.3) and reports the
+//! to the stack VM - the same hot path the daemon executes on every
+//! import/export. `lr_filter_evaluate` runs the compiled filter against
+//! a route handle ([`lr_route_t`]) and reports the
 //! verdict; an optional reject reason comes back as an owned byte
 //! buffer.
 //!
@@ -250,7 +250,7 @@ impl Default for lr_filter_context_t {
     }
 }
 
-/// Compile `body` under `name` to the D3.7 stack VM. Returns NULL on
+/// Compile `body` under `name` to the stack VM. Returns NULL on
 /// a parse error (the last-error string carries the 1-indexed
 /// line/column diagnostic) or null arguments.
 ///
@@ -1136,9 +1136,9 @@ pub extern "C" fn lr_policy_value_truthy(value_kind: i32) -> u8 {
     guarded(
         || {
             // The kind-level contract above is the only question a
-            // kind-only argument can answer honestly: the payload
-            // (which int, which string) lives in the filter's
-            // evaluation context, not at this boundary.
+            // kind-only argument can answer honestly: the payload's
+            // specific int or string lives in the filter's evaluation
+            // context, not at this boundary.
             u8::from(matches!(
                 value_kind,
                 LR_VALUE_IP

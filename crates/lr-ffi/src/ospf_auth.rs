@@ -36,8 +36,8 @@ const LR_ERR_OTHER: i32 = LrError::Other as i32;
 // ---- AuType enum constants (RFC 2328 section D.1) ----
 //
 // Literal values, not enum casts: cbindgen cannot evaluate
-// `AuType::Null as u16` and previously dropped the set from
-// `lr_ffi.h`. Pinned tests below fail on drift.
+// `AuType::Null as u16` and would drop the set from `lr_ffi.h`.
+// Pinned tests below fail on drift.
 
 /// No authentication (RFC 2328 section D.1).
 pub const LR_OSPF_AU_TYPE_NULL: u16 = 0;
@@ -838,10 +838,9 @@ mod tests {
             assert_eq!(lr_ospf_crypto_auth_advance_seq(c), 0);
             assert_eq!(lr_ospf_crypto_auth_crypto_seq(c), 1);
             // Switch to SHA-1. RFC 2328 section D.3.2: the sequence number
-            // is non-decreasing, so the algorithm switch must not
-            // reset it (the pre-fix wrapper rebuilt the instance and
-            // restarted the counter - every peer would have dropped
-            // the session's next packets as replays).
+            // is non-decreasing, so the algorithm switch must not reset
+            // it (rebuilding the instance would restart the counter -
+            // every peer would drop the session's next packets as replays).
             assert_eq!(lr_ospf_crypto_auth_with_sha1(c), 0);
             assert_eq!(
                 lr_ospf_crypto_auth_algorithm(c),

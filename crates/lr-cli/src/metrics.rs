@@ -372,8 +372,8 @@ impl Default for FilterMetricsRegistry {
 pub struct MetricsContext {
     pub info: MetricsInfo,
     pub router: Arc<RwLock<DefaultRouter>>,
-    /// The shared Loc-RIB handle (issue #101 - the multi-threaded RIB
-    /// read path): `lr_rib_entries` and the per-protocol route counts
+    /// The shared Loc-RIB handle for the multi-threaded RIB read path:
+    /// `lr_rib_entries` and the per-protocol route counts
     /// read through the per-family shard locks instead of the
     /// router's `RwLock`, so a scrape never waits behind the
     /// writer's tick.
@@ -490,7 +490,7 @@ mod imp {
             // `bird_name()` accessor so the two surfaces never
             // drift). The shard maintains the per-protocol totals at
             // install time, so the scrape reads a small map per
-            // shard instead of walking (and cloning) the whole
+            // shard instead of walking and cloning the whole
             // table.
             let rib_by_protocol: Vec<(&'static str, u64)> =
                 rib.len_by_protocol().into_iter().collect();
@@ -1143,9 +1143,9 @@ mod imp {
         writeln!(out, "lr_aggregates_count {}", snap.aggregates_count).ok();
 
         // lr_event_bus_published_total / lr_event_bus_dropped_total -
-        // the daemon's event-bus lifetime totals (issue #101 - the
-        // wiring). A rising `dropped` on a daemon whose kernel mirror
-        // or scraper is subscribed means a subscriber is not keeping
+        // the daemon's event-bus lifetime totals. A rising `dropped` on
+        // a daemon whose kernel mirror or scraper is subscribed means a
+        // subscriber is not keeping
         // up: the bus drops events on the slow subscriber only (the
         // publisher never blocks), so the counter is the alert signal
         // for a stuck consumer.

@@ -24,5 +24,4 @@ no_std = []
 [dependencies]
 # lr-srv6 models SRv6 SID, locator and behavior structures (RFC 8754,
 # RFC 8986) as pure byte / integer types - no lr-core types are
-# referenced, so the `lr-core` dependency previously declared here
-# was never imported.
+# referenced.

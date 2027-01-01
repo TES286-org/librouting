@@ -106,13 +106,10 @@ pub fn as_path(route: &Route) -> Option<AsPath> {
 
 /// The route's MULTI_EXIT_DISC; `None` when absent.
 ///
-/// GitHub #19 P3: reads the 4-byte big-endian value in place via
+/// Reads the 4-byte big-endian value in place via
 /// `Attributes::get_u32_be` - no `Vec<u8>` clone, no intermediate
-/// `&[u8]` slice beyond the BTreeMap lookup. The previous path
-/// (`attr_bytes(route, TAG_MED).and_then(|b| b.try_into().ok().map(u32::from_be_bytes))`)
-/// was already zero-clone (the slice was read off the stored `Vec`),
-/// but `get_u32_be` fuses the lookup + conversion into one call so
-/// the compiler can inline the whole read.
+/// `&[u8]` slice beyond the BTreeMap lookup; the lookup and conversion
+/// fuse into one inlinable call.
 pub fn med(route: &Route) -> Option<u32> {
     route.attributes.get_u32_be(AttrTag::raw(TAG_MED))
 }
@@ -164,7 +161,7 @@ pub fn set_local_pref(route: &mut Route, value: u32) {
 
 /// The route's LOCAL_PREF; `None` when absent (defaults to 100 on eBGP).
 ///
-/// GitHub #19 P3: reads the 4-byte big-endian value in place via
+/// Reads the 4-byte big-endian value in place via
 /// `Attributes::get_u32_be` - see `med` for the rationale.
 pub fn local_pref(route: &Route) -> Option<u32> {
     route.attributes.get_u32_be(AttrTag::raw(TAG_LOCAL_PREF))
@@ -176,8 +173,8 @@ pub fn local_pref(route: &Route) -> Option<u32> {
 /// for routes that never carried an ORIGIN (e.g. locally originated),
 /// matching BIRD's `f_new` default.
 ///
-/// GitHub #19 P3: reads the 1-byte value in place via
-/// `Attributes::get_u8` - no `Vec<u8>` clone.
+/// Reads the 1-byte value in place via `Attributes::get_u8` - no
+/// `Vec<u8>` clone.
 pub fn origin(route: &Route) -> Option<u8> {
     route.attributes.get_u8(AttrTag::raw(TAG_ORIGIN))
 }
@@ -250,7 +247,7 @@ pub fn has_cluster_list(route: &Route) -> bool {
 /// policies that need the distinction (the `defined(bgp.otc)` filter
 /// DSL predicate consults `has_otc`, not this accessor).
 ///
-/// GitHub #19 P3: reads the 4-byte big-endian value in place via
+/// Reads the 4-byte big-endian value in place via
 /// `Attributes::get_u32_be` - no `Vec<u8>` clone, no intermediate
 /// `&[u8]` slice beyond the BTreeMap lookup.
 pub fn otc(route: &Route) -> Option<u32> {
@@ -438,7 +435,7 @@ pub fn remove_community(route: &mut Route, community: Community) {
 }
 
 /// Replace the whole COMMUNITIES set; drops the attribute when the
-/// new set is empty (the D3.4 `delete`/`filter` write-back path).
+/// new set is empty (the `delete`/`filter` write-back path).
 pub fn set_communities(route: &mut Route, set: Vec<Community>) {
     if set.is_empty() {
         route.attributes.remove(AttrTag::raw(TAG_COMMUNITIES));
@@ -453,7 +450,7 @@ pub fn set_communities(route: &mut Route, set: Vec<Community>) {
 }
 
 /// Replace the AS_PATH with a flat AS_SEQUENCE; drops the attribute
-/// when the sequence is empty (the D3.4 path write-back).
+/// when the sequence is empty (the write-back path).
 pub fn set_as_sequence(route: &mut Route, seq: Vec<Asn>) {
     if seq.is_empty() {
         route.attributes.remove(AttrTag::raw(TAG_AS_PATH));
@@ -607,8 +604,8 @@ mod tests {
         assert_eq!(typed.med().map(|m| m.0), Some(7));
     }
 
-    /// GitHub #19 P3 - `get_u32_be` reads the 4-byte big-endian value
-    /// in place, no `Vec<u8>` clone. Pin the round-trip for LOCAL_PREF
+    /// `get_u32_be` reads the 4-byte big-endian value in place, no
+    /// `Vec<u8>` clone. Pin the round-trip for LOCAL_PREF
     /// and MED (the two u32 attributes the filter DSL reads on the hot
     /// path), plus the edge cases (absent attribute, wrong-length
     /// value).
@@ -637,8 +634,8 @@ mod tests {
         assert_eq!(r3.attributes.get_u32_be(AttrTag::raw(TAG_LOCAL_PREF)), None);
     }
 
-    /// GitHub #19 P3 - `get_u8` reads the 1-byte ORIGIN attribute in
-    /// place. Pin the round-trip and the edge cases.
+    /// `get_u8` reads the 1-byte ORIGIN attribute in place. Pin the
+    /// round-trip and the edge cases.
     #[test]
     fn p3_get_u8_reads_origin_in_place() {
         let mut r = route_with(vec![]);

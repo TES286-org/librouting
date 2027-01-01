@@ -478,12 +478,12 @@ fn label_release_with_loop_detected_status_roundtrip() {
 
 #[test]
 fn message_type_zero_decodes_as_unknown() {
-    // RFC 5036 section 3.5: an unknown message type below 0x8000 is an error
-    // signaled with the Unknown Message Type Status Code (not fatal);
-    // one with the U-bit set is silently discarded. Type 0 is just
-    // another unknown type - the codec used to fail the framing on
-    // it, which forced the receiver to tear the session down for a
-    // message the protocol says to skip.
+    // RFC 5036 section 3.5: an unknown message type below 0x8000 is an
+    // error signaled with the Unknown Message Type Status Code (not
+    // fatal); one with the U-bit set is silently discarded. Type 0 is
+    // just another unknown type and must not fail framing: that would
+    // force the receiver to tear the session down for a message the
+    // protocol says to skip.
     let mut body: Vec<u8> = Vec::new();
     body.extend_from_slice(&0x0000u16.to_be_bytes()); // type 0, U=0
     body.extend_from_slice(&4u16.to_be_bytes()); // msg_len: Message ID

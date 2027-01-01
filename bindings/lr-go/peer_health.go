@@ -1,12 +1,12 @@
 // Package librouting hand-written helpers for the PeerHealthTable
-// surface (issue #99 - peer-level BGP flap suppression).
+// surface.
 //
 // The generated layer in generated.go exposes
 // `NewPeerHealthTable(cfg *C.lr_peer_health_config_t)` and the
 // per-handle methods, but the caller still has to construct the C
 // config struct. This file provides a Go-friendly `PeerHealthConfig`
 // builder that mirrors the Rust-side defaults and constructs the C
-// struct, so embedders (and the test below) do not have to drop into
+// struct, so embedders and the test below do not have to drop into
 // cgo themselves.
 //
 // The constants mirror `lr_peer_health::RolloutMode` (config.rs):

@@ -215,7 +215,7 @@ int64_t lr_router_rib_len(lr_router_t r);
 int32_t lr_router_rib_dump(lr_router_t r, lr_bytes_t *out);
 int32_t lr_router_sessions_dump(lr_router_t r, lr_bytes_t *out);
 
-/* ===== Structured inspection surface (issue #92) =====
+/* ===== Structured inspection surface =====
  *
  * Mirrors the Rust pub API of DefaultRouter::session_summaries /
  * ospf_area_ids / ospf_area_topology_version / ospf_area_lsa /
@@ -268,7 +268,7 @@ typedef struct lr_ospf_grace_event_t {
     uint8_t purged;
 } lr_ospf_grace_event_t;
 
-/* OSPF structured-type opaque handles (issue #92 - mirror lr_ospf
+/* OSPF structured-type opaque handles (mirror lr_ospf
  * crate's pub modules: retransmit / lsdb / lsa / external). */
 typedef struct OpaqueOspfRetransmitList OpaqueOspfRetransmitList;
 typedef struct OpaqueOspfRetransmitList *lr_ospf_retransmit_t;
@@ -470,7 +470,7 @@ int32_t lr_router_ospf_area_type(lr_router_t r,
                                  uint32_t area_id,
                                  struct lr_ospf_area_type_t *out);
 
-/* OSPF DR/BDR election reporting + Router-LSA flags reader (issue #92).
+/* OSPF DR/BDR election reporting + Router-LSA flags reader.
  * Mirrors DefaultRouter::set_ospf_dr_state (RFC 2328 section 9.4 step 7) and
  * DefaultRouter::ospf_router_lsa_flags (section A.4.2 V/E/B bits). The setter
  * returns 0 on success with *out_changed written to 1/0; -2 invalid
@@ -488,7 +488,7 @@ int32_t lr_router_ospf_router_lsa_flags(lr_router_t r,
                                         uint8_t *out_e,
                                         uint8_t *out_b);
 
-/* Simple router-wide readers (issue #92). Mirrors
+/* Simple router-wide readers. Mirrors
  * DefaultRouter::enforce_first_as / add_path_max_paths /
  * roa_validate_enabled - the reader side of the existing setters.
  * Each returns the router-wide configuration value; a NULL router
@@ -1948,7 +1948,7 @@ uint8_t lr_babel_feasible(uint16_t route_seqno,
                          uint16_t feasible_seqno,
                          uint32_t feasible_metric);
 
-/* RouterInstance session-state + Babel runtime (issue #92, mirrors
+/* RouterInstance session-state + Babel runtime (mirrors
  * crates/lr-ffi/src/router_runtime.rs). */
 const char *lr_router_session_peer_state(lr_router_t r, uint64_t session);
 int32_t lr_router_session_restart_cooldown_remaining(lr_router_t r,

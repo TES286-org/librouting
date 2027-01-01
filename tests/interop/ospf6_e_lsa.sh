@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # OSPFv3 Extended-LSA mode (RFC 8362): two lr-daemons over a veth pair,
 # both running `[ospf] version = "v3"` + `extended_lsas = true` - the
-# `ExtendedLSASupport` knob of Appendix A. This is the ROADMAP-v3 D13
-# slice-2 acceptance gate: the daemons originate ONLY the Extended LSA
+# `ExtendedLSASupport` knob of Appendix A. The daemons originate ONLY
+# the Extended LSA
 # forms (E-Router 0xA021, E-Link 0x8028, E-Intra-Area-Prefix 0xA029),
 # so any route convergence at all proves the E-LSA exchange and the
 # extended-mode SPF end to end.

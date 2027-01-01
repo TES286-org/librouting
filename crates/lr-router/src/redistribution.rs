@@ -249,10 +249,10 @@ mod tests {
         )));
     }
 
-    // Regression for the byte-prefix-vs-bit-prefix bug. Before the fix,
-    // `matches()` compared `div_ceil(plen / 8)` whole bytes and silently
-    // rejected routes whose host bits inside the allow prefix's partial
-    // last byte differed from the allow prefix's stored address.
+    // `matches()` must compare bits, not whole bytes: comparing
+    // `div_ceil(plen / 8)` whole bytes would reject routes whose host
+    // bits inside the allow prefix's partial last byte differ from the
+    // allow prefix's stored address.
     #[test]
     fn matches_non_byte_boundary_v4() {
         // Allow 203.0.113.0/25 (covers 203.0.113.0 .. 203.0.113.127).

@@ -1,4 +1,4 @@
-//! End-to-end tests for the W5.4 compat surface: `lr-daemon
+//! End-to-end tests for the config compat surface: `lr-daemon
 //! --config` loading BIRD 2 and FRR configurations *natively* and
 //! exchanging real BGP routes with a regular lr-daemon peer.
 //!
@@ -6,7 +6,7 @@
 //! / FRR `neighbor ... port` map onto its outbound `remote`); the peer
 //! is spawned from plain CLI flags and listens. Both directions of
 //! route flow are asserted, plus the startup warnings that prove the
-//! compat path (and its dialect defaults) was taken, and the
+//! compat path and its dialect defaults was taken, and the
 //! `lr:`-directive `api-socket` side effect.
 
 #![cfg(unix)]

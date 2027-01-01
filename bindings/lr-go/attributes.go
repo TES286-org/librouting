@@ -254,8 +254,7 @@ func (a *Attributes) GetU8(tag uint8) uint8 {
 }
 
 // Remove removes one attribute by tag. Returns true when the
-// attribute was present (and is now removed), false when it was not
-// in the set.
+// attribute was present, false when it was not in the set.
 func (a *Attributes) Remove(tag uint8) (bool, error) {
 	if a == nil || a.ptr == nil {
 		return false, errors.New("Attributes.Remove: nil handle")

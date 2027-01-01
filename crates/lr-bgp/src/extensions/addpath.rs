@@ -20,7 +20,7 @@ use lr_core::nlri::NlriFamily;
 use crate::peer::PeerConfig;
 
 /// Families our OPEN advertises for Add-Path: IPv4 unicast (always spoken
-/// when the FRR `bgp default ipv4-unicast` knob is on, W2.1) plus every
+/// when the FRR `bgp default ipv4-unicast` knob is on) plus every
 /// configured MP-BGP family, deduplicated. When `default_ipv4_unicast`
 /// is `false` and `mp_families` does not explicitly list IPv4 unicast,
 /// the capability lists only the MP families.

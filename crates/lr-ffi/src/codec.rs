@@ -93,7 +93,7 @@ pub extern "C" fn lr_bgp_decode(data: *const u8, len: usize, out: *mut lr_bytes_
     )
 }
 
-/// Encode a KEEPALIVE message (RFC 4271 section 4.4). Part of the D5.4
+/// Encode a KEEPALIVE message (RFC 4271 section 4.4). Part of the
 /// encoder surface: see also [`lr_bgp_encode_open`],
 /// [`lr_bgp_encode_notification`], [`lr_bgp_encode_update_withdraw_v4`]
 /// and [`lr_bgp_encode_update_announce_v4`].
@@ -127,7 +127,7 @@ pub extern "C" fn lr_bgp_encode_keepalive(out: *mut lr_bytes_t) -> i32 {
 /// the RFC 6793 four-octet-AS capability (code 65) is appended with the
 /// full 32-bit AS - an AS above 65535 then travels as AS_TRANS (23456)
 /// in the 16-bit field per RFC 4893 section 7. An AS above 65535 with `as4`
-/// unset is rejected (it cannot be represented on the wire).
+/// unset is rejected because it cannot be represented on the wire.
 ///
 /// Hold time 0 (use the negotiated default) or >= 3 per RFC 4271 section 4.2;
 /// the illegal 1-2 second values are rejected up front.
@@ -3736,11 +3736,11 @@ mod tests {
 
     // ---- the three round-trip decoders' error contract ----
     //
-    // The shared table (module doc): -1 NULL, -6 incomplete ("truncated"),
-    // -5 decode failure. The old shape returned -3 for truncated and -4
-    // for the canonical re-encode failure - -4 is the LR_ERR_PANIC the
-    // catch_unwind barrier owns, so a caller dispatching by the header
-    // read a library bug as a caught panic.
+    // The shared table (module doc): -1 NULL, -6 incomplete
+    // ("truncated"), -5 decode failure. -4 is reserved for
+    // `LR_ERR_PANIC` (owned by the catch_unwind barrier), so a caller
+    // dispatching by the header cannot mistake a decode failure for a
+    // caught panic.
 
     #[test]
     fn ffi_bgp_decode_error_codes() {

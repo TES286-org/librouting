@@ -863,9 +863,8 @@ impl BgpPeer {
                 }
                 Err(BgpError::Notification(n)) => {
                     // A well-formed NOTIFICATION from the peer: it
-                    // decoded (and counts at the wire boundary) even
-                    // though the FSM surfaces it as a parse-level
-                    // fatal event.
+                    // decoded and counts at the wire boundary, even though
+                    // the FSM surfaces it as a parse-level fatal event.
                     self.msg_stats.notification_received += 1;
                     actions.extend(self.step(BgpEvent::ParseError(n)));
                     break;
@@ -965,7 +964,7 @@ impl BgpPeer {
         // configuration fault, not a peer fault: refuse to send it (the
         // same posture the oversized-capability check below takes) and
         // name the value in the Cease's Data field so the operator sees
-        // the knob to fix. Zero (the Hold Timer off) and 3+ are the
+        // the knob to fix. Zero, the Hold Timer off, and 3+ are the
         // proposable values; the daemon's config layer rejects 1-2
         // before a session is ever built - this is the library-side
         // guard for embedders that construct `PeerConfig` directly.
@@ -1045,7 +1044,7 @@ impl BgpPeer {
                 .collect();
             caps.push(Capability::extended_next_hop(&raw));
         }
-        // 2.x capability block (issue #101): advertise each capability
+        // 2.x capability block: advertise each capability
         // the local config opted the session into. Each helper
         // returns `None` when the knob is off, so the OPEN only
         // carries capabilities the operator enabled - peers that do
@@ -1707,8 +1706,8 @@ impl BgpPeer {
             // arms it with its own backoff when a session lands in
             // Idle; one that manages restarts itself (the daemon's
             // connector thread does) never sees the arm fire. The
-            // event used to fall into the `(s, _)` fallthrough and do
-            // nothing, while the FFI exports
+            // event must dispatch rather than fall into the `(s, _)`
+            // fallthrough: the FFI exports
             // `lr_bgp_peer_step_timer_idle_hold` and the tutorial lists
             // `TimerIdleHold` among the events the FSM expects.
             (BgpState::Idle, BgpEvent::TimerIdleHold) => {
@@ -2227,8 +2226,8 @@ impl BgpPeer {
             // (its own BFD is Up) and sends its KEEPALIVE on the
             // negotiated keepalive interval; the local FSM is still
             // gating on BFD and must not advance on the KEEPALIVE.
-            // Swallow the KEEPALIVE while `bfd_pending` is true, the
-            // same way the catch-all used to; once BFD releases the
+            // Swallow the KEEPALIVE while `bfd_pending` is true, as the
+            // catch-all path does; once BFD releases the
             // handshake the OpenConfirm transition sends our own
             // KEEPALIVE and the next inbound KEEPALIVE (or UPDATE)
             // drives Established.
@@ -2493,7 +2492,7 @@ impl BgpPeer {
         // resolve.
         let link_local_ok = self.link_local_next_hop_allowed();
 
-        // --- Withdrawals (IPv4 legacy section) ---
+        // --- Withdrawals, IPv4 legacy section ---
         // FRR `no bgp default ipv4-unicast`: a peer not activated
         // for IPv4 unicast must not have its legacy-section withdrawals
         // processed - silently drop them (the peer should not be sending

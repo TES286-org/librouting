@@ -99,7 +99,7 @@ fn refuses_filters_with_descriptions() {
     assert!(err.contains("description"), "{err}");
 }
 
-// ---- issue #92 (defects.txt L75): [[bgp.network_route_map]] DSL round-trip ----
+// ---- [[bgp.network_route_map]] DSL round-trip ----
 
 /// A TOML config with `[[bgp.network_route_map]]` round-trips through
 /// the `.lr` DSL - the DSL emitter produces a
@@ -215,15 +215,11 @@ soft_degraded = 5
     assert_eq!(first.peer_health.config.global_budgets.soft_degraded, 5);
 }
 
-// ---- issue #101: `[[filter_function]]` DSL round-trip ----
+// ---- `[[filter_function]]` DSL round-trip ----
 
 /// A TOML config with `[[filter_function]]` round-trips through the
 /// `.lr` DSL - the emitter renders a `filter-function "name" { ... }`
-/// block and the DSL parser reads it back into the same IR. The
-/// shared-function preamble path was previously broken in the DSL
-/// (the `enter_array` dispatch had no `filter_function` arm), so the
-/// DSL form of this block failed at parse time. This test pins the
-/// round-trip so the regression cannot return.
+/// block and the DSL parser reads it back into the same IR.
 #[test]
 fn round_trips_filter_function_table() {
     let toml = r#"

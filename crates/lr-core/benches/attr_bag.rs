@@ -116,7 +116,7 @@ fn bench_attr_bag(c: &mut Criterion) {
 
     c.bench_function("intern_miss", |b| {
         // Every iteration carries a content the table has never held
-        // (and no holder keeps alive), so each intern pays the full
+        // and no holder keeps it alive, so each intern pays the full
         // miss path: hash, probe, canonical registration.
         let mut n = 1u32 << 31;
         b.iter_batched(

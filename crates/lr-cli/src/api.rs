@@ -82,7 +82,7 @@ pub(crate) fn help_reply() -> String {
             "session <name> refresh-in [family]" => "RFC 2918 route-refresh request",
             "reload" => "re-apply configuration (SIGHUP equivalent)",
             "shutdown" => "graceful shutdown (immediate)",
-            "shutdown drain" => "issue #53 graceful drain (rate-limited)",
+            "shutdown drain" => "graceful drain (rate-limited)",
             "shutdown status" => "drain lifecycle (running | draining | drained)",
             "shutdown abort" => "cancel a drain in progress (best-effort)",
             "help" => "this text",
@@ -420,7 +420,7 @@ pub struct ApiContext {
     /// engine's reload updates the underlying runtime state on a
     /// speaker-identity change, and `status` must never serve the
     /// pre-reload identity. `None` for daemon modes without a
-    /// reloadable identity (they serve the startup snapshot).
+    /// reloadable identity; they serve the startup snapshot.
     pub identity: Option<Arc<dyn Fn() -> (u32, String) + Send + Sync>>,
     /// Session handle -> configured peer identity, used by the session
     /// views (`sessions`, `show sessions`, `show protocols`) to name
@@ -1074,7 +1074,7 @@ mod imp {
                 // router's writer lock) and the session summaries
                 // under the read lock, then write the file outside
                 // both: disk I/O on a hung filesystem must not stall
-                // the router (BGP hold timers expire).
+                // the router because BGP hold timers expire.
                 let (routes, summaries) = {
                     let summaries = deps.router.read().unwrap().session_summaries();
                     // The owned snapshot itself - `iter_paths()` would

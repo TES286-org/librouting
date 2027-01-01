@@ -1,5 +1,4 @@
-//! Lexer for the native `.lr` configuration DSL (ROADMAP-v3 D16
-//! Phase 2, GitHub #18).
+//! Lexer for the native `.lr` configuration DSL.
 //!
 //! The grammar this feeds is specified in `docs/config_dsl_grammar.md`.
 //! Lexical rules in one place:
@@ -455,11 +454,10 @@ mod tests {
         );
     }
 
-    /// Regression: the comment scanner used to step one *byte* per
-    /// iteration, so a multi-byte character inside a comment (an
-    /// em-dash, a CJK note) landed the cursor mid-char and the next
-    /// `text[i..]` slice panicked. Comments are documentation - they
-    /// must accept any UTF-8 text.
+    /// Comments are documentation and must accept any UTF-8 text: the
+    /// scanner's cursor must advance by character, not by byte, so a
+    /// multi-byte character inside a comment cannot land the cursor
+    /// mid-character and panic the next `text[i..]` slice.
     #[test]
     fn comments_accept_non_ascii_text() {
         let toks = kinds(

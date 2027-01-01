@@ -104,8 +104,8 @@ fn init_to_up_on_peer_up() {
     assert!(s.is_up());
 }
 
-/// RFC 5880 section 6.8.6: Down + received Init -> **Up** (not Init). With
-/// the historical bug both peers stuck in Init forever.
+/// RFC 5880 section 6.8.6: Down + received Init -> **Up** (not Init);
+/// transitioning to Init instead would leave both peers stuck forever.
 #[test]
 fn down_plus_init_goes_straight_up() {
     let mut s = make_session();
@@ -137,7 +137,7 @@ fn init_plus_init_goes_up() {
 
 /// The full two-session handshake: two Active sessions exchange
 /// their generated packets and both reach Up without any manual
-/// priming - the regression test for the Init deadlock.
+/// priming, so neither stays stuck in Init.
 #[test]
 fn two_sessions_reach_up_together() {
     let mut a = BfdSession::new(cfg_100ms(), 0x11111111);

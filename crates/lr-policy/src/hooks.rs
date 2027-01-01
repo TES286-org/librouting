@@ -45,9 +45,8 @@ use core::cmp::Ordering;
 
 // `Prefix` is only referenced by the `DampingImportHook` surface
 // (the held-routes cache), so a default-feature build (no
-// `damping`) would flag the import as unused - the templates job
-// builds the workspace crates with default features and `-D
-// warnings`, so the gate is part of the fix, not a style choice.
+// `damping`) would flag the import as unused, while the templates
+// job builds with default features and `-D warnings`.
 #[cfg(feature = "damping")]
 use lr_core::addr::Prefix;
 use lr_core::rib::{Route, RouteKey, RouteOrigin};
@@ -100,9 +99,9 @@ pub trait ImportHook: Send + Sync {
     /// matching the units the damping table expects.
     ///
     /// This is the legacy 2-parameter form preserved for semver
-    /// stability. Implementations that need
-    /// the `(peer, AFI/SAFI)` origin - issue #99's per-peer flap
-    /// suppression - should override [`Self::on_withdraw_with_origin`]
+    /// stability. Implementations that need the `(peer, AFI/SAFI)`
+    /// origin for per-peer flap suppression should override
+    /// [`Self::on_withdraw_with_origin`]
     /// instead; its default implementation delegates here so older
     /// hooks keep working unchanged.
     fn on_withdraw(&self, _key: &RouteKey, _now_s: u64) {
@@ -417,7 +416,7 @@ impl ImportHook for GracefulShutdownImportHook {
     }
 }
 
-/// RFC 2439 route flap damping import hook (D4.3).
+/// RFC 2439 route flap damping import hook.
 ///
 /// Wraps an [`Arc<Mutex<DampingTable>>`] so the same table is shared
 /// across all sessions on the router. The hook implements both sides
@@ -479,7 +478,7 @@ pub struct DampingImportHook {
     /// Shared on/off flag. The daemon flips this from another
     /// thread (the SIGHUP reload path); the hook reads it on every
     /// `on_import` / `on_withdraw` invocation with a relaxed
-    /// load - the read is essentially free and a torn read is
+    /// load - the read is cheap and a torn read is
     /// harmless because the daemon sets the flag once and then
     /// joins the writer side with a release on the router lock.
     enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -572,7 +571,7 @@ impl ImportHook for DampingImportHook {
         // RFC 2439 section 4.8.3: process the advertisement - decay the FoM
         // to now (no penalty lands on advertisement, section 5), perform
         // the reuse transition, and keep the route only when the
-        // prefix is not (or no longer) suppressed.
+        // prefix is not or no longer suppressed.
         let _ = table.on_announce(&route.key.prefix, now_s);
         let fom = table.figure_of_merit(&route.key.prefix);
         if table.is_suppressed(&route.key.prefix) {
@@ -658,11 +657,9 @@ impl ImportHook for DampingImportHook {
 /// prefix the peer advertises as stale so ECMP can exclude it.
 ///
 /// A fresh UPDATE from a degraded peer **re-admits** its prefix
-/// (clears the stale marker) per issue #99 section Recovery: "re-admit
-/// them on a valid UPDATE or via a rate-limited sweep." The hook
-/// therefore calls `readmit` before stamping; it does **not** re-mark
-/// stale on a fresh advertisement (a fresh UPDATE is the valid
-/// re-admission signal the issue describes).
+/// (clears the stale marker). The hook therefore calls `readmit`
+/// before stamping; it does **not** re-mark stale on a fresh
+/// advertisement, which is the valid re-admission signal.
 ///
 /// Shadow modes (`observe`, `shadow`, `shadow-best-path`) never
 /// stamp the attribute, so the speaker's standard `BestPath::rank`
@@ -716,11 +713,10 @@ impl ImportHook for PeerHealthImportHook {
         };
 
         // Account the UPDATE; the table runs its state machine and
-        // may escalate the peer's tier. If escalation fires, the
-        // table marks every prefix previously seen from this peer
-        // stale (issue #99 section Recovery: "Mark affected prefixes
-        // stale"). The returned tier is the effective tier after
-        // any caps (e.g. `limited` mode caps at L1).
+        // may escalate the peer's tier. If escalation fires, the table
+        // marks every prefix previously seen from this peer stale. The
+        // returned tier is the effective tier after any caps (e.g.
+        // `limited` mode caps at L1).
         let tier = table.account_update(peer_id, family, now_ms);
         // Record this prefix in the peer's advertisement set so a
         // future escalation marks it stale. This must happen AFTER
@@ -738,12 +734,11 @@ impl ImportHook for PeerHealthImportHook {
         let applies_stale = table.config().rollout.applies_stale();
         let stamps_tier = table.config().rollout.stamps_tier();
 
-        // A fresh UPDATE is a re-admission signal (issue #99
-        // section Recovery: "re-admit them on a valid UPDATE"). Clear the
-        // stale marker for this prefix unconditionally - the
-        // escalation path above may have re-marked the peer's
-        // *other* prefixes stale, but this specific prefix just got
-        // a fresh advertisement and is no longer stale.
+        // A fresh UPDATE is a re-admission signal. Clear the stale
+        // marker for this prefix unconditionally - the escalation path
+        // above may have re-marked the peer's *other* prefixes stale,
+        // but this specific prefix just got a fresh advertisement and
+        // is no longer stale.
         if applies_stale {
             table.readmit(peer_id, family, &prefix);
         }
@@ -768,9 +763,9 @@ impl ImportHook for PeerHealthImportHook {
         };
         let now_ms = now_s.saturating_mul(1000);
         // Account the withdraw at the correct (peer, family) - the
-        // trait's `origin` parameter carries the peer id (issue #99
-        // section Hooks: "per peer + AFI/SAFI update rate and RIB churn
-        // rate"). Withdrawals are churn; counting them at peer 0
+        // trait's `origin` parameter carries the peer id, so updates
+        // and RIB churn are counted per peer and AFI/SAFI. Withdrawals
+        // are churn; counting them at peer 0
         // would corrupt every session's baseline.
         let _ = table.account_withdraw(origin.peer, key.family, now_ms);
         // Retire the prefix from the peer's advertisement set so
@@ -1545,9 +1540,9 @@ mod tests {
     #[cfg(feature = "damping")]
     #[test]
     fn damping_drops_route_after_enough_flaps() {
-        // Three withdrawals in rapid succession push the FoM to
-        // 3000 (>= suppress threshold 2000). The next import must
-        // be dropped.
+        // Three withdrawals in rapid succession push the FoM to 3000,
+        // at or above the suppress threshold of 2000. The next import
+        // must be dropped.
         let (hook, table) = damping_hook(lr_damping::DampingConfig::default());
         let key = lr_core::rib::RouteKey::new(
             "203.0.113.0/24".parse().unwrap(),
@@ -1840,7 +1835,7 @@ mod tests {
         assert!(matches!(hook.on_import(&mut r), HookVerdict::Drop));
         assert_eq!(hook.held_routes().lock().unwrap().len(), 1);
         // The withdraw that follows the dropped announcement clears
-        // the held copy (and adds another flap to the FoM).
+        // the held copy and adds another flap to the FoM.
         hook.on_withdraw_with_origin(origin, &key, 2_000);
         assert!(
             hook.held_routes().lock().unwrap().is_empty(),
@@ -1965,7 +1960,7 @@ mod tests {
 
     // ---- PeerHealthImportHook unit tests. ----
     //
-    // The hook's contract per issue #99 section Rollout + section Recovery:
+    // The hook's contract:
     //   - off: no accounting, no stamping.
     //   - observe: accounting only; counters recorded; no stamping.
     //   - shadow: state machine runs (tiers computed); no stamping.
@@ -1978,9 +1973,8 @@ mod tests {
     //
     // Stale semantics: a peer's prefixes are marked stale ONLY when
     // the peer escalates into a degraded tier. A fresh UPDATE
-    // re-admits (clears stale) - the hook does NOT re-mark stale on
-    // a fresh advertisement (issue #99 section Recovery: "re-admit them on
-    // a valid UPDATE").
+    // re-admits (clears stale) - the hook does NOT re-mark stale on a
+    // fresh advertisement.
 
     /// Build a PeerHealthConfig tuned for fast, deterministic
     /// escalation in unit tests: tiny windows, low multipliers,
@@ -2264,11 +2258,9 @@ mod tests {
     #[test]
     fn peer_health_on_withdraw_accounts_at_correct_peer() {
         // section Hooks: "per peer + AFI/SAFI update rate and
-        // RIB churn rate". The previous implementation attributed
-        // every withdraw to peer 0 because the ImportHook trait
-        // did not carry the peer id. This test guards against that
-        // regression: a withdraw from peer 7 must bump peer 7's
-        // withdraw counter, not peer 0's.
+        // RIB churn rate". The ImportHook trait carries the peer id, so
+        // a withdraw from peer 7 must bump peer 7's withdraw counter,
+        // not peer 0's.
         let table = std::sync::Arc::new(std::sync::Mutex::new(
             lr_peer_health::PeerHealthTable::new(ph_cfg(lr_peer_health::RolloutMode::Full)),
         ));

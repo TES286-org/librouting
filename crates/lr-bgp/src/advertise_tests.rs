@@ -331,12 +331,10 @@ fn rr_reflection_stamps_supplied_originator_bgp_id() {
     );
 }
 
-/// `advertise` (the legacy entry point) still stamps the local
+/// `advertise`, the legacy entry point, still stamps the local
 /// speaker's BGP Identifier when no originator is supplied. This pins
-/// the backwards-compatibility shim - the historical callers that
-/// have not been wired with the source-peer lookup keep their
-/// previous behaviour, so the change to `advertise_with_originator`
-/// is purely additive at the Rust pub-API level.
+/// the backwards-compatibility shim for callers that do not supply a
+/// source-peer lookup.
 #[test]
 fn rr_reflection_legacy_advertise_stamps_local_bgp_id() {
     let mut cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 254]));
@@ -433,11 +431,10 @@ fn withdraw_encodes() {
 /// per-peer `route_reflector_client` flag. RFC 4456 section 3 makes reflection
 /// a per-speaker behavior - a speaker that is itself not a reflector
 /// never reflects, even toward a peer merely marked
-/// `route_reflector_client = true`: the old gate keyed only on the
-/// target's flag, so a non-RR speaker forwarded iBGP routes to the
-/// mislabelled peer AND (because the stamp gate required `enabled`)
-/// without the ORIGINATOR_ID / CLUSTER_LIST loop-detection attributes.
-/// With `enabled = false` the iBGP split-horizon rule (RFC 4271 section 10)
+/// `route_reflector_client = true`; otherwise a non-RR speaker would
+/// forward iBGP routes to the mislabelled peer without the
+/// ORIGINATOR_ID / CLUSTER_LIST loop-detection attributes. With
+/// `enabled = false` the iBGP split-horizon rule (RFC 4271 section 10)
 /// applies in full and nothing is sent at all.
 #[test]
 fn rr_reflection_suppressed_when_route_reflector_disabled() {
@@ -744,10 +741,10 @@ fn confederation_external_prepends_confed_sequence() {
 /// RFC 5065 section 5.2: the restriction against sending LOCAL_PREF to a
 /// peer in a neighboring member AS of the same confederation is
 /// lifted, so the attribute crosses the member-AS boundary - the
-/// route arrives with the default 100 injected (it carried none), the
-/// same metric propagation iBGP keeps. The RFC 4271 section 5 non-transitive
-/// reflection attributes still cross no AS boundary: neither
-/// ORIGINATOR_ID nor CLUSTER_LIST survives egress toward the
+/// route arrives with the default 100 injected when it carried none,
+/// the same metric propagation iBGP keeps. The RFC 4271 section 5
+/// non-transitive reflection attributes still cross no AS boundary:
+/// neither ORIGINATOR_ID nor CLUSTER_LIST survives egress toward the
 /// confederation-external peer, exactly as toward plain eBGP.
 #[test]
 fn confederation_external_carries_local_pref() {
@@ -1609,10 +1606,8 @@ fn otc_marking_preserves_an_existing_value() {
 /// role (section 4: the role is what the local AS configures per session);
 /// FRR's `bgp_otc_egress` returns before any OTC filtering when
 /// `PEER_FLAG_ROLE` is not set. A session with no configured role
-/// passes an OTC-carrying route through with the attribute intact -
-/// the old gate lumped `Unset` in with the upstream roles and
-/// silently withheld every OTC-tagged route from every role-less
-/// session.
+/// passes an OTC-carrying route through with the attribute intact;
+/// `Unset` must not be lumped in with the upstream roles.
 #[test]
 fn otc_route_passes_egress_on_a_session_without_a_configured_role() {
     let mut cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_u32(1));
@@ -2090,7 +2085,7 @@ fn ebgp_egress_drops_an_all_non_transitive_ext_community_set() {
 
 /// RFC 4360 section 6: the strip spares the confederation boundary - an
 /// iBGP or confederation-internal peer keeps the non-transitive
-/// entries (they are meaningful inside the member-AS).
+/// entries; they are meaningful inside the member-AS.
 #[test]
 fn ibgp_egress_keeps_non_transitive_ext_communities() {
     let cfg = PeerConfig::new(Asn(64512), Asn(64512), RouterId::from_v4([10, 0, 0, 1]));

@@ -62,7 +62,8 @@ pub struct HelloAdjacency {
 pub enum DiscoveryEvent {
     /// A new Hello adjacency was created.
     AdjacencyUp(HelloAdjacency),
-    /// A Hello adjacency expired (hold timer, section 3.5.2.1).
+    /// A Hello adjacency expired when its hold timer elapsed, per
+    /// section 3.5.2.1.
     AdjacencyDown {
         peer_id: LdpId,
         kind: DiscoveryKind,
@@ -116,7 +117,7 @@ pub struct LdpDiscoveryConfig {
     /// Peers to which periodic targeted Hellos are sent.
     pub targeted_peers: Vec<IpAddr>,
     /// Whether targeted Hellos from *unconfigured* sources are
-    /// accepted (and answered when they carry R=1). A source named in
+    /// accepted and answered when they carry R=1. A source named in
     /// `targeted_peers` is always accepted - FRR's model, where
     /// `mpls ldp neighbor <addr> targeted` needs no additional
     /// switch while `mpls ldp targeted-hello accept` opts in to any

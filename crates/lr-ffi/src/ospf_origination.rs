@@ -152,7 +152,7 @@ pub unsafe extern "C" fn lr_ospf_router_lsa_link_free(l: lr_ospf_router_lsa_link
 ///
 /// # Safety
 /// `links` must point to `count` valid `lr_ospf_router_lsa_link_t`
-/// handles (they are borrowed, not consumed); `out` must point to
+/// handles; they are borrowed, not consumed. `out` must point to
 /// writable `lr_ospf_lsa_box_t`.
 #[no_mangle]
 pub unsafe extern "C" fn lr_ospf_originate_router_lsa(

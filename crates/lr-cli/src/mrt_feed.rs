@@ -1,7 +1,7 @@
 //! Feed a TABLE_DUMP_V2 RIB dump into a Loc-RIB.
 //!
 //! One loader shared by the two consumers of the real-data benchmark
-//! (issue #101 "Benchmark Based on Real Data"):
+//!:
 //!
 //! - `lr bench replay --mrt <file>` instantiates it in-process and
 //!   measures the install/selection path.

@@ -156,7 +156,7 @@ fn blackhole_if_index_by_scan(prefix: &Prefix) -> u32 {
 }
 
 /// Map the library's route origin to the MIB `RouteProtocol` tag the
-/// row is created with (and `list_routes` maps back). The tag is what
+/// row is created with and `list_routes` maps back. The tag is what
 /// `route print`/`Get-NetRoute` and `lr routes list` show as the route
 /// origin - tagging every installed row `Bgp` made static blackholes
 /// appear as BGP-learned routes in the operator's FIB dumps.
@@ -573,7 +573,7 @@ impl OsRouteTable for IpHelper {
 // ===== helpers =====
 
 /// Build a `SOCKADDR_INET` from an `IpAddr`. The union is zeroed first
-/// so unused arms (and padding) are deterministic.
+/// so unused arms and padding are deterministic.
 fn sockaddr_for(addr: &IpAddr, scope_id: u32) -> SOCKADDR_INET {
     // SAFETY: SOCKADDR_INET implements Default via mem::zeroed, which
     // is safe for this POD union.

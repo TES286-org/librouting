@@ -23,7 +23,7 @@ jobs:
         run: cargo miri test -p lr-ffi --all-features
         continue-on-error: true # nightly + experimental
 
-  # Supply-chain security - ROADMAP-v3 D7.
+  # Supply-chain security.
   #
   # Two independent scanners run every night against the same
   # Cargo.lock CI builds with:
@@ -82,14 +82,14 @@ jobs:
 # (https://github.com/marketplace/power-z-gha-runner,
 # https://github.com/IBM/actionspz) - the repository is approved
 # for the `ubuntu-26.04-s390x` and `ubuntu-26.04-ppc64le-p10`
-# images (issue #95) - and used to run here, but a matrix entry
-# whose label matches no runner does not fail fast: it queues,
-# GitHub cancels it 24 hours later, and the whole nightly run sat
-# without a conclusion for that day - every other job green, no
-# red/green signal. The native matrix got its own workflow
-# (scheduled 15 minutes after this one) so this workflow always
-# concludes the same day; a Power-Z label GitHub cannot serve queues
-# only that workflow's badge, never this workflow's results. The
+# images. Keep the matrix out of this workflow: a matrix entry whose
+# label matches no runner does not fail fast - it queues, GitHub
+# cancels it 24 hours later, and the whole nightly run sits without a
+# conclusion for that day - every other job green, no red/green
+# signal. The native matrix has its own workflow (scheduled 15
+# minutes after this one) so this workflow always concludes the same
+# day; a Power-Z label GitHub cannot serve queues only that
+# workflow's badge, never this workflow's results. The
 # per-push `cross` matrix entry (cross-build, link-only) remains
 # the in-CI safety net for those architectures.
 
@@ -129,8 +129,8 @@ jobs:
         # showed "load mpls_router to exercise it" while claiming
         # success. The initramfs copies the dependency closure of
         # the modules the guest modprobes (resolved from this tree),
-        # so the install must happen BEFORE build_initramfs.sh runs
-        # (i.e. before run_vm.sh).
+        # so the install must happen BEFORE build_initramfs.sh runs,
+        # which is before run_vm.sh.
         run: |
           sudo apt-get install -y --no-install-recommends \
             "linux-modules-extra-$(uname -r)" || \
@@ -145,7 +145,7 @@ jobs:
           LR_VM_TIMEOUT: 1500
         run: tests/vm/run_vm.sh
 
-  # Fuzzing - ROADMAP-v3 D6.4.
+  # Fuzzing.
   #
   # Coverage-guided fuzzing of every target under
   # `fuzz/fuzz_targets/` (the wiring is machine-checked by
@@ -216,7 +216,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # Benchmark smoke - ROADMAP-v3 D6.2.
+  # Benchmark smoke.
   #
   # Runs the four criterion bench harnesses with a reduced sample
   # size so the whole job fits in ~5 minutes. The numbers are
@@ -410,7 +410,7 @@ jobs:
         #
         # The step is `continue-on-error: true` while the workspace is
         # on the 1.x line but accumulating the 2.0 breaking changes
-        # (issue #101) - the same treatment the PR-level gate in
+        # - the same treatment the PR-level gate in
         # `.github/workflows/ci.yml` already carries. Without it the
         # nightly fails every night on the intentional debt, and on
         # the tooling shape where a crate added after the baseline
@@ -527,7 +527,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The multi-collector leg of the real-data benchmark (issue #101):
+  # The multi-collector leg of the real-data benchmark:
   # three RIPE RIS collectors on three continents, one source daemon
   # per collector dump each speaking from its own ASN, all feeding one
   # target daemon. The target holds the multi-peer dual-stack table a
@@ -565,7 +565,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The reverse leg of the real-data benchmark (issue #101): BIRD as
+  # The reverse leg of the real-data benchmark: BIRD as
   # the source, lr-daemon as the target. Every other leg feeds its
   # targets from an lr source, so a source-side defect short-changes
   # every target symmetrically and the comparisons stay clean while
@@ -612,15 +612,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # macOS moved from the per-push CI to the nightly - the same trade
-  # the IBM Power-Z nightly-native matrix makes: one daily pass
-  # covering the day's commits instead of a leg on every push. The
-  # three jobs carry over unchanged:
+  # macOS runs in the nightly - the same trade the IBM Power-Z
+  # nightly-native matrix makes: one daily pass covering the day's
+  # commits instead of a leg on every push. Three jobs cover it:
   #
   #   * macos-native - the per-OS clippy/build/nextest/doctest pass
-  #     the `cross-platform` matrix used to run (platform-conditional
-  #     code - the BSD route-socket backend - only compiles on its
-  #     own OS, so clippy keeps running per-OS here).
+  #     (platform-conditional code - the BSD route-socket backend -
+  #     only compiles on its own OS, so clippy runs per-OS here).
   #   * macos-interop - the lr-vs-lr labs plus bgp_kernel_install.sh
   #     against the real BSD route(4) socket: sudo is passwordless on
   #     GitHub macOS runners, so the script elevates the daemons

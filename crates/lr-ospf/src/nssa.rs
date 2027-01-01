@@ -198,9 +198,9 @@ pub struct NssaCalcOpts {
 ///    best candidate per prefix is kept (section 16.4 (6); type-5 and type-7
 ///    metrics are directly comparable, section 2.5 preamble).
 ///
-/// This legacy entry point does not filter self-originated LSAs (the
-/// historical route computation kept the local router's own type-7
-/// entries visible). Callers with a local Router-ID should use
+/// This legacy entry point does not filter self-originated LSAs: the
+/// local router's own type-7 entries remain visible. Callers with a
+/// local Router-ID should use
 /// [`nssa_routes_excluding_self`] to apply RFC 3101 section 2.5 step (2).
 pub fn nssa_routes(lsdb: &Lsdb, spf_result: &SpfResult, opts: NssaCalcOpts) -> Vec<ExternalRoute> {
     nssa_routes_mode(lsdb, spf_result, opts, None)

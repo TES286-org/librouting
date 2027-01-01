@@ -149,7 +149,7 @@ pub unsafe extern "C" fn lr_router_add_bgp_session_ext(
             // embedders turn pacing on with lr_router_set_mrai or
             // lr_session_config_with_mrai_ms.
             cfg.mrai_ms = 0;
-            // W2.1: FRR `bgp default ipv4-unicast` defaults to on, and
+            // FRR `bgp default ipv4-unicast` defaults to on, and
             // the library default for a session with no explicit
             // families is `[IPV4_UNICAST]` (SessionConfig::bgp). The
             // FFI's ext entry point has no parameter for the default -
@@ -163,11 +163,11 @@ pub unsafe extern "C" fn lr_router_add_bgp_session_ext(
             // `lr_router_set_mp_families` before starting the session.
             cfg.mp_families = vec![lr_core::nlri::NlriFamily::IPV4_UNICAST];
             cfg.default_ipv4_unicast = true;
-            // W2.3: FRR `neighbor X allowas-in N` defaults to 0 (reject any
+            // FRR `neighbor X allowas-in N` defaults to 0 (reject any
             // local AS in the AS_PATH). Embedders flip it via
             // `lr_router_set_local_as_tolerance`.
             cfg.local_as_tolerance = 0;
-            // W2.4: FRR `neighbor X soft-reconfiguration inbound` defaults
+            // FRR `neighbor X soft-reconfiguration inbound` defaults
             // to off. Embedders flip it via
             // `lr_router_set_soft_reconfig_inbound`.
             cfg.soft_reconfig_inbound = false;
@@ -191,9 +191,8 @@ pub unsafe extern "C" fn lr_router_add_bgp_session_ext(
             // for FFI-constructed sessions; embedders wanting
             // reflection call `lr_router_add_session` then
             // `DefaultRouter::add_session` propagates these into
-            // `PeerConfig`. The FFI surface does not (yet) expose
-            // dedicated setters for these two fields; tracked as
-            // part of the defects.txt follow-up for the RR API.
+            // `PeerConfig`. The FFI surface has no dedicated setters
+            // for these two fields yet.
             cfg.route_reflector_client = false;
             cfg.route_reflector = lr_bgp::role::RouteReflectorConfig::default();
             // The FFI surface does not (yet) accept a peer
@@ -794,9 +793,9 @@ pub extern "C" fn lr_router_set_session_policy(
 /// `<NLRI AFI:2 (big-endian), NLRI SAFI:1, Nexthop AFI:2 (big-endian)>`.
 /// The canonical tuple is `00 01 01 00 02` - IPv4 unicast NLRI resolved
 /// over an IPv6 next-hop. Pass `count = 0` to clear the configuration.
-/// (This is the FFI input layout, not the wire form: RFC 5549 section 4
+/// This is the FFI input layout, not the wire form: RFC 5549 section 4
 /// encodes the capability on the wire as 6-byte tuples with a 2-octet
-/// SAFI - librouting performs that conversion internally.)
+/// SAFI. librouting performs that conversion internally.
 ///
 /// Must be called after `lr_router_add_bgp_session*` and before
 /// `lr_router_start_session` - the capability is negotiated in OPEN.
@@ -1619,8 +1618,8 @@ pub unsafe extern "C" fn lr_router_install_static_v6(
 
 /// Withdraw a previously-installed static IPv4 route. Returns 0 when
 /// a static route was removed, **1 when the prefix was not a static
-/// route** (idempotent no-op, matching `unoriginate`'s contract),
-/// negative on error.
+/// route** - an idempotent no-op matching `unoriginate`'s contract -
+/// and negative on error.
 ///
 /// # Safety
 /// `prefix_addr` must point to 4 readable bytes.

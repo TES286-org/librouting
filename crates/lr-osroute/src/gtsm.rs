@@ -927,11 +927,9 @@ mod tests {
     /// the listener's SYN-ACK departs at the kernel-default TTL (64;
     /// loopback does not decrement it), which the connector's
     /// receive-side min-TTL filter (255) drops, so `connect` times out.
-    /// The pre-fix connector skipped the filter and came up with
-    /// inbound segments accepted at any TTL - GTSM protecting only the
-    /// listener direction of the session (RFC 5082 section 2 filters both).
-    /// This is the same fail-closed shape FRR's `bgp_set_socket_ttl`
-    /// gives its connect sockets.
+    /// Filtering both directions is RFC 5082 section 2's requirement, in
+    /// the same fail-closed shape FRR's `bgp_set_socket_ttl` gives its
+    /// connect sockets.
     #[cfg(target_os = "linux")]
     #[test]
     fn gtsm_connector_rejects_a_low_ttl_synack() {

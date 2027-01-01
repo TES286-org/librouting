@@ -242,7 +242,7 @@ class TestLocator:
         loc = Locator.from_str("fcbb:bb00::/32")
         # The locator's block_bytes is 4; the tail's first 4 bytes are
         # overwritten by the locator, so put the meaningful tail byte at
-        # index 4 (which becomes the FUNCT field's first byte).
+        # index 4, the FUNCT field's first byte.
         tail = bytes([0] * 4 + [0xE1] + [0] * 11)
         sid = loc.sid_with_tail(tail)
         assert sid.octets()[:4] == bytes([0xFC, 0xBB, 0xBB, 0x00])

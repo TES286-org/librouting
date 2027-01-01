@@ -1,4 +1,4 @@
-//! End-to-end tests for daemon BFD fast-fail (W1.3, RFC 5880/5881).
+//! End-to-end tests for daemon BFD fast-fail (RFC 5880/5881).
 //!
 //! Two daemons on distinct loopback addresses (127.0.0.2 / 127.0.0.3 -
 //! both bind the RFC 5881 port 3784 on their own address), each with
@@ -248,9 +248,9 @@ fn bfd_fast_fail_beats_hold_time() {
 
     // A must log the BFD Down transition and tear the BGP session down
     // with reason "bfd session down" - well within any hold-time
-    // horizon (5 s generously; hold would be 60 s).
+    // horizon: 5 s generously, since hold would be 60 s.
     //
-    // The sibling-dumping variant (issue #192): when this wait fails,
+    // The sibling-dumping variant: when this wait fails,
     // B's frozen log is the missing half of the picture - the CI
     // failure that opened the issue showed A tearing down via the
     // hold-time path instead of BFD, and whether B ever processed

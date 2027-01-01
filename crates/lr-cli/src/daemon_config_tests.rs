@@ -561,7 +561,7 @@ fn unknown_keys_and_sections_warn() {
 }
 
 /// A malformed prefix-list `ge`/`le` is a parse error, never a silent
-/// exact-match fallback (which would weaken the policy).
+/// exact-match fallback that would weaken the policy.
 #[test]
 fn malformed_prefix_list_bounds_are_rejected() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -772,10 +772,9 @@ fn template_chains_resolve_least_specific_first() {
 
 #[test]
 fn peer_templates_inherit_administrative_toggles() {
-    // The three keys the merge previously dropped: a template marking
-    // its peers as RR clients, shutting them down, or exempting them
-    // from graceful shutdown must flow into a peer that leaves the
-    // key unset - and a per-peer spelling still wins.
+    // The three administrative toggles - route_reflector_client,
+    // shutdown, graceful_shutdown - must flow from the template into a
+    // peer that leaves the key unset, while a per-peer spelling wins.
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
         "[bgp]\nlocal_as = 65000\nrouter_id = \"10.0.0.1\"\n\n\
@@ -801,12 +800,11 @@ fn peer_templates_inherit_administrative_toggles() {
 
 #[test]
 fn peer_templates_inherit_mrai_ms() {
-    // The pacing key the merge previously dropped: a template's
-    // `mrai_ms` is the natural place to centralise a per-neighbour
-    // advertisement interval, and a peer extending the template
-    // without its own key silently fell back to the global or
-    // built-in default instead. A per-peer spelling still wins, and
-    // `0` (pacing off, FRR's posture) inherits like any other value.
+    // The template's `mrai_ms` is the natural place to centralise a
+    // per-neighbour advertisement interval, and a peer extending the
+    // template without its own key must inherit it rather than fall
+    // back to the global or built-in default. A per-peer spelling wins,
+    // and `0` (pacing off, FRR's posture) inherits like any other value.
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
         "[bgp]\nlocal_as = 65000\nrouter_id = \"10.0.0.1\"\n\n\
@@ -1521,10 +1519,10 @@ fn ospf_segment_routing_config_validates() {
     let err = cfg.finalize().expect_err("SID outside SRGB must fail");
     assert!(err.contains("outside the SRGB"), "{err}");
 
-    // A range near u32::MAX used to wrap the `base + range - 1`
-    // label-space check in release builds (a debug build panicked):
-    // exactly the input the check exists to refuse. The arithmetic
-    // runs in u64 now, so the overflow is a config error.
+    // A range near u32::MAX must not wrap the `base + range - 1`
+    // label-space check in release builds or panic in debug: exactly
+    // the input the check exists to refuse. The arithmetic runs in
+    // u64, so the overflow is a config error.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();
     cfg.protocol = "ospf".to_string();
@@ -1760,9 +1758,8 @@ fn protocol_set_spelling_disables_the_inference() {
 fn babel_only_config_needs_no_router_id() {
     // The user-facing contract the inference exists for: a Babel-only
     // file without a protocol key finalizes without the router-id the
-    // Babel engine does not need (RFC 8966 section 3.3 derives it from the
-    // local address) - it used to be refused with "router_id is
-    // required" by the bgp-only default.
+    // Babel engine does not need (RFC 8966 section 3.3 derives it from
+    // the local address), rather than being refused by a BGP-only default.
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset("[[babel.interface]]\nname = \"eth0\"\n", &mut cfg).unwrap();
     cfg.finalize()
@@ -2046,7 +2043,7 @@ fn ebgp_policy_default_is_rfc8212_and_values_validate() {
 #[test]
 fn enforce_first_as_default_off_and_parses() {
     // FRR `bgp enforce-first-as` is off by default; the config
-    // flips it on. W2.2.
+    // flips it on.
     assert!(!DaemonConfig::with_defaults().enforce_first_as);
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
@@ -2062,7 +2059,7 @@ fn enforce_first_as_default_off_and_parses() {
 fn bestpath_compare_routerid_default_on_and_parses() {
     // lr ships deterministic_router_id = true (RFC 5004); the
     // config exposes FRR `bgp bestpath compare-routerid` and lets
-    // the operator flip it off. W2.2.
+    // the operator flip it off.
     assert!(DaemonConfig::with_defaults().bestpath_compare_routerid);
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
@@ -2114,7 +2111,7 @@ fn bestpath_selection_knobs_default_and_parse() {
 
 #[test]
 fn default_ipv4_unicast_default_on_and_parses() {
-    // FRR `bgp default ipv4-unicast` defaults to on. W2.1.
+    // FRR `bgp default ipv4-unicast` defaults to on.
     assert!(DaemonConfig::with_defaults().default_ipv4_unicast);
     let mut cfg = DaemonConfig::with_defaults();
     parse_toml_subset(
@@ -3429,7 +3426,7 @@ fn aggregate_duplicate_prefix_fails() {
     assert!(err.contains("declared twice"), "unexpected error: {err}");
 }
 
-// ---- issue #92 (defects.txt L75): [[bgp.network_route_map]] TOML key
+// ---- [[bgp.network_route_map]] TOML key
 // ---- FRR `network PREFIX route-map NAME` qualifier --------------------
 
 #[test]
@@ -3778,16 +3775,12 @@ fn toml_peer_shutdown_defaults_to_none() {
 }
 
 // ---------------------------------------------------------------------------
-// RFC 9234 section 3.1 exchange-plane policy role - TOML parser + finalize
-// (issue #92 defects.txt `crates/lr-cli/src/daemon.rs` INCOMPLETE-IMPL:
-//  "lr's daemon does not configure RFC 9234 roles yet, so the claim is
-//  ROLE_UNSET"). The role the local speaker claims for an exchange-plane
-//  session rides in the policy-intent record (design section 5.2) so a peer can
-//  drive its own import policy from it. The previous hard-coded
-//  `ROLE_UNSET` left the role unspecified even when the operator wanted
-//  to claim one; this round exposes the role through `[bgp]
-//  exchange_plane_policy_role` (router-wide) and `[[peer]]
-//  exchange_plane_policy_role` (per-peer override).
+// RFC 9234 section 3.1 exchange-plane policy role - TOML parser + finalize.
+// The role the local speaker claims for an exchange-plane session rides
+// in the policy-intent record (design section 5.2) so a peer can drive
+// its own import policy from it. `[bgp] exchange_plane_policy_role`
+// (router-wide) and `[[peer]] exchange_plane_policy_role` (per-peer
+// override) set it; the default claim is `ROLE_UNSET`.
 
 /// A router-wide `[bgp] exchange_plane_policy_role = "provider"` parses
 /// into the canonical lowercase form and survives `finalize` unchanged.
@@ -3939,7 +3932,7 @@ fn finalize_rewrites_empty_global_role_to_unset() {
         ldp_port: 646,
         ..DaemonConfig::default()
     };
-    // Sanity check: the field really is empty before finalize.
+    // Sanity check: the field is empty before finalize.
     assert_eq!(cfg.exchange_plane_policy_role, "");
     cfg.finalize().expect("finalize tolerates the empty string");
     assert_eq!(cfg.exchange_plane_policy_role, "unset");
@@ -4108,9 +4101,8 @@ fn software_version_encoding_rejects_unknown_spellings() {
 /// A typo'd `max_prefix_action` is a hard error, not a silent
 /// downgrade to `warn` - the max-prefix ceiling is a protection the
 /// operator asked for, and FRR rejects an unknown action word the
-/// same way. Regression: the parser used to store the raw string and
-/// `build_session_config` matched only the three legal spellings,
-/// falling through to `warn` for everything else.
+/// same way. The parser must reject an unknown spelling rather than
+/// falling through to `warn`.
 #[test]
 fn max_prefix_action_rejects_unknown_spellings() {
     for bad in ["shutdown", "teardwon", "warning-only", ""] {
@@ -4257,7 +4249,7 @@ fn paths_limit_teardown_subcode_resolution_and_inert_case() {
 }
 
 /// A peer extending a template inherits the template's capability
-/// knobs - the 2.x capability block (issue #101) must flow through
+/// knobs - the 2.x capability block must flow through
 /// `extends` like every other peer field, not silently fall to the
 /// router-wide defaults.
 #[test]
@@ -5340,9 +5332,8 @@ fn ospf_helper_grace_cap_flag_range_matches_the_dsl() {
 }
 
 /// `--mrt-feed-cap` is only meaningful with `--mrt-feed` - the cap
-/// bounds the dump the feed flag names. An orphan cap used to be
-/// parsed and then silently ignored; the parse now refuses it, and
-/// the pair parses in either order.
+/// bounds the dump the feed flag names. An orphan cap is a parse error
+/// and the pair parses in either order.
 #[test]
 fn mrt_feed_cap_flag_requires_mrt_feed() {
     let args = argv(&["--mrt-feed-cap", "1000"]);

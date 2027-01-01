@@ -127,8 +127,8 @@ remove it.
 Asynchronous detection immediately - no peer packet will arrive to
 re-arm it, since the peer was silent at our request. `demand()` reads
 the installed state. The daemon's BGP fast-fail integration stays in
-Asynchronous mode (it exists to consume the failure signal); the
-surface is for embedders driving sessions directly:
+Asynchronous mode; the surface is for embedders driving sessions
+directly:
 
 ```rust
 use lr_bfd::BfdSession;

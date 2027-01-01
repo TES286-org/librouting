@@ -256,7 +256,7 @@ impl AsPath {
         Some(out)
     }
 
-    /// Encode with 2-byte ASNs (legacy AS_PATH). Per RFC 6793 section 4.2.2
+    /// Encode a legacy 2-byte AS_PATH. Per RFC 6793 section 4.2.2
     /// a non-mappable four-octet AS number is represented by AS_TRANS
     /// (23456), preserving the path-length property - never truncated
     /// to its low 16 bits.
@@ -329,7 +329,7 @@ impl AsPath {
 ///   prefix includes leading and adjacent confederation segments.
 ///
 /// Both inputs are already decoded; `wire` is the AS_PATH decoded at the
-/// session's negotiated width (2-byte when talking to an OLD speaker).
+/// session's negotiated width, 2-byte when talking to an old speaker.
 pub fn reconcile_as4(wire: &AsPath, as4: Option<&AsPath>) -> AsPath {
     let as4 = match as4 {
         Some(a) if !a.segments.is_empty() => a,

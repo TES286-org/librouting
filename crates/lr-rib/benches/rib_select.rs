@@ -13,9 +13,8 @@
 //! (BTreeMap), but the diff-tracking history is O(1) per install;
 //! the `iter_best` path is O(n).
 //!
-//! The bench is the basis for the D15 sharded-RIB refactor: when
-//! per-AFI sharding lands, the same bench should show ~2x throughput
-//! on mixed v4/v6 workloads.
+//! The bench covers the per-AFI sharded RIB path: a sharded RIB should
+//! show ~2x throughput on mixed v4/v6 workloads.
 
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use lr_core::addr::Prefix;

@@ -19,7 +19,7 @@
 //!   `(area, router-id)`: the first packet from an unknown router gets
 //!   a fresh session; the dead timer (`dead_interval` without a
 //!   packet) tears it down again. One *anchor* session per area exists
-//!   purely to register the area (and its type) with the router and to
+//!   purely to register the area and its type with the router and to
 //!   accept self-originated LSAs; its output never reaches the wire.
 //!
 //! ```text
@@ -328,7 +328,7 @@ impl OspfAuthState {
 }
 
 // ---------------------------------------------------------------------
-// Configuration reload - the interface set as units (issue #101).
+// Configuration reload - the interface set as units.
 //
 // The unit model mirrors the BGP engine's peer reload:
 //
@@ -621,7 +621,7 @@ fn plan_ospf_reload(fresh: &DaemonConfig, coord: &OspfReloadCoord) -> Result<Vec
         fresh_eff.push(eff);
     }
 
-    // Removals (and the teardown half of a replace) first, so a unit
+    // Removals and the teardown half of a replace first, so a unit
     // restarted under the same name lands in a clean slot.
     for old in &target {
         if !fresh_eff.iter().any(|f| f.name == old.name) {
@@ -907,7 +907,7 @@ struct OspfDaemon {
     /// of an LSA within ~1 s of the previous one, so adjacency-driven
     /// re-origination (new p2p links) must be spaced from the instance
     /// the exchange just delivered - mirroring the calc-cycle delay
-    /// BIRD/FRR naturally have.
+    /// BIRD/FRR have.
     pending_reorig: BTreeMap<u32, u64>,
     /// Latched ASBR state for the E-bit transition detection in
     /// [`Self::pump_reoriginate`] - `None` until the first pass.
@@ -1021,7 +1021,7 @@ struct OspfDaemon {
     /// working unchanged.
     auth: OspfAuthState,
     /// The reload coordination state shared with the reload closure
-    /// (issue #101): the closure queues validated plans, the pump
+    ///: the closure queues validated plans, the pump
     /// drains them - see [`OspfReloadCoord`].
     reload_coord: Arc<OspfReloadCoord>,
     /// The engine loop's registration handle (unix, mio loop): a
@@ -1080,10 +1080,9 @@ pub(super) fn run_ospf_daemon(
     // so the kernel sees the bind as root (or a user/network namespace
     // with `CAP_NET_RAW`); the drop then runs in the standalone arm of
     // the `match &host` block below, exactly mirroring the BGP and LDP
-    // daemon paths. The previous code rejected the combination outright
-    // (defects.txt `daemon_ospf.rs:L359-L366`); removing that gate keeps
-    // the privileged work in privileged scope and the unprivileged work
-    // (API socket, ticker, network I/O) under the reduced identity.
+    // daemon paths. The privileged work stays in privileged scope and
+    // the unprivileged work (API socket, ticker, network I/O) runs
+    // under the reduced identity.
     if cfg.ospf_interfaces.is_empty() {
         log_error!(
             Component::Ospf,
@@ -1152,7 +1151,7 @@ pub(super) fn run_ospf_daemon(
         Some(h) => h.runtime.event_bus.clone(),
         None => lr_router::event_bus::EventBus::new(),
     };
-    // The reload coordination (issue #101): built from the startup
+    // The reload coordination: built from the startup
     // config's interface table; shared between the reload closure
     // (standalone: `runtime.reload`; embedded: the supervisor's
     // engine-reload registry) and the daemon's pump.
@@ -1470,7 +1469,7 @@ pub(super) fn run_ospf_daemon(
     }
     // ---- Signal handling + runtime API + ticker. ----
     // Signal installs are idempotent; the multi-protocol supervisor
-    // already did them (and owns dispatch - see signal::set_supervised).
+    // already did them and owns dispatch - see signal::set_supervised.
     if let Err(sig) = crate::signal::init() {
         log_error!(
             Component::Daemon,
@@ -1557,7 +1556,7 @@ pub(super) fn run_ospf_daemon(
     // startup gate between the raw-socket binds above and the LSA
     // origination + main loop below.
     //
-    // The engine-reload closure (issue #101): validates the fresh
+    // The engine-reload closure: validates the fresh
     // configuration, resolves every new interface and queues the plan
     // the pump applies. Registered twice - standalone, wrapped in the
     // config-file re-parse the `runtime.reload` entry point needs;
@@ -1642,10 +1641,7 @@ pub(super) fn run_ospf_daemon(
                         // means detection, exactly like a startup
                         // without `--config-dialect` - the same
                         // contract the BGP/Babel and supervisor
-                        // reloads follow. (This arm once forced the
-                        // TOML dialect; with TOML removed it would
-                        // answer every unstamped reload with the
-                        // migration error instead of reloading.)
+                        // reloads follow.
                         let forced = match config_dialect.as_deref() {
                             Some(name) => match crate::compat::Dialect::from_flag(name) {
                                 Ok(d) => Some(d),
@@ -1752,7 +1748,7 @@ pub(super) fn run_ospf_daemon(
             // reduced user. Embedded: the supervisor does the drop
             // before releasing this engine's startup gate, so this arm
             // is the no-socket version of `daemon.rs`'s BGP standalone
-            // privdrop+spawn sequence (and the LDP equivalent). The
+            // privdrop+spawn sequence and the LDP equivalent. The
             // drop is a no-op when `--user` is unset, so unconditional
             // invocation matches the BGP and LDP shapes.
             if let Err(e) = crate::do_privdrop(cfg) {
@@ -2245,7 +2241,7 @@ impl OspfDaemon {
     }
 
     /// Apply every reload plan the reload closure queued since the
-    /// last pass, in order (issue #101). The plans were fully
+    /// last pass, in order. The plans were fully
     /// validated and resolved by [`plan_ospf_reload`]; this pass is
     /// infallible by construction.
     fn drain_reload_queue(&mut self, now_ms: u64) {
@@ -3044,7 +3040,7 @@ impl OspfDaemon {
                     // session. The neighbor table (the `heard` map)
                     // is the Hello Protocol's product (section 10.5), and a
                     // session with no `heard` entry would never be
-                    // reaped by the dead timer (it scans `heard`),
+                    // reaped by the dead timer, which scans `heard`,
                     // so a forged non-Hello datagram would otherwise
                     // grow the table without bound. The debug trace
                     // keeps the drop observable.
@@ -4260,7 +4256,7 @@ impl OspfDaemon {
         // section 3.1 neighbour identity: on broadcast segments the Grace-LSA
         // body's IP interface address identifies the restarting
         // neighbour (its Hellos may not have been heard since); on p2p
-        // (and as a fallback) the Advertising Router does.
+        // the Advertising Router does as a fallback.
         let rid = ev
             .interface_addr_v4
             .and_then(|a| {
@@ -5162,9 +5158,9 @@ fn link_slot(ifindex: u32) -> u32 {
 /// sent/received on adjacencies and "Packets not matching any active neighbor
 /// are discarded". The receiving interface's `heard` map is that neighbor
 /// table, so a non-Hello datagram - or a Hello whose body never parsed - never
-/// opens a session. A session without a `heard` entry would never be reaped by
-/// the dead timer (it scans `heard`), so a forged datagram would otherwise grow
-/// the neighbor table without bound.
+/// opens a session. A session without a `heard` entry would never be
+/// reaped by the dead timer, which scans `heard`, so a forged datagram
+/// would otherwise grow the neighbor table without bound.
 pub(crate) fn datagram_may_open_session(kind: u8, heard: bool) -> bool {
     kind == OspfPacketType::Hello as u8 && heard
 }

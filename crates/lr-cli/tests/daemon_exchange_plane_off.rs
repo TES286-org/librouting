@@ -1,12 +1,10 @@
-//! Complementary test for the exchange-plane feature gate (issue #92,
-//! defects.txt `crates/lr-cli/tests/daemon_exchange_plane.rs:L21`).
+//! Complementary test for the exchange-plane feature gate.
 //!
 //! `daemon_exchange_plane.rs` is gated with
 //! `#![cfg(all(unix, feature = "exchange-plane"))]` and proves the
-//! daemon's opt-in path *works* when the W6.3 prototype is compiled
-//! in: the session establishes, the record set flows, the key
-//! mismatch drops records while keeping the route, and a one-sided
-//! opt-in stays inert.
+//! daemon's opt-in path *works* when the prototype is compiled in: the
+//! session establishes, the record set flows, the key mismatch drops
+//! records while keeping the route, and a one-sided opt-in stays inert.
 //!
 //! This test exercises the opposite side of the gate. When the
 //! binary is built WITHOUT the `exchange-plane` feature (the default

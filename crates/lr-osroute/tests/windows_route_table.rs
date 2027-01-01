@@ -19,7 +19,7 @@
 //!    next hop by longest-prefix over the *current* FIB, so a next hop
 //!    inside a 169.254.0.0/16 APIPA connected route (present on the
 //!    reporter's box via an unrelated adapter) resolves to that adapter
-//!    -- not to the tunnel the route was learned on. The regression test
+//!    -- not to the tunnel the route was learned on. The test
 //!    reproduces the shape with a staged 169.254.188.0/24 (same
 //!    longest-prefix steal, but it leaves 169.254.169.254 - the cloud
 //!    metadata service - off-link, which is what killed the first probe
@@ -36,34 +36,18 @@
 //! with `-- --ignored --nocapture fib_semantics` when auditing a new
 //! Windows build).
 //!
-//! ## Wedge root cause and containment (read before touching the harness)
+//! ## Wedge containment (read before touching the harness)
 //!
-//! This suite historically wedged whole CI jobs: the step stayed
-//! `in_progress` past its own `timeout-minutes` until the job ceiling
-//! cancelled everything, on sixteen consecutive runs
-//! (36125163593 ... 36217837148) - across every harness revision,
-//! including a final pure-PowerShell step with detached launches and
-//! bounded `WaitForExit` budgets whose script provably finished while
-//! the runner still could not finalise the step. The mechanism that
-//! fits every observation: a process stuck in an UNINTERRUPTIBLE
-//! kernel call is marked for death by `TerminateProcess` but never
-//! actually reaped, and everything that waits on its death - bash's
-//! `wait`, the runner's step timeout, the step finalisation itself -
-//! hangs with it. Nothing at the workflow layer can fix that.
-//!
-//! The per-test probe matrix (windows-fib-probe.yml, run 36228391549)
-//! finally split the suite by call site and isolated the trigger:
-//! exactly the two tests that staged their APIPA environment through
-//! PowerShell's `New-NetIPAddress` - the WMI/NDIS provider path, a
-//! child process tree the runner's step finalisation waits on -
-//! wedged, while the two talking to netio directly
+//! A process stuck in an UNINTERRUPTIBLE kernel call is marked for
+//! death by `TerminateProcess` but never reaped, and everything that
+//! waits on its death - bash's `wait`, the runner's step timeout, the
+//! step finalisation itself - hangs with it. Staging through
+//! PowerShell's `New-NetIPAddress` (the WMI/NDIS provider path) can
+//! leave such a process tree behind, while direct netio calls
 //! (`CreateIpForwardEntry2`, `GetIpForwardTable2`, `GetBestRoute2`,
-//! `GetAdaptersAddresses` - the same call set as the always-green
-//! windows-interop job) completed in seconds. The staging now rides
+//! `GetAdaptersAddresses`) complete cleanly. Staging therefore uses
 //! netio's own unicast-address API ([`stage_apipa_address`]) -
-//! in-process, no child, no WMI - so the trigger is gone rather than
-//! contained, and the suite is back on the every-push CI job. The
-//! residual defenses:
+//! in-process, no child, no WMI. The residual defenses:
 //!
 //! 1. **The binary kills itself** - every test arms
 //!    [`arm_watchdog`] before its first netio call; at the budget the
@@ -139,13 +123,9 @@ fn log(line: String) {
 
 /// Arm a hard wall-clock watchdog for this test process.
 ///
-/// Why this exists: every prior CI shape for this suite (runs
-/// 36125163593 ... 362) ended with the step `in_progress` past its own
-/// `timeout-minutes` until the JOB ceiling cancelled everything. Run
-/// 362 isolated the root cause of the infinite wait: MSYS/Git-Bash
-/// `timeout` cannot kill a native Windows child - its SIGTERM is
-/// undeliverable to cargo.exe - so an external wrapper is no
-/// terminator at all, and the runner can neither reap the tree nor
+/// Why this exists: an external wrapper cannot reliably kill a native
+/// Windows child - MSYS/Git-Bash `timeout`'s SIGTERM is undeliverable
+/// to cargo.exe - and the runner can neither reap a stuck tree nor
 /// enforce the step timeout on that shape. The watchdog closes the
 /// hole from the inside: whatever hangs, the process kills ITSELF at
 /// the budget, unconditionally.
@@ -193,7 +173,7 @@ fn arm_watchdog(budget: Duration) -> Watchdog {
                         TerminateProcess(GetCurrentProcess(), WATCHDOG_EXIT);
                     }
                     // Unreachable on success; fall back to a slow exit
-                    // if the kernel refused (it does not for self-kill).
+                    // if the kernel refused; it does not for self-kill.
                     std::process::exit(WATCHDOG_EXIT as i32);
                 }
                 std::thread::sleep(Duration::from_millis(250));
@@ -1080,7 +1060,7 @@ fn probe_next_hop_interface_resolution() {
 
     // Cleanup the staged address.
     let drc = unstage_apipa_address(ifidx, apipa);
-    // ERROR_NOT_FOUND: already gone (a prior run's teardown won).
+    // ERROR_NOT_FOUND: already gone; a prior run's teardown won.
     assert!(
         drc == NO_ERROR || drc == ERROR_NOT_FOUND,
         "staged APIPA address survived teardown: DeleteUnicastIpAddressEntry rc={drc}"
@@ -1101,11 +1081,10 @@ fn probe_next_hop_interface_resolution() {
 /// The blackhole install must (a) succeed, (b) put down an on-link row
 /// on a *real* egress interface, (c) make a connect to a covered
 /// non-local address fail WITHOUT the 0.0.0.0 listener answering, and
-/// (d) withdraw cleanly. The pre-fix loopback-gateway form failed (a)
-/// with `ERROR_INVALID_PARAMETER` (87); the on-link-loopback form
-/// before it satisfied (a) but failed (c) - the weak-host local-accept
-/// trap that made lr's own BGP listener answer SYNs for the blackholed
-/// space.
+/// (d) withdraw cleanly. A loopback-gateway form fails (a) with
+/// `ERROR_INVALID_PARAMETER` (87); the on-link-loopback form satisfies
+/// (a) but fails (c) through the weak-host local-accept trap that lets
+/// lr's own BGP listener answer SYNs for the blackholed space.
 #[test]
 #[ignore = "mutates the real FIB - run as Administrator on Windows"]
 fn blackhole_route_discards_not_accepts() {
@@ -1235,7 +1214,7 @@ fn explicit_oif_beats_fib_resolution() {
 
     // Cleanup the staged APIPA address.
     let drc = unstage_apipa_address(ifidx, apipa);
-    // ERROR_NOT_FOUND: already gone (a prior run's teardown won).
+    // ERROR_NOT_FOUND: already gone; a prior run's teardown won.
     assert!(
         drc == NO_ERROR || drc == ERROR_NOT_FOUND,
         "staged APIPA address survived teardown: DeleteUnicastIpAddressEntry rc={drc}"

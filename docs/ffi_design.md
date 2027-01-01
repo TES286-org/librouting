@@ -157,6 +157,17 @@ The pipeline:
 If cbindgen fails, `build.rs` prints `cargo:warning=cbindgen failed: ...`
 and the build continues against the header already on disk.
 
+Doc comments on exported items travel into `include/lr_ffi.h`, and the
+comments in `include/librouting.hpp` and the binding docs mirror parts
+of the same surface. They follow [`STYLE.md`](STYLE.md): describe the
+current contract and safety terms, cite RFC sections, and leave out
+bug history, parenthetical asides and tracking identifiers. After
+changing an FFI doc comment, run `cargo build -p lr-ffi` and sync the
+hand-written copies in `include/librouting.hpp` and the binding docs;
+`scripts/gen_cpp.py` owns only the generated addition block in the C++
+header, so edit hand-written comments outside that block directly and
+do not edit the generated C header by hand.
+
 ### What the header defines beyond the exported items
 
 `after_includes` defines the `LR_PROTO_*`, `LR_METRIC_*`, `LR_EVENT_*`

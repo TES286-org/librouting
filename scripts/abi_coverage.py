@@ -31,7 +31,7 @@ LR_SYM = re.compile(r"\blr_([A-Za-z0-9_]+)\b")
 # Match a C-style function declaration like
 #   `lr_xxx_t lr_xxx_yyy(args);`
 # or  `void lr_xxx_yyy(args);`
-# ignoring return-type tokens (which may be `lr_xxx_t` themselves).
+# ignoring return-type tokens, which may be `lr_xxx_t` themselves.
 # We anchor on a `(` immediately following the captured identifier.
 DECL_RE = re.compile(
     r"^[A-Za-z_][A-Za-z0-9_ *]*\blr_([A-Za-z0-9_]+)\s*\(",

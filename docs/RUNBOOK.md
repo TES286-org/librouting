@@ -2,7 +2,7 @@
 
 Day-2 operations for `lr-daemon`: lifecycle, the runtime API and its
 exact replies, the Prometheus endpoint, containers, and the failures
-operators actually hit. Read it when a session will not come up, when a
+operators hit. Read it when a session will not come up, when a
 script needs to branch on a daemon reply, or when a route is in the RIB
 but not in the kernel.
 
@@ -85,7 +85,7 @@ The `reload: log destination re-opened (SIGHUP)` line is the standard
 `[logging]` block, drops the old fd and opens the fresh `file` path (or,
 when the block names no file, re-opens the live `[logging] file` /
 startup `--log-file` path), so the next record lands in the new file
-the rotation tool just left in place. The OSPF / OSPFv3 / LDP / BMP
+the rotation tool left in place. The OSPF / OSPFv3 / LDP / BMP
 daemons replay the same block; the BMP collector still reports its full
 reload as unsupported, and any daemon whose reload cannot parse the
 fresh config falls back to re-opening the live destination.
@@ -319,7 +319,7 @@ roa-total 2 static 2 rtr 0
 
 The summary line (`roa-total N static S rtr R`) is always present, even
 when the daemon has no ROA store (OSPF/Babel/BMP report
-`roa-total 0 static 0 rtr 0`). `lrctl roa count` prints just the
+`roa-total 0 static 0 rtr 0`). `lrctl roa count` prints the
 summary line - the one line a poll script greps.
 
 ### Who can connect
@@ -538,7 +538,7 @@ session` under `router` (emitted by `crates/lr-bgp/src/fsm.rs`);
 compare the subcode against RFC 4486. An auth failure instead shows
 `session auth arming failed: <error>` under `daemon` before any session
 exists. Check the peer's KEEPALIVE cadence against the negotiated hold
-time, and remember that `--gtsm` needs TTL 255 from the peer.
+time, and `--gtsm` needs TTL 255 from the peer.
 
 **`Protocol not available` when arming TCP-AO.**
 The kernel lacks TCP-AO support. There is no workaround on an old

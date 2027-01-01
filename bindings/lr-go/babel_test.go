@@ -767,8 +767,7 @@ func TestBabelFeasibleStrictlyBetter(t *testing.T) {
 }
 
 // PackFramesSplit splits an oversized announcement into packet-sized
-// frames. Regression for the production bug where build_babel_announcement
-// produced an empty Vec when the body exceeded 1496 bytes.
+// frames: a body over 1496 bytes must not collapse to an empty Vec.
 func TestBabelCodecPackFramesSplit(t *testing.T) {
 	codec := NewBabelCodec()
 	defer codec.Free()

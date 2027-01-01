@@ -1,7 +1,7 @@
 # librouting documentation
 
 Start here. Each document below names the reader it is for, so pick the
-row that matches what you are doing right now.
+row that matches what you are doing.
 
 The workspace version lives in `[workspace.package] version` in
 `../Cargo.toml`; that file is the source of truth. The public Rust API
@@ -102,3 +102,9 @@ and [`STYLE.md`](STYLE.md) first.
 4. A document carries no version number, date, commit hash or count.
    Point at the file that holds the fact instead.
 5. Open issues belong on the issues page, not in a document here.
+6. Whole-line comments in source, tests, scripts, templates, bindings
+   and generated headers follow [`STYLE.md`](STYLE.md): present-tense
+   contract, no `Root cause`/`History`/`before the fix` narrative, no
+   parenthetical asides or tracking identifiers, and every touched
+   block rewrapped. See also
+   [`../CONTRIBUTING.md`](../CONTRIBUTING.md#comments-scripts-and-test-text).

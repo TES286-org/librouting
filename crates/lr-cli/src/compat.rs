@@ -762,8 +762,7 @@ protocol bgp uplink {
     fn forced_toml_dialect_skips_detection() {
         let mut cfg = DaemonConfig::with_defaults();
         // Not valid BIRD/FRR either - forcing toml makes it parse as
-        // TOML (which errors on the garbage) rather than fail on
-        // detection.
+        // TOML, which errors on the garbage, rather than fail on detection.
         let err = load_config_text(
             "plainly not a config",
             Some(Dialect::Toml),

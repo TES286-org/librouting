@@ -469,12 +469,12 @@ mod tests {
         assert_eq!(db.install(again, 11), InstallOutcome::Ignored);
     }
 
-    /// Regression: RFC 2328 section 13 step (8) - a MaxAge instance that is
-    /// NOT more recent than the stored copy is discarded; it must not
-    /// flush the newer live LSA out of the LSDB. A replayed or forged
-    /// flush carrying an old sequence number (e.g. a 0x80000001
-    /// instance against a stored 0x80000005) used to wash the live
-    /// entry away before any sequence comparison ran.
+    /// RFC 2328 section 13 step (8): a MaxAge instance that is NOT more
+    /// recent than the stored copy is discarded; it must not flush the
+    /// newer live LSA out of the LSDB. A replayed or forged flush with
+    /// an old sequence number (e.g. a 0x80000001 instance against a
+    /// stored 0x80000005) must not wash the live entry away before any
+    /// sequence comparison runs.
     #[test]
     fn stale_max_age_instance_does_not_purge() {
         let mut db = Lsdb::new();
@@ -497,8 +497,8 @@ mod tests {
         assert!(db.is_empty());
     }
 
-    /// Regression: an out-of-range sequence number must not reach the
-    /// MaxAge flush either - the malformed-instance rejection (section 12.1.2
+    /// An out-of-range sequence number must not reach the MaxAge flush
+    /// either - the malformed-instance rejection (section 12.1.2
     /// hardening) runs before every comparison.
     #[test]
     fn max_age_with_out_of_range_sequence_is_ignored() {
@@ -573,14 +573,14 @@ mod tests {
         assert_eq!(removed[0].header.ls_checksum, 0);
     }
 
-    /// Regression: RFC 1793 section 2.2 - an LSA whose LS age carries the
-    /// DoNotAge bit is not aged while it is held in the link state
-    /// database. It installs like any other instance and survives both
-    /// the aging sweep and the refresh sweep, however much wallclock
-    /// passes: a DoNotAge instance used to read as `ls_age >= MaxAge`
-    /// and was flushed at install (or aged out one tick later), so the
-    /// database could never hold a DoNotAge LSA a flooding-reduction
-    /// peer (RFC 4136) sent.
+    /// RFC 1793 section 2.2: an LSA whose LS age carries the DoNotAge
+    /// bit is not aged while it is held in the link state database. It
+    /// installs like any other instance and survives both the aging
+    /// sweep and the refresh sweep, however much wallclock passes.
+    /// Reading a DoNotAge instance as `ls_age >= MaxAge` would flush it
+    /// at install (or age it out one tick later), so the database could
+    /// never hold a DoNotAge LSA a flooding-reduction peer (RFC 4136)
+    /// sent.
     #[test]
     fn do_not_age_lsa_installs_and_never_ages_out() {
         let mut db = Lsdb::new();
@@ -769,7 +769,7 @@ mod tests {
             InstallOutcome::Ignored
         );
         // An instance from the unreachable wrap region must not compare
-        // "newer" than a stored 0x80000001 (audit D1) - it is rejected
+        // "newer" than a stored 0x80000001 - it is rejected
         // outright so the watermark cannot be poisoned.
         assert_eq!(
             db.install(make_lsa(1, 2, 0x00000001), 6),

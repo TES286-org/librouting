@@ -92,7 +92,7 @@ siphasher = "1"
 # graph.
 hashbrown = { version = "0.17", default-features = false }
 
-# Test / dev-only workspace deps (ROADMAP-v3 D6). Per-crate opt-in
+# Test / dev-only workspace deps. Per-crate opt-in
 # via `[dev-dependencies]` - these are *not* pulled into release
 # builds and never reach downstream consumers.
 proptest = "1"

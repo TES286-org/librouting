@@ -62,13 +62,12 @@ pub(crate) unsafe fn borrow_frame(f: lr_babel_frame_t) -> Option<&'static BabelF
 //
 // The TLV type set is defined HERE and nowhere else in the crate:
 // `babel_messages.rs` re-uses it via `pub use`. A second identical
-// definition makes cbindgen's header emission order-dependent and
-// previously dropped the whole set from `lr_ffi.h`.
+// definition makes cbindgen's header emission order-dependent and can
+// drop the whole set from `lr_ffi.h`.
 //
 // MAGIC/VERSION live in [`crate::constants`] as literals - a
 // cross-crate value (`lr_babel::MAGIC`) is a path cbindgen cannot
-// evaluate, which previously emitted `#define LR_BABEL_MAGIC
-// lr_babel::MAGIC`-style broken defines or dropped the constant.
+// evaluate correctly and can produce broken defines or drop the constant.
 pub use crate::constants::{LR_BABEL_MAGIC, LR_BABEL_VERSION};
 
 pub const LR_BABEL_TLV_PAD1: u8 = 0;

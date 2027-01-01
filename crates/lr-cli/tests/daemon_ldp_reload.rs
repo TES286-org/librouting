@@ -1,10 +1,8 @@
 //! End-to-end coverage for the LDP daemon's SIGHUP-driven
 //! `[[ldp.bind]]` reload.
 //!
-//! defects.txt `crates/lr-cli/src/daemon_ldp.rs:L507-L509` recorded
-//! that the LDP daemon's SIGHUP-driven reload was a no-op (only the
-//! log file was re-opened). The fix lands a `RebindOp` queue
-//! between the reload closure and the pump, plus a pure
+//! A SIGHUP-driven reload applies the bind diff through a `RebindOp`
+//! queue between the reload closure and the pump, built from the pure
 //! `compute_rebind_diff` / `parse_ldp_binds` / `reload_ldp_binds`
 //! surface that the unit tests in `crates/lr-cli/src/daemon_ldp_tests.rs`
 //! exercise against real config files.

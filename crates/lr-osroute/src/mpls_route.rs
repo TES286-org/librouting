@@ -330,10 +330,7 @@ fn parse_getroute_reply(resp: &[u8], queried: IpAddr) -> Result<NexthopInfo, Mpl
             RTA_PREFSRC => match queried {
                 // The kernel returns RTA_PREFSRC sized to the address
                 // family of the route it resolved - 4 bytes for IPv4,
-                // 16 bytes for IPv6. The previous hard-coded IPv4 read
-                // truncated an IPv6 preferred source to its first four
-                // bytes (and reinterpreted them as an IPv4 address),
-                // producing a bogus `prefsrc` for every IPv6 FIB lookup.
+                // 16 bytes for IPv6.
                 IpAddr::V4(_) if data.len() >= 4 => {
                     prefsrc = Some(IpAddr::V4([data[0], data[1], data[2], data[3]]));
                 }
@@ -390,7 +387,7 @@ pub struct MplsNetlink {
 /// bottom-of-stack bit: the kernel's `nla_get_labels()` rejects any
 /// nonzero TTL ("TTL in label must be 0") or TC ("Traffic class in
 /// label must be 0") - netlink is the control plane, the kernel owns
-/// the data-plane TTL (it propagates or sets it per route policy).
+/// the data-plane TTL and propagates or sets it per route policy.
 /// Labels built for the data plane (e.g. `Label::new`, TTL 64) are
 /// therefore re-encoded control-plane style here.
 fn nl_label_entry(l: Label, bottom: bool) -> [u8; 4] {

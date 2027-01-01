@@ -318,9 +318,9 @@ mod imp {
     /// GTSM check (`ttl >= 255`) then discards every received BFD
     /// packet and the session never reaches Up.
     ///
-    /// The fix reads the full 4-byte `int` via `i32::from_ne_bytes`
-    /// (native byte order, matching the kernel's write) and then
-    /// narrows to `u8`. This is correct on both endiannesses.
+    /// Read the full 4-byte `int` via `i32::from_ne_bytes` (native
+    /// byte order, matching the kernel's write) and narrow to `u8`.
+    /// This is correct on both endiannesses.
     pub(super) fn parse_ttl_cmsg(control: &[u8]) -> Option<u8> {
         const CMSGHDR_LEN: usize = core::mem::size_of::<Cmsghdr>();
         let mut off = 0usize;
@@ -673,20 +673,9 @@ mod tests {
     }
 
     /// `parse_ttl_cmsg` must read the TTL from the cmsg payload as a
-    /// full 4-byte native-order `int`, not just `data[0]`. The
-    /// historical `data[0]` read happened to work on little-endian
-    /// targets (the LSB of a small int is at offset 0) but returned 0
-    /// on big-endian s390x (the MSB is at offset 0), causing every
-    /// single-hop BFD packet to be discarded by the GTSM `ttl >= 255`
-    /// check.
-    ///
-    /// This test builds a synthetic cmsg buffer in native byte order
-    /// and verifies the function extracts the correct TTL. On
-    /// big-endian hosts (s390x) the regression guard is direct:
-    /// `data[0]` of 255 (`0x000000FF` BE) is `0x00`, so the old code
-    /// would return 0 and the assertion `ttl == 255` fails. On
-    /// little-endian hosts the test still passes (the old code's
-    /// `data[0]` reads `0xFF` = 255) but documents the contract.
+    /// full 4-byte native-order `int`, not just `data[0]`. This test
+    /// builds a synthetic cmsg buffer in native byte order and verifies
+    /// the function extracts the correct TTL on both endiannesses.
     #[cfg(all(feature = "std", target_os = "linux"))]
     #[test]
     fn parse_ttl_cmsg_reads_full_int_not_first_byte() {

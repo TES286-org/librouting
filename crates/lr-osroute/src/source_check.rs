@@ -771,8 +771,8 @@ mod imp {
 
         /// A truncated NLMSG_ERROR (16-19 bytes) reaches the errno
         /// read; the parser must report `Unavailable`, not panic on
-        /// the `resp[16..20]` slice. Before the fix the 16-byte
-        /// header guard was the only one.
+        /// the `resp[16..20]` slice. The header guard must check the
+        /// full error header, not just 16 bytes.
         #[test]
         fn short_error_reply_is_unavailable_not_a_panic() {
             for len in 16..20 {

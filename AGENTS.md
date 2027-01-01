@@ -129,6 +129,22 @@ These are the ones an agent gets wrong most often. The full list is in
   test glyphs as escapes (`\u{...}`). A PR that adds a non-ASCII line
   gets an advisory review comment, not a failed check.
 - **No `println!` or `dbg!`** in committed code - use `tracing`.
+- **Comments and scripts state current behaviour.** No `Root cause`,
+  `History`, `before the fix`, `pre-fix`, `used to` or old-bug
+  narrative in comments, tests, scripts, templates or generated
+  headers; a regression test states the invariant it protects. No
+  parenthetical asides or filler - rewrite or delete them (keep RFC
+  citations, first-use expansions, API contracts, examples and code
+  pointers). See [`CONTRIBUTING.md`](CONTRIBUTING.md) and
+  [`docs/STYLE.md`](docs/STYLE.md).
+- **No tracking identifiers in text or output.** No issue or PR
+  numbers, task codes, phase labels or audit tags in comments, docs,
+  templates or user-visible strings; RFC section citations and stable
+  design references stay.
+- **Rewrap touched blocks.** Editing a sentence means rewrapping the
+  whole touched paragraph or comment block to the width it already
+  uses; leave no orphan words or over-width lines. ASCII-only, no
+  trailing whitespace.
 - **When a location has several valid implementations, choose the
   fastest.** The filter DSL bytecode VM, RIB selection and the codec
   decode loops are the hot paths. Benchmarks are criterion benches in
@@ -136,6 +152,10 @@ These are the ones an agent gets wrong most often. The full list is in
 - **A new wire codec needs a fuzz target or proptest strategy.**
 - **Documents follow [`docs/STYLE.md`](docs/STYLE.md).** No version
   stamps, dates, commit hashes or counts in prose.
+- **Sync generated documentation.** FFI doc comment changes require
+  `cargo build -p lr-ffi` and syncing the copied comments in
+  `include/librouting.hpp` and the binding docs; see
+  [`docs/ffi_design.md`](docs/ffi_design.md).
 
 ## 5. Environment recovery
 

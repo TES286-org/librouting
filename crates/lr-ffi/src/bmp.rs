@@ -78,8 +78,7 @@ unsafe fn borrow_message(m: lr_bmp_message_t) -> Option<&'static BmpMessage> {
 // [`crate::bmp_constants`] as the single definition - this module
 // re-uses them from there. A second definition here (enum-cast or
 // cross-crate values) makes cbindgen's header emission
-// order-dependent and previously dropped the whole set from
-// `lr_ffi.h`.
+// order-dependent and can drop the whole set from `lr_ffi.h`.
 pub use crate::bmp_constants::LR_BMP_VERSION;
 pub use crate::bmp_constants::{
     LR_BMP_MSG_INITIATION, LR_BMP_MSG_PEER_DOWN, LR_BMP_MSG_PEER_UP, LR_BMP_MSG_ROUTE_MIRRORING,

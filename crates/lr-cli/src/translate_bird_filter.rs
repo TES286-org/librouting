@@ -29,7 +29,7 @@
 //!   compared against `"valid"` / `"not-found"` / `"invalid"`.
 //! * `define NAME = value;` is BIRD's constant machinery - lr has
 //!   none, so constants are substituted textually before translation.
-//! * `function name(int a, ...) { ... }` - lr's user functions (D3.1)
+//! * `function name(int a, ...) { ... }` - lr's user functions
 //!   take untyped parameters, so parameter types are stripped.
 //! * A BIRD prefix set (`'[' fprefix_set ']'`, a `T_PREFIX_SET`
 //!   constant) reads its item semantics from the `fprefix` grammar:
@@ -277,7 +277,7 @@ const TYPE_WORDS: &[&str] = &[
     "mac",
 ];
 
-/// BIRD route attributes (and friends) with no faithful lr meaning -
+/// BIRD route attributes and similar words with no faithful lr meaning -
 /// any occurrence marks the filter unfaithful. `proto` is listed for
 /// a different reason: BIRD's `proto` is the protocol *instance*
 /// name while lr's `proto` is the protocol *type*, so a comparison
@@ -1061,8 +1061,8 @@ fn with_leading_space(body: &str, toks: &[Token], idx: usize, replacement: &str)
 /// section `switch_body`) spells an arm as `switch_items ':' cmds_scoped`
 /// and the default arm as `ELSECOL cmds_scoped` (where `ELSECOL` is
 /// the lexer's `else:` token); lr DSL spells them `pat => stmt` and
-/// `default => stmt` (commit `f1fc747`'s D14.1 audit trail). The
-/// shape diverges in three places the regular token-rewriting pass
+/// `default => stmt`. The shape diverges in three places the regular
+/// token-rewriting pass
 /// cannot handle:
 ///
 /// 1. The arm separator `:` (at the top of the case body, depth 1)
@@ -1583,7 +1583,7 @@ fn assignment_position(toks: &[Token], idx: usize, kind: BodyKind) -> bool {
     match &toks[idx - 2].tok {
         // The lvalue opens the statement: after the previous `;`,
         // after an enclosing `{`, after a closing `}`, or after
-        // BIRD's case-arm `:` (which opens the arm's command list).
+        // BIRD's case-arm `:`, which opens the arm's command list.
         Tok::Sym(s) => matches!(s.as_str(), ";" | "{" | "}" | ":"),
         // `if cond then cmd`, `... then cmd else cmd` and
         // `for var in term do cmd` carry single-statement bodies
@@ -1636,14 +1636,14 @@ impl Tok {
 
 /// Collect every variable reference the parsed filter makes that no
 /// `let` or function parameter introduced. lr's compiler does not
-/// check variable names (they resolve at eval time), so a leftover
-/// BIRD constant or attribute word would only surface as a per-route
-/// evaluation error - fail the translation instead.
+/// check variable names because they resolve at eval time, so a
+/// leftover BIRD constant or attribute word would only surface as a
+/// per-route evaluation error - fail the translation instead.
 fn verify_vars(filter: &Filter) -> Vec<String> {
     let mut unknown: Vec<String> = Vec::new();
     let mut scope: Vec<String> = Vec::new();
     for f in &filter.functions {
-        // Each function is a fresh scope frame (D3.1): its parameters
+        // Each function is a fresh scope frame: its parameters
         // and lets never leak into the next function or the body.
         let base = scope.len();
         scope.extend(f.params.iter().cloned());

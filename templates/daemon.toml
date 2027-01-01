@@ -79,7 +79,7 @@ hold_time = 90
 #                never affected - RFC 8212 scopes to EBGP sessions.
 # ebgp_policy = "rfc8212"
 
-# FRR `bgp enforce-first-as` (W2.2): when on, an eBGP UPDATE whose
+# FRR `bgp enforce-first-as`: when on, an eBGP UPDATE whose
 # leftmost AS_PATH sequence segment's first AS is not the peer's AS
 # is rejected before Adj-RIB-In. Off by default - matches FRR
 # `no bgp enforce-first-as` and the RFC 4271 section 6.3 "MAY reject" latitude.
@@ -87,7 +87,7 @@ hold_time = 90
 # CLI: --enforce-first-as / --no-enforce-first-as
 # enforce_first_as = false
 
-# FRR `bgp bestpath compare-routerid` (W2.2): when on (the default), the
+# FRR `bgp bestpath compare-routerid`: when on (the default), the
 # best-path tiebreaker is the lowest BGP IDENTIFIER (RFC 5004
 # deterministic mode). When off, the oldest-received route wins
 # (FRR's default). CLI: --bestpath-compare-routerid /
@@ -116,7 +116,7 @@ hold_time = 90
 # compare_igp_metric = true
 # prefer_next_hop_self = true
 
-# FRR `bgp default ipv4-unicast` (W2.1): when on (the default - matches
+# FRR `bgp default ipv4-unicast`: when on (the default - matches
 # FRR and BIRD's MP-BGP capability requirement), IPv4 unicast is
 # implicitly active for every BGP peer even when its `mp_families`
 # does not list it. When off, IPv4 unicast must be added explicitly to
@@ -126,7 +126,7 @@ hold_time = 90
 # CLI: --default-ipv4-unicast / --no-default-ipv4-unicast
 # default_ipv4_unicast = true
 
-# FRR `bgp allow-local-as [N]` / BIRD `allow local as` (W2.3): admit
+# FRR `bgp allow-local-as [N]` / BIRD `allow local as`: admit
 # a route whose AS_PATH contains the local AS up to N times. `0` (the
 # default) rejects any occurrence (RFC 4271 section 9.1.2.15 AS_PATH loop
 # check). `N > 0` admits up to N occurrences (FRR `allowas-in N`,
@@ -136,7 +136,7 @@ hold_time = 90
 # CLI: --allow-local-as [N] / --allowas-any
 # allow_local_as = 0
 
-# FRR `bgp soft-reconfiguration inbound` (W2.4): retain the pre-policy
+# FRR `bgp soft-reconfiguration inbound`: retain the pre-policy
 # Adj-RIB-In for every BGP peer - the raw received routes before the
 # import hook chain runs - so a policy reconfiguration can be applied
 # without re-fetching from the peer (`clear ip bgp * soft in`). Off by
@@ -325,7 +325,7 @@ networks = ["203.0.113.0/24"]
 # import, export, import_filter, export_filter.
 
 # ---------------------------------------------------------------------
-# Routing policy (W1.4): named lists + route-maps, attached per peer.
+# Routing policy: named lists + route-maps, attached per peer.
 #
 # Lists are first-match / implicit-deny, FRR-style. Route-map entries
 # apply in ascending `entry` order (ties keep file order); `permit`

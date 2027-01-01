@@ -283,11 +283,7 @@ fn peer_index_table_encodes_and_decodes() {
 fn bgp4mp_as4_subtype_numbers_match_rfc_6396() {
     // RFC 6396 section 4.4: 0=STATE_CHANGE, 1=MESSAGE, 2=ENTRY (deprecated),
     // 3=SNAPSHOT (deprecated), 4=MESSAGE_AS4, 5=STATE_CHANGE_AS4,
-    // 6=MESSAGE_LOCAL, 7=MESSAGE_AS4_LOCAL. The pre-publication Zebra
-    // numbering (BGP4MP_ENTRY=2, BGP4MP_SNAPSHOT=3, AS4 at 4/5 swapped
-    // with 2/3) is what the constants used to encode, so real AS4 dumps
-    // decoded as `Unknown` and real ENTRY records were misparsed as
-    // messages.
+    // 6=MESSAGE_LOCAL, 7=MESSAGE_AS4_LOCAL.
     assert_eq!(bgp4mp_subtype::STATE_CHANGE, 0);
     assert_eq!(bgp4mp_subtype::MESSAGE, 1);
     assert_eq!(bgp4mp_subtype::ENTRY, 2);
@@ -373,7 +369,7 @@ fn bgp4mp_unassigned_afi_is_rejected_not_guessed_as_ipv4() {
 #[test]
 fn bgp4mp_entry_subtype_2_is_unknown_not_message() {
     // RFC 6396 section 4.4 subtype 2 is the deprecated BGP4MP_ENTRY (a
-    // different body layout), NOT BGP4MP_MESSAGE_AS4 (which is 4). A record
+    // different body layout), NOT BGP4MP_MESSAGE_AS4, which is 4. A record
     // carrying subtype 2 must decode as Unknown, never as a message - this is
     // what the pre-publication numbering got wrong.
     let mut body = Vec::new();
@@ -805,7 +801,7 @@ fn rib_generic_unknown_afi_stays_unknown() {
 }
 
 // ---------------------------------------------------------------------------
-// Audit H65 batch: RFC 8050 subtype numbering, RIB_GENERIC_ADDPATH
+// RFC 8050 subtype numbering, RIB_GENERIC_ADDPATH
 // NLRI path id, BGP4MP _LOCAL subtypes, header timestamps, the
 // reduced MP_REACH form, prefix trailing-bit masking and truncation
 // reporting.
@@ -828,7 +824,7 @@ fn tdv2_subtype_values_match_the_registries() {
 fn geo_peer_table_subtype_7_is_unknown() {
     // RFC 6397 section 4.1 peer entries carry geo coordinates this crate
     // does not model - the record must stay opaque, not misparse as
-    // an add-path RIB table (the old numbering's collision).
+    // an add-path RIB table.
     let mut wire = mrt_header(tdv2_subtype::GEO_PEER_TABLE, 8).to_vec();
     wire.extend_from_slice(&[0x02, 0x02, 0x02, 0x02, 0, 0, 0, 0]);
     let records = reader_drain(&wire);
@@ -913,7 +909,7 @@ fn bgp4mp_et_timestamp_micros_surface() {
 fn mp_reach_reduced_rfc_6396_form_interprets() {
     // RFC 6396 section 4.3.4: inside a RIB entry the MP_REACH_NLRI value is
     // `next_hop_length + next hop` - AFI/SAFI/Reserved omitted. This
-    // is the form conformant dumps (and this crate's encoder) write.
+    // is the form conformant dumps and this crate's encoder write.
     let mut attrs = Vec::new();
     attrs.extend_from_slice(&[0x80, 0x0e, 17]); // flags, type 14, len 17
     attrs.push(16); // next-hop length
@@ -1107,7 +1103,7 @@ fn parse_file_reports_trailing_truncation() {
 fn rib_table_over_sixtyfour_kib_total_attributes_encodes() {
     // The record length is a 32-bit field and each entry has its own
     // 16-bit Attribute Length: a 90 KiB aggregate across 300 entries
-    // is legal and must encode (the old sum-bound rejected it).
+    // is legal and must encode.
     let entries: Vec<RibEntry> = (0..300)
         .map(|i| RibEntry {
             peer_index: i as u16,
@@ -1155,10 +1151,7 @@ fn rib_table_prefix_longer_than_the_family_errors() {
     // The prefix-length octet names a bit count within the address
     // family; the reader rejects a v4 length above 32 (RFC 6396
     // section 4.3.2 carries no wider form). The writer must not emit a
-    // record its own parser - and no reference reader - accepts:
-    // a /33 would previously encode as length 33 plus the four
-    // address octets, with put_prefix clamping the octet count
-    // but still writing the impossible length.
+    // record its own parser - and no reference reader - accepts.
     let table = RibTable {
         sequence: 0,
         prefix: Prefix::new_v4([198, 51, 100, 0], 33),

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Multi-collector full-table feed (issue #101 "Benchmark Based on Real
-# Data"): one source daemon per RIPE RIS collector dump, each speaking
+# Multi-collector full-table feed: one source daemon per RIPE RIS
+# collector dump, each speaking
 # from its own ASN, all advertising into a single target daemon. The
 # target then holds the multi-peer table a real transit router sees -
 # the same prefixes from several vantage points, with per-AS paths -

@@ -12,7 +12,7 @@
 # interface (NEXTHOP_OIFS) when the session registers, exactly like
 # the Babel and OSPFv3 runtimes do, and the FIB row carries the
 # session's link. Without the pin, the route below would egress the
-# decoy link: the pre-fix behaviour this lab guards against.
+# decoy link: the failure this lab guards against.
 #
 # Topology (Linux netns form; the lab needs IPv6 scope-id semantics,
 # so it runs only on Linux):

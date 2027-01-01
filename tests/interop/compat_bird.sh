@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BIRD interop test for the compat surface (W5.4): lr-daemon runs a
+# BIRD interop test for the compat surface: lr-daemon runs a
 # BIRD 2 configuration file NATIVELY (`lr-daemon --config bird.conf`)
 # and exchanges real BGP with an actual BIRD 2 instance.
 #

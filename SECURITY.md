@@ -8,8 +8,7 @@ The latest minor is the only supported branch; older minors are not. If
 you run an older build, move to the latest tag.
 
 The workspace version is `[workspace.package] version` in
-[`Cargo.toml`](Cargo.toml) - check that file for what "latest" means
-today.
+[`Cargo.toml`](Cargo.toml) - that file is the source of truth.
 
 ## Reporting a vulnerability
 
@@ -26,8 +25,9 @@ Mail **<security@tes286.top>** with:
 4. Anything you already tried as a mitigation.
 
 You should get an acknowledgement within 72 hours. If you do not, open a
-public issue that discloses nothing about the vulnerability - just that
-the mailbox has not acknowledged a report - so the maintainers see it.
+public issue that discloses nothing about the vulnerability beyond the
+fact that the mailbox has not acknowledged a report - so the maintainers
+see it.
 
 ## Coordinated disclosure
 

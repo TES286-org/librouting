@@ -162,7 +162,7 @@ pub(crate) struct PeerSpec {
     pub graceful_shutdown: Option<bool>,
     /// RFC 4456 section 3 route-reflector client flag (per-peer). When
     /// `Some(true)` this peer is treated as an RR client: the local speaker
-    /// reflects routes between RR clients (and from non-clients to clients),
+    /// reflects routes between RR clients and from non-clients to clients,
     /// stamping ORIGINATOR_ID + CLUSTER_LIST on reflected UPDATEs. `None` (the
     /// default) inherits `false`. The local speaker needs
     /// [`DaemonConfig::route_reflector_cluster_id`] (or a non-zero default
@@ -730,7 +730,7 @@ pub(crate) struct FilterSpec {
 ///
 /// The daemon prepends every shared function's source to each filter
 /// body before compilation, so a function declared here is callable
-/// from any filter (and from any other shared function). This is the
+/// from any filter and from any other shared function. This is the
 /// BIRD top-level `function` analogue; the per-filter `function`
 /// declaration stays available for filter-private helpers.
 ///
@@ -909,7 +909,7 @@ pub(crate) struct AggregateSpec {
 /// route-map is applied at origination, not at export. The route-map
 /// can set LOCAL_PREF / MED / AS_PATH-prepend / communities / next-hop
 /// on the locally originated route, and the modified attributes
-/// enter the Loc-RIB (and from there every Adj-RIB-Out) once - the
+/// enter the Loc-RIB and from there every Adj-RIB-Out, once - the
 /// per-session export policy is unchanged. FRR evaluates the
 /// route-map each time the network is (re-)originated; lr evaluates
 /// it once at startup and on SIGHUP reload (re-origination walks the
@@ -1105,8 +1105,8 @@ pub(crate) struct DaemonConfig {
     /// Locally originated networks.
     pub networks: Vec<String>,
     /// Path to an MRT TABLE_DUMP_V2 RIB dump whose routes the daemon
-    /// installs into the Loc-RIB at startup (issue #101 "Benchmark
-    /// Based on Real Data" feed path). Each `(prefix, entry)` in the
+    /// installs into the Loc-RIB at startup. Each `(prefix, entry)` in
+    /// the
     /// dump becomes one `Route` installed through `LocRib::install`,
     /// preserving the dump's path attributes; the daemon's existing
     /// BGP export path advertises them to peers as if learned from a
@@ -1511,7 +1511,7 @@ pub(crate) struct DaemonConfig {
     /// `--exchange-plane-key`). HMAC-SHA256 (design section 8 prototype
     /// trust); the key-id intersection with the peer's advertisement
     /// decides activation, and every negotiated key id stays valid
-    /// while rotating (new key id added before the old one removed).
+    /// while rotating: new key id added before the old one removed.
     pub exchange_plane_keys: Vec<String>,
     /// RFC 9234 section 3.1 policy role the local speaker claims for every
     /// exchange-plane session (`[bgp] exchange_plane_policy_role` /
@@ -2738,7 +2738,7 @@ impl DaemonConfig {
         // kernel-assigned ephemeral port, so the daemon would listen
         // where no peer ever dials - a silent no-peers configuration
         // that no valid deployment wants. Babel: RFC 8966 section B.1 port
-        // 6696 (the old 6697 was never a default); LDP: RFC 5036
+        // 6696; LDP: RFC 5036
         // section 4.2 port 646.
         if self.babel_port == 0 {
             return Err("bad babel port 0 (a zero port binds an ephemeral port no peer dials; RFC 8966 section B.1 uses 6696)".to_string());
@@ -3093,13 +3093,10 @@ impl DaemonConfig {
     }
 
     /// Validate the `mp_families` name lists: the router-wide list and
-    /// every peer's. An unknown family name used to reach the session
-    /// builder, which logged a warning per session and advertised the
-    /// families that did parse - a typo'd `ipv4-unicst` silently
-    /// narrowed the advertisement set (and the import side) with the
-    /// evidence buried in the startup log. The check names the
-    /// recognised values and runs on every load path (startup,
-    /// reload, `config check`), so the typo surfaces at the source.
+    /// every peer's. The check names the recognised values and runs on
+    /// every load path (startup, reload, `config check`), so a typo
+    /// such as `ipv4-unicst` surfaces at the source instead of silently
+    /// narrowing the advertisement and import sets.
     /// Only the BGP engine reads the lists; the other engines ignore
     /// the BGP keys, so a single-protocol config carrying leftover
     /// BGP keys is not refused here.
@@ -3136,14 +3133,13 @@ impl DaemonConfig {
 
     /// Validate the locally originated network lists: every `networks`
     /// entry must parse as a prefix and every `labeled_networks` entry
-    /// as a `<prefix> <labels>` pair. The origination loop used to
-    /// answer a bad entry with one `log_error!` line and run on
-    /// without the route - a typo'd prefix silently shaped the
+    /// as a `<prefix> <labels>` pair. A bad entry must be a config
+    /// error: logging it and continuing would silently shape the
     /// daemon's advertisement set (and, for a labelled entry, its LSP
     /// tail). The parse here is the same one the origination loop
-    /// runs, so the two surfaces cannot disagree on what a valid
-    /// entry is. Skipped for the engines that ignore the BGP keys
-    /// (see [`Self::finalize_mp_families`]).
+    /// runs, so the two surfaces cannot disagree on what a valid entry
+    /// is. Skipped for the engines that ignore the BGP keys (see
+    /// [`Self::finalize_mp_families`]).
     fn finalize_networks(&mut self) -> Result<(), String> {
         if !self.runs_protocol("bgp") {
             return Ok(());
@@ -4423,7 +4419,7 @@ fn merge_spec(over: &mut PeerSpec, base: &PeerSpec) {
         &mut over.exchange_plane_policy_role,
         &base.exchange_plane_policy_role,
     );
-    // The capability block (issue #101): every per-peer capability
+    // The capability block: every per-peer capability
     // override inherits from the template the same way the
     // transport/policy fields above do - a template carrying
     // capability knobs is the point of naming it.
@@ -5016,10 +5012,10 @@ fn parse_orf_prefix_entries(
 /// both basic (`"..."`) and literal (`'...'`) string forms so a `#`
 /// inside a quoted value is preserved (e.g. `md5_key = "a#b"` keeps
 /// its hash, and `program = '.roas[] | "x#y";'` keeps the `#` inside
-/// the inner string). TOML section "Comments" allows a comment after any
-/// value; the subset parser previously accepted whole-line comments
-/// only, which made `templates/daemon.toml` itself (e.g.
-/// `entry = 20      # everything else stays internal`) unparseable.
+/// the inner string). TOML section "Comments" allows a comment after
+/// any value; the subset parser accepts both whole-line and inline
+/// comments, so `templates/daemon.toml` (e.g.
+/// `entry = 20      # everything else stays internal`) parses.
 fn strip_inline_comment(line: &str) -> &str {
     // Tracks the quote char currently open (`"` or `'`), or `None`
     // when not inside any string. A literal string (`'...'`) does
@@ -5585,10 +5581,10 @@ pub(crate) fn apply_config_key(
         }
         "bgp.bfd_min_tx_ms" => {
             let ms: u32 = parse_num_line("bgp.bfd_min_tx_ms", value, lineno)?;
-            // RFC 5880 section 4.1 encodes the interval as u32 microseconds,
-            // so a millisecond value above ~4_294_967 cannot reach the
-            // wire. Reject it at the source - the alternative used to
-            // be a silent wrap that scheduled a transmit storm.
+            // RFC 5880 section 4.1 encodes the interval as u32
+            // microseconds, so a millisecond value above ~4_294_967
+            // cannot reach the wire. Reject it at the source instead
+            // of wrapping and scheduling a transmit storm.
             check_bfd_interval_ms("bgp.bfd_min_tx_ms", ms, lineno)?;
             cfg.bfd_min_tx_ms = ms;
         }
@@ -5750,7 +5746,7 @@ pub(crate) fn apply_config_key(
         "group" => cfg.group = Some(value.to_string()),
         "api_socket" => cfg.api_socket = Some(value.to_string()),
         "metrics_addr" => cfg.metrics_addr = Some(value.to_string()),
-        // The startup MRT feed (issue #101's real-data bench path) -
+        // The startup MRT feed -
         // the same two keys the `--mrt-feed` / `--mrt-feed-cap` flags
         // carry, so a file-driven deployment can express the feed
         // without the CLI. Like every overlapping key, a file that
@@ -8649,7 +8645,7 @@ fn parse_args_from(args: &[String]) -> Result<DaemonConfig, ExitCode> {
             // RFC 2328 Appendix B `RxmtInterval` (BIRD `rxmtint`, FRR
             // `retransmit-interval`). Whole seconds; the daemon multiplies
             // by 1_000 at session-build time. A 0 s value is rejected
-            // (it would busy-spin the retransmit poll loop) and a
+            // because it would busy-spin the retransmit poll loop, and a
             // value that does not parse is a typo and fails the parse
             // like every other flag.
             "--ospf-rxmt-interval" | "--ospf-retransmit-interval" if i + 1 < args.len() => {

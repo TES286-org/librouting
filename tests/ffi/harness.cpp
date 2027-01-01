@@ -38,7 +38,7 @@ int main() {
     check(v != 0, "abi_version > 0");
     check(v == LR_ABI_VERSION, "header LR_ABI_VERSION matches the library");
 
-    // D5.4 encoder surface (stateless - before the router lifecycle).
+    // Encoder surface (stateless - before the router lifecycle).
     {
         auto ka = encode_keepalive();
         check(lr_bytes_len(ka.get()) == 19, "encode_keepalive is 19 bytes");
@@ -205,7 +205,7 @@ int main() {
     }
     check(threw, "set_local_address rejects 3-byte address");
 
-    // D5.5 event polling through the RAII surface.
+    // Event polling through the RAII surface.
     {
         originate_v4(r, {203, 0, 113, 0}, 24);
         originate_v4(r, {198, 51, 100, 0}, 24);
@@ -255,8 +255,8 @@ int main() {
         check(rc == 0, "originate_v4");
     }
 
-    // IPv6 origination + the withdraw lifecycle (ROADMAP-v3 D5.6/D5.7),
-    // through the RAII helper surface.
+    // IPv6 origination + the withdraw lifecycle through the RAII helper
+    // surface.
     {
         const std::array<std::uint8_t, 16> v6 = {0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
                                                  0, 0, 0, 0, 0, 0, 0, 0};
@@ -293,7 +293,7 @@ int main() {
     }
     check(err_threw, "feed_input on unknown handle throws");
 
-    // ---- OSPF/OSPFv3/Babel session RAII wrappers (ROADMAP-v3 D5.1):
+    // ---- OSPF/OSPFv3/Babel session RAII wrappers:
     // defaults, the ext knob set, the rejection matrix via exceptions. ----
     {
         auto oh = add_ospf_session(r, 0x0a000001u, 0);
@@ -348,7 +348,7 @@ int main() {
         check(bh4 != 0, "add_babel_session (RAII) v4");
     }
 
-    // ---- Policy objects RAII wrapper (ROADMAP-v3 D5.3): route
+    // ---- Policy objects RAII wrapper: route
     // handle, prefix-list, resolver + route-map - the FRR flow. ----
     {
         auto rt = make_route_v4({203, 0, 113, 0}, 24, Protocol::Bgp);
@@ -434,7 +434,7 @@ int main() {
         check(threw, "unknown match kind throws (RAII)");
     }
 
-    // ---- Filter DSL RAII wrapper (ROADMAP-v3 D5.2): compile,
+    // ---- Filter DSL RAII wrapper: compile,
     // accept/reject + reason, ROA override through the callback
     // table, parse-error throwing. ----
     {
@@ -474,8 +474,8 @@ int main() {
               "callback table overrides roa.state (RAII)");
     }
 
-    // ---- ROA store RAII wrapper (RFC 6482 / RFC 6811 / RFC 8210;
-    // ROADMAP-v3 D2.3): static layer replace, RTR delta batch, the
+    // ---- ROA store RAII wrapper (RFC 6482 / RFC 6811 / RFC 8210):
+    // static layer replace, RTR delta batch, the
     // three RFC 6811 section 2 outcomes. ----
     {
         auto store = make_roa_store();
@@ -584,7 +584,7 @@ int main() {
         // RAII cleanup runs when each BgpMessage leaves scope.
     }
 
-    // ===== MP-BGP typed readers (RFC 4760) - issue #92 =====
+    // ===== MP-BGP typed readers (RFC 4760) =====
     //
     // The C ABI has no `lr_bgp_encode_update_mp_reach_v6` helper, so the
     // MP_REACH/MP_UNREACH UPDATEs are exercised from a hard-coded byte
@@ -693,7 +693,7 @@ int main() {
         check(update_mp_unreach_nlri_count(um) == 0, "MP_UNREACH nlri_count = 0 absent");
     }
 
-    // ===== Structured inspection surface (issue #92) =====
+    // ===== Structured inspection surface =====
     {
         auto r = make_router();
 
@@ -753,7 +753,7 @@ int main() {
         check(gr_events.empty(), "drain_ospf_grace_events: empty on fresh router");
     }
 
-    // ---- RouterInstance session-state + Babel runtime (issue #92) ----
+    // ---- RouterInstance session-state + Babel runtime ----
     {
         auto r = make_router();
 
@@ -1564,7 +1564,7 @@ int main() {
                   "v3 redistribute rejects link-local FA");
         }
 
-        // ---- OspfAreaType value-type wrapper (issue #92) ----
+        // ---- OspfAreaType value-type wrapper ----
         {
             // Constructors round-trip through readers.
             auto normal = OspfAreaType::normal();
@@ -1729,7 +1729,7 @@ int main() {
             }
         }
 
-        // ---- Simple router-wide readers (issue #92) ----
+        // ---- Simple router-wide readers ----
         // Round-trip the readers against their setters.
         {
             auto r = make_router();
@@ -1755,7 +1755,7 @@ int main() {
             check(!roa_validate_enabled(r), "set_roa_validate(0) -> false");
         }
 
-        // ---- Seg6Route / Seg6LocalRoute / Seg6Netlink (issue #92) ----
+        // ---- Seg6Route / Seg6LocalRoute / Seg6Netlink ----
         // Build a SID and an SRH for the route constructors.
         std::array<std::uint8_t, 16> sid_octets = {
             0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
@@ -2338,7 +2338,7 @@ int main() {
         check(!babel_feasible(1, 100, 1, 100), "babel_feasible equal -> false");
     }
 
-    // ----- Attributes container + apply_set_checked (issue #92). -----
+    // ----- Attributes container + apply_set_checked. -----
     // Mirrors crates/lr-ffi/src/attributes.rs and policy_chain.rs
     // (and bindings/lr-python/tests/test_attributes.py /
     // bindings/lr-go/attributes_test.go). The C++ surface exercises
@@ -2404,7 +2404,7 @@ int main() {
         check(!a.remove(5), "Attributes::remove(5) returns false (absent)");
     }
 
-    // ----- apply_set_checked variants (issue #92). -----
+    // ----- apply_set_checked variants. -----
     {
         auto make_route = []() {
             return make_route_v4({203, 0, 113, 0}, 24, Protocol::Bgp);
@@ -2664,7 +2664,7 @@ int main() {
     }
 
     // ---- Foundational lr-core value types + owned buffer / timer /
-    // memory conn (issue #92). Mirrors the new sections in
+    // memory conn. Mirrors the new sections in
     // include/librouting.hpp. ----
 
     // IpAddress - v4 round-trip.
@@ -3040,7 +3040,7 @@ int main() {
     }
 
     // -----------------------------------------------------------------
-    // namespace gen - auto-generated C++ RAII wrappers (issue #92).
+    // namespace gen - auto-generated C++ RAII wrappers.
     // Every handle in the C ABI gets a `XHandle = unique_ptr<OpaqueX, XDeleter>`
     // typedef + a `make_X_new(...)` factory function. These tests exercise
     // a representative sample to confirm the generated block compiles and
@@ -3087,8 +3087,8 @@ int main() {
 
         // Router - `lr_router_new` has no parent object, so the generated
         // deleter must call `lr_router_destroy`. A "no free - owned by
-        // parent" deleter (the pre-fix state) leaks the router and every
-        // session it holds.
+        // parent" deleter would leak the router and every session it
+        // holds.
         {
             auto router = make_router_new();
             check(static_cast<bool>(router), "gen::make_router_new returns non-null");

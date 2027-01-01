@@ -8,7 +8,7 @@
 # `translate::corpus_tests` unit test drives the same converter
 # functions directly and runs on every platform in `cargo test`).
 #
-# A mismatch fails with a unified diff so the regression is obvious.
+# A mismatch fails with a unified diff so the difference is obvious.
 # Run `LR_CORPUS_UPDATE=1 ./tests/interop/translate_corpus.sh` to
 # regenerate the `.expected.lr` files after an intentional converter
 # change (the unit test honours the same env var).

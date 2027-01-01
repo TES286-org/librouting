@@ -645,7 +645,7 @@ impl RouterLinkType {
 /// TOS metric:2`, per RFC 2328 section A.4.2). The base metric (always
 /// present) is the "TOS 0 metric" and is *not* included in the count.
 ///
-/// The decoder honours `tos > 0` (it skips the trailing TOS entries);
+/// The decoder honours `tos > 0` by skipping the trailing TOS entries;
 /// the encoder [`crate::spf::encode_router_lsa_body`] does not - it
 /// emits the 12-byte base only. Callers that construct a `RouterLink`
 /// for encoding must keep `tos == 0`; the field is exposed verbatim so

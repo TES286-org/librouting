@@ -1,13 +1,10 @@
 //! End-to-end coverage for the RFC 9234 section 3.1 exchange-plane policy-role
 //! knob on the daemon's CLI surface.
 //!
-//! defects.txt `crates/lr-cli/src/daemon.rs:L2245-L2248` recorded that
-//! `wire_exchange_plane` hardcoded `policy_role = Some(ROLE_UNSET)`
-//! because "lr's daemon does not configure RFC 9234 roles yet". The
-//! prior `feat(daemon-config,daemon)` commit exposed the role through
-//! the per-peer config keys plus the `--exchange-plane-policy-role`
-//! CLI flag and wired `wire_exchange_plane` to honour it; these e2e
-//! tests pin the CLI surface from outside the in-process parser.
+//! The role is configured through the per-peer config keys plus the
+//! `--exchange-plane-policy-role` CLI flag, and `wire_exchange_plane`
+//! honours it. These end-to-end tests pin the CLI surface from outside
+//! the in-process parser.
 //!
 //! These tests do not start a daemon. They exercise:
 //!   * `lr-daemon --help` - the new `--exchange-plane-policy-role R`
@@ -275,7 +272,7 @@ fn config_check_rejects_typo_peer_role() {
 /// `lr-daemon --exchange-plane-policy-role provider --local-as 64512
 /// --peer-as 64513 --router-id 10.0.0.1 --exchange-plane-key 1:secret
 /// --exchange-plane` - the CLI flag accepts a recognised role and the
-/// daemon's startup path (which calls `finalize`) tolerates it.
+/// daemon's startup path, which calls `finalize`, tolerates it.
 ///
 /// The test does not let the daemon establish (no `--peer` /
 /// `--listen`); the config check is the same load + finalize path the

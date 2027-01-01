@@ -12,10 +12,6 @@
 //! by `lr_bgp_decode_message` (`crates/lr-ffi/src/codec.rs`), so all
 //! the `lr_bgp_message_*` readers work uniformly on constructed and
 //! decoded messages.
-//!
-//! Issue #92 - gap closure: the readers existed but no constructor
-//! surface, so a C embedder could only decode-then-inspect, never
-//! build-then-encode.
 
 #![allow(unused_unsafe)]
 #![allow(dead_code)]
@@ -162,7 +158,7 @@ pub unsafe extern "C" fn lr_bgp_message_new_notification_from_code(
 
 /// Construct a KEEPALIVE message (RFC 4271 section 4.4). The unit struct
 /// has no body - returns a handle whose only useful reader is
-/// `lr_bgp_message_type` (which returns `LR_BGP_MSG_KEEPALIVE`).
+/// `lr_bgp_message_type`, which returns `LR_BGP_MSG_KEEPALIVE`.
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_new_keepalive() -> lr_bgp_message_t {
     guarded(

@@ -685,7 +685,7 @@ mod tests {
         let wire = encode_with_key_in_digest(&p, &ka);
         // The packet on the wire has the digest, not the key - verify
         // by checking that the last 16 bytes are NOT the key-padded
-        // (they should be the actual MD5 of the pre-hash packet).
+        // value; they should be the actual MD5 of the pre-hash packet.
         let key_in_digest = ka.algorithm.key_in_digest_field(&b"abc"[..]);
         let digest = &wire[wire.len() - 16..];
         assert_ne!(digest, &key_in_digest[..]);

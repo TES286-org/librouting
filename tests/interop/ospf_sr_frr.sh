@@ -70,7 +70,7 @@ done
 REPO=$(pwd)
 export REPO BIN FRRDIR MODDIR
 
-# FRR gates opaque-LSA handling (and SR) behind its opaque capability;
+# FRR gates opaque-LSA handling and SR behind its opaque capability;
 # the SRGB reservation additionally needs the kernel's MPLS support
 # (the `mpls_router` module - a host-level operation, same gate as
 # mpls_lsp.sh). Without kernel MPLS the lab still verifies adjacency

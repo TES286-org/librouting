@@ -8,7 +8,7 @@
 //!
 //! * **Constant propagation + literal folding** - a forward pass
 //!   that tracks `let`-bound constants and folds `Push; Push; Bin`
-//!   (and `Push; Not` / `Push; Neg`) sequences into a single `Push`
+//!   and `Push; Not` / `Push; Neg` sequences into a single `Push`
 //!   when the result is statically known and cannot error at
 //!   runtime. The pass also rewrites `LoadVar(name)` to `Push(v)`
 //!   when `name` is a known constant - turning a hash-map lookup
@@ -152,7 +152,7 @@ fn collect_jump_targets(code: &[Instr]) -> Vec<bool> {
 
 /// One iteration of constant propagation + literal folding. Returns
 /// the rewritten code and a flag indicating whether any change was
-/// made (so the caller can iterate to a fixed point).
+/// made, so the caller can iterate to a fixed point.
 fn pass_propagate_and_fold(code: &[Instr], spans: &[Span]) -> (Vec<Instr>, Vec<Span>, bool) {
     // Compute the set of indices that are jump targets - these
     // cannot be consumed by the fold (a jump into the middle of

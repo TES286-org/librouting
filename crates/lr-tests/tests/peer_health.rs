@@ -1,4 +1,4 @@
-//! End-to-end coverage for issue #99 - peer-level flap suppression.
+//! End-to-end coverage for peer-level flap suppression.
 //!
 //! Exercises the full integration path:
 //! 1. A `PeerHealthTable` with a `PeerHealthImportHook` installed
@@ -295,7 +295,7 @@ fn peer_health_e2e_shadow_best_path_does_not_affect_routing() {
 /// 3. The stamp-based `select_tiered` fails to depref the route (the bug).
 /// 4. The table's `tier()` for an unseen peer is L0.
 ///
-/// The router's `rank_with_dynamic_tier` (which uses the live lookup)
+/// The router's `rank_with_dynamic_tier`, which uses the live lookup,
 /// is unit-tested in `lr-router::instance::tests`.
 #[test]
 fn peer_health_e2e_dynamic_lookup_vs_stamp_based_gap() {
@@ -412,8 +412,7 @@ fn peer_health_e2e_table_reports_stale_state_after_escalation() {
         "prefix P should be stale for the escalated peer (not re-admitted during the burst on Q)"
     );
     // Q is NOT stale - it was re-admitted by the last fresh UPDATE
-    // in the burst (issue #99 section Recovery: "re-admit them on a valid
-    // UPDATE").
+    // in the burst.
     assert!(
         !table
             .lock()

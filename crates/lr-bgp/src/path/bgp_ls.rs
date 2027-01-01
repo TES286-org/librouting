@@ -68,7 +68,7 @@
 //!
 //! # Scope
 //!
-//! This is the codec half of issue #60's work breakdown. The OSPF LSDB
+//! This module is the codec half. The OSPF LSDB
 //! -> BGP-LS projection (RFC 7752 section 3 with SR-MPLS / SRv6 descriptors)
 //! lives in `lr-router::instance::lsdb_to_bgpls` and is exercised by
 //! the daemon's `--bgp-ls` flag (`crates/lr-cli/src/daemon.rs`,

@@ -9,10 +9,11 @@
 //! none of them - their sockets, threads and netlink handles are
 //! owned by the threads that spawned them.
 //!
-//! The reload paths used to leave that gap silent: an operator who
-//! edited `metrics_addr` saw a "no network changes" reload that
-//! changed nothing. This module gives each daemon's reload report the same
-//! honesty contract the protocol surfaces already follow
+//! The reload report must not hide that gap: an operator editing
+//! `metrics_addr` must see a restart-required line, not a "no network
+//! changes" reload that changed nothing. This module gives each
+//! daemon's reload report the same honesty contract the protocol
+//! surfaces already follow
 //! ([`crate::daemon_ldp::LdpStaticSurface`], the OSPF identity
 //! snapshot): the daemon snapshots the startup file's own surface at
 //! boot - a file-only parse, so a CLI flag that set a key never
@@ -53,7 +54,7 @@ impl SurfaceEngines {
 /// booted with - the comparison behind the restart-required receipt
 /// every such daemon's reload owes the block (the controller and its
 /// front-of-chain import gate are built once, at startup, so a swap
-/// under a running daemon would leave the old gate guarding the
+/// under a running daemon would leave the existing gate guarding the
 /// imports while a new controller accepted `shutdown drain` commands).
 /// Daemons without a drain controller (the BMP collector) never
 /// compare one.

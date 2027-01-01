@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Redistribution interop: lr-daemon `[[redistribute]]` (ROADMAP-v3 D4.1)
+# Redistribution interop: lr-daemon `[[redistribute]]`
 # bridging BGP and OSPF inside one router, with BIRD 2 playing both
 # sides - the BGP peer that injects routes and the OSPF neighbor that
-# must receive them back as AS-external LSAs (and vice versa).
+# must receive them back as AS-external LSAs and vice versa.
 #
 #   netns r1: lr-daemon (multi-protocol bgp,ospf, AS64512, rid 1.1.1.1)
 #             veth0: 10.99.1.1/24

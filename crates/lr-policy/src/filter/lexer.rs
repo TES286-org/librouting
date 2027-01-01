@@ -507,7 +507,7 @@ impl<'a> Lexer<'a> {
                     // decimal digits terminated by a non-hex /
                     // non-address char (`,`, `]`, `;`, ...), treat
                     // this as a community pair - stop here.
-                    // `64512:*` (D3.4 wildcard pattern) is a pair
+                    // `64512:*` (wildcard pattern) is a pair
                     // too - the value component is the `*`.
                     if self.src.get(self.pos + 1) == Some(&b'*') {
                         break;
@@ -893,13 +893,11 @@ mod tests {
         }
     }
 
-    /// Regression: every hextet of an IPv6 address can be purely
-    /// decimal. The community-pair break heuristic used to fire at
-    /// the first `:` for these inputs (because the segment after
-    /// `:` was all decimal digits), mis-lexing `2001:1::1` as
-    /// `Int(2001) Colon Ip(1::1)`. The structured peek tries the
-    /// full run as an IPv6 address first, so any run that parses as
-    /// one wins over the community fallback.
+    /// Every hextet of an IPv6 address can be purely decimal. The
+    /// community-pair break heuristic must not fire at the first `:`
+    /// for these inputs (the segment after `:` was all decimal digits);
+    /// the structured peek tries the full run as an IPv6 address first,
+    /// so any run that parses as one wins over the community fallback.
     #[test]
     fn ipv6_with_decimal_hextets_is_one_ip_token() {
         for src in [
@@ -1023,11 +1021,10 @@ mod tests {
         );
     }
 
-    /// Regression: an IPv6 literal whose FIRST hextet starts with a
-    /// letter used to lex as `Ident` + `Colon` + ... - the letter path
-    /// dispatched on the first byte before any address parse ran.
-    /// The structured peek now runs on the letter path too, so the
-    /// whole address/prefix is one token. The user-reported shape is
+    /// An IPv6 literal whose FIRST hextet starts with a letter must lex
+    /// as one address/prefix token: the letter path must run the
+    /// structured peek too rather than dispatching on the first byte
+    /// before any address parse runs. The shape is
     /// `fd00:1234:56ab::/48{48,128}`.
     #[test]
     fn ipv6_with_letter_first_hextet_is_one_token() {

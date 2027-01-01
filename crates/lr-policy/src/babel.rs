@@ -143,7 +143,7 @@ pub fn has_metric(route: &Route) -> bool {
 /// layout is a fixed 4-byte big-endian `u32` holding the 16-bit
 /// seqno zero-extended). Cheaper than any `bgp_*` accessor that
 /// decodes a multi-byte TLV stream, but more expensive than
-/// [`metric`] (which reads a struct field, no lookup). The same
+/// [`metric`], which reads a struct field with no lookup. The same
 /// shape as [`crate::ospf::metric2`] (which reads a different
 /// private tag).
 pub fn seqno(route: &Route) -> Option<u16> {
@@ -205,7 +205,7 @@ pub fn has_seqno(route: &Route) -> bool {
 /// [`Route::attributes`] - no allocation, no codec (the value
 /// layout is a fixed 8-byte big-endian `u64`). Cheaper than any
 /// `bgp_*` accessor that decodes a multi-byte TLV stream, the
-/// same shape as [`seqno`] (which reads a 4-byte tag) and more
+/// same shape as [`seqno`], which reads a 4-byte tag, and more
 /// expensive than [`metric`] (which reads a struct field, no
 /// lookup). The DSL exposes the 64-bit value as an `Int` (i64);
 /// a value with the high bit set reads as a negative i64 but

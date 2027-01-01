@@ -751,9 +751,9 @@ fn gr_status_test_neighbor_v3(deadline_ms: u64) -> Neighbor {
 }
 
 /// `refresh_gr_status` reports the *remaining* grace for each
-/// helper, not the configured period. The pre-fix shape printed
-/// `n.helper.last_period_secs()` - the advertised period - so a
-/// helper that started at daemon t=0 with a 60 s grace period read
+/// helper, not the configured period. Printing
+/// `n.helper.last_period_secs()` (the advertised period) would leave a
+/// helper that started at daemon t=0 with a 60 s grace period reading
 /// "60s grace left" forever, even when only 1 s remained.
 #[test]
 fn refresh_gr_status_reports_remaining_grace_for_helpers() {
@@ -856,8 +856,8 @@ fn refresh_gr_status_omits_inactive_helpers_v3() {
 }
 
 // ---------------------------------------------------------------------
-// Configuration reload - the interface set as units (issue #101, the
-// v3 mirror). Planner-level tests: the pure diff surface (retunes,
+// Configuration reload - the interface set as units (the v3 mirror).
+// Planner-level tests: the pure diff surface (retunes,
 // removals, rejection, the RFC 7166 auth swap, the restart-required
 // report, the chaining contract). The kernel-touching paths (the Add
 // op binds an OSPFv3 raw socket) are covered by the netns integration
@@ -1052,10 +1052,10 @@ fn reload_plan_v3_swaps_the_auth_strategy_in_place() {
 /// Daemon-wide identity surfaces (router-id, SRv6 locators, extended
 /// mode, area types, GR role) are reported as requiring a restart.
 /// A crypto-to-crypto trailer swap carries the runtime sequence state
-/// across (RFC 7166 section 4.6: the replay records are keyed by neighbour
-/// and packet type, not by the Security Association). The pre-fix
-/// swap replaced the whole instance, restarting the counter at zero -
-/// every peer kept its records and discarded the session's next
+/// across (RFC 7166 section 4.6: the replay records are keyed by
+/// neighbour and packet type, not by the Security Association).
+/// Rebuilding the whole instance would restart the counter at zero -
+/// every peer keeps its records and discards the session's next
 /// packets.
 #[test]
 fn reload_auth_swap_v3_carries_the_sequence_state() {

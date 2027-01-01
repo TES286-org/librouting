@@ -332,7 +332,7 @@ func TestRfc8212(t *testing.T) {
 	if err := r.SetEbgpRequiresPolicy(false); err != nil {
 		t.Fatalf("SetEbgpRequiresPolicy(false): %v", err)
 	}
-	// FRR `bgp enforce-first-as` (W2.2): the router-wide toggle is
+	// FRR `bgp enforce-first-as`: the router-wide toggle is
 	// callable from Go and round-trips through the C ABI.
 	if err := r.SetEnforceFirstAs(true); err != nil {
 		t.Fatalf("SetEnforceFirstAs(true): %v", err)
@@ -340,7 +340,7 @@ func TestRfc8212(t *testing.T) {
 	if err := r.SetEnforceFirstAs(false); err != nil {
 		t.Fatalf("SetEnforceFirstAs(false): %v", err)
 	}
-	// FRR `bgp default ipv4-unicast` (W2.1): the per-session toggle
+	// FRR `bgp default ipv4-unicast`: the per-session toggle
 	// is callable from Go and round-trips through the C ABI. Unknown
 	// handles fail closed.
 	if err := r.SetDefaultIPv4Unicast(h, false); err != nil {
@@ -352,7 +352,7 @@ func TestRfc8212(t *testing.T) {
 	if err := r.SetDefaultIPv4Unicast(9999, true); err == nil {
 		t.Fatalf("SetDefaultIPv4Unicast on unknown session must error")
 	}
-	// FRR `neighbor X allowas-in N` / BIRD `allow local as` (W2.3):
+	// FRR `neighbor X allowas-in N` / BIRD `allow local as`:
 	// the per-session tolerance is callable from Go and round-trips
 	// through the C ABI. Unknown handles fail closed.
 	if err := r.SetLocalAsTolerance(h, 1); err != nil {
@@ -367,7 +367,7 @@ func TestRfc8212(t *testing.T) {
 	if err := r.SetLocalAsTolerance(9999, 1); err == nil {
 		t.Fatalf("SetLocalAsTolerance on unknown session must error")
 	}
-	// FRR `neighbor X soft-reconfiguration inbound` (W2.4): the
+	// FRR `neighbor X soft-reconfiguration inbound`: the
 	// per-session toggle + the soft reconfiguration op are callable
 	// from Go and round-trip through the C ABI.
 	if err := r.SetSoftReconfigInbound(h, true); err != nil {
@@ -418,7 +418,7 @@ func TestRfc8212(t *testing.T) {
 	r.ptr = nil
 }
 
-// ---- ROA store (RFC 6482 / RFC 6811 / RFC 8210, ROADMAP-v3 D2.3) ----
+// ---- ROA store (RFC 6482 / RFC 6811 / RFC 8210) ----
 
 func TestRoaStoreLifecycle(t *testing.T) {
 	s, err := NewRoaStore()
@@ -1195,7 +1195,7 @@ func TestPolicyObjects(t *testing.T) {
 
 func TestRouteAttributeReadersAndReplacers(t *testing.T) {
 	// Round-trip coverage for the Route readers and bulk replacers
-	// that were previously asymmetric with the C ABI (defects.txt L243):
+	// that were previously asymmetric with the C ABI:
 	// NextHop / Origin / Tag readers, and SetLargeCommunities /
 	// SetExtCommunities / Metric.
 	rt, err := NewRouteV4([4]byte{203, 0, 113, 0}, 24, ProtoBgp)
@@ -1310,8 +1310,8 @@ func TestRouteAttributeReadersAndReplacers(t *testing.T) {
 	}
 }
 
-func TestRouteD5_4AttributeReaders(t *testing.T) {
-	// Round-trip coverage for the D5.4 per-route BGP / Babel / OSPF attribute
+func TestRouteAttributeReaders(t *testing.T) {
+	// Round-trip coverage for the per-route BGP / Babel / OSPF attribute
 	// readers (RFC 4271 section 5.1 / RFC 4456 section 8 / RFC 6514 section 5 /
 	// RFC 7311 / RFC 9231 section 4 / RFC 8966 section 3.2/section 4.6.9 / RFC
 	// 2328 section 16 / RFC 5340 section 4.1) that mirror the lr_route_* C ABI
@@ -2588,7 +2588,7 @@ func mustEncodeOpen(t *testing.T, myAs uint32, holdTime uint16, bgpId [4]byte, a
 }
 
 // ----------------------------------------------------------------------
-// Structured inspection surface (issue #92).
+// Structured inspection surface.
 // ----------------------------------------------------------------------
 
 func TestSessionCountZeroOnNewRouter(t *testing.T) {

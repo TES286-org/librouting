@@ -80,12 +80,12 @@ def collect_go_classes() -> dict[str, tuple[set[str], set[str]]]:
     each type, not just the file where the type is defined.
 
     For the auto-gen layer (generated.go) we ALSO scan it to know which
-    methods are already declared there (so we don't emit a duplicate in
-    extras.go).
+    methods are already declared there, so we don't emit a duplicate in
+    extras.go.
     """
     out: dict[str, tuple[set[str], set[str]]] = {}
     # First, scan generated.go to collect every method already declared
-    # there (so we don't duplicate them in extras.go).
+    # there, so we don't duplicate them in extras.go.
     generated_methods: set[tuple[str, str]] = set()
     gen_path = GO_DIR / "generated.go"
     if gen_path.exists():

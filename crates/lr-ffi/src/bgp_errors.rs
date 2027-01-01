@@ -3,10 +3,9 @@
 //! BgpUpdateErrorSubcode, BgpHeaderErrorSubcode, BgpCeaseSubcode}
 //! as C `#define`-equivalent `pub const` values.
 //!
-//! These were previously returned as raw u8 values by
-//! `lr_bgp_message_notification_code` / `_subcode` but embedders
-//! had no named constants to switch on - they had to use magic
-//! numbers. This module gives them the names.
+//! `lr_bgp_message_notification_code` / `_subcode` return raw u8
+//! values; these constants give embedders names to switch on instead
+//! of magic numbers.
 
 #![allow(dead_code)]
 

@@ -1,23 +1,17 @@
 #!/usr/bin/env bash
-# Babel infeasible-update displacement regression (end-to-end).
+# Babel infeasible-update displacement check (end-to-end).
 #
-# The production-report defect: a single-upstream Babel tunnel
-# flapped - routes installed, withdrawn with the misleading "babel
-# best-path displacement" reason, re-installed, re-withdrawn - even
-# though there was only ONE upstream and no competing path could
-# possibly displace the route.
-#
-# Root cause (RFC 8966 section 3.5.2): an infeasible update (same seqno,
-# worse metric) was unconditionally inserted into the route table,
-# overwriting the existing feasible route. `best_routes()` then
-# skipped the infeasible entry, `diff()` produced a withdrawal, and
-# the reason renderer logged the "best-path displacement" fallback.
+# RFC 8966 section 3.5.2: an infeasible update (same seqno, worse
+# metric) must not displace an existing feasible route. Inserting it
+# unconditionally would overwrite the feasible route, after which
+# `best_routes()` skips the infeasible entry, `diff()` produces a
+# withdrawal, and the reason renderer logs the "best-path
+# displacement" fallback.
 #
 # This test crafts the exact stimulus:
 #   1. Teach one route (seqno 100, metric 192) - feasible, installs.
 #   2. Re-advertise with the SAME seqno but a WORSE metric (44055) -
-#      infeasible per RFC 8966 section 3.5.1. The fix ignores this update;
-#      the pre-fix bug overwrote the feasible route and withdrew it.
+#      infeasible per RFC 8966 section 3.5.1, so the daemon ignores it.
 #   3. Assert: the route stays installed, and the log does NOT
 #      contain "best-path displacement" for the withdrawal (there
 #      must be no withdrawal at all).
@@ -129,15 +123,13 @@ echo "route installed"
 
 # --- 2. Re-advertise with the SAME seqno but a WORSE metric (44055) ---
 # This is infeasible per RFC 8966 section 3.5.1 (seqno == FD.seqno AND
-# metric >= FD.metric). The fix ignores it; the pre-fix bug
-# overwrote the feasible route and produced a withdrawal.
+# metric >= FD.metric), so the daemon ignores it and keeps the route.
 python3 tests/interop/babel_send.py teach \
     "$RID_HEX" 1 "$PLEN" "$PREFIX_HEX" 100 44055 \
     >"$OUT/infeasible.bin"
 send_frame "$OUT/infeasible.bin" "infeasible seqno=100 metric=44055"
 
-# Give the daemon a moment to process the frame and (pre-fix) emit
-# the withdrawal.
+# Give the daemon a moment to process the frame before the assertions.
 sleep 1
 
 # --- 3. Assertions ---

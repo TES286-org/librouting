@@ -959,11 +959,10 @@ fn register_session(
         // OPEN arrives (draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5).
         r.set_bfd_state(handle, bfd_now);
         if let Err(e) = r.start_session(handle) {
-            // The old path: run_peer_session's `?` returned the error
-            // before any pump work - no close call ran at all (the
-            // session was never started; the connector retries and
-            // calls start_session again on the next dial). Match it
-            // exactly: close the socket, report, return.
+            // A start_session error happens before any pump work runs:
+            // close the socket, report the transport error, and return.
+            // The connector retries and calls start_session again on the
+            // next dial.
             let msg = format!("start_session: {e}");
             let _ = mio_stream.shutdown(std::net::Shutdown::Both);
             on_end(SessionEnd::TransportError(msg));
@@ -1870,12 +1869,11 @@ mod tests {
 
     /// `flush_blocking` reports a hard write error rather than
     /// silently dropping the queue when the stream is in an error
-    /// state. The pre-fix path's `let _ = slot.stream.write_all(&out)`
-    /// discarded the result unconditionally; the post-fix path's
-    /// `flush_blocking` returns `Err` so the teardown's caller (and
-    /// a future test harness) can observe the failure. The teardown
-    /// path itself discards the result because the socket closes
-    /// either way - the contract is that the flush is *attempted*,
+    /// state: `let _ = slot.stream.write_all(&out)` would discard the
+    /// result unconditionally, so `flush_blocking` returns `Err` for
+    /// the teardown's caller (and a future test harness) to observe.
+    /// The teardown path itself discards the result because the socket
+    /// closes either way - the contract is that the flush is *attempted*,
     /// not that it always succeeds.
     #[test]
     fn flush_blocking_returns_err_on_a_closed_socket() {
@@ -1900,8 +1898,8 @@ mod tests {
         let _ = SockRef::from(&slot.stream).set_write_timeout(Some(Duration::from_millis(100)));
         // Try to flush: either the write fails outright (broken
         // pipe / connection reset) or it succeeds and a subsequent
-        // write fails. Either way, the result is observable - the
-        // pre-fix path's `let _ =` discarded it silently.
+        // write fails. Either way, the result is observable rather
+        // than discarded silently.
         let res = slot.flush_blocking();
         // The closed peer surfaces the flush as `Err` - the
         // contract the teardown path's `let _ =` honours by closing
@@ -1982,7 +1980,7 @@ mod tests {
     /// Idle. The reactor's teardown path must re-classify the bare
     /// "closed by the router" end as the BFD teardown the FSM made, so
     /// the operator-facing close reason keeps naming the fast-fail
-    /// path (issue #192: the log must say `bfd session down`, not the
+    /// path: the log must say `bfd session down`, not the
     /// generic hold-time-shaped close).
     #[test]
     fn teardown_reclassifies_a_bfd_latched_idle_as_bfd_down() {
@@ -2325,7 +2323,7 @@ mod tests {
         buf.extend_from_slice(&body);
     }
 
-    /// Issue #192's silent fast-fail loss started at registration:
+    /// Registration is where a silent fast-fail loss can start:
     /// the router's BFD seed and the slot's sweep baseline were two
     /// independent reads of the shared liveness flags, so a transition
     /// landing between them left the baseline ahead of what the

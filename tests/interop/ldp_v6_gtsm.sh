@@ -1,17 +1,14 @@
 #!/usr/bin/env bash
 # LDPoIPv6 GTSM receive-side enforcement (RFC 7552 section 9).
 #
-# defects.txt `crates/lr-cli/src/daemon_ldp.rs:L698-L700` recorded that
-# the LDP daemon set the outbound hop limit (255) on every IPv6 session
-# socket but did NOT enforce the receive side - the listener had no
-# `IPV6_MINHOPCOUNT = 255` filter, so a low-hop-limit IPv6 SYN was
-# admitted (fail-open). The fix arms the listener with the kernel
-# min-TTL filter, matching FRR ldpd's default for AF_INET6 sessions
-# (`nbr_gtsm_enabled`).
+# The LDP daemon sets the outbound hop limit (255) on every IPv6
+# session socket and arms the listener with the kernel min-TTL filter
+# (`IPV6_MINHOPCOUNT = 255`), matching FRR ldpd's default for AF_INET6
+# sessions (`nbr_gtsm_enabled`).
 #
 # Topology - a single rootless network namespace with a non-loopback
 # IPv6 address on `lo`, so the LDP daemon enables the dual-stack TCP
-# listener (which is the path the GTSM arming runs on):
+# listener, the path the GTSM arming runs on:
 #
 #   unshare -Urn:
 #     lo: fd00:99::1/128 (non-loopback v6, so interface_v6_addrs returns it)
@@ -116,10 +113,9 @@ echo "== listener bound on [::]:$PORT; testing GTSM receive-side filter =="
 
 # (1) A plain (default hop-limit 64) IPv6 TCP connect to the daemon's
 #     listener must be REJECTED by IPV6_MINHOPCOUNT=255. The kernel
-#     drops the inbound SYN before the listener's accept queue ever
-#     sees it, so the connect times out (no SYN-ACK is sent). Without
-#     the fix, the listener has no min-TTL filter and the SYN-ACK is
-#     sent, so the connect returns Ok - that is the regression shape.
+#     drops the inbound SYN before the listener's accept queue sees
+#     it, so the connect times out and no SYN-ACK is sent. A connect
+#     that returns Ok means the min-TTL filter is not armed.
 python3 - "$PORT" "$OUT/plain_connect.out" <<'PYEOF'
 import socket, sys
 port = int(sys.argv[1])

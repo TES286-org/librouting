@@ -409,7 +409,7 @@ __all__ = [
     "last_error",
     "mpls_platform_labels",
     "LrError",
-    # D5.3 policy objects
+    # Policy objects
     "Route",
     "PrefixList",
     "RouteMap",
@@ -436,13 +436,13 @@ __all__ = [
     "EVAL_FALLTHROUGH",
     "EVAL_DENY",
     "EVAL_PERMIT",
-    # D5.2 filter DSL
+    # Filter DSL
     "CompiledFilter",
     "compile_filter",
     "FILTER_ACCEPT",
     "FILTER_REJECT",
     "FILTER_FALLTHROUGH",
-    # Structured inspection constants (issue #92).
+    # Structured inspection constants.
     "SESSION_KIND_BGP",
     "SESSION_KIND_OSPF",
     "SESSION_KIND_OSPF3",

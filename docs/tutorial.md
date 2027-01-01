@@ -25,7 +25,7 @@ lr-router = "<version>"
 
 Take the version from `[workspace.package]` in
 [`Cargo.toml`](../Cargo.toml). Alternatively, depend on a pinned git
-revision (useful when running an unreleased fix):
+revision:
 
 ```toml
 [dependencies]
@@ -106,7 +106,7 @@ are the opposite case - the `asn4` feature is on by default and the
 codec handles the encoding.
 
 Errors are typed: `EncodeError` and `ParseError` tell you whether the
-frame was malformed or merely incomplete.
+frame was malformed or incomplete.
 
 ## Chapter 2 - two peers
 
@@ -394,7 +394,7 @@ let f = filter::compile(
 The full grammar, the built-in functions and the route fields are in
 [`filter_dsl_grammar.md`](filter_dsl_grammar.md).
 
-Two safety features are on by default and worth knowing about:
+Two safety features are on by default:
 
 - **The safety net** rejects AS-loop routes and other RFC 4271 section 9.1.2
   violations before your hooks ever see them.

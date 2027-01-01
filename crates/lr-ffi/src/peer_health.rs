@@ -136,7 +136,7 @@ pub unsafe extern "C" fn lr_peer_health_table_new(
 }
 
 /// Free a table created with [`lr_peer_health_table_new`]. Safe to
-/// call with NULL (no-op).
+/// call with NULL; a NULL call is a no-op.
 #[no_mangle]
 pub unsafe extern "C" fn lr_peer_health_table_free(t: lr_peer_health_table_t) {
     guarded(

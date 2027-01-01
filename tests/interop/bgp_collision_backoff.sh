@@ -5,14 +5,12 @@
 # Connection Collision Resolution NOTIFICATION (RFC 4486 subcode 7) -
 # exactly what a reference router sends when IT holds the surviving
 # session (Established-protection rule) or its resolver picks the other
-# transport. The rc.4 defect: lr-daemon redialed ~1 s after every loss
-# (the reconnect backoff reset on every successful TCP connect) and
-# hammered the peer indefinitely - the production Windows RR loop.
-#
-# The fix: the loss latches a collision backoff (the peer's hold window,
-# clamped 10-120 s) before the next dial, so the attempt rate must
-# collapse. With hold_time 10 s the daemon makes ~2 attempts in 16 s;
-# the pre-fix daemon made ~16.
+# transport. The connector must latch the loss and wait out a collision
+# backoff (the peer's hold window, clamped 10-120 s) before the next
+# dial rather than redialing ~1 s after every loss (which resets the
+# reconnect backoff on every successful TCP connect and hammers the
+# peer indefinitely - the production Windows RR loop). With hold_time
+# 10 s the daemon makes ~2 attempts in 16 s, not ~16.
 #
 # Loopback only - no namespaces, no reference daemon.
 set -euo pipefail
@@ -66,9 +64,9 @@ echo "== starting lr-daemon (hold_time 10s -> collision backoff 10s) =="
 DAEMON_PID=$!
 trap 'kill $FAKE_PID $DAEMON_PID 2>/dev/null || true' EXIT
 
-# Observation window: with the fix the connector makes attempt #1 at
-# ~0.2 s and attempt #2 at ~10.5 s; a third lands at ~20.5 s. The
-# pre-fix daemon redialed ~1 s after every loss (~16 attempts).
+# Observation window: the connector makes attempt #1 at ~0.2 s and
+# attempt #2 at ~10.5 s; a third lands at ~20.5 s. Redialing ~1 s
+# after every loss would make ~16 attempts in this window.
 sleep 16
 
 ATTEMPTS=$(grep -cF "connecting to 127.0.0.1:$PORT" "$OUT/daemon.log" || true)

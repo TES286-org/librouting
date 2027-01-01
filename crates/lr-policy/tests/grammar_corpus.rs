@@ -451,7 +451,7 @@ fn s1_5_bang_tilde_is_one_token() {
 /// section 6 - `MAX_EXPR_DEPTH = 108`. The parser's `enter()` increments
 /// depth on every statement descent (`parse_stmt`) and every
 /// expression descent (`parse_unary`); the bound is checked with
-/// `> MAX_EXPR_DEPTH` (so depth exactly 108 is allowed, 109 errors).
+/// `> MAX_EXPR_DEPTH`, so depth exactly 108 is allowed and 109 errors.
 ///
 /// For a body like `let x = ((...1...));` with `N` parenthesized
 /// groups, the depth sequence is: 1 (the `let` stmt) + 1 (the outer

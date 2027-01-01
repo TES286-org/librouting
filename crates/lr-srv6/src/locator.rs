@@ -385,7 +385,7 @@ mod audit_tests {
         let loc = Locator::from_str("2001:db8:8000::/33").unwrap();
         // 2001:db8:9fff::1 - byte 4 is 0x9f (top bit set), host bits
         // 0x1f set. Inside the /33, but not buildable by
-        // `sid_with_tail` (which zeroes the partial byte's host bits).
+        // `sid_with_tail`, which zeroes the partial byte's host bits.
         let external = Sid::from_str("2001:db8:9fff::1").unwrap();
         assert!(
             loc.contains_sid(external),

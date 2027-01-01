@@ -32,9 +32,9 @@ The `riscv-native`, `arm-native` and `windows-arm-native` jobs and
 the nightly `ibm-pz-native` matrix run the same two lr-vs-lr loopback
 labs as the Windows interop job and the nightly `macos-interop` job
 -- a deliberately small subset. The two
-labs verify the daemon binary actually exchanges BGP routes
-end-to-end on the target architecture, not just that it compiles; the
-shared RISC-V and Power-Z hardware (roughly 3-5x slower than x86_64)
+labs verify the daemon binary exchanges BGP routes end-to-end on the
+target architecture, not only that it compiles; the shared RISC-V and
+Power-Z hardware (roughly 3-5x slower than x86_64)
 could not carry the full suite, and the first-party ARM64 runners are
 better spent on the native test pass than on repeating what the
 x86_64 `interop` job already runs. The heavier labs (BIRD, FRR,
@@ -140,11 +140,11 @@ portable ones.
 | `babel_dualstack_bird.sh` | lr and BIRD across two user namespaces | the production dual-stack shape: v4 and v6 routes over one link with BIRD as peer |
 | `babel_multihop.sh` | three speakers in three namespaces | multi-session transit: routes transit the middle speaker, the dead segment's routes withdraw end to end (section 3.5.5 retraction plus check link), the link returning reconverges |
 | `babel_manual_check_link.sh` | two manual-path lr speakers in two namespaces | the manual single-socket path polls its own interface carrier (BIRD `check link` parity) - a carrier loss withdraws the learned route within 3 s, not the 30 s section 3.2.5 hold floor; reconvergence on carrier return |
-| `babel_infeasible_no_displace.sh` | lr speakers over a tunnel shape | regression: an infeasible update never displaces a feasible route |
-| `babel_reinstall_churn.sh` | two lr speakers | regression: a byte-identical re-install does not re-emit `RouteInstalled` or re-touch the kernel mirror |
+| `babel_infeasible_no_displace.sh` | lr speakers over a tunnel shape | checks that an infeasible update never displaces a feasible route |
+| `babel_reinstall_churn.sh` | two lr speakers | checks that a byte-identical re-install does not re-emit `RouteInstalled` or re-touch the kernel mirror |
 | `babel_withdraw_reason.sh` | lr and BIRD | a wildcard retraction (section 4.6.9) logs its real reason instead of the best-path-displacement fallback |
 | `babel_multi_nic.sh` | lr with `[[babel.interface]]` globs on a veth pair | interface enumeration and glob matching resolve each block to the right socket |
-| `babel_multi_packet_announce.sh` | lr and BIRD across two user namespaces | regression for the 1496-octet body cap: an announcement that overflows one datagram splits across multiple, no `babel [|babel]` truncations, BIRD learns every route |
+| `babel_multi_packet_announce.sh` | lr and BIRD across two user namespaces | checks the 1496-octet body cap: an announcement that overflows one datagram splits across multiple, no `babel [|babel]` truncations, BIRD learns every route |
 | `babel_router_id_e2e.sh` | two lr speakers with configured `--router-id` | the configured router id rides the wire as the 8-byte Router-Id TLV |
 | `babel_v6only_extended.sh` | lr over a v6-only tunnel | RFC 9229 extended next hop: v4 routes ride the v6 transport, inferred and explicit, and v4 blackhole statics survive |
 | `babel_ack_answer.sh` | lr and a crafted neighbour on the loopback | RFC 8966 section 3.3: an Acknowledgment Request is answered with an unicast Acknowledgment TLV echoing the opaque value |
@@ -231,8 +231,8 @@ note, because the guard checks that every `.sh` file in
 
 ## Extension notes from running the labs
 
-Each of these was pinned down by a lab, usually after a defect; they are
-the reason the code has the shape it has.
+Each of these was pinned down by a lab; they are the reason the code
+has the shape it has.
 
 - **MP-BGP is mandatory in practice.** BIRD refuses a session that does
   not announce Multiprotocol Extensions for a matching family, so the
@@ -243,7 +243,7 @@ the reason the code has the shape it has.
   5-byte form is not an option.
 - **A wildcard Babel retraction must set the withdraw reason.** Without
   it the log falls back to a best-path displacement that never happened.
-- **BFD has two state-machine fast paths that are easy to get wrong.**
+- **BFD has two state-machine fast paths with ordering constraints.**
   RFC 5880 section 6.8.6 maps Down-plus-Init and Init-plus-Init straight to Up;
   mapping either to Init deadlocks two Active peers in Init. The
   detection time is the peer's multiplier times the negotiated interval,
@@ -275,3 +275,12 @@ Add a reference daemon by following the existing pattern:
    [`tests/lint_ci_wiring.sh`](../tests/lint_ci_wiring.sh) fails the
    build while a lab has no workflow step, so a documented lab cannot
    stay unexecuted.
+
+Lab headers and inline comments follow [`STYLE.md`](STYLE.md): name
+what the script proves, its topology or stimulus, the success criteria,
+required tools and skip behaviour; state the current requirement or
+failure the check guards against instead of a `Root cause`, `History`,
+`before the fix`, `pre-fix` or old-bug story. Keep issue and PR numbers
+and task codes out of comments, log strings and assertion text. Rewrap
+touched header and comment blocks, and word the table row in the
+present tense: what the lab checks, not the bug's biography.

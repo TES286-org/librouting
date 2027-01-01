@@ -1,11 +1,8 @@
-//! BGP-LS Attribute (`BgpLsAttr`) opaque handle + readers (issue #92 gap
-//! closure).
+//! BGP-LS Attribute (`BgpLsAttr`) opaque handle + readers.
 //!
 //! Mirrors the public Rust API of `lr_bgp::path::bgp_ls_attr::BgpLsAttr` (RFC
 //! 7752 section 3.3 + RFC 9514 sections 7-8) so an embedder can build, inspect
 //! and round-trip the BGP-LS Attribute that accompanies every BGP-LS NLRI.
-//! Previously only the inner `BgpLsAttrTlv` was wrapped; the outer attribute
-//! container was unreachable from C.
 
 #![allow(unused_unsafe)]
 
@@ -169,9 +166,9 @@ pub unsafe extern "C" fn lr_bgp_ls_attr_decode(
     )
 }
 
-/// Find the first TLV of a given `ty`. Returns 1 when one was found
-/// (and writes the index to `*out_index`), 0 when the type is
-/// absent, `LR_ERR_NULL` on a NULL handle.
+/// Find the first TLV of a given `ty`. Returns 1 when one was found,
+/// writing the index to `*out_index`; 0 when the type is absent;
+/// `LR_ERR_NULL` on a NULL handle.
 ///
 /// Read the found TLV through the same `lr_bgp_ls_attr_t` handle -
 /// [`lr_bgp_ls_attr_tlv_type_at`], [`lr_bgp_ls_attr_tlv_len_at`] and

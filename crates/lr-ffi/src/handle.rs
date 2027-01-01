@@ -191,7 +191,7 @@ pub unsafe fn unbox_roa_store(s: lr_roa_store_t) -> Box<lr_bgp::RoaStore> {
 }
 
 /// Opaque compiled-filter handle (`lr_policy::filter::bytecode::
-/// CompiledFilter` - the D3.7 stack VM, the same hot path the daemon
+/// CompiledFilter` - the stack VM, the same hot path the daemon
 /// executes per route).
 #[repr(C)]
 pub struct OpaqueFilter {

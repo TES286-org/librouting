@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Route flap damping interop (ROADMAP-v3 D4.5): lr-daemon's
+# Route flap damping interop: lr-daemon's
 # `[damping]` import hook (RFC 2439 figure-of-merit) against FRR
 # bgpd as the flap generator - BIRD 2 ships no damping at all (it
 # follows RIPE-554 / RFC 7196 and refuses to implement RFD), so FRR

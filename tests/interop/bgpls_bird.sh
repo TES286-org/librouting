@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# BGP-LS interop lab (issue #60 daemon wiring): an lr-daemon running
+# BGP-LS interop lab: an lr-daemon running
 # OSPF + BGP exports its IGP topology to a BIRD 2 peer configured for
 # the BGP-LS address family (AFI=16388, SAFI=71, RFC 7752 section 3.1).
 #
@@ -13,7 +13,7 @@
 #             veth1: 10.99.1.2/24 (transit) + 10.99.3.1/24 (stub net B).
 #             BGP-LS channel listens for the family.
 #
-# Success criteria (the ROADMAP "done" gate for issue #60):
+# Success criteria (the ROADMAP "done" gate):
 #   1. OSPF Full adjacency on both sides (real DBD/LSR, RFC 2328 section 7.2)
 #      - the projection input is the live LSDB.
 #   2. The BGP session establishes with the BGP-LS family negotiated

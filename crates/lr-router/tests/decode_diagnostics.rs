@@ -1,9 +1,9 @@
 //! Malformed-packet diagnostics on the OSPF/Babel feed paths: a
 //! decode failure inside a fed batch must be recorded (session error
 //! stats + a `RouterEvent::Log` line) instead of silently discarding
-//! the rest of the batch - the BGP feed path has always propagated
-//! its parse failures to the embedder, and the pre-fix OSPF/Babel
-//! loops dropped the remainder of the input with no trace.
+//! the rest of the batch. The BGP feed path propagates its parse
+//! failures to the embedder; the OSPF/Babel loops must do the same
+//! rather than drop the remainder of the input with no trace.
 
 use lr_babel::message::Hello;
 use lr_babel::tlv::{Tlv, TlvType};

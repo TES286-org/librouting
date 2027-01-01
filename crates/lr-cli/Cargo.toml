@@ -23,7 +23,7 @@ name = "lr-daemon"
 path = "src/daemon.rs"
 bench = false
 
-# `lrctl` - the operational CLI (ROADMAP-v3 D12). Connects to a running
+# `lrctl` - the operational CLI. Connects to a running
 # `lr-daemon` over its Unix API socket and proxies the line-oriented
 # command protocol, plus a small set of client-side tools that do not
 # need the daemon (e.g. `filter compile` validates a filter body via
@@ -58,7 +58,7 @@ serde_json = "1"
 # unused `siphasher` dependency on the default feature set.
 siphasher = { workspace = true, optional = true }
 
-# HTTP client for `[[bgp.roa_source]] url = "..."` (issue #100). ureq is
+# HTTP client for `[[bgp.roa_source]] url = "..."`. ureq is
 # the smallest blocking HTTP client with TLS by default (rustls +
 # webpki-roots, no OpenSSL, no async runtime). Used only by the
 # daemon's ROA URL fetcher; the library crates stay dep-free.
@@ -96,7 +96,7 @@ windows-sys = { version = "0.101", features = [
 [features]
 default = ["std"]
 std = []
-# W6.3 exchange-plane prototype (docs/research/EXCHANGE-PLANE.md):
+# exchange-plane prototype (docs/research/EXCHANGE-PLANE.md):
 # forwards to lr-router -> lr-bgp. Off by default; the release build
 # carries none of the exchange-plane code until enabled. Enables
 # `siphasher` (the SipHash-2-4 impl the policy digest uses) only when

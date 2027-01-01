@@ -1347,7 +1347,7 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_mp_reach(
                             // lr_bgp_next_hop_t.addr slot - encode the
                             // global half there and surface the link-
                             // local half via the NLRI bytes path is not
-                            // viable (it would mix NLRI and next-hop).
+                            // viable, since it would mix NLRI and next-hop.
                             // Instead, expose only the primary next-hop
                             // here (mp_reach's `primary()` semantics).
                             a32.copy_from_slice(g);

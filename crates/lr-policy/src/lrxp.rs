@@ -422,7 +422,7 @@ mod tests {
         // local-pref based on `bgp.lrxp.hint.rank` no-ops on a route
         // from a non-LRXP peer. The accessor returns 0; the filter's
         // `rank > 1` test is false; the local-pref write does not
-        // fire. This is the issue #81 fallback requirement.
+        // fire. This is the LRXP fallback requirement.
         let r = route_with(None);
         assert_eq!(hint_rank(&r), 0);
         assert!(hint_rank(&r) <= 1);

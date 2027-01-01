@@ -48,11 +48,11 @@ impl From<Prefix> for Nlri {
 /// (RFC 7911), each entry additionally carries a path identifier.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Update {
-    /// Routes being withdrawn from service (IPv4 only for legacy).
+    /// Routes being withdrawn from service; the legacy form is IPv4 only.
     pub withdrawn: Vec<Nlri>,
     /// Path attributes (origins, AS path, next hop, etc.).
     pub attributes: PathAttributes,
-    /// IPv4 NLRI (empty for MP-BGP; for legacy BGP-4).
+    /// IPv4 NLRI: empty for MP-BGP, populated for legacy BGP-4.
     pub nlri: Vec<Nlri>,
 }
 

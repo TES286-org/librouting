@@ -493,9 +493,9 @@ fn rfc7552_targeted_hello_per_family_transport() {
 /// RFC 5036 section 3.5.2: "An LSR initiating Extended Discovery sets R to
 /// 1" - the request bit is how an initiating speaker tells the
 /// targeted peer to send periodic Targeted Hellos back without the
-/// peer holding a configuration of its own. Pre-fix, every Hello
-/// lr originated carried R=0, so an asymmetric deployment (one side
-/// configured, the other willing to answer requests) never received
+/// peer holding a configuration of its own. Every Hello lr originates
+/// must carry the right R bit, or an asymmetric deployment (one side
+/// configured, the other willing to answer requests) never receives
 /// the answering Hellos.
 #[test]
 fn initiated_targeted_hellos_carry_the_request_bit() {

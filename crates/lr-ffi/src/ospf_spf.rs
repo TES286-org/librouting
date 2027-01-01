@@ -779,8 +779,8 @@ mod tests {
         install_router_lsa(lsdb, 0x01020304, vec![(0x0a0a0a00, 0xffff_ff00, 3, 10)]);
 
         // Verify the LSDB accepted the LSA (sanity check on the test
-        // helper - if this fails the SPF run below trivially has
-        // nothing to compute).
+        // helper - if this fails the SPF run below has nothing to
+        // compute).
         assert_eq!(unsafe { crate::ospf_lsdb::lr_ospf_lsdb_len(lsdb) }, 1);
 
         let r = unsafe { lr_ospf_spf_run(lsdb, 0x01020304) };
@@ -965,8 +965,9 @@ mod tests {
                     "ECMP next-hop count for the stub route"
                 );
                 // The two next-hops are 10.0.0.1 (R2) and 10.0.0.2 (R3),
-                // stored as IPv4-mapped IPv6 in the lr_ip_addr_t octets
-                // (last 4 bytes hold the v4, first 12 are zero).
+                // stored as IPv4-mapped IPv6 in the lr_ip_addr_t octets,
+                // with the last 4 bytes holding the v4 address and the
+                // first 12 zero.
                 let nh0 = &route.next_hops[0];
                 assert_eq!(nh0.is_ipv6, 0, "first next-hop is IPv4");
                 assert_eq!(&nh0.octets[12..], &[10, 0, 0, 1], "R2 first");

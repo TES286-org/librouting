@@ -141,8 +141,7 @@ pub enum OspfBody {
 /// [`HelloBody::interface_id`] / [`HelloBody::network_mask`] accessors
 /// address: a v3 caller writes `body.interface_id()` and a v2 caller
 /// writes `body.network_mask()`, so the intent is self-documenting at
-/// every call site without the inline `// v3: Interface ID slot`
-/// comments the codec and daemon previously carried.
+/// every call site without inline slot comments.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HelloBody {
     /// v2: network mask. v3: the 4-byte Interface ID (there is no

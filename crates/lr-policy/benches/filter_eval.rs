@@ -72,15 +72,11 @@ fn attr(route: &Route, tag: u8) -> Option<Vec<u8>> {
 
 impl FilterContext for BenchCtx {
     fn bgp_local_pref(&self, route: &Route) -> Option<u32> {
-        // GitHub #19 P3: read the 4-byte LOCAL_PREF in place via
-        // `Attributes::get_u32_be` - no `Vec<u8>` clone. The previous
-        // path (`attr(TAG_LOCAL_PREF).and_then(...)`) cloned the
-        // `Vec<u8>` for every attribute read, which was a bench
-        // artifact, not a production cost (the production
-        // `DaemonFilterContext` uses `lr_policy::bgp::local_pref`
-        // which already read off `&[u8]`). The bench now matches the
-        // production fast path so the `vm_if_local_pref` number
-        // reflects what the daemon actually pays.
+        // Read the 4-byte LOCAL_PREF in place via
+        // `Attributes::get_u32_be` - no `Vec<u8>` clone - matching the
+        // production `DaemonFilterContext` (`lr_policy::bgp::local_pref`)
+        // fast path so the `vm_if_local_pref` number reflects what the
+        // daemon actually pays.
         route.attributes.get_u32_be(AttrTag::raw(TAG_LOCAL_PREF))
     }
     fn bgp_med(&self, route: &Route) -> Option<u32> {
@@ -365,8 +361,8 @@ fn bench_eval(c: &mut Criterion) {
     let mut group = c.benchmark_group("filter_eval");
     group.throughput(Throughput::Elements(1));
 
-    // Original three shapes - preserved verbatim so historical
-    // regression baselines keep working.
+    // The original three shapes, preserved so baselines stay
+    // comparable.
     group.bench_function("simple_accept", |b| {
         b.iter(|| {
             let r = evaluate(
@@ -473,7 +469,7 @@ fn bench_eval(c: &mut Criterion) {
         });
     });
 
-    // D3.7 bytecode VM on the same inputs - quantifies the hot-path
+    // Bytecode VM on the same inputs - quantifies the hot-path
     // win the compiler + stack VM buys over the tree walk.
     let simple_vm = bytecode::compile(&simple);
     let if_lp_vm = bytecode::compile(&if_lp);

@@ -20,8 +20,9 @@
 //! +-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+
 //! ```
 //!
-//! `Label` is the 20-bit label value; `TC` (Traffic Class, formerly EXP) is 3
-//! bits; `S` is the bottom-of-stack bit (1 on the last entry); `TTL` is 8 bits.
+//! `Label` is the 20-bit label value; `TC`, the Traffic Class formerly
+//! called EXP, is 3 bits; `S` is the bottom-of-stack bit (1 on the last
+//! entry); `TTL` is 8 bits.
 //! In the 3-octet NLRI form both `TTL` and `TC` are absent - the entry is
 //! `Label(20) | Rsrv(3) | S(1)` (RFC 8277 section 2.2/section 2.3).
 
@@ -47,7 +48,7 @@ use core::fmt;
 pub struct Label {
     /// 20-bit label value. Values 0-15 are reserved (RFC 3032 section 2.1).
     pub value: u32,
-    /// 3-bit Traffic Class (RFC 5462, formerly EXP).
+    /// 3-bit Traffic Class, formerly EXP, per RFC 5462.
     pub tc: u8,
     /// 8-bit Time-To-Live.
     pub ttl: u8,
@@ -265,9 +266,9 @@ impl LabelStack {
         &self.labels
     }
 
-    /// True when the stack contains `label` anywhere. Note that `Label`
-    /// equality includes the TC and TTL fields - compare on `value` if
-    /// only the 20-bit label matters.
+    /// True when the stack contains `label` anywhere. `Label` equality
+    /// includes the TC and TTL fields - compare on `value` if only the
+    /// 20-bit label matters.
     pub fn contains(&self, label: &Label) -> bool {
         self.labels.contains(label)
     }

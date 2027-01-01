@@ -1,7 +1,6 @@
-//! Peer-level configuration reload for the BGP engine - issue #101
-//! "Improving Configuration Reloading": atomic replacement of the
-//! configuration with the automatic restart of only the minimal
-//! necessary units.
+//! Peer-level configuration reload for the BGP engine: atomic
+//! replacement of the configuration with the automatic restart of only
+//! the minimal necessary units.
 //!
 //! The unit model:
 //!
@@ -672,13 +671,11 @@ enum RoaChange {
     Install(Box<dyn lr_policy::hooks::ImportHook>),
 }
 
-/// The router-global posture changes one SIGHUP re-applies: the
-/// knobs startup sets once and the reload previously never touched
-/// (the honest-reload gap - a SIGHUP that edited one of them
-/// reported success and silently kept the startup value running).
-/// Every field carries the (old, new) pair - `None` when the knob did
-/// not move; the apply phase replays it and the report names the
-/// transition.
+/// The router-global posture changes one SIGHUP re-applies: the knobs
+/// startup sets once that a reload must carry into the running daemon
+/// rather than silently keeping the startup value. Every field carries
+/// the (old, new) pair - `None` when the knob did not move; the apply
+/// phase replays it and the report names the transition.
 pub(super) struct PosturePlan {
     /// The Add-Path cap on ranked paths per prefix
     /// (`add_path_max_paths`).
@@ -3092,9 +3089,9 @@ mod tests {
         // `[bgp]` default under it moves: `hold_time` is negotiated
         // in OPEN, so a live session keeps the value it resolved at
         // boot and the peer needs a restart to renegotiate. The raw
-        // spec diff cannot see a global-only edit - this used to
-        // answer "no network changes" and silently keep the stale
-        // hold time.
+        // spec diff cannot see a global-only edit, so the classifier
+        // must resolve inheritance instead of answering "no network
+        // changes" and keeping the stale hold time.
         let current = DaemonConfig::with_defaults();
         let mut fresh = DaemonConfig::with_defaults();
         fresh.hold_time = 60;
@@ -3484,7 +3481,7 @@ mod tests {
     /// a Keep or HotUpdate session would keep negotiating with the
     /// OLD identity after the daemon-wide swap. Removals stay
     /// removals (the peer is going away regardless); additions stay
-    /// additions (they are created with the fresh identity already).
+    /// additions; they are created with the fresh identity already.
     #[test]
     fn identity_change_restarts_every_kept_peer() {
         let keep_spec = PeerSpec {
@@ -3718,10 +3715,9 @@ mod tests {
 
     /// Heterogeneous inbound auth refuses the reload - the rule
     /// startup fails closed over, so a configuration startup refuses
-    /// cannot enter through a reload. The pre-fix reload silently
-    /// armed the first peer's key: the second peer's inbound
-    /// handshakes were then dropped by the kernel for a wrong key,
-    /// with nothing in the reload report saying why.
+    /// cannot enter through a reload. Arming only the first peer's key
+    /// would let the second peer's inbound handshakes be dropped by the
+    /// kernel for a wrong key, with nothing in the reload report saying why.
     #[test]
     fn heterogeneous_inbound_auth_is_refused() {
         let mut a = PeerSpec {
@@ -3758,11 +3754,10 @@ mod tests {
 
     /// Heterogeneous inbound GTSM hop counts refuse the reload - the
     /// rule startup fails closed over, so a configuration startup
-    /// refuses cannot enter through a reload. The pre-fix reload (and
-    /// startup) silently armed the first inbound peer's filter: a peer
-    /// that configured `gtsm_hops` behind a first inbound peer
-    /// without GTSM got no filter and no log - the fail-open shape
-    /// the auth set already rejects.
+    /// refuses cannot enter through a reload. Arming only the first
+    /// inbound peer's filter would leave a peer that configured
+    /// `gtsm_hops` behind a first inbound peer without GTSM unfiltered
+    /// and unlogged - the fail-open shape the auth set already rejects.
     #[test]
     fn heterogeneous_inbound_gtsm_is_refused() {
         let mut a = PeerSpec {

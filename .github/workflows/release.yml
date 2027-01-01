@@ -88,8 +88,8 @@ jobs:
             lrd_bin: lr-daemon.exe
             lrctl_bin: lrctl.exe
           # Linux RISC-V (riscv64gc): native build on real RISC-V hardware
-          # via the RISE Project's ubuntu-24.04-riscv runner (issue #65,
-          # https://riscv-runners.riseproject.dev/). A native build is
+          # via the RISE Project's ubuntu-24.04-riscv runner
+          # (https://riscv-runners.riseproject.dev/). A native build is
           # preferred over a cross-build for release artifacts because the
           # RISC-V target has no cross-validated release-link path in this
           # repo yet - the riscv-native CI job proves the native build

@@ -31,7 +31,7 @@ public:
 };
 
 /// Throw `Error(what + ": " + last_error)` when `rc != 0` - the
-/// throwing one-liner behind the D5.3 policy-object wrappers.
+/// throwing one-liner behind the policy-object wrappers.
 inline void check_rc(std::int32_t rc, const char* what) {
     if (rc != 0) {
         const char* err = lr_last_error();
@@ -78,8 +78,8 @@ using Router = std::unique_ptr<OpaqueRouter, detail::RouterDeleter>;
 /// releases the Rust buffer, then the struct the wrapper allocated.
 using Bytes = std::unique_ptr<lr_bytes_t, detail::BytesDeleter>;
 
-/// RAII handle to a live ROA store (RFC 6482 / RFC 6811 / RFC 8210;
-/// ROADMAP-v3 D2.3) - static + RTR provenance layers with atomic
+/// RAII handle to a live ROA store (RFC 6482 / RFC 6811 / RFC 8210) -
+/// static + RTR provenance layers with atomic
 /// snapshot swaps.
 struct RoaStoreDeleter {
     void operator()(lr_roa_store_t s) const noexcept {
@@ -88,7 +88,7 @@ struct RoaStoreDeleter {
 };
 using RoaStore = std::unique_ptr<OpaqueRoaStore, RoaStoreDeleter>;
 
-/// RAII handle to a shared RFC 2439 damping table (ROADMAP-v3 D4.4).
+/// RAII handle to a shared RFC 2439 damping table.
 /// The router's import hook holds its own reference, so destroying
 /// this handle releases only the embedder's decay access.
 struct DampingDeleter {
@@ -201,7 +201,7 @@ inline std::uint64_t add_bgp_session_ext(Router& r,
     return h;
 }
 
-// ===== D5.1 - OSPF / OSPFv3 / Babel session management =====
+// ===== OSPF / OSPFv3 / Babel session management =====
 
 /// OSPF protocol version selector (LR_OSPF_V2 / LR_OSPF_V3).
 enum class OspfVersion : std::int32_t { V2 = 2, V3 = 3 };
@@ -456,7 +456,7 @@ inline void originate_v6(Router& r, const std::array<std::uint8_t, 16>& prefix,
 
 /// Withdraw a locally originated IPv4 route (FRR `no network ...`).
 /// Returns true when a route was withdrawn; false when the prefix was
-/// not locally originated (idempotent no-op).
+/// not locally originated, an idempotent no-op.
 inline bool withdraw_v4(Router& r, const std::array<std::uint8_t, 4>& prefix,
                         std::uint8_t prefix_len) {
     int rc = lr_router_withdraw_v4(r.get(), prefix.data(), prefix_len);
@@ -521,7 +521,7 @@ inline void install_static_v6(Router& r,
 
 /// Withdraw a previously-installed static IPv4 route. Returns true when
 /// a static route was removed; false when the prefix was not a static
-/// route (idempotent no-op, matching `withdraw_v4`'s contract).
+/// route, an idempotent no-op matching `withdraw_v4`'s contract.
 inline bool uninstall_static_v4(Router& r,
                                 const std::array<std::uint8_t, 4>& prefix,
                                 std::uint8_t prefix_len) {
@@ -624,7 +624,7 @@ inline bool uninstall_connected_v6(Router& r,
     return rc == 0;
 }
 
-// ===== D4.4 - redistribution / aggregation / damping =====
+// ===== Redistribution / aggregation / damping =====
 
 /// Wire protocol identifiers for redistribution pipes. Mirrors
 /// `LrProtocol` in lr_ffi.h.
@@ -719,7 +719,7 @@ inline std::int32_t damping_decay(Damping& d, std::uint64_t now_s) {
     return rc;
 }
 
-// ===== D5.5 - event polling =====
+// ===== Event polling =====
 
 /// Event kind constants (mirror lr_event_kind_t / LR_EVENT_*).
 enum class EventKind : std::int32_t {
@@ -786,7 +786,7 @@ inline std::vector<Event> poll_events(Router& r, std::size_t capacity = 32) {
     return out;
 }
 
-// ===== Structured inspection surface (issue #92) =====
+// ===== Structured inspection surface =====
 //
 // Mirrors the Rust pub API of DefaultRouter::session_summaries /
 // ospf_area_ids / ospf_area_topology_version / ospf_area_lsa /
@@ -1043,7 +1043,7 @@ inline std::vector<OspfGraceEvent> drain_ospf_grace_events(Router& r,
     return out;
 }
 
-// ===== D5.4 - BGP message encoders =====
+// ===== BGP message encoders =====
 
 /// Encode a KEEPALIVE message (RFC 4271 section 4.4).
 inline Bytes encode_keepalive() {
@@ -1083,7 +1083,7 @@ inline Bytes encode_notification(std::uint8_t code, std::uint8_t subcode,
 
 /// Encode a withdraw-only UPDATE (RFC 4271 section 4.3): every listed IPv4
 /// prefix goes into the withdrawn-routes section. IPv6 entries are
-/// rejected (the legacy NLRI section carries IPv4 only).
+/// rejected because the legacy NLRI section carries IPv4 only.
 inline Bytes encode_update_withdraw_v4(const std::vector<lr_prefix_t>& prefixes) {
     auto b = std::make_unique<lr_bytes_t>();
     if (lr_bgp_encode_update_withdraw_v4(prefixes.empty() ? nullptr : prefixes.data(),
@@ -1392,7 +1392,7 @@ inline BgpMpNlriEntry update_mp_unreach_nlri_at(const BgpMessage& m, std::size_t
     return out;
 }
 
-// ===== D5.3 - policy objects: route handle, prefix-list, route-map,
+// ===== Policy objects: route handle, prefix-list, route-map,
 // resolver =====
 
 /// Verdict encoding for route-map entries.
@@ -1411,7 +1411,7 @@ struct RouteDeleter {
 /// An owned route handle (a boxed `lr_core::rib::Route`).
 using Route = std::unique_ptr<OpaqueRoute, RouteDeleter>;
 
-// ===== RouterInstance session-state + Babel runtime (issue #92) =====
+// ===== RouterInstance session-state + Babel runtime =====
 //
 // Mirrors `crates/lr-ffi/src/router_runtime.rs` one-to-one so a C++
 // embedder driving the daemon-equivalent runtime can read the BGP
@@ -2365,7 +2365,7 @@ inline std::int32_t resolver_add_community_list(ResolverHandle& res, const char*
     return id;
 }
 
-// ===== D5.2 - Filter DSL: compile / evaluate / free =====
+// ===== Filter DSL: compile / evaluate / free =====
 
 /// `lr_filter_evaluate` verdicts.
 enum class FilterVerdict : std::int32_t { Accept = 0, Reject = 1, Fallthrough = 2 };
@@ -2373,7 +2373,7 @@ enum class FilterVerdict : std::int32_t { Accept = 0, Reject = 1, Fallthrough = 
 struct FilterDeleter {
     void operator()(lr_filter_t f) const noexcept { lr_filter_free(f); }
 };
-/// An owned compiled filter (the D3.7 stack VM).
+/// An owned compiled filter.
 using Filter = std::unique_ptr<OpaqueFilter, FilterDeleter>;
 
 inline Filter make_filter(const std::string& name, const std::string& body) {
@@ -4361,7 +4361,7 @@ inline bool ospf_add_virtual_link(Router& r, std::uint32_t transit_area,
 }
 
 /// Remove a configured virtual link, tearing down its backbone
-/// adjacency (and the routes it justified) when it was up. Returns
+/// adjacency and the routes it justified when it was up. Returns
 /// `true` when the link existed and was removed, `false` when no
 /// such link was configured.
 inline bool ospf_remove_virtual_link(Router& r, std::uint32_t transit_area,
@@ -5706,8 +5706,8 @@ public:
     }
     /// Walk every best route in the Loc-RIB. The callback receives a
     /// *borrowed* route handle - the caller must NOT free it. An
-    /// exception thrown by the callback is caught at the trampoline
-    /// (it never unwinds across the C boundary), the callback is not
+    /// exception thrown by the callback is caught at the trampoline,
+    /// since it never unwinds across the C boundary; the callback is not
     /// invoked again, and the exception rethrows from this method
     /// once the FFI call returns.
     template <typename F>
@@ -6284,7 +6284,7 @@ public:
     }
 
     /// Remove one attribute by tag. Returns true when the attribute was
-    /// present (and is now removed), false when it was not in the set.
+    /// present, false when it was not in the set.
     bool remove(std::uint8_t tag) {
         int rc = lr_attributes_remove(ptr_.get(), tag);
         if (rc < 0) {
@@ -7356,8 +7356,7 @@ inline std::optional<PathAttr> bgp_path_attrs_get(const BgpPathAttrsHandle& a,
 }
 
 /// Remove the attribute with IANA type code `ty`. Returns `true`
-/// when the attribute was present (and is now gone), `false` when
-/// it was absent.
+/// when the attribute was present, `false` when it was absent.
 inline bool bgp_path_attrs_remove(const BgpPathAttrsHandle& a, BgpAttrType ty) {
     return lr_bgp_path_attrs_remove(a.get(), static_cast<std::uint8_t>(ty)) != 0;
 }

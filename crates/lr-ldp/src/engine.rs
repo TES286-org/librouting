@@ -242,8 +242,8 @@ pub enum EngineEvent {
     /// triggered the section 3.4.4.1/A.2.6 loop check (Hop Count over the
     /// limit, or a Path Vector containing our LSR Id / over the
     /// limit). The offending message was dropped and Loop Detected
-    /// was signaled to the source; a looping mapping is not installed
-    /// (and an existing one for the FEC is released).
+    /// was signaled to the source; a looping mapping is not installed,
+    /// and any existing one for the FEC is released.
     LoopDetected {
         peer_id: LdpId,
         prefix: Prefix,
@@ -391,7 +391,7 @@ pub enum EngineEvent {
     /// Transit allocation: the last peer advertising the FEC went
     /// away - the upstream advertisement was withdrawn (Label
     /// Withdraw sent) and the local label released. The embedder must
-    /// remove the swap (and any ingress state for the FEC).
+    /// remove the swap and any ingress state for the FEC.
     TransitSwapRemoved {
         prefix: Prefix,
         in_label: GenericLabel,
@@ -430,7 +430,7 @@ struct TransitFec {
 }
 
 /// RFC 3478 section 3.3: bindings retained for a peer whose session failed
-/// unexpectedly. The FECs remain in the LIB (and in the transit state)
+/// unexpectedly. The FECs remain in the LIB and in the transit state
 /// so the dataplane keeps forwarding; this entry only carries the
 /// bookkeeping: which FECs are stale and when to give up waiting.
 #[derive(Debug)]
@@ -799,7 +799,7 @@ impl LdpEngine {
     /// Run the section 2.5.2 role decision for adjacencies without sessions.
     /// With RFC 7552, a dual-stack peer heard in both address families
     /// gets exactly one session (section 6.1 rule 7): the transport family is
-    /// the section 6.1.1 preference (which both sides must agree on), the
+    /// the section 6.1.1 preference, which both sides must agree on, the
     /// section 2.5.2 comparison runs within that family, and a peer heard in
     /// both families without the Dual-Stack capability is noncompliant
     /// (section 6.1.1 rule 3c) and gets no session at all.
@@ -2310,7 +2310,7 @@ impl LdpEngine {
                 .unwrap_or(false);
             fec.bindings.insert(peer, binding);
             // section 3.5.7.1.1 next-hop model: the first peer that advertised
-            // the FEC becomes (and stays) the next hop.
+            // the FEC becomes and stays the next hop.
             if fec.nh.is_none() {
                 fec.nh = Some(peer);
             }
@@ -3047,11 +3047,9 @@ mod tests {
     fn reserve_binding_label_reserves_a_free_label() {
         // The reload twin of the startup `reserved_labels` seeding,
         // for the common shape a reload-added binding hits: a label
-        // no live transit FEC holds. The reservation must actually
-        // land in the allocator - before the fix the `holder_of`
-        // lookup failed, the `?` returned early, and the value stayed
-        // available for a later transit allocation: one incoming
-        // label, two FECs.
+        // no live transit FEC holds. The reservation must actually land
+        // in the allocator rather than leave the value available for a
+        // later transit allocation (one incoming label, two FECs).
         let local = LdpId::new([3, 3, 3, 3], 0);
         let mut cfg = LdpEngineConfig::new(local, IpAddr::V4([10, 0, 0, 3]));
         cfg.label_min = 16;
@@ -3265,13 +3263,13 @@ mod tests {
         assert!(engine.take_events().is_empty());
     }
 
-    // Regression for the two `SessionEvent` arms the engine used to silently
-    // drop: `AddressWithdrawReceived` and `LabelAbortReceived` (RFC 5036
-    // section 3.5.6 / section 3.5.9). The engine itself owns no per-peer
-    // address database and no outstanding-Label-Request table, so the only
-    // correct action is to forward the event to the embedder so the section
-    // 3.5.6 / section 3.5.9 receiver-side bookkeeping can run there. The tests
-    // call `absorb_session_events` directly - the e2e wire harness in
+    // `AddressWithdrawReceived` and `LabelAbortReceived` (RFC 5036
+    // section 3.5.6 / section 3.5.9) must reach the embedder: the
+    // engine itself owns no per-peer address database and no
+    // outstanding-Label-Request table, so the only correct action is to
+    // forward the event so the section 3.5.6 / section 3.5.9
+    // receiver-side bookkeeping can run there. The tests call
+    // `absorb_session_events` directly - the e2e wire harness in
     // `tests/session_e2e.rs` covers the end-to-end path.
     fn engine_for_unit_test() -> LdpEngine {
         let local = LdpId::new([3, 3, 3, 3], 0);
@@ -3826,12 +3824,10 @@ mod tests {
 
     /// RFC 5036 section 2.5.2: the transport-address comparison assigns the
     /// dial role, and the accepting side enforces it. A speaker whose
-    /// address is the higher one (it dials) refuses an incoming
-    /// connection from the peer with `ConnectionRejected` - before
-    /// the fix the out-of-turn connection was accepted as the first
-    /// session, and a mid-flight dial of ours would then be closed by
-    /// `on_connected`, leaving the session on the connection the
-    /// address comparison did not pick.
+    /// address is the higher one dials and refuses an incoming connection
+    /// from the peer with `ConnectionRejected`; accepting the out-of-turn
+    /// connection would let a mid-flight dial close the session on the
+    /// connection the address comparison did not pick.
     #[test]
     fn passive_accept_refuses_a_dial_the_role_comparison_assigns_to_us() {
         use crate::message::{HelloMsg, InitMsg, KeepAliveMsg};

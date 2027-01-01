@@ -1,5 +1,4 @@
-"""Live ROA store bindings (RFC 6482 / RFC 6811 / RFC 8210,
-ROADMAP-v3 D2.3).
+"""Live ROA store bindings (RFC 6482 / RFC 6811 / RFC 8210).
 
 `RoaStore` wraps the C `lr_roa_store_t`: a thread-safe ROA database
 with two provenance layers - static configuration entries and RTR

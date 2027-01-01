@@ -316,10 +316,10 @@ mod live {
     /// carries TTL 255, and installs the receive-side min-TTL filter
     /// on the same socket. The listener's min-TTL filter (255,
     /// single-hop) accepts that SYN and discards a kernel-default one
-    /// (TTL 64) - the pre-fix `set_ttl`-after-connect behaviour left
-    /// the session permanently unable to establish against a min-TTL
-    /// peer. The loopback link does not decrement the TTL, so the
-    /// armed value is exactly what the filter sees.
+    /// (TTL 64); setting the TTL after connect leaves the session
+    /// permanently unable to establish against a min-TTL peer. The
+    /// loopback link does not decrement the TTL, so the armed value is
+    /// exactly what the filter sees.
     #[test]
     fn md5_gtsm_loopback_syn_carries_the_armed_ttl() {
         use crate::gtsm::{arm_listener_gtsm, Gtsm};

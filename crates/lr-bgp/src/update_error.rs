@@ -492,7 +492,7 @@ mod tests {
     /// next hop (the reserved-block reclamation direction FRRouting
     /// follows - its `ipv4_unicast_valid` accepts class E), the
     /// loopback block stays admissible as the loopback-lab transport,
-    /// and the ordinary unicast addresses of course pass.
+    /// and the ordinary unicast addresses pass.
     #[test]
     fn class_e_loopback_and_unicast_next_hops_pass() {
         for good in [

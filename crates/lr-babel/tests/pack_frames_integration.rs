@@ -5,15 +5,13 @@
 //! receiver depends on (Hello in the first, Router-Id + NextHop
 //! re-emitted before Updates in trailing frames).
 //!
-//! Models the production bug: a multi-NIC router whose peers flood
-//! hundreds of Updates per cycle. Before `pack_frames` existed, the
-//! daemon built one `BabelFrame` with the whole announcement and
-//! `BabelCodec::encode_vec` ran out of its 1500-byte buffer; the
-//! `unwrap_or_default()` fallback produced an empty `Vec`, which the
-//! daemon sent as a zero-byte UDP datagram. tcpdump rendered the
-//! empty payload as `babel [|babel]`; the peer (BIRD, babeld) saw
-//! no Hello/IHU, declared the neighbour dead, re-flooded every route
-//! on the next cycle, and the best-path selection churned.
+//! A multi-NIC router can have peers flood hundreds of Updates per
+//! cycle. The daemon must split the whole announcement across multiple
+//! `BabelFrame`s within the RFC 8966 section 4 body cap: a single frame
+//! overflows the 1500-byte buffer, and an empty `Vec` payload is a
+//! zero-byte UDP datagram (`babel [|babel]` in tcpdump) that leaves the
+//! peer without Hello/IHU, causing it to declare the neighbour dead and
+//! re-flood every route.
 
 use lr_babel::message::{Hello, Ihu, NextHop, RouterId as RouterIdTlv};
 use lr_babel::tlv::{Tlv, TlvType};
@@ -280,10 +278,10 @@ fn router_id_led_trailing_frame_still_carries_next_hop() {
 
 #[test]
 fn no_packet_is_an_empty_udp_payload() {
-    // The production bug's tcpdump signature was 'babel [|babel]' -
-    // a zero-byte UDP payload on port 6696. After the split, every
-    // datagram carries at least the babel header (4 bytes) plus a
-    // Router-Id (or the Hello/IHU preamble in the first frame).
+    // No datagram may carry a zero-byte UDP payload on port 6696
+    // (`babel [|babel]` in tcpdump): every datagram carries at least
+    // the babel header (4 bytes) plus a Router-Id (or the Hello/IHU
+    // preamble in the first frame).
     let frame = announcement_with_routes(200);
     let codec = BabelCodec::new();
     let packed = codec.pack_frames(&frame, MAX_BODY_LENGTH);

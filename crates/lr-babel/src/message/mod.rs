@@ -1232,8 +1232,8 @@ impl Ack {
         }
         // Trailing bytes are sub-TLVs (RFC 8966 section 4.6.4 allows them);
         // none is defined, so only the framing and the mandatory rule
-        // (section 4.4.2) apply. The old decoder required exactly 2 octets,
-        // which rejected every Ack carrying a legal optional sub-TLV.
+        // (section 4.4.2) apply. A 2-octet-only check would reject every
+        // Ack carrying a legal optional sub-TLV.
         if !plain_subtlv_tail_valid(&v[2..]) {
             return None; // corrupt tail or unknown mandatory sub-TLV
         }

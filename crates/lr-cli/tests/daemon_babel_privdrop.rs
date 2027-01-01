@@ -13,7 +13,7 @@
 //!
 //! These tests spawn the real `lr-daemon` binary on `--protocol babel`
 //! with a `--user` that cannot resolve, and assert the daemon exits
-//! non-zero on its own (the pre-fix shape kept running, which a plain
+//! non-zero on its own rather than keeping running (which a plain
 //! `output()` wait would hang on - hence the bounded poll). Unix only:
 //! the privilege-drop path does not exist elsewhere.
 
@@ -85,7 +85,7 @@ fn spawn_babel_daemon(slot: u16, extra: &[&str]) -> std::process::Child {
 /// `--user` on `--protocol babel` is honoured: a name that cannot
 /// resolve makes the drop fail, and the failed drop is fatal - the
 /// daemon exits non-zero on its own instead of silently continuing as
-/// the invoking user (the pre-fix behaviour, which ran forever).
+/// the invoking user.
 #[test]
 fn babel_user_drop_failure_is_fatal() {
     let child = spawn_babel_daemon(0, &["--user", NO_SUCH_USER]);

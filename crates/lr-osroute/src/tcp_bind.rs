@@ -283,16 +283,14 @@ mod imp {
     /// loopback source (`127.0.0.1`) - a self-connect that loops
     /// forever with Cease/7 collision resolution.
     ///
-    /// The fix: REMOVE `IP_UNICAST_IF` entirely. The operator has
-    /// enabled Weak Host Send/Receive on every interface (the standard
-    /// production configuration for multihomed routing daemons on
-    /// Windows). With Weak Host Send, `bind()` to any local address
-    /// succeeds regardless of the egress interface, and the kernel
-    /// routes the packet via the route table's chosen interface. The
-    /// `IP_UNICAST_IF` socket option was "belt and suspenders" that
-    /// turned into a noose - it's not needed when Weak Host Send is
-    /// enabled, and it CAUSES the bind failure when the route table is
-    /// in flux (Babel convergence, route flapping).
+    /// `IP_UNICAST_IF` must not be set. With Weak Host Send/Receive
+    /// enabled on every interface (the standard production
+    /// configuration for multihomed routing daemons on Windows),
+    /// `bind()` to any local address succeeds regardless of the egress
+    /// interface, and the kernel routes the packet via the route
+    /// table's chosen interface. Pinning `IP_UNICAST_IF` causes the
+    /// bind failure when the route table is in flux (Babel convergence,
+    /// route flapping).
     ///
     /// The daemon-side self-connect guard (in `spawn_connector`) catches
     /// the remaining case: if `bind()` still fails and the fallback
@@ -405,8 +403,8 @@ mod tests {
     use super::*;
     use std::net::{Ipv4Addr, TcpListener};
 
-    /// A source-bound connection really carries the bound source
-    /// address (Linux; other platforms exercise the fallback).
+    /// A source-bound connection carries the bound source address
+    /// (Linux; other platforms exercise the fallback).
     #[test]
     fn bound_connection_sources_from_local() {
         // 127.0.0.9 is a valid loopback alias on Linux. On macOS it

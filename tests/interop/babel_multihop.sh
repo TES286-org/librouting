@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Babel multi-session transit + check link e2e (ROADMAP-v3 D1).
+# Babel multi-session transit + check link e2e.
 #
 # Three speakers, one network namespace each (the same shape the OSPF
 # interop labs use - same-netns veth pairs would martian-drop each
@@ -31,8 +31,8 @@
 #      check-link poll (on veth0a, which is still up) does not fire;
 #      A's copy expires because M stopped re-advertising it, not
 #      because A lost its local carrier. The chain is broken end to
-#      end. (The manual path gained check-link in issue #39 - see
-#      `babel_manual_check_link.sh` for the local-carrier-loss case.)
+#      end. See `babel_manual_check_link.sh` for the local-carrier-loss
+#      case.
 #   6. `ip link set veth0b up`: routes return on both ends.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

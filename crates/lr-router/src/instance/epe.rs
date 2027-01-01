@@ -35,7 +35,7 @@
 //! section 5.1: "MUST be advertised for every BGP-LS Link NLRI
 //! describing a BGP peer session"), and optionally the PeerAdj SID
 //! (1102, section 5.2) and PeerSet SID (1103, section 5.3). The codec surface
-//! lives in [`lr_bgp::path::bgp_ls_attr`] (); this module
+//! lives in [`lr_bgp::path::bgp_ls_attr`]; this module
 //! only assembles the values the daemon passes in.
 //!
 //! # Scope boundary
@@ -56,7 +56,6 @@
 //! SR-MPLS label or SRGB index without changing the projection
 //! shape).
 //!
-//! [issue #60]: https://github.com/TES286-org/librouting/issues/60
 
 use lr_bgp::path::bgp_ls::{
     BgpLsNlri, BgpLsNlriVariant, LinkDescriptor, LinkDescriptorSubTlv, LinkNlri, NodeDescriptor,

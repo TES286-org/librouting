@@ -105,7 +105,7 @@ default build, because those are what a snippet can silently miss.
 | `lr-policy` | `exchange-plane` | LRXP exchange-plane records in the filter DSL (forwards to `lr-bgp/exchange-plane`) |
 | `lr-policy` | `damping` | RFC 2439 `DampingImportHook` |
 
-Defaults worth knowing: `lr-bgp` enables `asn4`, `mp_bgp`, `addpath`,
+Defaults: `lr-bgp` enables `asn4`, `mp_bgp`, `addpath`,
 `graceful_restart`, `enhanced_rr`, `extended_communities`, `labeled_unicast`
 and `bgp_ls`; `lr-router` enables `labeled_unicast`; `lr-policy`
 and `lr-mrt` enable `bgp`; `lr-ospf` enables `v2`, `v3`, `nssa`, `te`,

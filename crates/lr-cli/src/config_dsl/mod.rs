@@ -443,9 +443,9 @@ bgp { hold_time 90s; peer_as 65000; }
         // The nesting limit counts include statements, not spliced
         // frames: a peers-directory glob with twenty matches is ONE
         // nesting level, so an include inside a match must parse at
-        // real depth two. The pre-fix depth check compared the frame
-        // stack length - twenty spliced frames made every nested
-        // include report "nesting deeper than 16".
+        // real depth two. Comparing the frame stack length would let
+        // twenty spliced frames make every nested include report
+        // "nesting deeper than 16".
         let dir = std::env::temp_dir().join(format!("lr-dsl-glob-nest-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let peers = dir.join("peers");

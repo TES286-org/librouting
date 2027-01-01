@@ -1,5 +1,5 @@
-//! End-to-end tests for the BGP-LS daemon wiring (issue #60 work
-//! breakdown item 3 - `--bgp-ls` flag + `[bgp_ls]` config block).
+//! End-to-end tests for the BGP-LS daemon wiring (`--bgp-ls` flag plus
+//! `[bgp_ls]` config block).
 //!
 //! These tests spawn two `lr-daemon` processes on loopback, each with
 //! `--bgp-ls`, and verify:
@@ -10,8 +10,8 @@
 //!      family (AFI=16388, SAFI=71) - visible in the daemon log
 //!      where the negotiated family set is printed.
 //!   3. Both daemons reach Established despite the BGP-LS family
-//!      riding alongside IPv4 unicast (regression: a misformed
-//!      MP-BGP capability advertisement must not break IPv4 unicast).
+//!      riding alongside IPv4 unicast, and a malformed MP-BGP
+//!      capability advertisement must not break IPv4 unicast.
 //!
 //! The interop lab `tests/interop/bgpls_bird.sh` covers the full
 //! projection path (an OSPF-only `lr-daemon` feeding a BIRD BGP-LS

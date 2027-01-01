@@ -108,7 +108,7 @@ pub struct HelperCheck<'a> {
 /// Result of feeding one Grace-LSA into a [`HelperEntry`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HelperTransition {
-    /// section 3.1 checks failed - not (or no longer) helping; carry the
+    /// section 3.1 checks failed - not or no longer helping; carry the
     /// reason for the log.
     Refused(HelperExit),
     /// Helper mode entered: retain the adjacency for
@@ -372,7 +372,7 @@ impl RestartTracker {
     /// Report the current state of one adjacency: `Some(full)` -
     /// Full and (when the embedder checked) the neighbour's back-link
     /// present; `None` - not Full yet. Unknown router-ids are ignored
-    /// (they were not in the pre-restart LSA); missing ones stay
+    /// because they were not in the pre-restart LSA; missing ones stay
     /// unestablished. Passing `Some(false)` (Full but the neighbour's
     /// LSA no longer links back) trips section 2.2 (2).
     pub fn observe_adjacency(&mut self, rid: u32, full: Option<bool>) {

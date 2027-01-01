@@ -11,7 +11,7 @@ If you would rather embed the library in your own event loop than run
 a daemon, read [`../tutorial.md`](../tutorial.md) instead. The
 narrative guide in [`../lr-daemon.md`](../lr-daemon.md) covers the
 same surface with more context and less step-by-step hand-holding;
-this page is the "I just want it running" path.
+this page is the "I want it running" path.
 
 The daemon is not a production NOS - BIRD, FRR and OpenBGPD are. It
 exists to exercise every library feature end to end, so the same
@@ -107,7 +107,7 @@ reference config is [`../../templates/daemon.lr`](../../templates/daemon.lr).
 
 ## Step 3 - start the daemon and watch it come up
 
-Start A first (it listens), then B (it dials). The `--api-socket`
+Start A first so it listens, then B so it dials. The `--api-socket`
 flag opens the runtime API so `lrctl` can inspect the daemon without
 sending signals.
 
@@ -197,7 +197,7 @@ Replace B's config with one that:
 
 - accepts `203.0.113.0/24` from A and sets `local_pref = 200` on it,
 - rejects anything else from 203.0.113.0/24 with a different next-hop,
-- accepts everything else (so the lab does not lose other routes).
+- accepts everything else.
 
 ```sh
 cat > /tmp/lr-first/b.lr <<'EOF'
@@ -280,7 +280,7 @@ EOF
 The two `bgp { ... }` blocks merge - the DSL is a stream of statements
 and the applier folds them into one typed IR. `roa_invalid_action
 "reject"` drops invalid routes at import; the alternatives are
-`"warn"` (log and accept) and `"accept"` (no-op). Reload B and watch
+`"warn"` logs and accepts, and `"accept"` is a no-op. Reload B and watch
 the startup banner name the ROA table:
 
 ```sh
@@ -306,7 +306,7 @@ platform's routing-table API (`rtnetlink` on Linux, `PF_ROUTE` on
 BSD, `CreateIpForwardEntry2` on Windows). The daemon needs the
 privilege the kernel requires (root on Linux/BSD; admin on Windows).
 
-Add the flag to A (so it installs the route it originates):
+Add the flag to A:
 
 ```sh
 kill $(pgrep -f 'lr-daemon --config /tmp/lr-first/a.lr')

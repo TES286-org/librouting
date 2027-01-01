@@ -20,8 +20,8 @@
 /// revealed only by the final `== 0` - the number of matching leading
 /// octets does not shape the runtime. Inputs of different lengths
 /// answer `false` before the scan: the length is public on the wire
-/// (it rides the enclosing TLV or auth section), so the early return
-/// leaks nothing.
+/// because it rides the enclosing TLV or auth section, so the early
+/// return leaks nothing.
 pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;

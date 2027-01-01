@@ -207,13 +207,12 @@ pub unsafe extern "C" fn lr_mrt_encode_peer_index_table(
             } else {
                 // `peer_count` comes straight from C. The MRT Peer
                 // Index Table carries a u16 PeerCount (RFC 6396
-                // section 4.3.2), and the encoder rejects a longer list
-                // after the fact - a hostile count used to reach the
-                // collect() pre-allocation first and abort the
-                // process (uncatchable under `panic = "abort"`).
-                // The bound is enforced up front; the pre-allocation
-                // is capped so the loop's geometric growth covers
-                // the rest.
+                // section 4.3.2); the encoder rejects a longer list
+                // after the fact. Enforce the bound up front so a
+                // hostile count cannot reach the collect()
+                // pre-allocation and abort the process (uncatchable
+                // under `panic = "abort"`); the pre-allocation is
+                // capped so the loop's geometric growth covers the rest.
                 if peer_count > u16::MAX as usize {
                     set_last_error(format!("peer index table exceeds {} peers", u16::MAX));
                     return LrError::Codec as i32;
@@ -1252,11 +1251,10 @@ mod tests {
     /// `peer_count`, `entry_count` and each entry's `attr_len` come
     /// straight from C. The MRT Peer Index Table carries a u16
     /// PeerCount and each RIB entry a u16 Attribute Length (RFC 6396
-    /// section 4.3), so a larger value can never be encoded - the collect()
-    /// pre-allocation used to abort on the capacity overflow
-    /// (uncatchable under `panic = "abort"`) before the encoder's own
-    /// bounds check could fire. The FFI gate answers the codec error
-    /// code without reading the array.
+    /// section 4.3), so a larger value can never be encoded. The FFI
+    /// gate answers the codec error code before any collect()
+    /// pre-allocation could abort on the capacity overflow (uncatchable
+    /// under `panic = "abort"`).
     #[test]
     fn ffi_encode_rejects_counts_past_the_wire_fields() {
         let view = std::ffi::CString::new("master4").unwrap();

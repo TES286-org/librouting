@@ -1,17 +1,12 @@
 #!/usr/bin/env bash
-# Babel multi-packet announcement interop (issue #101).
+# Babel multi-packet announcement interop.
 #
-# Regression for the production bug where build_babel_announcement
-# produced a single BabelFrame whose encoded body exceeded RFC 8966
-# section 4's 1496-octet cap. BabelCodec::encode_vec ran out of its fixed
-# 1500-byte buffer and returned Err(BufferFull);
-# build_babel_announcement's unwrap_or_default() then produced an
-# empty Vec, which the daemon sent as a zero-byte UDP datagram.
-# tcpdump rendered the empty payload as 'babel [|babel]'; the peer
-# (BIRD) saw no Hello/IHU, declared the neighbour dead, re-flooded
-# every route on the next cycle, and the best-path selection churned
-# ('babel very jittery, routes flipping between interfaces, all
-# routes lost periodically, peer receives ~1 Hello, rtt 0').
+# RFC 8966 section 4 caps a Babel frame body at 1496 octets. An
+# announcement set larger than one datagram must split across
+# multiple frames rather than overflow the fixed 1500-byte buffer: an
+# empty UDP datagram ('babel [|babel]' in tcpdump) leaves the peer
+# with no Hello/IHU, so it declares the neighbour dead, re-floods
+# every route on the next cycle, and best-path selection churns.
 #
 # Topology: lr (one veth) <-> BIRD (one veth). lr originates 200
 # static /48 IPv6 routes - enough to overflow a single 1496-byte

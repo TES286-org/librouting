@@ -269,8 +269,8 @@ type BabelBestKey = (u64, Prefix, Option<Prefix>, [u8; 8], IpAddr);
 pub struct ShowCtx<'a> {
     pub info: &'a DaemonInfo,
     pub router: &'a Arc<RwLock<DefaultRouter>>,
-    /// The shared Loc-RIB handle (issue #101 - the multi-threaded RIB
-    /// read path): the route-dumping `show` sub-commands read through
+    /// The shared Loc-RIB handle for the multi-threaded RIB read path:
+    /// the route-dumping `show` sub-commands read through
     /// the per-family shard locks instead of the router's `RwLock`.
     pub rib: &'a Arc<lr_rib::LocRib>,
     pub status_lines: &'a Arc<dyn Fn() -> Vec<String> + Send + Sync>,
@@ -2121,8 +2121,8 @@ mod tests {
     /// number under `established-at-ms=`.
     #[test]
     fn show_sessions_uptime_grows_with_the_clock() {
-        // Two-router OPEN/KEEPALIVE handshake so the session really
-        // latches `established_at_ms` (at the default logical now, 0).
+        // Two-router OPEN/KEEPALIVE handshake so the session latches
+        // `established_at_ms` (at the default logical now, 0).
         let a = Arc::new(RwLock::new({
             let mut r = DefaultRouter::new();
             r.set_ebgp_requires_policy(false);
@@ -2216,7 +2216,7 @@ mod tests {
         assert!(body.contains("kind=bgp"), "body: {body}");
         assert!(body.contains("local-as=64512"), "body: {body}");
         assert!(body.contains("peer-as=64513"), "body: {body}");
-        // New issue #52 fields present.
+        // Session-state fields.
         assert!(body.contains("transitions="), "body: {body}");
         assert!(body.contains("uptime-ms="), "body: {body}");
         assert!(body.contains("last-error="), "body: {body}");

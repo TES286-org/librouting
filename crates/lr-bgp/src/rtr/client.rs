@@ -615,7 +615,7 @@ impl RtrClient {
                 self.last_sync_ms = Some(now_ms);
                 // A v1+ cache's values override (section 6); a v0 cache carries
                 // no intervals, so the embedder's configured ones keep
-                // governing (they default to the RFC values when unset).
+                // governing; they default to the RFC values when unset.
                 self.refresh_interval = refresh_interval.unwrap_or(self.refresh_interval).max(1);
                 self.retry_interval = retry_interval.unwrap_or(self.retry_interval).max(1);
                 self.expire_interval = expire_interval.unwrap_or(self.expire_interval).max(1);

@@ -433,9 +433,9 @@ fn exchange_duplicate_master_page_repeats_the_slave_echo() {
     // RFC 2328 section 10.6/section 10.8: the master retransmits its DBD page
     // when the slave's echo never arrives. The slave must recognize the
     // duplicate - same I/M/MS bits, Options and DD sequence as the last DBD
-    // *received* - and repeat its own last DBD. The old code ran the sequence
-    // check instead (`seq + 1` expected, `seq` delivered) and tore the
-    // adjacency back to ExStart on a single lost echo.
+    // *received* - and repeat its own last DBD. Treating the duplicate as
+    // a sequence mismatch (`seq + 1` expected, `seq` delivered) would
+    // tear the adjacency back to ExStart on a single lost echo.
     let our_lsdb = lsdb_with(US, &[]);
     let their_lsdb = lsdb_with(THEM, &[]);
     let mut us = exchange(US, &their_lsdb);
@@ -502,8 +502,8 @@ fn exchange_duplicate_slave_echo_is_discarded_by_the_master() {
     // RFC 2328 section 10.6: in Exchange the master discards duplicate DBDs.
     // The slave's RxmtInterval poll repeats its pending echo while the
     // master's next page is in flight; the repeat arrives after the
-    // master already advanced the sequence. The old code read that as
-    // `seq` mismatch and restarted from ExStart.
+    // master already advanced the sequence. Treating that as a `seq`
+    // mismatch would restart from ExStart.
     let mtu = (DD_OVERHEAD_V2 + LSA_HEADER_LEN + 4) as u16;
     let mut them_lsdb = Lsdb::new();
     for i in 0..2u32 {
@@ -592,9 +592,9 @@ fn loading_duplicate_master_page_repeats_the_slave_final_echo() {
     // RFC 2328 section 10.6: in Loading/Full the only legal DBD is a
     // duplicate of the last one received. The master's retransmitted
     // final page carries the MS bit; the slave's own last DBD does
-    // not. The old code compared the incoming packet against the
-    // slave's own last *transmission* - the MS-bit difference made
-    // every master retransmission a SeqNumberMismatch.
+    // not. Comparing the incoming packet against the slave's own last
+    // *transmission* would make the MS-bit difference turn every master
+    // retransmission into a SeqNumberMismatch.
     let our_lsdb = lsdb_with(
         US,
         &[RouterLsaLink::Stub {
@@ -701,7 +701,7 @@ fn options_change_mid_exchange_restarts_the_adjacency() {
     // RFC 2328 section 10.6: in Exchange, a packet whose Options field
     // differs from the one previously received from the neighbor is a
     // SeqNumberMismatch (section 10.8: a capability change restarts the
-    // exchange). The old code accepted the packet silently.
+    // exchange).
     let our_lsdb = lsdb_with(US, &[]);
     let their_lsdb = lsdb_with(THEM, &[]);
     let mut us = exchange(US, &their_lsdb);
@@ -875,7 +875,7 @@ fn poll_retransmits_initial_db_desc_in_exstart() {
     assert!(slave.poll(NOW + 500).is_empty());
 
     // 4. After RxmtInterval: the master repeats its initial DBD
-    // verbatim (this is the fix - previously ExStart never repeated).
+    // verbatim.
     let retrans = master.poll(NOW + RXMT_INTERVAL_MS + 501);
     assert_eq!(retrans.len(), 1);
     assert_eq!(body_db_desc(&retrans[0]), body_db_desc(&master_init));
@@ -1000,10 +1000,9 @@ fn header_paging_respects_mtu() {
 
 // ===== OSPFv3 (RFC 5340) coverage =====
 //
-// `DbExchange::with_version(.., OspfVersion::V3)` was previously
-// uncovered by `exchange_tests.rs` (defects.txt TEST-GAP entry on
-// `crates/lr-ospf/src/exchange.rs`). The v3 wire shapes are
-// exercised in `codec.rs` (`v3_dbdesc_uses_24bit_options_and_flags_at_offset_5`,
+// `DbExchange::with_version(.., OspfVersion::V3)` exercises the v3
+// path. The v3 wire shapes are exercised in `codec.rs`
+// (`v3_dbdesc_uses_24bit_options_and_flags_at_offset_5`,
 // `v3_ls_request_reserved_word_leads_16bit_type`,
 // `v3_lsu_carries_full_16bit_lsa_type_on_the_wire`); these tests pin
 // the *exchange driver's* v3-specific behaviour - the default

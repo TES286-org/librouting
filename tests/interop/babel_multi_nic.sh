@@ -94,7 +94,7 @@ if ! grep -qE "interface pattern 'lo' matched 1 interface\(s\): lo" "$OUT/lr.log
     exit 1
 fi
 
-# ROADMAP-v3 D1: every matched interface gets its own Babel session with
+# Every matched interface gets its own Babel session with
 # the first matching pattern's parameters (BIRD first-match semantics).
 for iface in lo veth0 veth1; do
     if ! grep -qE "interface $iface session [0-9]+ - " "$OUT/lr.log"; then

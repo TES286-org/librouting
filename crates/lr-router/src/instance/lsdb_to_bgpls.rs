@@ -3,12 +3,10 @@
 //! attaches the section 7 SRv6 Endpoint Behavior TLV to a projected SRv6
 //! SID NLRI).
 //!
-//! Layer 2 of [issue #60]'s work breakdown. A pure function on the
-//! area LSDB that produces the set of BGP-LS NLRI a controller needs
-//! to rebuild the IGP graph the OSPF daemon holds. Sits beside
-//! [`super::ospf`]; does not touch the daemon loop or transports.
-//! The daemon-wiring half (Layer 3) and the interop lab against BIRD
-//! (Layer 4) are follow-ups.
+//! A pure function on the area LSDB that produces the set of BGP-LS
+//! NLRI a controller needs to rebuild the IGP graph the OSPF daemon
+//! holds. Sits beside [`super::ospf`]; does not touch the daemon loop
+//! or transports.
 //!
 //! # What the projection emits
 //!
@@ -117,8 +115,6 @@
 //! controller needs to compute weighted paths, not just the topology shape.
 //! NLRI-only callers use [`project_area_lsdb_to_bgpls`], which drops the
 //! attribute half.
-//!
-//! [issue #60]: https://github.com/TES286-org/librouting/issues/60
 
 use std::collections::BTreeMap;
 
@@ -637,7 +633,7 @@ fn project_v2_as_external_lsa(
 // ---------------------------------------------------------------------------
 
 fn project_v3(lsdb: &Lsdb, ctx: &OspfAreaBgplsContext, out: &mut Vec<(BgpLsNlri, BgpLsAttr)>) {
-    // First pass: collect Network-LSAs (legacy + E-) so transit links
+    // First pass: collect Network-LSAs, legacy and E-, so transit links
     // can look the DR up by Interface ID (the Network-LSA's link-
     // state ID equals the DR's Interface ID).
     let mut dr_by_iface_id: BTreeMap<u32, u32> = BTreeMap::new();
@@ -719,7 +715,7 @@ struct V3RouterLink {
     neighbor_router_id: u32,
 }
 
-/// Project a Router-LSA (legacy or E-) into a Node NLRI plus one
+/// Project a legacy or E- Router-LSA into a Node NLRI plus one
 /// Link NLRI per transit / P2P link. The `EXTENDED` const selects
 /// the decoder so the call-site keeps the E-LSA match arm separate
 /// (the projection's behaviour is otherwise identical - both LSA

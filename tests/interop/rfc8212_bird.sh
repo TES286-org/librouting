@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # RFC 8212 interop test: lr-daemon's default eBGP route-exchange
-# policy against BIRD 2 (ROADMAP-v3 D10.6).
+# policy against BIRD 2.
 #
 # RFC 8212 section 3 (updating RFC 4271 section 9.1/section 9.1.3): routes from
 # an external peer without an explicit Import Policy are not eligible for the

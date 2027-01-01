@@ -174,7 +174,7 @@ mod imp {
         #[test]
         fn drop_to_self_succeeds_unprivileged_or_root() {
             // Either we are root (real drop to the same uid works) or we
-            // are already that user (validated no-op).
+            // are already that user, a validated no-op.
             let me = unsafe { getuid() }.to_string();
             drop_privileges(&me, None).expect("drop-to-self works");
         }

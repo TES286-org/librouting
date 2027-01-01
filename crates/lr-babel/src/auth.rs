@@ -1124,7 +1124,7 @@ impl BabelAuthInterface {
             entry.pcu.commit(pc);
         }
         entry.last_activity_ms = now_ms;
-        // The plain body lost the PC (and any stray challenge) TLVs, so the
+        // The plain body lost the PC and any stray challenge TLVs, so the
         // header's Body Length - which covered the authenticated body - must
         // be repointed at the stripped body the codec is about to parse.
         let body_len = (plain.len() - BODY_OFFSET) as u16;

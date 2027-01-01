@@ -48,7 +48,7 @@ fn v3_packet_checksum_ok_roundtrip() {
         v3_packet_checksum_ok(&pkt, &src, &dst),
         "finalized packet must verify against its own pseudo-header"
     );
-    // A different pseudo-header must fail (the sum no longer folds to 0).
+    // A different pseudo-header must fail: the sum no longer folds to 0.
     let dst2 = [0xff_u8, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6];
     assert!(
         !v3_packet_checksum_ok(&pkt, &src, &dst2),

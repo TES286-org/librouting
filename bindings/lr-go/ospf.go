@@ -99,7 +99,6 @@ type OspfLsaHandle struct {
 }
 
 // NewOspfLsa constructs a new LSA from a header and a body byte slice.
-// Mirrors lr_ospf_lsa_new (which takes a header-box + body bytes).
 func NewOspfLsa(hdr OspfLsaHeader, body []byte) (*OspfLsaHandle, error) {
 	cHdrBox := C.lr_ospf_lsa_header_new(
 		C.uint16_t(hdr.LsAge),

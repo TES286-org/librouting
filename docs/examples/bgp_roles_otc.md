@@ -67,8 +67,8 @@ cfg.otc_role = OtcRole::Customer;
 `BgpPeer::advertise` consults the egress rule before it encodes the
 UPDATE, so an OTC route is silently withheld from providers and peers.
 The ingress rules are a pure helper: the FSM does not call
-`otc_on_receive` today, so an embedder that wants the section 5 checks must run
-them from an `ImportHook`.
+`otc_on_receive`, so an embedder that wants the section 5 checks must
+run them from an `ImportHook`.
 
 ## Check
 

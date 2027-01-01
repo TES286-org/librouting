@@ -393,15 +393,15 @@ pub(crate) fn reopen_log_file() -> Result<(), String> {
         .map_err(|e| format!("cannot reopen log file {}: {e}", path.display()))?;
     // Flush the prior handle before swapping it out: a std::fs::File
     // opened with O_APPEND writes through to the kernel page cache on
-    // every `write(2)`, but `writeln!`'s `write_fmt` may have left the
-    // libc FILE* equivalent (none here - Rust's `File` is unbuffered,
-    // but a `BufWriter` upstream or a future refactor could reintroduce
-    // one) with unflushed bytes. Calling `flush()` on the new handle is
-    // a no-op (it just opened), but flushing the OLD handle before
-    // `drop` closes it ensures any in-flight line reaches the rotated
-    // file before the new handle takes over. The swap is then atomic
-    // from the poller's perspective: the next `log_record` writes to
-    // the new fd, and the new fd's first write goes to the new path.
+    // every `write(2)`, but `writeln!`'s `write_fmt` may have left
+    // unflushed bytes in a libc FILE* equivalent. Rust's `File` is
+    // unbuffered, though a `BufWriter` upstream could reintroduce one.
+    // Calling `flush()` on the new handle is unnecessary because it
+    // just opened, but flushing the OLD handle before `drop` closes it
+    // ensures any in-flight line reaches the rotated file before the
+    // new handle takes over. The swap is then atomic from the poller's
+    // perspective: the next `log_record` writes to the new fd, and the
+    // new fd's first write goes to the new path.
     let mut guard = LOG_FILE
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -751,10 +751,9 @@ mod tests {
     }
 
     // -----------------------------------------------------------------
-    // SIGHUP-driven log rotation coverage (issue #92 defects.txt
-    // daemon_logger.rs:L272 future-work item: the file is opened
-    // append-only and never re-opened, so a log rotation tool must
-    // signal the daemon to reopen).
+    // SIGHUP-driven log rotation coverage. The log file is opened
+    // append-only and not re-opened on its own, so a rotation tool must
+    // signal the daemon to reopen.
     //
     // `init_logger` and `reopen_log_file` both target the same
     // `LOG_FILE` static - the tests serialize through a process-wide

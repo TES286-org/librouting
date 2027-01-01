@@ -212,7 +212,7 @@ fn label_stack_depth_is_capped() {
     unsafe { unbox_router(r) };
 }
 
-/// W2.1/BIRD: with the default `default_ipv4_unicast` on and no explicit
+/// BIRD parity: with the default `default_ipv4_unicast` on and no explicit
 /// families, the OPEN must still advertise the IPv4-unicast MP-BGP
 /// capability (BIRD 2 refuses sessions whose required capability is
 /// missing).
@@ -298,11 +298,9 @@ fn add_bgp_session_ext_omits_ipv4_unicast_mp_when_disabled() {
     unsafe { unbox_router(r) };
 }
 
-/// Regression: `lr_router_add_roa_entry` previously validated the
-/// caller-supplied ROA entry (fail-closed on malformed input) and
-/// then discarded the data with `let _ = (_router, entry); 0` - a
-/// silent-success fake-impl. The entry never landed on the router's
-/// ROA table. Verify the entry now actually reaches the table by
+/// `lr_router_add_roa_entry` must validate the caller-supplied ROA
+/// entry (fail-closed on malformed input) and install it in the
+/// router's ROA table. Verify the entry reaches the table by
 /// re-locking the router and consulting the live `RoaStore`.
 #[test]
 fn add_roa_entry_installs_into_router_roa_store() {
@@ -340,14 +338,13 @@ fn add_roa_entry_installs_into_router_roa_store() {
     unsafe { unbox_router(r) };
 }
 
-/// Regression: `lr_router_add_roa_entry` accepted any `prefix_len`
-/// and the store's trie lookup silently truncated it to the family
-/// width (a v4 `prefix_len` of 200 landed as a /32 ROA) - the
-/// address authorized a different prefix than the caller asked for,
-/// with no error and no `config check`-style signal. The documented
-/// range (include/lr_ffi.h: 0..=32 for v4, 0..=128 for v6) must be
-/// enforced at the boundary, like the sibling
-/// `lr_roa_store_replace_static` entry point already does.
+/// `lr_router_add_roa_entry` must reject a `prefix_len` outside the
+/// documented range (include/lr_ffi.h: 0..=32 for v4, 0..=128 for v6)
+/// at the boundary, like the sibling `lr_roa_store_replace_static`
+/// entry point. Accepting an over-wide value would let the store's trie
+/// lookup truncate it to the family width (a v4 `prefix_len` of 200
+/// lands as a /32 ROA) and authorize a different prefix than the
+/// caller asked for.
 #[test]
 fn add_roa_entry_rejects_prefix_len_past_the_family_width() {
     let r = lr_router_new();
@@ -394,10 +391,9 @@ fn add_roa_entry_rejects_prefix_len_past_the_family_width() {
     unsafe { unbox_router(r) };
 }
 
-/// Regression: `lr_router_set_roa_validate` previously did
-/// `let _ = enable; 0` - a silent no-op that never installed the
-/// RFC 6811 section 2 import hook. Verify the toggle now actually installs
-/// (and removes) the hook on the live router.
+/// `lr_router_set_roa_validate` must install and remove the RFC 6811
+/// section 2 import hook on the live router rather than silently
+/// ignoring the toggle.
 #[test]
 fn set_roa_validate_toggles_import_hook() {
     use lr_router::DefaultRouter;
@@ -441,9 +437,8 @@ fn set_roa_validate_toggles_import_hook() {
     unsafe { unbox_router(r) };
 }
 
-/// Regression for the previous fake-impl contract: passing NULL for
-/// both prefix pointers must still fail closed with -3 (and a clear
-/// last-error string), not silently succeed.
+/// Passing NULL for both prefix pointers must fail closed with -3 (and
+/// a clear last-error string), not silently succeed.
 #[test]
 fn add_roa_entry_rejects_null_prefix_pointers() {
     let r = lr_router_new();
@@ -459,10 +454,10 @@ fn add_roa_entry_rejects_null_prefix_pointers() {
     unsafe { unbox_router(r) };
 }
 
-/// Regression for malformed input: a `max_length` below the prefix
-/// length is rejected by `RoaEntry::with_max_length` (RFC 6482 section 3).
-/// The FFI surface must surface that error as -3, not silently
-/// discard the entry with success.
+/// A `max_length` below the prefix length must be rejected by
+/// `RoaEntry::with_max_length` (RFC 6482 section 3), and the FFI
+/// surface must surface that error as -3 rather than discard the entry
+/// with success.
 #[test]
 fn add_roa_entry_rejects_max_length_below_prefix_len() {
     let r = lr_router_new();

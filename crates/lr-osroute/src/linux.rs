@@ -112,7 +112,7 @@ const RTPROT_OSPF: u8 = 188;
 const RTPROT_BABEL: u8 = 42;
 
 /// Map the library's route origin to the kernel `RTPROT_*` tag - what
-/// `ip route show` (and `lr routes list`) print as the route origin.
+/// `ip route show` and `lr routes list` print as the route origin.
 /// Tagging every install RTPROT_BGP made babel-learned routes and static
 /// blackholes all show up as `proto bgp` in the operator's FIB.
 fn rtprot(protocol: lr_core::rib::Protocol) -> u8 {
@@ -172,7 +172,7 @@ impl RtNetlink {
     /// support AF_NETLINK or the process lacks permission.
     pub fn connect() -> Result<Self, OsRouteError> {
         // SAFETY: `socket(2)` is a well-known syscall; the returned fd is
-        // checked for negativity (which would indicate an error). The
+        // checked for negativity, which would indicate an error. The
         // `socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE)` triple is the
         // canonical way to open a rtnetlink socket.
         let fd = unsafe { libc_socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE) };
@@ -1612,12 +1612,12 @@ mod tests {
         assert_eq!(routes.len(), 1);
         assert_eq!(routes[0].prefix.to_string(), "192.0.2.0/24");
         assert_eq!(routes[0].next_hop, Some(IpAddr::V4([198, 51, 100, 1])));
-        // protocol round-trips as Bgp with the corrected constant (186).
+        // protocol round-trips as Bgp (186).
         assert_eq!(routes[0].protocol, Protocol::Bgp);
     }
 
-    /// A 16-byte NLMSG_ERROR must be rejected, not read past the buffer
-    /// (the old guard only required nlmsg_len >= 16).
+    /// A 16-byte NLMSG_ERROR must be rejected, not read past the
+    /// buffer.
     #[test]
     fn parse_dump_rejects_short_error_message() {
         let buf = nlmsg(NLMSG_ERROR, &[]); // 16-byte message, no payload
@@ -1628,8 +1628,9 @@ mod tests {
     /// The kernel omits RTA_DST entirely when dst_len == 0 (iproute2
     /// prints those as the default route and never encodes the
     /// attribute) - a dump of a default route carries only the
-    /// gateway. Pre-fix the missing attribute fell into the reject
-    /// arm and the FIB mirror never saw 0.0.0.0/0 or ::/0.
+    /// gateway. The missing attribute must parse as the default route
+    /// instead of falling into the reject arm and hiding 0.0.0.0/0 or
+    /// ::/0 from the FIB mirror.
     #[test]
     fn parse_dump_decodes_default_route_without_rta_dst() {
         fn default_msg(family: u8) -> Vec<u8> {

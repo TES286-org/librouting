@@ -255,7 +255,7 @@ carries (`bgp.lrxp.*`).
   external - and the read pays one protocol-kind `match` plus one BTreeMap
   lookup plus one 4-byte read on `route.attributes`, cheaper than any `bgp.*`
   accessor that decodes a multi-byte TLV stream, more expensive than
-  `ospf.metric1` (which reads a struct field, no lookup).
+  `ospf.metric1`, a struct-field read with no lookup.
 - RFC 2328 section A.4.5 bullet h / RFC 3101 section 2.3 / RFC 5340 section
   A.4.7 T bit / RFC 8362 section 3.6 External-Prefix sub-TLV 3 - the 32-bit
   external route tag the filter DSL exposes as `ospf.tag`; the typed accessor
@@ -269,8 +269,9 @@ carries (`bgp.lrxp.*`).
   on the `defined()` arm for a route without a tag). The attribute surfaces as a
   read-only `int` - `0` when the route carries no tag - and the read pays one
   `match` on `route.protocol` plus one `Option<u32>` field read off `route.tag`,
-  cheaper than `ospf.metric2` (which pays a BTreeMap lookup plus a 4-byte read)
-  and the same shape as `ospf.metric1` (which reads a struct field, no lookup).
+  cheaper than `ospf.metric2`, which pays a BTreeMap lookup plus a 4-byte
+  read, and the same shape as `ospf.metric1`, a struct-field read with no
+  lookup.
   The `defined(ospf.tag)` predicate consults `has_tag`: the v2 LSA body always
   carries a 4-byte tag (zero being well-formed), so a v2 external surfaces
   `Some(t)` even when the tag is zero; the v3 form's T bit distinguishes "no

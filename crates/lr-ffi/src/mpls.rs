@@ -790,7 +790,7 @@ pub unsafe extern "C" fn lr_mpls_label_stack_contains(
 pub struct lr_mpls_label_spec_t {
     /// 20-bit label value. Values 0-15 are reserved (RFC 3032 section 2.1).
     pub value: u32,
-    /// 3-bit Traffic Class (RFC 5462, formerly EXP). High bits are
+    /// 3-bit Traffic Class, formerly EXP, per RFC 5462. High bits are
     /// masked on encode.
     pub tc: u8,
     /// 8-bit Time-to-Live.

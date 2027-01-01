@@ -178,7 +178,7 @@ fn nssa_routes_forwarding_address_needs_intra_cover() {
     dest.forwarding_addr = 0x0a40_4001;
     let t7 = originate_nssa_lsa(5, &dest, None).unwrap();
     lsdb.install(t7, 0);
-    // Summary-LSA covering 10.64.64.0/24 (but no intra-area route).
+    // Summary-LSA covering 10.64.64.0/24 but no intra-area route.
     let summary = crate::abr::originate_summary_lsa(
         9,
         &crate::abr::SummaryDestination::new(net(0x0a40_4000, 24), 3),

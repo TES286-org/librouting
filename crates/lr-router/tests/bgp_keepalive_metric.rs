@@ -1,8 +1,8 @@
 //! The KEEPALIVE-arrival timestamp (`SessionStats::last_keepalive_received_ms`)
-//! is the "peer response speed" health metric issue #52 asks for: a
-//! recent value means the peer is alive and responsive; a stale value
-//! (relative to `now_ms` and the negotiated hold time) means the
-//! session is heading for a hold-timer expiry.
+//! is the "peer response speed" health metric: a recent value means
+//! the peer is alive and responsive; a stale value (relative to
+//! `now_ms` and the negotiated hold time) means the session is heading
+//! for a hold-timer expiry.
 //!
 //! The router latches the timestamp inside `feed_input_at` when the
 //! `PeerMessageStats::keepalive_received` counter advances - so the

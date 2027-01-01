@@ -158,7 +158,7 @@ fn filter_with_variables_and_arithmetic_compiles() {
     assert_eq!(filters.len(), 1);
 }
 
-/// The D12.4 hook timing: a hook built with a histogram records
+/// Hook timing: a hook built with a histogram records
 /// one observation per evaluation (count and sum both move), and
 /// the verdict is unchanged by the timing wrapper.
 #[test]
@@ -234,9 +234,9 @@ fn scoped_route(peer: u64, prefix: [u8; 4]) -> lr_core::rib::Route {
 }
 
 /// A per-peer import filter runs only on routes from that peer's
-/// sessions. The regression this guards against: a receive-only
-/// neighbor's `reject;` filter used to be installed globally and
-/// dropped every route learned from every other neighbor.
+/// sessions: a receive-only neighbor's `reject;` filter must not be
+/// installed globally and drop every route learned from every other
+/// neighbor.
 #[test]
 fn import_filter_is_scoped_to_its_peer_sessions() {
     use lr_policy::hooks::{HookVerdict, ImportHook};
@@ -351,7 +351,7 @@ fn babel_import_hook_skips_non_babel_routes() {
 
     // The filter rejects everything - but the hook must only
     // apply to Babel routes, so a BGP route passing through this
-    // hook should still be kept (it never reaches the DSL).
+    // hook should still be kept because it never reaches the DSL.
     let cfg = parse("[[filter]]\nname = \"drop-all\"\nbody = \"reject;\"\n");
     let roa = std::sync::Arc::new(lr_bgp::RoaStore::new());
     let f = build_babel_filter(&cfg, &Some("drop-all".into()), &roa)
@@ -397,9 +397,9 @@ fn babel_import_hook_skips_non_babel_routes() {
 
 /// A filter that hits a runtime error must drop the route through the
 /// daemon hook - the fail-closed verdict (BIRD: "If there is a runtime
-/// error in filter, the route is rejected"). Before the fix the error
-/// mapped to Fallthrough and `map_verdict` turned that into Keep: a
-/// filter with a typo on a taken branch was a permit-all.
+/// error in filter, the route is rejected"). Mapping the error to
+/// Fallthrough and then to Keep would turn a typo on a taken branch
+/// into a permit-all.
 #[test]
 fn babel_import_hook_runtime_error_drops_route() {
     use lr_core::rib::Route;
@@ -571,8 +571,8 @@ fn shared_filter_function_missing_name_fails() {
 #[test]
 fn prefix_list_defaults_to_exact_match() {
     // No ge/le: the entry matches the prefix length exactly (FRR
-    // `ip prefix-list` semantics). It used to admit every longer
-    // prefix under the covering space.
+    // `ip prefix-list` semantics), not every longer prefix under the
+    // covering space.
     let cfg = parse(
         "[[prefix-list]]\nname = \"doc\"\nprefix = \"198.51.100.0/24\"\n\n\
              [[route-map]]\nname = \"in\"\nentry = 10\nmatch_prefix = \"doc\"\npermit = true\n\n\
@@ -675,7 +675,7 @@ fn prefix_list_impossible_windows_fail_closed() {
     let cfg = parse("[[prefix-list]]\nname = \"x\"\nprefix = \"10.0.0.0/8\"\nle = 4\n");
     let err = build_policy_set(&cfg).err().expect("must fail");
     assert!(err.contains("below the prefix length"), "{err}");
-    // le above the family maximum (the old `le = 255` default).
+    // le above the family maximum.
     let cfg = parse("[[prefix-list]]\nname = \"x\"\nprefix = \"10.0.0.0/8\"\nle = 255\n");
     let err = build_policy_set(&cfg).err().expect("must fail");
     assert!(err.contains("exceeds the 32-bit family maximum"), "{err}");
@@ -988,10 +988,8 @@ fn filter_fallthrough_drops_the_route() {
 
 /// The `roa_invalid_action = "warn"` arm of the built-in ROA
 /// validation: an Invalid route is kept, and one warning names the
-/// prefix and the origin AS. The regression this guards against: the
-/// arm compiled to a plain `accept;` - behaviourally identical to
-/// `"accept"`, no warning ever fired, and the operator who picked
-/// `warn` had no signal at all.
+/// prefix and the origin AS; it must not compile to a plain `accept;`
+/// that gives the operator no signal.
 #[test]
 fn roa_warn_hook_accepts_and_logs_the_invalid_route() {
     use lr_bgp::roa::RoaEntry;

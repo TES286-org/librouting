@@ -1,10 +1,9 @@
-"""Pytest suite for the ``PeerHealthTable`` generated wrapper (issue #99).
+"""Pytest suite for the ``PeerHealthTable`` generated wrapper.
 
-The peer-health C ABI surface (``lr_peer_health_table_t`` handle, 9 entry
-points) was added as part of issue #99 but the generated Python wrapper
-had no dedicated test - the generic ``test_generated.py`` smoke suite
-exercises the constructor's RAII lifecycle but does not drive the state
-machine. This module closes that gap with an end-to-end test that:
+The peer-health C ABI surface has one handle type and nine entry
+points. The generic ``test_generated.py`` smoke suite exercises the
+constructor's RAII lifecycle but does not drive the state machine; this
+module does, end to end:
 
 - constructs a ``PeerHealthTable`` with a full-rollout config,
 - accounts a burst of UPDATEs to escalate the peer past L0,

@@ -68,8 +68,9 @@ allow = [
     # restrictions - and the data is only *embedded*, never exposed as
     # a licensing condition on lr's own output. `webpki-roots` is
     # pulled in by `ureq`, the HTTP client the advanced ROA loading
-    # (issue #100) uses to fetch `roa_source` HTTPS URLs in `lr-cli`.
-    # Not OSI-approved (it is a data license, not software), hence the
+    # uses to fetch `roa_source` HTTPS URLs in `lr-cli`.
+    # Not OSI-approved, as it is a data license rather than software;
+    # hence the
     # explicit entry with the justification rather than a blanket
     # "OSI-approved" policy.
     "CDLA-Permissive-2.0",

@@ -1,5 +1,5 @@
-//! Property-based tests for the ROA validation path (ROADMAP-v3
-//! D8.4) - differential checks of the Patricia-trie-backed
+//! Property-based tests for the ROA validation path - differential
+//! checks of the Patricia-trie-backed
 //! `RoaTable::validate` against a straightforward reference model of
 //! RFC 6811 section 2.
 //!

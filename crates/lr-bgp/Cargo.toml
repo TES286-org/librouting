@@ -30,7 +30,7 @@ labeled_unicast = ["dep:lr-mpls"]
 # is pure-Rust and depends on lr-core only; gated behind a feature so
 # embedders not using BGP-LS pay nothing.
 bgp_ls = []
-# W6.3 exchange-plane prototype (docs/research/EXCHANGE-PLANE.md) - off
+# exchange-plane prototype (docs/research/EXCHANGE-PLANE.md) - off
 # by default; the wire format uses experimental code points until an
 # RFC 7120 early allocation settles them.
 exchange-plane = ["dep:hmac", "dep:sha2"]

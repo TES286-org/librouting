@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reverse bench leg (issue #101 "Benchmark Based on Real Data"): BIRD
+# Reverse bench leg: BIRD
 # as the source, lr-daemon as the target. Every other leg of the
 # real-data bench feeds its targets from an lr source - a source-side
 # defect (an attribute-bag shortchange, a silent withhold) hits every

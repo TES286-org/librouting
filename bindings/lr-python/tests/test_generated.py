@@ -1,6 +1,6 @@
 """Pytest smoke suite for the auto-generated ``librouting.generated`` module.
 
-The previous round of the FFI bindings parity work (issue #92) added a
+The previous round of the FFI bindings parity work added a
 mechanical auto-gen layer in ``bindings/lr-python/src/librouting/generated.py``
 covering every ``lr_*`` C ABI entry point that did not already have a
 hand-written Python wrapper. The auto-gen layer had no test coverage of
@@ -178,7 +178,7 @@ def test_every_class_has_raii_lifecycle(cls_name):
     # __wrap__ must return an instance without calling __init__
     inst = cls.__wrap__(ffi.NULL)
     assert isinstance(inst, cls), f"{cls_name}.__wrap__ returned {type(inst)}"
-    # __del__ must be safe on a NULL handle (no-op)
+    # __del__ must be a no-op on a NULL handle
     inst.__del__()
 
 
@@ -228,10 +228,10 @@ def test_every_constructor_round_trips(cls_name):
         assert inst.ptr is None or inst.ptr == ffi.NULL, (
             f"{cls_name}.free() did not clear the ptr: {inst.ptr!r}"
         )
-        # Calling free() a second time must be safe (no-op).
+        # Calling free() a second time must be a no-op.
         inst.free()
 
-    # __del__ after free() must be safe (no-op).
+    # __del__ after free() must be a no-op.
     inst.__del__()
 
 

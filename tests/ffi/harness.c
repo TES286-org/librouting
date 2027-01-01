@@ -13,8 +13,8 @@
 
 static int failures = 0;
 
-/* ROA-state override used by the filter-context callback table
- * (D5.2): pretend every route is RFC 6811 invalid. */
+/* ROA-state override used by the filter-context callback table:
+ * pretend every route is RFC 6811 invalid. */
 static uint8_t roa_always_invalid(void *ud, lr_route_t r) {
     (void)ud; (void)r;
     return LR_ROA_INVALID;
@@ -90,7 +90,7 @@ int main(void) {
     check(v == LR_ABI_VERSION, "header LR_ABI_VERSION matches the library");
 
     /* ------------------------------------------------------------------
-     * ABI correctness section (issue #101): surfaces whose header
+     * ABI correctness section: surfaces whose header
      * declarations were previously broken. These compile against the
      * header and run against the library - a regression in the
      * cbindgen emission (a dropped function, a struct-by-value where
@@ -264,7 +264,7 @@ int main(void) {
     check(p[18] == 4, "keepalive type=4");
     lr_bytes_free(&b);
 
-    /* D5.4 encoder surface: OPEN / NOTIFICATION / UPDATE. */
+    /* Encoder surface: OPEN / NOTIFICATION / UPDATE. */
     lr_bytes_t enc = {0};
     const uint8_t rid[4] = {10, 0, 0, 1};
     rc = lr_bgp_encode_open(64512, 90, rid, 1, &enc);
@@ -471,8 +471,7 @@ int main(void) {
     rc = lr_router_originate_labeled_v4(r, lu_prefix, 24, bad_labels, 1, nh);
     check(rc == -3, "originate_labeled_v4 rejects label > 20 bits");
 
-    /* IPv6 origination (AFI=2, SAFI=1) + the withdraw lifecycle
-     * (ROADMAP-v3 D5.6/D5.7). */
+    /* IPv6 origination (AFI=2, SAFI=1) + the withdraw lifecycle. */
     const uint8_t v6_prefix[16] = {0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0,
                                    0, 0, 0, 0, 0, 0, 0, 0};
     const uint8_t v6_nh[16] = {0xfe, 0x80, 0, 0, 0, 0, 0, 0,
@@ -570,7 +569,7 @@ int main(void) {
     int64_t n = lr_router_rib_len(r);
     check(n == 2, "rib_len == 2 after the withdraw lifecycle");
 
-    /* D5.5 event polling: the whole originate/withdraw lifecycle
+    /* Event polling: the whole originate/withdraw lifecycle
      * surfaces as events. Drain in batches of 8 - the queue is longer
      * than one batch (4 installs + 2 withdraws + advertisements), which
      * exercises the requeue path implicitly. */
@@ -652,14 +651,14 @@ int main(void) {
     rc = lr_router_set_ebgp_requires_policy(r, 0);
     check(rc == 0, "set_ebgp_requires_policy(off)");
 
-    /* FRR `bgp enforce-first-as` (W2.2): router-wide toggle for the
+    /* FRR `bgp enforce-first-as`: router-wide toggle for the
      * leftmost-AS check on eBGP UPDATEs. Library default is off. */
     rc = lr_router_set_enforce_first_as(r, 1);
     check(rc == 0, "set_enforce_first_as(on)");
     rc = lr_router_set_enforce_first_as(r, 0);
     check(rc == 0, "set_enforce_first_as(off)");
 
-    /* FRR `bgp default ipv4-unicast` (W2.1): per-session toggle for
+    /* FRR `bgp default ipv4-unicast`: per-session toggle for
      * implicit IPv4 unicast activation. Library default is on. */
     rc = lr_router_set_default_ipv4_unicast(r, h, 0);
     check(rc == 0, "set_default_ipv4_unicast(off) on valid handle");
@@ -668,7 +667,7 @@ int main(void) {
     rc = lr_router_set_default_ipv4_unicast(r, 999, 1);
     check(rc == -2, "set_default_ipv4_unicast on unknown handle fails closed");
 
-    /* FRR `neighbor X allowas-in N` / BIRD `allow local as` (W2.3):
+    /* FRR `neighbor X allowas-in N` / BIRD `allow local as`:
      * per-session tolerance for the local AS in a received AS_PATH.
      * Library default is 0 (reject any). */
     rc = lr_router_set_local_as_tolerance(r, h, 1);
@@ -678,7 +677,7 @@ int main(void) {
     rc = lr_router_set_local_as_tolerance(r, 999, 1);
     check(rc == -2, "set_local_as_tolerance on unknown handle fails closed");
 
-    /* FRR `neighbor X soft-reconfiguration inbound` (W2.4):
+    /* FRR `neighbor X soft-reconfiguration inbound`:
      * per-session toggle for pre-policy Adj-RIB-In retention.
      * Library default is off. */
     rc = lr_router_set_soft_reconfig_inbound(r, h, 1);
@@ -696,8 +695,8 @@ int main(void) {
     soft_n = lr_router_soft_reconfig_inbound(r, 999);
     check(soft_n == 0, "soft_reconfig_inbound no-op on unknown handle");
 
-    /* ---- ROA store (RFC 6482 / RFC 6811 / RFC 8210, ROADMAP-v3
-     * D2.3): a live, thread-safe ROA database with static + RTR
+    /* ---- ROA store (RFC 6482 / RFC 6811 / RFC 8210): a live,
+     * thread-safe ROA database with static + RTR
      * layers and atomic snapshot swaps. ---- */
     {
         lr_roa_store_t s = lr_roa_store_new();
@@ -775,7 +774,7 @@ int main(void) {
         check(1, "roa_store_free");
     }
 
-    /* ===== D4.4 - redistribution / aggregation / damping ===== */
+    /* ===== Redistribution / aggregation / damping ===== */
     {
         /* Redistribution pipe: OSPF -> BGP, fixed metric, tag, and
          * an allow-list covering 10.0.0.0/8. */
@@ -829,7 +828,7 @@ int main(void) {
         check(1, "damping_destroy");
     }
     {
-        /* OSPFv2/OSPFv3/Babel session management (ROADMAP-v3 D5.1):
+        /* OSPFv2/OSPFv3/Babel session management:
          * defaults, the full ext knob set, the enum rejection matrix
          * and a Babel interface in both address families. */
         uint64_t oh = 0;
@@ -1143,7 +1142,7 @@ int main(void) {
         lr_router_destroy(r);
     }
     {
-        /* Simple router-wide readers (issue #92). Round-trip the
+        /* Simple router-wide readers. Round-trip the
          * readers against their setters. */
         lr_router_t r = lr_router_new();
         check(r != NULL, "router_new for readers");
@@ -1196,7 +1195,7 @@ int main(void) {
         lr_router_destroy(r);
     }
     {
-        /* Policy objects (ROADMAP-v3 D5.3): route handle round trip,
+        /* Policy objects: route handle round trip,
          * prefix-list first-match semantics, the FRR route-map flow
          * (resolver + match + set + verdict) and the rejection
          * matrix. */
@@ -1322,7 +1321,7 @@ int main(void) {
         lr_route_free(NULL);
     }
     {
-        /* Route attribute readers (D5.4 surface, RFC 4271 section 5.1 /
+        /* Route attribute readers (RFC 4271 section 5.1 /
          * RFC 4456 section 8 / RFC 6514 section 5 / RFC 7311 / RFC 9231 section
          * 4 / RFC 8966 section 3.2/section 4.6.9 / RFC 2328 section 16 / RFC
          * 5340 section 4.1):
@@ -1425,7 +1424,7 @@ int main(void) {
         lr_route_free(rt);
     }
     {
-        /* Filter DSL (ROADMAP-v3 D5.2): compile, accept/reject with
+        /* Filter DSL: compile, accept/reject with
          * the built-in context, ROA override through the callback
          * table, and the reject reason buffer. */
         lr_filter_t f = lr_filter_compile("c-f", "if bgp.local_pref >= 200 then { accept; } else { reject with \"too low\"; }");
@@ -1479,7 +1478,7 @@ int main(void) {
         lr_route_free(rt);
     }
 
-    /* ===== Structured inspection surface (issue #92) ===== */
+    /* ===== Structured inspection surface ===== */
     {
         lr_router_t r2 = lr_router_new();
         check(r2 != NULL, "router_new for inspection");
@@ -2172,7 +2171,7 @@ int main(void) {
         check(lr_safety_net_check(NULL, NULL, 1) == -1, "check on NULL = -1");
     }
 
-    /* ---- lr_seg6_route_* / lr_seg6_local_route_* / lr_seg6_netlink_* (issue #92) ---- */
+    /* ---- lr_seg6_route_* / lr_seg6_local_route_* / lr_seg6_netlink_* ---- */
     {
         /* SID + SRH construction (raw C ABI). */
         uint8_t sid_octets[16] = {
@@ -2902,7 +2901,7 @@ int main(void) {
               "lr_babel_feasible equal -> 0");
     }
 
-    /* ----- Attributes container + apply_set_checked (issue #92). ----- */
+    /* ----- Attributes container + apply_set_checked. ----- */
     /* Mirrors the C ABI tests in crates/lr-ffi/src/attributes.rs and
      * policy_chain.rs. The C harness exercises the raw C ABI surface
      * so a C embedder's contract is pinned independently of the C++
@@ -2971,7 +2970,7 @@ int main(void) {
         lr_attributes_free(NULL);
     }
 
-    /* ----- apply_set_checked variants (issue #92). ----- */
+    /* ----- apply_set_checked variants. ----- */
     {
         lr_route_t r = lr_route_new_v4((const uint8_t[]){203, 0, 113, 0}, 24,
                                        LR_PROTOCOL_BGP);

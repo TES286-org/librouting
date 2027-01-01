@@ -40,7 +40,7 @@ pub const LR_ROA_INVALID: u8 = 2;
 /// One ROA entry for the FFI surface. IPv4 addresses go in the first
 /// four bytes of `addr` with `is_ipv6 = 0`; IPv6 uses all sixteen
 /// bytes with `is_ipv6 = 1`. `max_length` must be >= `prefix_len`
-/// (and <= 32 / 128) - malformed entries fail the whole batch with
+/// and <= 32 or 128 - malformed entries fail the whole batch with
 /// `LrError::Other` semantics (rc != 0) and never reach the store.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn lr_roa_store_replace_static(
 ///
 /// # Safety
 /// `s` must be a live store handle; `deltas` must point at `len`
-/// readable `lr_roa_delta_t`s (NULL with len 0 is a no-op).
+/// readable `lr_roa_delta_t`s; NULL with len 0 is a no-op.
 #[no_mangle]
 pub unsafe extern "C" fn lr_roa_store_apply_deltas(
     s: lr_roa_store_t,
@@ -470,7 +470,7 @@ pub const LR_ROA_PROVENANCE_BOTH: u8 = 2;
 pub const LR_ROA_PROVENANCE_NONE: u8 = 3;
 
 /// Unchecked provenance lookup - orphans return
-/// `LR_ROA_PROVENANCE_STATIC` (the historical fallback).
+/// `LR_ROA_PROVENANCE_STATIC`.
 ///
 /// # Safety
 /// `s` must be a live store handle. `entry` must point to a readable
@@ -831,14 +831,11 @@ mod tests {
         assert_eq!(rc, 1, "checked: orphan returns 1 (None)");
         // The unchecked form fires a `debug_assert!` on an orphan
         // entry, and the `catch_unwind` barrier in `guarded` turns
-        // the panic into `LR_ERR_PANIC` (-4). The historical
-        // `Static` fallback only runs when `debug_assert!` is
-        // compiled out (release builds): there the unchecked API
-        // returns `LR_ERR_OK` and writes `LR_ROA_PROVENANCE_STATIC`
-        // - the mislabeling the checked form exists to avoid. Assert
-        // both paths so the test is correct under both profiles; a
-        // release-mode run that previously failed on the panic
-        // assertion now exercises the fallback contract instead.
+        // the panic into `LR_ERR_PANIC` (-4). The `Static` fallback
+        // only runs when `debug_assert!` is compiled out (release
+        // builds): there the unchecked API returns `LR_ERR_OK` and
+        // writes `LR_ROA_PROVENANCE_STATIC` - the mislabeling the
+        // checked form exists to avoid. Assert both paths.
         let rc = unsafe { lr_roa_store_provenance_of(s, &orphan, &raw mut tag3) };
         if cfg!(debug_assertions) {
             assert_eq!(

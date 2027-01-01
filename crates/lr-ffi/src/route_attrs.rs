@@ -1,5 +1,5 @@
 //! Route attribute accessors across the C ABI - fills the gaps left by
-//! `crates/lr-ffi/src/policy_objects.rs` (the original D5.3 surface).
+//! `crates/lr-ffi/src/policy_objects.rs` (the policy-object surface).
 //!
 //! Mirrors the public Rust API of:
 //!
@@ -731,7 +731,7 @@ pub unsafe extern "C" fn lr_route_has_babel_router_id(route: lr_route_t, out: *m
 }
 
 /// The Babel router-id (RFC 8966 section 3.2 + section 4.6.9) - 8 bytes,
-/// written through `*out_router_id` (which must point to 8 writable bytes).
+/// written through `*out_router_id`, which must point to 8 writable bytes.
 #[no_mangle]
 pub unsafe extern "C" fn lr_route_babel_router_id(
     route: lr_route_t,
@@ -1329,11 +1329,11 @@ mod tests {
         unsafe { free_route(r) };
     }
 
-    /// A COMMUNITIES entry carries a 2-byte AS (RFC 1997 section 4). The
-    /// old code masked a 4-byte ASN to 16 bits, so removing
-    /// (70000, 100) silently removed (4464, 100) - a different
-    /// community than the one the caller named. The out-of-range ASN
-    /// is refused with `LR_ERR_OTHER` and the route is untouched.
+    /// A COMMUNITIES entry carries a 2-byte AS (RFC 1997 section 4).
+    /// Masking a 4-byte ASN to 16 bits would silently remove (4464, 100)
+    /// when the caller named (70000, 100) - a different community. The
+    /// out-of-range ASN is refused with `LR_ERR_OTHER` and the route is
+    /// untouched.
     #[test]
     fn remove_community_refuses_a_4_byte_asn() {
         let r = new_v4_route();
@@ -1341,7 +1341,7 @@ mod tests {
             let route = unsafe { &mut *(r as *mut Route) };
             policy_bgp::add_community(route, lr_bgp::path::communities::Community::new(4464, 100));
         }
-        // 70000 & 0xffff == 4464: the masked removal used to hit.
+        // 70000 & 0xffff == 4464: a truncated lookup would match.
         let rc = unsafe { lr_route_remove_community(r, 70000, 100) };
         assert_eq!(rc, LR_ERR_OTHER);
         {

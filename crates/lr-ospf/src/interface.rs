@@ -98,7 +98,7 @@ fn pick(candidates: &[&Elector]) -> Option<u32> {
 /// repeats with the router claiming the round-1 result - this
 /// guarantees no router ends up declaring itself both DR and BDR.
 pub fn elect(electors: &[Elector], self_ip: u32) -> (u32, u32) {
-    // section 9.4 step 1: drop ineligible (priority 0) routers. The caller
+    // section 9.4 step 1: drop ineligible priority-0 routers. The caller
     // supplies only bidirectional neighbors; bidirectionality itself is
     // not re-checked here.
     let eligible: Vec<Elector> = electors

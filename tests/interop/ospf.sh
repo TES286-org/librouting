@@ -105,7 +105,7 @@ echo "== 4. FORWARD: real packet forwarding =="
 # Assign stub IPs to lo so pings are delivered locally.
 lr_ns_exec "$R2" ip addr add 10.99.3.1/24 dev lo 2>/dev/null || true
 lr_ns_exec "$R1" ip addr add 10.99.2.1/24 dev lo 2>/dev/null || true
-# Enable ip_forward on both routers (this is the transit path).
+# Enable ip_forward on both routers for the transit path.
 # In a user namespace this fails - the rootless test can only do
 # steps 1-3. The VM harness (tests/vm/run_vm.sh) runs as root and
 # can do this step.

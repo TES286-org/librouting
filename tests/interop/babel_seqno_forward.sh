@@ -3,11 +3,10 @@
 # route the daemon holds, unicast to the route's neighbour with the hop
 # count decremented (RFC 8966 section 3.8.1.2 / section 4.6.11).
 #
-# Root cause: the router's Babel TLV dispatch only handled Seqno
-# Requests naming its own router-id - a request naming a foreign
-# origin was dropped with no answer and no forwarding, so a restarted
-# peer could never recover its feasibility for the stale claim: the
-# request has to travel toward the origin through us.
+# A Seqno Request naming a foreign origin must be forwarded along a
+# route the daemon holds: a restarted peer cannot recover its
+# feasibility for the stale claim otherwise, since the request has to
+# travel toward the origin through this speaker.
 #
 # Topology (one lr-daemon, two crafted neighbours on the loopback):
 #   - the upstream neighbour (127.10.0.2) teaches the daemon a route

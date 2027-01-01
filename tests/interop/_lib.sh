@@ -95,10 +95,10 @@ lr_resolve_daemon() {
 
 # --- listener port selection ---
 lr_pick_port() { # [address] [count] - print one (or count) probed free ports
-    # The labs' PORT defaults used to be fixed numbers; a leftover
-    # daemon from a crashed run held the port and every later lab
-    # failed at its bind. The helper prints ports probed free on the
-    # address the lab's listener binds (default 127.0.0.1) instead -
+    # The labs' PORT defaults come from _pick_port: a fixed number
+    # could be held by a leftover daemon from a crashed run, failing
+    # every later lab at its bind. The helper prints ports probed free
+    # on the address the lab's listener binds (default 127.0.0.1) -
     # `_pick_port.sh` carries the probe. Call it once per lab, before
     # the first daemon starts; an operator debugging a single lab can
     # still pin a port through the lab's own `PORT`-style override.
@@ -402,7 +402,7 @@ lr_daemon_spawn_elevated() { # <pidfile> <logfile> <args...>
     # subshell that waits for its child, and that subshell inherits the
     # caller's stdout - inside `$(...)` that is the command-substitution
     # pipe, so the substitution would block until the daemon exits
-    # (i.e. forever). Redirecting all three standard fds at the point
+    # forever. Redirecting all three standard fds at the point
     # of backgrounding breaks the inheritance chain.
     #
     # The real pid is tracked in LR_ELEVATED_PIDS and in the file
@@ -482,7 +482,7 @@ _lr_fib_grep() { # <prefix> - platform FIB grep pattern for <prefix>
             # (only when len equals the classful mask of the first
             # octet, so a /25 cannot match a /24's line) and the
             # explicit /len form with each stripped zero optional
-            # (which also matches FreeBSD-style netstat output).
+            # that also matches FreeBSD-style netstat output.
             local base len head n o1 natural esc form1 form2
             base=${prefix%/*}
             len=${prefix##*/}

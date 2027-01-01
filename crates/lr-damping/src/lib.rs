@@ -231,7 +231,7 @@ impl DampingTable {
 
     /// Record a withdrawal (the reachable -> unreachable transition,
     /// RFC 2439 section 4.8.2). Returns `true` if the route should be
-    /// suppressed (i.e. dropped from the Loc-RIB) as a result.
+    /// suppressed, meaning dropped from the Loc-RIB, as a result.
     ///
     /// A withdraw for a route the table already holds as
     /// unreachable is not a flap - RFC 2439 section 5 applies a penalty
@@ -326,7 +326,7 @@ impl DampingTable {
 
     /// Decay all entries up to `now_s`. Routes whose FoM drops below the
     /// reuse threshold become un-suppressed. Returns the list of newly-
-    /// un-suppressed prefixes (so the embedder can re-inject them).
+    /// un-suppressed prefixes, so the embedder can re-inject them.
     ///
     /// Entries whose figure of merit has decayed to zero and that are
     /// not suppressed are reaped: RFC 2439 section 4.8.1 treats such a route
@@ -412,7 +412,8 @@ mod tests {
     #[test]
     fn three_rapid_flaps_suppress() {
         let mut t = DampingTable::new(DampingConfig::default()).unwrap();
-        // Three flaps in rapid succession (each adds 1000, threshold 2000).
+        // Three flaps in rapid succession, each adding 1000 against a
+        // threshold of 2000.
         // A flap is the reachable -> unreachable transition, so each
         // withdraw needs a re-announce before it (RFC 2439 section 5).
         t.on_withdraw(&p("10.0.0.0/8"), 0);
@@ -603,7 +604,7 @@ mod tests {
     }
 
     // -----------------------------------------------------------------------
-    // Audit H65 batch: RFC 2439 section 4.8 semantics - no announce penalty, no
+    // RFC 2439 section 4.8 semantics - no announce penalty, no
     // entry on first announcement, reuse on announcement, decay keyed on
     // reachability, flaps counted per withdraw.
     // -----------------------------------------------------------------------
