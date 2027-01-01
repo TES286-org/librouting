@@ -5378,8 +5378,8 @@ func (x *OspfDbExchange) OnLsRequestPacket(neighbor *OspfNeighbor, lsdb *OspfLsd
 	return int32(rc), nil
 }
 
-func (x *OspfDbExchange) OnLsUpdatePacket(neighbor *OspfNeighbor, data *C.uint8_t, len uintptr, out *C.lr_ospf_exchange_step_t) (int32, error) {
-	rc := C.lr_ospf_db_exchange_on_ls_update_packet(x.ptr, neighbor.ptr, data, C.uintptr_t(len), out)
+func (x *OspfDbExchange) OnLsUpdatePacket(neighbor *OspfNeighbor, lsdb *OspfLsdb, data *C.uint8_t, len uintptr, now_ms uint64, out *C.lr_ospf_exchange_step_t) (int32, error) {
+	rc := C.lr_ospf_db_exchange_on_ls_update_packet(x.ptr, neighbor.ptr, lsdb.ptr, data, C.uintptr_t(len), C.uint64_t(now_ms), out)
 	if rc < 0 {
 		return 0, fmt.Errorf("lr_ospf_db_exchange_on_ls_update_packet: %s", LastError())
 	}

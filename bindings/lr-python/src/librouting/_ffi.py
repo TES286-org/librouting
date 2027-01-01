@@ -4044,8 +4044,10 @@ int32_t lr_ospf_db_exchange_on_ls_request_packet(
 int32_t lr_ospf_db_exchange_on_ls_update_packet(
     lr_ospf_db_exchange_t e,
     lr_ospf_neighbor_t neighbor,
+    lr_ospf_lsdb_t lsdb,
     const uint8_t * data,
     uintptr_t len,
+    uint64_t now_ms,
     struct lr_ospf_exchange_step_t * out
 );
 void lr_ospf_db_exchange_step_free(struct lr_ospf_exchange_step_t * step);

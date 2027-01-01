@@ -794,6 +794,26 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **A more-recent OSPF LSA inside the MinLSArrival window is discarded
+  on receive.** RFC 2328 section 13 step (5)(a) says a router with a
+  database copy installed less than MinLSArrival (Appendix B, 1
+  second) ago discards a new, more-recent instance *without
+  acknowledging it* - the retransmit ladder re-delivers it after
+  RxmtInterval, by which time the window has passed. lr installed
+  every more-recent instance unconditionally, so a flapping or
+  misbehaving originator could drive install, flood and SPF on every
+  arrival. The gate lives in the exchange driver's `on_ls_update`
+  (the v2 and v3 receive paths share it), consults the area LSDB the
+  caller passes, and discards an in-window instance without acking,
+  request-queue credit or flood - the BIRD section 13 (5a) and FRR
+  `ospf_flood` `min_ls_arrival` shapes. `Lsdb::install` itself stays
+  unconditional: the throttle is a receiver's rule, and the
+  self-origination, exchange and MaxAge-flush paths that install
+  through it keep their own spacing. BREAKING (C ABI, 2.0-window
+  debt): `lr_ospf_db_exchange_on_ls_update_packet` gains the `lsdb`
+  and `now_ms` parameters the gate needs - the same parameters the
+  DBD and LS-Request entry points already take - and the Go, Python
+  and C++ bindings follow.
 - **Config typos point at the key they meant, and a re-set key stops
   being silent.** The warn-only unknown-key surfaces in the root,
   `[bgp]` and `[[peer]]` schemas, the documented forward-compat

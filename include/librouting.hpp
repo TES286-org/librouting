@@ -13617,8 +13617,8 @@ inline std::int32_t on_ls_request_packet(OspfDbExchangeHandle const& h, lr_ospf_
     return rc;
 }
 
-inline std::int32_t on_ls_update_packet(OspfDbExchangeHandle const& h, lr_ospf_neighbor_t neighbor, const std::uint8_t* data, std::uintptr_t len, struct lr_ospf_exchange_step_t* out) {
-    std::int32_t rc = lr_ospf_db_exchange_on_ls_update_packet(h.get(), neighbor, data, len, out);
+inline std::int32_t on_ls_update_packet(OspfDbExchangeHandle const& h, lr_ospf_neighbor_t neighbor, lr_ospf_lsdb_t lsdb, const std::uint8_t* data, std::uintptr_t len, std::uint64_t now_ms, struct lr_ospf_exchange_step_t* out) {
+    std::int32_t rc = lr_ospf_db_exchange_on_ls_update_packet(h.get(), neighbor, lsdb, data, len, now_ms, out);
     if (rc < 0) throw Error(std::string("lr_ospf_db_exchange_on_ls_update_packet failed: ") + (lr_last_error() ? lr_last_error() : "unknown"));
     return rc;
 }

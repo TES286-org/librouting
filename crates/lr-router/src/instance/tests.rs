@@ -5,6 +5,7 @@ use lr_core::addr::RouterId;
 use lr_core::fsm::TimerSpec;
 use lr_ospf::abr::originate_summary_lsa;
 use lr_ospf::lsa::LsaHeader;
+use lr_ospf::lsdb::MIN_LS_ARRIVAL_MS;
 use lr_ospf::packet::{LsUpdateBody, OspfBody};
 
 /// Test helper: encode one LS-Update carrying `lsas` as if received
@@ -240,6 +241,10 @@ fn ospf_topology_version_bumps_on_content_change_only() {
     refresh.header.ls_sequence_number = seq + 1;
     refresh.header.ls_age = 0;
     refresh.finalize();
+    // A more-recent instance of a just-installed LSA is MinLSArrival
+    // throttled (RFC 2328 section 13 step (5)(a)); advance the clock so
+    // the re-feed - a peer's lawful seconds-later refresh - installs.
+    r.tick(Instant(MIN_LS_ARRIVAL_MS));
     r.feed_input(a, &ospf_lsu_bytes(peer, 0, vec![refresh]))
         .unwrap();
     assert_eq!(
@@ -255,6 +260,7 @@ fn ospf_topology_version_bumps_on_content_change_only() {
         c.finalize();
         c
     };
+    r.tick(Instant(2 * MIN_LS_ARRIVAL_MS));
     r.feed_input(a, &ospf_lsu_bytes(peer, 0, vec![changed]))
         .unwrap();
     assert_eq!(r.ospf_area_topology_version(0), Some(2));
@@ -720,7 +726,11 @@ fn ospf_summary_flushed_when_net_disappears() {
         .any(|rt| rt.key.prefix == Prefix::new_v4([10, 10, 10, 0], 24)));
     let _ = r.drain_output(h0);
 
-    // Flush R2's LSA with a MaxAge instance (seq advanced).
+    // Flush R2's LSA with a MaxAge instance (seq advanced). The flush
+    // is a more-recent instance of a just-installed LSA, so the clock
+    // advances past MinLSArrival first (RFC 2328 section 13 step (5)(a)
+    // discards one of those inside the window).
+    r.tick(Instant(MIN_LS_ARRIVAL_MS));
     r2.header.ls_age = 3600;
     r2.header.ls_sequence_number += 1;
     r2.finalize();
@@ -6819,6 +6829,11 @@ fn ospf_v3_srv6_db_cache_invalidated_on_sequence_only_reinstall() {
         .wrapping_add(1);
     refreshed_locator_lsa.header.ls_age = 0;
     refreshed_locator_lsa.finalize();
+    // The refreshed instance is more recent than the just-installed
+    // one; the clock advances past MinLSArrival so the re-feed clears
+    // the receive-side throttle (RFC 2328 section 13 step (5)(a)) - the
+    // same spacing a real peer's MinLSInterval gives it.
+    r.tick(Instant(MIN_LS_ARRIVAL_MS));
     let bytes = ospf3_lsu_bytes(r2, 0, vec![refreshed_locator_lsa]);
     r.feed_input(h, &bytes).expect("feed refreshed v3 LSU");
     let _ = r.drain_output(h);
@@ -7138,7 +7153,10 @@ fn ospfv3_summary_lsid_alias_is_not_reused_after_the_slot_changes_owners() {
 
     // Step 2: PA disappears - its summary flushes (MaxAge purges at
     // install), its id 1 goes free, and the map still remembers
-    // PA -> 1.
+    // PA -> 1. Each step's IAP re-feed is a more-recent instance of the
+    // just-installed one, so the clock advances past MinLSArrival
+    // between steps (RFC 2328 section 13 step (5)(a)).
+    r.tick(Instant(MIN_LS_ARRIVAL_MS));
     r.feed_input(h1, &ospf3_lsu_bytes(r2, 1, vec![iap(2, vec![pb.clone()])]))
         .unwrap();
     let _ = r.drain_output(h0);
@@ -7149,6 +7167,7 @@ fn ospfv3_summary_lsid_alias_is_not_reused_after_the_slot_changes_owners() {
     // Step 3: PC arrives - no remembered mapping, and the lowest
     // free id is PA's old 1.
     let pc = v3_prefix(4);
+    r.tick(Instant(2 * MIN_LS_ARRIVAL_MS));
     r.feed_input(
         h1,
         &ospf3_lsu_bytes(r2, 1, vec![iap(3, vec![pb.clone(), pc.clone()])]),
@@ -7167,6 +7186,7 @@ fn ospfv3_summary_lsid_alias_is_not_reused_after_the_slot_changes_owners() {
     // Step 4: PA returns. The remembered PA -> 1 names a slot that now
     // carries PC; re-using it would collapse PA and PC onto one LSDB
     // key (RFC 5340 section A.4.5). PA must move to a fresh id instead.
+    r.tick(Instant(3 * MIN_LS_ARRIVAL_MS));
     r.feed_input(
         h1,
         &ospf3_lsu_bytes(
@@ -7193,6 +7213,7 @@ fn ospfv3_summary_lsid_alias_is_not_reused_after_the_slot_changes_owners() {
     );
     // And a settled recompute does not churn: the same batch run
     // again leaves the mapping untouched.
+    r.tick(Instant(4 * MIN_LS_ARRIVAL_MS));
     r.feed_input(
         h1,
         &ospf3_lsu_bytes(
@@ -7950,8 +7971,13 @@ fn feed_direct_ospf_route(a: &mut DefaultRouter, ospf: SessionHandle) {
 }
 
 /// Flush 2.2.2.2's Router-LSA with a MaxAge instance -> the OSPF
-/// route withdraws.
+/// route withdraws. The clock advances past MinLSArrival first: the
+/// flush is a more-recent instance of an LSA the router just
+/// installed, and RFC 2328 section 13 step (5)(a) discards one of
+/// those inside the window (a real peer's own MinLSInterval spacing
+/// makes the same instance arrive seconds later).
 fn flush_direct_ospf_route(a: &mut DefaultRouter, ospf: SessionHandle) {
+    a.tick(Instant(MIN_LS_ARRIVAL_MS));
     let mut r2 = neighbour_lsa();
     r2.header.ls_age = 3600;
     r2.header.ls_sequence_number += 1;

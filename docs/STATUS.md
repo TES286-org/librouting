@@ -89,6 +89,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | --- | --- | --- |
 | v2 and v3 packet codec, including the v3 pseudo-header checksum | yes | `lr-ospf::packet`, `lr-ospf::codec` |
 | Received-packet integrity gates: the v2 packet checksum and au-type agreement (RFC 2328 section 8.2, section D.5), the v3 pseudo-header checksum against the observed source and destination (RFC 5340 section A.4.3.3), and the received-LSA Fletcher checksum (RFC 2328 section 13 step 1) | yes | `lr-ospf::exchange::DbExchange::on_ls_update`, `lr-cli::daemon_ospf::authenticated_ospf_packet`, `lr-cli::daemon_ospf3::v3_packet_checksum_gate_ok` |
+| Receive-side MinLSArrival throttle: a more-recent instance whose database copy was installed less than one second ago is discarded without acknowledgment, so a flapping originator's rapid re-instances cannot drive install, flood and SPF on every arrival (RFC 2328 section 13 step (5)(a), Appendix B) | yes | `lr-ospf::exchange::DbExchange::on_ls_update`, `lr-ospf::lsdb::MIN_LS_ARRIVAL_MS` |
 | Neighbor FSM, Down through Full | yes | `lr-ospf::neighbor` |
 | Interface FSM, DR and BDR election, v2 and v3 | yes | `lr-ospf::interface` |
 | DBD, LSR, LSU and LSAck exchange | yes | `lr-ospf::exchange` |

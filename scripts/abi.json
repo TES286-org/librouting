@@ -22231,6 +22231,13 @@
           "is_struct": false
         },
         {
+          "name": "lsdb",
+          "type": "lr_ospf_lsdb_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
           "name": "data",
           "type": "const uint8_t *",
           "is_const": true,
@@ -22241,6 +22248,13 @@
         {
           "name": "len",
           "type": "uintptr_t",
+          "is_const": false,
+          "is_ptr": false,
+          "is_struct": false
+        },
+        {
+          "name": "now_ms",
+          "type": "uint64_t",
           "is_const": false,
           "is_ptr": false,
           "is_struct": false
@@ -70765,6 +70779,13 @@
             "is_struct": false
           },
           {
+            "name": "lsdb",
+            "type": "lr_ospf_lsdb_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
             "name": "data",
             "type": "const uint8_t *",
             "is_const": true,
@@ -70775,6 +70796,13 @@
           {
             "name": "len",
             "type": "uintptr_t",
+            "is_const": false,
+            "is_ptr": false,
+            "is_struct": false
+          },
+          {
+            "name": "now_ms",
+            "type": "uint64_t",
             "is_const": false,
             "is_ptr": false,
             "is_struct": false
