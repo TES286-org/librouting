@@ -219,7 +219,7 @@ fn frr_neighbor_shutdown_maps_to_peer_shutdown_true() {
 /// FRR `no neighbor X shutdown` - the explicit un-shutdown form
 /// (RFC 4486 section 3 - re-enable a peer that was administratively down).
 /// Maps onto `shutdown = false` so the operator's explicit
-/// re-enable survives a `lr translate` round-trip (a future reload
+/// re-enable survives an `lr-daemon translate` round-trip (a future reload
 /// that flips the source back to `neighbor X shutdown` lands as
 /// `true` rather than the implicit `None`).
 #[test]
@@ -3579,7 +3579,7 @@ router bgp 64512
 /// round-trips never noticed - they only check "loads and finalizes".
 /// This pins field-level IR equality: a dropped key fails here with
 /// a struct diff, so compat mode can never silently run a degraded
-/// config relative to what `lr translate` prints.
+/// config relative to what `lr-daemon translate` prints.
 fn assert_dsl_is_ir_complete(out: &super::ConfigOut) {
     let (built, notes) = super::to_daemon_config(out).expect("to_daemon_config");
     let dsl = super::render_dsl(out).expect("render_dsl");

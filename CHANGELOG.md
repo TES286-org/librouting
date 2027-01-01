@@ -399,6 +399,22 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Changed
 
+- **Housekeeping batch.** `TimerQueue::cancel` rebuilds the queue with
+  a linear heapify (`BinaryHeap::from(Vec)` is documented O(n)) where
+  the push-based collect paid n O(log n) insertions - cancel is hot on
+  the session queues, every BFD state change re-cancels the detect
+  timer. The never-referenced `parse_as_path_2` helper and the
+  never-referenced `DefaultRouter::rib_mux` field (the `RibMux` API
+  itself stays, the FFI owns it) are gone. The translate entry point
+  is named after the binary that dispatches it everywhere it is
+  documented (`lr-daemon translate`, including the converter's
+  output banner and the regenerated golden corpus). The nightly
+  bench-smoke comment counts the real twelve criterion harnesses
+  across seven crates. RELEASE-PLAN section 4.1 now records the 2.0
+  corrective window - which CI gates run advisory while the 1.x line
+  accumulates the debt and when they return to blocking. The
+  multiple-RIB / VRF gap is now an explicit post-2.0 ROADMAP entry
+  (previously undocumented), with COMPAT.md pointing at it.
 - **`daemon_ospf3` is `daemon_ospfv3`.** The OSPFv3 daemon-mode
   module was the one place that spelled the protocol "ospf3" while
   everything else - `SessionConfig::ospfv3`, `Protocol::Ospfv3`,
@@ -802,6 +818,17 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **The session-handle budget is enforced, not asserted.** Session
+  handles pack into the high 24 bits of a u32 TimerId, so a handle
+  past `0x00ff_ffff` routes timer expiries to a foreign session. The
+  budget was two `debug_assert`s - a release build handed out a
+  wrapped handle silently - and reaching the line needs 16.7M
+  registrations, a churn count a long-running process can genuinely
+  reach, not a simultaneous peer count. The allocator now refuses the
+  registration with an error naming the budget; `add_session`
+  surfaces it, and an OSPF virtual-link materialization that cannot
+  allocate logs an operator-visible line and retries on the next
+  pass instead of corrupting the timer routing.
 - **A more-recent OSPF LSA inside the MinLSArrival window is discarded
   on receive.** RFC 2328 section 13 step (5)(a) says a router with a
   database copy installed less than MinLSArrival (Appendix B, 1
@@ -1065,8 +1092,8 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   the emitted `.lr` file and re-loaded as the shipped default - the
   round-trip tests stayed green because both of their parses shared the
   wrong seed. Both the converter's parse and the emitter's baseline use
-  the shipped defaults now, and `lr translate` builds on the same
-  baseline.
+  the shipped defaults now, and `lr-daemon translate` builds on the
+  same baseline.
 - **`peer-template` `mrai_ms` inheritance.** The template merge listed
   every per-peer key except the RFC 4271 section 9.2.1.1 pacing interval, so a
   template's `mrai_ms` was silently ignored by a peer extending it and

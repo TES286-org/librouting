@@ -19,7 +19,7 @@
 //! Emission rule for scalars: a field is emitted when its value
 //! differs from [`DaemonConfig::with_defaults`] - the same defaults
 //! the daemon itself seeds its parse with (`parse_args`), and the
-//! seed `config to-dsl` and `lr translate` hand the loader. An
+//! seed `config to-dsl` and `lr-daemon translate` hand the loader. An
 //! omitted key therefore re-parses to the shipped default, and an
 //! explicit off/zero posture (`hold_time = 0`,
 //! `graceful_shutdown = false`, ...) differs from that default and is

@@ -36,3 +36,5 @@ fuzz/corpus
 *.cdx.xml
 
 worklog.md
+
+/core

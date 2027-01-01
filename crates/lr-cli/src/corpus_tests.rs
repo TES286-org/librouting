@@ -1,4 +1,4 @@
-//! Golden-file corpus for `lr translate bird|frr`.
+//! Golden-file corpus for `lr-daemon translate bird|frr`.
 //!
 //! Each `.conf` file under `tests/corpus/{bird,frr}/` is a real-world
 //! BIRD or FRR configuration covering one shape the converter maps
