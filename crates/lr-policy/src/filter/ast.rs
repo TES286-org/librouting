@@ -323,6 +323,17 @@ pub enum Value {
     Ip(IpAddr),
     /// A prefix - `net`, `prefix.set`, etc.
     Prefix(Prefix),
+    /// A prefix-set *pattern* element - `10.0.0.0/8{16,24}` with its
+    /// range constraint, so the `{ge,le}` bounds survive the trip
+    /// through a variable (`let s = [ 10.0.0.0/8{16,24} ]; net ~ s`).
+    /// Evaluating to a bare [`Value::Prefix`] dropped the range, and
+    /// the membership test then covered every more-specific prefix -
+    /// the pattern's spelled bounds must gate the scrutinee's length.
+    PrefixSet {
+        prefix: Prefix,
+        ge: Option<u8>,
+        le: Option<u8>,
+    },
     /// An ASN - `bgp.as_path.first`, `bgp.origin`, etc.
     Asn(Asn),
     /// An AS_PATH - a flat sequence of AS numbers (sets flattened).
@@ -361,6 +372,7 @@ impl Value {
             Value::Str(_) => "string",
             Value::Ip(_) => "ip",
             Value::Prefix(_) => "prefix",
+            Value::PrefixSet { .. } => "prefix-set",
             Value::Asn(_) => "asn",
             Value::AsPath(_) => "as-path",
             Value::Communities(_) => "community-set",
@@ -381,7 +393,11 @@ impl Value {
             Value::Int(i) => *i != 0,
             Value::Bool(b) => *b,
             Value::Str(s) => !s.is_empty(),
-            Value::Ip(_) | Value::Prefix(_) | Value::Asn(_) | Value::Protocol(_) => true,
+            Value::Ip(_)
+            | Value::Prefix(_)
+            | Value::PrefixSet { .. }
+            | Value::Asn(_)
+            | Value::Protocol(_) => true,
             Value::RoaState(_) => true,
             Value::AsPath(v) => !v.is_empty(),
             Value::Communities(v) => !v.is_empty(),
@@ -401,6 +417,20 @@ impl fmt::Display for Value {
             Value::Str(s) => write!(f, "\"{s}\""),
             Value::Ip(ip) => write!(f, "{ip}"),
             Value::Prefix(p) => write!(f, "{p}"),
+            Value::PrefixSet { prefix, ge, le } => {
+                write!(f, "{prefix}")?;
+                if ge.is_some() || le.is_some() {
+                    write!(f, "{{")?;
+                    match (ge, le) {
+                        (Some(g), Some(l)) => write!(f, "{g},{l}"),
+                        (Some(g), None) => write!(f, "{g},"),
+                        (None, Some(l)) => write!(f, ",{l}"),
+                        (None, None) => Ok(()),
+                    }?;
+                    write!(f, "}}")?;
+                }
+                Ok(())
+            }
             Value::Asn(a) => write!(f, "AS{}", a.0),
             Value::AsPath(v) => {
                 write!(f, "[")?;

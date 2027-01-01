@@ -207,6 +207,13 @@ Notes:
   `Stmt::Block`. An optional trailing `;` is allowed after the arm body. Every
   arm body runs in its own scope: a `let` inside an arm binds only inside the
   arm and never shadows an outer binding past it.
+- A `case` arm's pattern matches under its own type's rule: a prefix pattern
+  matches the scrutinee the way the identical `~` test would - covering for a
+  bare pattern (`10.0.0.0/8` accepts every more-specific prefix), the `{ge,le}`
+  bounds gating the scrutinee's length for a ranged one - and any other
+  pattern matches by equality. (BIRD's `switch_item` grammar admits only
+  scalar atoms, so lr's prefix-pattern arms are an extension of the BIRD form;
+  the `~` reading keeps the pattern's meaning uniform across both spellings.)
 - `accept` and `reject` terminate the filter immediately. A bare `reject;`
   carries no reason; `reject "bad";` and `reject with EXPR;` are equivalent and
   produce a reason string at evaluation time.
@@ -489,7 +496,10 @@ element when the prefix contains the address - `bgp.next_hop ~
 next hop's containment, the reading BIRD gives a `T_IP` scrutinee against
 a `T_NET` pattern (`val_in_range`). The `{ge,le}` range qualifies a
 `prefix` scrutinee - it bounds the matched prefix's length - and does not
-apply to an address, which carries no length.
+apply to an address, which carries no length. The range travels with the
+pattern: a set or a bare pattern stored in a variable (`let s = [
+10.0.0.0/8{16,24} ]; if net ~ s ...`) matches with the same bounds as the
+identical inline spelling.
 
 The AS-path row is a flat membership test, not BIRD's AS-path regex: there is no
 `_` separator pattern, no `*` any-AS and no `..` range. Write

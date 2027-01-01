@@ -343,6 +343,94 @@ fn prefix_set_with_range_rejects_too_specific() {
 }
 
 #[test]
+fn prefix_range_survives_a_variable_on_both_engines() {
+    // `let s = [ 10.0.0.0/8{16,24} ]; net ~ s` must keep the {16,24}
+    // bounds: the pattern used to evaluate to a bare prefix (the
+    // range dropped), and the membership test then covered every
+    // more-specific prefix - the same spelling inline was correct,
+    // so moving the set into a variable silently changed the filter.
+    for src in [
+        "let s = [ 10.0.0.0/8{16,24} ]; if net ~ s then accept; reject;",
+        "let p = 10.0.0.0/8{16,24}; if net ~ p then accept; reject;",
+    ] {
+        let mut in_range = route_with("10.1.2.0/24", 100, 0);
+        assert_eq!(run(src, &mut in_range.clone()), EvalResult::Accept);
+        assert_eq!(run_vm(src, &mut in_range), EvalResult::Accept);
+        for too_specific in ["10.1.2.0/25", "10.0.0.0/8"] {
+            let r = route_with(too_specific, 100, 0);
+            assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None));
+            let mut r = route_with(too_specific, 100, 0);
+            assert_eq!(run_vm(src, &mut r), EvalResult::Reject(None));
+        }
+    }
+}
+
+#[test]
+fn prefix_pattern_equality_keeps_comparing_the_bare_prefix() {
+    // `net == 198.51.100.0/24` and the same spelling through a
+    // variable keep comparing the prefix the pattern names - the
+    // {ge,le} bounds belong to the `~` membership test, not to the
+    // value's identity. A regression walked `==` into always-false
+    // once the pattern value stopped being a bare prefix.
+    for src in [
+        "if net == 198.51.100.0/24 then accept; reject;",
+        "let p = 198.51.100.0/24; if net == p then accept; reject;",
+        "let p = 198.51.100.0/24{24,24}; if net == p then accept; reject;",
+    ] {
+        let exact = route_with("198.51.100.0/24", 100, 0);
+        assert_eq!(run(src, &mut exact.clone()), EvalResult::Accept, "{src}");
+        let mut exact = route_with("198.51.100.0/24", 100, 0);
+        assert_eq!(run_vm(src, &mut exact), EvalResult::Accept, "{src}");
+        for other in ["198.51.100.0/25", "203.0.113.0/24"] {
+            let r = route_with(other, 100, 0);
+            assert_eq!(
+                run(src, &mut r.clone()),
+                EvalResult::Reject(None),
+                "{src} vs {other}"
+            );
+            let mut r = route_with(other, 100, 0);
+            assert_eq!(
+                run_vm(src, &mut r),
+                EvalResult::Reject(None),
+                "{src} vs {other}"
+            );
+        }
+    }
+}
+
+#[test]
+fn case_prefix_arms_match_with_the_pattern_semantics_on_both_engines() {
+    // A `case` arm's prefix pattern matches under the same rule as
+    // the identical `~` test: covering for a bare pattern, the
+    // {ge,le} bounds gating the scrutinee's length for a ranged one.
+    // Both engines used plain equality, which left a ranged arm
+    // unmatchable (the pattern's value never equaled the scrutinee)
+    // and a bare arm exact-only.
+    let src = "case net { 10.0.0.0/8{16,24} => accept; default => reject; }";
+    let mut in_range = route_with("10.1.2.0/24", 100, 0);
+    assert_eq!(run(src, &mut in_range.clone()), EvalResult::Accept);
+    assert_eq!(run_vm(src, &mut in_range), EvalResult::Accept);
+    for out_of_range in ["10.1.2.0/25", "10.0.0.0/8", "192.0.2.0/24"] {
+        let r = route_with(out_of_range, 100, 0);
+        assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None));
+        let mut r = route_with(out_of_range, 100, 0);
+        assert_eq!(run_vm(src, &mut r), EvalResult::Reject(None));
+    }
+
+    let src = "case net { 10.0.0.0/8, 192.0.2.0/24 => accept; default => reject; }";
+    for covering in ["10.0.0.0/8", "10.9.9.0/24", "192.0.2.0/24"] {
+        let r = route_with(covering, 100, 0);
+        assert_eq!(run(src, &mut r.clone()), EvalResult::Accept);
+        let mut r = route_with(covering, 100, 0);
+        assert_eq!(run_vm(src, &mut r), EvalResult::Accept);
+    }
+    let r = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(run(src, &mut r.clone()), EvalResult::Reject(None));
+    let mut r = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(run_vm(src, &mut r), EvalResult::Reject(None));
+}
+
+#[test]
 fn prefix_set_matches_ipv6_with_letter_first_hextet() {
     // Regression: the lexer used to split `fd00:1234:56ab::/48`
     // into `Ident("fd00") Colon Prefix(1234:56ab::/48)` - a prefix
@@ -572,6 +660,58 @@ fn communities_append() {
     assert_eq!(run(src, &mut r), EvalResult::Accept);
     let cs = StubCtx.bgp_communities(&r);
     assert!(cs.contains(&(Asn(64512), 100)), "{cs:?}");
+}
+
+#[test]
+fn communities_add_and_append_coerce_identically() {
+    // The two spellings of "add these communities" share one operand
+    // rule. `bgp.communities += [ 64512 ]` coerced the bare integer to
+    // 64512:0, but `bgp.communities.add([ 64512 ])` silently dropped
+    // the item (a set literal bypassed the method's mismatched-operand
+    // guard) - the same line was a no-op through the method, and a
+    // wildcard or wrong-typed item vanished without a word on both.
+    for src in [
+        "bgp.communities += [ 64512 ]; accept;",
+        "bgp.communities.add([ 64512 ]); accept;",
+    ] {
+        for engine in 0..2 {
+            let mut r = route_with("203.0.113.0/24", 100, 0);
+            let res = if engine == 0 {
+                run(src, &mut r)
+            } else {
+                run_vm(src, &mut r)
+            };
+            assert_eq!(res, EvalResult::Accept, "engine {engine}: {src}");
+            let cs = StubCtx.bgp_communities(&r);
+            assert!(cs.contains(&(Asn(64512), 0)), "engine {engine}: {cs:?}");
+        }
+    }
+
+    // A bare community-set value and a concrete pattern element work
+    // through the method.
+    let mut r = route_with("203.0.113.0/24", 100, 0);
+    assert_eq!(
+        run("bgp.communities.add([ 65000:200 ]); accept;", &mut r),
+        EvalResult::Accept
+    );
+    let cs = StubCtx.bgp_communities(&r);
+    assert!(cs.contains(&(Asn(65000), 200)), "{cs:?}");
+
+    // Wildcards and wrong-typed items fail the evaluation on the
+    // method exactly as they do on `+=`, instead of vanishing. (An
+    // out-of-range literal such as `70000:1` is already refused at
+    // parse time - a stricter failure.)
+    for src in [
+        "bgp.communities.add([ 65000:* ]); accept;",
+        "bgp.communities.add([ \"oops\" ]); accept;",
+    ] {
+        let _ = run_err(src);
+        let res = run(src, &mut route_with("203.0.113.0/24", 100, 0));
+        assert!(
+            matches!(res, EvalResult::Reject(Some(_))),
+            "the failing operand must reject, not fall through: {src}"
+        );
+    }
 }
 
 #[test]

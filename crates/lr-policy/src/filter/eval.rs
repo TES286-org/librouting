@@ -802,7 +802,21 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                     }
                     for p in &arm.patterns {
                         let pv = self.eval_expr(p, route)?;
-                        if value_eq(&v, &pv) {
+                        // A pattern carries its own matching rule: a
+                        // prefix pattern matches the scrutinee under
+                        // the `~` membership semantics (covering plus
+                        // its {ge,le} bounds), so
+                        // `case net { 10.0.0.0/8{16,24} => ... }` and
+                        // the same pattern in a `~` test agree - the
+                        // plain-equality comparison left the bounds
+                        // unmatchable and a bare pattern exact-only.
+                        // Scalar patterns keep plain equality.
+                        let hit = if matches!(pv, Value::PrefixSet { .. }) {
+                            value_match(&v, &pv)
+                        } else {
+                            value_eq(&v, &pv)
+                        };
+                        if hit {
                             self.push_scope();
                             for s in &arm.body {
                                 match self.eval_stmt(s, route)? {
@@ -970,8 +984,17 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                 Ok(Value::Set(v))
             }
             Expr::PrefixSet { prefix, ge, le, .. } => {
-                let _ = (ge, le);
-                Ok(Value::Prefix(*prefix))
+                // The range rides with the value: a pattern stored in
+                // a variable (`let s = [ 10.0.0.0/8{16,24} ]; net ~ s`)
+                // must keep its {ge,le} bounds through the Set
+                // construction and the membership walk - dropping them
+                // here silently widened the match to every
+                // more-specific prefix.
+                Ok(Value::PrefixSet {
+                    prefix: *prefix,
+                    ge: *ge,
+                    le: *le,
+                })
             }
         }
     }
@@ -1855,6 +1878,89 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
         Ok(out)
     }
 
+    /// Coerce the operand of `bgp.communities += <set>` and
+    /// `bgp.communities.add(<set>)` into concrete communities - the
+    /// single source both spellings share, so the same input can
+    /// never mean different things. The method path used to silently
+    /// drop the integer items `+=` coerces (`add([ 64512 ])` was a
+    /// no-op while `bgp.communities += [ 64512 ]` added `64512:0`),
+    /// and a set literal bypassed its mismatched-operand guard, so a
+    /// wildcard or a wrong-typed item also vanished without a word.
+    ///
+    /// The 2-byte ASN bound is the one the `=` path
+    /// ([`Self::communities_from_value`]) enforces: an out-of-range
+    /// value fails the evaluation instead of being dropped silently
+    /// at the write.
+    fn community_items_from_value(
+        &self,
+        value: Value,
+        op: &str,
+        span: Span,
+    ) -> Result<Vec<(Asn, u16)>, EvalError> {
+        let items: Vec<Value> = match value {
+            Value::Communities(cs) => return Ok(cs),
+            Value::Set(items) => items,
+            other => {
+                return Err(type_mismatch(
+                    op,
+                    &other,
+                    "community-set",
+                    span,
+                    self.line_index,
+                ))
+            }
+        };
+        let mut out = Vec::new();
+        for it in items {
+            match it {
+                Value::Communities(c) => out.extend(c),
+                Value::CommPattern {
+                    asn: Some(a),
+                    val: Some(v),
+                } => {
+                    if a > u16::MAX as u32 {
+                        return Err(self.err(
+                            span,
+                            EvalErrorKind::CommunityOutOfRange {
+                                asn: a as i64,
+                                val: v as i64,
+                            },
+                        ));
+                    }
+                    out.push((Asn(a), v));
+                }
+                Value::CommPattern { .. } => {
+                    return Err(self.err(
+                        span,
+                        EvalErrorKind::TypeMismatch {
+                            op: op.to_string(),
+                            lhs: "community-set".to_string(),
+                            rhs: "community-pattern wildcard".to_string(),
+                        },
+                    ));
+                }
+                Value::Int(n) => {
+                    if !(0..=u16::MAX as i64).contains(&n) {
+                        return Err(
+                            self.err(span, EvalErrorKind::CommunityOutOfRange { asn: n, val: 0 })
+                        );
+                    }
+                    out.push((Asn(n as u32), 0));
+                }
+                other => {
+                    return Err(type_mismatch(
+                        op,
+                        &other,
+                        "community-set",
+                        span,
+                        self.line_index,
+                    ))
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn append_route_field(
         &self,
         field: &RouteField,
@@ -1864,74 +1970,12 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
     ) -> Result<(), EvalError> {
         match field.kind {
             RouteFieldKind::BgpCommunities => {
-                // `bgp.communities += <set>` - the same 2-byte ASN
-                // bound the `=` path enforces: an out-of-range value
-                // fails the evaluation instead of being dropped
-                // silently at the write.
-                let cs: Vec<(Asn, u16)> = match value {
-                    Value::Communities(cs) => cs,
-                    Value::Set(items) => {
-                        let mut out = Vec::new();
-                        for it in items {
-                            match it {
-                                Value::Communities(c) => out.extend(c),
-                                Value::CommPattern {
-                                    asn: Some(a),
-                                    val: Some(v),
-                                } => {
-                                    if a > u16::MAX as u32 {
-                                        return Err(self.err(
-                                            span,
-                                            EvalErrorKind::CommunityOutOfRange {
-                                                asn: a as i64,
-                                                val: v as i64,
-                                            },
-                                        ));
-                                    }
-                                    out.push((Asn(a), v));
-                                }
-                                Value::CommPattern { .. } => {
-                                    return Err(self.err(
-                                        span,
-                                        EvalErrorKind::TypeMismatch {
-                                            op: "+=".to_string(),
-                                            lhs: "community-set".to_string(),
-                                            rhs: "community-pattern wildcard".to_string(),
-                                        },
-                                    ));
-                                }
-                                Value::Int(n) => {
-                                    if !(0..=u16::MAX as i64).contains(&n) {
-                                        return Err(self.err(
-                                            span,
-                                            EvalErrorKind::CommunityOutOfRange { asn: n, val: 0 },
-                                        ));
-                                    }
-                                    out.push((Asn(n as u32), 0));
-                                }
-                                other => {
-                                    return Err(type_mismatch(
-                                        "+=",
-                                        &other,
-                                        "community-set",
-                                        span,
-                                        self.line_index,
-                                    ))
-                                }
-                            }
-                        }
-                        out
-                    }
-                    other => {
-                        return Err(type_mismatch(
-                            "+=",
-                            &other,
-                            "community-set",
-                            span,
-                            self.line_index,
-                        ))
-                    }
-                };
+                // `bgp.communities += <set>` - the shared operand
+                // coercion (see [`Self::community_items_from_value`]):
+                // the same 2-byte ASN bound the `=` path enforces, an
+                // out-of-range value failing the evaluation instead of
+                // being dropped silently at the write.
+                let cs = self.community_items_from_value(value, "+=", span)?;
                 for (asn, val) in cs {
                     self.ctx.bgp_communities_add(route, asn, val);
                 }
@@ -2351,32 +2395,17 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                         self.line_index,
                     ));
                 }
-                // Accept both a bare community-set value and a set
-                // literal (whose items are CommPattern elements).
-                let to_add: Vec<(Asn, u16)> = pattern_items(&args[0])
-                    .into_iter()
-                    .filter_map(|item| match item {
-                        Value::Communities(cs) => {
-                            Some(cs.iter().map(|(a, v)| (*a, *v)).collect::<Vec<_>>())
-                        }
-                        Value::CommPattern {
-                            asn: Some(a),
-                            val: Some(v),
-                        } => Some(vec![(Asn(*a), *v)]),
-                        Value::CommPattern { .. } => None,
-                        _ => None,
-                    })
-                    .flatten()
-                    .collect();
-                if to_add.is_empty() && !matches!(args[0], Value::Communities(_) | Value::Set(_)) {
-                    return Err(type_mismatch(
-                        "bgp.communities.add",
-                        &args[0],
-                        "community-set",
-                        span,
-                        self.line_index,
-                    ));
-                }
+                // The same operand rule `+=` enforces (the shared
+                // coercion): a community-set, or a set literal whose
+                // items are communities, concrete patterns or
+                // integers. The method used to silently drop the
+                // integer items `+=` coerces - `add([ 64512 ])` was a
+                // no-op while `bgp.communities += [ 64512 ]` added
+                // 64512:0 - and a set literal bypassed the
+                // mismatched-operand guard entirely, so a wildcard or
+                // a wrong-typed item also vanished without a word.
+                let to_add =
+                    self.community_items_from_value(args[0].clone(), "bgp.communities.add", span)?;
                 for (asn, val) in to_add {
                     self.ctx.bgp_communities_add(route, asn, val);
                 }
@@ -2718,6 +2747,25 @@ fn value_eq(a: &Value, b: &Value) -> bool {
         (Value::Str(x), Value::Str(y)) => x == y,
         (Value::Ip(x), Value::Ip(y)) => x == y,
         (Value::Prefix(x), Value::Prefix(y)) => x == y,
+        // A pattern equals the prefix it names: the {ge,le} bounds are
+        // a constraint the `~` membership test applies, not part of
+        // the value's identity, so `net == 10.0.0.0/8` and the same
+        // spelling through a variable keep comparing the bare prefix
+        // (the comparison the pattern's value always was).
+        (Value::Prefix(p), Value::PrefixSet { prefix, .. }) => p == prefix,
+        (Value::PrefixSet { prefix, .. }, Value::Prefix(p)) => p == prefix,
+        (
+            Value::PrefixSet {
+                prefix: pa,
+                ge: ga,
+                le: la,
+            },
+            Value::PrefixSet {
+                prefix: pb,
+                ge: gb,
+                le: lb,
+            },
+        ) => pa == pb && ga == gb && la == lb,
         (Value::Asn(x), Value::Asn(y)) => x == y,
         // Asn vs Int - `first(bgp.as_path) == 64500`: AS numbers are
         // not first-class literals (they parse as ints), so every
@@ -2754,11 +2802,21 @@ fn value_eq(a: &Value, b: &Value) -> bool {
 fn value_match(l: &Value, r: &Value) -> bool {
     match (l, r) {
         (Value::Prefix(p), Value::Prefix(set)) => set.contains_prefix(p),
+        // A pattern element carrying its {ge,le} bounds - the form a
+        // set literal's items evaluate to (`net ~ [ 10/8{16,24} ]`
+        // and the same set through a variable). The bounds gate the
+        // scrutinee's length; without them every more-specific
+        // prefix of the pattern matched.
+        (Value::Prefix(p), Value::PrefixSet { prefix, ge, le }) => {
+            prefix_set_matches(prefix, *ge, *le, p)
+        }
         // An address against a prefix pattern: contained or not -
         // the `bgp.next_hop ~ 10.0.0.0/8` containment. Reached when
         // the RHS evaluates to a `Value::Prefix` (a set literal's
-        // element, or a dynamic expression).
+        // element, or a dynamic expression). The range never gates an
+        // address scrutinee (it carries no length).
         (Value::Ip(a), Value::Prefix(set)) => set.contains(a),
+        (Value::Ip(a), Value::PrefixSet { prefix, .. }) => prefix.contains(a),
         (Value::AsPath(path), Value::Int(n)) => path.iter().any(|a| a.0 as i64 == *n),
         (Value::AsPath(path), Value::Asn(a)) => path.iter().any(|x| x == a),
         (Value::AsPath(path), Value::Communities(cs)) => {
@@ -3160,6 +3218,24 @@ impl<'a, C: FilterContext + ?Sized> Evaluator<'a, C> {
                         .ok_or_else(|| vm_stack_error(spans[ip], self.line_index))?;
                     let m = self.run_match(rhs, &l, route)?;
                     stack.push(Value::Bool(if *negated { !m } else { m }));
+                }
+                Instr::CaseMatch => {
+                    let pat = stack
+                        .pop()
+                        .ok_or_else(|| vm_stack_error(spans[ip], self.line_index))?;
+                    let scr = stack
+                        .pop()
+                        .ok_or_else(|| vm_stack_error(spans[ip], self.line_index))?;
+                    // The same arm rule the interpreter's `Stmt::Case`
+                    // applies: a prefix pattern matches under the `~`
+                    // membership semantics (covering plus its {ge,le}
+                    // bounds); anything else keeps plain equality.
+                    let hit = if matches!(pat, Value::PrefixSet { .. }) {
+                        value_match(&scr, &pat)
+                    } else {
+                        value_eq(&scr, &pat)
+                    };
+                    stack.push(Value::Bool(hit));
                 }
                 // P6: fused `LoadField(int); Push(Int); Bin(Cmp);
                 // JumpIf*(t)`. Reads the integer field directly,
