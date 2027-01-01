@@ -489,7 +489,7 @@ pub(crate) fn run_multi_daemon(cfg: &DaemonConfig, rid: RouterId, set: &[String]
             .spawn(move || match engine_kind {
                 EngineKind::Bgp => crate::run_bgp_daemon(&cfg, rid, Some(host)),
                 EngineKind::Ospf => crate::daemon_ospf::run_ospf_daemon(&cfg, rid, Some(host)),
-                EngineKind::Ospf3 => crate::daemon_ospf3::run_ospf3_daemon(&cfg, rid, Some(host)),
+                EngineKind::Ospf3 => crate::daemon_ospfv3::run_ospf3_daemon(&cfg, rid, Some(host)),
                 EngineKind::Babel => crate::run_babel_daemon(&cfg, Some(host)),
             });
         match spawn {
