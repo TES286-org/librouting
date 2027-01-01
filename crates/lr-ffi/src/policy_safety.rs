@@ -512,17 +512,31 @@ pub unsafe extern "C" fn lr_resolver_route_map_count(r: lr_resolver_t) -> usize 
     )
 }
 
-/// Enumerate the route-map names registered on the resolver. Writes
-/// up to `cap` NUL-terminated UTF-8 strings into `out_buf` (each
-/// pointer points into a single contiguous buffer of `cap` bytes
-/// total). Writes the matching string offsets into `out_offsets` /
-/// `out_lens`. Returns the total number of route-maps (>= 0) - a
-/// return value greater than `cap` means the buffer was too small.
+/// Maximum bytes one route-map name occupies in the
+/// [`lr_resolver_route_map_names`] output buffer, including the NUL
+/// terminator: a name longer than `LR_ROUTE_MAP_NAME_MAX - 1` bytes is
+/// truncated to that many bytes. Sizing the buffer at
+/// `count * LR_ROUTE_MAP_NAME_MAX` bytes therefore always holds every
+/// registered name.
+pub const LR_ROUTE_MAP_NAME_MAX: usize = 64;
+
+/// Enumerate the route-map names registered on the resolver. Called
+/// with a buffer, writes whole NUL-terminated names into `out_buf`
+/// (a single contiguous buffer of `cap` bytes) while they fit, their
+/// byte offsets into `out_offsets` and their lengths into `out_lens`,
+/// and returns the number of names written - every returned entry is
+/// fully initialized, and nothing outside the returned entries is
+/// written. Called with a NULL `out_buf` / `out_offsets` / `out_lens`
+/// or a zero `cap`, writes nothing and returns the total number of
+/// registered names (the sizing half of the two-call pattern;
+/// [`lr_resolver_route_map_count`] answers the same total).
 ///
-/// The caller should size the buffer by calling
-/// [`lr_resolver_route_map_count`] first, then call this with a buffer
-/// of `count * 64` bytes (route-map names are bounded by 64 chars in
-/// practice).
+/// A name longer than [`LR_ROUTE_MAP_NAME_MAX`] - 1 bytes is
+/// truncated to that many bytes, so a buffer of
+/// `count * LR_ROUTE_MAP_NAME_MAX` bytes always holds every name. A
+/// return value below the total means the buffer ran out of bytes:
+/// call again with a larger `out_buf` (the written entries stay valid
+/// to read first).
 ///
 /// # Safety
 /// `r` must be a valid resolver handle. `out_buf` (when non-null)
@@ -543,30 +557,32 @@ pub unsafe extern "C" fn lr_resolver_route_map_names(
             };
             let names: Vec<String> = set.route_map_names().map(str::to_owned).collect();
             let total = names.len();
-            if !out_buf.is_null() && !out_offsets.is_null() && !out_lens.is_null() && cap > 0 {
-                let mut cursor: usize = 0;
-                let to_write = total.min(cap);
-                for (i, name) in names.iter().take(to_write).enumerate() {
-                    let bytes = name.as_bytes();
-                    let len = bytes.len();
-                    // Each name is NUL-terminated in the output buffer.
-                    if cursor + len + 1 > cap {
-                        break;
-                    }
-                    unsafe {
-                        std::ptr::copy_nonoverlapping(
-                            bytes.as_ptr() as *const std::ffi::c_char,
-                            out_buf.add(cursor),
-                            len,
-                        );
-                        *out_buf.add(cursor + len) = 0;
-                        *out_offsets.add(i) = cursor;
-                        *out_lens.add(i) = len;
-                    }
-                    cursor += len + 1;
-                }
+            if out_buf.is_null() || out_offsets.is_null() || out_lens.is_null() || cap == 0 {
+                return total;
             }
-            total
+            let mut cursor: usize = 0;
+            let mut written: usize = 0;
+            for name in &names {
+                let len = name.len().min(LR_ROUTE_MAP_NAME_MAX - 1);
+                // Stop at the first name the remaining bytes cannot
+                // hold; the entries already written stay valid.
+                if cursor + len + 1 > cap {
+                    break;
+                }
+                unsafe {
+                    std::ptr::copy_nonoverlapping(
+                        name.as_ptr() as *const std::ffi::c_char,
+                        out_buf.add(cursor),
+                        len,
+                    );
+                    *out_buf.add(cursor + len) = 0;
+                    *out_offsets.add(written) = cursor;
+                    *out_lens.add(written) = len;
+                }
+                cursor += len + 1;
+                written += 1;
+            }
+            written
         },
         0,
     )
@@ -1038,6 +1054,161 @@ mod tests {
             )
         };
         assert_eq!(n, 0);
+
+        unsafe { crate::policy_objects::lr_resolver_free(r) };
+    }
+
+    #[test]
+    fn ffi_resolver_route_map_names_contract() {
+        use crate::policy_objects::{lr_route_map_free, lr_route_map_new};
+
+        let r = crate::policy_objects::lr_resolver_new();
+        let map = lr_route_map_new();
+        // One empty permit entry per map: the push surface registers a
+        // name by pushing the source map's entries, so an entryless
+        // map would register nothing.
+        assert_eq!(
+            unsafe {
+                crate::policy_objects::lr_route_map_add_entry(
+                    map,
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null(),
+                    0,
+                    crate::policy_objects::LR_VERDICT_PERMIT,
+                )
+            },
+            0
+        );
+        // Register three named route-maps. PolicySet stores them in a
+        // BTreeMap, so the names enumerate in lexicographic order.
+        for name in ["RM-A", "RM-B", "RM-C"] {
+            let c = std::ffi::CString::new(name).unwrap();
+            assert_eq!(
+                unsafe { lr_resolver_push_route_map_entry(r, c.as_ptr(), map) },
+                0
+            );
+        }
+        unsafe { lr_route_map_free(map) };
+        assert_eq!(unsafe { lr_resolver_route_map_count(r) }, 3);
+
+        // Sizing call: a NULL buffer (or a zero cap) answers the
+        // total number of registered names.
+        assert_eq!(
+            unsafe {
+                lr_resolver_route_map_names(
+                    r,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    0,
+                )
+            },
+            3
+        );
+
+        // The documented sizing recipe - count * 64 bytes - holds
+        // every name. Every returned entry is fully initialized and
+        // nothing past the returned count is written.
+        let cap = 3 * LR_ROUTE_MAP_NAME_MAX;
+        let mut buf = vec![0u8; cap];
+        let mut offsets = vec![usize::MAX; cap];
+        let mut lens = vec![usize::MAX; cap];
+        let written = unsafe {
+            lr_resolver_route_map_names(
+                r,
+                buf.as_mut_ptr() as *mut std::ffi::c_char,
+                offsets.as_mut_ptr(),
+                lens.as_mut_ptr(),
+                cap,
+            )
+        };
+        assert_eq!(written, 3);
+        for i in 0..written {
+            let end = offsets[i] + lens[i];
+            assert_eq!(buf[end], 0, "entry {i} is NUL-terminated");
+        }
+        assert_eq!(offsets[0], 0);
+        assert_eq!(lens[0], 4);
+        assert_eq!(offsets[1], 5);
+        assert_eq!(lens[1], 4);
+        assert_eq!(offsets[2], 10);
+        assert_eq!(lens[2], 4);
+        assert_eq!(
+            &buf[offsets[0]..offsets[0] + lens[0]],
+            b"RM-A",
+            "entries hold the names in lexicographic order"
+        );
+        assert_eq!(&buf[offsets[2]..offsets[2] + lens[2]], b"RM-C");
+        assert_eq!(offsets[3], usize::MAX, "no slot past the written count");
+
+        // A too-small byte buffer writes only the names that fit and
+        // returns that count - the caller keeps the written entries
+        // and retries with a larger buffer for the rest.
+        let mut small = vec![0u8; 8];
+        let mut off = vec![usize::MAX; 8];
+        let mut ln = vec![usize::MAX; 8];
+        let written = unsafe {
+            lr_resolver_route_map_names(
+                r,
+                small.as_mut_ptr() as *mut std::ffi::c_char,
+                off.as_mut_ptr(),
+                ln.as_mut_ptr(),
+                8,
+            )
+        };
+        assert_eq!(written, 1, "RM-A fits in 8 bytes, RM-B does not");
+        assert_eq!(&small[..5], b"RM-A\0");
+        assert_eq!(off[0], 0);
+        assert_eq!(ln[0], 4);
+        assert_eq!(off[1], usize::MAX, "no slot past the written count");
+
+        // A name longer than 63 bytes is truncated to 63 bytes plus
+        // the NUL, so the count * 64 recipe always holds every name.
+        let map = lr_route_map_new();
+        assert_eq!(
+            unsafe {
+                crate::policy_objects::lr_route_map_add_entry(
+                    map,
+                    std::ptr::null(),
+                    0,
+                    std::ptr::null(),
+                    0,
+                    crate::policy_objects::LR_VERDICT_PERMIT,
+                )
+            },
+            0
+        );
+        let long = std::ffi::CString::new("X".repeat(100)).unwrap();
+        assert_eq!(
+            unsafe { lr_resolver_push_route_map_entry(r, long.as_ptr(), map) },
+            0
+        );
+        unsafe { lr_route_map_free(map) };
+        assert_eq!(unsafe { lr_resolver_route_map_count(r) }, 4);
+        let cap = 4 * LR_ROUTE_MAP_NAME_MAX;
+        let mut buf = vec![0u8; cap];
+        let mut offsets = vec![usize::MAX; cap];
+        let mut lens = vec![usize::MAX; cap];
+        let written = unsafe {
+            lr_resolver_route_map_names(
+                r,
+                buf.as_mut_ptr() as *mut std::ffi::c_char,
+                offsets.as_mut_ptr(),
+                lens.as_mut_ptr(),
+                cap,
+            )
+        };
+        assert_eq!(written, 4);
+        assert_eq!(lens[3], LR_ROUTE_MAP_NAME_MAX - 1);
+        assert!(buf[offsets[3]..offsets[3] + lens[3]]
+            .iter()
+            .all(|&b| b == b'X'));
+        assert_eq!(
+            buf[offsets[3] + lens[3]],
+            0,
+            "the truncated entry is NUL-terminated"
+        );
 
         unsafe { crate::policy_objects::lr_resolver_free(r) };
     }

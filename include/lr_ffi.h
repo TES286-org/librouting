@@ -2249,6 +2249,16 @@ typedef struct OpaqueIpAddr IpAddr;
 #define LR_SAFETY_VIOLATION_OVERSIZED_LOCAL_PREF 8
 
 /**
+ * Maximum bytes one route-map name occupies in the
+ * [`lr_resolver_route_map_names`] output buffer, including the NUL
+ * terminator: a name longer than `LR_ROUTE_MAP_NAME_MAX - 1` bytes is
+ * truncated to that many bytes. Sizing the buffer at
+ * `count * LR_ROUTE_MAP_NAME_MAX` bytes therefore always holds every
+ * registered name.
+ */
+#define LR_ROUTE_MAP_NAME_MAX 64
+
+/**
  * Validation outcome constants (`lr_roa_store_validate` out param).
  */
 #define LR_ROA_VALID 0
@@ -8425,11 +8435,13 @@ int32_t lr_bgp_ls_attr_encode_tlv_at(lr_bgp_ls_attr_t a, uintptr_t index, struct
  * 4 per RFC 4271 section 4.2; an `as4` flag of 1 attaches the RFC 6793
  * four-octet-AS capability (code 65) with the full 32-bit AS - an
  * AS above 65535 then travels as AS_TRANS (23456) in the 16-bit
- * field per RFC 4893 section 7. Returns NULL on a panic.
+ * field per RFC 4893 section 7.
  *
  * Hold time 0 (use the negotiated default) or >= 3 per RFC 4271
- * section 4.2; the illegal 1-2 second values are rejected with
- * `LR_ERR_OTHER` (-6) and a last-error string.
+ * section 4.2. A hold time of 1-2 seconds, or an AS above 65535 with
+ * `as4` unset, is rejected with NULL and a last-error string naming
+ * the rejected value; NULL is also returned when the entry point
+ * panics (the handle-returning shape has no error code to return).
  */
 lr_bgp_message_t lr_bgp_message_new_open(uint32_t my_as,
                                          uint16_t hold_time,
@@ -10793,7 +10805,9 @@ int32_t lr_bgp_decode(const uint8_t *data, uintptr_t len, struct lr_bytes_t *out
  * Encode a KEEPALIVE message (RFC 4271 section 4.4). Part of the
  * encoder surface: see also [`lr_bgp_encode_open`],
  * [`lr_bgp_encode_notification`], [`lr_bgp_encode_update_withdraw_v4`]
- * and [`lr_bgp_encode_update_announce_v4`].
+ * and [`lr_bgp_encode_update_announce_v4`]. Returns 0 on success,
+ * `LR_ERR_NULL` (-1) on a NULL out-pointer, `LR_ERR_CODEC` (-5)
+ * when the encode fails (the last-error string carries it).
  */
 int32_t lr_bgp_encode_keepalive(struct lr_bytes_t *out);
 
@@ -10808,7 +10822,10 @@ int32_t lr_bgp_encode_keepalive(struct lr_bytes_t *out);
  * Hold time 0 (use the negotiated default) or >= 3 per RFC 4271 section 4.2;
  * the illegal 1-2 second values are rejected up front.
  *
- * Returns 0 on success, negative on error.
+ * Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL pointer,
+ * `LR_ERR_OTHER` (-6) on an illegal hold time or an unrepresentable
+ * AS, `LR_ERR_CODEC` (-5) when the encode fails (the last-error
+ * string names the rejected value or the encode error).
  *
  * # Safety
  * `bgp_id` must point to 4 readable bytes.
@@ -10822,7 +10839,9 @@ int32_t lr_bgp_encode_open(uint32_t my_as,
 /**
  * Encode a NOTIFICATION message (RFC 4271 section 4.5): the error code, the
  * subcode and the optional data payload (NULL when `data_len` is 0).
- * Returns 0 on success, negative on error.
+ * Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL pointer,
+ * `LR_ERR_CODEC` (-5) when the encode fails (the last-error string
+ * carries it).
  *
  * # Safety
  * `data` must point to `data_len` readable bytes (NULL only when
@@ -10837,7 +10856,10 @@ int32_t lr_bgp_encode_notification(uint8_t error_code,
 /**
  * Encode a withdraw-only UPDATE (RFC 4271 section 4.3): every listed IPv4
  * prefix goes into the withdrawn-routes section; no path attributes,
- * no NLRI. Returns 0 on success, negative on error.
+ * no NLRI. Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL pointer,
+ * `LR_ERR_OTHER` (-6) on a prefix that cannot ride the legacy NLRI
+ * section (IPv6 or a length above 32), `LR_ERR_CODEC` (-5) when the
+ * encode fails (the last-error string carries the failure).
  *
  * # Safety
  * `prefixes` must point to `n_prefixes` readable `lr_prefix_t` values.
@@ -10855,7 +10877,11 @@ int32_t lr_bgp_encode_update_withdraw_v4(const struct lr_prefix_t *prefixes,
  * (the origin AS first); with `as4` set the segments use the RFC 6793
  * four-octet encoding. An empty AS_PATH (locally originated) is legal.
  *
- * Returns 0 on success, negative on error.
+ * Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL pointer,
+ * `LR_ERR_OTHER` (-6) on an invalid ORIGIN, a prefix that cannot ride
+ * the legacy NLRI section or an AS above 16 bits with `as4` unset,
+ * `LR_ERR_CODEC` (-5) when the encode fails (the last-error string
+ * names the rejected value or the encode error).
  *
  * # Safety
  * `prefixes` must point to `n_prefixes` readable `lr_prefix_t` values,
@@ -18418,17 +18444,23 @@ int32_t lr_resolver_list_id(lr_resolver_t r, int32_t kind, const char *name);
 uintptr_t lr_resolver_route_map_count(lr_resolver_t r);
 
 /**
- * Enumerate the route-map names registered on the resolver. Writes
- * up to `cap` NUL-terminated UTF-8 strings into `out_buf` (each
- * pointer points into a single contiguous buffer of `cap` bytes
- * total). Writes the matching string offsets into `out_offsets` /
- * `out_lens`. Returns the total number of route-maps (>= 0) - a
- * return value greater than `cap` means the buffer was too small.
+ * Enumerate the route-map names registered on the resolver. Called
+ * with a buffer, writes whole NUL-terminated names into `out_buf`
+ * (a single contiguous buffer of `cap` bytes) while they fit, their
+ * byte offsets into `out_offsets` and their lengths into `out_lens`,
+ * and returns the number of names written - every returned entry is
+ * fully initialized, and nothing outside the returned entries is
+ * written. Called with a NULL `out_buf` / `out_offsets` / `out_lens`
+ * or a zero `cap`, writes nothing and returns the total number of
+ * registered names (the sizing half of the two-call pattern;
+ * [`lr_resolver_route_map_count`] answers the same total).
  *
- * The caller should size the buffer by calling
- * [`lr_resolver_route_map_count`] first, then call this with a buffer
- * of `count * 64` bytes (route-map names are bounded by 64 chars in
- * practice).
+ * A name longer than [`LR_ROUTE_MAP_NAME_MAX`] - 1 bytes is
+ * truncated to that many bytes, so a buffer of
+ * `count * LR_ROUTE_MAP_NAME_MAX` bytes always holds every name. A
+ * return value below the total means the buffer ran out of bytes:
+ * call again with a larger `out_buf` (the written entries stay valid
+ * to read first).
  *
  * # Safety
  * `r` must be a valid resolver handle. `out_buf` (when non-null)

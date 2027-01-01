@@ -873,6 +873,41 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   the session's AS_PATH to the 4-byte encoding on the capability code
   alone while the AS number itself could not be read back from the
   value, and a test pinned the behaviour as intentional.
+- **The BGP encoder family returns the documented error codes.** The
+  five `lr_bgp_encode_*` entry points in the codec layer
+  (`lr_bgp_encode_keepalive` / `_open` / `_notification` /
+  `_update_withdraw_v4` / `_update_announce_v4`) answered -2 when the
+  message failed to encode and -3 for a rejected parameter - codes the
+  error table reserves for `LR_ERR_INVALID_HANDLE` (a wrong-variant
+  message handle) and `LR_ERR_BAD_UTF8`. An encode failure now answers
+  `LR_ERR_CODEC` (-5) and a rejected parameter `LR_ERR_OTHER` (-6),
+  the same table the decode entry points already return; the
+  last-error string naming the rejected value is unchanged. The
+  header now documents the per-function code table.
+- **`lr_bgp_message_new_open`'s header contract states the failure
+  shape it can return.** The doc comment (rendered into
+  `include/lr_ffi.h`) claimed an illegal hold time is rejected with
+  `LR_ERR_OTHER` (-6) - a code a handle-returning constructor has no
+  way to hand back. The comment now documents the real contract: a
+  hold time of 1-2 seconds, or an AS above 65535 with `as4` unset, is
+  rejected with NULL and a last-error string naming the rejected
+  value, the same failure shape the panic barrier produces.
+- **`lr_resolver_route_map_names` leaves no uninitialized slots and
+  answers the count it wrote.** The enumeration wrote route-map names
+  into the caller's byte buffer but answered the total number of names
+  when the bytes ran out mid-list, so the unwritten `out_offsets` /
+  `out_lens` slots held whatever the caller's allocator left there -
+  and the documented "return greater than cap" too-small signal could
+  never fire, because a name count never exceeds a byte count under
+  the documented `count * 64` sizing. The function now writes whole
+  NUL-terminated names while they fit, touches only the entries the
+  return value counts, and answers the number written; a NULL buffer
+  or zero capacity answers the total (the sizing half of the
+  two-call pattern; `lr_resolver_route_map_count` answers the same).
+  The 64-byte-per-name bound the sizing recipe relied on is enforced
+  in code (`LR_ROUTE_MAP_NAME_MAX`, a longer name truncates to 63
+  bytes plus the NUL, the fixed-budget text contract `lr_event_t`
+  uses), so `count * 64` bytes always hold every registered name.
 - **Config typos point at the key they meant, and a re-set key stops
   being silent.** The warn-only unknown-key surfaces in the root,
   `[bgp]` and `[[peer]]` schemas, the documented forward-compat
