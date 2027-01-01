@@ -239,7 +239,14 @@ impl Encoder<BfdPacket> for BfdCodec {
         // RFC 5880 section 6.8.7: the Authentication Present bit is set iff
         // authentication is in use - derive it from the section's
         // presence so the two can never disagree.
-        let mut flags = p.flags;
+        //
+        // RFC 5880 section 4.1: the Multipoint (M) bit is reserved for
+        // the point-to-multipoint extensions and MUST be zero on
+        // transmit. A codec-level caller that set the bit would send a
+        // packet every receiver is required to drop (section 6.8.6) -
+        // clear it here, the same rule the session layer applies on
+        // receipt.
+        let mut flags = p.flags & !PacketFlags::MULTIPOINT;
         if p.auth.is_some() {
             flags |= PacketFlags::AUTH;
         }
@@ -382,7 +389,10 @@ mod tests {
         let mut buf = [0u8; BfdPacket::MIN_LEN];
         let mut w = WriteBuf::new(&mut buf);
         codec.encode(&p, &mut w).unwrap();
-        assert_eq!(buf[1], (State::Up as u8) << 6 | 0b0011_1111);
+        // RFC 5880 section 4.1: the M bit is MUST-be-zero on transmit,
+        // so the encoder clears it even when the caller set it - the
+        // wire byte carries the other five flag bits.
+        assert_eq!(buf[1], (State::Up as u8) << 6 | 0b0011_1110);
         // State alone.
         let p2 = BfdPacket::heartbeat(1, 2);
         let mut w = WriteBuf::new(&mut buf);
@@ -493,5 +503,25 @@ mod tests {
         let bytes = vec![0u8; 10];
         let mut r = ReadBuf::new(&bytes);
         assert!(codec.decode(&mut r).unwrap().is_none());
+    }
+
+    #[test]
+    fn encoder_clears_the_multipoint_bit() {
+        // RFC 5880 section 4.1: M is reserved and MUST be zero on
+        // transmit. A codec-level caller that set the bit must not put
+        // it on the wire - every receiver drops an M=1 packet
+        // (section 6.8.6).
+        let codec = BfdCodec::new();
+        let p = BfdPacket {
+            flags: PacketFlags::MULTIPOINT | PacketFlags::DEMAND,
+            ..BfdPacket::heartbeat(1, 2)
+        };
+        let mut buf = [0u8; 96];
+        let mut w = WriteBuf::new(&mut buf);
+        let n = codec.encode(&p, &mut w).unwrap();
+        // Byte 1 is `State(2) | flags(6)`: the M bit is bit 0.
+        assert_eq!(buf[1] & 0b0000_0001, 0, "the M bit is clear on the wire");
+        assert_ne!(buf[1] & 0b0000_0010, 0, "the D bit survives");
+        let _ = n;
     }
 }

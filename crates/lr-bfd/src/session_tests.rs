@@ -465,9 +465,14 @@ fn discards_invalid_flag_combinations() {
     let mut p = make_packet(State::Down, 0x22222222, 0);
     p.flags = PacketFlags::POLL | PacketFlags::FINAL;
     assert!(s.feed_bytes(Instant(10), &encode_packet(&p)).is_empty());
+    // The M bit: the encoder clears it on transmit (RFC 5880
+    // section 4.1, MUST be zero), so the discard is exercised by
+    // setting the wire bit directly - the shape a non-conformant or
+    // future multipoint speaker would actually send.
     let mut p = make_packet(State::Down, 0x22222222, 0);
-    p.flags = PacketFlags::MULTIPOINT;
-    assert!(s.feed_bytes(Instant(10), &encode_packet(&p)).is_empty());
+    let mut wire = encode_packet(&p);
+    wire[1] |= PacketFlags::MULTIPOINT.bits();
+    assert!(s.feed_bytes(Instant(10), &wire).is_empty());
 }
 
 /// section 6.8.7: receiving a Poll triggers an immediate Final response,

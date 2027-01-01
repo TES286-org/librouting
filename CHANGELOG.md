@@ -785,6 +785,26 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Filtered log records no longer evaluate their arguments.** The
+  `log_*!` macros built their `format_args!` before the level filter
+  ran, so a daemon not running at Debug still paid the argument
+  evaluation for every per-route record - the `route installed ...
+  via {}` arm's `next_hop.to_string()` being one String allocation
+  per event, a full-table sync being roughly 1.4M of them. Every
+  macro now checks `level_allows` first: a filtered record costs one
+  level lookup, and the arguments never run.
+- **A netlink route message with an out-of-family prefix length is
+  dropped.** The parser passed `rtm_dst_len` straight into
+  `Prefix::new_v4` / `new_v6` - const constructors that trust the
+  caller - so a forged or buggy reply could plant a /33 IPv4 or
+  /129 IPv6 prefix in the mirror. The kernel never emits either;
+  the parser rejects them now.
+- **The BFD encoder clears the reserved Multipoint bit.** RFC 5880
+  section 4.1 makes M MUST-be-zero on transmit; the encoder wrote
+  the flags byte verbatim, so a codec-level caller that set the bit
+  shipped a packet every receiver is required to drop
+  (section 6.8.6). The bit is cleared at encode, the same rule the
+  session layer applies on receipt.
 - **The bindings return the C ABI's sentinel answers instead of
   raising on them.** The generated Go and Python wrappers turned every
   negative `int32` into an error, so an ordering comparator's -1
