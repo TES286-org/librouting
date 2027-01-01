@@ -330,6 +330,18 @@ fn router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
 const P2P: u8 = 1; // RouterLinkType::PointToPoint
 const STUB: u8 = 3; // RouterLinkType::StubNetwork
 
+/// The [`router_lsa`] form for a router that redistributes - its
+/// Router-LSA carries the section A.4.2 E bit (ASBR), which the
+/// external-route eligibility gate keys on. A test that feeds a
+/// type-5 from this router without the bit models a router that
+/// claims not to be an ASBR, and the gate drops its externals.
+fn asbr_router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
+    let mut lsa = router_lsa(rid, links);
+    lsa.body[0] = lr_ospf::origination::RouterLsaFlags::E_BIT;
+    lsa.finalize();
+    lsa
+}
+
 #[test]
 fn ospf_same_area_sessions_share_lsdb() {
     // Two sessions in one area: an LSA arriving on one must be flooded
@@ -6877,7 +6889,10 @@ fn ospfv3_inter_area_and_external_routes_published() {
         neighbor_interface_id: 5,
         neighbor_router_id: 0x0a00_0001,
     };
-    let router_lsa = originate_v3_router_lsa(r2, 0, 0x13, &[link], None).unwrap();
+    // r2 is the ASBR (its 0x4005 rides the same LSU): the E bit in
+    // its Router-LSA is what the external-eligibility gate keys on.
+    let router_lsa =
+        originate_v3_router_lsa(r2, lr_ospf::lsa::v3::ROUTER_BIT_E, 0x13, &[link], None).unwrap();
     let link_lsa = originate_v3_link_lsa(r2, 3, 1, 0x13, ll2, vec![], None).unwrap();
     // The root's own Router-LSA (adjacency-up origination).
     let own_lsa = originate_v3_router_lsa(
@@ -7230,7 +7245,10 @@ fn ospfv3_external_route_tag_published() {
         neighbor_interface_id: 5,
         neighbor_router_id: 0x0a00_0001,
     };
-    let router_lsa = originate_v3_router_lsa(r2, 0, 0x13, &[link], None).unwrap();
+    // r2 is the ASBR (its 0x4005 rides the same LSU): the E bit in
+    // its Router-LSA is what the external-eligibility gate keys on.
+    let router_lsa =
+        originate_v3_router_lsa(r2, lr_ospf::lsa::v3::ROUTER_BIT_E, 0x13, &[link], None).unwrap();
     let link_lsa = originate_v3_link_lsa(r2, 3, 1, 0x13, ll2, vec![], None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
@@ -7286,7 +7304,7 @@ fn ospf_external_type5_carries_route_tag() {
     // The daemon's own router-LSA + r2's router-LSA - both must be
     // in the LSDB so the SPF computation reaches the ASBR (r2).
     let ours = router_lsa(r1, vec![(r2, 0, P2P, 10)]);
-    let br = router_lsa(r2, vec![(r1, 0, P2P, 10)]);
+    let br = asbr_router_lsa(r2, vec![(r1, 0, P2P, 10)]);
     // r2's external for 198.51.100.0/24 with a non-zero tag.
     let mut dest = ExternalDestination::new(
         Prefix::new_v4([0xc6, 0x33, 0x64, 0], 24),
@@ -7326,7 +7344,7 @@ fn ospf_external_type5_zero_tag_is_present() {
 
     use lr_ospf::external::{originate_external_lsa, ExternalDestination, ExternalMetricType};
     let ours = router_lsa(r1, vec![(r2, 0, P2P, 10)]);
-    let br = router_lsa(r2, vec![(r1, 0, P2P, 10)]);
+    let br = asbr_router_lsa(r2, vec![(r1, 0, P2P, 10)]);
     let dest = ExternalDestination::new(
         Prefix::new_v4([0xc6, 0x33, 0x64, 0], 24),
         5,
@@ -7378,7 +7396,10 @@ fn ospfv3_external_forwarding_address_next_hop() {
         neighbor_interface_id: 5,
         neighbor_router_id: 0x0a00_0001,
     };
-    let router_lsa = originate_v3_router_lsa(r2, 0, 0x13, &[link], None).unwrap();
+    // r2 is the ASBR (its 0x4005 rides the same LSU): the E bit in
+    // its Router-LSA is what the external-eligibility gate keys on.
+    let router_lsa =
+        originate_v3_router_lsa(r2, lr_ospf::lsa::v3::ROUTER_BIT_E, 0x13, &[link], None).unwrap();
     let link_lsa = originate_v3_link_lsa(r2, 3, 1, 0x13, ll2, vec![], None).unwrap();
     let own_lsa = originate_v3_router_lsa(
         0x0a00_0001,
@@ -7572,7 +7593,16 @@ fn ospfv3_abr_originates_inter_area_router() {
         None,
     )
     .unwrap();
-    let r3_lsa = originate_v3_router_lsa(r3, 0, 0x13, &[mk_link(6, 4, r2)], None).unwrap();
+    // r3 is the ASBR (see below): its Router-LSA carries the E bit
+    // the summarize-side derivation and the receive-side gate key on.
+    let r3_lsa = originate_v3_router_lsa(
+        r3,
+        lr_ospf::lsa::v3::ROUTER_BIT_E,
+        0x13,
+        &[mk_link(6, 4, r2)],
+        None,
+    )
+    .unwrap();
     let r3_link = originate_v3_link_lsa(r3, 6, 1, 0x13, [0xfe; 16], vec![], None).unwrap();
     let r2_link = originate_v3_link_lsa(r2, 3, 1, 0x13, [0xfe; 16], vec![], None).unwrap();
     let r2_link2 = originate_v3_link_lsa(r2, 4, 1, 0x13, [0xfe; 16], vec![], None).unwrap();
@@ -11814,7 +11844,7 @@ fn pipe_redistributes_external_ospf_into_bgp() {
     let r1: u32 = 0x0101_0101;
     let r2 = 0x0a00_0002u32;
     let ours = router_lsa(r1, vec![(r2, 0x0b0b_0b01, P2P, 10)]);
-    let br = router_lsa(r2, vec![(r1, 0x0b0b_0b02, P2P, 10)]);
+    let br = asbr_router_lsa(r2, vec![(r1, 0x0b0b_0b02, P2P, 10)]);
     let dest = ExternalDestination::new(
         Prefix::new_v4([0xc6, 0x33, 0x64, 0], 24),
         5,

@@ -686,6 +686,7 @@ fn gr_status_test_daemon_v3(
         interfaces: Vec::new(),
         neighbors,
         pending_reorig: BTreeMap::new(),
+        asbr_latched: None,
         anchors: BTreeMap::new(),
         router_lsa_seq: BTreeMap::new(),
         e_router_lsa_seq: BTreeMap::new(),
@@ -1555,5 +1556,81 @@ fn reload_plan_v3_restarts_an_instance_id_change() {
     assert!(
         matches!(&plans[0].ops[1], super::Ospf3IfOp::Add(_)),
         "the second op installs the re-resolved interface"
+    );
+}
+
+// ---------------------------------------------------------------------
+// ASBR transition latching - pump_reoriginate's E-bit arm. The v2
+// daemon re-originates every area's Router-LSA when the router's AS
+// boundary status flips (RFC 2328 A.4.2); the v3 daemon missed the
+// mirror, so the first redistribution waited out the 1800 s refresh
+// before the Router-LSA carried the E bit (RFC 5340 A.4.3 / RFC 8362)
+// - while the type-5 LSAs flooded immediately, receivers gate
+// external-route calculation on that bit (RFC 2328 section 16.4).
+
+/// The first redistribution schedules a Router-LSA re-origination for
+/// every anchored area, and the re-origination carries the E bit.
+#[test]
+fn pump_reoriginate_reschedules_on_the_asbr_transition() {
+    let mut daemon = gr_status_test_daemon_v3(BTreeMap::new(), BTreeMap::new());
+    // A real anchor session so the area is registered and the
+    // re-originated LSU has somewhere to land.
+    let h = {
+        let mut router = daemon.router.write().unwrap();
+        router
+            .add_session(lr_router::session::SessionConfig::ospfv3(
+                RouterId::from_u32(0x0a00_0001),
+                0,
+            ))
+            .unwrap()
+    };
+    daemon.anchors = BTreeMap::from([(0u32, h)]);
+
+    daemon.pump_reoriginate(1_000);
+    assert!(
+        daemon.pending_reorig.is_empty(),
+        "a steady non-ASBR does not re-originate"
+    );
+
+    let dest = lr_ospf::lsa::v3::V3ExternalDestination {
+        prefix: "2001:db8:f::/48".parse().unwrap(),
+        metric: 20,
+        type2: false,
+        forwarding_addr: None,
+        route_tag: None,
+    };
+    assert!(
+        daemon.router.write().unwrap().ospf_redistribute_v3(dest),
+        "the redistribution is accepted"
+    );
+
+    daemon.pump_reoriginate(2_000);
+    assert!(
+        daemon.pending_reorig.contains_key(&0),
+        "the ASBR transition schedules the Router-LSA re-origination"
+    );
+
+    // The latched status matches now: re-scheduling stays off. The
+    // scheduled entry is due at 3_500 and fires the re-origination,
+    // whose Router-LSA must carry the E bit.
+    daemon.pump_reoriginate(3_000);
+    assert_eq!(
+        daemon.pending_reorig.len(),
+        1,
+        "no oscillation while the ASBR status is stable"
+    );
+    daemon.pump_reoriginate(3_500);
+    assert!(
+        daemon.pending_reorig.is_empty(),
+        "the scheduled re-origination fired"
+    );
+    let router = daemon.router.read().unwrap();
+    let lsa = router
+        .ospf_area_lsa(0, LS_TYPE_ROUTER, 0, 0)
+        .expect("the re-originated Router-LSA reached the LSDB");
+    assert_ne!(
+        lsa.body.first().copied().unwrap_or(0) & ROUTER_BIT_E,
+        0,
+        "the ASBR Router-LSA carries the E bit (RFC 5340 A.4.3)"
     );
 }

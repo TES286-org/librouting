@@ -2346,3 +2346,62 @@ fn datagram_may_open_session_only_for_heard_hellos() {
     assert!(!datagram_may_open_session(0xff, true));
     assert!(!datagram_may_open_session(0xff, false));
 }
+
+/// The ASBR transition latching arm of `pump_reoriginate` (RFC 2328
+/// A.4.2): the first redistribution schedules a Router-LSA
+/// re-origination for every anchored area, and the re-originated LSA
+/// carries the E bit so peers re-evaluate section 16.4 eligibility
+/// for the type-5 LSAs without waiting out the 1800 s refresh. The
+/// v3 mirror lives in `daemon_ospf3_tests.rs`.
+#[test]
+fn pump_reoriginate_reschedules_on_the_asbr_transition() {
+    let mut daemon = gr_status_test_daemon(BTreeMap::new(), BTreeMap::new());
+    let h = {
+        let mut router = daemon.router.write().unwrap();
+        router
+            .add_session(lr_router::session::SessionConfig::ospfv2(
+                RouterId::from_u32(0),
+                0,
+            ))
+            .unwrap()
+    };
+    daemon.anchors = BTreeMap::from([(0u32, h)]);
+
+    daemon.pump_reoriginate(1_000);
+    assert!(
+        daemon.pending_reorig.is_empty(),
+        "a steady non-ASBR does not re-originate"
+    );
+
+    let dest = lr_ospf::external::ExternalDestination::new(
+        "192.0.2.0/24".parse().unwrap(),
+        20,
+        lr_ospf::external::ExternalMetricType::Type1,
+    );
+    assert!(
+        daemon.router.write().unwrap().ospf_redistribute(dest),
+        "the redistribution is accepted"
+    );
+
+    daemon.pump_reoriginate(2_000);
+    assert!(
+        daemon.pending_reorig.contains_key(&0),
+        "the ASBR transition schedules the Router-LSA re-origination"
+    );
+
+    daemon.pump_reoriginate(3_500);
+    assert!(
+        daemon.pending_reorig.is_empty(),
+        "the scheduled re-origination fired"
+    );
+    let router = daemon.router.read().unwrap();
+    let lsa = router
+        .ospf_area_lsa(0, LsaTypeV2::RouterLsa as u16, 0, 0)
+        .expect("the re-originated Router-LSA reached the LSDB");
+    let flags = u16::from_be_bytes([lsa.body[0], lsa.body[1]]);
+    assert_ne!(
+        flags & (lr_ospf::origination::RouterLsaFlags::E_BIT as u16) << 8,
+        0,
+        "the ASBR Router-LSA carries the E bit (RFC 2328 A.4.2)"
+    );
+}

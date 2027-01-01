@@ -7,6 +7,12 @@ fn net(a: u32, len: u8) -> Prefix {
     Prefix::new_v4(a.to_be_bytes(), len)
 }
 
+/// The section A.4.2 E-bit word a conformant ASBR's Router-LSA carries
+/// (`RouterLsaFlags { asbr: true, .. }`.to_word()): the fixtures model
+/// routers that originate type-5 LSAs, and external-route eligibility
+/// keys on the bit.
+const ASBR_FLAGS: u16 = (crate::origination::RouterLsaFlags::E_BIT as u16) << 8;
+
 #[test]
 fn originate_external_type2_sets_e_bit() {
     let dest = ExternalDestination::new(net(0xc000_0200, 24), 100, ExternalMetricType::Type2);
@@ -122,7 +128,7 @@ fn externals_with_asbr_reachable() -> Vec<ExternalRoute> {
             length: 0,
         },
         body: crate::spf::encode_router_lsa_body(
-            0,
+            ASBR_FLAGS,
             vec![crate::lsa::RouterLink {
                 link_id: 1,
                 link_data: 0,
@@ -205,7 +211,7 @@ fn type1_external_carries_nonzero_route_tag() {
             length: 0,
         },
         body: crate::spf::encode_router_lsa_body(
-            0,
+            ASBR_FLAGS,
             vec![crate::lsa::RouterLink {
                 link_id: 1,
                 link_data: 0,
@@ -265,7 +271,7 @@ fn type2_external_keeps_external_metric_only() {
             length: 0,
         },
         body: crate::spf::encode_router_lsa_body(
-            0,
+            ASBR_FLAGS,
             vec![crate::lsa::RouterLink {
                 link_id: 1,
                 link_data: 0,
@@ -317,7 +323,7 @@ fn type1_preferred_over_type2_and_asbr_leg_via_type4() {
     // Two externals for 203.0.113.0/24: type-2 metric 1 from ASBR 9
     // and type-1 metric 50 from ASBR 3 (reachable intra-area).
     let mut lsdb = Lsdb::new();
-    let link = |adv: u32, to: u32, metric: u16| {
+    let link = |adv: u32, to: u32, metric: u16, flags: u16| {
         let mut lsa = Lsa {
             header: LsaHeader {
                 ls_age: 0,
@@ -330,7 +336,7 @@ fn type1_preferred_over_type2_and_asbr_leg_via_type4() {
                 length: 0,
             },
             body: crate::spf::encode_router_lsa_body(
-                0,
+                flags,
                 vec![crate::lsa::RouterLink {
                     link_id: to,
                     link_data: 0,
@@ -343,8 +349,11 @@ fn type1_preferred_over_type2_and_asbr_leg_via_type4() {
         lsa.finalize();
         lsa
     };
-    lsdb.install(link(1, 3, 4), 0);
-    lsdb.install(link(3, 1, 4), 0);
+    lsdb.install(link(1, 3, 4, 0), 0);
+    // ABR 3 originates a type-1 external, so its Router-LSA carries the
+    // ASBR bit; ASBR 9 has no Router-LSA here at all (its leg is the
+    // type-4 below, which is the only shape the fall-through tests).
+    lsdb.install(link(3, 1, 4, ASBR_FLAGS), 0);
     // ABR 3's type-4: ASBR 9 at metric 20.
     lsdb.install(
         originate_summary_asbr_lsa(3, &AsbrDestination::new(9, 20), None).unwrap(),
@@ -396,7 +405,9 @@ fn type2_ties_broken_by_internal_cost() {
                 length: 0,
             },
             body: crate::spf::encode_router_lsa_body(
-                0,
+                // Both non-root routers in this topology originate
+                // type-5s; the root never does.
+                if adv == 1 { 0 } else { ASBR_FLAGS },
                 links
                     .into_iter()
                     .map(|(to, metric)| crate::lsa::RouterLink {
@@ -480,7 +491,7 @@ fn forwarding_address_must_be_covered() {
             length: 0,
         },
         body: crate::spf::encode_router_lsa_body(
-            0,
+            ASBR_FLAGS,
             vec![crate::lsa::RouterLink {
                 link_id: 1,
                 link_data: 0,
@@ -526,6 +537,9 @@ fn addressed_pair_lsdb() -> Lsdb {
         tos: 0,
         metric: 10,
     };
+    // The root is an ASBR in this fixture's scenarios too (it
+    // redistributes alongside the peer - the exclude-self tests key on
+    // that), so both Router-LSAs carry the section A.4.2 E bit.
     let mut r1 = Lsa {
         header: LsaHeader {
             ls_age: 0,
@@ -537,7 +551,7 @@ fn addressed_pair_lsdb() -> Lsdb {
             ls_checksum: 0,
             length: 0,
         },
-        body: crate::spf::encode_router_lsa_body(0, vec![root_link]),
+        body: crate::spf::encode_router_lsa_body(ASBR_FLAGS, vec![root_link]),
     };
     r1.finalize();
     lsdb.install(r1, 0);
@@ -552,7 +566,7 @@ fn addressed_pair_lsdb() -> Lsdb {
             ls_checksum: 0,
             length: 0,
         },
-        body: crate::spf::encode_router_lsa_body(0, vec![asbr_link]),
+        body: crate::spf::encode_router_lsa_body(ASBR_FLAGS, vec![asbr_link]),
     };
     r2.finalize();
     lsdb.install(r2, 0);
@@ -612,7 +626,7 @@ fn external_forwarding_address_through_a_routed_covering_uses_its_gateway() {
             ls_checksum: 0,
             length: 0,
         },
-        body: crate::spf::encode_router_lsa_body(0, vec![asbr_link, stub]),
+        body: crate::spf::encode_router_lsa_body(ASBR_FLAGS, vec![asbr_link, stub]),
     };
     r2.header.ls_sequence_number = INITIAL_SEQUENCE_NUMBER + 1;
     r2.finalize();
@@ -705,4 +719,135 @@ fn external_routes_excluding_self_skips_only_the_local_asbr() {
     let other = external_routes_excluding_self(&lsdb, &result, 2);
     assert_eq!(other.len(), 1);
     assert_eq!(other[0].asbr, 1);
+}
+
+/// RFC 2328 section A.4.2 bit E: a type-5 LSA whose advertising
+/// router's Router-LSA lacks the ASBR bit computes to nothing - the
+/// router is announcing it is not an ASBR. BIRD's `ospf_ext_spf`
+/// skips the entry (no `ORTA_ASBR`); FRR logs "Originating router is
+/// not an ASBR" and returns. The reachable, E-flagged form is the
+/// fixture every other test builds; this one strips the bit.
+#[test]
+fn type5_from_a_router_without_the_e_bit_is_skipped() {
+    let mut lsdb = Lsdb::new();
+    let router_lsa = |adv: u32, flags: u16, to: u32| {
+        let mut lsa = Lsa {
+            header: LsaHeader {
+                ls_age: 0,
+                options: 0x02,
+                ls_type: LsaTypeV2::RouterLsa as u16,
+                link_state_id: adv,
+                advertising_router: adv,
+                ls_sequence_number: INITIAL_SEQUENCE_NUMBER,
+                ls_checksum: 0,
+                length: 0,
+            },
+            body: crate::spf::encode_router_lsa_body(
+                flags,
+                vec![crate::lsa::RouterLink {
+                    link_id: to,
+                    link_data: 0,
+                    link_type: 1,
+                    tos: 0,
+                    metric: 10,
+                }],
+            ),
+        };
+        lsa.finalize();
+        lsa
+    };
+    lsdb.install(router_lsa(1, 0, 2), 0);
+    // R2 is reachable and originates a type-5, but its Router-LSA
+    // does not claim ASBR status.
+    lsdb.install(router_lsa(2, 0, 1), 0);
+    lsdb.install(
+        originate_external_lsa(
+            2,
+            &ExternalDestination::new(net(0xc6336400, 24), 5, ExternalMetricType::Type1),
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    let result = run_spf(&lsdb, 1);
+    assert!(
+        external_routes(&lsdb, &result).is_empty(),
+        "a type-5 from a router that does not claim ASBR status computes to nothing"
+    );
+    // The same topology with the bit set installs - the gate is the
+    // only difference.
+    let mut lsdb2 = Lsdb::new();
+    lsdb2.install(router_lsa(1, 0, 2), 0);
+    lsdb2.install(router_lsa(2, ASBR_FLAGS, 1), 0);
+    lsdb2.install(
+        originate_external_lsa(
+            2,
+            &ExternalDestination::new(net(0xc6336400, 24), 5, ExternalMetricType::Type1),
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    let result = run_spf(&lsdb2, 1);
+    let routes = external_routes(&lsdb2, &result);
+    assert_eq!(routes.len(), 1, "the E-flagged form installs");
+    assert_eq!(routes[0].asbr, 2);
+}
+
+/// A reachable router without the E bit still contributes nothing
+/// itself, but a type-4 from an ABR keeps the external alive: the
+/// inter-area leg is the ABR's claim about the ASBR, trusted the way
+/// BIRD trusts the `ORTA_ASBR` a type-4 installs.
+#[test]
+fn type4_leg_survives_the_e_bit_gate_on_a_local_non_asbr() {
+    let mut lsdb = Lsdb::new();
+    let router_lsa = |adv: u32, flags: u16, to: u32| {
+        let mut lsa = Lsa {
+            header: LsaHeader {
+                ls_age: 0,
+                options: 0x02,
+                ls_type: LsaTypeV2::RouterLsa as u16,
+                link_state_id: adv,
+                advertising_router: adv,
+                ls_sequence_number: INITIAL_SEQUENCE_NUMBER,
+                ls_checksum: 0,
+                length: 0,
+            },
+            body: crate::spf::encode_router_lsa_body(
+                flags,
+                vec![crate::lsa::RouterLink {
+                    link_id: to,
+                    link_data: 0,
+                    link_type: 1,
+                    tos: 0,
+                    metric: 4,
+                }],
+            ),
+        };
+        lsa.finalize();
+        lsa
+    };
+    lsdb.install(router_lsa(1, 0, 3), 0);
+    lsdb.install(router_lsa(3, ASBR_FLAGS, 1), 0);
+    // The type-4: ABR 3 says ASBR 9 is at 20. Router 9 has no
+    // Router-LSA here (it lives in another area).
+    lsdb.install(
+        originate_summary_asbr_lsa(3, &AsbrDestination::new(9, 20), None).unwrap(),
+        0,
+    );
+    lsdb.install(
+        originate_external_lsa(
+            9,
+            &ExternalDestination::new(net(0xcb007100, 24), 1, ExternalMetricType::Type2),
+            None,
+        )
+        .unwrap(),
+        0,
+    );
+    let result = run_spf(&lsdb, 1);
+    let routes = external_routes(&lsdb, &result);
+    assert_eq!(routes.len(), 1, "the type-4 leg carries the external");
+    assert_eq!(routes[0].asbr, 9);
+    assert_eq!(routes[0].internal_cost, 24); // 4 to the ABR + 20 advertised
+    assert_eq!(routes[0].border_router, Some(3));
 }

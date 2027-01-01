@@ -1119,6 +1119,10 @@ struct Ospf3Daemon {
     /// Router-LSA re-origination due times (area -> ms), MinLSArrival
     /// spaced like the v2 daemon.
     pending_reorig: BTreeMap<u32, u64>,
+    /// Latched ASBR status for the E-bit transition (RFC 5340
+    /// A.4.3 / RFC 8362 E-Router-LSA, inheriting the RFC 2328 A.4.2
+    /// rule): a flip re-originates every area's Router-LSA.
+    asbr_latched: Option<bool>,
     /// Area -> anchor session (registers the area; self-origination
     /// rides it, output discarded).
     anchors: BTreeMap<u32, SessionHandle>,
@@ -1399,6 +1403,7 @@ pub fn run_ospf3_daemon(cfg: &DaemonConfig, rid: RouterId, host: Option<EngineHo
         interfaces,
         neighbors: BTreeMap::new(),
         pending_reorig: BTreeMap::new(),
+        asbr_latched: None,
         anchors: BTreeMap::new(),
         router_lsa_seq: BTreeMap::new(),
         e_router_lsa_seq: BTreeMap::new(),
@@ -3422,6 +3427,24 @@ impl Ospf3Daemon {
     /// Re-originate the Router-LSA when scheduled (adjacency changes)
     /// or when the section 14.1 refresh cadence elapses.
     fn pump_reoriginate(&mut self, now_ms: u64) {
+        // ASBR transition (RFC 5340 A.4.3 E-bit, the v3 form of the
+        // RFC 2328 A.4.2 rule): the first redistribution (or the last
+        // withdraw) flips the router's AS boundary status - every
+        // area's Router-LSA must re-originate so peers re-evaluate
+        // 16.4 eligibility for the type-5 LSAs instead of waiting out
+        // the 1800 s refresh.
+        {
+            let router_arc = Arc::clone(&self.router);
+            let router = router_arc.read().unwrap();
+            let asbr = router.ospf_is_asbr();
+            if self.asbr_latched.map(|l| l != asbr).unwrap_or(false) {
+                let areas: Vec<u32> = self.anchors.keys().copied().collect();
+                for area in areas {
+                    self.schedule_reoriginate(area, now_ms);
+                }
+            }
+            self.asbr_latched = Some(asbr);
+        }
         let mut due: Vec<(u32, u64)> = self
             .pending_reorig
             .iter()
