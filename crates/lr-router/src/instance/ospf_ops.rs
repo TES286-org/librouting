@@ -1426,26 +1426,23 @@ impl DefaultRouter {
         router_id: u32,
         spf_results: &BTreeMap<u32, spf::SpfResultV3>,
     ) -> bool {
-        // AS-scope 0x4005s are installed in every v3 area; derive the
-        // ASBR set from whichever v3 area has an LSDB (lowest ID).
-        let source_area = self
+        // The v3 form of the E-bit derivation: the Router-LSA's leading
+        // flags byte (RFC 5340 section A.4.3; the RFC 8362 E-Router-LSA
+        // keeps it, section 4.1) - see ospf_summarize_asbrs for the
+        // reference behaviour. The set is the union over the v3 areas.
+        let asbrs: BTreeSet<u32> = self
             .ospf_areas
-            .iter()
-            .filter(|(_, area)| area.protocol == Protocol::Ospfv3)
-            .map(|(id, _)| *id)
-            .min();
-        let Some(source_area) = source_area else {
-            return false;
-        };
-        let Some(source) = self.ospf_areas.get(&source_area) else {
-            return false;
-        };
-        let asbrs: BTreeSet<u32> = source
-            .lsdb
-            .iter()
-            .filter(|(key, _)| {
-                key.ls_type == lr_ospf::lsa::v3::LS_TYPE_AS_EXTERNAL
-                    && key.advertising_router != router_id
+            .values()
+            .filter(|area| area.protocol == Protocol::Ospfv3)
+            .flat_map(|area| area.lsdb.iter())
+            .filter(|(key, entry)| {
+                (key.ls_type == lr_ospf::lsa::v3::LS_TYPE_ROUTER
+                    || key.ls_type == lr_ospf::lsa::LS_TYPE_E_ROUTER)
+                    && entry
+                        .lsa
+                        .body
+                        .first()
+                        .is_some_and(|&bits| bits & lr_ospf::lsa::v3::ROUTER_BIT_E != 0)
             })
             .map(|(key, _)| key.advertising_router)
             .collect();
@@ -1802,16 +1799,30 @@ impl DefaultRouter {
         router_id: u32,
         spf_results: &BTreeMap<u32, spf::SpfResult>,
     ) -> bool {
-        // AS-scope type-5s are installed in every area; derive the ASBR
-        // set from whichever area has an LSDB (backbone preferred).
-        let source_area = self.ospf_areas.keys().copied().min().unwrap_or_default();
-        let Some(source) = self.ospf_areas.get(&source_area) else {
-            return false;
-        };
-        let asbrs: BTreeSet<u32> = source
-            .lsdb
-            .iter()
-            .filter(|(key, _)| key.ls_type == LsaTypeV2::AsExternalLsa as u16)
+        // BIRD `spfa_process_rt` / FRR `ospf_abr_announce_network`:
+        // a type-4 advertises the location of a router that claims ASBR
+        // status - the Router-LSA E-bit (RFC 2328 section A.4.2), not
+        // type-5 origination. A router that originates type-5s without
+        // the bit is announcing it is not an ASBR: no type-4, and the
+        // receiving side's section 16.4 gate (external_routes_mode)
+        // drops its externals. The E-bit is per-area (a stub-attached
+        // ASBR clears it there), so the set is the union over the
+        // v2 areas.
+        let asbrs: BTreeSet<u32> = self
+            .ospf_areas
+            .values()
+            .filter(|area| area.protocol == Protocol::Ospfv2)
+            .flat_map(|area| area.lsdb.iter())
+            .filter(|(key, entry)| {
+                key.ls_type == LsaTypeV2::RouterLsa as u16
+                    && key.link_state_id == key.advertising_router
+                    && entry.lsa.body.len() >= 2
+                    && lr_ospf::origination::RouterLsaFlags::from_word(u16::from_be_bytes([
+                        entry.lsa.body[0],
+                        entry.lsa.body[1],
+                    ]))
+                    .asbr
+            })
             .map(|(key, _)| key.advertising_router)
             .collect();
 

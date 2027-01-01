@@ -131,12 +131,16 @@ impl Topology {
             .unwrap();
 
         // Self-origination of router-LSAs, then cross-feeding so every
-        // LSDB sees every LSA of its area.
+        // LSDB sees every LSA of its area. BR-Y carries the E bit
+        // (RFC 2328 section A.4.2): the stub-area tests redistribute
+        // from it, and the receiving side gates section 16.4 external
+        // route calculation on the advertising router's Router-LSA
+        // claiming AS boundary status.
         let x_bb = router_lsa(X, 0, vec![(Y, 0, P2P, 3)]);
         let x_a1 = router_lsa(X, 0, vec![(Z, 0, P2P, 5)]);
         let y_lsa = router_lsa(
             Y,
-            0,
+            lr_ospf::origination::RouterLsaFlags::E_BIT,
             vec![(X, 0, P2P, 3), (0x0a1e_1e00, 0xffff_ff00, STUB_NET, 2)],
         );
         let z_lsa = router_lsa(
