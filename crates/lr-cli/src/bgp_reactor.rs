@@ -2504,6 +2504,18 @@ mod tests {
         peer_fsm.feed_bytes(&buf[..n]).unwrap();
         assert!(peer_fsm.is_established(), "the handshake completed");
 
+        // The reactor processes the peer's KEEPALIVE on its own thread;
+        // wait for the Established transition it drives before reading
+        // the Peer Up message its dispatch emits.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while router.read().unwrap().session_peer_state(handle) != Some("Established") {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the reactor established the session"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
         // The Peer Up message carries the socket's own endpoints, not
         // placeholders: the reactor-side local port and the client's
         // ephemeral remote port.
