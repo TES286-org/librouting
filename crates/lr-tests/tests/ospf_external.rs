@@ -32,6 +32,15 @@ const Z_A1_IF: u32 = 0x0a01_0102; // ASBR-Z on the X-Z area-1 link
 const Z_STUB_NET: u32 = 0x0a09_0900;
 const Z_STUB_MASK: u32 = 0xffff_ff00;
 
+/// The [`router_lsa`] form carrying the section A.4.2 E bit (ASBR) -
+/// the shape a redistributing router's own Router-LSA has.
+fn asbr_router_lsa(rid: u32, links: Vec<(u32, u32, u8, u16)>) -> Lsa {
+    let mut lsa = router_lsa(rid, links);
+    lsa.body[0] = lr_ospf::origination::RouterLsaFlags::E_BIT;
+    lsa.finalize();
+    lsa
+}
+
 /// Router-LSA test constructor: `(link_id, link_data, link_type, metric)`.
 /// The returned instance is finalized - a wire-faithful peer LSA,
 /// which the RFC 2328 section 13(1) receive gate requires.
@@ -129,7 +138,11 @@ impl Topology {
             Y,
             vec![(X, Y_BB_IF, P2P, 3), (0x0a1e_1e00, 0xffff_ff00, STUB, 2)],
         );
-        let z_lsa = router_lsa(
+        // ASBR-Z's Router-LSA carries the section A.4.2 E bit: the
+        // external-eligibility gate keys on it (a redistributing router
+        // that does not claim ASBR status has its type-5s dropped by
+        // every conformant receiver).
+        let z_lsa = asbr_router_lsa(
             Z,
             vec![(X, Z_A1_IF, P2P, 5), (Z_STUB_NET, Z_STUB_MASK, STUB, 10)],
         );
@@ -343,6 +356,24 @@ fn ospf_external_type1_preferred_over_type2() {
         60,
         ExternalMetricType::Type1,
     )));
+    // The ASBR flip re-originates X's Router-LSAs with the section
+    // A.4.2 E bit (the daemon's own path re-originate does the same) -
+    // without the bit, BR-Y's external computation drops X's type-5.
+    let mut x_bb_asbr = asbr_router_lsa(X, vec![(Y, X_BB_IF, P2P, 3)]);
+    let mut x_a1_asbr = asbr_router_lsa(X, vec![(Z, X_A1_IF, P2P, 5)]);
+    // A re-origination advances the sequence space (RFC 2328 section
+    // 13.1): the same sequence with a different body would leave the
+    // install to the checksum tie-break.
+    x_bb_asbr.header.ls_sequence_number = 0x8000_0002;
+    x_a1_asbr.header.ls_sequence_number = 0x8000_0002;
+    x_bb_asbr.finalize();
+    x_a1_asbr.finalize();
+    t.br_y
+        .feed_input(t.y_bb, &lsu(X, 0, vec![x_bb_asbr.clone()]))
+        .unwrap();
+    t.asbr
+        .feed_input(t.z_a1, &lsu(X, 1, vec![x_a1_asbr.clone()]))
+        .unwrap();
     t.pump();
 
     // At BR-Y both type-5s are present; the type-1 wins despite its

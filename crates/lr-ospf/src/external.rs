@@ -413,12 +413,19 @@ fn external_routes_mode(
                 covering_nh.or(Some(IpAddr::V4(body.forwarding_addr.to_be_bytes()))),
             )
         } else {
-            match (
-                spf_result
-                    .vertices
-                    .get(&VertexId::Router(key.advertising_router)),
-                asbr_legs.get(&key.advertising_router),
-            ) {
+            // (a) An intra-area path counts only when the advertising
+            // router's Router-LSA carries the section A.4.2 E bit: a
+            // router that does not claim ASBR status does not carry
+            // its type-5s into the computation (BIRD `ORTA_ASBR`,
+            // FRR "Originating router is not an ASBR"). The leg falls
+            // through to the inter-area type-4 when an ABR advertised
+            // one, the same way BIRD keeps scanning the ASBR's other
+            // routing-table entries.
+            let intra = spf_result
+                .vertices
+                .get(&VertexId::Router(key.advertising_router))
+                .filter(|_| router_lsa_marks_asbr(lsdb, key.advertising_router));
+            match (intra, asbr_legs.get(&key.advertising_router)) {
                 // (a) Intra-area path to the ASBR wins.
                 (Some(&dist), _) => (
                     dist,
@@ -532,13 +539,59 @@ fn router_next_hop(spf_result: &SpfResult, router: u32) -> Option<IpAddr> {
         .and_then(|v| v.first().copied())
 }
 
+/// Whether `router`'s Router-LSA claims AS boundary router status - the
+/// section A.4.2 E bit. External-route eligibility keys on it: a type-5
+/// LSA whose advertising router's Router-LSA lacks the bit computes to
+/// nothing, because the router is announcing that it is not an ASBR.
+/// BIRD's `ospf_ext_spf` skips an ASBR entry without `ORTA_ASBR` (only
+/// E/B-flagged routers enter the per-area router table at all,
+/// `spfa_process_rt`); FRR's `ospf_ase_calculate_route` logs
+/// "Originating router is not an ASBR" and returns. A Router-LSA that
+/// is absent or undecodable does not claim the status.
+fn router_lsa_marks_asbr(lsdb: &Lsdb, router: u32) -> bool {
+    lsdb.iter().any(|(key, entry)| {
+        key.ls_type == LsaTypeV2::RouterLsa as u16
+            && key.link_state_id == router
+            && key.advertising_router == router
+            && entry.lsa.body.len() >= 2
+            && crate::origination::RouterLsaFlags::from_word(u16::from_be_bytes([
+                entry.lsa.body[0],
+                entry.lsa.body[1],
+            ]))
+            .asbr
+    })
+}
+
 // ---------------------------------------------------------------------------
 // OSPFv3 AS-external route calculation (RFC 5340 section 4.8.5)
 // ---------------------------------------------------------------------------
 
-use crate::lsa::v3::{V3AsExternalBody, LS_TYPE_AS_EXTERNAL, LS_TYPE_INTER_ROUTER, PREFIX_OPT_NU};
-use crate::lsa::{LS_TYPE_E_AS_EXTERNAL, LS_TYPE_E_INTER_ROUTER};
+use crate::lsa::v3::{
+    V3AsExternalBody, LS_TYPE_AS_EXTERNAL, LS_TYPE_INTER_ROUTER, LS_TYPE_ROUTER, PREFIX_OPT_NU,
+    ROUTER_BIT_E,
+};
+use crate::lsa::{LS_TYPE_E_AS_EXTERNAL, LS_TYPE_E_INTER_ROUTER, LS_TYPE_E_ROUTER};
 use crate::spf::{SpfResultV3, V3VertexId};
+
+/// The v3 form of [`router_lsa_marks_asbr`]: the Router-LSA's leading
+/// flags byte carries the E bit (RFC 5340 section A.4.3; the
+/// RFC 8362 E-Router-LSA keeps the same leading byte, section 4.1).
+/// Either LSA form claims the status - a migration-period network can
+/// carry both. A router may fragment its Router-LSAs (section 4.4.2:
+/// several Link State IDs merge into one vertex), so every fragment
+/// is consulted - the bit on any fragment claims the status, the same
+/// per-LSA read BIRD's `spfa_process_rt` does.
+fn router_lsa_marks_asbr_v3(lsdb: &Lsdb, router: u32) -> bool {
+    lsdb.iter().any(|(key, entry)| {
+        (key.ls_type == LS_TYPE_ROUTER || key.ls_type == LS_TYPE_E_ROUTER)
+            && key.advertising_router == router
+            && entry
+                .lsa
+                .body
+                .first()
+                .is_some_and(|&bits| bits & ROUTER_BIT_E != 0)
+    })
+}
 
 /// One external route candidate produced by the v3 section 4.8.5 calculation.
 /// The v3 mirror of [`ExternalRoute`]: the forwarding address is a full
@@ -830,12 +883,13 @@ fn external_routes_v3_mode(
             };
             (cost, None, key.advertising_router)
         } else {
-            match (
-                spf_result
-                    .vertices
-                    .get(&V3VertexId::Router(key.advertising_router)),
-                asbr_legs.get(&key.advertising_router),
-            ) {
+            // (a) gated on the Router-LSA's E bit, the v3 form of the
+            // section A.4.2 rule - see [`router_lsa_marks_asbr`].
+            let intra = spf_result
+                .vertices
+                .get(&V3VertexId::Router(key.advertising_router))
+                .filter(|_| router_lsa_marks_asbr_v3(lsdb, key.advertising_router));
+            match (intra, asbr_legs.get(&key.advertising_router)) {
                 // (a) Intra-area path to the ASBR wins.
                 (Some(&dist), _) => (dist, None, key.advertising_router),
                 // (b) Inter-area path via a 0x2004 inter-area-router-LSA.

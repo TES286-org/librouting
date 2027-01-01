@@ -785,6 +785,18 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **OSPF externals gate on the ASBR's E bit.** A type-5 LSA whose
+  advertising router's Router-LSA carries no E bit no longer installs,
+  and no type-4 ASBR summary describes such a router - both derive
+  from the advertising router's AS boundary status (RFC 2328 section
+  A.4.2 for the v2 flags word, RFC 5340 section A.4.3 and RFC 8362 for
+  the v3 leading flags byte), matching BIRD's `ORTA_ASBR` check and
+  FRR's `ospf_ase.c` gate, so a misconfigured or partial speaker
+  cannot inject externals into the RIB. The v3 daemon also
+  re-originates every area's Router-LSA when its own ASBR status
+  flips - the v2 daemon's transition arm - instead of waiting out the
+  section 14.1 refresh, so peers see the E bit by the time the first
+  type-5 LSA arrives.
 - **The bindings return the C ABI's sentinel answers instead of
   raising on them.** The generated Go and Python wrappers turned every
   negative `int32` into an error, so an ordering comparator's -1
