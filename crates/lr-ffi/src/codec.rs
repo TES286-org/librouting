@@ -24,6 +24,15 @@
 //! bytes fail to decode or the canonical re-encode fails (the
 //! last-error string carries the codec error).
 //!
+//! The `lr_bgp_encode_*` builder family returns the same codes for
+//! its own failure classes: `LR_ERR_NULL` (-1) on a NULL argument,
+//! `LR_ERR_OTHER` (-6) on a rejected parameter (an illegal hold time
+//! or ORIGIN per RFC 4271, an AS the 16-bit form cannot carry without
+//! `as4`, a prefix that cannot ride the legacy NLRI section) and
+//! `LR_ERR_CODEC` (-5) when the assembled message fails to encode.
+//! The last-error string names the rejected value or the encode
+//! error.
+//!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the
 //! thread-local last-error string.
@@ -96,7 +105,9 @@ pub extern "C" fn lr_bgp_decode(data: *const u8, len: usize, out: *mut lr_bytes_
 /// Encode a KEEPALIVE message (RFC 4271 section 4.4). Part of the
 /// encoder surface: see also [`lr_bgp_encode_open`],
 /// [`lr_bgp_encode_notification`], [`lr_bgp_encode_update_withdraw_v4`]
-/// and [`lr_bgp_encode_update_announce_v4`].
+/// and [`lr_bgp_encode_update_announce_v4`]. Returns 0 on success,
+/// `LR_ERR_NULL` (-1) on a NULL out-pointer, `LR_ERR_CODEC` (-5)
+/// when the encode fails (the last-error string carries it).
 #[no_mangle]
 pub extern "C" fn lr_bgp_encode_keepalive(out: *mut lr_bytes_t) -> i32 {
     guarded(
@@ -114,7 +125,7 @@ pub extern "C" fn lr_bgp_encode_keepalive(out: *mut lr_bytes_t) -> i32 {
                 }
                 Err(e) => {
                     set_last_error(e.to_string());
-                    -2
+                    LR_ERR_CODEC
                 }
             }
         },
@@ -132,7 +143,10 @@ pub extern "C" fn lr_bgp_encode_keepalive(out: *mut lr_bytes_t) -> i32 {
 /// Hold time 0 (use the negotiated default) or >= 3 per RFC 4271 section 4.2;
 /// the illegal 1-2 second values are rejected up front.
 ///
-/// Returns 0 on success, negative on error.
+/// Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL pointer,
+/// `LR_ERR_OTHER` (-6) on an illegal hold time or an unrepresentable
+/// AS, `LR_ERR_CODEC` (-5) when the encode fails (the last-error
+/// string names the rejected value or the encode error).
 ///
 /// # Safety
 /// `bgp_id` must point to 4 readable bytes.
@@ -153,13 +167,13 @@ pub unsafe extern "C" fn lr_bgp_encode_open(
                 set_last_error(format!(
                     "illegal hold time {hold_time}s: RFC 4271 section 4.2 wants 0 or >= 3"
                 ));
-                return -3;
+                return LR_ERR_OTHER;
             }
             if my_as > 0xffff && as4 == 0 {
                 set_last_error(format!(
                     "AS {my_as} exceeds 16 bits and as4 is off: the wire form is unrepresentable"
                 ));
-                return -3;
+                return LR_ERR_OTHER;
             }
             let mut id = [0u8; 4];
             unsafe { id.copy_from_slice(std::slice::from_raw_parts(bgp_id, 4)) };
@@ -186,7 +200,7 @@ pub unsafe extern "C" fn lr_bgp_encode_open(
                 }
                 Err(e) => {
                     set_last_error(e.to_string());
-                    -2
+                    LR_ERR_CODEC
                 }
             }
         },
@@ -196,7 +210,9 @@ pub unsafe extern "C" fn lr_bgp_encode_open(
 
 /// Encode a NOTIFICATION message (RFC 4271 section 4.5): the error code, the
 /// subcode and the optional data payload (NULL when `data_len` is 0).
-/// Returns 0 on success, negative on error.
+/// Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL pointer,
+/// `LR_ERR_CODEC` (-5) when the encode fails (the last-error string
+/// carries it).
 ///
 /// # Safety
 /// `data` must point to `data_len` readable bytes (NULL only when
@@ -232,7 +248,7 @@ pub unsafe extern "C" fn lr_bgp_encode_notification(
                 }
                 Err(e) => {
                     set_last_error(e.to_string());
-                    -2
+                    LR_ERR_CODEC
                 }
             }
         },
@@ -281,7 +297,10 @@ unsafe fn collect_v4_prefixes(
 
 /// Encode a withdraw-only UPDATE (RFC 4271 section 4.3): every listed IPv4
 /// prefix goes into the withdrawn-routes section; no path attributes,
-/// no NLRI. Returns 0 on success, negative on error.
+/// no NLRI. Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL pointer,
+/// `LR_ERR_OTHER` (-6) on a prefix that cannot ride the legacy NLRI
+/// section (IPv6 or a length above 32), `LR_ERR_CODEC` (-5) when the
+/// encode fails (the last-error string carries the failure).
 ///
 /// # Safety
 /// `prefixes` must point to `n_prefixes` readable `lr_prefix_t` values.
@@ -298,7 +317,7 @@ pub unsafe extern "C" fn lr_bgp_encode_update_withdraw_v4(
             }
             let list = match unsafe { collect_v4_prefixes(prefixes, n_prefixes) } {
                 Some(l) => l,
-                None => return -3,
+                None => return LR_ERR_OTHER,
             };
             let update = lr_bgp::message::update::Update::new().with_withdrawn(list);
             let codec = BgpC::new();
@@ -309,7 +328,7 @@ pub unsafe extern "C" fn lr_bgp_encode_update_withdraw_v4(
                 }
                 Err(e) => {
                     set_last_error(e.to_string());
-                    -2
+                    LR_ERR_CODEC
                 }
             }
         },
@@ -325,7 +344,11 @@ pub unsafe extern "C" fn lr_bgp_encode_update_withdraw_v4(
 /// (the origin AS first); with `as4` set the segments use the RFC 6793
 /// four-octet encoding. An empty AS_PATH (locally originated) is legal.
 ///
-/// Returns 0 on success, negative on error.
+/// Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL pointer,
+/// `LR_ERR_OTHER` (-6) on an invalid ORIGIN, a prefix that cannot ride
+/// the legacy NLRI section or an AS above 16 bits with `as4` unset,
+/// `LR_ERR_CODEC` (-5) when the encode fails (the last-error string
+/// names the rejected value or the encode error).
 ///
 /// # Safety
 /// `prefixes` must point to `n_prefixes` readable `lr_prefix_t` values,
@@ -351,11 +374,11 @@ pub unsafe extern "C" fn lr_bgp_encode_update_announce_v4(
                 set_last_error(format!(
                     "invalid ORIGIN {origin}: RFC 4271 section 5.1.1 defines 0 (IGP), 1 (EGP), 2 (INCOMPLETE)"
                 ));
-                return -3;
+                return LR_ERR_OTHER;
             }
             let list = match unsafe { collect_v4_prefixes(prefixes, n_prefixes) } {
                 Some(l) => l,
-                None => return -3,
+                None => return LR_ERR_OTHER,
             };
             let ases: Vec<lr_core::addr::Asn> = if as_path.is_null() {
                 Vec::new()
@@ -371,7 +394,7 @@ pub unsafe extern "C" fn lr_bgp_encode_update_announce_v4(
                         "AS {} in the path exceeds 16 bits and as4 is off",
                         asn.0
                     ));
-                    return -3;
+                    return LR_ERR_OTHER;
                 }
             }
             let mut nh = [0u8; 4];
@@ -407,7 +430,7 @@ pub unsafe extern "C" fn lr_bgp_encode_update_announce_v4(
                 }
                 Err(e) => {
                     set_last_error(e.to_string());
-                    -2
+                    LR_ERR_CODEC
                 }
             }
         },
@@ -1820,12 +1843,12 @@ mod tests {
         // Hold time 1 is illegal (RFC 4271 section 4.2).
         assert_eq!(
             unsafe { lr_bgp_encode_open(64512, 1, id.as_ptr(), 0, &raw mut out) },
-            -3
+            LR_ERR_OTHER
         );
         // A 4-byte AS without as4 cannot be represented.
         assert_eq!(
             unsafe { lr_bgp_encode_open(4200000000, 90, id.as_ptr(), 0, &raw mut out) },
-            -3
+            LR_ERR_OTHER
         );
         // NULL BGP identifier.
         assert_eq!(
@@ -2058,7 +2081,7 @@ mod tests {
                     &raw mut out,
                 )
             },
-            -3
+            LR_ERR_OTHER
         );
         drop_bytes(out);
     }
@@ -2090,7 +2113,7 @@ mod tests {
                     &raw mut out,
                 )
             },
-            -3
+            LR_ERR_OTHER
         );
         // IPv6 prefixes do not fit the legacy NLRI section.
         let v6 = [lr_prefix_t {
@@ -2100,7 +2123,7 @@ mod tests {
         }];
         assert_eq!(
             unsafe { lr_bgp_encode_update_withdraw_v4(v6.as_ptr(), 1, &raw mut out) },
-            -3
+            LR_ERR_OTHER
         );
         // Prefix length 33 is invalid for IPv4.
         let bad = [lr_prefix_t {
@@ -2110,7 +2133,7 @@ mod tests {
         }];
         assert_eq!(
             unsafe { lr_bgp_encode_update_withdraw_v4(bad.as_ptr(), 1, &raw mut out) },
-            -3
+            LR_ERR_OTHER
         );
         // NULL next-hop.
         assert_eq!(
@@ -3791,6 +3814,76 @@ mod tests {
         let short = [0x2au8, 2, 0];
         assert_eq!(
             unsafe { lr_babel_decode(short.as_ptr(), short.len(), &raw mut out) },
+            LR_ERR_OTHER
+        );
+    }
+
+    // ---- the encoder family's error contract ----
+    //
+    // The shared table (module doc): -1 NULL, -6 rejected parameter,
+    // -5 encode failure. A rejection also sets the last-error string
+    // naming the value the surface refused.
+
+    #[test]
+    fn ffi_bgp_encode_error_codes() {
+        let mut out = new_out();
+        let id = [10u8, 0, 0, 1];
+        let prefixes = [lr_prefix_t {
+            addr: [203, 0, 113, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            is_ipv6: 0,
+            prefix_len: 24,
+        }];
+        let nh = [192u8, 0, 2, 1];
+
+        // NULL out-pointer -> LR_ERR_NULL for every builder.
+        assert_eq!(lr_bgp_encode_keepalive(std::ptr::null_mut()), LR_ERR_NULL);
+        assert_eq!(
+            unsafe { lr_bgp_encode_open(64512, 90, id.as_ptr(), 0, std::ptr::null_mut()) },
+            LR_ERR_NULL
+        );
+        assert_eq!(
+            unsafe { lr_bgp_encode_notification(6, 3, std::ptr::null(), 0, std::ptr::null_mut()) },
+            LR_ERR_NULL
+        );
+        assert_eq!(
+            unsafe { lr_bgp_encode_update_withdraw_v4(prefixes.as_ptr(), 1, std::ptr::null_mut()) },
+            LR_ERR_NULL
+        );
+        assert_eq!(
+            unsafe {
+                lr_bgp_encode_update_announce_v4(
+                    prefixes.as_ptr(),
+                    1,
+                    nh.as_ptr(),
+                    std::ptr::null(),
+                    0,
+                    0,
+                    0,
+                    std::ptr::null_mut(),
+                )
+            },
+            LR_ERR_NULL
+        );
+
+        // Rejected parameters -> LR_ERR_OTHER with a last-error
+        // string naming the rejected value.
+        assert_eq!(
+            unsafe { lr_bgp_encode_open(64512, 1, id.as_ptr(), 0, &raw mut out) },
+            LR_ERR_OTHER
+        );
+        assert!(last_error().contains("hold time"), "got: {}", last_error());
+        assert_eq!(
+            unsafe { lr_bgp_encode_open(4200000000, 90, id.as_ptr(), 0, &raw mut out) },
+            LR_ERR_OTHER
+        );
+        assert!(
+            last_error().contains("exceeds 16 bits"),
+            "got: {}",
+            last_error()
+        );
+        // A NULL prefix array with a non-zero count is rejected too.
+        assert_eq!(
+            unsafe { lr_bgp_encode_update_withdraw_v4(std::ptr::null(), 1, &raw mut out) },
             LR_ERR_OTHER
         );
     }

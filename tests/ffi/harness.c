@@ -273,9 +273,9 @@ int main(void) {
     check(lr_bytes_len(&enc) > 29, "open carries optional parameters");
     lr_bytes_free(&enc);
     rc = lr_bgp_encode_open(4200000000u, 90, rid, 0, &enc);
-    check(rc == -3, "encode_open rejects a 4-byte AS with as4 off");
+    check(rc == -6, "encode_open rejects a 4-byte AS with as4 off");
     rc = lr_bgp_encode_open(64512, 1, rid, 0, &enc);
-    check(rc == -3, "encode_open rejects hold time 1");
+    check(rc == -6, "encode_open rejects hold time 1");
 
     rc = lr_bgp_encode_notification(6, 3, NULL, 0, &enc);
     check(rc == 0, "encode_notification");
@@ -315,14 +315,14 @@ int main(void) {
     check(lr_bytes_len(&enc) > 31, "announce update carries attributes + NLRI");
     lr_bytes_free(&enc);
     rc = lr_bgp_encode_update_announce_v4(ann, 1, enc_nh, NULL, 0, 3, 0, &enc);
-    check(rc == -3, "announce rejects ORIGIN 3");
+    check(rc == -6, "announce rejects ORIGIN 3");
     struct lr_prefix_t v6p;
     memset(&v6p, 0, sizeof(v6p));
     v6p.addr[0] = 0x20; v6p.addr[1] = 0x01; v6p.addr[2] = 0x0d; v6p.addr[3] = 0xb8;
     v6p.is_ipv6 = 1;
     v6p.prefix_len = 32;
     rc = lr_bgp_encode_update_withdraw_v4(&v6p, 1, &enc);
-    check(rc == -3, "withdraw rejects IPv6 in the legacy NLRI section");
+    check(rc == -6, "withdraw rejects IPv6 in the legacy NLRI section");
 
     /* Structured BGP message inspection - decode the encoded bytes
      * back into an owned lr_bgp_message_t and read the variant

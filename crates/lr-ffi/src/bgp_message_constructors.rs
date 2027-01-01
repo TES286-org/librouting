@@ -33,11 +33,13 @@ const LR_ERR_NULL: i32 = LrError::Null as i32;
 /// 4 per RFC 4271 section 4.2; an `as4` flag of 1 attaches the RFC 6793
 /// four-octet-AS capability (code 65) with the full 32-bit AS - an
 /// AS above 65535 then travels as AS_TRANS (23456) in the 16-bit
-/// field per RFC 4893 section 7. Returns NULL on a panic.
+/// field per RFC 4893 section 7.
 ///
 /// Hold time 0 (use the negotiated default) or >= 3 per RFC 4271
-/// section 4.2; the illegal 1-2 second values are rejected with
-/// `LR_ERR_OTHER` (-6) and a last-error string.
+/// section 4.2. A hold time of 1-2 seconds, or an AS above 65535 with
+/// `as4` unset, is rejected with NULL and a last-error string naming
+/// the rejected value; NULL is also returned when the entry point
+/// panics (the handle-returning shape has no error code to return).
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_new_open(
     my_as: u32,
@@ -274,6 +276,15 @@ mod tests {
         v
     }
 
+    fn last_error() -> String {
+        use std::ffi::CStr;
+        unsafe {
+            CStr::from_ptr(crate::error::lr_last_error())
+                .to_string_lossy()
+                .into_owned()
+        }
+    }
+
     #[test]
     fn ffi_new_open_round_trip() {
         let m = lr_bgp_message_new_open(64512, 90, 0x0a000001, 1);
@@ -306,14 +317,20 @@ mod tests {
     fn ffi_new_open_rejects_illegal_hold_time() {
         let m = lr_bgp_message_new_open(64512, 1, 0x0a000001, 0);
         assert!(m.is_null(), "hold-time 1s must be rejected");
+        let err = last_error();
+        assert!(err.contains("hold time"), "got: {err}");
         let m = lr_bgp_message_new_open(64512, 2, 0x0a000001, 0);
         assert!(m.is_null(), "hold-time 2s must be rejected");
+        let err = last_error();
+        assert!(err.contains("hold time"), "got: {err}");
     }
 
     #[test]
     fn ffi_new_open_rejects_4byte_as_with_as4_off() {
         let m = lr_bgp_message_new_open(4_000_000, 90, 0x0a000001, 0);
         assert!(m.is_null(), "4-byte AS with as4 off must be rejected");
+        let err = last_error();
+        assert!(err.contains("exceeds 16 bits"), "got: {err}");
     }
 
     #[test]

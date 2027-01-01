@@ -45400,6 +45400,10 @@
       "value": "8"
     },
     {
+      "name": "LR_ROUTE_MAP_NAME_MAX",
+      "value": "64"
+    },
+    {
       "name": "LR_ROA_VALID",
       "value": "0"
     },
