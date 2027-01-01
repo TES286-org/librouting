@@ -6,7 +6,9 @@
 //! monitored peers. The opposite direction, [`spawn_bmp_sender`],
 //! connects `--bmp-target` to a monitoring station and forwards every
 //! BMP message the router emits (RFC 7854 Route Monitoring and the
-//! Peer Up/Down events).
+//! Peer Up/Down events), opening each connection with the section 4.3
+//! Initiation message and closing it with the section 4.5 Termination
+//! message.
 
 use std::collections::HashMap;
 use std::io::Read;
@@ -454,7 +456,33 @@ fn handle_bmp_message(
             }
         }
         BmpMsgType::PeerUp => {
-            log_info!(Component::Bmp, "peer up ({peer_desc})");
+            // RFC 7854 section 4.10: the body opens with the local
+            // address (16 bytes, the family the per-peer header's V
+            // flag names), the local port and the remote port. Log
+            // them when the body carries the full fixed part - an
+            // abbreviated feed (a router that predates the fields)
+            // still logs the peer line.
+            let endpoints = if message.payload.len() >= 20 {
+                let addr = if message
+                    .peer
+                    .as_ref()
+                    .is_some_and(|p| p.peer_flags.is_ipv6())
+                {
+                    let mut b = [0u8; 16];
+                    b.copy_from_slice(&message.payload[..16]);
+                    std::net::IpAddr::V6(std::net::Ipv6Addr::from(b))
+                } else {
+                    let mut b = [0u8; 4];
+                    b.copy_from_slice(&message.payload[12..16]);
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::from(b))
+                };
+                let local_port = u16::from_be_bytes([message.payload[16], message.payload[17]]);
+                let remote_port = u16::from_be_bytes([message.payload[18], message.payload[19]]);
+                format!(" local={addr}:{local_port} remote_port={remote_port}")
+            } else {
+                String::new()
+            };
+            log_info!(Component::Bmp, "peer up ({peer_desc}){endpoints}");
         }
         BmpMsgType::PeerDown => {
             log_info!(Component::Bmp, "peer down ({peer_desc})");
@@ -537,56 +565,198 @@ impl BmpSinkQueue {
     }
 }
 
+/// How long the sender thread waits between shutdown-flag checks
+/// while the queue is idle. Bounds the Termination message's latency
+/// behind [`BmpSenderHandle::close`] without busy-spinning an idle
+/// connection.
+const SENDER_POLL: Duration = Duration::from_millis(100);
+
+/// Cap for the Initiation message's sysDescr / sysName values. RFC
+/// 7854 section 4.4 defers to the MIB-II objects, whose DisplayString
+/// is SIZE(0..255) (RFC 1213) - FRR clamps the same way.
+const SYS_STRING_MAX: usize = 255;
+
+/// Cap an Initiation string value at the DisplayString bound.
+fn capped_sys_string(s: &str) -> &[u8] {
+    &s.as_bytes()[..s.len().min(SYS_STRING_MAX)]
+}
+
+/// The running BMP sender: the handle the daemon holds so the exit
+/// path can stop the thread cleanly. [`Self::close`] flips the
+/// shutdown flag and waits (bounded) for the thread to drain the
+/// queue and send the RFC 7854 section 4.5 Termination message.
+pub(crate) struct BmpSenderHandle {
+    shutdown: Arc<AtomicBool>,
+    done: std::sync::mpsc::Receiver<()>,
+}
+
+impl BmpSenderHandle {
+    /// Stop the sender once the router is quiescent (the drain
+    /// controller finished, the session teardowns flushed): the
+    /// thread delivers whatever the queue still holds, sends the
+    /// Termination message, and exits. The wait is bounded - a
+    /// station that stopped reading its socket must not hold the
+    /// daemon's exit hostage; after the deadline the sender thread is
+    /// simply left to finish on its own while the process tears down
+    /// everything else.
+    pub(crate) fn close(self) {
+        self.shutdown.store(true, Ordering::Release);
+        let _ = self.done.recv_timeout(Duration::from_secs(2));
+    }
+}
+
 /// Spawn the BMP sender thread: connects to `target` (host:port) and
-/// forwards every BMP message the router emits. Reconnects with
-/// backoff. A bounded queue carries the messages to the writer
-/// thread: while the station is unreachable (or too slow to drain
-/// its socket), the queue fills and further messages are dropped and
-/// counted - the log line reports the running total. What fitted in
-/// the queue is delivered after the reconnect, in order.
+/// forwards every BMP message the router emits. Each connection opens
+/// with the Initiation message RFC 7854 section 4.3 makes mandatory
+/// ("an initiation message MUST be sent as the first message after
+/// the TCP session comes up"), carrying sysDescr (the daemon and its
+/// version) and sysName (the host's own name); the handle's
+/// [`BmpSenderHandle::close`] - and, if the router is dropped first,
+/// the queue disconnect - ends the connection with the section 4.5
+/// Termination message (reason 0, session administratively closed).
+/// Between those two, a station that drops the connection is
+/// reconnected with backoff. A bounded queue carries the messages to
+/// the writer thread: while the station is unreachable (or too slow
+/// to drain its socket), the queue fills and further messages are
+/// dropped and counted - the log line reports the running total. What
+/// fitted in the queue is delivered after the reconnect, in order.
 pub(crate) fn spawn_bmp_sender(
     target: &str,
     router: &Arc<RwLock<DefaultRouter>>,
-) -> Result<(), String> {
+) -> Result<BmpSenderHandle, String> {
     let addr = resolve(target).ok_or_else(|| format!("invalid address: {target}"))?;
+    // The Initiation and Termination PDUs are connection-lifecycle
+    // constants: build them once, before the thread exists, so a
+    // reconnect replays the same Initiation bytes (section 4.3 applies
+    // to every TCP session, not just the first).
+    let initiation_bytes = {
+        // RFC 7854 section 4.4: type 1 is sysDescr, type 2 sysName.
+        // The strings are administratively assigned; the values FRR
+        // sends when its operator configured none are the model - the
+        // software's own name and version for sysDescr, the host's
+        // name for sysName.
+        let descr = format!("lr-daemon {}", env!("CARGO_PKG_VERSION"));
+        let name = crate::sysinfo::os_hostname();
+        let info: [(u16, &[u8]); 2] = [
+            (1, capped_sys_string(&descr)),
+            (2, capped_sys_string(&name)),
+        ];
+        match lr_bmp::BmpMessage::initiation(&info)
+            .and_then(|m| lr_bmp::BmpCodec::new().encode_vec(&m))
+        {
+            Ok(bytes) => bytes,
+            Err(e) => return Err(format!("build bmp initiation: {e}")),
+        }
+    };
+    let termination_bytes = {
+        // RFC 7854 section 4.5: the Reason TLV (type 1) is REQUIRED.
+        // Reason 0: "Session administratively closed. The session
+        // might be re-initiated" - the daemon is exiting on purpose.
+        let info: [(u16, &[u8]); 1] = [(1, &0u16.to_be_bytes())];
+        match lr_bmp::BmpMessage::termination(&info)
+            .and_then(|m| lr_bmp::BmpCodec::new().encode_vec(&m))
+        {
+            Ok(bytes) => bytes,
+            Err(e) => return Err(format!("build bmp termination: {e}")),
+        }
+    };
     let (queue, rx) = BmpSinkQueue::new();
     {
         let mut r = router.write().unwrap();
         r.set_bmp_sink(move |bytes| queue.deliver(bytes));
     }
-    thread::Builder::new()
-        .name("lr-bmp-sender".into())
-        .spawn(move || {
-            let mut backoff_ms = 500u64;
-            loop {
-                match std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
-                    Ok(mut stream) => {
-                        log_info!(Component::Bmp, "bmp station {} connected", addr);
-                        backoff_ms = 500; // a good connect resets the timer
-                        let mut station_alive = true;
-                        while let Ok(bytes) = rx.recv() {
-                            use std::io::Write;
-                            if stream.write_all(&bytes).is_err() {
-                                station_alive = false;
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let shutdown_for_thread = Arc::clone(&shutdown);
+    let (done_tx, done_rx) = std::sync::mpsc::sync_channel::<()>(1);
+    let body = move || {
+        use std::io::Write;
+        use std::sync::mpsc::RecvTimeoutError;
+        let shutdown = shutdown_for_thread;
+        let mut backoff_ms = 500u64;
+        loop {
+            if shutdown.load(Ordering::Relaxed) {
+                return;
+            }
+            match std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2)) {
+                Ok(mut stream) => {
+                    log_info!(Component::Bmp, "bmp station {} connected", addr);
+                    backoff_ms = 500; // a good connect resets the timer
+                                      // RFC 7854 section 4.3: the Initiation message is
+                                      // the first message on the session - written here,
+                                      // before the queue's first delivery can follow it.
+                    if stream.write_all(&initiation_bytes).is_err() {
+                        continue; // station dropped during the handshake
+                    }
+                    let mut station_alive = true;
+                    loop {
+                        match rx.recv_timeout(SENDER_POLL) {
+                            Ok(bytes) => {
+                                if stream.write_all(&bytes).is_err() {
+                                    station_alive = false;
+                                    break;
+                                }
+                            }
+                            Err(RecvTimeoutError::Timeout) => {
+                                if !shutdown.load(Ordering::Relaxed) {
+                                    continue;
+                                }
+                                // The daemon is exiting and the router
+                                // is quiescent: deliver what the queue
+                                // still holds, then say goodbye.
+                                while let Ok(bytes) = rx.try_recv() {
+                                    if stream.write_all(&bytes).is_err() {
+                                        station_alive = false;
+                                        break;
+                                    }
+                                }
+                                break;
+                            }
+                            Err(RecvTimeoutError::Disconnected) => {
+                                // The router is gone; the channel
+                                // reports Disconnected only once every
+                                // queued message was delivered. The
+                                // station still gets its goodbye.
                                 break;
                             }
                         }
-                        if !station_alive {
-                            continue; // station dropped - reconnect
-                        }
-                        // recv() only fails when the sink is dropped,
-                        // i.e. the router is gone: exit.
+                    }
+                    if station_alive {
+                        // RFC 7854 section 4.5: after the Termination
+                        // the sender closes the TCP session and sends
+                        // nothing further - `return` drops the stream.
+                        let _ = stream.write_all(&termination_bytes);
+                        log_info!(Component::Bmp, "bmp station {}: termination sent", addr);
                         return;
                     }
-                    Err(_) => {
-                        thread::sleep(Duration::from_millis(backoff_ms));
-                        backoff_ms = (backoff_ms * 2).min(10_000);
+                    // The station dropped mid-stream: reconnect unless
+                    // the daemon is exiting (a goodbye cannot reach a
+                    // station that just went away; the next connection,
+                    // if any, opens with a fresh Initiation instead).
+                    if shutdown.load(Ordering::Relaxed) {
+                        return;
                     }
                 }
+                Err(_) => {
+                    if shutdown.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    thread::sleep(Duration::from_millis(backoff_ms));
+                    backoff_ms = (backoff_ms * 2).min(10_000);
+                }
             }
+        }
+    };
+    thread::Builder::new()
+        .name("lr-bmp-sender".into())
+        .spawn(move || {
+            body();
+            let _ = done_tx.send(());
         })
         .map_err(|e| format!("spawn bmp sender: {e}"))?;
-    Ok(())
+    Ok(BmpSenderHandle {
+        shutdown,
+        done: done_rx,
+    })
 }
 
 #[cfg(test)]
@@ -807,5 +977,125 @@ mod route_monitoring_tests {
 
         assert!(installed.is_empty(), "no BGP-LS origination happened");
         assert!(router.read().unwrap().rib_snapshot().is_empty());
+    }
+}
+
+#[cfg(test)]
+mod sender_tests {
+    use super::*;
+
+    /// Read one complete BMP message off `stream`, feeding the codec
+    /// until a full frame decodes (bounded by a read timeout, so a
+    /// broken sender fails the test instead of hanging it).
+    fn read_one_message(stream: &mut std::net::TcpStream) -> lr_bmp::BmpMessage {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut codec = lr_bmp::BmpCodec::new();
+        let mut chunk = [0u8; 4096];
+        loop {
+            if let Some(msg) = codec.next_message().unwrap() {
+                return msg;
+            }
+            let n = stream.read(&mut chunk).expect("read bytes off the station");
+            assert!(n > 0, "the sender closed before a full message arrived");
+            codec.feed(&chunk[..n]);
+        }
+    }
+
+    /// The sender's connection lifecycle follows RFC 7854: the first
+    /// message on the TCP session is the Initiation (section 4.3)
+    /// carrying sysDescr and sysName, and the sender's close is
+    /// preceded by the Termination (section 4.5) with the required
+    /// Reason TLV.
+    #[test]
+    fn sender_opens_with_initiation_and_closes_with_termination() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let target = format!("127.0.0.1:{}", addr.port());
+        let router: Arc<RwLock<DefaultRouter>> = Arc::new(RwLock::new(DefaultRouter::new()));
+        let handle = spawn_bmp_sender(&target, &router).unwrap();
+
+        let (mut station, _) = listener.accept().expect("the sender connects");
+
+        // RFC 7854 section 4.3: "an initiation message MUST be sent as
+        // the first message after the TCP session comes up."
+        let initiation = read_one_message(&mut station);
+        assert_eq!(initiation.header.msg_type, lr_bmp::BmpMsgType::Initiation);
+        assert!(
+            initiation.peer.is_none(),
+            "Initiation carries no peer header"
+        );
+        // Two Information TLVs: sysDescr (type 1) naming the daemon,
+        // sysName (type 2) non-empty.
+        let mut descr = None;
+        let mut name = None;
+        let mut tlv = &initiation.payload[..];
+        while !tlv.is_empty() {
+            let ty = u16::from_be_bytes([tlv[0], tlv[1]]);
+            let len = u16::from_be_bytes([tlv[2], tlv[3]]) as usize;
+            let value = tlv[4..4 + len].to_vec();
+            match ty {
+                1 => descr = Some(value),
+                2 => name = Some(value),
+                _ => {}
+            }
+            tlv = &tlv[4 + len..];
+        }
+        let descr = String::from_utf8(descr.expect("a sysDescr TLV")).unwrap();
+        assert!(
+            descr.starts_with("lr-daemon"),
+            "sysDescr names the software: {descr}"
+        );
+        let name = String::from_utf8(name.expect("a sysName TLV")).unwrap();
+        assert!(!name.is_empty(), "sysName is non-empty");
+
+        // The graceful close: the Termination (section 4.5) with the
+        // REQUIRED Reason TLV (type 1, reason 0 - administratively
+        // closed), then the sender closes the TCP session.
+        handle.close();
+        let termination = read_one_message(&mut station);
+        assert_eq!(termination.header.msg_type, lr_bmp::BmpMsgType::Termination);
+        assert!(termination.peer.is_none());
+        let ty = u16::from_be_bytes([termination.payload[0], termination.payload[1]]);
+        let len = u16::from_be_bytes([termination.payload[2], termination.payload[3]]) as usize;
+        assert_eq!(ty, 1, "the Reason TLV");
+        assert_eq!(len, 2);
+        assert_eq!(termination.payload[4..6], [0, 0], "reason 0");
+
+        // The sender closes the TCP session after the Termination.
+        station
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut chunk = [0u8; 16];
+        let n = station.read(&mut chunk).expect("EOF after the Termination");
+        assert_eq!(
+            n, 0,
+            "nothing follows the Termination (RFC 7854 section 4.5)"
+        );
+    }
+
+    /// A station that never appears does not fail the spawn: the
+    /// sender retries with backoff, and the close handshake still
+    /// terminates the thread promptly (the bounded wait must not sit
+    /// out the reconnect backoff).
+    #[test]
+    fn close_unreaches_a_station_without_hanging() {
+        // Bind and drop a listener to find a free port with nothing
+        // listening on it.
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = probe.local_addr().unwrap().port();
+        drop(probe);
+        let target = format!("127.0.0.1:{port}");
+        let router: Arc<RwLock<DefaultRouter>> = Arc::new(RwLock::new(DefaultRouter::new()));
+        let started = std::time::Instant::now();
+        let handle = spawn_bmp_sender(&target, &router).unwrap();
+        // Give the sender a moment to be mid-backoff.
+        thread::sleep(Duration::from_millis(150));
+        handle.close();
+        assert!(
+            started.elapsed() < Duration::from_secs(4),
+            "close returns promptly while the station is unreachable"
+        );
     }
 }

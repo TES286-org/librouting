@@ -165,6 +165,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | BFD Simple Password authentication (RFC 5880 section 4.2 / section 6.7.2) | yes | `lr-bfd::auth`, `lr-bfd::session::BfdConfig::auth_key` |
 | BFD Keyed MD5 / Meticulous Keyed MD5 / Keyed SHA1 / Meticulous Keyed SHA1 authentication (RFC 5880 section 4.3 / section 4.4 / section 6.7.3 / section 6.7.4) | yes | `lr-bfd::keyed_auth::BfdKeyedAuth`, `lr-bfd::session::BfdSession::set_keyed_auth` |
 | BMP codec, split feed, peer headers (RFC 7854) | yes | `lr-bmp` |
+| BMP sender station handshake and per-peer events (RFC 7854): Initiation on connect and Termination on shutdown (sections 4.3 / 4.5), Peer Up with the transport endpoints and both OPEN PDUs (section 4.10), Peer Down with the reason ladder (section 4.9) | yes | `lr-router::DefaultRouter::set_bmp_sink`, `crates/lr-cli/src/bmp_collector.rs` |
 | MRT TABLE_DUMP_V2 read and write with the RFC 8050 Add-Path subtypes and the section 4.3.4 reduced MP_REACH form, BGP4MP including the `_LOCAL` subtypes and header timestamps (RFC 6396) | yes | `lr-mrt` |
 | IPv4 MRT replay and reference path comparison | yes | [Real-data benchmark](examples/real_data_benchmark.md) |
 | Live IPv4 soft-reload memory comparison | yes | [Inbound Route Refresh benchmark](examples/real_data_benchmark.md#measure-a-live-inbound-soft-reload) |
