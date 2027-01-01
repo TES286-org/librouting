@@ -5,11 +5,11 @@
 use lr_core::addr::{IpAddr, Prefix, RouterId};
 use lr_core::rib::Protocol;
 use lr_core::time::Instant;
-use lr_ospf::lsdb::MIN_LS_ARRIVAL_MS;
 use lr_ospf::abr::originate_summary_lsa;
 use lr_ospf::abr::SummaryDestination;
 use lr_ospf::lsa::decode_summary_lsa_body;
 use lr_ospf::lsa::{Lsa, LsaHeader, LsaTypeV2};
+use lr_ospf::lsdb::MIN_LS_ARRIVAL_MS;
 use lr_ospf::packet::{LsUpdateBody, OspfBody, OspfHeader, OspfPacket, OspfPacketType};
 use lr_router::{DefaultRouter, RouterInstance, SessionConfig, SessionHandle};
 

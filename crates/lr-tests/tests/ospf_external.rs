@@ -7,11 +7,11 @@
 //! Topology: ASBR-Z (area 1) -- ABR-X (areas 0+1) -- BR-Y (area 0).
 
 use lr_core::addr::{Prefix, RouterId};
-use lr_core::time::Instant;
-use lr_ospf::lsdb::MIN_LS_ARRIVAL_MS;
 use lr_core::rib::Protocol;
+use lr_core::time::Instant;
 use lr_ospf::external::{ExternalDestination, ExternalMetricType};
 use lr_ospf::lsa::{Lsa, LsaHeader, LsaTypeV2};
+use lr_ospf::lsdb::MIN_LS_ARRIVAL_MS;
 use lr_ospf::packet::{LsUpdateBody, OspfBody, OspfHeader, OspfPacket, OspfPacketType};
 use lr_router::{DefaultRouter, RouterInstance, SessionConfig, SessionHandle};
 
