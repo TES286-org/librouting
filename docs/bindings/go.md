@@ -117,6 +117,15 @@ if err != nil {
   `(int64, error)`, `RibLen` returns `(int64, error)` and
   `(*Damping).Decay` returns `(int, error)`. Test the `error`, not the
   number.
+- **-1 is not always a failure.** The ordering comparators
+  (`BestPathCompare`, `(*Route).BestPathCompareMultipath`,
+  `LdpCompareTransportAddrs`, `(RouteSelector).Compare`) answer -1 for
+  "first operand preferred" - a NULL handle maps to a different, lower
+  code - and `(*BgpPeer).NegotiatedGracefulRestartTime` answers -1 when
+  the peer did not advertise the graceful-restart capability
+  (RFC 4724 section 4), a state rather than a failure. The status-only
+  `*_out` comparators raise on every negative code and report the
+  ordering through their out parameter.
 - **`ABIVersion()` returns the packed ABI version** of the linked
   library, for the startup check described in
   [`../ffi_design.md`](../ffi_design.md) section 10.

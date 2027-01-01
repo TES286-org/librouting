@@ -490,3 +490,58 @@ def test_babel_frame_array_at_returns_a_borrowed_frame():
         frame.close()
     finally:
         codec.close()
+
+
+def test_best_path_compare_orders_without_raising_on_the_preferred_result():
+    """The ordering comparators return -1 for "first operand preferred"
+    (0 tie, 1 second preferred); the wrapper must hand the -1 back,
+    not raise on it (the sentinel floor). RFC 4271 section 9.1.1:
+    LOCAL_PREF 200 beats 100."""
+    from librouting import PROTO_BGP
+    from librouting.policy import Route
+
+    r1 = Route((bytes([192, 0, 2, 0]), 24), PROTO_BGP)
+    r1.set_local_pref(200)
+    r2 = Route((bytes([192, 0, 2, 0]), 24), PROTO_BGP)
+    r2.set_local_pref(100)
+    tie = Route((bytes([192, 0, 2, 0]), 24), PROTO_BGP)
+    tie.set_local_pref(100)
+    cfg = ffi.new("lr_best_path_config_t*")
+    try:
+        assert gen.best_path_compare(r1._ptr, r2._ptr, cfg[0]) == -1
+        assert gen.best_path_compare(r2._ptr, r1._ptr, cfg[0]) == 1
+        # r2 and tie carry the same LOCAL_PREF: every enabled
+        # discriminator ties, so the comparison reports 0.
+        assert gen.best_path_compare(r2._ptr, tie._ptr, cfg[0]) == 0
+        # The multipath-equality rules (RFC 7911) keep the same shape.
+        assert gen.best_path_compare_multipath(r1._ptr, r2._ptr, cfg[0]) == -1
+        # The status-only *_out pair reports errors through the return
+        # code; the ordering goes to the out parameter.
+        out = ffi.new("int32_t*")
+        assert gen.best_path_compare_out(r1._ptr, r2._ptr, cfg[0], out) == 0
+        assert out[0] == -1
+    finally:
+        del r1, r2, tie
+
+
+def test_route_selector_compare_orders_without_raising():
+    from librouting import PROTO_BGP
+    from librouting.policy import Route
+
+    r1 = Route((bytes([192, 0, 2, 0]), 24), PROTO_BGP)
+    r2 = Route((bytes([192, 0, 2, 0]), 24), PROTO_BGP)
+    try:
+        # Same prefix, same protocol, same preference: the generic
+        # comparator ties them.
+        assert gen.route_selector_compare(r1._ptr, r2._ptr) == 0
+    finally:
+        del r1, r2
+
+
+def test_negotiated_graceful_restart_time_answers_the_sentinel():
+    """A peer that did not advertise the GR capability answers -1
+    (RFC 4724 section 4) - a state, not a failure: the wrapper returns
+    it instead of raising. A NULL handle answers the same sentinel, so
+    the floor is observable without a live session."""
+    peer = gen.BgpPeer(ffi.NULL)
+    assert peer.negotiated_graceful_restart_time() == -1

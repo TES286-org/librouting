@@ -213,22 +213,6 @@ def test_alias_handle_frees_through_the_aliased_type():
     assert "C.lr_ospf_external_route_vec_free" not in text, text
 
 
-if __name__ == "__main__":
-    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
-    passed = 0
-    failed = 0
-    for t in tests:
-        try:
-            t()
-            print(f"PASS: {t.__name__}")
-            passed += 1
-        except AssertionError as e:
-            print(f"FAIL: {t.__name__}: {e}")
-            failed += 1
-    print(f"\n{passed} passed, {failed} failed")
-    sys.exit(1 if failed else 0)
-
-
 def test_every_session_config_chainer_is_registered_borrowed():
     """Invariant stronger than the render check: EVERY
     `lr_session_config_with_*` entry point in the ABI is a
@@ -245,3 +229,39 @@ def test_every_session_config_chainer_is_registered_borrowed():
     }
     missing = chainers - set(m.BORROWED_RETURNS)
     assert not missing, f"unregistered same-handle chainers: {sorted(missing)}"
+
+
+def test_sentinel_floors_name_real_int32_symbols():
+    abi = json.loads(m.ABI.read_text(encoding="utf-8"))
+    by_name = {f["name"]: f for f in abi["functions"]}
+    for entry, floor in m.INT32_SENTINEL_FLOORS.items():
+        assert entry in by_name, (
+            f"INT32_SENTINEL_FLOORS names unknown symbol {entry}")
+        assert by_name[entry]["return_type"] == "int32_t", (
+            f"{entry} must return int32_t for a floor to apply")
+
+
+def test_compare_out_variants_keep_the_whole_negative_range_as_errors():
+    # The status-only *_out pair reports LR_ERR_NULL(-1) on a NULL
+    # handle or out pointer; a floor of -1 would return that error as
+    # if it were the "a preferred" ordering.
+    for name in ("lr_best_path_compare_out",
+                 "lr_best_path_compare_multipath_out"):
+        assert name not in m.INT32_SENTINEL_FLOORS, name
+        assert name not in m.BORROWED_RETURNS, name
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
+    passed = 0
+    failed = 0
+    for t in tests:
+        try:
+            t()
+            print(f"PASS: {t.__name__}")
+            passed += 1
+        except AssertionError as e:
+            print(f"FAIL: {t.__name__}: {e}")
+            failed += 1
+    print(f"\n{passed} passed, {failed} failed")
+    sys.exit(1 if failed else 0)

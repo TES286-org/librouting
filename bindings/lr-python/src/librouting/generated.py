@@ -2467,7 +2467,7 @@ class BgpPeer:
     def negotiated_graceful_restart_time(self):
         """Low-level wrapper for ``lr_bgp_peer_negotiated_graceful_restart_time``. See ``include/lr_ffi.h``."""
         rc = _lib.lr_bgp_peer_negotiated_graceful_restart_time(self._ptr)
-        if rc < 0:
+        if rc < -1:
             raise LrError(last_error())
         return rc
 
@@ -6845,6 +6845,41 @@ class RoaTable:
             raise LrError(last_error())
         return rc
 
+def best_path_compare(a, b, cfg):
+    """Low-level wrapper for ``lr_best_path_compare``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_best_path_compare(a, b, cfg)
+    if rc < -1:
+        raise LrError(last_error())
+    return rc
+
+def best_path_compare_multipath(a, b, cfg):
+    """Low-level wrapper for ``lr_best_path_compare_multipath``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_best_path_compare_multipath(a, b, cfg)
+    if rc < -1:
+        raise LrError(last_error())
+    return rc
+
+def best_path_compare_out(a, b, cfg, out):
+    """Low-level wrapper for ``lr_best_path_compare_out``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_best_path_compare_out(a, b, cfg, out)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
+
+def best_path_compare_multipath_out(a, b, cfg, out):
+    """Low-level wrapper for ``lr_best_path_compare_multipath_out``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_best_path_compare_multipath_out(a, b, cfg, out)
+    if rc < 0:
+        raise LrError(last_error())
+    return rc
+
+def route_selector_compare(a, b):
+    """Low-level wrapper for ``lr_route_selector_compare``. See ``include/lr_ffi.h``."""
+    rc = _lib.lr_route_selector_compare(a, b)
+    if rc < -1:
+        raise LrError(last_error())
+    return rc
+
 
 class RtrPdu:
     """Low-level RAII wrapper around ``lr_rtr_pdu_t``.
@@ -8253,7 +8288,7 @@ def ldp_advertisement_mode_name(v):
 def ldp_compare_transport_addrs(a_is_v6, a, b_is_v6, b):
     """Low-level wrapper for ``lr_ldp_compare_transport_addrs``. See ``include/lr_ffi.h``."""
     rc = _lib.lr_ldp_compare_transport_addrs(a_is_v6, a, b_is_v6, b)
-    if rc < 0:
+    if rc < -1:
         raise LrError(last_error())
     return rc
 
