@@ -87,10 +87,6 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(result["rss_final_kb"], 250)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class RegressionGateTests(unittest.TestCase):
     """The runner-relative gate: lr against BIRD on the same run."""
 
@@ -202,3 +198,7 @@ class RegressionGateTests(unittest.TestCase):
             3.0,
         )
         self.assertEqual(failures, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,27 +12,28 @@ fails when lr's ratio exceeds a generous ceiling:
   `--convergence-ceiling` of BIRD's.
 - **memory** - lr's peak and settled RSS stay within
   `--rss-ceiling` of BIRD's.
-- **route count** - lr's settled route count equals BIRD's (the
+- **route count** - lr's settled route count equals BIRD's. The
   `mrt diff` leg already compares selected paths; this is the
-  sampler-level sanity, one line).
+  sampler-level sanity check.
 - **soft reload** - lr's reload-time RSS peak stays within
   `--reload-ceiling` of its own settled RSS: the reload re-dumps
   the table once, so a peak far beyond the converged size means the
   re-dump stopped deduplicating.
 
-The ceilings default to values with headroom for same-run noise
-(the ratios compare two processes on one machine, so the noise is
-a few percent, not multiples) and can be overridden per run with
-`--convergence-ceiling`, `--rss-ceiling` and `--reload-ceiling`
-(the nightly exports the same values it prints). A breach names
-the ceiling, both sides of the ratio and the factor it exceeded.
+The ceilings default to values with headroom for same-run noise.
+The ratios compare two processes on one machine, so the noise is a
+few percent rather than multiples. Each ceiling can be overridden per
+run with `--convergence-ceiling`, `--rss-ceiling` and
+`--reload-ceiling`; the nightly exports the same values it prints. A
+breach names the ceiling, both sides of the ratio and the factor it
+exceeded.
 
 Usage:
     regression_gate.py --reload-dir <dir> lr:<series> bird:<series>
 
-Exits 0 when every ratio holds (and when the BIRD reference is
-absent - the gate needs numbers to compare against, a run without
-the reference says nothing), 1 on a breach, 2 on usage errors.
+Exits 0 when every ratio holds, including a run without the BIRD
+reference because the ratios need numbers to compare against, 1 on a
+breach, 2 on usage errors.
 """
 
 from __future__ import annotations
@@ -99,19 +100,23 @@ def gate(
     lr = by_label.get("lr")
     bird = by_label.get("bird")
     if lr is None or bird is None:
-        # Without the reference the ratios say nothing: a run
-        # without BIRD (the smoke legs, a local replay) reports the
+        # Without the reference the ratios say nothing. A run without
+        # BIRD, such as the smoke legs or a local replay, reports the
         # skip and stays green.
         print("gate skipped: needs both an lr and a bird series")
         return []
 
     print("full table, same runner:")
-    if lr["routes_final"] is not None and lr["routes_final"] != bird["routes_final"]:
+    lr_routes = lr["routes_final"]
+    bird_routes = bird["routes_final"]
+    if lr_routes is None or bird_routes is None:
+        print("  routes: no measurement (skipped)")
+    elif lr_routes != bird_routes:
         failures.append(
-            f"REGRESSION: settled route count {lr['routes_final']} != BIRD's {bird['routes_final']}"
+            f"REGRESSION: settled route count {lr_routes} != BIRD's {bird_routes}"
         )
     else:
-        print(f"  routes: {lr['routes_final']} = BIRD's {bird['routes_final']} - ok")
+        print(f"  routes: {lr_routes} = BIRD's {bird_routes} - ok")
     failures += check_ratio(
         "convergence_s", lr["convergence_s"], bird["convergence_s"], convergence_ceiling
     )
