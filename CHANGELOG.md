@@ -17,6 +17,15 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Added
 
+- **Fuzz targets for every wire codec.** The OSPF v2/v3 packet
+  codec, the OSPF LSA body decoders (fixed-format, SR, SRv6,
+  Extended-LSA, Grace), the Babel TLV codec, the LDP PDU codec, the
+  BMP collector codec and the MRT reader each gained a cargo-fuzz
+  target with a committed seed corpus - six targets, closing the gap
+  between SECURITY.md's "every wire codec" claim and the six targets
+  that existed (the BGP family, the filter DSL, ROA and BFD). LDP
+  (TCP 646) and OSPF (multicast-reachable) are real exposure
+  surfaces; the nightly job runs each new target for five minutes.
 - **LDP session authentication (RFC 5036 section 2.9.2).** `[ldp] md5_key` /
   `--ldp-md5-key` sets the RFC 2385 TCP MD5 password for every LDP
   session the speaker opens or accepts - one password serves each

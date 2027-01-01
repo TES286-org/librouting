@@ -26,6 +26,21 @@ The targets are:
   RFC 6811 section 2 prefix-origin validation.
 - `bfd_auth` (`BfdKeyedAuth::verify_inbound` + the BFD Control packet
   codec) - RFC 5880 keyed-MD5/SHA1 authentication.
+- `ospf_decode` (`OspfCodec::decode_slice`, v2 and v3) - OSPF packet
+  framing and the five packet bodies (RFC 2328 / RFC 5340).
+- `ospf_lsa_decode` (the LSA body decoders) - the RFC 2328 / RFC 5340
+  fixed-format bodies plus the RFC 8665 SR, RFC 9513 SRv6, RFC 8362
+  Extended-LSA and RFC 5187 Grace bodies, driven directly so the
+  corpus reaches every LSA type.
+- `babel_decode` (`BabelCodec::decode_slice` / `decode_datagram`) -
+  the RFC 8966 frame header and TLV walk.
+- `ldp_decode` (`LdpCodec::decode`) - RFC 5036 PDU, message and TLV
+  framing (the TCP 646 exposure).
+- `bmp_decode` (`BmpCodec::decode_slice` / `next_message`) - the
+  RFC 7854 collector-side header and body walk, including the
+  unknown-message-type skip.
+- `mrt_decode` (`MrtReader::decode_slice`) - RFC 6396 records: the
+  peer index table, RIB entries and BGP4MP bodies.
 
 ## Layout
 
@@ -47,7 +62,8 @@ cargo +nightly install cargo-fuzz --locked
 
 # Seed fuzz/corpus/<target>/ from the committed inputs (one-time per
 # checkout): cargo-fuzz reads fuzz/corpus/<target>/ at run time.
-for t in bgp_decode bgp_ls_decode bgp_ls_attr_decode filter_parser roa_validate bfd_auth; do
+for t in bgp_decode bgp_ls_decode bgp_ls_attr_decode filter_parser roa_validate \
+         bfd_auth ospf_decode ospf_lsa_decode babel_decode ldp_decode bmp_decode mrt_decode; do
   mkdir -p "fuzz/corpus/$t"
   cp "fuzz/seeds/$t/"* "fuzz/corpus/$t/"
 done

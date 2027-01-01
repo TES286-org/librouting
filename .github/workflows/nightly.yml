@@ -179,7 +179,9 @@ jobs:
       - name: Seed corpus from committed seeds
         run: |
           for t in bgp_decode bgp_ls_decode bgp_ls_attr_decode \
-                   filter_parser roa_validate bfd_auth; do
+                   filter_parser roa_validate bfd_auth ospf_decode \
+                   ospf_lsa_decode babel_decode ldp_decode bmp_decode \
+                   mrt_decode; do
             mkdir -p "fuzz/corpus/$t"
             cp "fuzz/seeds/$t/"* "fuzz/corpus/$t/" 2>/dev/null || true
           done
@@ -207,6 +209,30 @@ jobs:
         working-directory: fuzz
         continue-on-error: true
         run: cargo +nightly fuzz run bfd_auth -- -max_total_time=300 -max_len=4096
+      - name: Fuzz ospf_decode (5 min)
+        working-directory: fuzz
+        continue-on-error: true
+        run: cargo +nightly fuzz run ospf_decode -- -max_total_time=300 -max_len=4096
+      - name: Fuzz ospf_lsa_decode (5 min)
+        working-directory: fuzz
+        continue-on-error: true
+        run: cargo +nightly fuzz run ospf_lsa_decode -- -max_total_time=300 -max_len=4096
+      - name: Fuzz babel_decode (5 min)
+        working-directory: fuzz
+        continue-on-error: true
+        run: cargo +nightly fuzz run babel_decode -- -max_total_time=300 -max_len=4096
+      - name: Fuzz ldp_decode (5 min)
+        working-directory: fuzz
+        continue-on-error: true
+        run: cargo +nightly fuzz run ldp_decode -- -max_total_time=300 -max_len=4096
+      - name: Fuzz bmp_decode (5 min)
+        working-directory: fuzz
+        continue-on-error: true
+        run: cargo +nightly fuzz run bmp_decode -- -max_total_time=300 -max_len=4096
+      - name: Fuzz mrt_decode (5 min)
+        working-directory: fuzz
+        continue-on-error: true
+        run: cargo +nightly fuzz run mrt_decode -- -max_total_time=300 -max_len=4096
       - name: Upload crash artifacts (if any)
         if: always()
         uses: actions/upload-artifact@v7
