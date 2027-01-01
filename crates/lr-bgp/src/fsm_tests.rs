@@ -438,6 +438,30 @@ fn open_with_a_malformed_capability_chain_is_refused() {
 }
 
 #[test]
+fn open_with_a_malformed_as4_capability_is_refused() {
+    // RFC 6793 section 4: the Four-Octet-AS capability value is exactly
+    // 4 bytes. A decoded capability with a different value length is a
+    // malformed OPEN, the same way an overrunning chain is: FRR rejects
+    // it in `bgp_capability_length_check`'s per-code table and again in
+    // `bgp_capability_as4` (both Open Message Error subcode 0), and
+    // BIRD's `bgp_read_capabilities` case 65 does the same. Accepting
+    // the shape kept the session alive with the codec switched to
+    // 4-byte AS_PATH while the AS number itself could not be read
+    // back from the value.
+    let cfg = PeerConfig::new(Asn(64512), Asn(64513), RouterId::from_v4([10, 0, 0, 1]));
+    // A well-formed Route Refresh in front of the malformed
+    // Four-Octet-AS (2 value bytes instead of 4): the refusal must
+    // not depend on the capability's position in the chain.
+    let params = vec![crate::message::open::OpenParam {
+        param_type: crate::message::open::OpenParam::PARAM_TYPE_CAPABILITY,
+        value: vec![0x02, 0x00, 0x41, 0x02, 0xfd, 0xbf],
+    }];
+    let (state, out) = receive_open(cfg, Asn(64513), RouterId::from_v4([10, 0, 0, 2]), params);
+    assert_eq!(state, BgpState::Idle);
+    assert_eq!(notification_code_subcode(&out), Some((2, 0)));
+}
+
+#[test]
 fn role_mismatch_raises_open_error_11() {
     use crate::role::OtcRole;
     let (state, out) = role_handshake((OtcRole::Provider, false), Some(0)); // Provider/Provider

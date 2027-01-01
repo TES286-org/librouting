@@ -1437,6 +1437,24 @@ impl BgpPeer {
                 return (BgpState::Idle, vec![BgpAction::Close]);
             }
         }
+        // RFC 6793 section 4: the Four-Octet-AS capability value is
+        // exactly 4 bytes. A malformed value (length != 4) is a
+        // malformed OPEN, not a capability the session negotiates
+        // around: the codec toggles the AS_PATH width on the
+        // capability code alone, so accepting the malformed shape
+        // switched the session to 4-byte AS_PATH while the AS number
+        // itself could not be read back from the value. FRR rejects
+        // the shape twice over (`bgp_capability_length_check`'s
+        // per-code table and `bgp_capability_as4`'s own probe, both
+        // answered with Open Message Error subcode 0) and BIRD's
+        // `bgp_read_capabilities` case 65 does the same (`goto err`
+        // with the default subcode 0).
+        if caps.iter().any(|c| {
+            c.code == crate::capabilities::CapabilityCode::FourOctetAs && c.value.len() != 4
+        }) {
+            self.enqueue_notification(BgpErrorCode::Open, 0);
+            return (BgpState::Idle, vec![BgpAction::Close]);
+        }
         // Dynamic AS4 negotiation (RFC 6793 section 4.2.2): 4-byte AS_PATH
         // encoding is only used when *both* speakers advertised the capability.
         // Our OPEN was already sent with the AS4 capability when configured; if

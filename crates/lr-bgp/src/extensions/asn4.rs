@@ -83,12 +83,16 @@ pub fn advertised(cfg: &PeerConfig) -> bool {
 /// regardless of whether the value is well-formed. The FSM uses this
 /// for the per-session AS_PATH width negotiation (RFC 6793 section 4.2.2).
 ///
-/// A capability with a malformed value (length != 4) still counts as
-/// "offered" for negotiation purposes - the codec turns on the
-/// 4-byte AS_PATH encoding, and the peer's advertised AS value is
-/// read separately via [`peer_as4`] (which validates the length and
-/// falls back to the OPEN's 2-byte field when the value is
-/// malformed).
+/// The wire path never reaches this helper with a malformed value: the
+/// FSM's OPEN processing refuses the whole OPEN when a Four-Octet-AS
+/// capability carries a value whose length is not 4 (RFC 6793 section 4;
+/// FRR and BIRD both answer Open Message Error subcode 0 for the
+/// shape), so the negotiation below only sees well-formed
+/// capabilities. A direct library caller bypassing the FSM and
+/// passing a malformed capability still negotiates the 4-byte
+/// AS_PATH on the code alone - the peer's advertised AS value is
+/// read separately via [`peer_as4`], which validates the length and
+/// falls back to the OPEN's 2-byte field when the value is malformed.
 pub fn peer_offered_as4(peer_caps: &[Capability]) -> bool {
     peer_caps
         .iter()
@@ -242,9 +246,12 @@ mod tests {
 
     #[test]
     fn negotiated_when_peer_cap_is_malformed() {
-        // The negotiation just checks the capability code; a
-        // malformed value still flips the codec to 4-byte (the peer
-        // advertised the capability, even if its value is broken).
+        // The negotiation itself only checks the capability code, so a
+        // direct library caller passing a malformed value still flips
+        // the codec to 4-byte. On the wire this shape never gets here:
+        // the FSM's OPEN gate refuses the whole OPEN (see
+        // `open_with_a_malformed_as4_capability_is_refused` in
+        // fsm_tests), so both references' rejection semantics hold.
         let malformed = Capability::new(CapabilityCode::FourOctetAs, vec![0; 2]);
         assert!(negotiated(&cfg(true), &[malformed]));
     }
