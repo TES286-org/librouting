@@ -5920,3 +5920,109 @@ fn fsm_driven_session_redials_after_a_dial_failure() {
     let _ = a.feed_bytes(&b_ka).unwrap();
     assert!(a.is_established(), "the re-dialed session establishes");
 }
+
+// ---------------------------------------------------------------------------
+// RFC 7854 wire retention: the exact OPEN and NOTIFICATION PDUs the
+// session exchanged, for the BMP Peer Up (section 4.10) and Peer Down
+// (section 4.9) messages.
+// ---------------------------------------------------------------------------
+
+/// The sent and received OPEN captures are the exact wire PDUs, not
+/// rebuilds: each parses as a BGP message with type 1, and the
+/// received capture is byte-identical to what the peer sent.
+#[test]
+fn open_wire_captures_the_exact_pdus() {
+    let (mut a, mut b) = make_peer_pair();
+    a.step(BgpEvent::ManualStart);
+    a.step(BgpEvent::TransportOpen);
+    b.step(BgpEvent::ManualStart);
+    b.step(BgpEvent::TransportOpen);
+    let a_open = a.drain_outgoing();
+    let b_open = b.drain_outgoing();
+
+    // Nothing received yet: only the sent side is captured.
+    assert!(a.received_open_wire().is_none());
+    let sent = a.sent_open_wire().expect("the sent OPEN is captured");
+    assert_eq!(sent, &a_open[..], "the capture is the exact wire bytes");
+    assert_eq!(sent[18], 1, "BGP message type 1 (OPEN)");
+    let declared = u16::from_be_bytes([sent[16], sent[17]]) as usize;
+    assert_eq!(declared, sent.len(), "a full self-delimiting PDU");
+
+    a.feed_bytes(&b_open).unwrap();
+    b.feed_bytes(&a_open).unwrap();
+    let received = a
+        .received_open_wire()
+        .expect("the received OPEN is captured");
+    assert_eq!(received, &b_open[..], "the capture is the exact wire bytes");
+    assert_eq!(received[18], 1);
+    // The capture survives to Established, where the BMP Peer Up
+    // message reads it.
+    let a_ka = a.drain_outgoing();
+    let b_ka = b.drain_outgoing();
+    a.feed_bytes(&b_ka).unwrap();
+    b.feed_bytes(&a_ka).unwrap();
+    assert!(a.is_established());
+    assert_eq!(a.received_open_wire(), Some(&b_open[..]));
+    assert_eq!(a.sent_open_wire(), Some(&a_open[..]));
+}
+
+/// The received NOTIFICATION capture is the exact PDU the peer sent,
+/// and the sent NOTIFICATION capture the exact PDU this speaker
+/// emitted - the two Peer Down data fields (RFC 7854 section 4.9
+/// reasons 3 and 1).
+#[test]
+fn notification_wire_captures_the_exact_pdus() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+
+    // The peer closes with a NOTIFICATION: the received PDU is
+    // captured verbatim.
+    let notification = crate::codec::BgpCodec::new()
+        .encode_vec(&BgpMessage::Notification(BgpNotification::new(
+            6,
+            4,
+            vec![1, 2],
+        )))
+        .unwrap();
+    let _ = a.feed_bytes(&notification).unwrap();
+    assert_eq!(
+        a.received_notification_wire(),
+        Some(&notification[..]),
+        "the received NOTIFICATION is captured verbatim"
+    );
+    assert!(!a.is_established(), "the NOTIFICATION closed the session");
+
+    // A parse error makes the local end answer with a NOTIFICATION:
+    // the sent PDU is captured verbatim too. Reset first - the
+    // previous close left the FSM in Idle.
+    a.reset();
+    assert!(a.sent_notification_wire().is_none());
+    let garbage = {
+        let mut frame = vec![0xff; 16];
+        frame.extend_from_slice(&19u16.to_be_bytes());
+        frame.push(9); // unassigned message type
+        frame
+    };
+    let _ = a.feed_bytes(&garbage).unwrap();
+    let sent = a
+        .sent_notification_wire()
+        .expect("the sent NOTIFICATION is captured");
+    assert_eq!(sent[18], 3, "BGP message type 3 (NOTIFICATION)");
+    let declared = u16::from_be_bytes([sent[16], sent[17]]) as usize;
+    assert_eq!(declared, sent.len(), "a full self-delimiting PDU");
+}
+
+/// `reset` clears every wire capture: the next incarnation must not
+/// report the previous one's PDUs.
+#[test]
+fn reset_clears_the_wire_captures() {
+    let (mut a, mut b) = make_peer_pair();
+    establish(&mut a, &mut b);
+    assert!(a.sent_open_wire().is_some());
+    assert!(a.received_open_wire().is_some());
+    a.reset();
+    assert!(a.sent_open_wire().is_none());
+    assert!(a.received_open_wire().is_none());
+    assert!(a.received_notification_wire().is_none());
+    assert!(a.sent_notification_wire().is_none());
+}

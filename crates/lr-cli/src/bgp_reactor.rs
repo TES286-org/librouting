@@ -954,6 +954,24 @@ fn register_session(
             std::net::IpAddr::V6(v6) => lr_core::addr::IpAddr::V6(v6.octets()),
         });
         r.set_session_peer_address(handle, transport_peer);
+        // The BMP Peer Up message (RFC 7854 section 4.10) reports the
+        // connection's local address and both port numbers; the router
+        // never sees the socket, so record them here, from the same
+        // connected stream. Both sockaddrs must resolve - a socket
+        // that reports neither half leaves Peer Up at the RFC's zero
+        // endpoint pair.
+        let endpoints = match (mio_stream.local_addr(), mio_stream.peer_addr()) {
+            (Ok(local), Ok(remote)) => Some(lr_router::SessionEndpoints {
+                local_address: match local.ip() {
+                    std::net::IpAddr::V4(v4) => lr_core::addr::IpAddr::V4(v4.octets()),
+                    std::net::IpAddr::V6(v6) => lr_core::addr::IpAddr::V6(v6.octets()),
+                },
+                local_port: local.port(),
+                remote_port: remote.port(),
+            }),
+            _ => None,
+        };
+        r.set_session_endpoints(handle, endpoints);
         // Seed the BFD liveness before the FSM emits its OPEN: the
         // strict-mode gate must see the current state when the peer's
         // OPEN arrives (draft-ietf-idr-bgp-bfd-strict-mode-19 section 8.5).
@@ -1390,6 +1408,17 @@ fn teardown(
                 } else {
                     r.reset_session(slot.handle);
                 }
+            }
+            // A teardown the remote end caused - the peer closed the
+            // connection, the transport failed, or BFD declared the
+            // peer unreachable - closes through the remote-classified
+            // path so the BMP Peer Down message reports RFC 7854
+            // section 4.9 reason 4 instead of a local close. Every
+            // other error-path end (the router's own FSM going Idle,
+            // a lost collision) keeps the plain close; a queued
+            // NOTIFICATION still wins the Peer Down classification.
+            SessionEnd::PeerClosed | SessionEnd::TransportError(_) | SessionEnd::BfdDown => {
+                r.close_session_remote(slot.handle)
             }
             end if end.is_err_path() => r.close_session(slot.handle),
             _ => r.shutdown_session(slot.handle),
@@ -2420,5 +2449,86 @@ mod tests {
             None,
             "the baseline advanced with the delivery"
         );
+    }
+
+    /// Registration records the connected socket's endpoints on the
+    /// router, so the BMP Peer Up message (RFC 7854 section 4.10)
+    /// reports the connection's real local address and both port
+    /// numbers. The session is driven to Established over a live
+    /// loopback pair and the emitted Peer Up is decoded: local port
+    /// is the reactor's side, remote port the client's ephemeral
+    /// port, and both OPENs ride the message.
+    #[test]
+    fn registration_records_the_transport_endpoints_for_bmp() {
+        use lr_bgp::{BgpEvent, BgpPeer, PeerConfig};
+        use std::io::Write;
+
+        let router = Arc::new(RwLock::new(DefaultRouter::new()));
+        let running = Arc::new(AtomicBool::new(true));
+        let handle = bgp_session(&mut router.write().unwrap());
+
+        // The BMP sink must be installed before the session
+        // establishes so the Peer Up is captured.
+        let received: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>> =
+            Arc::new(std::sync::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&received);
+        router
+            .write()
+            .unwrap()
+            .set_bmp_sink(move |bytes| sink.lock().unwrap().push(bytes.to_vec()));
+
+        let (mut client, server) = loopback_pair();
+        let client_port = client.local_addr().unwrap().port();
+        let server_port = server.local_addr().unwrap().port();
+        let reactor = BgpReactor::spawn(Arc::clone(&router), Arc::clone(&running));
+        reactor
+            .submit(server, handle, None, Box::new(|_end| {}))
+            .unwrap();
+
+        // A second FSM plays the peer: OPEN exchange, then KEEPALIVEs.
+        let mut peer_fsm = BgpPeer::new(PeerConfig::new(
+            Asn(64513),
+            Asn(64512),
+            RouterId::from_v4([10, 0, 0, 2]),
+        ));
+        peer_fsm.step(BgpEvent::ManualStart);
+        peer_fsm.step(BgpEvent::TransportOpen);
+        client.write_all(&peer_fsm.drain_outgoing()).unwrap();
+        let mut buf = [0u8; 512];
+        let n = read_with_timeout(&client, &mut buf);
+        assert!(n > 0, "the reactor's OPEN reached the client");
+        peer_fsm.feed_bytes(&buf[..n]).unwrap();
+        client.write_all(&peer_fsm.drain_outgoing()).unwrap();
+        let n = read_with_timeout(&client, &mut buf);
+        assert!(n > 0, "the reactor's KEEPALIVE reached the client");
+        peer_fsm.feed_bytes(&buf[..n]).unwrap();
+        assert!(peer_fsm.is_established(), "the handshake completed");
+
+        // The Peer Up message carries the socket's own endpoints, not
+        // placeholders: the reactor-side local port and the client's
+        // ephemeral remote port.
+        let msgs = received.lock().unwrap();
+        let mut codec = lr_bmp::BmpCodec::new();
+        let peer_up = msgs
+            .iter()
+            .find_map(|bytes| match codec.decode_slice(bytes) {
+                Ok(Some(m)) if m.header.msg_type == lr_bmp::BmpMsgType::PeerUp => Some(m),
+                _ => None,
+            })
+            .expect("a Peer Up message");
+        assert_eq!(
+            &peer_up.payload[..12],
+            &[0u8; 12],
+            "v4-mapped local address"
+        );
+        assert_eq!(&peer_up.payload[12..16], &[127, 0, 0, 1]);
+        assert_eq!(&peer_up.payload[16..18], &server_port.to_be_bytes());
+        assert_eq!(&peer_up.payload[18..20], &client_port.to_be_bytes());
+        assert!(
+            peer_up.payload.len() > 20 + 29 + 29,
+            "both OPEN PDUs ride the message"
+        );
+
+        running.store(false, Ordering::Relaxed);
     }
 }

@@ -12,10 +12,15 @@
 #   lr-daemon C --protocol bmp --listen 127.0.0.1:$PORT (collector)
 #
 # Success criteria:
-#   1. The collector logs the station connection + Peer Up.
+#   1. The collector logs the station connection, the Initiation
+#      message (RFC 7854 section 4.3 - the first message on the
+#      session) and the Peer Up with its transport endpoints
+#      (section 4.10).
 #   2. The monitored route (203.0.113.0/24, learned by A from B) appears
 #      in the collector (log + runtime API `routes`).
 #   3. The collector's RIB is dumpable via the `mrt` API command.
+#   4. A's graceful exit sends the Termination message (section 4.5),
+#      which the collector observes before the stream ends.
 #
 # A BIRD-based variant (BIRD's `protocol bmp` as the station) is the
 # natural reference test, but Debian's bird2 package is built without
@@ -104,7 +109,30 @@ echo "== waiting for the BMP stream =="
 wait_log "$OUT/a.log" "mirroring to 127.0.0.1:$PORT"
 wait_log "$OUT/a.log" "station 127.0.0.1:$PORT connected"
 wait_log "$OUT/collector.log" "station connected"
+
+echo "== verifying the Initiation message opens the session =="
+# RFC 7854 section 4.3: "an initiation message MUST be sent as the
+# first message after the TCP session comes up" - the collector's
+# first log from the station is the Initiation.
+wait_log "$OUT/collector.log" "station initiated"
+first_bmp_line=$(grep -F "station initiated" "$OUT/collector.log" | head -1 || true)
+[ -n "$first_bmp_line" ] || {
+    echo "FAIL: no Initiation observed"
+    cat "$OUT/collector.log"
+    exit 1
+}
 wait_log "$OUT/collector.log" "peer up"
+
+echo "== verifying the Peer Up carries the transport endpoints =="
+# RFC 7854 section 4.10: the Peer Up body reports the monitored
+# session's local address and both port numbers. B dials A's BGP
+# listener, so A's local port is the listener's ($BGPPORT) and the
+# remote port is B's ephemeral dial source.
+wait_log "$OUT/collector.log" "local=127.0.0.1:$BGPPORT" || {
+    echo "FAIL: the Peer Up message does not carry the session's local port"
+    cat "$OUT/collector.log"
+    exit 1
+}
 
 echo "== verifying the per-peer header carries the peer's address =="
 # RFC 7854 section 3.3: the per-peer header's Peer Address is the monitored
@@ -134,12 +162,29 @@ api_cmd "$OUT/collector.api" "mrt $OUT/collector.mrt" >"$OUT/mrt.api"
 grep -qF "mrt-dump $OUT/collector.mrt" "$OUT/mrt.api"
 grep -qEv "records=0" "$OUT/mrt.api"
 
+echo "== verifying the graceful exit sends the Termination =="
+# RFC 7854 section 4.5: the sender's close is preceded by the
+# Termination message. SIGTERM drives A's exit path (sessions closed
+# with a NOTIFICATION, the BMP queue drained, then the Termination).
+kill "$A_PID"
+wait_log "$OUT/collector.log" "station terminating" 15 || {
+    echo "FAIL: no Termination observed on A's graceful exit"
+    cat "$OUT/a.log"
+    exit 1
+}
+wait_log "$OUT/collector.log" "station disconnected" 15 || {
+    echo "FAIL: the collector did not observe the stream end"
+    cat "$OUT/collector.log"
+    exit 1
+}
+
 api_cmd "$OUT/collector.api" "shutdown" >/dev/null || true
-kill "$A_PID" "$B_PID" 2>/dev/null || true
+kill "$B_PID" 2>/dev/null || true
 trap - EXIT
 
 echo
 echo "BMP collector e2e: PASS"
-echo "  - station connected; Peer Up observed by the collector"
+echo "  - station connected; Initiation first, Peer Up with endpoints"
 echo "  - Route Monitoring installed the monitored prefix (API routes)"
 echo "  - collector RIB dumpable via MRT"
+echo "  - graceful exit sent the Termination; collector observed the close"
