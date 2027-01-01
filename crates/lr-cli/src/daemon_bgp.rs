@@ -33,8 +33,8 @@ use super::{
     originate_next_hop, parse_labeled_network, reload_config, resolve, resync_damping_reload,
     resync_peer_health_reload, resync_roa_reload, sleep_interruptible_peer, spawn_api,
     spawn_bmp_sender, spawn_damping_decay_thread, spawn_metrics, spawn_ticker, to_std_ip,
-    transport_ip, wait_for_shutdown, BgplsDriver, DampingController, EngineReloadFn,
-    PeerHealthReload, Runtime,
+    transport_ip, wait_for_shutdown, BgplsDriver, BmpSenderHandle, DampingController,
+    EngineReloadFn, PeerHealthReload, Runtime,
 };
 use crate::daemon_bfd::BfdFlags;
 use crate::daemon_config::{mp_family_from_name, DaemonConfig, PeerSpec};
@@ -180,10 +180,16 @@ pub(crate) fn run_bgp_daemon(
     // Optional BMP egress (RFC 7854): mirror Peer Up/Down + Route
     // Monitoring to a monitoring station. The sink is called from
     // inside the router lock, so bytes travel over a channel to a
-    // dedicated sender thread (connect + reconnect + backoff).
+    // dedicated sender thread (connect + reconnect + backoff). The
+    // handle lives until the exit tail so the daemon's shutdown can
+    // drain the queue and send the section 4.5 Termination message.
+    let mut bmp_sender: Option<BmpSenderHandle> = None;
     if let Some(target) = cfg.bmp_target.as_deref() {
         match spawn_bmp_sender(target, &router) {
-            Ok(()) => log_info!(Component::Bmp, "mirroring to {target}"),
+            Ok(handle) => {
+                bmp_sender = Some(handle);
+                log_info!(Component::Bmp, "mirroring to {target}")
+            }
             Err(e) => {
                 log_error!(Component::Bmp, "target {target}: {e}");
                 return ExitCode::from(1);
@@ -1951,6 +1957,17 @@ pub(crate) fn run_bgp_daemon(
     let deadline = WallClock::now() + Duration::from_secs(3);
     while live_sessions.load(Ordering::Relaxed) > 0 && WallClock::now() < deadline {
         thread::sleep(Duration::from_millis(50));
+    }
+    // Stop the BMP sender with the router quiescent: the drain
+    // controller closed every session (each close's Peer Down is
+    // already queued), so the sender drains its queue and sends the
+    // RFC 7854 section 4.5 Termination message before the process
+    // exits. Runs in the embedded engine too - an engine's exit tail
+    // is the one place its own sender handle lives; a sibling engine
+    // still running can only add messages the bounded queue drops,
+    // counted as overflow, never a panic.
+    if let Some(sender) = bmp_sender.take() {
+        sender.close();
     }
     // Join the ticker before the process exits (the pre-wiring shape
     // dropped its handle, so the final drain's kernel cleanup raced

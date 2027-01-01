@@ -224,7 +224,7 @@ use daemon_config::{parse_daemon_protocol, DaemonConfig};
 // the items the split moved into their own modules stay reachable at
 // the same paths.
 pub(crate) use bgpls_driver::BgplsDriver;
-pub(crate) use bmp_collector::{run_bmp_collector, spawn_bmp_sender};
+pub(crate) use bmp_collector::{run_bmp_collector, spawn_bmp_sender, BmpSenderHandle};
 pub(crate) use daemon_babel::run_babel_daemon;
 #[cfg(feature = "exchange-plane")]
 pub(crate) use daemon_bgp::wire_exchange_plane;

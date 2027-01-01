@@ -785,6 +785,34 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **The BMP sender speaks the RFC 7854 connection lifecycle.** The
+  `--bmp-target` station connection opened straight into data: no
+  Initiation message (section 4.3 makes one mandatory as the first
+  message), no Termination on the daemon's exit (section 4.5), and the
+  Peer Up message carried a zero local address, a placeholder port
+  pair and two empty OPEN PDUs (section 4.10) - an OPEN-parsing
+  collector could not key the feed. Each connection now opens with the
+  Initiation message (sysDescr naming `lr-daemon` and its version,
+  sysName the host's own name) and the daemon's shutdown path closes
+  with the Termination (reason 0, session administratively closed)
+  after draining what the router still queued. The reactor records the
+  connected socket's local address and both port numbers
+  (`RouterInstance::set_session_endpoints`), so Peer Up reports the
+  real endpoints, and the FSM retains the exact sent and received
+  OPEN PDUs - a collector parses the bytes the session actually
+  exchanged.
+- **The BMP Peer Down message reports why the session died.** The
+  reason byte was always 1 or 2 with the zero event code: the local
+  NOTIFICATION detection scanned a `BgpAction::Send` variant the FSM
+  never emits, and a feed-driven session death (a NOTIFICATION from
+  the peer - the most common teardown) emitted no Peer Down at all,
+  leaving a phantom peer on the station. The message now walks the
+  RFC 7854 section 4.9 ladder: the sent NOTIFICATION PDU (reason 1),
+  the received NOTIFICATION PDU (reason 3), a remote-classified
+  transport close - the peer's FIN, a transport failure, a BFD-declared
+  unreachable peer, via `DefaultRouter::close_session_remote`
+  (reason 4) - and a local close without a notification (reason 2,
+  event code 0, 0).
 - **The bindings return the C ABI's sentinel answers instead of
   raising on them.** The generated Go and Python wrappers turned every
   negative `int32` into an error, so an ordering comparator's -1

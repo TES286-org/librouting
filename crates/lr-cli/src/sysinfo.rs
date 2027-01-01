@@ -100,3 +100,50 @@ pub fn fmt_bytes(value: Option<u64>) -> String {
         None => "unknown".to_string(),
     }
 }
+
+// `extern "C"` shim around the libc `gethostname(2)` call. Declared
+// directly instead of pulling in the `libc` crate, the same posture
+// `daemon_roa_loader` takes for `kill(2)` - two declarations are the
+// entire surface this module needs.
+#[cfg(unix)]
+#[link(name = "c")]
+extern "C" {
+    #[link_name = "gethostname"]
+    fn gethostname_c(name: *mut std::ffi::c_char, len: usize) -> i32;
+}
+
+/// The host's own name, for the BMP Initiation message's sysName
+/// (RFC 7854 section 4.4: "an ASCII string whose value MUST be set to
+/// be equal to the value of the sysName MIB-II object"). Reads
+/// `gethostname(2)` on Unix and the `COMPUTERNAME` variable on
+/// Windows; every failure, and a name no BMP collector can use,
+/// degrades to the literal `unknown` rather than an empty string (the
+/// Information Length field would carry the emptiness either way, but
+/// a named value is easier to grep for on the station side).
+pub fn os_hostname() -> String {
+    #[cfg(unix)]
+    {
+        // HOST_NAME_MAX is 64 on Linux and at most 255 elsewhere
+        // (POSIX section 2.3.4 limits); 256 leaves room for the NUL.
+        let mut buf = [0u8; 256];
+        let rc = unsafe { gethostname_c(buf.as_mut_ptr().cast(), buf.len()) };
+        if rc == 0 {
+            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+            let name = String::from_utf8_lossy(&buf[..end]).into_owned();
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(name) = std::env::var("COMPUTERNAME") {
+            if !name.is_empty() {
+                return name;
+            }
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {}
+    "unknown".to_string()
+}

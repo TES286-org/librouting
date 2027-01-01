@@ -159,7 +159,7 @@ and `config check` answer `mp_families: unknown family '<x>'
 | `--add-path` | `[bgp] add_path` | off | RFC 7911 |
 | `--add-path-max N` | `[bgp] add_path_max_paths` | 6 | Paths per prefix |
 | `--extended-next-hop` | `[bgp] extended_next_hop` | off | RFC 5549 |
-| `--bmp-target ADDR:PORT` | `[bgp] bmp_target` | - | RFC 7854 station |
+| `--bmp-target ADDR:PORT` | `[bgp] bmp_target` | - | RFC 7854 station; the sender opens each connection with the Initiation message (section 4.3) and closes it with the Termination (section 4.5) |
 
 The graceful-restart field default is 0, so the daemon advertises no
 restart time unless `--graceful-restart` or `graceful_restart_time` sets
@@ -535,7 +535,7 @@ warning, not a value.
 | `tcp_ao_keys` | array | - | `"id:secret"` |
 | `tcp_ao_algorithm` | string | `hmac-sha1` | |
 | `tcp_ao_maclen` | int | 0 | Bytes |
-| `bmp_target` | string | - | `host:port` |
+| `bmp_target` | string | - | `host:port`; Peer Up carries the connection endpoints and both OPEN PDUs (RFC 7854 section 4.10), Peer Down the section 4.9 reason ladder |
 | `ebgp_policy` | enum | `rfc8212` | Or `accept-all` |
 | `enforce_first_as` | bool | false | |
 | `bestpath_compare_routerid` | bool | true | |
