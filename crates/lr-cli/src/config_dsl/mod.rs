@@ -569,6 +569,84 @@ static {
         // The blackhole keyword is normalised to None at parse time.
         assert_eq!(cfg.static_routes[1].next_hop, None);
     }
+    /// A key set twice inside one block silently overrode the first
+    /// value with no trace - now the warning names both lines while
+    /// the merge semantics stay (the later value still wins).
+    #[test]
+    fn duplicate_key_in_one_block_warns() {
+        let cfg = parse("bgp {\n  hold_time 60s;\n  hold_time 90s;\n}\n").unwrap();
+        assert_eq!(cfg.hold_time, 90, "the later value still wins");
+        assert!(
+            cfg.warnings
+                .iter()
+                .any(|w| w.contains("line 3: key 'hold_time' is set again (first set on line 2)")),
+            "the warning names both lines, got: {:?}",
+            cfg.warnings
+        );
+    }
+
+    /// Repeated single-table blocks merge, so the same key set in two
+    /// `bgp { ... }` blocks is just as silent as a same-block
+    /// duplicate - the copy-paste-edit mistake the warning exists
+    /// for. Distinct keys across the blocks must stay silent.
+    #[test]
+    fn duplicate_key_across_repeated_blocks_warns() {
+        let cfg = parse("bgp { hold_time 60s; }\nbgp { hold_time 90s; peer_as 65000; }\n").unwrap();
+        assert_eq!(cfg.hold_time, 90, "the merge still applies");
+        assert_eq!(cfg.peer_as, 65000, "the sibling key still lands");
+        assert!(
+            cfg.warnings
+                .iter()
+                .any(|w| w.contains("line 2: key 'hold_time' is set again (first set on line 1)")),
+            "got: {:?}",
+            cfg.warnings
+        );
+        assert_eq!(
+            cfg.warnings.len(),
+            1,
+            "the distinct peer_as statement does not warn: {:?}",
+            cfg.warnings
+        );
+    }
+
+    /// Array-table entries are separate key spaces: two peers setting
+    /// the same key are two ordinary statements, not a duplicate.
+    #[test]
+    fn distinct_array_entries_are_not_duplicates() {
+        let cfg = parse("peer \"a\" { hold_time 30s; }\npeer \"b\" { hold_time 45s; }\n").unwrap();
+        assert_eq!(cfg.peers.len(), 2);
+        assert!(
+            !cfg.warnings.iter().any(|w| w.contains("set again")),
+            "got: {:?}",
+            cfg.warnings
+        );
+    }
+
+    /// A snippet that overrides its includer's value through
+    /// `include` is a parameterization idiom, not a mistake: the
+    /// duplicate tracking is scoped per file, so cross-file overrides
+    /// stay silent while same-file duplicates warn.
+    #[test]
+    fn include_override_stays_silent() {
+        let dir = std::env::temp_dir().join(format!("lr-dsl-dup-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("override.lr"), "hold_time 45s;\n").unwrap();
+        let main = dir.join("main.lr");
+        std::fs::write(
+            &main,
+            "bgp { hold_time 90s; }\nbgp { include \"override.lr\"; }\n",
+        )
+        .unwrap();
+        let text = std::fs::read_to_string(&main).unwrap();
+        let mut cfg = DaemonConfig::default();
+        parse_dsl_text(&text, Some(("main.lr", &main)), &mut cfg).unwrap();
+        assert_eq!(cfg.hold_time, 45, "the include still overrides");
+        assert!(
+            !cfg.warnings.iter().any(|w| w.contains("set again")),
+            "cross-file overrides are a parameterization idiom, got: {:?}",
+            cfg.warnings
+        );
+    }
 }
 
 #[cfg(test)]

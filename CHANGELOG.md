@@ -794,6 +794,19 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Config typos point at the key they meant, and a re-set key stops
+  being silent.** The warn-only unknown-key surfaces (root, `[bgp]`,
+  `[[peer]]` - the documented forward-compat tolerance) now append
+  the closest accepted key when one is close enough to guess, so
+  `bgp.maximum_paths` warns `did you mean 'bgp.max_prefixes'?` and a
+  one-letter typo names its target; the suggestion ranks by shared
+  prefix before edit distance so a wrong suffix stays inside its key
+  family. And the `.lr` DSL warns when a key is set twice - in one
+  block or across repeated blocks, where the merge silently kept the
+  later value - naming both lines; array-table entries stay separate
+  key spaces and a snippet overriding its includer through `include`
+  stays silent. Both inventories are kept in lockstep with the
+  dispatch arms by a source-extracting test.
 - **The kernel FIB mirror reconciles after event-bus drops.** A full
   subscriber's queue drops events by design (the publisher is never
   blocked), but the kernel mirror is the daemon's one subscriber and

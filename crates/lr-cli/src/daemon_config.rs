@@ -5272,6 +5272,229 @@ pub(crate) fn parse_toml_subset(text: &str, cfg: &mut DaemonConfig) -> Result<()
     Ok(())
 }
 
+/// Every key the root dispatch (`match full.as_str()` in
+/// [`apply_config_key`]) accepts, in arm order. The unknown-key
+/// warning suggests from this inventory; the lockstep test at the
+/// bottom of `daemon_config_tests.rs` re-extracts the arm literals
+/// from the source and fails when the two drift apart. The boolean
+/// and enumeration value words that appear in the arms' validation
+/// sub-matches are not keys and stay out.
+const ROOT_SCHEMA_KEYS: &[&str] = &[
+    "api_socket",
+    "bgp.add_path",
+    "bgp.add_path_max_paths",
+    "bgp.allow_local_as",
+    "bgp.always_compare_med",
+    "bgp.bestpath_compare_routerid",
+    "bgp.bfd",
+    "bgp.bfd_min_rx_ms",
+    "bgp.bfd_min_tx_ms",
+    "bgp.bfd_multihop",
+    "bgp.bfd_multiplier",
+    "bgp.bfd_strict_mode",
+    "bgp.bgp_role",
+    "bgp.bmp_target",
+    "bgp.compare_igp_metric",
+    "bgp.count_confed_in_path_len",
+    "bgp.default_ipv4_unicast",
+    "bgp.domain_name",
+    "bgp.ebgp_policy",
+    "bgp.enforce_first_as",
+    "bgp.exchange_plane",
+    "bgp.exchange_plane_keys",
+    "bgp.exchange_plane_policy_role",
+    "bgp.extended_message",
+    "bgp.extended_next_hop",
+    "bgp.graceful_restart_state",
+    "bgp.graceful_restart_time",
+    "bgp.graceful_shutdown",
+    "bgp.gtsm",
+    "bgp.hold_time",
+    "bgp.hostname",
+    "bgp.install_kernel",
+    "bgp.labeled_networks",
+    "bgp.link_local_next_hop",
+    "bgp.listen_addr",
+    "bgp.llgr_max_stale_time",
+    "bgp.llgr_stale_time",
+    "bgp.local_address",
+    "bgp.local_address_v6",
+    "bgp.local_as",
+    "bgp.max_prefix_action",
+    "bgp.max_prefix_restart_time",
+    "bgp.max_prefix_threshold",
+    "bgp.max_prefixes",
+    "bgp.md5_key",
+    "bgp.missing_med_as_infinity",
+    "bgp.mp_families",
+    "bgp.mrai_ms",
+    "bgp.networks",
+    "bgp.next_hop_preserve",
+    "bgp.next_hop_self",
+    "bgp.next_hop_self_force",
+    "bgp.orf",
+    "bgp.orf_entries",
+    "bgp.paths_limit",
+    "bgp.paths_limit_action",
+    "bgp.paths_limit_cease_subcode",
+    "bgp.peer_addr",
+    "bgp.peer_as",
+    "bgp.prefer_externals",
+    "bgp.prefer_next_hop_self",
+    "bgp.roa_invalid_action",
+    "bgp.roa_validate",
+    "bgp.route_reflector_cluster_id",
+    "bgp.router_id",
+    "bgp.soft_reconfig_inbound",
+    "bgp.software_version",
+    "bgp.software_version_encoding",
+    "bgp.tcp_ao_algorithm",
+    "bgp.tcp_ao_keys",
+    "bgp.tcp_ao_maclen",
+    "group",
+    "labeled_networks",
+    "metrics_addr",
+    "mrt_feed",
+    "mrt_feed_cap",
+    "networks",
+    "protocol",
+    "protocols",
+    "roa_invalid_action",
+    "roa_validate",
+    "shutdown.drain_max_wait_secs",
+    "shutdown.drain_rate_per_sec",
+    "shutdown.mode",
+    "user",
+];
+
+/// Every key the peer schema (`apply_peer_key`) accepts - the same
+/// lockstep discipline as [`ROOT_SCHEMA_KEYS`].
+const PEER_SCHEMA_KEYS: &[&str] = &[
+    "add_path",
+    "add_path_max_paths",
+    "address",
+    "allow_local_as",
+    "bfd",
+    "bfd_multihop",
+    "bfd_strict_mode",
+    "bgp_role",
+    "default_ipv4_unicast",
+    "domain_name",
+    "exchange_plane",
+    "exchange_plane_policy_role",
+    "export",
+    "export_filter",
+    "extended_message",
+    "extended_next_hop",
+    "extends",
+    "fqdn",
+    "graceful_restart_time",
+    "graceful_shutdown",
+    "gtsm",
+    "hold_time",
+    "hostname",
+    "import",
+    "import_filter",
+    "link_local_next_hop",
+    "llgr_max_stale_time",
+    "llgr_stale_time",
+    "local_address",
+    "local_address_v6",
+    "max_prefix_action",
+    "max_prefix_restart_time",
+    "max_prefix_threshold",
+    "max_prefixes",
+    "md5_key",
+    "mp_families",
+    "mrai_ms",
+    "name",
+    "next_hop_preserve",
+    "next_hop_self",
+    "next_hop_self_force",
+    "orf",
+    "orf_entries",
+    "paths_limit",
+    "paths_limit_action",
+    "paths_limit_cease_subcode",
+    "peer_as",
+    "remote",
+    "route_reflector_client",
+    "shutdown",
+    "soft_reconfig_inbound",
+    "software_version",
+    "software_version_encoding",
+    "tcp_ao_algorithm",
+    "tcp_ao_keys",
+    "tcp_ao_maclen",
+];
+
+/// Bounded edit distance between two ASCII key spellings: the classic
+/// two-row Levenshtein table (insert, delete, substitute). The inputs
+/// are schema keys and typos - short, ASCII, no allocation needed
+/// beyond the scratch row.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    if a.is_empty() {
+        return b.len();
+    }
+    if b.is_empty() {
+        return a.len();
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0usize; b.len() + 1];
+    for (i, &ca) in a.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            cur[j + 1] = (prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + cost);
+        }
+        core::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+/// The schema key an unknown key most likely meant, or `None` when
+/// nothing is close enough to guess. Two tiers, matching the shapes
+/// real typos take: a near miss (edit distance at most 2 - a dropped
+/// letter, a swapped pair) or a shared prefix of at least 5 characters
+/// (the right family with the wrong suffix - the FRR spelling of an
+/// implemented knob). Ranking prefers the longest shared prefix, then
+/// the smallest distance, then the shorter key: a wrong suffix stays
+/// inside its family (`bgp.maximum_paths` suggests `bgp.max_prefixes`,
+/// not the edit-distance-neighbour `bgp.add_path`). A suggestion is
+/// only ever a hint appended to the warning - a wrong guess costs
+/// nothing, silence costs the operator a round trip to the reference.
+fn did_you_mean<'a>(unknown: &str, candidates: &[&'a str]) -> Option<&'a str> {
+    let mut best: Option<(usize, usize, &'a str)> = None;
+    for &candidate in candidates {
+        let shared = unknown
+            .bytes()
+            .zip(candidate.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let distance = edit_distance(unknown, candidate);
+        let near_miss = distance <= 2;
+        let same_family = shared >= 5;
+        if !near_miss && !same_family {
+            continue;
+        }
+        let better = match best {
+            None => true,
+            Some((best_shared, best_distance, best_key)) => {
+                shared > best_shared
+                    || (shared == best_shared
+                        && (distance < best_distance
+                            || (distance == best_distance && candidate.len() < best_key.len())))
+            }
+        };
+        if better {
+            best = Some((shared, distance, candidate));
+        }
+    }
+    best.map(|(_, _, key)| key)
+}
+
 /// Apply one `key value` pair to `cfg` within `section` - the single
 /// dispatch both configuration frontends drive: the TOML subset parser
 /// calls it once per
@@ -5294,11 +5517,16 @@ pub(crate) fn apply_config_key(
             return Err(format!("line {}: key outside a peer block", lineno + 1));
         };
         if !apply_peer_key(peer, key, value).map_err(|e| format!("line {}: {}", lineno + 1, e))? {
-            cfg.warnings.push(format!(
-                "line {}: unknown peer key '{}' (ignored)",
-                lineno + 1,
-                key
-            ));
+            cfg.warnings
+                .push(match did_you_mean(key, PEER_SCHEMA_KEYS) {
+                    Some(guess) => format!(
+                        "line {}: unknown peer key '{}' (ignored) - did you mean '{}'?",
+                        lineno + 1,
+                        key,
+                        guess
+                    ),
+                    None => format!("line {}: unknown peer key '{}' (ignored)", lineno + 1, key),
+                });
         }
         return Ok(());
     }
@@ -5789,11 +6017,16 @@ pub(crate) fn apply_config_key(
                 parse_num_line("shutdown.drain_max_wait_secs", value, lineno)?;
         }
         _ => {
-            cfg.warnings.push(format!(
-                "line {}: unknown key '{}' (ignored)",
-                lineno + 1,
-                full
-            ));
+            cfg.warnings
+                .push(match did_you_mean(&full, ROOT_SCHEMA_KEYS) {
+                    Some(guess) => format!(
+                        "line {}: unknown key '{}' (ignored) - did you mean '{}'?",
+                        lineno + 1,
+                        full,
+                        guess
+                    ),
+                    None => format!("line {}: unknown key '{}' (ignored)", lineno + 1, full),
+                });
         }
     }
     Ok(())
