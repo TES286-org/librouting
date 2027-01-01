@@ -21,10 +21,20 @@ starting the next target.
 
 The harness writes each run to a new directory under `LR_BENCH_OUT`.
 It keeps per-target logs, JSON Lines samples, soft-reload measurements,
-the comparison report, and the Loc-RIB storage result. A failed
-download, missing input file, failed enabled target, or route dump
-difference fails the run. The harness saves download errors in
-`fetch.err`. Set `LR_BENCH_MRT` to replay a local dump offline.
+the comparison report, the regression gate's verdict, and the Loc-RIB
+storage result. A failed download, missing input file, failed enabled
+target, route dump difference, or a breached regression gate fails
+the run. The harness saves download errors in `fetch.err`. Set
+`LR_BENCH_MRT` to replay a local dump offline.
+
+The regression gate is runner-relative: it compares lr's convergence
+time and resident memory against BIRD's on the *same* run (the
+ceilings live in `tests/bench/regression_gate.py` and carry an order
+of magnitude of headroom, because the point is to catch a
+regression of that size, not to race the reference), and checks that
+the soft reload's RSS peak stays within a multiple of the settled
+table. A run without a BIRD reference reports the skip and stays
+green - the ratios need numbers to compare against.
 
 | Environment variable | Purpose |
 | --- | --- |
