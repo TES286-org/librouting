@@ -1097,6 +1097,19 @@ fn parse_route_message(buf: &[u8]) -> Option<KernelRoute> {
     }
     let rtm_family = buf[16];
     let rtm_dst_len = buf[17];
+    // `Prefix::new_v4` / `new_v6` are const constructors that trust
+    // the caller - the parser is the caller, and a route message a
+    // buggy or forged netlink reply carries can declare any u8. The
+    // kernel never emits a family's own address bits as a longer
+    // prefix (fib_dump clamps), so anything past 32 / 128 is not a
+    // prefix at all: drop the message instead of propagating the
+    // bogus length into a Prefix (whose own `contains` / `network`
+    // would then misbehave downstream).
+    match rtm_family {
+        f if f == AF_INET && rtm_dst_len > 32 => return None,
+        f if f == AF_INET6 && rtm_dst_len > 128 => return None,
+        _ => {}
+    }
     let rtm_protocol = buf[21];
     // Walk the attributes.
     let mut prefix_addr: Option<Vec<u8>> = None;
@@ -1852,5 +1865,40 @@ mod tests {
         // outlive the call; the fd is a valid connected socket.
         let sent = unsafe { libc_sendmsg(fd, &msg, 0) };
         assert_eq!(sent as usize, buf.len(), "the whole datagram must send");
+    }
+
+    /// A route message whose `rtm_dst_len` exceeds the family's
+    /// address width is dropped, not decoded into a `Prefix` with an
+    /// out-of-range length (the kernel never emits one; a forged or
+    /// buggy reply can).
+    #[test]
+    fn route_message_with_overlong_dst_len_is_dropped() {
+        // v4: 33 bits is not an IPv4 prefix.
+        let mut payload = vec![0u8; 12];
+        payload[0] = AF_INET;
+        payload[1] = 33;
+        payload.extend_from_slice(&RtNetlink::build_rta_attribute(RTA_DST, &[192, 0, 2, 0]));
+        let msg = nlmsg(RTM_NEWROUTE, &payload);
+        assert!(parse_route_message(&msg).is_none(), "v4 /33 is dropped");
+
+        // v6: 129 bits is not an IPv6 prefix.
+        let mut payload = vec![0u8; 12];
+        payload[0] = AF_INET6;
+        payload[1] = 129;
+        payload.extend_from_slice(&RtNetlink::build_rta_attribute(
+            RTA_DST,
+            &[0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
+        ));
+        let msg = nlmsg(RTM_NEWROUTE, &payload);
+        assert!(parse_route_message(&msg).is_none(), "v6 /129 is dropped");
+
+        // The family's own width still parses (32 for v4).
+        let mut payload = vec![0u8; 12];
+        payload[0] = AF_INET;
+        payload[1] = 32;
+        payload.extend_from_slice(&RtNetlink::build_rta_attribute(RTA_DST, &[192, 0, 2, 0]));
+        let msg = nlmsg(RTM_NEWROUTE, &payload);
+        let route = parse_route_message(&msg).expect("v4 /32 parses");
+        assert_eq!(route.prefix.prefix_len, 32);
     }
 }
