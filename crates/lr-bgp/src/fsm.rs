@@ -229,6 +229,20 @@ pub struct BgpPeer {
     pub(crate) cfg: PeerConfig,
     pub(crate) codec: BgpCodec,
     state: BgpState,
+    /// The exact wire PDU of the OPEN this FSM last transmitted
+    /// (RFC 7854 section 4.10: a BMP Peer Up message carries "the
+    /// full OPEN message transmitted"). Captured in
+    /// [`Self::enqueue_open`] from the bytes appended to `out_buf`;
+    /// cleared by [`Self::reset`].
+    sent_open_wire: Option<Vec<u8>>,
+    /// The exact wire PDU of the NOTIFICATION this FSM last sent
+    /// (RFC 7854 section 4.9: the Peer Down reason-1 data is "a BGP
+    /// PDU carrying the NOTIFICATION that would have been sent to
+    /// the peer"). Captured in [`Self::send_msg`]; cleared by
+    /// [`Self::reset`]. A NOTIFICATION send always precedes this
+    /// FSM's close, so the capture doubles as the "the local end
+    /// closed with a notification" classification.
+    sent_notification_wire: Option<Vec<u8>>,
     negotiated_hold_time: u16,
     peer_bgp_id: Option<RouterId>,
     peer_as: Option<Asn>,
@@ -434,6 +448,8 @@ impl BgpPeer {
             cfg,
             codec,
             state: BgpState::Idle,
+            sent_open_wire: None,
+            sent_notification_wire: None,
             negotiated_hold_time: 0,
             peer_bgp_id: None,
             peer_as: None,
@@ -909,6 +925,7 @@ impl BgpPeer {
     /// End-of-RIB marker (an empty UPDATE) and the NOTIFICATION a
     /// parse error produces. Returns whether the encode succeeded.
     pub(crate) fn send_msg(&mut self, msg: &BgpMessage) -> bool {
+        let out_before = self.out_buf.len();
         if !self.encode_onto_out_buf(msg) {
             return false;
         }
@@ -923,6 +940,10 @@ impl BgpPeer {
                 subcode: n.error_subcode,
                 reason: String::from_utf8_lossy(&n.data).into_owned(),
             });
+            // RFC 7854 section 4.9 wire retention: the Peer Down
+            // reason-1 data is the NOTIFICATION PDU itself - the
+            // exact bytes appended to `out_buf`, not a rebuild.
+            self.sent_notification_wire = Some(self.out_buf[out_before..].to_vec());
         }
         true
     }
@@ -1110,8 +1131,14 @@ impl BgpPeer {
             param_type: crate::message::open::OpenParam::PARAM_TYPE_CAPABILITY,
             value: param_value,
         });
+        // RFC 7854 section 4.10 wire retention: a BMP Peer Up message
+        // carries the full OPEN this speaker transmitted, so record
+        // the exact bytes leaving the FSM (the appended `out_buf`
+        // slice, not a later re-encode).
+        let out_before = self.out_buf.len();
         if self.encode_onto_out_buf(&BgpMessage::Open(open)) {
             self.msg_stats.open_sent += 1;
+            self.sent_open_wire = Some(self.out_buf[out_before..].to_vec());
         }
         true
     }
@@ -2266,6 +2293,13 @@ impl BgpPeer {
         self.codec = BgpCodec::new().with_asn4(self.cfg.asn4);
         self.state = BgpState::Idle;
         self.established = false;
+        // The RFC 7854 wire retention is per-incarnation: a fresh
+        // OPEN exchange overwrites the captures anyway, but a session
+        // that never re-opens must not keep reporting the previous
+        // incarnation's PDUs. The received-side captures die with the
+        // codec rebuild above.
+        self.sent_open_wire = None;
+        self.sent_notification_wire = None;
         self.peer_bgp_id = None;
         self.peer_as = None;
         self.peer_capabilities.clear();
@@ -2355,6 +2389,40 @@ impl BgpPeer {
     /// follows silent transport deaths, not announced shutdowns).
     pub fn notification_received(&self) -> bool {
         self.received_notification
+    }
+
+    /// The exact wire PDU of the OPEN this FSM last transmitted, or
+    /// `None` before the session sent one (RFC 7854 section 4.10: a
+    /// BMP Peer Up message carries the full sent OPEN). Cleared by
+    /// [`BgpPeer::reset`].
+    pub fn sent_open_wire(&self) -> Option<&[u8]> {
+        self.sent_open_wire.as_deref()
+    }
+
+    /// The exact wire PDU of the OPEN this session most recently
+    /// received, or `None` before one arrived (RFC 7854 section 4.10:
+    /// a BMP Peer Up message carries the full received OPEN). The
+    /// capture lives on the codec, so it dies with the codec at
+    /// [`BgpPeer::reset`] - one OPEN per incarnation.
+    pub fn received_open_wire(&self) -> Option<&[u8]> {
+        self.codec.wire_open()
+    }
+
+    /// The exact wire PDU of the NOTIFICATION this session most
+    /// recently received, or `None` before one arrived (RFC 7854
+    /// section 4.9: the Peer Down reason-3 data is the received
+    /// NOTIFICATION PDU). Same lifetime as
+    /// [`Self::received_open_wire`].
+    pub fn received_notification_wire(&self) -> Option<&[u8]> {
+        self.codec.wire_notification()
+    }
+
+    /// The exact wire PDU of the NOTIFICATION this session last sent,
+    /// or `None` before one was sent (RFC 7854 section 4.9: the Peer
+    /// Down reason-1 data is the NOTIFICATION PDU the local system
+    /// sent to the peer). Cleared by [`BgpPeer::reset`].
+    pub fn sent_notification_wire(&self) -> Option<&[u8]> {
+        self.sent_notification_wire.as_deref()
     }
 
     /// The NOTIFICATION this speaker last sent in the current session

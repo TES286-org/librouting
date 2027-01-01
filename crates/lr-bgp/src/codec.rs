@@ -61,6 +61,19 @@ pub struct BgpCodec {
     /// negotiated ceiling. Defaults to `false` (the RFC 4271 section 4.1
     /// 4096-octet ceiling).
     extended_message: bool,
+    /// The exact wire bytes of the most recently decoded OPEN frame
+    /// (RFC 7854 section 4.10: a BMP Peer Up message carries "the full
+    /// OPEN message received"). Captured in [`Self::decode_bgp`] - the
+    /// one place that still holds the frame before the carryover
+    /// drains it - so a BMP sender reports the bytes the session
+    /// actually exchanged, not a re-encoding. Overwritten by each
+    /// later OPEN; dies with the codec at the FSM's `reset`.
+    wire_open: Option<Vec<u8>>,
+    /// The exact wire bytes of the most recently decoded NOTIFICATION
+    /// frame, for the RFC 7854 section 4.9 Peer Down reason-3 data
+    /// ("a BGP PDU carrying the NOTIFICATION" the remote sent). Same
+    /// lifetime as [`Self::wire_open`].
+    wire_notification: Option<Vec<u8>>,
 }
 
 impl BgpCodec {
@@ -104,6 +117,24 @@ impl BgpCodec {
     /// from the configured capability).
     pub fn extended_message_active(&self) -> bool {
         self.extended_message
+    }
+
+    /// The exact wire bytes of the most recently decoded OPEN frame,
+    /// if one has decoded on this codec (RFC 7854 section 4.10: a BMP
+    /// Peer Up message carries the full received OPEN). The capture
+    /// is retained until the next OPEN decodes or the codec is
+    /// rebuilt (the FSM's `reset`), matching the OPEN's
+    /// one-per-incarnation lifetime.
+    pub fn wire_open(&self) -> Option<&[u8]> {
+        self.wire_open.as_deref()
+    }
+
+    /// The exact wire bytes of the most recently decoded NOTIFICATION
+    /// frame, if one has decoded (RFC 7854 section 4.9: the Peer Down
+    /// reason-3 data is the received NOTIFICATION PDU). Same lifetime
+    /// as [`Self::wire_open`].
+    pub fn wire_notification(&self) -> Option<&[u8]> {
+        self.wire_notification.as_deref()
     }
 
     /// The maximum BGP message length the codec currently accepts
@@ -156,6 +187,19 @@ impl BgpCodec {
         let rx_v4 = self.rx_add_path(NlriFamily::IPV4_UNICAST);
         match self.frame_result(try_decode_frame(&self.carryover, rx_v4, self.max_len()))? {
             Some((n, msg)) => {
+                // RFC 7854 wire retention: a BMP sender reports the
+                // exact OPEN (section 4.10) and received NOTIFICATION
+                // (section 4.9 reason 3) PDUs. The carryover is the
+                // only place the full frame still exists; capture the
+                // two rare kinds here, before the drain. UPDATEs and
+                // KEEPALIVEs (the hot path) pay one discriminant test.
+                match &msg {
+                    BgpMessage::Open(_) => self.wire_open = Some(self.carryover[..n].to_vec()),
+                    BgpMessage::Notification(_) => {
+                        self.wire_notification = Some(self.carryover[..n].to_vec())
+                    }
+                    _ => {}
+                }
                 self.carryover.drain(0..n);
                 Ok(Some(msg))
             }
