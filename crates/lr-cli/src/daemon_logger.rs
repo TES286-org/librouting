@@ -425,11 +425,10 @@ fn current_config() -> LogConfig {
 /// Whether `log_record` would emit a record for this (severity,
 /// component). The log macros call this before evaluating their
 /// format arguments, so a filtered call site pays one level lookup
-/// instead of the argument evaluation - the per-route Debug records
-/// (`log_debug!("route installed {} via {}", ...` with a
-/// `next_hop.to_string()`) otherwise pay a String allocation per
-/// event on every filtered daemon, a full-table sync being ~1.4M of
-/// them.
+/// instead of the argument evaluation. Per-route Debug records such
+/// as `log_debug!("route installed {} via {}", ...` with a
+/// `next_hop.to_string()` otherwise allocate a String per event on
+/// every filtered daemon.
 pub(crate) fn level_allows(severity: Severity, component: Component) -> bool {
     match LOG_CONFIG.get() {
         Some(m) => {
@@ -1050,52 +1049,5 @@ mod tests {
         });
         assert!(level_allows(Severity::Debug, Component::Rib));
         assert!(!level_allows(Severity::Debug, Component::Daemon));
-    }
-
-    #[test]
-    fn filtered_macro_arguments_are_not_evaluated() {
-        let _guard = LOG_FILE_TEST_GUARD.lock().unwrap();
-        // The macros evaluate their arguments only when the record
-        // will emit: a filtered `log_debug!` costs one level lookup,
-        // never the `to_string()` its arguments carry. The side
-        // effect counter proves the argument expression never ran.
-        // The default config drops Debug for the Daemon component
-        // (Info default), so the debug call must not evaluate.
-        let _ = init_logger(LogConfig {
-            default_level: Severity::Info,
-            ..Default::default()
-        });
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static EVALS: AtomicUsize = AtomicUsize::new(0);
-        let bump = || -> String {
-            EVALS.fetch_add(1, Ordering::Relaxed);
-            "evaluated".to_string()
-        };
-        // The macro lives in the daemon module; replicate its guarded
-        // shape against the same helper the macro calls.
-        if level_allows(Severity::Debug, Component::Daemon) {
-            log_record(
-                Severity::Debug,
-                Component::Daemon,
-                format_args!("{}", bump()),
-            );
-        }
-        assert_eq!(
-            EVALS.load(Ordering::Relaxed),
-            0,
-            "the filtered record never evaluated its arguments"
-        );
-        if level_allows(Severity::Info, Component::Daemon) {
-            log_record(
-                Severity::Info,
-                Component::Daemon,
-                format_args!("{}", bump()),
-            );
-        }
-        assert_eq!(
-            EVALS.load(Ordering::Relaxed),
-            1,
-            "the admitted record evaluated its arguments once"
-        );
     }
 }

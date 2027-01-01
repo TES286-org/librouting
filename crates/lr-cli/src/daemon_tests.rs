@@ -30,6 +30,38 @@ use lr_osroute::gtsm::Gtsm;
 use lr_osroute::tcp_auth::TcpAuth;
 use lr_router::{DefaultRouter, RouterEvent, RouterInstance, SessionConfig, SessionHandle};
 
+/// The log macros evaluate their arguments only when the record will
+/// emit: a filtered `log_debug!` costs one level lookup and never the
+/// `to_string()` its arguments carry. The side-effect counter proves
+/// the argument expression never ran while the level filter rejects
+/// it, and ran once when admitted.
+#[test]
+fn filtered_log_macro_arguments_are_not_evaluated() {
+    let _guard = crate::daemon_logger::LOGGER_TEST_GUARD.lock().unwrap();
+    let _ = crate::daemon_logger::init_logger(crate::daemon_logger::LogConfig {
+        default_level: crate::daemon_logger::Severity::Info,
+        ..Default::default()
+    });
+    use std::sync::atomic::AtomicUsize;
+    static EVALS: AtomicUsize = AtomicUsize::new(0);
+    let bump = || -> String {
+        EVALS.fetch_add(1, Ordering::Relaxed);
+        "evaluated".to_string()
+    };
+    log_debug!(Component::Daemon, "{}", bump());
+    assert_eq!(
+        EVALS.load(Ordering::Relaxed),
+        0,
+        "the filtered record never evaluated its arguments"
+    );
+    log_info!(Component::Daemon, "{}", bump());
+    assert_eq!(
+        EVALS.load(Ordering::Relaxed),
+        1,
+        "the admitted record evaluated its arguments once"
+    );
+}
+
 #[cfg(test)]
 mod lsp_tests {
     use super::*;
