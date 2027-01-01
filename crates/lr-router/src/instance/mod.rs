@@ -39,8 +39,8 @@ use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashSet};
 use crate::connection::{Connection, MemoryConn};
 use crate::event::{OspfGraceEvent, RouterEvent};
 use crate::session::{
-    OspfAreaType, SessionConfig, SessionErrorKind, SessionHandle, SessionKind, SessionStats,
-    SessionSummary,
+    OspfAreaType, SessionConfig, SessionEndpoints, SessionErrorKind, SessionHandle, SessionKind,
+    SessionStats, SessionSummary,
 };
 
 use lr_core::addr::{Asn, IpAddr, Prefix, RouterId};
@@ -134,6 +134,17 @@ pub trait RouterInstance {
         _addr: Option<lr_core::addr::IpAddr>,
     ) {
     }
+    /// Record the transport endpoints of a BGP session's TCP
+    /// connection - the local address and both port numbers a BMP
+    /// Peer Up message carries (RFC 7854 section 4.10). Call once
+    /// the transport is connected, before [`Self::start_session`],
+    /// from the same socket the session rides. `None` clears a
+    /// previous record (the transport went away); a session that
+    /// never gets a record still reports Peer Up, with the zero
+    /// address and port pair the RFC assigns to a session without a
+    /// transport. The default no-op keeps embedders without endpoint
+    /// metadata source-compatible.
+    fn set_session_endpoints(&mut self, _h: SessionHandle, _endpoints: Option<SessionEndpoints>) {}
     fn feed_input(&mut self, h: SessionHandle, bytes: &[u8]) -> Result<(), String>;
     /// Feed one received datagram together with the transport's clocks:
     /// `now_ms` - wall-clock milliseconds since the transport started,
@@ -456,6 +467,19 @@ enum SessionState {
         /// comparator's step 8 ties through to the remaining
         /// tiebreakers in that case.
         peer_address: Option<lr_core::addr::IpAddr>,
+        /// Transport endpoints for the BMP Peer Up message (RFC 7854
+        /// section 4.10): the local address and both port numbers of
+        /// the session's TCP connection, recorded by the embedder
+        /// from the connected socket via
+        /// [`RouterInstance::set_session_endpoints`]. `None` until
+        /// then; Peer Up falls back to the RFC's zero endpoint pair.
+        bmp_endpoints: Option<SessionEndpoints>,
+        /// Set by [`DefaultRouter::close_session_remote`] right
+        /// before the close dispatches, so the BMP Peer Down message
+        /// (RFC 7854 section 4.9) can distinguish a remote-caused
+        /// teardown (reason 4) from a local one (reason 2). Consumed
+        /// and cleared by the Peer Down emission.
+        bmp_remote_close: bool,
     },
     Ospf {
         runtime: OspfRuntime,
@@ -1697,22 +1721,87 @@ impl DefaultRouter {
         peer.config().peer_role().is_internal()
     }
 
-    /// Emit a BMP Peer Up message (RFC 7854 section 4.6) to the sink, when
-    /// configured. Called when a BGP session transitions to Established.
+    /// Emit a BMP Peer Up message (RFC 7854 section 4.10) to the sink,
+    /// when configured. Called when a BGP session transitions to
+    /// Established.
+    ///
+    /// The body carries what section 4.10 requires a collector to key
+    /// on: the connection's local address (spelled in the peer
+    /// header's family, per the V flag), both port numbers, and the
+    /// full OPEN PDUs the session exchanged - read back from the FSM's
+    /// wire retention, so a collector parsing the OPEN sees the exact
+    /// bytes the speakers sent. A session whose embedder never
+    /// recorded the endpoints (an embedder without
+    /// [`RouterInstance::set_session_endpoints`]) reports the zero
+    /// address and port pair section 8.2 assigns to a session with no
+    /// transport.
     fn bmp_peer_up(&self, session: u64) {
         let Some(sink) = &self.bmp_sink else {
             return;
         };
-        let Some(peer) = self.bmp_peer_header(session) else {
+        let Some(state) = self.sessions.get(&session) else {
             return;
         };
-        let msg = lr_bmp::BmpMessage::peer_up(
+        let SessionState::Bgp {
             peer,
-            [0u8; 16], // local address - embedder can patch
-            179,
-            0, // remote port - embedder can patch
-            &[],
-            &[],
+            bmp_endpoints,
+            ..
+        } = state
+        else {
+            return;
+        };
+        let Some(header) = self.bmp_peer_header(session) else {
+            return;
+        };
+        // The local address follows the peer header's V flag (section
+        // 4.10: the field length "as determined by the V flag") - an
+        // IPv4-mapped spelling when the peer side is IPv4, the full 16
+        // bytes when it is IPv6. A dual-stack socket whose local side
+        // family differs from the peer's maps across.
+        let local_addr = match (header.peer_flags.is_ipv6(), bmp_endpoints) {
+            (true, Some(e)) => match e.local_address {
+                IpAddr::V4(b) => {
+                    // A v4 local on a v6-flagged message: the IPv4-mapped
+                    // IPv6 form spells the same address.
+                    let mut a = [0u8; 16];
+                    a[10..12].copy_from_slice(&[0xff, 0xff]);
+                    a[12..16].copy_from_slice(&b);
+                    a
+                }
+                IpAddr::V6(b) => b,
+            },
+            (false, Some(e)) => match e.local_address {
+                IpAddr::V4(b) => {
+                    let mut a = [0u8; 16];
+                    a[12..16].copy_from_slice(&b);
+                    a
+                }
+                IpAddr::V6(b) => {
+                    // A v6 local on a v4-flagged message: only the
+                    // v4-mapped form fits the 4-byte spelling; anything
+                    // else has no honest representation, so report the
+                    // zero address.
+                    let v4_mapped = b[0..10].iter().all(|&x| x == 0) && b[10..12] == [0xff, 0xff];
+                    let mut a = [0u8; 16];
+                    if v4_mapped {
+                        a[12..16].copy_from_slice(&b[12..16]);
+                    }
+                    a
+                }
+            },
+            (_, None) => [0u8; 16],
+        };
+        let (local_port, remote_port) = match bmp_endpoints {
+            Some(e) => (e.local_port, e.remote_port),
+            None => (0, 0),
+        };
+        let msg = lr_bmp::BmpMessage::peer_up(
+            header,
+            local_addr,
+            local_port,
+            remote_port,
+            peer.sent_open_wire().unwrap_or(&[]),
+            peer.received_open_wire().unwrap_or(&[]),
         );
         if let Ok(bytes) = lr_bmp::BmpCodec::new().encode_vec(&msg) {
             sink(&bytes);
@@ -1722,23 +1811,54 @@ impl DefaultRouter {
     /// Emit a BMP Peer Down message (RFC 7854 section 4.9) to the sink, when
     /// configured. Called when a BGP session leaves Established.
     ///
-    /// The reason follows the teardown's own outbound actions: when the
-    /// batch that drove the session down queued a NOTIFICATION, reason 1
-    /// (local close) carries it as the section 4.9 data; otherwise reason 2
-    /// (local close without a notification) carries the FSM event code
-    /// 0, 0 - "no relevant Event code is defined". A teardown caused by
-    /// the remote end is outside this call site's knowledge; collectors
-    /// treat reason 2/4 with the zero event code as the generic form.
-    fn bmp_peer_down(&self, session: u64, queued_notification: Option<&[u8]>) {
+    /// The reason ladder, most specific first:
+    ///
+    /// - The session sent a NOTIFICATION this incarnation: reason 1
+    ///   (the local system closed the session), the sent PDU as the
+    ///   data. Every deliberate local close queues one (administrative
+    ///   shutdown, hold-timer expiry, a malformed UPDATE the receiver
+    ///   rejected).
+    /// - The peer sent a NOTIFICATION: reason 3 (the remote system
+    ///   closed the session), the received PDU as the data.
+    /// - The embedder closed through [`Self::close_session_remote`]:
+    ///   reason 4 (the remote system closed the session without a
+    ///   notification - a peer FIN, a transport failure, a BFD-declared
+    ///   unreachable peer).
+    /// - Anything else: reason 2 (the local system closed without a
+    ///   notification), carrying the FSM event code 0, 0 - "no
+    ///   relevant Event code is defined".
+    fn bmp_peer_down(&mut self, session: u64) {
         let Some(sink) = &self.bmp_sink else {
             return;
+        };
+        let (remote_close, sent_pdu, received_pdu) = match self.sessions.get_mut(&session) {
+            Some(SessionState::Bgp {
+                peer,
+                bmp_remote_close,
+                ..
+            }) => {
+                let latched = *bmp_remote_close;
+                // Consume the classification: one Peer Down reads it.
+                *bmp_remote_close = false;
+                (
+                    latched,
+                    peer.sent_notification_wire().map(<[u8]>::to_vec),
+                    peer.received_notification_wire().map(<[u8]>::to_vec),
+                )
+            }
+            _ => (false, None, None),
         };
         let Some(peer) = self.bmp_peer_header(session) else {
             return;
         };
-        let (reason, data): (lr_bmp::PeerDownReason, Vec<u8>) = match queued_notification {
-            Some(pdu) => (lr_bmp::PeerDownReason::LocalCloseNotification, pdu.to_vec()),
-            None => (lr_bmp::PeerDownReason::LocalCloseNoNotification, vec![0, 0]),
+        let (reason, data): (lr_bmp::PeerDownReason, Vec<u8>) = if let Some(pdu) = sent_pdu {
+            (lr_bmp::PeerDownReason::LocalCloseNotification, pdu)
+        } else if let Some(pdu) = received_pdu {
+            (lr_bmp::PeerDownReason::RemoteCloseNotification, pdu)
+        } else if remote_close {
+            (lr_bmp::PeerDownReason::RemoteClose, Vec::new())
+        } else {
+            (lr_bmp::PeerDownReason::LocalCloseNoNotification, vec![0, 0])
         };
         let msg = lr_bmp::BmpMessage::peer_down(peer, reason, &data);
         if let Ok(bytes) = lr_bmp::BmpCodec::new().encode_vec(&msg) {
@@ -5632,15 +5752,7 @@ impl DefaultRouter {
             self.bmp_peer_up(session);
         }
         if transition_down {
-            // A NOTIFICATION queued in this batch means the local end
-            // closed the session: RFC 7854 section 4.9 reason 1 carries it as
-            // the Peer Down data. A BGP message is `marker(16) +
-            // length(2) + type(1)` - type 3 is NOTIFICATION.
-            let queued_notification = actions.iter().find_map(|a| match a {
-                BgpAction::Send(b) if b.len() >= 19 && b[18] == 3 => Some(b.clone()),
-                _ => None,
-            });
-            self.bmp_peer_down(session, queued_notification.as_deref());
+            self.bmp_peer_down(session);
         }
         for a in actions {
             match a {
@@ -5874,6 +5986,27 @@ impl DefaultRouter {
             SessionState::Ospf { .. } | SessionState::Babel { .. } => Vec::new(),
         };
         self.dispatch_bgp_actions(h.0, actions);
+    }
+
+    /// Close a BGP session whose teardown the *remote* end caused: the
+    /// peer closed the connection, the transport failed, or the BFD
+    /// probe declared the peer unreachable. Same close path as
+    /// [`Self::close_session`]; the difference is bookkeeping for the
+    /// BMP Peer Down message (RFC 7854 section 4.9), which reports
+    /// reason 4 ("the remote system closed the session without a
+    /// notification - including any unexpected termination of the
+    /// transport session") instead of reason 2 (a local close). A
+    /// NOTIFICATION the peer sent earlier in the incarnation still
+    /// wins: the Peer Down emission prefers reason 3 with the received
+    /// PDU.
+    pub fn close_session_remote(&mut self, h: SessionHandle) {
+        if let Some(SessionState::Bgp {
+            bmp_remote_close, ..
+        }) = self.sessions.get_mut(&h.0)
+        {
+            *bmp_remote_close = true;
+        }
+        self.close_session(h);
     }
 
     /// Administratively close a live session with a Cease / Administrative
@@ -6639,6 +6772,8 @@ impl RouterInstance for DefaultRouter {
                         was_established: false,
                         stats: SessionStats::default(),
                         peer_address: cfg.peer_address,
+                        bmp_endpoints: None,
+                        bmp_remote_close: false,
                     },
                 );
                 self.mrai.insert(
@@ -6899,11 +7034,15 @@ impl RouterInstance for DefaultRouter {
         if let Some(SessionState::Bgp {
             established,
             was_established,
+            bmp_remote_close,
             ..
         }) = self.sessions.get_mut(&h.0)
         {
             *established = false;
             *was_established = false;
+            // A stale remote-close classification must not colour the
+            // new incarnation's first Peer Down.
+            *bmp_remote_close = false;
         }
         self.collision_lost.remove(&h.0);
         self.administrative_close.remove(&h.0);
@@ -6918,6 +7057,17 @@ impl RouterInstance for DefaultRouter {
         // prediction with reality; non-BGP sessions never carry one.
         if let Some(SessionState::Bgp { peer_address, .. }) = self.sessions.get_mut(&h.0) {
             *peer_address = addr;
+        }
+    }
+
+    fn set_session_endpoints(&mut self, h: SessionHandle, endpoints: Option<SessionEndpoints>) {
+        // RFC 7854 section 4.10: the BMP Peer Up message reports the
+        // connection's local address and both port numbers. The router
+        // never sees the socket, so the embedder records what the
+        // connected transport reports; non-BGP sessions never carry
+        // endpoints.
+        if let Some(SessionState::Bgp { bmp_endpoints, .. }) = self.sessions.get_mut(&h.0) {
+            *bmp_endpoints = endpoints;
         }
     }
 
@@ -6968,6 +7118,14 @@ impl RouterInstance for DefaultRouter {
             Bgp {
                 actions: Vec<BgpAction>,
                 newly_established: bool,
+                /// The feed drove a live session out of Established
+                /// (a NOTIFICATION from the peer, most commonly). The
+                /// BMP Peer Down event keys on this rather than on
+                /// `dispatch_bgp_actions`'s transition detection,
+                /// which phase 1's `*established` latch already
+                /// satisfies - without it a feed-driven death never
+                /// reported a Peer Down at all.
+                newly_closed: bool,
                 /// FSM state before/after the feed - the RFC 4271 section 6.8
                 /// collision hook keys on an OpenSent -> OpenConfirm
                 /// (or Established) transition.
@@ -7050,6 +7208,7 @@ impl RouterInstance for DefaultRouter {
                     Pending::Bgp {
                         actions,
                         newly_established: *established && !was_established_before,
+                        newly_closed: !*established && was_established_before,
                         prev_state,
                         post_state,
                     }
@@ -7316,6 +7475,7 @@ impl RouterInstance for DefaultRouter {
             Pending::Bgp {
                 actions,
                 newly_established,
+                newly_closed,
                 ..
             } => {
                 if collision_lost {
@@ -7337,6 +7497,14 @@ impl RouterInstance for DefaultRouter {
                     self.on_bgp_established(h.0);
                 }
                 self.dispatch_bgp_actions(h.0, actions);
+                if newly_closed {
+                    // BMP (RFC 7854 section 4.9): the Peer Down event
+                    // follows the batch's dispatch, so any Route
+                    // Monitoring the same feed produced (an UPDATE
+                    // coalesced with the closing NOTIFICATION) reaches
+                    // the station ahead of the peer's retirement.
+                    self.bmp_peer_down(h.0);
+                }
             }
             Pending::Babel {
                 delta,

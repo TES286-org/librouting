@@ -15,6 +15,26 @@ pub enum SessionKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SessionHandle(pub u64);
 
+/// The transport endpoints of one BGP session's TCP connection, as a
+/// BMP Peer Up message reports them (RFC 7854 section 4.10): the
+/// local address plus both port numbers. The embedder records them
+/// from the connected socket when it registers the session - the
+/// router itself is transport-agnostic and cannot learn them.
+///
+/// Peer Up messages built without endpoints (an embedder that never
+/// recorded them) carry the all-zero address and port pair the RFC
+/// assigns to a session without a transport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionEndpoints {
+    /// Local IP address of the connection.
+    pub local_address: lr_core::addr::IpAddr,
+    /// Local TCP port (an ephemeral port for a dial, 179 for a
+    /// listener-accepted connection).
+    pub local_port: u16,
+    /// Remote TCP port.
+    pub remote_port: u16,
+}
+
 /// OSPF area type policy (RFC 2328 section 3.6 stub areas; RFC 3101 NSSA).
 ///
 /// Attached to a session via [`SessionConfig::ospfv2`] +

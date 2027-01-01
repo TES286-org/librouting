@@ -20,6 +20,6 @@ pub use instance::{
 };
 pub use redistribution::{MetricPolicy, RedistributionPipe};
 pub use session::{
-    OspfAreaType, OspfNetworkType, Session, SessionConfig, SessionErrorKind, SessionHandle,
-    SessionKind, SessionStats, SessionSummary,
+    OspfAreaType, OspfNetworkType, Session, SessionConfig, SessionEndpoints, SessionErrorKind,
+    SessionHandle, SessionKind, SessionStats, SessionSummary,
 };
