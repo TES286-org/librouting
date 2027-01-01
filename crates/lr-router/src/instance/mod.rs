@@ -139,7 +139,7 @@ pub trait RouterInstance {
     /// Peer Up message carries (RFC 7854 section 4.10). Call once
     /// the transport is connected, before [`Self::start_session`],
     /// from the same socket the session rides. `None` clears a
-    /// previous record (the transport went away); a session that
+    /// previous record when the transport goes away; a session that
     /// never gets a record still reports Peer Up, with the zero
     /// address and port pair the RFC assigns to a session without a
     /// transport. The default no-op keeps embedders without endpoint
@@ -1729,10 +1729,8 @@ impl DefaultRouter {
     /// full OPEN PDUs the session exchanged - read back from the FSM's
     /// wire retention, so a collector parsing the OPEN sees the exact
     /// bytes the speakers sent. A session whose embedder never
-    /// recorded the endpoints (an embedder without
-    /// [`RouterInstance::set_session_endpoints`]) reports the zero
-    /// address and port pair section 8.2 assigns to a session with no
-    /// transport.
+    /// recorded the endpoints reports the zero address and port pair
+    /// section 8.2 assigns to a session with no transport.
     fn bmp_peer_up(&self, session: u64) {
         let Some(sink) = &self.bmp_sink else {
             return;
@@ -7114,9 +7112,7 @@ impl RouterInstance for DefaultRouter {
                 /// (a NOTIFICATION from the peer, most commonly). The
                 /// BMP Peer Down event keys on this rather than on
                 /// `dispatch_bgp_actions`'s transition detection,
-                /// which phase 1's `*established` latch already
-                /// satisfies - without it a feed-driven death never
-                /// reported a Peer Down at all.
+                /// which the established latch already satisfies.
                 newly_closed: bool,
                 /// FSM state before/after the feed - the RFC 4271 section 6.8
                 /// collision hook keys on an OpenSent -> OpenConfirm

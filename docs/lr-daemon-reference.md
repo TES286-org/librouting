@@ -1435,7 +1435,7 @@ at the knob instead of a round trip to this reference.
 The `.lr` DSL adds one more warning: a key set twice. Repeated
 single-table blocks merge (`bgp { hold_time 60s; }` followed by
 `bgp { hold_time 90s; }` keeps 90), and a same-block repeat overrides
-just as silently, so both warn with both line numbers -
+too, so both warn with both line numbers -
 `line 2: key 'hold_time' is set again (first set on line 1) - the
 later value wins` - while the merge semantics stay. Array-table
 entries are separate key spaces (two peers setting the same key are

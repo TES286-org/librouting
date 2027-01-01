@@ -5456,15 +5456,16 @@ fn edit_distance(a: &str, b: &str) -> usize {
 
 /// The schema key an unknown key most likely meant, or `None` when
 /// nothing is close enough to guess. Two tiers, matching the shapes
-/// real typos take: a near miss (edit distance at most 2 - a dropped
-/// letter, a swapped pair) or a shared prefix of at least 5 characters
-/// (the right family with the wrong suffix - the FRR spelling of an
-/// implemented knob). Ranking prefers the longest shared prefix, then
-/// the smallest distance, then the shorter key: a wrong suffix stays
-/// inside its family (`bgp.maximum_paths` suggests `bgp.max_prefixes`,
-/// not the edit-distance-neighbour `bgp.add_path`). A suggestion is
-/// only ever a hint appended to the warning - a wrong guess costs
-/// nothing, silence costs the operator a round trip to the reference.
+/// real typos take: a near miss with edit distance at most 2, such as
+/// a dropped letter or a swapped pair, or a shared prefix of at least
+/// 5 characters, the right family with the wrong suffix such as the
+/// FRR spelling of an implemented knob. Ranking prefers the longest
+/// shared prefix, then the smallest distance, then the shorter key: a
+/// wrong suffix stays inside its family, so `bgp.maximum_paths`
+/// suggests `bgp.max_prefixes` rather than the edit-distance neighbour
+/// `bgp.add_path`. A suggestion is only ever a hint appended to the
+/// warning: a wrong guess costs nothing, and silence costs the
+/// operator a round trip to the reference.
 fn did_you_mean<'a>(unknown: &str, candidates: &[&'a str]) -> Option<&'a str> {
     let mut best: Option<(usize, usize, &'a str)> = None;
     for &candidate in candidates {

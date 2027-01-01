@@ -206,9 +206,9 @@ pub(crate) fn spawn_ticker(
     // mirrored FIB rows: the daemon config's `local_address` /
     // `local_address_v6` - see [`KernelPrefsrc`].
     let prefsrc = KernelPrefsrc::from_config(cfg);
-    // The shared Loc-RIB handle the mirror's reconciliation reads (the
-    // same one the runtime API and metrics use - never the router's
-    // writer lock) and the flag that asks for a reconciliation.
+    // The shared Loc-RIB handle the mirror's reconciliation reads - the
+    // same one the runtime API and metrics use, never the router's
+    // writer lock - and the flag that asks for a reconciliation.
     let rib = rt.router.read().unwrap().rib_handle();
     let resync_requested: ResyncFlag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let _ = rt.kernel_mirror.set(KernelMirrorThread::spawn(
@@ -265,8 +265,8 @@ pub(crate) fn spawn_ticker(
                 // Drops mean the mirror lost installs or withdrawals:
                 // ask for a full Loc-RIB vs FIB reconciliation, which
                 // the mirror runs once it has drained what survived.
-                // The ticker's own loop is the only other reader of
-                // the counter, so the rise detection needs no lock.
+                // `last_drops_seen` is local to this loop, so the rise
+                // detection needs no lock.
                 if dropped > last_drops_seen {
                     resync_requested.store(true, Ordering::Relaxed);
                 }
@@ -913,19 +913,19 @@ impl KernelMirror {
 
     /// Reconcile the kernel FIB against the Loc-RIB's current best
     /// paths - the recovery half of the event-bus drop compact. The
-    /// bus drops an event when the mirror's queue is full (a full
-    /// table converging faster than the mirror's per-event netlink
-    /// I/O), and the dropped installs and withdrawals leave the FIB
-    /// diverged from the RIB. BIRD's krt reconciles periodically;
-    /// lr runs the diff on demand, when the ticker's drop counter
-    /// says events were lost. Every desired route re-applies through
-    /// [`KernelMirror::apply`] (the installs are replace-shaped, so a
+    /// bus drops an event when the mirror's queue is full; a full
+    /// table can converge faster than the mirror's per-event netlink
+    /// I/O, and the dropped installs and withdrawals leave the FIB
+    /// diverged from the RIB. BIRD's krt reconciles periodically; lr
+    /// runs the diff on demand, when the ticker's drop counter says
+    /// events were lost. Every desired route re-applies through
+    /// [`KernelMirror::apply`]: the installs are replace-shaped, so a
     /// row that already matches is a no-op and a stale next hop is
-    /// repaired), then a prefix the mirror still holds that the
-    /// Loc-RIB no longer does withdraws through the same arm - the
-    /// kernel-owned connected rows and the export filter keep their
-    /// guards, and a route whose next hop is still unresolved parks
-    /// in `pending` like a fresh install would.
+    /// repaired. Then a prefix the mirror still holds that the Loc-RIB
+    /// no longer does withdraws through the same arm. The kernel-owned
+    /// connected rows and the export filter keep their guards, and a
+    /// route whose next hop is still unresolved parks in `pending`
+    /// like a fresh install would.
     pub(crate) fn reconcile(&mut self, rib: &lr_rib::LocRib) {
         if self.ip_table.is_none() {
             return; // install_kernel off: the FIB half is inert
@@ -934,8 +934,8 @@ impl KernelMirror {
             .iter_best()
             // Connected routes are the kernel's own rows - the install
             // arm skips them and the withdraw arm must not see them as
-            // live (a learned path a connected row replaced owes the
-            // plain delete, guarded by the kernel scan).
+            // live. A learned path a connected row replaced owes the
+            // plain delete, guarded by the kernel scan.
             .filter(|r| r.protocol != lr_core::rib::Protocol::Connected)
             .collect();
         for route in &desired {

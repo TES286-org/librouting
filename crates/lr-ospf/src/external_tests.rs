@@ -7,10 +7,10 @@ fn net(a: u32, len: u8) -> Prefix {
     Prefix::new_v4(a.to_be_bytes(), len)
 }
 
-/// The section A.4.2 E-bit word a conformant ASBR's Router-LSA carries
-/// (`RouterLsaFlags { asbr: true, .. }`.to_word()): the fixtures model
-/// routers that originate type-5 LSAs, and external-route eligibility
-/// keys on the bit.
+/// The section A.4.2 E-bit word a conformant ASBR's Router-LSA carries,
+/// matching `RouterLsaFlags { asbr: true, .. }.to_word()`. The fixtures
+/// model routers that originate type-5 LSAs, and external-route
+/// eligibility keys on the bit.
 const ASBR_FLAGS: u16 = (crate::origination::RouterLsaFlags::E_BIT as u16) << 8;
 
 #[test]

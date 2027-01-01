@@ -215,11 +215,11 @@ and sustained drops repeat that line at most once every 30 s - the
 drop stays visible to an operator who has not pointed a scraper at
 the metrics endpoint. The same counter rise arms the mirror's
 recovery: a shared flag asks the mirror thread to reconcile once its
-queue drains, re-applying every Loc-RIB best path through the normal
-install arm (replace-shaped, so matching rows are no-ops and stale
-next hops repair) and withdrawing mirror-held prefixes the Loc-RIB
-no longer carries - BIRD's krt resync, run on demand instead of on a
-timer.
+queue drains. It re-applies every Loc-RIB best path through the
+normal install arm, which is replace-shaped so matching rows are
+no-ops and stale next hops repair, and withdraws mirror-held prefixes
+the Loc-RIB no longer carries - BIRD's krt resync, run on demand
+instead of on a timer.
 
 ## The management listeners
 

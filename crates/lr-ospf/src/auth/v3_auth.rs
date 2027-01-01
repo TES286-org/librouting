@@ -10,9 +10,9 @@
 //!
 //! ```text
 //!  OSPFv3 header (16 bytes, RFC 5340 section A.3.1)
-//!    byte 14 carries the Instance ID - the v3 header has no
-//!    authentication fields of its own (that is the gap RFC 7166
-//!    fills with the trailer below)
+//!    byte 14 carries the Instance ID; the v3 header has no
+//!    authentication fields of its own, and RFC 7166 fills that
+//!    gap with the trailer below
 //!  OSPFv3 body
 //!  [optional LLS data block]
 //!  Authentication trailer (16-octet fixed header + digest):

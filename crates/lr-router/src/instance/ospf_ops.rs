@@ -1427,9 +1427,10 @@ impl DefaultRouter {
         spf_results: &BTreeMap<u32, spf::SpfResultV3>,
     ) -> bool {
         // The v3 form of the E-bit derivation: the Router-LSA's leading
-        // flags byte (RFC 5340 section A.4.3; the RFC 8362 E-Router-LSA
-        // keeps it, section 4.1) - see ospf_summarize_asbrs for the
-        // reference behaviour. The set is the union over the v3 areas.
+        // flags byte carries it per RFC 5340 section A.4.3, and the
+        // RFC 8362 E-Router-LSA keeps it per section 4.1 - see
+        // ospf_summarize_asbrs for the reference behaviour. The set is
+        // the union over the v3 areas.
         let asbrs: BTreeSet<u32> = self
             .ospf_areas
             .values()
@@ -1805,9 +1806,9 @@ impl DefaultRouter {
         // type-5 origination. A router that originates type-5s without
         // the bit is announcing it is not an ASBR: no type-4, and the
         // receiving side's section 16.4 gate (external_routes_mode)
-        // drops its externals. The E-bit is per-area (a stub-attached
-        // ASBR clears it there), so the set is the union over the
-        // v2 areas.
+        // drops its externals. The E-bit is per-area, since a
+        // stub-attached ASBR clears it there, so the set is the union
+        // over the v2 areas.
         let asbrs: BTreeSet<u32> = self
             .ospf_areas
             .values()

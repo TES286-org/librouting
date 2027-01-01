@@ -5640,8 +5640,8 @@ fn finalize_warns_when_default_ipv4_is_off_and_no_surface_lists_it() {
 // Unknown-key suggestions
 
 /// The near-miss tier: one edited character inside the right section
-/// prefix suggests the key it was meant to be, in both warn-only
-/// schemas (root and peer).
+/// prefix suggests the key it was meant to be in both the root and
+/// peer warn-only schemas.
 #[test]
 fn unknown_key_warning_suggests_the_closest_key() {
     let mut cfg = DaemonConfig::with_defaults();
@@ -5717,12 +5717,12 @@ fn did_you_mean_tiers() {
 
 /// The suggestion inventories must cover every key the dispatch
 /// accepts and name no key it does not: a match arm added without its
-/// inventory entry (or the reverse) fails here, so the suggestions
-/// cannot silently go stale. The extraction mirrors the shape of the
-/// two dispatches - arm-position string literals between the match
-/// head and the `_ =>` fallthrough, excluding the boolean and
-/// enumeration value words that appear in the arms' validation
-/// sub-matches.
+/// inventory entry, or an inventory entry without its arm, fails
+/// here, so the suggestions cannot silently go stale. The extraction
+/// mirrors the shape of the two dispatches - arm-position string
+/// literals between the match head and the `_ =>` fallthrough,
+/// excluding the boolean and enumeration value words that appear in
+/// the arms' validation sub-matches.
 #[test]
 fn suggestion_inventories_cover_every_dispatch_arm() {
     let src = include_str!("daemon_config.rs");

@@ -543,9 +543,9 @@ fn router_next_hop(spf_result: &SpfResult, router: u32) -> Option<IpAddr> {
 /// section A.4.2 E bit. External-route eligibility keys on it: a type-5
 /// LSA whose advertising router's Router-LSA lacks the bit computes to
 /// nothing, because the router is announcing that it is not an ASBR.
-/// BIRD's `ospf_ext_spf` skips an ASBR entry without `ORTA_ASBR` (only
-/// E/B-flagged routers enter the per-area router table at all,
-/// `spfa_process_rt`); FRR's `ospf_ase_calculate_route` logs
+/// BIRD's `ospf_ext_spf` skips an ASBR entry without `ORTA_ASBR`; only
+/// E/B-flagged routers enter the per-area router table through
+/// `spfa_process_rt`. FRR's `ospf_ase_calculate_route` logs
 /// "Originating router is not an ASBR" and returns. A Router-LSA that
 /// is absent or undecodable does not claim the status.
 fn router_lsa_marks_asbr(lsdb: &Lsdb, router: u32) -> bool {
@@ -574,12 +574,12 @@ use crate::lsa::{LS_TYPE_E_AS_EXTERNAL, LS_TYPE_E_INTER_ROUTER, LS_TYPE_E_ROUTER
 use crate::spf::{SpfResultV3, V3VertexId};
 
 /// The v3 form of [`router_lsa_marks_asbr`]: the Router-LSA's leading
-/// flags byte carries the E bit (RFC 5340 section A.4.3; the
-/// RFC 8362 E-Router-LSA keeps the same leading byte, section 4.1).
+/// flags byte carries the E bit per RFC 5340 section A.4.3, and the
+/// RFC 8362 E-Router-LSA keeps the same leading byte per section 4.1.
 /// Either LSA form claims the status - a migration-period network can
-/// carry both. A router may fragment its Router-LSAs (section 4.4.2:
-/// several Link State IDs merge into one vertex), so every fragment
-/// is consulted - the bit on any fragment claims the status, the same
+/// carry both. A router may fragment its Router-LSAs: section 4.4.2
+/// merges several Link State IDs into one vertex, so every fragment is
+/// consulted. The bit on any fragment claims the status, the same
 /// per-LSA read BIRD's `spfa_process_rt` does.
 fn router_lsa_marks_asbr_v3(lsdb: &Lsdb, router: u32) -> bool {
     lsdb.iter().any(|(key, entry)| {

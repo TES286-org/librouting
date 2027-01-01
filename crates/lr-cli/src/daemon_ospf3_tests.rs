@@ -1560,13 +1560,12 @@ fn reload_plan_v3_restarts_an_instance_id_change() {
 }
 
 // ---------------------------------------------------------------------
-// ASBR transition latching - pump_reoriginate's E-bit arm. The v2
-// daemon re-originates every area's Router-LSA when the router's AS
-// boundary status flips (RFC 2328 A.4.2); the v3 daemon missed the
-// mirror, so the first redistribution waited out the 1800 s refresh
-// before the Router-LSA carried the E bit (RFC 5340 A.4.3 / RFC 8362)
-// - while the type-5 LSAs flooded immediately, receivers gate
-// external-route calculation on that bit (RFC 2328 section 16.4).
+// ASBR transition latching - pump_reoriginate's E-bit arm. The v3
+// daemon mirrors the v2 transition latch (RFC 2328 A.4.2): when the
+// router's AS boundary status flips, every anchored area's Router-LSA
+// re-originates with the E bit (RFC 5340 A.4.3 / RFC 8362) so peers
+// re-evaluate external-route eligibility (RFC 2328 section 16.4)
+// without waiting out the 1800 s refresh.
 
 /// The first redistribution schedules a Router-LSA re-origination for
 /// every anchored area, and the re-origination carries the E bit.

@@ -1103,8 +1103,8 @@ fn parse_route_message(buf: &[u8]) -> Option<KernelRoute> {
     // kernel never emits a family's own address bits as a longer
     // prefix (fib_dump clamps), so anything past 32 / 128 is not a
     // prefix at all: drop the message instead of propagating the
-    // bogus length into a Prefix (whose own `contains` / `network`
-    // would then misbehave downstream).
+    // bogus length into a Prefix, whose `contains` / `network` would
+    // then misbehave downstream.
     match rtm_family {
         f if f == AF_INET && rtm_dst_len > 32 => return None,
         f if f == AF_INET6 && rtm_dst_len > 128 => return None,
@@ -1870,8 +1870,8 @@ mod tests {
 
     /// A route message whose `rtm_dst_len` exceeds the family's
     /// address width is dropped, not decoded into a `Prefix` with an
-    /// out-of-range length (the kernel never emits one; a forged or
-    /// buggy reply can).
+    /// out-of-range length. The kernel never emits one; a forged or
+    /// buggy reply can.
     #[test]
     fn route_message_with_overlong_dst_len_is_dropped() {
         // v4: 33 bits is not an IPv4 prefix.

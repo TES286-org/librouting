@@ -1,16 +1,17 @@
 //! Fuzz target: `OspfCodec::decode_slice` for both OSPF versions.
 //!
 //! OSPF rides multicast and, on broadcast segments, accepts packets
-//! from any router on the segment (RFC 2328 section 5; OSPFv3 adds
-//! no authentication of its own below the IP layer). The codec
-//! receives arbitrary bytes from a possibly-hostile neighbour and
-//! must either return `Ok(Some(packet))`, `Ok(None)` (incomplete
-//! frame) or `Err(ParseError)` - the contract is that **the codec
-//! must never panic on arbitrary input**, a panic here being a
-//! remote denial-of-service vulnerability.
+//! from any router on the segment; RFC 2328 section 5 defines the
+//! packet handling, and OSPFv3 adds no authentication of its own
+//! below the IP layer. The codec receives arbitrary bytes from a
+//! possibly-hostile neighbour and must either return
+//! `Ok(Some(packet))`, `Ok(None)` for an incomplete frame, or
+//! `Err(ParseError)` - the contract is that **the codec must never
+//! panic on arbitrary input**, a panic here being a remote
+//! denial-of-service vulnerability.
 //!
-//! The input's first byte selects the version (`0` -> v2, anything
-//! else -> v3); the rest feeds the codec's streaming decode.
+//! The input's first byte selects the version: `0` feeds v2, anything
+//! else v3. The rest feeds the codec's streaming decode.
 //!
 //! Run locally:
 //!

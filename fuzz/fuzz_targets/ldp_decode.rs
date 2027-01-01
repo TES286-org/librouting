@@ -1,9 +1,9 @@
 //! Fuzz target: `LdpCodec::decode` (RFC 5036 section 3.1 / section 3.2).
 //!
-//! LDP sessions ride TCP port 646 - a listening speaker accepts a
-//! connection from any source that can reach the port (and an
-//! attacker needs no authentication when no MD5 key is configured,
-//! section 2.9.2). The PDU decoder walks version, length, LDP-ID,
+//! LDP sessions ride TCP port 646: a listening speaker accepts a
+//! connection from any source that can reach the port, and RFC 5036
+//! section 2.9.2 requires no authentication when no MD5 key is
+//! configured. The PDU decoder walks version, length, LDP-ID,
 //! message headers and every message's TLV tree; the contract is
 //! that **the codec must never panic on arbitrary input**.
 //!

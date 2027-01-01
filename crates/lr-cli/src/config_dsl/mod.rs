@@ -569,9 +569,8 @@ static {
         // The blackhole keyword is normalised to None at parse time.
         assert_eq!(cfg.static_routes[1].next_hop, None);
     }
-    /// A key set twice inside one block silently overrode the first
-    /// value with no trace - now the warning names both lines while
-    /// the merge semantics stay (the later value still wins).
+    /// A key set twice inside one block warns with both lines while
+    /// the later value still wins.
     #[test]
     fn duplicate_key_in_one_block_warns() {
         let cfg = parse("bgp {\n  hold_time 60s;\n  hold_time 90s;\n}\n").unwrap();
@@ -586,9 +585,8 @@ static {
     }
 
     /// Repeated single-table blocks merge, so the same key set in two
-    /// `bgp { ... }` blocks is just as silent as a same-block
-    /// duplicate - the copy-paste-edit mistake the warning exists
-    /// for. Distinct keys across the blocks must stay silent.
+    /// `bgp { ... }` blocks warns like a same-block duplicate.
+    /// Distinct keys across the blocks stay silent.
     #[test]
     fn duplicate_key_across_repeated_blocks_warns() {
         let cfg = parse("bgp { hold_time 60s; }\nbgp { hold_time 90s; peer_as 65000; }\n").unwrap();

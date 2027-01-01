@@ -164,8 +164,8 @@ grep -qEv "records=0" "$OUT/mrt.api"
 
 echo "== verifying the graceful exit sends the Termination =="
 # RFC 7854 section 4.5: the sender's close is preceded by the
-# Termination message. SIGTERM drives A's exit path (sessions closed
-# with a NOTIFICATION, the BMP queue drained, then the Termination).
+# Termination message. SIGTERM drives A's exit path: sessions close
+# with a NOTIFICATION, the BMP queue drains, then the Termination.
 kill "$A_PID"
 wait_log "$OUT/collector.log" "station terminating" 15 || {
     echo "FAIL: no Termination observed on A's graceful exit"

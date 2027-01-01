@@ -579,12 +579,13 @@ The kernel-mirror thread's event queue filled: the Loc-RIB converged
 faster than the mirror's per-event kernel I/O could drain, most often
 during a full-table reconvergence. The dropped installs and
 withdrawals would leave the kernel FIB diverged from the RIB, so the
-daemon does not just log - the same counter rise asks the mirror for a
-full reconciliation, which re-applies every best path (a row that
-already matches is a no-op) and withdraws what the Loc-RIB no longer
-holds. Expect one `mirror: event bus drops detected - reconciling the
-kernel FIB against the Loc-RIB` line under `osroute` and a burst of
-debug-level installs. The warning repeats at most once every 30 s while
+daemon does not just log: the same counter rise asks the mirror for a
+full reconciliation. That pass re-applies every best path, a no-op
+where the kernel row already matches, and withdraws what the Loc-RIB
+no longer holds. Expect one
+`mirror: event bus drops detected - reconciling the kernel FIB
+against the Loc-RIB` line under `osroute` and a burst of debug-level
+installs. The warning repeats at most once every 30 s while
 drops continue; `lr_event_bus_dropped_total` on `/metrics` carries the
 cumulative count. Frequent reconciliations mean the mirror cannot keep
 up with the churn - filter exports, raise the table's capacity

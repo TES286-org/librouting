@@ -35,7 +35,7 @@ The targets are:
 - `babel_decode` (`BabelCodec::decode_slice` / `decode_datagram`) -
   the RFC 8966 frame header and TLV walk.
 - `ldp_decode` (`LdpCodec::decode`) - RFC 5036 PDU, message and TLV
-  framing (the TCP 646 exposure).
+  framing on TCP 646.
 - `bmp_decode` (`BmpCodec::decode_slice` / `next_message`) - the
   RFC 7854 collector-side header and body walk, including the
   unknown-message-type skip.

@@ -310,13 +310,13 @@ pub(super) struct Parser<'a> {
     /// DSL block-name stack, parallel to `sections`; the back is the
     /// parent a nested block resolves against.
     parents: Vec<String>,
-    /// (file, scope, key) -> line of the first `key value;` statement
+    /// `(file, scope, key)` -> line of the first `key value;` statement
     /// that set it, for the duplicate-key warning. Single-table
-    /// sections share one scope across repeated blocks (they merge -
-    /// a re-set silently overrides); array-table entries get a
-    /// `path#N` scope so two peers setting the same key are not
-    /// duplicates. Scoped per file so a snippet that deliberately
-    /// overrides its includer's value through `include` stays silent.
+    /// sections share one scope across repeated blocks, which merge;
+    /// array-table entries get a `path#N` scope so two peers setting
+    /// the same key are not duplicates. Scoped per file so a snippet
+    /// that deliberately overrides its includer's value through
+    /// `include` stays silent.
     seen_keys: std::collections::BTreeMap<(usize, String, String), usize>,
     /// Open count per array-table section path: `peer#1`, `peer#2`.
     array_instances: std::collections::BTreeMap<String, usize>,
@@ -940,8 +940,8 @@ impl<'a> Parser<'a> {
         self.bump();
         let section = self.sections.last().cloned().unwrap_or_default();
         // The duplicate-key warning fires before the dispatch: a
-        // re-set is not an error (the merge is documented TOML
-        // array-table parity) but it silently overrides, and the
+        // re-set is not an error because the merge has TOML
+        // array-table parity, but the warning names both lines. The
         // first-set line is only reachable while this pass runs.
         self.warn_if_duplicate(&section, key, stmt_line);
         let lowered = match value {
@@ -956,11 +956,10 @@ impl<'a> Parser<'a> {
 
     /// Warn when `(section, key)` was already set: single-table
     /// sections merge across repeated blocks, so a second statement
-    /// for the same key overrides the first without a trace - the
-    /// warning names both lines. Array-table entries scope per
-    /// instance (`peer#2`), and the identity sugar (`peer "p1"`)
-    /// bypasses this entirely: it does not flow through
-    /// [`Parser::parse_key_stmt`].
+    /// for the same key overrides the first and the warning names both
+    /// lines. Array-table entries scope per instance, `peer#2`, and
+    /// the identity sugar `peer "p1"` bypasses this check because it
+    /// does not flow through [`Parser::parse_key_stmt`].
     fn warn_if_duplicate(&mut self, section: &str, key: &str, line: usize) {
         let scope = match self.array_instances.get(section) {
             Some(&n) => format!("{section}#{n}"),

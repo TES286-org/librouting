@@ -795,32 +795,33 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 ### Fixed
 
 - **Config typos point at the key they meant, and a re-set key stops
-  being silent.** The warn-only unknown-key surfaces (root, `[bgp]`,
-  `[[peer]]` - the documented forward-compat tolerance) now append
-  the closest accepted key when one is close enough to guess, so
-  `bgp.maximum_paths` warns `did you mean 'bgp.max_prefixes'?` and a
-  one-letter typo names its target; the suggestion ranks by shared
-  prefix before edit distance so a wrong suffix stays inside its key
-  family. And the `.lr` DSL warns when a key is set twice - in one
-  block or across repeated blocks, where the merge silently kept the
-  later value - naming both lines; array-table entries stay separate
-  key spaces and a snippet overriding its includer through `include`
-  stays silent. Both inventories are kept in lockstep with the
-  dispatch arms by a source-extracting test.
+  being silent.** The warn-only unknown-key surfaces in the root,
+  `[bgp]` and `[[peer]]` schemas, the documented forward-compat
+  tolerance, now append the closest accepted key when one is close
+  enough to guess, so `bgp.maximum_paths` warns `did you mean
+  'bgp.max_prefixes'?` and a one-letter typo names its target; the
+  suggestion ranks by shared prefix before edit distance so a wrong
+  suffix stays inside its key family. And the `.lr` DSL warns when a
+  key is set twice - in one block or across repeated blocks, where the
+  merge silently kept the later value - naming both lines; array-table
+  entries stay separate key spaces and a snippet overriding its
+  includer through `include` stays silent. The root and peer
+  suggestion inventories are kept in lockstep with the dispatch arms
+  by a source-extracting test.
 - **The kernel FIB mirror reconciles after event-bus drops.** A full
-  subscriber's queue drops events by design (the publisher is never
-  blocked), but the kernel mirror is the daemon's one subscriber and
-  the dropped installs and withdrawals left the FIB diverged from the
+  subscriber's queue drops events by design; the publisher is never
+  blocked. The kernel mirror is the daemon's one subscriber, and the
+  dropped installs and withdrawals left the FIB diverged from the
   Loc-RIB until the next change for each affected prefix landed - a
   silent blackhole window during a full-table reconvergence. A rise in
   the bus's drop counter now asks the mirror for a full
   reconciliation: every Loc-RIB best path re-applies through the
-  normal install arm (replace-shaped, so a matching row is a no-op and
-  a stale next hop repairs) and a mirror-held prefix the Loc-RIB no
-  longer carries withdraws through the normal arm, keeping the
-  kernel-owned connected rows and the export filter's guards. BIRD's
-  krt resync, run on demand instead of on a timer. The warning line
-  and `lr_event_bus_dropped_total` stay as the operator's view.
+  normal install arm, which is replace-shaped so a matching row is a
+  no-op and a stale next hop repairs, and a mirror-held prefix the
+  Loc-RIB no longer carries withdraws through the normal arm, keeping
+  the kernel-owned connected rows and the export filter's guards.
+  BIRD's krt resync, run on demand instead of on a timer. The warning
+  line and `lr_event_bus_dropped_total` stay as the operator's view.
 - **OSPF externals gate on the ASBR's E bit.** A type-5 LSA whose
   advertising router's Router-LSA carries no E bit no longer installs,
   and no type-4 ASBR summary describes such a router - both derive
@@ -870,17 +871,16 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   OPEN PDUs - a collector parses the bytes the session actually
   exchanged.
 - **The BMP Peer Down message reports why the session died.** The
-  reason byte was always 1 or 2 with the zero event code: the local
+  reason byte was always 2 with the zero event code: the local
   NOTIFICATION detection scanned a `BgpAction::Send` variant the FSM
-  never emits, and a feed-driven session death (a NOTIFICATION from
-  the peer - the most common teardown) emitted no Peer Down at all,
-  leaving a phantom peer on the station. The message now walks the
-  RFC 7854 section 4.9 ladder: the sent NOTIFICATION PDU (reason 1),
-  the received NOTIFICATION PDU (reason 3), a remote-classified
-  transport close - the peer's FIN, a transport failure, a BFD-declared
-  unreachable peer, via `DefaultRouter::close_session_remote`
-  (reason 4) - and a local close without a notification (reason 2,
-  event code 0, 0).
+  never emits, and a feed-driven session death from a peer NOTIFICATION
+  emitted no Peer Down at all, leaving a phantom peer on the station.
+  The message now walks the RFC 7854 section 4.9 ladder: the sent
+  NOTIFICATION PDU (reason 1), the received NOTIFICATION PDU (reason
+  3), a remote-classified transport close - the peer's FIN, a
+  transport failure, a BFD-declared unreachable peer, via
+  `DefaultRouter::close_session_remote` (reason 4) - and a local close
+  without a notification (reason 2, event code 0, 0).
 - **The bindings return the C ABI's sentinel answers instead of
   raising on them.** The generated Go and Python wrappers turned every
   negative `int32` into an error, so an ordering comparator's -1

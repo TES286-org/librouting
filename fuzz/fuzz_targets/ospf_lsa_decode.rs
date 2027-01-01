@@ -9,8 +9,8 @@
 //! decoders directly so the corpus reaches every LSA type without
 //! needing a well-formed packet envelope around each mutation.
 //!
-//! The input's first byte selects the decoder (modulo the dispatch
-//! count); the rest is the body.
+//! The input's first byte selects the decoder modulo the dispatch
+//! count; the rest is the body.
 //!
 //! Run locally:
 //!
@@ -28,8 +28,8 @@ fuzz_target!(|data: &[u8]| {
         Some((b, rest)) => (*b as usize, rest),
         None => return,
     };
-    // Every arm is a public `&[u8] -> Option<_>` LSA body decoder;
-    // the results are discarded - the contract is no panic.
+    // Every arm is a public `&[u8] -> Option<_>` LSA body decoder.
+    // The results are discarded - the contract is no panic.
     match which % 17 {
         0 => {
             let _ = lsa::decode_summary_lsa_body(body);
