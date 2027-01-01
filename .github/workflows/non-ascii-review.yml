@@ -1,0 +1,51 @@
+name: Non-ASCII review
+
+# Advisory review comment for pull requests that add non-ASCII text.
+#
+# CONTRIBUTING.md and docs/STYLE.md require ASCII-only text: use `->`,
+# `--`, `...` and straight quotes. This workflow checks the added lines
+# of every pull request diff and maintains one sticky comment naming
+# the offending file and line. It is a reminder for the author and
+# reviewers, NOT a merge gate: the job succeeds even when findings
+# exist, and a reviewer may approve a literal non-ASCII character when
+# the change genuinely needs one.
+#
+# The workflow uses `pull_request_target` so a pull request from a fork
+# receives a token with permission to comment. It checks out the base
+# branch (the trusted workflow and helper), never the pull request
+# head, and reads the diff through the REST API; no code from the pull
+# request runs.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: non-ascii-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  non-ascii-review:
+    name: Non-ASCII added lines (advisory)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - name: Set up Python (review helper)
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Check added lines and update the advisory comment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: python3 scripts/non_ascii_review.py

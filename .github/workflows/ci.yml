@@ -86,6 +86,13 @@ jobs:
       - name: CI wiring lint
         timeout-minutes: 2
         run: tests/lint_ci_wiring.sh
+      # The advisory non-ASCII pull request reviewer
+      # (scripts/non_ascii_review.py) parses GitHub's per-file patches
+      # and maintains a sticky comment. These tests pin the patch
+      # parser, ASCII escaping and comment lifecycle without network.
+      - name: Non-ASCII review helper tests
+        timeout-minutes: 2
+        run: python3 scripts/non_ascii_review_test.py
       - name: Benchmark report, sampler and soft-reload tests
         timeout-minutes: 2
         run: python3 -m unittest discover -s tests/bench

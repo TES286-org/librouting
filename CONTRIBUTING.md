@@ -70,6 +70,22 @@ Recognised scopes: a crate name without the `lr-` prefix (`bgp`, `ospf`,
 `damping`, `osroute`, `mpls`, `srv6`, `ffi`, `cli`, `tests`), or
 `bindings`, `docs`, `ci`, `release`, `deps`.
 
+## Text is ASCII-only
+
+Use plain ASCII in every text file: source, comments, tests,
+documentation, configuration, commit messages and pull request text.
+Write `->`, `--`, `...`, `<=` and straight quotes instead of
+typographic arrows, dashes and curly quotes. A test that exercises
+non-ASCII input spells the character with an escape (`\u{...}` in
+Rust, `\uXXXX` in Python or Go) instead of a literal glyph; binary
+fixtures are exempt.
+
+A pull request that adds a line containing non-ASCII characters gets
+an advisory review comment naming the file, line and escaped text.
+The comment is a reminder for the author and reviewers, not an
+automatic rejection: when a change genuinely needs a literal non-ASCII
+character, the reviewer can approve it with that justification.
+
 ## Changelog
 
 A user-visible change adds one bullet under `Unreleased` in
@@ -100,6 +116,8 @@ its own paragraph belongs in the commit body, not in the changelog.
       (`cbindgen` runs from `crates/lr-ffi/build.rs`) and syncing the Go,
       Python and C++ bindings.
 - [ ] Commit messages follow the format above.
+- [ ] Added text is ASCII-only (see
+      [Text is ASCII-only](#text-is-ascii-only)).
 - [ ] A user-visible change carries its one-bullet changelog entry
       (see [Changelog](#changelog)).
 - [ ] No `println!` or `dbg!` in committed code - use `tracing`.

@@ -63,7 +63,9 @@ changelog are the record.
 
 ## 4. Layout
 
-The lint enforces these; they are not suggestions.
+The lint enforces these rules; they are not suggestions. The
+ASCII-only rule is reported by an advisory review comment rather than
+enforced by `tests/lint_docs.sh`.
 
 - **Wrap prose at 80 columns.** Not 79, not "around 80". A line whose
   overflow is one unbreakable token is allowed, and so are fenced code,
@@ -75,6 +77,14 @@ The lint enforces these; they are not suggestions.
   structure.
 - **No tabs. No trailing whitespace.** Indent nested lists with two
   spaces, matching the surrounding file.
+- **ASCII only.** Use plain ASCII in source, comments, documents and
+  commit text: `->`, `--`, `...` and straight quotes, not typographic
+  arrows, dashes or curly quotes. The repository bans non-ASCII
+  characters in text files. A pull request that adds one gets an
+  advisory review comment naming the file and line; the comment is a
+  reminder for the author and reviewers, not an automatic rejection.
+  A test that needs a non-ASCII character writes it as an escape;
+  binary fixtures are exempt.
 - **A table cell holds a few words.** If a cell needs a paragraph, the
   content wants a list or its own section. Tables wider than the 80-column
   budget are a sign of that.

@@ -124,6 +124,10 @@ These are the ones an agent gets wrong most often. The full list is in
   (<https://gitlab.nic.cz/labs/bird.git>), the FRR source
   (<https://github.com/FRRouting/frr.git>), the Linux kernel source.
 - **English only**, in code, comments, documents and commit messages.
+- **ASCII only**, in code, comments, documents, commit messages and
+  pull request text. Use `->`, `--`, `...` and straight quotes; spell
+  test glyphs as escapes (`\u{...}`). A PR that adds a non-ASCII line
+  gets an advisory review comment, not a failed check.
 - **No `println!` or `dbg!`** in committed code - use `tracing`.
 - **When a location has several valid implementations, choose the
   fastest.** The filter DSL bytecode VM, RIB selection and the codec
