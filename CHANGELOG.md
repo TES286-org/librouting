@@ -18,19 +18,19 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 ### Added
 
 - **A runner-relative regression gate on the nightly bench.** The
-  `bench-real-data` leg had correctness and convergence gates only
-  - the RSS and throughput numbers were artifacts a human had to
-  read, so a memory or CPU regression was not machine-visible.
+  `bench-real-data` leg had correctness and convergence gates only,
+  so the RSS and throughput numbers stayed artifacts a human had to
+  read and a memory or CPU regression was not machine-visible.
   `tests/bench/regression_gate.py` compares lr against BIRD on the
-  same run (same runner, same table, same minute, so host
-  generations do not matter): convergence time and peak/settled
-  RSS stay within a ceiling with an order of magnitude of headroom,
-  the settled route count must equal BIRD's, and the inbound soft
-  reload's RSS peak stays within a multiple of lr's own settled
-  size. A breach names the ratio, the ceiling and both sides, fails
-  the leg, and lands in the artifact next to the series files; a
-  run without a BIRD reference reports the skip and stays green.
-  The unit tests cover each gate's pass, breach and skip paths.
+  same run: same runner, same table, same minute, so host generations
+  do not matter. Convergence time and peak/settled RSS stay within a
+  ceiling with an order of magnitude of headroom, the settled route
+  count must equal BIRD's, and the inbound soft reload's RSS peak
+  stays within a multiple of lr's own settled size. A breach names
+  the ratio, the ceiling and both sides, fails the leg, and lands in
+  the artifact next to the series files; a run without a BIRD
+  reference reports the skip and stays green. The unit tests cover
+  each gate's pass, breach and skip paths.
 - **Fuzz targets for every wire codec.** The OSPF v2/v3 packet
   codec, the OSPF LSA body decoders (fixed-format, SR, SRv6,
   Extended-LSA, Grace), the Babel TLV codec, the LDP PDU codec, the
@@ -84,7 +84,7 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   `--ospf-spf-*`, FRR's 0 / 50 / 5000 ms defaults) or
   `DefaultRouter::set_ospf_spf_throttle_ms`; the library default stays off, a
   SIGHUP re-arms in place, and `lrctl status` answers the armed triple.
-- **FRR peer-group conversion.** `lr translate frr` maps
+- **FRR peer-group conversion.** `lr-daemon translate frr` maps
   `neighbor <pg> peer-group` onto a `peer-template` block and the member line
   onto the member's `extends` key, so group-level settings survive conversion
   instead of materialising a stub peer that drops at the remote-as pass.
@@ -414,29 +414,29 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 ### Changed
 
 - **Housekeeping batch.** `TimerQueue::cancel` rebuilds the queue with
-  a linear heapify (`BinaryHeap::from(Vec)` is documented O(n)) where
-  the push-based collect paid n O(log n) insertions - cancel is hot on
-  the session queues, every BFD state change re-cancels the detect
-  timer. The never-referenced `parse_as_path_2` helper and the
-  never-referenced `DefaultRouter::rib_mux` field (the `RibMux` API
-  itself stays, the FFI owns it) are gone. The translate entry point
-  is named after the binary that dispatches it everywhere it is
-  documented (`lr-daemon translate`, including the converter's
-  output banner and the regenerated golden corpus). The nightly
-  bench-smoke comment counts the real twelve criterion harnesses
-  across seven crates. RELEASE-PLAN section 4.1 now records the 2.0
-  corrective window - which CI gates run advisory while the 1.x line
-  accumulates the debt and when they return to blocking. The
-  multiple-RIB / VRF gap is now an explicit post-2.0 ROADMAP entry
-  (previously undocumented), with COMPAT.md pointing at it.
+  a linear heapify, `BinaryHeap::from(Vec)`, where the push-based
+  collect paid n O(log n) insertions; cancel is hot on the session
+  queues because every BFD state change re-cancels the detect timer.
+  BREAKING (Rust, 2.0-window debt): the unreferenced public
+  `lr_policy::as_path_filter::parse_as_path_2` helper is removed, as is
+  the private `DefaultRouter::rib_mux` field; the `RibMux` API stays
+  with the FFI. The translate entry point is named after the binary
+  that dispatches it (`lr-daemon translate`), including the converter's
+  output banner and the regenerated golden corpus. The nightly
+  bench-smoke comment counts the twelve criterion harnesses across
+  seven crates. RELEASE-PLAN section 4.1 records the 2.0 corrective
+  window: which CI gates run advisory while the 1.x line accumulates
+  the debt and when they return to blocking. The multiple-RIB / VRF
+  gap has an explicit post-2.0 ROADMAP entry with COMPAT.md pointing
+  at it.
 - **`daemon_ospf3` is `daemon_ospfv3`.** The OSPFv3 daemon-mode
   module was the one place that spelled the protocol "ospf3" while
   everything else - `SessionConfig::ospfv3`, `Protocol::Ospfv3`,
   the docs - writes OSPFv3. The file, its test module and every
   reference use the `daemon_ospfv3` name now; the operator-facing
-  engine label (`--protocol` combinations' `ospf3`, the log line
-  prefixes) is unchanged - that surface is configuration, not a
-  module name.
+  engine label stays `ospf3` in the `--protocol` combinations, the log
+  line prefixes and the reload report, because that surface is
+  configuration rather than a module name.
 - **The RFC 2328 section 13.1 LSA comparison carries every rule, and a dead
   neighbour's crypto-auth record resets.** Which of two instances of
   an LSA is more recent is decided by the full section 13.1 order - sequence
@@ -460,7 +460,7 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   entry can be reworded without re-counting spaces. A colour variant
   (bold headings, grey labels) turns on when the destination is a
   terminal that advertises colour support; `NO_COLOR` opts out and the
-  runtime API's wire replies stay plain. Riding along: `lr translate`
+  runtime API's wire replies stay plain. Riding along: `lr-daemon translate`
   usage hints name the binary that actually dispatches the subcommand
   (`lr-daemon translate ...`), the daemon's `help` reply renders the same
   command table on the Unix socket and the Windows named pipe from one
@@ -851,8 +851,8 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   RxmtInterval, by which time the window has passed. lr installed
   every more-recent instance unconditionally, so a flapping or
   misbehaving originator could drive install, flood and SPF on every
-  arrival. The gate lives in the exchange driver's `on_ls_update`
-  (the v2 and v3 receive paths share it), consults the area LSDB the
+  arrival. The gate lives in the exchange driver's `on_ls_update`,
+  shared by the v2 and v3 receive paths, consults the area LSDB the
   caller passes, and discards an in-window instance without acking,
   request-queue credit or flood - the BIRD section 13 (5a) and FRR
   `ospf_flood` `min_ls_arrival` shapes. `Lsdb::install` itself stays
@@ -874,20 +874,20 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   alone while the AS number itself could not be read back from the
   value, and a test pinned the behaviour as intentional.
 - **The BGP encoder family returns the documented error codes.** The
-  five `lr_bgp_encode_*` entry points in the codec layer
-  (`lr_bgp_encode_keepalive` / `_open` / `_notification` /
-  `_update_withdraw_v4` / `_update_announce_v4`) answered -2 when the
-  message failed to encode and -3 for a rejected parameter - codes the
-  error table reserves for `LR_ERR_INVALID_HANDLE` (a wrong-variant
-  message handle) and `LR_ERR_BAD_UTF8`. An encode failure now answers
-  `LR_ERR_CODEC` (-5) and a rejected parameter `LR_ERR_OTHER` (-6),
-  the same table the decode entry points already return; the
-  last-error string naming the rejected value is unchanged. The
-  header now documents the per-function code table.
+  five `lr_bgp_encode_*` entry points in the codec layer -
+  `lr_bgp_encode_keepalive`, `_open`, `_notification`,
+  `_update_withdraw_v4` and `_update_announce_v4` - answered -2 when
+  the message failed to encode and -3 for a rejected parameter, codes
+  the error table reserves for `LR_ERR_INVALID_HANDLE` and
+  `LR_ERR_BAD_UTF8`. An encode failure now answers `LR_ERR_CODEC`
+  (-5) and a rejected parameter `LR_ERR_OTHER` (-6), the same table
+  the decode entry points already return; the last-error string
+  naming the rejected value is unchanged. The header now documents
+  the per-function code table.
 - **`lr_bgp_message_new_open`'s header contract states the failure
-  shape it can return.** The doc comment (rendered into
-  `include/lr_ffi.h`) claimed an illegal hold time is rejected with
-  `LR_ERR_OTHER` (-6) - a code a handle-returning constructor has no
+  shape it can return.** The doc comment rendered into
+  `include/lr_ffi.h` claimed an illegal hold time is rejected with
+  `LR_ERR_OTHER` (-6), a code a handle-returning constructor has no
   way to hand back. The comment now documents the real contract: a
   hold time of 1-2 seconds, or an AS above 65535 with `as4` unset, is
   rejected with NULL and a last-error string naming the rejected
@@ -896,18 +896,18 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
   answers the count it wrote.** The enumeration wrote route-map names
   into the caller's byte buffer but answered the total number of names
   when the bytes ran out mid-list, so the unwritten `out_offsets` /
-  `out_lens` slots held whatever the caller's allocator left there -
+  `out_lens` slots held whatever the caller's allocator left there,
   and the documented "return greater than cap" too-small signal could
-  never fire, because a name count never exceeds a byte count under
-  the documented `count * 64` sizing. The function now writes whole
+  never fire because a name count never exceeds a byte count under the
+  documented `count * 64` sizing. The function now writes whole
   NUL-terminated names while they fit, touches only the entries the
   return value counts, and answers the number written; a NULL buffer
-  or zero capacity answers the total (the sizing half of the
-  two-call pattern; `lr_resolver_route_map_count` answers the same).
-  The 64-byte-per-name bound the sizing recipe relied on is enforced
-  in code (`LR_ROUTE_MAP_NAME_MAX`, a longer name truncates to 63
-  bytes plus the NUL, the fixed-budget text contract `lr_event_t`
-  uses), so `count * 64` bytes always hold every registered name.
+  or zero capacity answers the total, the sizing half of the two-call
+  pattern, and `lr_resolver_route_map_count` answers the same. The
+  64-byte-per-name bound the sizing recipe relied on is enforced in
+  code as `LR_ROUTE_MAP_NAME_MAX`; a longer name truncates to 63 bytes
+  plus the NUL, the fixed-budget text contract `lr_event_t` uses, so
+  `count * 64` bytes always hold every registered name.
 - **Config typos point at the key they meant, and a re-set key stops
   being silent.** The warn-only unknown-key surfaces in the root,
   `[bgp]` and `[[peer]]` schemas, the documented forward-compat

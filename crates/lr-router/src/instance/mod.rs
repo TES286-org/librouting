@@ -3438,12 +3438,9 @@ impl DefaultRouter {
         // identifier spaces must never overlap. They also stay below
         // 2^24: `encode_timer` packs the handle into the high 24 bits
         // of a u32 TimerId, and a wider handle would route timer
-        // expiries to a foreign session. The budget is enforced on the
-        // allocation itself, not by a debug_assert: a release build
-        // that crossed the line would hand out a wrapped handle
-        // routing timer expiries to a foreign session, and the
-        // failure needs 16.7M registrations - a long-running process
-        // with heavy session churn, not a simultaneous peer count.
+        // expiries to a foreign session. A handle past 0x00ff_ffff is
+        // therefore refused with an error naming the budget instead of
+        // being wrapped into another session's timer space.
         if self.next_handle > 0x00ff_ffff {
             return Err(format!(
                 "session handle space exhausted at {} (the 2^24 timer budget); \

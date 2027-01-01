@@ -282,13 +282,9 @@ fn ospf_area_lsa_unknown_area_is_none() {
 fn session_handle_budget_is_enforced_not_wrapped() {
     // The handle allocator packs the handle into the high 24 bits of
     // a u32 TimerId (encode_timer), so a handle past 0x00ff_ffff
-    // would route timer expiries to a foreign session. The budget was
-    // a debug_assert only: a release build handed out a wrapped
-    // handle silently. Reaching the line needs 16.7M registrations -
-    // churn, not a simultaneous peer count - so the allocator now
+    // would route timer expiries to a foreign session. The allocator
     // refuses the registration with an error naming the budget, and
-    // `add_session` surfaces it instead of corrupting the timer
-    // routing.
+    // `add_session` surfaces it instead of wrapping the handle.
     let mut r = DefaultRouter::new();
     r.next_handle = 0x0100_0000; // one past 0x00ff_ffff
     let err = r

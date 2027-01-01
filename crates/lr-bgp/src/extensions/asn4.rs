@@ -85,14 +85,14 @@ pub fn advertised(cfg: &PeerConfig) -> bool {
 ///
 /// The wire path never reaches this helper with a malformed value: the
 /// FSM's OPEN processing refuses the whole OPEN when a Four-Octet-AS
-/// capability carries a value whose length is not 4 (RFC 6793 section 4;
-/// FRR and BIRD both answer Open Message Error subcode 0 for the
-/// shape), so the negotiation below only sees well-formed
-/// capabilities. A direct library caller bypassing the FSM and
-/// passing a malformed capability still negotiates the 4-byte
-/// AS_PATH on the code alone - the peer's advertised AS value is
-/// read separately via [`peer_as4`], which validates the length and
-/// falls back to the OPEN's 2-byte field when the value is malformed.
+/// capability carries a value whose length is not 4. RFC 6793 section 4
+/// defines the four-octet value, and both FRR and BIRD answer Open
+/// Message Error subcode 0 for the shape, so the negotiation below only
+/// sees well-formed capabilities. A direct library caller bypassing the
+/// FSM and passing a malformed capability still negotiates the 4-byte
+/// AS_PATH on the code alone - the peer's advertised AS value is read
+/// separately via [`peer_as4`], which validates the length and falls
+/// back to the OPEN's 2-byte field when the value is malformed.
 pub fn peer_offered_as4(peer_caps: &[Capability]) -> bool {
     peer_caps
         .iter()

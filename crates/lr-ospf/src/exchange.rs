@@ -651,18 +651,16 @@ impl DbExchange {
     /// section 13 step (5)(a) runs next, against the LSDB the caller
     /// passes: a *more recent* instance whose database copy was
     /// installed less than [`MIN_LS_ARRIVAL_MS`] ago is discarded
-    /// without acknowledgment - the sender's retransmit ladder
-    /// re-delivers it after `RxmtInterval`, by which time the
-    /// throttle window has passed, so the instance eventually
-    /// installs instead of racing a flapping originator through
-    /// SPF and re-flood on every arrival (the DoS-resilience the
-    /// constant exists for; BIRD applies the same gate to the
-    /// self-originated takeback path, FRR exempts only a stored
-    /// self-originated initial-sequence instance for quick
-    /// resynchronization - a copy lr cannot hold, its LSDBs start
-    /// empty at boot, so the uniform gate is the BIRD shape). A
-    /// first instance (no stored copy) and a duplicate or older
-    /// instance never touch the throttle.
+    /// without acknowledgment. The sender's retransmit ladder
+    /// re-delivers it after `RxmtInterval`, by which time the throttle
+    /// window has passed, so the instance installs instead of racing a
+    /// flapping originator through SPF and re-flood on every arrival.
+    /// BIRD applies the same gate to the self-originated takeback path;
+    /// FRR exempts only a stored self-originated initial-sequence
+    /// instance for quick resynchronization, a copy lr cannot hold
+    /// because its LSDBs start empty at boot, so the uniform gate is
+    /// the BIRD shape. A first instance with no stored copy and a
+    /// duplicate or older instance never touch the throttle.
     pub fn on_ls_update(
         &mut self,
         lsas: &[Lsa],

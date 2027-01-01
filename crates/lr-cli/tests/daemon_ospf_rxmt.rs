@@ -126,7 +126,7 @@ fn config_check_accepts_ospf_rxmt_interval_key() {
 }
 
 /// `lr-daemon config check` accepts the `retransmit_interval` alias
-/// too - a config that came in through `lr translate frr` (which
+/// too - a config that came in through `lr-daemon translate frr` (which
 /// preserves the FRR `retransmit-interval` keyword as
 /// `retransmit_interval` so the source operator recognises the field
 /// name) must load cleanly.

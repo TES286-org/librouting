@@ -1326,7 +1326,7 @@ fn ospf_rxmt_interval_alias_retransmit_interval_is_accepted() {
     // The TOML parser accepts both `rxmt_interval` (lr's native name)
     // and `retransmit_interval` (FRR's snake-cased `retransmit-interval`
     // key, mirrored for operator familiarity) so a config that came in
-    // through `lr translate frr` keeps the field name the source
+    // through `lr-daemon translate frr` keeps the field name the source
     // operator recognizes.
     let mut cfg = DaemonConfig::with_defaults();
     cfg.router_id = "192.0.2.254".to_string();

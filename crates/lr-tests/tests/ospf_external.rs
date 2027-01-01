@@ -180,7 +180,6 @@ impl Topology {
         t
     }
 
-    /// Pump every wired link to quiescence (bounded).
     /// Advance every router's clock past the MinLSArrival window
     /// (RFC 2328 section 13 step (5)(a)): a re-fed more-recent
     /// instance - a flush, a re-origination - installs instead of
@@ -192,6 +191,7 @@ impl Topology {
         }
     }
 
+    /// Pump every wired link to quiescence (bounded).
     fn pump(&mut self) {
         for _ in 0..16 {
             let x_to_y = self.abr.drain_output(self.abr_bb);

@@ -294,11 +294,11 @@ echo "== comparison report =="
 python3 tests/bench/compare_report.py --reload-dir "$OUT" "${targets[@]}" | tee "$OUT/comparison.txt"
 
 echo "== regression gate =="
-# The runner-relative ceilings (lr against BIRD on the same run, plus
-# the soft-reload peak against lr's own settled RSS) make a
-# memory/convergence regression machine-visible without depending on
-# the runner generation. A breach fails the leg here, with the ratios
-# and the series in the artifact for the triage.
+# The runner-relative ceilings compare lr against BIRD on the same
+# run, and the soft-reload peak against lr's own settled RSS, so a
+# memory/convergence regression is machine-visible without depending
+# on the runner generation. A breach fails the leg here, with the
+# ratios and the series in the artifact for triage.
 if [ "$have_bird" -eq 1 ]; then
     if ! python3 tests/bench/regression_gate.py --reload-dir "$OUT" \
             lr:"$OUT/lr_target.jsonl" bird:"$OUT/bird_target.jsonl" \

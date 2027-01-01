@@ -242,7 +242,7 @@ still need a restart, exactly as with the native configuration. The
   expanding there.
 - FRR type-7 encrypted passwords and VRFs have no lr equivalent and are
   noted rather than mapped. VRFs are tracked as post-2.0 work in
-  [`ROADMAP.md`](ROADMAP.md) (multiple RIBs / VRF instances).
+  [`ROADMAP.md`](ROADMAP.md) under multiple RIBs / VRF instances.
 - One dialect per file. An FRR file containing BIRD stanzas, or the
   reverse, fails to parse; split it.
 - The TOML subset has no `include` equivalent either; its converter
