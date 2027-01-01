@@ -5644,3 +5644,144 @@ fn finalize_warns_when_default_ipv4_is_off_and_no_surface_lists_it() {
         cfg.warnings
     );
 }
+
+// ---------------------------------------------------------------------
+// Unknown-key suggestions
+
+/// The near-miss tier: one edited character inside the right section
+/// prefix suggests the key it was meant to be, in both warn-only
+/// schemas (root and peer).
+#[test]
+fn unknown_key_warning_suggests_the_closest_key() {
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 1\npeer_as = 2\nrouter_id = \"10.0.0.1\"\n\
+         hold_tim = 5\n[[peer]]\nremote = \"192.0.2.2:179\"\nmax_prefixe = 3\n",
+        &mut cfg,
+    )
+    .unwrap();
+    assert!(
+        cfg.warnings
+            .iter()
+            .any(|w| w
+                .contains("unknown key 'bgp.hold_tim' (ignored) - did you mean 'bgp.hold_time'?")),
+        "got: {:?}",
+        cfg.warnings
+    );
+    assert!(
+        cfg.warnings.iter().any(|w| w
+            .contains("unknown peer key 'max_prefixe' (ignored) - did you mean 'max_prefixes'?")),
+        "got: {:?}",
+        cfg.warnings
+    );
+}
+
+/// Nothing close enough means no suggestion - the warning stands
+/// alone instead of guessing.
+#[test]
+fn unknown_key_without_a_close_candidate_has_no_suggestion() {
+    let mut cfg = DaemonConfig::with_defaults();
+    parse_toml_subset(
+        "[bgp]\nlocal_as = 1\npeer_as = 2\nrouter_id = \"10.0.0.1\"\nzzzqqq = 1\n",
+        &mut cfg,
+    )
+    .unwrap();
+    assert!(
+        cfg.warnings
+            .iter()
+            .any(|w| w == "line 5: unknown key 'bgp.zzzqqq' (ignored)"),
+        "got: {:?}",
+        cfg.warnings
+    );
+}
+
+/// The tiers directly: a dropped letter is a near miss, the right
+/// prefix with the wrong suffix matches on the shared prefix, and an
+/// unrelated word suggests nothing.
+#[test]
+fn did_you_mean_tiers() {
+    // Near miss (distance 1).
+    assert_eq!(
+        did_you_mean("bgp.hold_tim", ROOT_SCHEMA_KEYS),
+        Some("bgp.hold_time")
+    );
+    assert_eq!(
+        did_you_mean("max_prefixe", PEER_SCHEMA_KEYS),
+        Some("max_prefixes")
+    );
+    // Shared prefix, larger distance: the FRR-style spelling of an
+    // implemented knob.
+    assert_eq!(
+        did_you_mean("bgp.maximum_paths", ROOT_SCHEMA_KEYS),
+        Some("bgp.max_prefixes")
+    );
+    // Nothing resembling the input.
+    assert_eq!(did_you_mean("zzzqqq", ROOT_SCHEMA_KEYS), None);
+    // The edit distance itself: the classic Levenshtein cases.
+    assert_eq!(edit_distance("", "abc"), 3);
+    assert_eq!(edit_distance("abc", ""), 3);
+    assert_eq!(edit_distance("kitten", "sitting"), 3);
+    assert_eq!(edit_distance("abc", "abc"), 0);
+}
+
+/// The suggestion inventories must cover every key the dispatch
+/// accepts and name no key it does not: a match arm added without its
+/// inventory entry (or the reverse) fails here, so the suggestions
+/// cannot silently go stale. The extraction mirrors the shape of the
+/// two dispatches - arm-position string literals between the match
+/// head and the `_ =>` fallthrough, excluding the boolean and
+/// enumeration value words that appear in the arms' validation
+/// sub-matches.
+#[test]
+fn suggestion_inventories_cover_every_dispatch_arm() {
+    let src = include_str!("daemon_config.rs");
+    let deny = ["true", "false", "allowas-any", "any"];
+    let arm_keys = |fn_name: &str, head: &str| -> Vec<&'static str> {
+        let fn_start = src.find(&format!("fn {fn_name}")).expect("fn exists");
+        let body = &src[fn_start..];
+        let body = &body[..body.find("\n}").expect("fn body ends")];
+        let m_start = body.find(head).expect("match head exists");
+        let arms = &body[m_start..];
+        let arms = &arms[..arms.find("\n        _ =>").expect("fallthrough exists")];
+        let mut keys: Vec<&'static str> = Vec::new();
+        for line in arms.lines() {
+            let s = line.trim();
+            if !s.starts_with('"') && !s.starts_with('|') {
+                continue;
+            }
+            if !s.starts_with('|') && !s.contains("=>") {
+                continue;
+            }
+            let pattern = s.split("=>").next().unwrap_or("");
+            for lit in pattern.split('"').skip(1).step_by(2) {
+                if !deny.contains(&lit) && !keys.contains(&lit) {
+                    keys.push(lit);
+                }
+            }
+        }
+        keys
+    };
+    for (fn_name, head, inventory) in [
+        (
+            "apply_config_key",
+            "match full.as_str() {",
+            ROOT_SCHEMA_KEYS,
+        ),
+        ("apply_peer_key", "match key {", PEER_SCHEMA_KEYS),
+    ] {
+        let arms = arm_keys(fn_name, head);
+        for arm in &arms {
+            assert!(
+                inventory.contains(arm),
+                "{fn_name}: dispatch key '{arm}' is missing from the \
+                 suggestion inventory"
+            );
+        }
+        for key in inventory {
+            assert!(
+                arms.contains(key),
+                "{fn_name}: inventory key '{key}' has no dispatch arm"
+            );
+        }
+    }
+}

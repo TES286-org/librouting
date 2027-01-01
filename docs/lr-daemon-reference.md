@@ -1426,6 +1426,23 @@ protocol or policy table stops the daemon. Warnings are collected in
 `DaemonConfig::warnings` and printed at startup, on `config check`, and
 on every reload as `reload: config warning: ...`.
 
+An unknown-key warning in the root, `[bgp]` or `[[peer]]` schema names
+the closest accepted key when one is close enough to guess -
+`unknown key 'bgp.maximum_paths' (ignored) - did you mean
+'bgp.max_prefixes'?` - so an FRR spelling or a one-letter typo points
+at the knob instead of a round trip to this reference.
+
+The `.lr` DSL adds one more warning: a key set twice. Repeated
+single-table blocks merge (`bgp { hold_time 60s; }` followed by
+`bgp { hold_time 90s; }` keeps 90), and a same-block repeat overrides
+just as silently, so both warn with both line numbers -
+`line 2: key 'hold_time' is set again (first set on line 1) - the
+later value wins` - while the merge semantics stay. Array-table
+entries are separate key spaces (two peers setting the same key are
+ordinary statements), and a snippet overriding its includer through
+`include` stays silent: that is a parameterization idiom, not a
+mistake.
+
 ## Migrating a TOML config to `.lr`
 
 ```sh

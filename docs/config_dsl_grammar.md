@@ -160,7 +160,13 @@ lowers to:
   `prefix-list` / `as-path-list` / `community-list` blocks are entries
   of one list, in file order - FRR applies same-named
   `ip prefix-list` / access-list lines as one sequence, and the
-  converter emits one block per FRR line.
+  converter emits one block per FRR line. A key set twice - in one
+  block or across a repeated single-section block - warns with both
+  line numbers (`key 'hold_time' is set again (first set on line 1) -
+  the later value wins`); the merge itself is unchanged. Array-block
+  entries are separate key spaces, and a key an `include`d snippet
+  re-sets in its own file does not warn - that is the
+  parameterization idiom, not a duplicate.
 - Sub-blocks (`area`, `interface`, `key`, `rpki`, `route`, ...) are only
   valid inside their parent block; at top level they are errors.
 - `static` is a container for its `route` blocks: it has no TOML section
