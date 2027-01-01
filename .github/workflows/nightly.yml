@@ -244,15 +244,17 @@ jobs:
 
   # Benchmark smoke.
   #
-  # Runs the four criterion bench harnesses with a reduced sample
-  # size so the whole job fits in ~5 minutes. The numbers are
-  # written to `target/criterion/` and uploaded as an artifact;
-  # a future commit can wire this up to a regression-detection
-  # bot that diffs the latest run against the committed baseline.
+  # Runs the twelve criterion bench harnesses across seven crates
+  # (lr-bgp, lr-core, lr-mrt, lr-peer-health, lr-policy, lr-rib,
+  # lr-router) with a reduced sample size so the whole job fits in
+  # ~5 minutes. The numbers are written to `target/criterion/` and
+  # uploaded as an artifact; a future commit can wire this up to a
+  # regression-detection bot that diffs the latest run against the
+  # committed baseline.
   #
-  # The bench source under `crates/{lr-bgp,lr-policy,lr-rib}/benches/`
-  # is the immutable baseline; any code change that regresses a
-  # bench by >10% should be visible in the nightly artifact.
+  # The bench source under those crates' `benches/` directories is
+  # the immutable baseline; any code change that regresses a bench
+  # by >10% should be visible in the nightly artifact.
   bench-smoke:
     name: Bench smoke (criterion, 5 min total)
     runs-on: ubuntu-latest

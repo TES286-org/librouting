@@ -342,6 +342,18 @@ Once `1.0.0` is tagged, the **public Rust API** and the **C ABI** enter their
 stability window. The rules in section 1 apply in their strict form: a breaking
 change to either is a major-version bump.
 
+**The 2.0 corrective window.** While the workspace sits on the 1.x line
+and accumulates the corrective 2.0 changes, two CI gates run with
+`continue-on-error: true` instead of blocking a merge: `cargo
+semver-checks` (the `api-surface` job, push and nightly) for the Rust
+API debt, and `abi-freeze` (additive-only versus the baseline tag) for
+the C ABI corrections. The debt is the CHANGELOG's `BREAKING
+(2.0-window debt)` entries - signature corrections on entry points
+whose shipped prototypes were unusable, or whose parameters could not
+express the rule the entry point implements. Both gates return to
+blocking at the `2.0.0` cut, and the new tag becomes the `abi-freeze`
+baseline; the `release-cut` branch already skips them.
+
 ### 4.2. Deprecation policy
 
 A public API that is being replaced may be marked `#[deprecated]` with a note

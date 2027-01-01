@@ -76,7 +76,7 @@ use lr_ospf::spf;
 use lr_policy::hooks::{HookChain, HookVerdict};
 use lr_policy::safety::{SafetyNet, SafetyViolation};
 use lr_rib::selection::RouteSelector;
-use lr_rib::{AdjRibIn, AdjRibOut, LocRib, RibMux};
+use lr_rib::{AdjRibIn, AdjRibOut, LocRib};
 
 mod babel;
 mod inspect;
@@ -674,8 +674,6 @@ pub struct DefaultRouter {
     /// the per-family write against the reads, and the router's own
     /// `RwLock` still serialises the decision process itself.
     loc_rib: std::sync::Arc<LocRib>,
-    #[allow(dead_code)]
-    rib_mux: RibMux,
     safety: Option<SafetyNet>,
     hooks: HookChain,
     best_path_cfg: BestPathConfig,
@@ -1204,7 +1202,6 @@ impl Default for DefaultRouter {
             pre_policy_adj_rib_in: AdjRibIn::new(),
             adj_rib_out: AdjRibOut::new(),
             loc_rib: std::sync::Arc::new(LocRib::new()),
-            rib_mux: RibMux::new(),
             safety: None,
             hooks: HookChain::new(),
             best_path_cfg: BestPathConfig::default(),
@@ -3433,7 +3430,7 @@ impl DefaultRouter {
             .collect()
     }
 
-    fn alloc_handle(&mut self) -> SessionHandle {
+    fn alloc_handle(&mut self) -> Result<SessionHandle, String> {
         // Session handles stay below `SYNTHETIC_ORIGIN_BASE`: the egress
         // gates tell "learned from this session" apart from a synthetic
         // origin (the MRT feed's, which the base reserves its own range
@@ -3441,12 +3438,22 @@ impl DefaultRouter {
         // identifier spaces must never overlap. They also stay below
         // 2^24: `encode_timer` packs the handle into the high 24 bits
         // of a u32 TimerId, and a wider handle would route timer
-        // expiries to a foreign session.
-        debug_assert!(self.next_handle < lr_core::rib::SYNTHETIC_ORIGIN_BASE);
-        debug_assert!(self.next_handle <= 0x00ff_ffff);
+        // expiries to a foreign session. The budget is enforced on the
+        // allocation itself, not by a debug_assert: a release build
+        // that crossed the line would hand out a wrapped handle
+        // routing timer expiries to a foreign session, and the
+        // failure needs 16.7M registrations - a long-running process
+        // with heavy session churn, not a simultaneous peer count.
+        if self.next_handle > 0x00ff_ffff {
+            return Err(format!(
+                "session handle space exhausted at {} (the 2^24 timer budget); \
+                 restart the process to renumber",
+                self.next_handle
+            ));
+        }
         let h = SessionHandle(self.next_handle);
         self.next_handle += 1;
-        h
+        Ok(h)
     }
 
     // ----- import pipeline -----
@@ -6661,7 +6668,7 @@ impl DefaultRouter {
 
 impl RouterInstance for DefaultRouter {
     fn add_session(&mut self, cfg: SessionConfig) -> Result<SessionHandle, String> {
-        let h = self.alloc_handle();
+        let h = self.alloc_handle()?;
         match cfg.kind {
             SessionKind::Bgp => {
                 let mut p_cfg = BgpPeerConfig::new(cfg.local_as, cfg.peer_as, cfg.local_bgp_id);
@@ -10364,8 +10371,22 @@ impl DefaultRouter {
                     // registered before any re-entrant evaluation so the
                     // link cannot be brought up twice. The handle comes
                     // from the one allocator that carries the identifier
-                    // budgets.
-                    let handle = self.alloc_handle();
+                    // budgets. An exhausted budget surfaces as an
+                    // operator-visible Log line and the link stays down
+                    // this pass - the next pass retries once space
+                    // returns (a removed session frees nothing here;
+                    // only a restart renumbers, which the Log line says).
+                    let handle = match self.alloc_handle() {
+                        Ok(h) => h,
+                        Err(e) => {
+                            self.pending_events.push(RouterEvent::Log(format!(
+                                "virtual link over area {key:?} to {:#010x} not \
+                                 materialized: {e}",
+                                key.1
+                            )));
+                            continue;
+                        }
+                    };
                     self.ospf_areas.entry(0).or_insert(OspfAreaState {
                         lsdb: Lsdb::new(),
                         protocol: Protocol::Ospfv2,

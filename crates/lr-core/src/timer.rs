@@ -83,9 +83,14 @@ impl TimerQueue {
     }
 
     pub fn cancel(&mut self, id: TimerId) {
-        // Heap does not support efficient removal; we filter and rebuild.
+        // The heap does not support targeted removal; we filter and
+        // rebuild. `BinaryHeap::from(Vec)` rebuilds with one linear
+        // heapify (`From<Vec<T>>` is documented O(n)), where a push
+        // based `collect()` paid n insertions at O(log n) each - and
+        // `cancel` is a hot operation on the session queues (every
+        // BFD state change cancels the detect timer).
         let kept: Vec<Entry> = self.heap.drain().filter(|e| e.id != id).collect();
-        self.heap = kept.into_iter().collect();
+        self.heap = BinaryHeap::from(kept);
     }
 
     pub fn cancel_all(&mut self) {
@@ -222,6 +227,22 @@ mod tests {
         q.cancel(a);
         assert_eq!(q.len(), 1);
         assert_eq!(q.tick(Instant(100)), vec![b]);
+    }
+
+    #[test]
+    fn cancel_of_a_periodic_timer_stops_the_rearm() {
+        // `cancel` removes every entry carrying the id, the periodic
+        // re-arm included - the filter-and-rebuild must not leave a
+        // half-copied periodic entry behind that the next `tick`
+        // would both fire and re-arm.
+        let mut q = TimerQueue::new();
+        let a = TimerId(3);
+        q.arm(Instant(0), a, TimerSpec::periodic(10, 10));
+        q.tick(Instant(10));
+        q.cancel(a);
+        assert_eq!(q.len(), 0);
+        assert_eq!(q.tick(Instant(20)), Vec::<TimerId>::new());
+        assert_eq!(q.tick(Instant(30)), Vec::<TimerId>::new());
     }
 }
 

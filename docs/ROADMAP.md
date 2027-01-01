@@ -107,6 +107,24 @@ one, keeping `multipath_relax` as the neighboring-AS gate. Done
 when `[bgp] maximum_paths 4` installs a four-way ECMP route into a
 Linux FIB and `lrctl` shows every member path.
 
+**Multiple RIBs / VRF instances.** lr holds one Loc-RIB per address
+family and no VRF concept - `RouteKey { prefix, family }` has no table
+dimension - while both references treat it as core surface: BIRD's
+`table` (arbitrary named tables with pipes between them) and FRR's
+`vrf` (a routing instance per VRF with its own RIB and peer set,
+default/management VRF semantics included). A single-table process
+covers the current interop labs, but multi-tenant operation is not
+expressible at all, and the gap was previously undocumented - the
+"no silent gaps" discipline the 1.0 gate enforced deserves an
+explicit entry either way. The work is a table dimension through
+`RouteKey` and the RIB crates, a `[[table]]` / `[[vrf]]` config
+surface naming it, per-table sessions and redistribution pipes, and
+the kernel half (`RTA_VRF` / the VRF netlink family on Linux). Done
+when two VRFs in one daemon hold disjoint tables over one shared
+`DefaultRouter` and `lrctl` reports both. Post-2.0 scope: the ABI
+footprint (the `RouteKey` type family in the C ABI) belongs to the
+2.0 cut's follow-up window, not the 2.0 release itself.
+
 **Filter DSL syntax sugar.** The filter grammar spells every clause as
 `if <expr> then <action>;`. BIRD and route-map configurations offer
 shorthand that operators expect to type - set literals, membership

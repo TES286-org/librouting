@@ -194,7 +194,7 @@ fn config_check_ospf_auth_crypto_no_warning() {
 /// `lr-daemon config check --dialect lr` accepts the native DSL
 /// form `ospf_auth { ... }` with the same keys. The .lr DSL is the
 /// daemon's recommended frontend (TOML is deprecated, planned for
-/// removal in 2.0), so a config that came in through `lr translate`
+/// removal in 2.0), so a config that came in through `lr-daemon translate`
 /// or was hand-edited as `.lr` must round-trip the auth block too.
 /// The previous shape of the parser did not recognise
 /// `ospf_auth { ... }` at all - the block was rejected as an
