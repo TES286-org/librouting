@@ -521,22 +521,22 @@ pub unsafe extern "C" fn lr_resolver_route_map_count(r: lr_resolver_t) -> usize 
 pub const LR_ROUTE_MAP_NAME_MAX: usize = 64;
 
 /// Enumerate the route-map names registered on the resolver. Called
-/// with a buffer, writes whole NUL-terminated names into `out_buf`
-/// (a single contiguous buffer of `cap` bytes) while they fit, their
-/// byte offsets into `out_offsets` and their lengths into `out_lens`,
-/// and returns the number of names written - every returned entry is
+/// with a buffer, writes whole NUL-terminated names into `out_buf`, a
+/// single contiguous buffer of `cap` bytes, while they fit; writes
+/// their byte offsets into `out_offsets` and lengths into `out_lens`;
+/// and returns the number of names written. Every returned entry is
 /// fully initialized, and nothing outside the returned entries is
 /// written. Called with a NULL `out_buf` / `out_offsets` / `out_lens`
 /// or a zero `cap`, writes nothing and returns the total number of
-/// registered names (the sizing half of the two-call pattern;
-/// [`lr_resolver_route_map_count`] answers the same total).
+/// registered names, the sizing half of the two-call pattern;
+/// [`lr_resolver_route_map_count`] answers the same total.
 ///
 /// A name longer than [`LR_ROUTE_MAP_NAME_MAX`] - 1 bytes is
 /// truncated to that many bytes, so a buffer of
 /// `count * LR_ROUTE_MAP_NAME_MAX` bytes always holds every name. A
 /// return value below the total means the buffer ran out of bytes:
-/// call again with a larger `out_buf` (the written entries stay valid
-/// to read first).
+/// call again with a larger `out_buf`; the written entries stay valid
+/// to read first.
 ///
 /// # Safety
 /// `r` must be a valid resolver handle. `out_buf` (when non-null)

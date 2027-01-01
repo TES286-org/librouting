@@ -38,8 +38,9 @@ const LR_ERR_NULL: i32 = LrError::Null as i32;
 /// Hold time 0 (use the negotiated default) or >= 3 per RFC 4271
 /// section 4.2. A hold time of 1-2 seconds, or an AS above 65535 with
 /// `as4` unset, is rejected with NULL and a last-error string naming
-/// the rejected value; NULL is also returned when the entry point
-/// panics (the handle-returning shape has no error code to return).
+/// the rejected value. NULL is also returned when the entry point
+/// panics, because the handle-returning shape has no error code to
+/// return.
 #[no_mangle]
 pub extern "C" fn lr_bgp_message_new_open(
     my_as: u32,

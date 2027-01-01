@@ -5,13 +5,14 @@ use std::cell::RefCell;
 /// Error code returned by FFI functions. 0 = success, negative = error.
 ///
 /// `Codec` (`-5`) is the codec-class code: the SRv6 SRH entry points
-/// (`lr_srv6_encode_srh` / `lr_srv6_decode_srh`) and the wire-codec
-/// entry points (`lr_bgp_decode`, `lr_bfd_decode`, `lr_ospf_decode_*`,
+/// (`lr_srv6_encode_srh` / `lr_srv6_decode_srh`), the wire-codec entry
+/// points (`lr_bgp_decode`, `lr_bfd_decode`, `lr_ospf_decode_*`,
 /// `lr_babel_decode`, `lr_ldp_decode`, `lr_bmp_decode`, the
 /// `lr_*_codec_*` / `lr_mrt_reader_*` families and the peer/packet
-/// feeders) return it for their own encode/decode failures. It is
-/// intentionally **not** a general-purpose error code - a non-codec
-/// entry point never returns it. Consumers that want a single
+/// feeders) and the `lr_bgp_encode_*` builder family return it for
+/// their own encode/decode failures. It is intentionally **not** a
+/// general-purpose error code - a non-codec entry point never returns
+/// it. Consumers that want a single
 /// ABI-compatibility check use
 /// [`lr_abi_version`](crate::error::lr_abi_version) instead: the
 /// library performs no runtime ABI mismatch detection, so

@@ -430,7 +430,7 @@ header defines the matching `LR_ERR_*` macros:
 | `-2` | `LR_ERR_INVALID_HANDLE` | `InvalidHandle` |
 | `-3` | `LR_ERR_BAD_UTF8` | `BadUtf8` |
 | `-4` | `LR_ERR_PANIC` | `Panic` |
-| `-5` | `LR_ERR_CODEC` | `Codec` (SRv6 entry points only) |
+| `-5` | `LR_ERR_CODEC` | `Codec` (codec-class entry points only) |
 | `-6` | `LR_ERR_OTHER` | `Other` |
 
 The enum itself is not exported to C (section 4), so the macros are the C-side
@@ -443,10 +443,11 @@ contract. Two names need care:
   encode/decode failures - the SRv6 SRH pair, the wire decoders
   (`lr_bgp_decode`, `lr_bfd_decode`, `lr_ospf_decode_*`, `lr_babel_*`,
   `lr_ldp_decode`, `lr_bmp_decode`), the `lr_*_codec_*` /
-  `lr_mrt_reader_*` families and the packet feeders, as their doc
-  comments in the header state. There is no `AbiMismatch` variant and
-  no entry point performs a compatibility check - the ABI check is the
-  embedder's, below.
+  `lr_mrt_reader_*` families, the packet feeders and the
+  `lr_bgp_encode_*` builder family, as their doc comments in the
+  header state. There is no `AbiMismatch` variant and no entry point
+  performs a compatibility check - the ABI check is the embedder's,
+  below.
 
 ### Checking the ABI version
 

@@ -26,12 +26,12 @@
 //!
 //! The `lr_bgp_encode_*` builder family returns the same codes for
 //! its own failure classes: `LR_ERR_NULL` (-1) on a NULL argument,
-//! `LR_ERR_OTHER` (-6) on a rejected parameter (an illegal hold time
-//! or ORIGIN per RFC 4271, an AS the 16-bit form cannot carry without
-//! `as4`, a prefix that cannot ride the legacy NLRI section) and
-//! `LR_ERR_CODEC` (-5) when the assembled message fails to encode.
-//! The last-error string names the rejected value or the encode
-//! error.
+//! `LR_ERR_OTHER` (-6) on a rejected parameter, namely an illegal hold
+//! time or ORIGIN per RFC 4271, an AS the 16-bit form cannot carry
+//! without `as4`, or a prefix that cannot ride the legacy NLRI
+//! section, and `LR_ERR_CODEC` (-5) when the assembled message fails
+//! to encode. The last-error string names the rejected value or the
+//! encode error.
 //!
 //! Every entry point runs inside the crate's `catch_unwind` barrier
 //! ([`crate::guarded`]): a panic returns `LR_ERR_PANIC` and sets the

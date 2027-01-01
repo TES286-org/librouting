@@ -129,8 +129,9 @@ for the codes a caller branches on; an entry point whose doc
 comment names a different value is authoritative for that call.
 [`../ffi_design.md`](../ffi_design.md) section 10 lists every value and notes
 where the Rust variant names do not match the practice - `-5`
-(`LR_ERR_CODEC`) in particular is reserved for the SRv6 codec entry
-points' own encode/decode failures, not a general error code.
+(`LR_ERR_CODEC`) in particular is reserved for the codec-class entry
+points' own encode/decode failures - the wire codecs, the BGP encoder
+family and the SRv6 pair - not a general error code.
 
 ## The event loop
 

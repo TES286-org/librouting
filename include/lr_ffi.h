@@ -15,12 +15,13 @@
  * and set the thread-local message from lr_last_error() instead.
  *
  * LR_ERR_CODEC (-5) is the codec-class code: the SRv6 SRH entry points
- * (lr_srv6_encode_srh / lr_srv6_decode_srh) and the wire-codec entry
+ * (lr_srv6_encode_srh / lr_srv6_decode_srh), the wire-codec entry
  * points (lr_bgp_decode, lr_bfd_decode, lr_ospf_decode_*, lr_babel_*,
  * lr_ldp_decode, lr_bmp_decode, the lr_*_codec_* / lr_mrt_reader_*
- * families and the packet feeders) return it for their own
- * encode/decode failures, as documented on those functions. It is NOT a
- * general error code - a non-codec entry point never returns it. */
+ * families and the packet feeders) and the lr_bgp_encode_* builder
+ * family return it for their own encode/decode failures, as documented
+ * on those functions. It is NOT a general error code - a non-codec
+ * entry point never returns it. */
 #define LR_ERR_OK 0
 #define LR_ERR_NULL (-1)
 #define LR_ERR_INVALID_HANDLE (-2)
@@ -8440,8 +8441,9 @@ int32_t lr_bgp_ls_attr_encode_tlv_at(lr_bgp_ls_attr_t a, uintptr_t index, struct
  * Hold time 0 (use the negotiated default) or >= 3 per RFC 4271
  * section 4.2. A hold time of 1-2 seconds, or an AS above 65535 with
  * `as4` unset, is rejected with NULL and a last-error string naming
- * the rejected value; NULL is also returned when the entry point
- * panics (the handle-returning shape has no error code to return).
+ * the rejected value. NULL is also returned when the entry point
+ * panics, because the handle-returning shape has no error code to
+ * return.
  */
 lr_bgp_message_t lr_bgp_message_new_open(uint32_t my_as,
                                          uint16_t hold_time,
@@ -18445,22 +18447,22 @@ uintptr_t lr_resolver_route_map_count(lr_resolver_t r);
 
 /**
  * Enumerate the route-map names registered on the resolver. Called
- * with a buffer, writes whole NUL-terminated names into `out_buf`
- * (a single contiguous buffer of `cap` bytes) while they fit, their
- * byte offsets into `out_offsets` and their lengths into `out_lens`,
- * and returns the number of names written - every returned entry is
+ * with a buffer, writes whole NUL-terminated names into `out_buf`, a
+ * single contiguous buffer of `cap` bytes, while they fit; writes
+ * their byte offsets into `out_offsets` and lengths into `out_lens`;
+ * and returns the number of names written. Every returned entry is
  * fully initialized, and nothing outside the returned entries is
  * written. Called with a NULL `out_buf` / `out_offsets` / `out_lens`
  * or a zero `cap`, writes nothing and returns the total number of
- * registered names (the sizing half of the two-call pattern;
- * [`lr_resolver_route_map_count`] answers the same total).
+ * registered names, the sizing half of the two-call pattern;
+ * [`lr_resolver_route_map_count`] answers the same total.
  *
  * A name longer than [`LR_ROUTE_MAP_NAME_MAX`] - 1 bytes is
  * truncated to that many bytes, so a buffer of
  * `count * LR_ROUTE_MAP_NAME_MAX` bytes always holds every name. A
  * return value below the total means the buffer ran out of bytes:
- * call again with a larger `out_buf` (the written entries stay valid
- * to read first).
+ * call again with a larger `out_buf`; the written entries stay valid
+ * to read first.
  *
  * # Safety
  * `r` must be a valid resolver handle. `out_buf` (when non-null)
