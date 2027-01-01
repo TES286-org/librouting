@@ -29,6 +29,11 @@ lr-core = { path = "../crates/lr-core" }
 lr-bgp = { path = "../crates/lr-bgp", features = ["asn4", "mp_bgp", "addpath", "graceful_restart", "enhanced_rr", "extended_communities", "labeled_unicast", "bgp_ls"] }
 lr-bfd = { path = "../crates/lr-bfd", features = ["keyed-auth"] }
 lr-policy = { path = "../crates/lr-policy" }
+lr-ospf = { path = "../crates/lr-ospf" }
+lr-babel = { path = "../crates/lr-babel" }
+lr-ldp = { path = "../crates/lr-ldp" }
+lr-bmp = { path = "../crates/lr-bmp" }
+lr-mrt = { path = "../crates/lr-mrt" }
 
 # Each `[[bin]]` below is one cargo-fuzz target. cargo-fuzz runs them
 # with `cargo +nightly fuzz run <name>` - see README.md for usage.
@@ -66,5 +71,41 @@ doc = false
 [[bin]]
 name = "bfd_auth"
 path = "fuzz_targets/bfd_auth.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "ospf_decode"
+path = "fuzz_targets/ospf_decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "ospf_lsa_decode"
+path = "fuzz_targets/ospf_lsa_decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "babel_decode"
+path = "fuzz_targets/babel_decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "ldp_decode"
+path = "fuzz_targets/ldp_decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "bmp_decode"
+path = "fuzz_targets/bmp_decode.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "mrt_decode"
+path = "fuzz_targets/mrt_decode.rs"
 test = false
 doc = false

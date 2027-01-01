@@ -15,6 +15,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
+name = "blake2"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b5d4d889834ee8ecfc0f8426ad30faf7cdcb10f741a8e6d7224d95325479f6f"
+dependencies = [
+ "digest",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -22,12 +31,6 @@ checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
  "hybrid-array",
 ]
-
-[[package]]
-name = "bytes"
-version = "1.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc652a48c352aef3ea3aed32080501cf3ef6ed5da78602a020c991775b0aff04"
 
 [[package]]
 name = "cc"
@@ -116,6 +119,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "hashbrown"
+version = "0.17.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
+
+[[package]]
 name = "hmac"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -164,10 +173,26 @@ name = "librouting-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
+ "lr-babel",
  "lr-bfd",
  "lr-bgp",
+ "lr-bmp",
  "lr-core",
+ "lr-ldp",
+ "lr-mrt",
+ "lr-ospf",
  "lr-policy",
+]
+
+[[package]]
+name = "lr-babel"
+version = "1.8.0"
+dependencies = [
+ "blake2",
+ "hmac",
+ "lr-core",
+ "sha2",
+ "thiserror",
 ]
 
 [[package]]
@@ -175,7 +200,6 @@ name = "lr-bfd"
 version = "1.8.0"
 dependencies = [
  "bitflags",
- "hmac",
  "lr-core",
  "md5",
  "sha1",
@@ -185,28 +209,52 @@ dependencies = [
 name = "lr-bgp"
 version = "1.8.0"
 dependencies = [
- "bytes",
  "lr-core",
  "lr-mpls",
  "thiserror",
- "tracing",
+]
+
+[[package]]
+name = "lr-bmp"
+version = "1.8.0"
+dependencies = [
+ "lr-core",
 ]
 
 [[package]]
 name = "lr-core"
 version = "1.8.0"
 dependencies = [
- "bitflags",
- "bytes",
- "thiserror",
- "tracing",
+ "hashbrown",
+]
+
+[[package]]
+name = "lr-ldp"
+version = "1.8.0"
+dependencies = [
+ "lr-core",
 ]
 
 [[package]]
 name = "lr-mpls"
 version = "1.8.0"
+
+[[package]]
+name = "lr-mrt"
+version = "1.8.0"
 dependencies = [
+ "lr-bgp",
  "lr-core",
+]
+
+[[package]]
+name = "lr-ospf"
+version = "1.8.0"
+dependencies = [
+ "hmac",
+ "lr-core",
+ "sha1",
+ "sha2",
 ]
 
 [[package]]
@@ -265,6 +313,17 @@ name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
+dependencies = [
+ "cfg-if",
+ "cpufeatures",
+ "digest",
+]
+
+[[package]]
+name = "sha2"
+version = "0.11.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures",
