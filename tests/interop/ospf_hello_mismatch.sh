@@ -40,7 +40,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 wait_log() { # <file> <pattern> [timeout-seconds]
     local file=$1 pat=$2 tmo=${3:-25} i
     for ((i = 0; i < tmo * 10; i++)); do
-        grep -qF "$pat" "$file" 2>/dev/null && return 0
+        grep -qF -- "$pat" "$file" 2>/dev/null && return 0
         sleep 0.1
     done
     echo "-- $file --"
@@ -54,7 +54,7 @@ wait_log() { # <file> <pattern> [timeout-seconds]
 refuse_log() { # <file> <pattern> <seconds>
     local file=$1 pat=$2 secs=$3
     sleep "$secs"
-    if grep -qF "$pat" "$file" 2>/dev/null; then
+    if grep -qF -- "$pat" "$file" 2>/dev/null; then
         echo "FAIL: '$pat' unexpectedly present in $file"
         cat "$file"
         return 1

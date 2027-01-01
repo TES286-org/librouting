@@ -88,7 +88,7 @@ nsenter -t "$R2" -n ip link set veth1 up
 wait_log() { # <file> <pattern> [timeout-seconds]
     local file=$1 pat=$2 tmo=${3:-20} i
     for ((i = 0; i < tmo * 10; i++)); do
-        grep -qF "$pat" "$file" 2>/dev/null && return 0
+        grep -qF -- "$pat" "$file" 2>/dev/null && return 0
         sleep 0.1
     done
     echo "-- $file --"
@@ -123,7 +123,7 @@ wait_api() { # <socket> <command> <pattern> [timeout-seconds]
     local socket=$1 cmd=$2 pat=$3 tmo=${4:-20} i out=""
     for ((i = 0; i < tmo * 10; i++)); do
         out=$(api_cmd "$socket" "$cmd")
-        echo "$out" | grep -qF "$pat" && return 0
+        echo "$out" | grep -qF -- "$pat" && return 0
         sleep 0.1
     done
     echo "-- $socket: $cmd --"

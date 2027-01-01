@@ -205,7 +205,7 @@ PYEOF
 wait_log() { # <pattern> [timeout-seconds] - polls lr.log
     local pat=$1 tmo=${2:-20} i
     for ((i = 0; i < tmo * 10; i++)); do
-        grep -qF "$pat" "$OUT/lr.log" && return 0
+        grep -qF -- "$pat" "$OUT/lr.log" && return 0
         sleep 0.1
     done
     return 1

@@ -785,6 +785,19 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **The interop labs' log polling survives dash-prefixed patterns.**
+  The ASCII sweep turned the labs' log-matching patterns from the
+  typographic arrow to `->`, and a pattern argument that begins with
+  `-` is option-parsed by grep (GNU grep and ugrep alike) - with the
+  helper's `2>/dev/null` eating the error, every `wait_log "-> ..."`
+  waited out its full deadline while the line it waited for sat in the
+  log (reproduced locally: the two-daemon lab's wait missed an
+  `-> Established` line present in the file, matching at the first
+  poll once `--` separates the pattern). Every log-polling helper in
+  `tests/interop/` passes `--` before its pattern now. The sweep also
+  left the `daemon_collision` parser matching the old typographic
+  arrow while the daemon logs the ASCII one - the parser reads the
+  ASCII arrow, and the collision tests pass in seconds again.
 - **STATUS.md's pending CI-gate bullets state the gate, not the
   build colour of the day.** Each bullet claimed "the cross-build job
   is green on `main`" - a statement that rots with every push; the

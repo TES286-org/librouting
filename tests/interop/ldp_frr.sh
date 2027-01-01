@@ -124,7 +124,7 @@ nsenter -t "$R2" -n ip link set veth1 up
 wait_log() { # <file> <pattern> [timeout-seconds]
     local file=$1 pat=$2 tmo=${3:-30} i
     for ((i = 0; i < tmo * 10; i++)); do
-        grep -qF "$pat" "$file" && return 0
+        grep -qF -- "$pat" "$file" && return 0
         sleep 0.1
     done
     return 1
