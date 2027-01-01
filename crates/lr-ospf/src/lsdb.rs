@@ -10,6 +10,15 @@ use crate::lsa::{Lsa, LsaHeader, LsaKey};
 pub const MAX_AGE_SECS: u16 = 3_600;
 /// RFC 2328 section 14.1: default self-originated LSA refresh interval.
 pub const LS_REFRESH_TIME_SECS: u16 = 1_800;
+/// RFC 2328 Appendix B: for any particular LSA, the minimum time that
+/// must elapse between reception of new LSA instances during
+/// flooding - "LSA instances received at higher frequencies are
+/// discarded", the receive-side companion of `MinLSInterval` on the
+/// origination side. The value the RFC sets is 1 second. The
+/// receive gate itself lives in the exchange driver's
+/// `on_ls_update` (section 13 step (5)(a)); this constant is the
+/// window it throttles to.
+pub const MIN_LS_ARRIVAL_MS: u64 = 1_000;
 
 /// Whether an LSA sequence number is inside the usable space
 /// `0x80000001..=0x7fffffff` (RFC 2328 section 12.1.2). `0x80000000` is

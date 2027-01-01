@@ -675,7 +675,11 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_on_ls_request_packet(
 
 /// Feed one OSPFv2 Link State Update packet to the exchange
 /// driver. On success, writes the packed `lr_ospf_exchange_step_t`
-/// (possibly NULL) to `*out`.
+/// (possibly NULL) to `*out`. `lsdb` is the caller's LSDB - the
+/// receive-side MinLSArrival gate (RFC 2328 section 13 step (5)(a))
+/// consults it to discard a more-recent instance whose stored copy
+/// was installed inside the window, the same database the DBD and
+/// LS-Request entry points read.
 ///
 /// Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL argument,
 /// `LR_ERR_OTHER` (-6) when the bytes hold an incomplete packet, the
@@ -685,8 +689,10 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_on_ls_request_packet(
 pub unsafe extern "C" fn lr_ospf_db_exchange_on_ls_update_packet(
     e: lr_ospf_db_exchange_t,
     neighbor: lr_ospf_neighbor_t,
+    lsdb: lr_ospf_lsdb_t,
     data: *const u8,
     len: usize,
+    now_ms: u64,
     out: *mut lr_ospf_exchange_step_t,
 ) -> i32 {
     guarded(
@@ -700,6 +706,8 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_on_ls_update_packet(
             let Some(neighbor_ref) = borrow_neighbor_mut(neighbor) else {
                 return LR_ERR_NULL;
             };
+            let empty_lsdb = Lsdb::new();
+            let lsdb_ref: &Lsdb = unsafe { borrow_lsdb(lsdb) }.unwrap_or(&empty_lsdb);
             let pkt = match unsafe { decode_packet_v2(data, len) } {
                 Ok(Some(p)) => p,
                 Ok(None) => {
@@ -718,7 +726,7 @@ pub unsafe extern "C" fn lr_ospf_db_exchange_on_ls_update_packet(
                     return LrError::Other as i32;
                 }
             };
-            let step = ex.on_ls_update(&lsas, neighbor_ref);
+            let step = ex.on_ls_update(&lsas, lsdb_ref, neighbor_ref, now_ms);
             match pack_step(step) {
                 Ok(packed) => {
                     unsafe { *out = packed };

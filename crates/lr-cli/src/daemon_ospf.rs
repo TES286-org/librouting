@@ -103,7 +103,7 @@ fn ospf_debug_enabled() -> bool {
 
 /// Delay before an adjacency-driven Router-LSA re-origination:
 /// receivers throttle new LSA instances by MinLSArrival (RFC 2328
-/// section 14, 1 s) - the exchange may have delivered the previous instance
+/// Appendix B, 1 s, applied at section 13 step (5)(a)) - the exchange may have delivered the previous instance
 /// moments earlier.
 const REORIGINATE_DELAY_MS: u64 = 1_500;
 

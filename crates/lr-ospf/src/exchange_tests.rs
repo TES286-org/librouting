@@ -9,7 +9,7 @@ use crate::abr::INITIAL_SEQUENCE_NUMBER;
 use crate::lsa::v3::{
     originate_v3_router_lsa, V3RouterLink, LINK_TYPE_POINTTOPOINT, LS_TYPE_ROUTER,
 };
-use crate::lsdb::Lsdb;
+use crate::lsdb::{Lsdb, MIN_LS_ARRIVAL_MS};
 use crate::neighbor::{NeighborState, OspfNeighbor};
 use crate::origination::{originate_router_lsa, RouterLsaFlags, RouterLsaLink};
 use crate::packet::OSPF_V3_OPTIONS_DEFAULT;
@@ -206,7 +206,12 @@ fn slave_negotiation_and_full_exchange_with_master() {
     );
 
     // 7. US receives THEM's LS-Update: installs, acks, goes Full.
-    let step_us = us.on_ls_update(body_ls_update(&them_answer.outbound[0]), &mut us_nbr);
+    let step_us = us.on_ls_update(
+        body_ls_update(&them_answer.outbound[0]),
+        &our_lsdb,
+        &mut us_nbr,
+        NOW + 40,
+    );
     assert_eq!(step_us.lsas.len(), 1);
     assert!(step_us
         .outbound
@@ -217,7 +222,12 @@ fn slave_negotiation_and_full_exchange_with_master() {
     assert!(step_us.newly_full);
 
     // 8. THEM receives OUR LS-Update: installs, acks, goes Full.
-    let step_them = them.on_ls_update(body_ls_update(&us_answer.outbound[0]), &mut them_nbr);
+    let step_them = them.on_ls_update(
+        body_ls_update(&us_answer.outbound[0]),
+        &their_lsdb,
+        &mut them_nbr,
+        NOW + 40,
+    );
     assert_eq!(them.phase(), Phase::Full);
     assert_eq!(them_nbr.state, NeighborState::Full);
     assert!(step_them.newly_full);
@@ -1317,7 +1327,12 @@ fn v3_slave_negotiation_and_full_exchange_with_master() {
     );
 
     // 7. US receives THEM's LS-Update (their v3 Router-LSA), acks, Full.
-    let step_us = us.on_ls_update(body_ls_update(&them_answer.outbound[0]), &mut us_nbr);
+    let step_us = us.on_ls_update(
+        body_ls_update(&them_answer.outbound[0]),
+        &our_lsdb,
+        &mut us_nbr,
+        NOW + 40,
+    );
     assert_eq!(step_us.lsas.len(), 1);
     assert_eq!(
         step_us.lsas[0].header.ls_type, LS_TYPE_ROUTER,
@@ -1332,7 +1347,12 @@ fn v3_slave_negotiation_and_full_exchange_with_master() {
     assert!(step_us.newly_full);
 
     // 8. THEM receives OUR LS-Update, acks, Full.
-    let step_them = them.on_ls_update(body_ls_update(&us_answer.outbound[0]), &mut them_nbr);
+    let step_them = them.on_ls_update(
+        body_ls_update(&us_answer.outbound[0]),
+        &their_lsdb,
+        &mut them_nbr,
+        NOW + 40,
+    );
     assert_eq!(them.phase(), Phase::Full);
     assert_eq!(them_nbr.state, NeighborState::Full);
     assert!(step_them.newly_full);
@@ -1470,7 +1490,7 @@ fn ls_request_pages_by_mtu_and_advances_as_answers_arrive() {
     assert_eq!(page1.entries.len(), LSR_PAGE);
 
     // Answering page 1 hands the next page back in the same step.
-    let step = us.on_ls_update(&lsas_for(page1), &mut us_nbr);
+    let step = us.on_ls_update(&lsas_for(page1), &Lsdb::new(), &mut us_nbr, NOW);
     let next = step
         .outbound
         .iter()
@@ -1482,7 +1502,7 @@ fn ls_request_pages_by_mtu_and_advances_as_answers_arrive() {
     assert_eq!(us.phase(), Phase::Loading);
 
     // Page 2 answered -> the last, short page.
-    let step = us.on_ls_update(&lsas_for(page2), &mut us_nbr);
+    let step = us.on_ls_update(&lsas_for(page2), &Lsdb::new(), &mut us_nbr, NOW);
     let next = step
         .outbound
         .iter()
@@ -1492,7 +1512,7 @@ fn ls_request_pages_by_mtu_and_advances_as_answers_arrive() {
     assert_eq!(page3.entries.len(), total - 2 * LSR_PAGE);
 
     // The final answer empties the queue -> Full.
-    let step = us.on_ls_update(&lsas_for(page3), &mut us_nbr);
+    let step = us.on_ls_update(&lsas_for(page3), &Lsdb::new(), &mut us_nbr, NOW);
     assert_eq!(us.pending_requests(), 0);
     assert_eq!(us.phase(), Phase::Full);
     assert!(step.newly_full);
@@ -1528,7 +1548,7 @@ fn ls_request_retransmission_rebuilds_from_the_live_head() {
     // the retransmit timer speaks.
     let mut us_nbr = neighbor_at_exstart(US);
     let partial: Vec<Lsa> = lsas_for(&first).into_iter().take(10).collect();
-    let step = us.on_ls_update(&partial, &mut us_nbr);
+    let step = us.on_ls_update(&partial, &Lsdb::new(), &mut us_nbr, NOW);
     assert!(
         !step
             .outbound
@@ -1577,7 +1597,7 @@ fn ls_update_ack_pages_by_mtu() {
             lsa
         })
         .collect();
-    let step = us.on_ls_update(&batch, &mut us_nbr);
+    let step = us.on_ls_update(&batch, &Lsdb::new(), &mut us_nbr, NOW);
     let acks: Vec<&OspfPacket> = step
         .outbound
         .iter()
@@ -1637,7 +1657,7 @@ fn ls_update_discards_a_checksum_invalid_lsa() {
     assert!(!bad.checksum_ok());
     assert!(good.checksum_ok());
 
-    let step = us.on_ls_update(&[good.clone(), bad.clone()], &mut us_nbr);
+    let step = us.on_ls_update(&[good.clone(), bad.clone()], &Lsdb::new(), &mut us_nbr, NOW);
     assert_eq!(step.lsas.len(), 1, "the corrupted instance is discarded");
     assert_eq!(
         step.lsas[0].header.link_state_id, good.header.link_state_id,
@@ -1665,6 +1685,90 @@ fn ls_update_discards_a_checksum_invalid_lsa() {
         "the drop is observable on the Log action surface: {:?}",
         step.actions
     );
+}
+
+#[test]
+fn newer_instance_within_min_ls_arrival_is_discarded_without_ack() {
+    // RFC 2328 section 13 step (5)(a): a more-recent instance whose
+    // database copy was installed less than MinLSArrival (Appendix B,
+    // 1 second) ago is discarded *without* acknowledging it - BIRD's
+    // section 13 (5a) gate in `bfs_handle_lsa` and FRR's
+    // `ospf_flood` `min_ls_arrival` probe. The retransmit ladder
+    // re-delivers the instance after RxmtInterval, by which time the
+    // window has passed, so the second half of the test pins exactly
+    // that recovery: the same answer installs once the window ends.
+    let (mut us, mut us_nbr, step) = slave_loading_with(1);
+    let first = step
+        .outbound
+        .iter()
+        .find(|p| p.header.kind == OspfPacketType::LinkStateRequest as u8)
+        .expect("the LSR page leaves with the exchange completion");
+    let page = body_ls_request(first);
+
+    // The stored copy: the same LSA identity at the initial sequence,
+    // installed half a window ago - inside the throttle.
+    let mut stored = Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: 0x02,
+            ls_type: page.entries[0].ls_type,
+            link_state_id: page.entries[0].ls_id,
+            advertising_router: page.entries[0].adv_router,
+            ls_sequence_number: INITIAL_SEQUENCE_NUMBER,
+            ls_checksum: 0,
+            length: 20,
+        },
+        body: Vec::new(),
+    };
+    stored.finalize();
+    let mut lsdb = Lsdb::new();
+    lsdb.install(stored, NOW - MIN_LS_ARRIVAL_MS / 2);
+
+    // The answer carries the next sequence - unambiguously more
+    // recent than the stored copy (section 13.1 rule 1), so only the
+    // MinLSArrival window can stand between it and the install.
+    let mut answer = lsas_for(page);
+    answer[0].header.ls_sequence_number = INITIAL_SEQUENCE_NUMBER + 1;
+    answer[0].finalize();
+
+    // Half a window after the install: discarded, not acked, queue
+    // intact.
+    let step = us.on_ls_update(&answer, &lsdb, &mut us_nbr, NOW);
+    assert_eq!(
+        step.lsas.len(),
+        0,
+        "the throttled instance never reaches the caller"
+    );
+    assert!(
+        !step
+            .outbound
+            .iter()
+            .any(|p| p.header.kind == OspfPacketType::LinkStateAck as u8),
+        "a throttled instance is not acknowledged (section 13(5)(a))"
+    );
+    assert_eq!(us.pending_requests(), 1, "the queue is untouched");
+    assert_eq!(us.phase(), Phase::Loading);
+    assert!(
+        step.actions.iter().any(|a| matches!(
+            a,
+            Action::EmitEvent(lr_core::event::Event::Log(msg))
+                if msg.contains("MinLSArrival")
+        )),
+        "the drop is observable on the Log action surface: {:?}",
+        step.actions
+    );
+
+    // One window later - past it: the same answer installs - handed
+    // to the caller, acked, queue satisfied, Full.
+    let step = us.on_ls_update(&answer, &lsdb, &mut us_nbr, NOW + MIN_LS_ARRIVAL_MS);
+    assert_eq!(step.lsas.len(), 1);
+    assert!(step
+        .outbound
+        .iter()
+        .any(|p| p.header.kind == OspfPacketType::LinkStateAck as u8));
+    assert_eq!(us.pending_requests(), 0);
+    assert_eq!(us.phase(), Phase::Full);
+    assert!(step.newly_full);
 }
 
 #[test]
@@ -1708,7 +1812,7 @@ fn ls_update_corrupt_answer_does_not_satisfy_the_request_queue() {
     let last = answers.last_mut().expect("a non-empty page");
     last.header.ls_checksum = last.header.ls_checksum.wrapping_add(1);
 
-    let step = us.on_ls_update(&answers, &mut us_nbr);
+    let step = us.on_ls_update(&answers, &Lsdb::new(), &mut us_nbr, NOW);
     assert_eq!(
         us.pending_requests(),
         1,

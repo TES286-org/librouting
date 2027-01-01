@@ -30,7 +30,7 @@
 //! the socket.
 
 use crate::lsa::{Lsa, LsaHeader};
-use crate::lsdb::Lsdb;
+use crate::lsdb::{Lsdb, MIN_LS_ARRIVAL_MS};
 use lr_core::fsm::{Action, StateMachine};
 
 use crate::neighbor::{NeighborEvent, OspfNeighbor};
@@ -647,7 +647,29 @@ impl DbExchange {
     /// sender's retransmit ladder runs and eventually resets the
     /// adjacency); each drop surfaces as a `Log` action so the
     /// embedder can count it.
-    pub fn on_ls_update(&mut self, lsas: &[Lsa], neighbor: &mut OspfNeighbor) -> ExchangeStep {
+    ///
+    /// section 13 step (5)(a) runs next, against the LSDB the caller
+    /// passes: a *more recent* instance whose database copy was
+    /// installed less than [`MIN_LS_ARRIVAL_MS`] ago is discarded
+    /// without acknowledgment - the sender's retransmit ladder
+    /// re-delivers it after `RxmtInterval`, by which time the
+    /// throttle window has passed, so the instance eventually
+    /// installs instead of racing a flapping originator through
+    /// SPF and re-flood on every arrival (the DoS-resilience the
+    /// constant exists for; BIRD applies the same gate to the
+    /// self-originated takeback path, FRR exempts only a stored
+    /// self-originated initial-sequence instance for quick
+    /// resynchronization - a copy lr cannot hold, its LSDBs start
+    /// empty at boot, so the uniform gate is the BIRD shape). A
+    /// first instance (no stored copy) and a duplicate or older
+    /// instance never touch the throttle.
+    pub fn on_ls_update(
+        &mut self,
+        lsas: &[Lsa],
+        lsdb: &Lsdb,
+        neighbor: &mut OspfNeighbor,
+        now_ms: u64,
+    ) -> ExchangeStep {
         let mut step = ExchangeStep::default();
         let mut valid = Vec::with_capacity(lsas.len());
         for lsa in lsas {
@@ -665,6 +687,36 @@ impl DbExchange {
             }
             valid.push(lsa.clone());
         }
+        // section 13 step (5)(a), in the order the RFC places it: the
+        // throttle only reaches an instance that *is* more recent
+        // than the stored copy, so the section 13.1 comparison runs
+        // with the stored instance's age as of now (the age it has
+        // attained locally, not the age its header carried at
+        // install).
+        let mut accepted = Vec::with_capacity(valid.len());
+        for lsa in valid {
+            if let Some(entry) = lsdb.get(&lsa.key()) {
+                let stored_age = crate::lsdb::effective_age_secs(entry, now_ms);
+                let more_recent =
+                    crate::lsdb::compare_lsa_instances(&lsa.header, &entry.lsa.header, stored_age)
+                        == std::cmp::Ordering::Greater;
+                if more_recent && now_ms.saturating_sub(entry.installed_ms) < MIN_LS_ARRIVAL_MS {
+                    step.actions
+                        .push(Action::EmitEvent(lr_core::event::Event::Log(format!(
+                            "OSPF LSA type {} id {:#010x} adv {:#010x} seq {:#010x} discarded: \
+                             more recent than the installed copy within MinLSArrival \
+                             (RFC 2328 section 13(5)(a))",
+                            lsa.header.ls_type,
+                            lsa.header.link_state_id,
+                            lsa.header.advertising_router,
+                            lsa.header.ls_sequence_number
+                        ))));
+                    continue;
+                }
+            }
+            accepted.push(lsa);
+        }
+        let valid = accepted;
         let lsas = &valid;
         if self.phase == Phase::ExStart {
             // Not yet exchanging: still ack (harmless) and hand the

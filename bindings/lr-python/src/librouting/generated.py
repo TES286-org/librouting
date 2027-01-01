@@ -4873,9 +4873,9 @@ class OspfDbExchange:
             raise LrError(last_error())
         return rc
 
-    def on_ls_update_packet(self, neighbor, data, len, out):
+    def on_ls_update_packet(self, neighbor, lsdb, data, len, now_ms, out):
         """Low-level wrapper for ``lr_ospf_db_exchange_on_ls_update_packet``. See ``include/lr_ffi.h``."""
-        rc = _lib.lr_ospf_db_exchange_on_ls_update_packet(self._ptr, neighbor, data, len, out)
+        rc = _lib.lr_ospf_db_exchange_on_ls_update_packet(self._ptr, neighbor, lsdb, data, len, now_ms, out)
         if rc < 0:
             raise LrError(last_error())
         return rc

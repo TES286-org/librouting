@@ -42,12 +42,18 @@ reading.
 
 The exchange driver is public for embedders that own their transport:
 `DbExchange::new(router_id, area_id, iface_mtu)`, then
-`on_ls_update(&lsas, &mut neighbor) -> ExchangeStep` with `poll(now_ms)`
-returning the packets to transmit. An `ExchangeStep` carries `outbound`
-packets, the arrived `lsas` to install and flood, `newly_full`, and the
-`flooded` LSAs the step transmitted as reliable floods - the caller
-records each on the neighbour's retransmission list (RFC 2328 section 13.3
-step 1(d); LS-Request replies never appear there, section 10.7);
+`on_ls_update(&lsas, &lsdb, &mut neighbor, now_ms) -> ExchangeStep` with
+`poll(now_ms)` returning the packets to transmit. The LSDB parameter
+drives the receive-side MinLSArrival gate (RFC 2328 section 13 step
+(5)(a)): a more-recent instance whose database copy was installed less
+than one second ago is discarded without acknowledgment, so a flapping
+originator cannot drive install, flood and SPF on every arrival - the
+retransmit ladder re-delivers it once the window has passed. An
+`ExchangeStep` carries `outbound` packets, the arrived `lsas` to install
+and flood, `newly_full`, and the `flooded` LSAs the step transmitted as
+reliable floods - the caller records each on the neighbour's
+retransmission list (RFC 2328 section 13.3 step 1(d); LS-Request replies
+never appear there, section 10.7);
 `phase()` and `is_full()` report the negotiation state. Every Loading
 phase packet is bounded by the MTU passed at construction: LS-Requests
 carry at most one page of the request queue per packet (the page in

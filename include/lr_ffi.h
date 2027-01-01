@@ -15338,7 +15338,11 @@ int32_t lr_ospf_db_exchange_on_ls_request_packet(lr_ospf_db_exchange_t e,
 /**
  * Feed one OSPFv2 Link State Update packet to the exchange
  * driver. On success, writes the packed `lr_ospf_exchange_step_t`
- * (possibly NULL) to `*out`.
+ * (possibly NULL) to `*out`. `lsdb` is the caller's LSDB - the
+ * receive-side MinLSArrival gate (RFC 2328 section 13 step (5)(a))
+ * consults it to discard a more-recent instance whose stored copy
+ * was installed inside the window, the same database the DBD and
+ * LS-Request entry points read.
  *
  * Returns 0 on success, `LR_ERR_NULL` (-1) on a NULL argument,
  * `LR_ERR_OTHER` (-6) when the bytes hold an incomplete packet, the
@@ -15347,8 +15351,10 @@ int32_t lr_ospf_db_exchange_on_ls_request_packet(lr_ospf_db_exchange_t e,
  */
 int32_t lr_ospf_db_exchange_on_ls_update_packet(lr_ospf_db_exchange_t e,
                                                 lr_ospf_neighbor_t neighbor,
+                                                lr_ospf_lsdb_t lsdb,
                                                 const uint8_t *data,
                                                 uintptr_t len,
+                                                uint64_t now_ms,
                                                 struct lr_ospf_exchange_step_t *out);
 
 void lr_ospf_db_exchange_step_free(struct lr_ospf_exchange_step_t *step);

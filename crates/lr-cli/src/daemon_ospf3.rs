@@ -154,7 +154,7 @@ const DROP_WARN_CHECKSUM: u8 = 3;
 
 /// Delay before an adjacency-driven Router-LSA re-origination:
 /// receivers throttle new LSA instances by MinLSArrival (RFC 2328
-/// section 14, 1 s) - mirrored from the v2 daemon.
+/// Appendix B, 1 s, applied at section 13 step (5)(a)) - mirrored from the v2 daemon.
 const REORIGINATE_DELAY_MS: u64 = 1_500;
 
 /// RFC 2328 section 14.1 (extended to v3 by section 4.4.3): self-originated

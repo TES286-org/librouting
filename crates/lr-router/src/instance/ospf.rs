@@ -905,8 +905,12 @@ impl OspfRuntime {
             OspfBody::LsUpdate(u) => {
                 // The exchange driver acks and tracks the request queue;
                 // the LSAs flow to the area LSDB via the returned step.
+                // The MinLSArrival receive gate (RFC 2328 section 13
+                // step (5)(a)) runs inside the driver against this LSDB,
+                // so a flapping originator's rapid re-instances are
+                // discarded before they can reach install, flood or SPF.
                 self.exchange
-                    .on_ls_update(&u.lsas, &mut self.neighbor)
+                    .on_ls_update(&u.lsas, lsdb, &mut self.neighbor, now_ms)
                     .into()
             }
             OspfBody::LsAck(ack) => self.on_ls_ack(ack),

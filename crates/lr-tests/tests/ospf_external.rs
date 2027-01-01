@@ -8,8 +8,10 @@
 
 use lr_core::addr::{Prefix, RouterId};
 use lr_core::rib::Protocol;
+use lr_core::time::Instant;
 use lr_ospf::external::{ExternalDestination, ExternalMetricType};
 use lr_ospf::lsa::{Lsa, LsaHeader, LsaTypeV2};
+use lr_ospf::lsdb::MIN_LS_ARRIVAL_MS;
 use lr_ospf::packet::{LsUpdateBody, OspfBody, OspfHeader, OspfPacket, OspfPacketType};
 use lr_router::{DefaultRouter, RouterInstance, SessionConfig, SessionHandle};
 
@@ -179,6 +181,17 @@ impl Topology {
     }
 
     /// Pump every wired link to quiescence (bounded).
+    /// Advance every router's clock past the MinLSArrival window
+    /// (RFC 2328 section 13 step (5)(a)): a re-fed more-recent
+    /// instance - a flush, a re-origination - installs instead of
+    /// being throttled, the spacing a real originator's own
+    /// MinLSInterval gives the same instance.
+    fn advance_past_min_ls_arrival(&mut self) {
+        for r in [&mut self.abr, &mut self.br_y, &mut self.asbr] {
+            r.tick(Instant(2 * MIN_LS_ARRIVAL_MS));
+        }
+    }
+
     fn pump(&mut self) {
         for _ in 0..16 {
             let x_to_y = self.abr.drain_output(self.abr_bb);
@@ -324,7 +337,10 @@ fn ospf_unredistribute_flushes_across_the_as() {
 
     // Withdraw: the ASBR MaxAge-flushes its type-5; the flush must
     // propagate through the ABR to BR-Y and the route must leave every
-    // Loc-RIB.
+    // Loc-RIB. The flush is a more-recent instance of the type-5 the
+    // first pump installed, so the clocks advance past MinLSArrival
+    // first (RFC 2328 section 13 step (5)(a)).
+    t.advance_past_min_ls_arrival();
     assert!(t.asbr.ospf_unredistribute(external_net()));
     t.pump();
 
@@ -368,6 +384,12 @@ fn ospf_external_type1_preferred_over_type2() {
     x_a1_asbr.header.ls_sequence_number = 0x8000_0002;
     x_bb_asbr.finalize();
     x_a1_asbr.finalize();
+    // The re-originated instances are more recent than the copies the
+    // setup installed moments ago, so the clocks advance past
+    // MinLSArrival first (RFC 2328 section 13 step (5)(a) discards one
+    // of those inside the window); a real router's own re-origination
+    // is MinLSInterval-spaced the same way.
+    t.advance_past_min_ls_arrival();
     t.br_y
         .feed_input(t.y_bb, &lsu(X, 0, vec![x_bb_asbr.clone()]))
         .unwrap();
