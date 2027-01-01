@@ -1,0 +1,58 @@
+name: Non-ASCII review comment
+
+# Advisory review comment for pull requests that add non-ASCII text.
+#
+# Runs after the unprivileged `Non-ASCII review` workflow completes.
+# `workflow_run` executes in the default branch context with a write
+# token, so the comment posts for same-repository, fork and Dependabot
+# pull requests. This workflow checks out the default branch and reads
+# the pull request diff through the REST API; no pull request code
+# runs. The job is a reminder for the author and reviewers, not a merge
+# gate: the job succeeds even when findings exist, and a reviewer may
+# approve a literal non-ASCII character when the change genuinely needs
+# one.
+on:
+  workflow_run:
+    workflows: ["Non-ASCII review"]
+    types: [completed]
+
+permissions:
+  contents: read
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: >-
+    non-ascii-review-comment-
+    ${{ github.event.workflow_run.head_repository.full_name }}-
+    ${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+
+jobs:
+  comment:
+    name: Post the advisory non-ASCII comment
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+      - name: Set up Python for the review helper
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - name: Check added lines and update the advisory comment
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_API_URL: ${{ github.api_url }}
+          PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_REPOSITORY_OWNER: >-
+            ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 scripts/non_ascii_review.py

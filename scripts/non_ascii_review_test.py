@@ -205,6 +205,49 @@ def test_review_is_clean_and_silent_without_findings_or_comments():
     assert api.calls == [], api.calls
 
 
+class FakePullApi:
+    def __init__(self, pulls):
+        self.pulls = pulls
+        self.calls = []
+
+    def request(self, method, path, payload=None):
+        self.calls.append((method, path, payload))
+        assert method == "GET", method
+        return self.pulls
+
+
+def test_resolve_pr_number_keeps_an_explicit_number():
+    api = FakePullApi([])
+    assert m.resolve_pr_number(api, "42", "o", "b", "sha") == "42"
+    assert api.calls == []
+
+
+def test_resolve_pr_number_finds_fork_pull_request_by_head_branch():
+    api = FakePullApi(
+        [
+            {"number": 7, "head": {"sha": "old"}},
+            {"number": 8, "head": {"sha": "new"}},
+        ]
+    )
+    assert m.resolve_pr_number(api, "", "alice", "fix/docs", "new") == "8"
+    method, path, _ = api.calls[0]
+    assert method == "GET"
+    assert path.startswith("pulls?"), path
+    assert "head=alice%3Afix%2Fdocs" in path, path
+
+
+def test_resolve_pr_number_falls_back_to_first_open_pull_request():
+    api = FakePullApi([{"number": 9, "head": {"sha": "other"}}])
+    assert m.resolve_pr_number(api, None, "alice", "topic", "missing") == "9"
+
+
+def test_resolve_pr_number_skips_when_no_pull_request_matches():
+    api = FakePullApi([])
+    assert m.resolve_pr_number(api, "", "alice", "gone", "sha") is None
+    api = FakePullApi([])
+    assert m.resolve_pr_number(api, "null", "", "topic", "sha") is None
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     passed = 0

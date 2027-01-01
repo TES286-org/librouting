@@ -14,8 +14,10 @@ identified by a hidden Markdown marker, so successive pushes update it
 instead of piling up comments; when the last finding disappears, the
 helper deletes the stale comment.
 
-The workflow sets ``GITHUB_TOKEN``, ``GITHUB_REPOSITORY`` and
-``PR_NUMBER``. The unit tests live in ``scripts/non_ascii_review_test.py``.
+The workflow sets ``GITHUB_TOKEN`` and ``GITHUB_REPOSITORY`` plus the
+pull request number or the head repository, branch and commit needed
+to resolve it. The unit tests live in
+``scripts/non_ascii_review_test.py``.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Iterable
@@ -221,6 +224,47 @@ def find_sticky_comment(api: GitHubApi, pr_number: str | int) -> dict[str, Any] 
     return None
 
 
+def resolve_pr_number(
+    api: GitHubApi,
+    pr_number: str | None,
+    head_owner: str | None,
+    head_branch: str | None,
+    head_sha: str | None,
+) -> str | None:
+    """Return the open PR number for a workflow run, or None.
+
+    ``workflow_run.pull_requests`` is empty for fork pull requests, so
+    the fallback asks the base repository for open pull requests whose
+    head is ``head_owner:head_branch`` and prefers the one whose head
+    SHA matches the workflow run.
+    """
+    explicit = (pr_number or "").strip()
+    if explicit and explicit.lower() != "null":
+        return explicit
+    owner = (head_owner or "").strip()
+    branch = (head_branch or "").strip()
+    if not owner or not branch:
+        return None
+    query = urllib.parse.urlencode(
+        {"state": "open", "head": f"{owner}:{branch}", "per_page": 100}
+    )
+    pulls = api.request("GET", f"pulls?{query}")
+    if not isinstance(pulls, list):
+        return None
+    candidates = [
+        pr for pr in pulls if isinstance(pr, dict) and pr.get("number")
+    ]
+    if not candidates:
+        return None
+    sha = (head_sha or "").strip()
+    if sha:
+        for pr in candidates:
+            head = pr.get("head")
+            if isinstance(head, dict) and head.get("sha") == sha:
+                return str(pr["number"])
+    return str(candidates[0]["number"])
+
+
 def review_pull_request(api: GitHubApi, pr_number: str | int) -> int:
     """Scan the PR and create, update or delete the sticky comment."""
     files = list(api.paginated(f"pulls/{pr_number}/files"))
@@ -265,7 +309,20 @@ def main() -> int:
         repo,
         token,
     )
-    return review_pull_request(api, pr_number)
+    resolved = resolve_pr_number(
+        api,
+        pr_number,
+        os.environ.get("HEAD_REPOSITORY_OWNER"),
+        os.environ.get("HEAD_BRANCH"),
+        os.environ.get("HEAD_SHA"),
+    )
+    if resolved is None:
+        print(
+            "non-ASCII review: no open pull request matches this workflow "
+            "run; skipping."
+        )
+        return 0
+    return review_pull_request(api, resolved)
 
 
 if __name__ == "__main__":
