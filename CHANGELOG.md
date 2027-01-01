@@ -399,6 +399,14 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Changed
 
+- **`daemon_ospf3` is `daemon_ospfv3`.** The OSPFv3 daemon-mode
+  module was the one place that spelled the protocol "ospf3" while
+  everything else - `SessionConfig::ospfv3`, `Protocol::Ospfv3`,
+  the docs - writes OSPFv3. The file, its test module and every
+  reference use the `daemon_ospfv3` name now; the operator-facing
+  engine label (`--protocol` combinations' `ospf3`, the log line
+  prefixes) is unchanged - that surface is configuration, not a
+  module name.
 - **The RFC 2328 section 13.1 LSA comparison carries every rule, and a dead
   neighbour's crypto-auth record resets.** Which of two instances of
   an LSA is more recent is decided by the full section 13.1 order - sequence
