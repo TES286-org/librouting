@@ -794,6 +794,20 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **The kernel FIB mirror reconciles after event-bus drops.** A full
+  subscriber's queue drops events by design (the publisher is never
+  blocked), but the kernel mirror is the daemon's one subscriber and
+  the dropped installs and withdrawals left the FIB diverged from the
+  Loc-RIB until the next change for each affected prefix landed - a
+  silent blackhole window during a full-table reconvergence. A rise in
+  the bus's drop counter now asks the mirror for a full
+  reconciliation: every Loc-RIB best path re-applies through the
+  normal install arm (replace-shaped, so a matching row is a no-op and
+  a stale next hop repairs) and a mirror-held prefix the Loc-RIB no
+  longer carries withdraws through the normal arm, keeping the
+  kernel-owned connected rows and the export filter's guards. BIRD's
+  krt resync, run on demand instead of on a timer. The warning line
+  and `lr_event_bus_dropped_total` stay as the operator's view.
 - **OSPF externals gate on the ASBR's E bit.** A type-5 LSA whose
   advertising router's Router-LSA carries no E bit no longer installs,
   and no type-4 ASBR summary describes such a router - both derive

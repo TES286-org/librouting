@@ -210,10 +210,16 @@ through the shared Loc-RIB handle (`DefaultRouter::rib_handle`,
 per-family shard locks) instead of the router's `RwLock` - an API
 client dumping routes never waits behind the writer's tick. The
 ticker also watches the bus's drop counter (`dropped_total`): the
-first new drop logs a warning that a subscriber is not keeping up and
-the kernel FIB may hold stale rows, and sustained drops repeat that
-line at most once every 30 s - the drop stays visible to an operator
-who has not pointed a scraper at the metrics endpoint.
+first new drop logs a warning that a subscriber is not keeping up,
+and sustained drops repeat that line at most once every 30 s - the
+drop stays visible to an operator who has not pointed a scraper at
+the metrics endpoint. The same counter rise arms the mirror's
+recovery: a shared flag asks the mirror thread to reconcile once its
+queue drains, re-applying every Loc-RIB best path through the normal
+install arm (replace-shaped, so matching rows are no-ops and stale
+next hops repair) and withdrawing mirror-held prefixes the Loc-RIB
+no longer carries - BIRD's krt resync, run on demand instead of on a
+timer.
 
 ## The management listeners
 
