@@ -310,6 +310,16 @@ pub(super) struct Parser<'a> {
     /// DSL block-name stack, parallel to `sections`; the back is the
     /// parent a nested block resolves against.
     parents: Vec<String>,
+    /// (file, scope, key) -> line of the first `key value;` statement
+    /// that set it, for the duplicate-key warning. Single-table
+    /// sections share one scope across repeated blocks (they merge -
+    /// a re-set silently overrides); array-table entries get a
+    /// `path#N` scope so two peers setting the same key are not
+    /// duplicates. Scoped per file so a snippet that deliberately
+    /// overrides its includer's value through `include` stays silent.
+    seen_keys: std::collections::BTreeMap<(usize, String, String), usize>,
+    /// Open count per array-table section path: `peer#1`, `peer#2`.
+    array_instances: std::collections::BTreeMap<String, usize>,
 }
 
 /// Entry point: parse `.lr` configuration text and lower it into
@@ -351,6 +361,8 @@ pub(super) fn parse_dsl_text(
         include_depth: 0,
         sections: Vec::new(),
         parents: Vec::new(),
+        seen_keys: std::collections::BTreeMap::new(),
+        array_instances: std::collections::BTreeMap::new(),
     };
     parser.run()
 }
@@ -752,6 +764,13 @@ impl<'a> Parser<'a> {
             }
             Entry::Array { identity: id_key } => {
                 self.enter_array(def.section, name)?;
+                // Every array-table open is a fresh key space: the
+                // duplicate-key scope for statements inside this
+                // block is `path#N`, not the shared single-table path.
+                *self
+                    .array_instances
+                    .entry(def.section.to_string())
+                    .or_insert(0) += 1;
                 self.sections.push(def.section.to_string());
                 if let (Some(id_key), Some(value)) = (id_key, identity) {
                     // Identity sugar: `peer "core-1"` behaves exactly
@@ -920,6 +939,11 @@ impl<'a> Parser<'a> {
         }
         self.bump();
         let section = self.sections.last().cloned().unwrap_or_default();
+        // The duplicate-key warning fires before the dispatch: a
+        // re-set is not an error (the merge is documented TOML
+        // array-table parity) but it silently overrides, and the
+        // first-set line is only reachable while this pass runs.
+        self.warn_if_duplicate(&section, key, stmt_line);
         let lowered = match value {
             Value::Suff(digits, unit) => {
                 expand_unit(&section, key, &digits, &unit, &self.where_())?
@@ -928,6 +952,33 @@ impl<'a> Parser<'a> {
                 .ok_or_else(|| self.err("array values must be strings or bare words"))?,
         };
         self.apply(&section, key, &lowered, stmt_line)
+    }
+
+    /// Warn when `(section, key)` was already set: single-table
+    /// sections merge across repeated blocks, so a second statement
+    /// for the same key overrides the first without a trace - the
+    /// warning names both lines. Array-table entries scope per
+    /// instance (`peer#2`), and the identity sugar (`peer "p1"`)
+    /// bypasses this entirely: it does not flow through
+    /// [`Parser::parse_key_stmt`].
+    fn warn_if_duplicate(&mut self, section: &str, key: &str, line: usize) {
+        let scope = match self.array_instances.get(section) {
+            Some(&n) => format!("{section}#{n}"),
+            None => section.to_string(),
+        };
+        let file = self.frame().file_id;
+        match self.seen_keys.entry((file, scope, key.to_string())) {
+            std::collections::btree_map::Entry::Occupied(first) => {
+                self.cfg.warnings.push(format!(
+                    "line {line}: key '{key}' is set again (first set on line {}) \
+                     - the later value wins",
+                    first.get()
+                ));
+            }
+            std::collections::btree_map::Entry::Vacant(slot) => {
+                slot.insert(line);
+            }
+        }
     }
 
     /// Hand one `(section, key, value)` triple to the shared dispatch.
