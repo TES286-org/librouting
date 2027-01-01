@@ -469,7 +469,7 @@ fn discards_invalid_flag_combinations() {
     // section 4.1, MUST be zero), so the discard is exercised by
     // setting the wire bit directly - the shape a non-conformant or
     // future multipoint speaker would actually send.
-    let mut p = make_packet(State::Down, 0x22222222, 0);
+    let p = make_packet(State::Down, 0x22222222, 0);
     let mut wire = encode_packet(&p);
     wire[1] |= PacketFlags::MULTIPOINT.bits();
     assert!(s.feed_bytes(Instant(10), &wire).is_empty());
