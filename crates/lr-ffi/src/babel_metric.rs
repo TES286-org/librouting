@@ -114,6 +114,13 @@ mod tests {
         assert_eq!(total, 600);
         let total = unsafe { lr_babel_route_metric_sum(std::ptr::null(), 0) };
         assert_eq!(total, 0);
+        // RFC 8966 section 4.6.9: the wire metric is 16-bit and 0xFFFF
+        // is the retraction sentinel, so a sum past INFINITY saturates
+        // there instead of wrapping to a finite value an FFI consumer
+        // would encode as a usable route.
+        let metrics = [0xfffeu32, 2, 300];
+        let total = unsafe { lr_babel_route_metric_sum(metrics.as_ptr(), 3) };
+        assert_eq!(total, 0xffff);
     }
 
     #[test]

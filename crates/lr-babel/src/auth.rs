@@ -1154,6 +1154,18 @@ impl BabelAuthInterface {
             .neighbours
             .entry(peer)
             .or_insert_with(|| NeighbourAuth::new(self.config.pc_window));
+        // section 4.4: an entry is born at the timestamp of the
+        // verified packet that provoked it. Without the stamp the
+        // entry carries the `0` from construction, so once the
+        // caller's clock has passed `neighbour_expiry_ms` the lazy
+        // expiry on the *next* packet - the peer's Hello and Update
+        // burst sitting between this Challenge Request and its Reply -
+        // judges the just-created entry idle and discards the
+        // in-flight nonce, and the challenge can never complete on a
+        // router that has been up longer than the expiry window.
+        if entry.last_activity_ms == 0 {
+            entry.last_activity_ms = now_ms;
+        }
         let due = match entry.last_request_ms {
             None => true,
             Some(t) => now_ms >= t.saturating_add(self.config.challenge_interval_ms),
@@ -1185,6 +1197,12 @@ impl BabelAuthInterface {
             .neighbours
             .entry(peer)
             .or_insert_with(|| NeighbourAuth::new(self.config.pc_window));
+        // section 4.4: same birth stamp as `send_challenge` - the
+        // entry is the reception of this Challenge Request, so it
+        // starts active rather than instantly idle.
+        if entry.last_activity_ms == 0 {
+            entry.last_activity_ms = now_ms;
+        }
         let due = match entry.last_reply_ms {
             None => true,
             Some(t) => now_ms >= t.saturating_add(self.config.reply_interval_ms),

@@ -47,9 +47,19 @@ pub fn rtt_penalty(rtt_us: u32, rtt_min_us: u32, rtt_max_us: u32, max_penalty: u
     }
 }
 
-/// Compute the total route metric: cost to destination = sum of link costs.
+/// Compute the total route metric: cost to destination = sum of link
+/// costs (RFC 8966 section 2.1). The sum saturates at INFINITY: the
+/// Update TLV's metric field is 16-bit and the value 0xFFFF itself
+/// signals a retraction (section 4.6.9), so a finite metric cannot
+/// exceed 0xFFFE and an over-long path is unreachable - babeld's
+/// `MIN(metric + cost, INFINITY)` fold, the same algebra the daemon's
+/// reception path applies (`advert_metric.saturating_add(link).min(0xffff)`).
+/// A plain wrapping sum would hand an FFI consumer a metric that, put
+/// on the wire, truncates to an unrelated finite value.
 pub fn route_metric(link_metrics: &[u32]) -> u32 {
-    link_metrics.iter().sum()
+    link_metrics.iter().fold(0u32, |acc, c| {
+        acc.saturating_add(*c).min(METRIC_INFINITY as u32)
+    })
 }
 
 /// Feasibility condition (RFC 8966 section 3.2.2): a route is feasible iff its
