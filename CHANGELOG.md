@@ -17,6 +17,20 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Added
 
+- **A runner-relative regression gate on the nightly bench.** The
+  `bench-real-data` leg had correctness and convergence gates only
+  - the RSS and throughput numbers were artifacts a human had to
+  read, so a memory or CPU regression was not machine-visible.
+  `tests/bench/regression_gate.py` compares lr against BIRD on the
+  same run (same runner, same table, same minute, so host
+  generations do not matter): convergence time and peak/settled
+  RSS stay within a ceiling with an order of magnitude of headroom,
+  the settled route count must equal BIRD's, and the inbound soft
+  reload's RSS peak stays within a multiple of lr's own settled
+  size. A breach names the ratio, the ceiling and both sides, fails
+  the leg, and lands in the artifact next to the series files; a
+  run without a BIRD reference reports the skip and stays green.
+  The unit tests cover each gate's pass, breach and skip paths.
 - **Fuzz targets for every wire codec.** The OSPF v2/v3 packet
   codec, the OSPF LSA body decoders (fixed-format, SR, SRv6,
   Extended-LSA, Grace), the Babel TLV codec, the LDP PDU codec, the

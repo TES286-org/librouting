@@ -293,6 +293,23 @@ source_pid=
 echo "== comparison report =="
 python3 tests/bench/compare_report.py --reload-dir "$OUT" "${targets[@]}" | tee "$OUT/comparison.txt"
 
+echo "== regression gate =="
+# The runner-relative ceilings (lr against BIRD on the same run, plus
+# the soft-reload peak against lr's own settled RSS) make a
+# memory/convergence regression machine-visible without depending on
+# the runner generation. A breach fails the leg here, with the ratios
+# and the series in the artifact for the triage.
+if [ "$have_bird" -eq 1 ]; then
+    if ! python3 tests/bench/regression_gate.py --reload-dir "$OUT" \
+            lr:"$OUT/lr_target.jsonl" bird:"$OUT/bird_target.jsonl" \
+            | tee "$OUT/regression_gate.txt"; then
+        echo "FAIL: the nightly bench regressed beyond its ceilings"
+        exit 1
+    fi
+else
+    echo "gate skipped: no BIRD reference on this run"
+fi
+
 references=("$LR_MRT")
 comparison_failed=0
 if [ "$have_bird" -eq 1 ]; then

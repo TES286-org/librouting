@@ -248,9 +248,10 @@ jobs:
   # (lr-bgp, lr-core, lr-mrt, lr-peer-health, lr-policy, lr-rib,
   # lr-router) with a reduced sample size so the whole job fits in
   # ~5 minutes. The numbers are written to `target/criterion/` and
-  # uploaded as an artifact; a future commit can wire this up to a
-  # regression-detection bot that diffs the latest run against the
-  # committed baseline.
+  # uploaded as an artifact. The machine-visible regression gate
+  # lives on the real-data leg instead (it needs the full table and
+  # the same-run reference): `tests/bench/regression_gate.py`
+  # compares lr against BIRD on the same runner.
   #
   # The bench source under those crates' `benches/` directories is
   # the immutable baseline; any code change that regresses a bench
