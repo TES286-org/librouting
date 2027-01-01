@@ -794,6 +794,16 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **A malformed Four-Octet-AS capability is refused like the malformed
+  chain it is.** RFC 6793 section 4's capability value is exactly 4
+  bytes; a decoded capability with any other value length now draws
+  the same Open Message Error (2/0) the overrunning-chain shape draws,
+  matching FRR (`bgp_capability_length_check`'s per-code table and
+  `bgp_capability_as4`'s own probe) and BIRD
+  (`bgp_read_capabilities` case 65). The old lenient posture switched
+  the session's AS_PATH to the 4-byte encoding on the capability code
+  alone while the AS number itself could not be read back from the
+  value, and a test pinned the behaviour as intentional.
 - **Config typos point at the key they meant, and a re-set key stops
   being silent.** The warn-only unknown-key surfaces in the root,
   `[bgp]` and `[[peer]]` schemas, the documented forward-compat
