@@ -1345,6 +1345,137 @@ mod kernel_mirror_tests {
             "the withdrawal after the shape transition spends the plain delete"
         );
     }
+    /// The reconciliation pass re-applies the Loc-RIB's best paths
+    /// through the same install arm, so a route whose re-advertisement
+    /// the bus dropped is repaired (a replace-shaped re-install with
+    /// the fresh next hop) and a route whose install was dropped
+    /// entirely lands. BIRD's krt runs this diff periodically; lr runs
+    /// it when the drop counter rises.
+    #[test]
+    fn reconcile_repairs_a_stale_next_hop_and_installs_a_missed_route() {
+        let operations: Arc<Mutex<Vec<Operation>>> = Arc::new(Mutex::new(Vec::new()));
+        let mut mirror = KernelMirror::with_ip_table(Box::new(RecordingTable {
+            operations: Arc::clone(&operations),
+        }));
+        let original = route(Protocol::Bgp, 1);
+        mirror.apply(&[RouterEvent::RouteInstalled(original.clone())]);
+        // The bus then dropped the re-advertisement (next hop moved)
+        // and a fresh prefix altogether.
+        let mut moved = original.clone();
+        moved.next_hop = Some(IpAddr::V4([192, 0, 2, 200]));
+        let fresh = route(Protocol::Ospfv2, 2);
+        let rib = lr_rib::LocRib::new();
+        assert!(rib.install(moved.clone()));
+        assert!(rib.install(fresh.clone()));
+
+        mirror.reconcile(&rib);
+
+        let ops = operations.lock().unwrap();
+        assert_eq!(
+            ops.as_slice(),
+            &[
+                Operation::Add(original.key.prefix, original.next_hop.unwrap(), 0, None),
+                Operation::Add(moved.key.prefix, moved.next_hop.unwrap(), 0, None),
+                Operation::Add(fresh.key.prefix, fresh.next_hop.unwrap(), 0, None),
+            ],
+            "the stale row re-applies with the fresh next hop and the \
+             missed route installs"
+        );
+    }
+
+    /// The other half of the diff: a prefix the mirror installed whose
+    /// Loc-RIB entry is gone (its withdrawal was the dropped event)
+    /// is deleted through the same withdraw arm - only rows the mirror
+    /// owns, never the kernel's connected rows.
+    #[test]
+    fn reconcile_withdraws_rows_the_rib_no_longer_holds() {
+        let operations: Arc<Mutex<Vec<Operation>>> = Arc::new(Mutex::new(Vec::new()));
+        let mut mirror = KernelMirror::with_ip_table(Box::new(RecordingTable {
+            operations: Arc::clone(&operations),
+        }));
+        let gone_a = route(Protocol::Bgp, 1);
+        let gone_b = route(Protocol::Bgp, 2);
+        mirror.apply(&[
+            RouterEvent::RouteInstalled(gone_a.clone()),
+            RouterEvent::RouteInstalled(gone_b.clone()),
+        ]);
+        let survivor = route(Protocol::Ospfv2, 3);
+        let rib = lr_rib::LocRib::new();
+        assert!(rib.install(survivor.clone()));
+
+        mirror.reconcile(&rib);
+
+        let ops = operations.lock().unwrap();
+        // The survivor's install precedes the stale withdrawals (the
+        // desired set is applied first), and the two withdrawals land
+        // in the mirror-held iteration order - compare as a set.
+        let add_at = ops
+            .iter()
+            .position(|op| {
+                *op == Operation::Add(survivor.key.prefix, survivor.next_hop.unwrap(), 0, None)
+            })
+            .expect("the survivor installs");
+        let deletes: Vec<Prefix> = ops
+            .iter()
+            .filter_map(|op| match op {
+                Operation::Delete(p) => Some(*p),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            deletes.len(),
+            2,
+            "both dropped withdrawals are replayed, got: {ops:?}"
+        );
+        assert!(deletes.contains(&gone_a.key.prefix));
+        assert!(deletes.contains(&gone_b.key.prefix));
+        assert!(
+            ops.iter()
+                .position(|op| matches!(op, Operation::Delete(_)))
+                .unwrap()
+                > add_at,
+            "the installs run before the withdrawals"
+        );
+        assert_eq!(ops.len(), 5, "exactly two adds, one re-add and two deletes");
+    }
+
+    /// The reconciliation keeps the two guards a live event enjoys: a
+    /// learned route for a prefix the kernel holds as connected never
+    /// replaces the on-link row, and a Connected-protocol route never
+    /// reaches the kernel at all.
+    #[test]
+    fn reconcile_never_touches_kernel_owned_rows() {
+        let operations: Arc<Mutex<Vec<Operation>>> = Arc::new(Mutex::new(Vec::new()));
+        let mut mirror = KernelMirror::with_ip_table(Box::new(RecordingTable {
+            operations: Arc::clone(&operations),
+        }));
+        mirror.connected.insert(Prefix::new_v4([10, 9, 0, 0], 16));
+        let learned = route(Protocol::Bgp, 9);
+        let connected = route(Protocol::Connected, 8);
+        let rib = lr_rib::LocRib::new();
+        assert!(rib.install(learned));
+        assert!(rib.install(connected));
+
+        mirror.reconcile(&rib);
+
+        let ops = operations.lock().unwrap();
+        assert!(
+            ops.is_empty(),
+            "no kernel-owned row is replaced and no connected route \
+             installs, got: {ops:?}"
+        );
+    }
+
+    /// Without `[kernel] install` the mirror holds no table: the
+    /// reconciliation is inert instead of panicking on the empty half.
+    #[test]
+    fn reconcile_is_inert_without_a_kernel_table() {
+        let mut mirror = KernelMirror::new(false, None, KernelPrefsrc::default());
+        let rib = lr_rib::LocRib::new();
+        assert!(rib.install(route(Protocol::Bgp, 1)));
+        mirror.reconcile(&rib); // must not panic
+        assert!(mirror.installed.is_empty());
+    }
 }
 
 #[cfg(test)]
