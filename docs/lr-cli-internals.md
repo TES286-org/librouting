@@ -46,7 +46,7 @@ can run any of them without a parser framework.
 | `daemon_policy.rs` | Configuration policy tables compiled into an `lr_policy::PolicySet` |
 | `daemon_roa_loader.rs` | Periodic URL fetch and file-change ROA reloading |
 | `daemon_ospf.rs` | OSPFv2 run path over raw sockets |
-| `daemon_ospf3.rs` | OSPFv3 run path over raw IPv6 sockets |
+| `daemon_ospfv3.rs` | OSPFv3 run path over raw IPv6 sockets |
 | `daemon_ldp.rs` | LDP run path: UDP discovery plus TCP session |
 | `daemon_bfd.rs` | Per-peer BFD liveness wired into the BGP session |
 | `daemon_rpki.rs` | RPKI-RTR cache client thread |

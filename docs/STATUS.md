@@ -88,7 +88,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | Capability | Status | Module |
 | --- | --- | --- |
 | v2 and v3 packet codec, including the v3 pseudo-header checksum | yes | `lr-ospf::packet`, `lr-ospf::codec` |
-| Received-packet integrity gates: the v2 packet checksum and au-type agreement (RFC 2328 section 8.2, section D.5), the v3 pseudo-header checksum against the observed source and destination (RFC 5340 section A.4.3.3), and the received-LSA Fletcher checksum (RFC 2328 section 13 step 1) | yes | `lr-ospf::exchange::DbExchange::on_ls_update`, `lr-cli::daemon_ospf::authenticated_ospf_packet`, `lr-cli::daemon_ospf3::v3_packet_checksum_gate_ok` |
+| Received-packet integrity gates: the v2 packet checksum and au-type agreement (RFC 2328 section 8.2, section D.5), the v3 pseudo-header checksum against the observed source and destination (RFC 5340 section A.4.3.3), and the received-LSA Fletcher checksum (RFC 2328 section 13 step 1) | yes | `lr-ospf::exchange::DbExchange::on_ls_update`, `lr-cli::daemon_ospf::authenticated_ospf_packet`, `lr-cli::daemon_ospfv3::v3_packet_checksum_gate_ok` |
 | Receive-side MinLSArrival throttle: a more-recent instance whose database copy was installed less than one second ago is discarded without acknowledgment, so a flapping originator's rapid re-instances cannot drive install, flood and SPF on every arrival (RFC 2328 section 13 step (5)(a), Appendix B) | yes | `lr-ospf::exchange::DbExchange::on_ls_update`, `lr-ospf::lsdb::MIN_LS_ARRIVAL_MS` |
 | Neighbor FSM, Down through Full | yes | `lr-ospf::neighbor` |
 | Interface FSM, DR and BDR election, v2 and v3 | yes | `lr-ospf::interface` |
@@ -102,13 +102,13 @@ files of the `lr-cli` binary crate, which is not a library.
 | Self-LSA origination: Router-LSA, Network-LSA, refresh | yes | `lr-ospf::origination` |
 | ABR summary-LSAs and ASBR summaries (section 12.4.3, section 16.2) | yes | `lr-ospf::abr` |
 | AS-external routes and type-5 calculation (section 16.4) | yes | `lr-ospf::external` |
-| Stub, totally-stubby and NSSA areas - both the v2 and v3 daemons apply the configured type (Hello/DD E/N bits, LSA admission, ABR defaults, type-7 origination) | yes | `lr-ospf::nssa` (route computation), `lr-router::instance::ospf_ops` (defaults), `daemon_ospf.rs` / `daemon_ospf3.rs` (wiring) |
+| Stub, totally-stubby and NSSA areas - both the v2 and v3 daemons apply the configured type (Hello/DD E/N bits, LSA admission, ABR defaults, type-7 origination) | yes | `lr-ospf::nssa` (route computation), `lr-router::instance::ospf_ops` (defaults), `daemon_ospf.rs` / `daemon_ospfv3.rs` (wiring) |
 | NSSA type-7 -> type-5 translation (RFC 3101 section 3.2) - v2; v3 NSSAs receive and compute type-7s but originate no translations | partial | `lr-router::instance::ospf_ops::ospf_translate_nssa` |
 | Graceful restart, helper and restarting roles (RFC 3623) | yes | `lr-ospf::gr` |
 | Grace-LSA codec, v2 opaque and v3 link-scoped | yes | `lr-ospf::lsa::grace` |
 | HMAC-SHA authentication (RFC 5709) | yes | `lr-ospf::auth::crypto`; the anti-replay record is per sending neighbour (RFC 2328 section D.5.3, `CryptoAuth::verify_from`) and resets with the adjacency (the section D.5.3 Down-transition rule, `CryptoAuth::forget_peer`); the v3 record is per neighbour and packet type (RFC 7166 section 4.6) and resets the same way |
 | v3 authentication trailer (RFC 7166) | yes | `lr-ospf::auth::v3_auth` |
-| Received Hello parameter agreement: intervals, network mask on broadcast, E/N option bits (RFC 2328 section 10.5, RFC 3101 section 2.1; v3: RFC 5340 Appendix C.3 intervals) | yes | `lr-cli::daemon_ospf::hello_segment_mismatch`, `lr-cli::daemon_ospf3::v3_hello_intervals_match` |
+| Received Hello parameter agreement: intervals, network mask on broadcast, E/N option bits (RFC 2328 section 10.5, RFC 3101 section 2.1; v3: RFC 5340 Appendix C.3 intervals) | yes | `lr-cli::daemon_ospf::hello_segment_mismatch`, `lr-cli::daemon_ospfv3::v3_hello_intervals_match` |
 | Opaque LSA type space and the O-bit (RFC 5250) | yes | `lr-ospf::lsa`, `lr-ospf::exchange` |
 | OSPFv3 fixed-format LSA bodies (RFC 5340 section A.4) | yes | `lr-ospf::lsa::v3` |
 | Prefix-link-local LSA and its option bits | yes | `lr-ospf::lsa::v3_prefix_options` |
@@ -235,7 +235,7 @@ files of the `lr-cli` binary crate, which is not a library.
 | FFI ROA store and origin validation | yes | `lr-ffi::roa_store`, `lr-ffi::filters` |
 | C++ header-only RAII wrapper | yes | `include/librouting.hpp` |
 | Go and Python bindings | yes | `bindings/lr-go`, `bindings/lr-python` |
-| Daemon for BGP, OSPFv2, OSPFv3, Babel, LDP, BMP and combinations | yes | `crates/lr-cli/src/daemon_bgp.rs`, `daemon_babel.rs`, `daemon_ospf.rs`, `daemon_ospf3.rs`, `daemon_ldp.rs`, `bmp_collector.rs`, `daemon_multi.rs`, `shutdown.rs` |
+| Daemon for BGP, OSPFv2, OSPFv3, Babel, LDP, BMP and combinations | yes | `crates/lr-cli/src/daemon_bgp.rs`, `daemon_babel.rs`, `daemon_ospf.rs`, `daemon_ospfv3.rs`, `daemon_ldp.rs`, `bmp_collector.rs`, `daemon_multi.rs`, `shutdown.rs` |
 | Categorised logging: severity, components, per-component levels, plain/JSON format, file mirror | yes | `crates/lr-cli/src/daemon_logger.rs` |
 | Runtime API socket and `lrctl` client | yes | `crates/lr-cli/src/api.rs`, `crates/lr-cli/src/lrctl.rs` |
 | Prometheus exposition on `/metrics` | yes | `crates/lr-cli/src/metrics.rs` |

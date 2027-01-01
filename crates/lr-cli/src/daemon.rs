@@ -4,7 +4,7 @@
 //! router, a ticker thread and graceful shutdown. The engine run paths
 //! live in their own modules - `daemon_bgp` (connectors, listener gate,
 //! session builders), `daemon_babel` (per-interface UDP sockets and the
-//! announcement loop), `daemon_ospf` / `daemon_ospf3` / `daemon_ldp`,
+//! announcement loop), `daemon_ospf` / `daemon_ospfv3` / `daemon_ldp`,
 //! `bmp_collector` - and this root owns what they share: the
 //! [`Runtime`] (signals, API socket, metrics, shutdown), the reload
 //! path, cross-protocol wiring, route damping and the kernel mirror
@@ -149,7 +149,7 @@ macro_rules! log_info {
 }
 /// `log_debug!` is reserved for verbose diagnostic output that an
 /// operator enables on demand (`--log-target bgp=debug`). The
-/// `daemon_bfd`, `daemon_ospf` and `daemon_ospf3` submodules route
+/// `daemon_bfd`, `daemon_ospf` and `daemon_ospfv3` submodules route
 /// their per-packet verbose output through it (gated by the
 /// `LR_BFD_DEBUG` / `LR_OSPF_DEBUG` env vars to keep the per-packet
 /// overhead off the hot path when trace is not requested); the
@@ -233,7 +233,7 @@ mod daemon_config;
 mod daemon_ldp;
 mod daemon_multi;
 mod daemon_ospf;
-mod daemon_ospf3;
+mod daemon_ospfv3;
 mod daemon_policy;
 mod daemon_roa_loader;
 mod daemon_rpki;
@@ -610,7 +610,7 @@ fn daemon_main() -> ExitCode {
     // OSPF mode: raw-socket transport, dynamic per-neighbor sessions.
     if protocol_set.first().is_some_and(|p| p == "ospf") {
         if cfg.ospf_version == "v3" {
-            return daemon_ospf3::run_ospf3_daemon(&cfg, rid, None);
+            return daemon_ospfv3::run_ospf3_daemon(&cfg, rid, None);
         }
         return daemon_ospf::run_ospf_daemon(&cfg, rid, None);
     }

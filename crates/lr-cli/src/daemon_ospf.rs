@@ -40,7 +40,7 @@
 //! ```
 //!
 //! Limitations (see docs/STATUS.md): this module covers OSPFv2 only; OSPFv3
-//! lives in `daemon_ospf3` and dispatches from `--protocol ospf` when
+//! lives in `daemon_ospfv3` and dispatches from `--protocol ospf` when
 //! `ospf_version = "v3"`. Authentication (RFC 2328 section D) is wired in for
 //! all three strategies - NullAuth (the default, AuType 0), SimplePassword
 //! (AuType 1, RFC 2328 section D.2) and CryptoAuth (AuType 2, RFC 2328 section
@@ -863,7 +863,7 @@ const DROP_WARN_GATE_CAP: usize = 1024;
 /// packets at line rate (forged OSPF datagrams on 224.0.0.5), so
 /// each drop reason logs at `warn` at most once per peer per
 /// [`DROP_WARN_WINDOW_MS`]; the per-packet view stays on the debug
-/// trace (`LR_OSPF_DEBUG`). Shared with `daemon_ospf3`.
+/// trace (`LR_OSPF_DEBUG`). Shared with `daemon_ospfv3`.
 #[derive(Default)]
 pub(super) struct DropWarnGate {
     /// (if_index, peer router-id, reason) -> the `now_ms` of the last
@@ -3258,7 +3258,7 @@ impl OspfDaemon {
     /// Full (an adjacency demoted by `1-WayReceived` section 10.2, a
     /// sequence-mismatch restart that never re-formed, a BFD-driven
     /// reset) drop the p2p link the same way - the v3 driver
-    /// (`daemon_ospf3.rs::pump_adjacency`) has always demoted; the
+    /// (`daemon_ospfv3.rs::pump_adjacency`) has always demoted; the
     /// v2 side only latched the up-edge, so every downstream
     /// consumer read a stale Full: the Router-LSA kept the link,
     /// the Network-LSA kept the attached router, the SR Extended

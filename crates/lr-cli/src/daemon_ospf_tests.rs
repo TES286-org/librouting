@@ -2099,7 +2099,7 @@ fn drop_warn_gate_caps_its_memory_under_spoofed_ids() {
 // downstream (the Router-LSA's p2p links, the Network-LSA's attached
 // routers, the SR Extended-Link TLV and the graceful-restart helper
 // decision) kept reading a stale Full after the session demoted. The
-// v3 driver (`daemon_ospf3.rs::pump_adjacency`) has always demoted;
+// v3 driver (`daemon_ospfv3.rs::pump_adjacency`) has always demoted;
 // this pins the v2 mirror.
 
 /// A neighbour whose session no longer reports established loses the
@@ -2350,7 +2350,7 @@ fn datagram_may_open_session_only_for_heard_hellos() {
 /// re-origination for every anchored area, and the re-originated LSA
 /// carries the E bit so peers re-evaluate section 16.4 eligibility
 /// for the type-5 LSAs without waiting out the 1800 s refresh. The
-/// v3 mirror lives in `daemon_ospf3_tests.rs`.
+/// v3 mirror lives in `daemon_ospfv3_tests.rs`.
 #[test]
 fn pump_reoriginate_reschedules_on_the_asbr_transition() {
     let mut daemon = gr_status_test_daemon(BTreeMap::new(), BTreeMap::new());

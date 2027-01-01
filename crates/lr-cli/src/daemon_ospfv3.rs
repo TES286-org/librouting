@@ -5217,5 +5217,5 @@ fn authenticated_ospf_v3_packet<'a>(
 }
 
 #[cfg(test)]
-#[path = "daemon_ospf3_tests.rs"]
+#[path = "daemon_ospfv3_tests.rs"]
 mod tests;
