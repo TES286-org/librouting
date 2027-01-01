@@ -98,29 +98,53 @@ macro_rules! eprintln {
 // banner, the startup summary, the `status` reply.
 macro_rules! log_error {
     ($comp:expr, $($arg:tt)*) => {
-        $crate::daemon_logger::log_record(
+        // The guard runs before the arguments are evaluated: a
+        // filtered record costs one level lookup, not the
+        // `to_string()`/formatting its arguments carry.
+        if $crate::daemon_logger::level_allows(
             $crate::daemon_logger::Severity::Error,
             $comp,
-            format_args!($($arg)*),
-        )
+        ) {
+            $crate::daemon_logger::log_record(
+                $crate::daemon_logger::Severity::Error,
+                $comp,
+                format_args!($($arg)*),
+            )
+        }
     };
 }
 macro_rules! log_warn {
     ($comp:expr, $($arg:tt)*) => {
-        $crate::daemon_logger::log_record(
+        // The guard runs before the arguments are evaluated: a
+        // filtered record costs one level lookup, not the
+        // `to_string()`/formatting its arguments carry.
+        if $crate::daemon_logger::level_allows(
             $crate::daemon_logger::Severity::Warn,
             $comp,
-            format_args!($($arg)*),
-        )
+        ) {
+            $crate::daemon_logger::log_record(
+                $crate::daemon_logger::Severity::Warn,
+                $comp,
+                format_args!($($arg)*),
+            )
+        }
     };
 }
 macro_rules! log_info {
     ($comp:expr, $($arg:tt)*) => {
-        $crate::daemon_logger::log_record(
+        // The guard runs before the arguments are evaluated: a
+        // filtered record costs one level lookup, not the
+        // `to_string()`/formatting its arguments carry.
+        if $crate::daemon_logger::level_allows(
             $crate::daemon_logger::Severity::Info,
             $comp,
-            format_args!($($arg)*),
-        )
+        ) {
+            $crate::daemon_logger::log_record(
+                $crate::daemon_logger::Severity::Info,
+                $comp,
+                format_args!($($arg)*),
+            )
+        }
     };
 }
 /// `log_debug!` is reserved for verbose diagnostic output that an
@@ -136,11 +160,19 @@ macro_rules! log_info {
 /// re-declaring it.
 macro_rules! log_debug {
     ($comp:expr, $($arg:tt)*) => {
-        $crate::daemon_logger::log_record(
+        // The guard runs before the arguments are evaluated: a
+        // filtered record costs one level lookup, not the
+        // `to_string()`/formatting its arguments carry.
+        if $crate::daemon_logger::level_allows(
             $crate::daemon_logger::Severity::Debug,
             $comp,
-            format_args!($($arg)*),
-        )
+        ) {
+            $crate::daemon_logger::log_record(
+                $crate::daemon_logger::Severity::Debug,
+                $comp,
+                format_args!($($arg)*),
+            )
+        }
     };
 }
 /// `log_trace!` carries packet-level detail reserved for protocol
@@ -152,11 +184,19 @@ macro_rules! log_debug {
 /// "debug" and "packet trace" can adopt this macro.
 macro_rules! log_trace {
     ($comp:expr, $($arg:tt)*) => {
-        $crate::daemon_logger::log_record(
+        // The guard runs before the arguments are evaluated: a
+        // filtered record costs one level lookup, not the
+        // `to_string()`/formatting its arguments carry.
+        if $crate::daemon_logger::level_allows(
             $crate::daemon_logger::Severity::Trace,
             $comp,
-            format_args!($($arg)*),
-        )
+        ) {
+            $crate::daemon_logger::log_record(
+                $crate::daemon_logger::Severity::Trace,
+                $comp,
+                format_args!($($arg)*),
+            )
+        }
     };
 }
 
