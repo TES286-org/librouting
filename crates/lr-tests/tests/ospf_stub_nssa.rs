@@ -10,6 +10,8 @@
 
 use lr_core::addr::{Prefix, RouterId};
 use lr_core::rib::Protocol;
+use lr_core::time::Instant;
+use lr_ospf::lsdb::MIN_LS_ARRIVAL_MS;
 use lr_ospf::external::{ExternalDestination, ExternalMetricType};
 use lr_ospf::lsa::{Lsa, LsaHeader, LsaTypeV2};
 use lr_ospf::packet::{LsUpdateBody, OspfBody, OspfHeader, OspfPacket, OspfPacketType};
@@ -181,6 +183,17 @@ impl Topology {
     }
 
     /// Pump every wired link to quiescence (bounded).
+    /// Advance every router's clock past the MinLSArrival window
+    /// (RFC 2328 section 13 step (5)(a)): a re-fed more-recent
+    /// instance - a flush, a re-origination - installs instead of
+    /// being throttled, the spacing a real originator's own
+    /// MinLSInterval gives the same instance.
+    fn advance_past_min_ls_arrival(&mut self) {
+        for r in [&mut self.abr, &mut self.br_y, &mut self.asbr] {
+            r.tick(Instant(2 * MIN_LS_ARRIVAL_MS));
+        }
+    }
+
     fn pump(&mut self) {
         for _ in 0..16 {
             let x_to_y = self.abr.drain_output(self.abr_bb);
@@ -393,6 +406,10 @@ fn nssa_unredistribute_flushes_type7_and_translation() {
     redistribute_from_z(&mut t, true);
     assert!(rib_has(&t.br_y, external_net()));
 
+    // The flush is a more-recent instance of the type-7 the first
+    // pump installed, so the clocks advance past MinLSArrival first
+    // (RFC 2328 section 13 step (5)(a)).
+    t.advance_past_min_ls_arrival();
     assert!(t.asbr.ospf_unredistribute(external_net()));
     t.pump();
 

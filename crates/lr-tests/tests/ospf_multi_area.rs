@@ -4,6 +4,8 @@
 
 use lr_core::addr::{IpAddr, Prefix, RouterId};
 use lr_core::rib::Protocol;
+use lr_core::time::Instant;
+use lr_ospf::lsdb::MIN_LS_ARRIVAL_MS;
 use lr_ospf::abr::originate_summary_lsa;
 use lr_ospf::abr::SummaryDestination;
 use lr_ospf::lsa::decode_summary_lsa_body;
@@ -135,6 +137,11 @@ fn ospf_installs_and_withdraws_the_stub_route_as_the_backlink_changes() {
     let mut reciprocal = router_lsa(neighbor, vec![(ROOT, 0x0a00_0002, P2P, 7), stub]);
     reciprocal.header.ls_sequence_number += 1;
     reciprocal.finalize();
+    // A more-recent instance of the just-installed LSA is MinLSArrival
+    // throttled on receive (RFC 2328 section 13 step (5)(a)); the clock
+    // advances past the window, the spacing a real originator's own
+    // MinLSInterval gives the same instance.
+    router.tick(Instant(2 * MIN_LS_ARRIVAL_MS));
     router
         .feed_input(area, &lsu(neighbor, 1, vec![reciprocal]))
         .unwrap();
@@ -149,6 +156,7 @@ fn ospf_installs_and_withdraws_the_stub_route_as_the_backlink_changes() {
 
     one_way.header.ls_sequence_number += 2;
     one_way.finalize();
+    router.tick(Instant(4 * MIN_LS_ARRIVAL_MS));
     router
         .feed_input(area, &lsu(neighbor, 1, vec![one_way]))
         .unwrap();
@@ -401,10 +409,14 @@ fn ospf_summary_flush_lifecycle_e2e() {
     let _ = r.drain_output(area1);
 
     // R2's Router-LSA ages out: MaxAge instance with advanced sequence.
+    // The MaxAge instance is more recent than the copy just installed,
+    // so the clock advances past MinLSArrival first (RFC 2328 section 13
+    // step (5)(a) discards one of those inside the window).
     let mut r2 = area1_lsas().remove(1);
     r2.header.ls_age = lr_ospf::lsdb::MAX_AGE_SECS;
     r2.header.ls_sequence_number += 1;
     r2.finalize();
+    r.tick(Instant(2 * MIN_LS_ARRIVAL_MS));
     r.feed_input(area1, &lsu(0x0202_0202, 1, vec![r2])).unwrap();
 
     let updates = decode_lsus(&r.drain_output(backbone));
