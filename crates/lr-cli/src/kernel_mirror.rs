@@ -52,6 +52,14 @@ pub(crate) struct KernelMirrorThread {
     join: Mutex<Option<thread::JoinHandle<()>>>,
 }
 
+/// The ticker's drop-watch handoff to the mirror thread: set when the
+/// bus's drop counter rose, cleared by the mirror when it runs the
+/// full Loc-RIB vs FIB reconciliation. Relaxed ordering is enough -
+/// the flag is a hint, not a lock: a set that lands after a check is
+/// picked up by the next 50 ms idle pass, and a reconciliation that
+/// races more drops simply runs again.
+pub(crate) type ResyncFlag = Arc<std::sync::atomic::AtomicBool>;
+
 impl KernelMirrorThread {
     /// Spawn the mirror thread. The subscription happens *before* the
     /// caller starts publishing (spawn the ticker right after this
@@ -64,6 +72,8 @@ impl KernelMirrorThread {
         install_kernel: bool,
         kernel_filter: Option<crate::daemon_policy::KernelFilter>,
         prefsrc: KernelPrefsrc,
+        rib: Option<Arc<lr_rib::LocRib>>,
+        resync_requested: ResyncFlag,
     ) -> Arc<Self> {
         let rx = bus.subscribe();
         let thread_bus = bus.clone();
@@ -84,6 +94,21 @@ impl KernelMirrorThread {
                                 // queue still held events at the last
                                 // wake - loop once more.
                                 continue;
+                            }
+                            // A drop the ticker observed asked for a full
+                            // Loc-RIB vs FIB diff - run it once the
+                            // queue is drained, so the reconciliation
+                            // starts from the state every surviving
+                            // event produced.
+                            if resync_requested.swap(false, Ordering::Relaxed) {
+                                if let Some(rib) = rib.as_ref() {
+                                    log_info!(
+                                        Component::Osroute,
+                                        "mirror: event bus drops detected - \
+                                         reconciling the kernel FIB against the Loc-RIB"
+                                    );
+                                    mirror.reconcile(rib);
+                                }
                             }
                             // Deferred installs (next hop not in the FIB
                             // yet) are retried once a second - a BGP full
@@ -181,11 +206,18 @@ pub(crate) fn spawn_ticker(
     // mirrored FIB rows: the daemon config's `local_address` /
     // `local_address_v6` - see [`KernelPrefsrc`].
     let prefsrc = KernelPrefsrc::from_config(cfg);
+    // The shared Loc-RIB handle the mirror's reconciliation reads (the
+    // same one the runtime API and metrics use - never the router's
+    // writer lock) and the flag that asks for a reconciliation.
+    let rib = rt.router.read().unwrap().rib_handle();
+    let resync_requested: ResyncFlag = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let _ = rt.kernel_mirror.set(KernelMirrorThread::spawn(
         rt.event_bus.clone(),
         cfg.install_kernel,
         kernel_filter,
         prefsrc,
+        Some(Arc::clone(&rib)),
+        Arc::clone(&resync_requested),
     ));
     let rt = Arc::clone(rt);
     Ok(thread::Builder::new()
@@ -198,6 +230,7 @@ pub(crate) fn spawn_ticker(
             // full, and this watcher turns that into the log line an
             // operator reads before any scraper is configured.
             let mut drop_watcher = EventBusDropWatcher::new();
+            let mut last_drops_seen = 0u64;
             loop {
                 let shutting_down = !rt.running.load(Ordering::Relaxed);
                 if shutting_down && live.load(Ordering::Relaxed) == 0 {
@@ -227,11 +260,17 @@ pub(crate) fn spawn_ticker(
                     events
                 };
                 publish_and_log(&rt.event_bus, events);
-                drop_watcher.observe(
-                    rt.event_bus.dropped_total(),
-                    rt.event_bus.published_total(),
-                    WallClock::now(),
-                );
+                let dropped = rt.event_bus.dropped_total();
+                drop_watcher.observe(dropped, rt.event_bus.published_total(), WallClock::now());
+                // Drops mean the mirror lost installs or withdrawals:
+                // ask for a full Loc-RIB vs FIB reconciliation, which
+                // the mirror runs once it has drained what survived.
+                // The ticker's own loop is the only other reader of
+                // the counter, so the rise detection needs no lock.
+                if dropped > last_drops_seen {
+                    resync_requested.store(true, Ordering::Relaxed);
+                }
+                last_drops_seen = dropped;
                 if shutting_down {
                     // Bounded shutdown cadence: the main thread exits the
                     // process after its grace period regardless.
@@ -287,9 +326,12 @@ const BUS_DROP_LOG_INTERVAL: Duration = Duration::from_secs(30);
 /// at the daemon. The daemon's one subscriber is the kernel-mirror
 /// thread, so a rising counter means kernel route I/O stalled the
 /// mirror long enough to lose events - the FIB the kernel holds
-/// diverges from the Loc-RIB until the next change for the affected
-/// prefixes lands. That is an operator-visible failure mode, and the
-/// log is where an operator looks before configuring a scraper.
+/// diverged from the Loc-RIB. The ticker arms the mirror's full
+/// reconciliation on the same rise (see [`ResyncFlag`]), which
+/// repairs the divergence once the mirror drains its queue; the log
+/// line tells the operator why the mirror is about to re-apply the
+/// whole table, and stays the place to look before configuring a
+/// scraper.
 ///
 /// The watcher remembers the last count it saw and the last time it
 /// spoke: the first drop logs immediately, sustained drops speak at
@@ -337,8 +379,8 @@ impl EventBusDropWatcher {
         log_warn!(
             crate::Component::Daemon,
             "event bus dropped {} publish(es) ({} published so far); a \
-             subscriber is not keeping up - the kernel FIB mirror may hold \
-             stale rows until it catches up",
+             subscriber is not keeping up - the kernel FIB mirror will \
+             reconcile against the Loc-RIB to repair the missed changes",
             dropped_total,
             published_total
         );
@@ -584,7 +626,7 @@ impl KernelPrefsrc {
 }
 
 impl KernelMirror {
-    fn new(
+    pub(crate) fn new(
         install_kernel: bool,
         kernel_filter: Option<crate::daemon_policy::KernelFilter>,
         prefsrc: KernelPrefsrc,
@@ -867,6 +909,69 @@ impl KernelMirror {
             self.pending.remove(&prefix);
             self.install_plain(prefix, nh, protocol);
         }
+    }
+
+    /// Reconcile the kernel FIB against the Loc-RIB's current best
+    /// paths - the recovery half of the event-bus drop compact. The
+    /// bus drops an event when the mirror's queue is full (a full
+    /// table converging faster than the mirror's per-event netlink
+    /// I/O), and the dropped installs and withdrawals leave the FIB
+    /// diverged from the RIB. BIRD's krt reconciles periodically;
+    /// lr runs the diff on demand, when the ticker's drop counter
+    /// says events were lost. Every desired route re-applies through
+    /// [`KernelMirror::apply`] (the installs are replace-shaped, so a
+    /// row that already matches is a no-op and a stale next hop is
+    /// repaired), then a prefix the mirror still holds that the
+    /// Loc-RIB no longer does withdraws through the same arm - the
+    /// kernel-owned connected rows and the export filter keep their
+    /// guards, and a route whose next hop is still unresolved parks
+    /// in `pending` like a fresh install would.
+    pub(crate) fn reconcile(&mut self, rib: &lr_rib::LocRib) {
+        if self.ip_table.is_none() {
+            return; // install_kernel off: the FIB half is inert
+        }
+        let desired: Vec<lr_core::rib::Route> = rib
+            .iter_best()
+            // Connected routes are the kernel's own rows - the install
+            // arm skips them and the withdraw arm must not see them as
+            // live (a learned path a connected row replaced owes the
+            // plain delete, guarded by the kernel scan).
+            .filter(|r| r.protocol != lr_core::rib::Protocol::Connected)
+            .collect();
+        for route in &desired {
+            self.apply(std::slice::from_ref(&RouterEvent::RouteInstalled(
+                route.clone(),
+            )));
+        }
+        let live: std::collections::HashSet<Prefix> =
+            desired.iter().map(|r| r.key.prefix).collect();
+        let stale: Vec<lr_core::rib::RouteKey> = self
+            .mirror_held_prefixes()
+            .filter(|prefix| !live.contains(prefix))
+            .map(|prefix| {
+                lr_core::rib::RouteKey::new(
+                    prefix,
+                    lr_core::nlri::NlriFamily::from_addr(&prefix.addr),
+                )
+            })
+            .collect();
+        for key in stale {
+            self.apply(std::slice::from_ref(&RouterEvent::RouteWithdrawn(key)));
+        }
+    }
+
+    /// Every prefix the mirror believes it owns a kernel row or LSP
+    /// half for - the `installed` plain rows, the Linux MPLS encap
+    /// heads and pop tails, and the deferred installs. The sets are
+    /// mutually exclusive by construction (every install-success path
+    /// clears the others), so the union needs no dedup.
+    fn mirror_held_prefixes(&self) -> impl Iterator<Item = Prefix> + '_ {
+        let plain = self.installed.iter().copied();
+        #[cfg(target_os = "linux")]
+        let lsp = self.heads.iter().copied().chain(self.tails.keys().copied());
+        #[cfg(not(target_os = "linux"))]
+        let lsp = std::iter::empty();
+        plain.chain(lsp).chain(self.pending.keys().copied())
     }
 
     pub(crate) fn apply(&mut self, events: &[RouterEvent]) {
