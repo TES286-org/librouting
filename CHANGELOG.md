@@ -832,6 +832,24 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Overlapping redistributed prefixes get Appendix E link-state IDs.**
+  The OSPFv2 external path keyed redistribution intent by the masked
+  network address, so redistributing `10.0.0.0/8` together with
+  `10.0.0.0/16` replaced the first destination with the second and
+  both LSAs fought over one `(ls_type, ls_id, advertising_router)`
+  LSDB key - silent overwrite and route oscillation, while the
+  module docs claimed summary-equivalent collision semantics. RFC 2328
+  Appendix E is now applied end to end: intent is keyed by
+  network-normalized prefix so overlapping lengths coexist, type-5
+  origination assigns the link-state IDs of local redistributions and
+  type-7 -> type-5 translations together per regular area (the
+  less-specific keeps the network address, the more-specific moves to
+  its broadcast address), NSSA type-7 origination gets the same batch
+  treatment per area, displaced or withdrawn instances are
+  MaxAge-flushed, and a surviving overlap reclaims the freed ID when
+  its sibling is withdrawn. The translation pass suppresses by decoded
+  prefix, so a remapped type-7 no longer slips past the local
+  suppression check.
 - **The session-handle budget is enforced, not asserted.** Session
   handles pack into the high 24 bits of a u32 TimerId, so a handle
   past `0x00ff_ffff` routes timer expiries to a foreign session. The

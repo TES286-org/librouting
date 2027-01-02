@@ -11899,3 +11899,76 @@ fn pipe_redistributes_external_ospf_into_bgp() {
         "the peer installs the redistributed copy"
     );
 }
+
+/// RFC 2328 Appendix E on the external plane: redistributing two
+/// prefixes that share one network address with different lengths
+/// (`10.0.0.0/8` and `10.0.0.0/16`) originates two distinct type-5
+/// LSAs - the less-specific at the network address, the more-specific
+/// at its broadcast address - and both survive in the area LSDB under
+/// distinct `(ls_type, ls_id, advertising_router)` keys. Withdrawing
+/// the /8 moves the /16 back to the network address.
+#[test]
+fn ospf_redistribute_overlapping_prefixes_get_distinct_ls_ids() {
+    use lr_ospf::external::ExternalDestination;
+    use lr_ospf::lsa::{decode_as_external_body, LsaTypeV2};
+
+    let mut r = DefaultRouter::new();
+    let rid = RouterId::from_u32(0x01010101);
+    let _h = r.add_session(SessionConfig::ospfv2(rid, 0)).unwrap();
+
+    let dest = |prefix: &str, metric: u32| ExternalDestination {
+        prefix: prefix.parse().unwrap(),
+        metric,
+        metric_type: lr_ospf::external::ExternalMetricType::Type2,
+        forwarding_addr: 0,
+        route_tag: 0,
+        p_bit: false,
+    };
+    assert!(r.ospf_redistribute(dest("10.0.0.0/16", 10)));
+    assert!(r.ospf_redistribute(dest("10.0.0.0/8", 5)));
+
+    // (LS-ID, mask) of the self-originated type-5s in area 0.
+    let type5s: Vec<(u32, u32)> = r
+        .ospf_areas
+        .get(&0)
+        .unwrap()
+        .lsdb
+        .iter()
+        .filter(|(key, _)| {
+            key.ls_type == LsaTypeV2::AsExternalLsa as u16 && key.advertising_router == rid.as_u32()
+        })
+        .filter_map(|(key, entry)| {
+            decode_as_external_body(&entry.lsa.body).map(|b| (key.link_state_id, b.network_mask))
+        })
+        .collect();
+    assert_eq!(
+        type5s,
+        vec![
+            (0x0a00_0000, 0xff00_0000), // /8 at the network address
+            (0x0a00_ffff, 0xffff_0000), // /16 at its broadcast address
+        ],
+        "both overlapping prefixes originate under distinct LS-IDs"
+    );
+
+    // Withdrawing the /8 frees the network address; the /16 reclaims it
+    // and its old broadcast-address instance is flushed.
+    assert!(r.ospf_unredistribute("10.0.0.0/8".parse().unwrap()));
+    let type5s: Vec<(u32, u32)> = r
+        .ospf_areas
+        .get(&0)
+        .unwrap()
+        .lsdb
+        .iter()
+        .filter(|(key, _)| {
+            key.ls_type == LsaTypeV2::AsExternalLsa as u16 && key.advertising_router == rid.as_u32()
+        })
+        .filter_map(|(key, entry)| {
+            decode_as_external_body(&entry.lsa.body).map(|b| (key.link_state_id, b.network_mask))
+        })
+        .collect();
+    assert_eq!(
+        type5s,
+        vec![(0x0a00_0000, 0xffff_0000)],
+        "the surviving /16 reclaims the network address"
+    );
+}
