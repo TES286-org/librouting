@@ -554,15 +554,19 @@ pub unsafe extern "C" fn lr_rtr_client_on_pdu_raw(
                 return LR_ERR_NULL;
             }
             let slice = unsafe { std::slice::from_raw_parts(data, len) };
+            // The packet-feeder error contract: a decode failure is
+            // LR_ERR_CODEC, the code the crate's error table reserves
+            // for the feeders (same as lr_bgp_peer_feed_bytes and
+            // lr_ldp_session_feed_pdu).
             let (version, pdu, consumed) = match decode_pdu(slice) {
                 Ok(Some((v, p, n))) => (v, p, n),
                 Ok(None) => {
                     set_last_error("rtr: PDU truncated".into());
-                    return LrError::Other as i32;
+                    return LrError::Codec as i32;
                 }
                 Err(e) => {
                     set_last_error(e.to_string());
-                    return LrError::Other as i32;
+                    return LrError::Codec as i32;
                 }
             };
             let _ = consumed; // consumed bytes (informational)
@@ -1626,6 +1630,26 @@ mod tests {
 
         unsafe { lr_rtr_client_step_free(&raw mut step) };
         unsafe { lr_rtr_client_free(c) };
+    }
+
+    /// A malformed or truncated PDU answers the packet-feeder error
+    /// contract: LR_ERR_CODEC (-5), the code the crate's error table
+    /// reserves for the feed entry points.
+    #[test]
+    fn ffi_rtr_client_on_pdu_raw_decode_failure_answers_codec_error() {
+        let c = lr_rtr_client_new();
+        let mut step = lr_rtr_client_step_t::default();
+        // A truncated header (one byte) and a bad-version PDU both
+        // fail the decode; neither may feed the client state.
+        let rc = unsafe { lr_rtr_client_on_pdu_raw(c, [0u8].as_ptr(), 1, 1_000, &raw mut step) };
+        assert_eq!(rc, LrError::Codec as i32);
+        // A length field past the PDU maximum fails the decode the
+        // same way.
+        let bad = [0xffu8; 8];
+        let rc =
+            unsafe { lr_rtr_client_on_pdu_raw(c, bad.as_ptr(), bad.len(), 1_000, &raw mut step) };
+        assert_eq!(rc, LrError::Codec as i32);
+        unsafe { lr_rtr_client_step_free(&raw mut step) };
     }
 
     // The unused-import suppressor: keep a no-op so the test module

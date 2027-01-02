@@ -282,8 +282,9 @@ pub extern "C" fn lr_osroute_connect_stub() -> lr_osroute_t {
 
 /// Returns the human-readable backend name compiled in (e.g.
 /// `"linux-rtnetlink"`, `"freebsd-route-socket"`, `"windows-ip-helper"`,
-/// `"stub"`). The pointer is valid for the lifetime of the process -
-/// do not free it. Returns `NULL` only on a panic.
+/// `"stub"`). The name is copied into a per-thread buffer: the pointer
+/// is valid until the next call on the same thread and must not be
+/// freed. Returns `NULL` only on a panic.
 #[no_mangle]
 pub extern "C" fn lr_osroute_platform_name() -> *const std::os::raw::c_char {
     // lr_osroute::PLATFORM_NAME is a &'static str - copy into a
@@ -309,8 +310,8 @@ pub extern "C" fn lr_osroute_platform_name() -> *const std::os::raw::c_char {
 /// Add a route: "to reach `prefix`, send via `next_hop` on `if_index`".
 /// Returns 0 on success, negative on error:
 /// - `LR_ERR_NULL` (-1): null handle / null prefix.
-/// - `LR_ERR_INVALID_HANDLE` (-2): malformed prefix length.
-/// - `LR_ERR_OTHER` (-6): backend error (see `lr_last_error`).
+/// - `LR_ERR_OTHER` (-6): malformed prefix length or backend error
+///   (see `lr_last_error`).
 /// - `LR_ERR_PANIC` (-4): panic.
 ///
 /// # Safety

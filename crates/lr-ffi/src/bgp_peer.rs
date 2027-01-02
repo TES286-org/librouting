@@ -1361,7 +1361,7 @@ pub unsafe extern "C" fn lr_bgp_peer_enqueue_notification(
             p.enqueue_notification(typed_code, subcode);
             0
         },
-        LR_ERR_NULL,
+        LR_ERR_PANIC,
     )
 }
 
@@ -1382,7 +1382,7 @@ pub unsafe extern "C" fn lr_bgp_peer_reset(r: lr_bgp_peer_t) -> i32 {
             p.reset();
             0
         },
-        LR_ERR_NULL,
+        LR_ERR_PANIC,
     )
 }
 
