@@ -58,8 +58,9 @@ use lr_bgp::path::{AttrType, Community, PathAttrFlags, PathAttribute, PathAttrib
 use lr_bgp::{BgpAction, BgpEvent, BgpPeer, BgpState, PeerConfig as BgpPeerConfig};
 use lr_ospf::abr::{flush_summary_lsa, originate_v3_inter_area_prefix_lsa, SummaryDestination};
 use lr_ospf::external::{
-    external_routes_excluding_self, flush_external_lsa, originate_external_lsa,
-    originate_summary_asbr_lsa, ExternalDestination, ExternalMetricType,
+    assign_external_lsa_ids, external_routes_excluding_self, flush_external_lsa,
+    originate_external_lsa_with_id, originate_summary_asbr_lsa, ExternalDestination,
+    ExternalMetricType,
 };
 use lr_ospf::lsa::v3::{
     originate_v3_as_external_lsa, originate_v3_inter_area_router_lsa, originate_v3_nssa_lsa,
@@ -70,7 +71,7 @@ use lr_ospf::lsdb::Lsdb;
 use lr_ospf::neighbor::{NeighborEvent, NeighborState};
 use lr_ospf::nssa::{
     flush_nssa_lsa, is_elected_translator_with_reachability, nssa_routes_excluding_self,
-    originate_nssa_default_lsa, originate_nssa_lsa, NssaCalcOpts, NssaDefault, N_P_BIT,
+    originate_nssa_default_lsa, originate_nssa_lsa_with_id, NssaCalcOpts, NssaDefault, N_P_BIT,
 };
 use lr_ospf::spf;
 use lr_policy::hooks::{HookChain, HookVerdict};
@@ -770,9 +771,11 @@ pub struct DefaultRouter {
     ospf_published: BTreeMap<RouteKey, Route>,
     /// Externally redistributed destinations requested through
     /// [`Self::ospf_redistribute`] (RFC 2328 section 12.4.3), keyed by their
-    /// link-state ID (the masked network). Re-originated into every
+    /// network-normalized prefix - overlapping lengths of one network
+    /// address coexist and receive distinct link-state IDs at
+    /// origination time (RFC 2328 Appendix E). Re-originated into every
     /// attached OSPFv2 area so areas that (re)attach later catch up.
-    ospf_externals: BTreeMap<u32, ExternalDestination>,
+    ospf_externals: BTreeMap<Prefix, ExternalDestination>,
     /// Externally redistributed IPv6 destinations on the OSPFv3 plane
     /// (RFC 5340 section 4.4.3.6), keyed by prefix. Re-originated as 0x4005
     /// LSAs into every attached OSPFv3 area so areas that (re)attach
@@ -789,10 +792,12 @@ pub struct DefaultRouter {
     ospf_v3_summary_lsids: BTreeMap<u32, BTreeMap<Prefix, u32>>,
     /// Type-7 -> type-5 translations this router currently maintains as
     /// an elected NSSA border router (RFC 3101 section 3.2), keyed by the
-    /// source type-7 (NSSA area ID, link-state ID, advertising router).
-    /// A tracked translation is flushed when its source disappears, the
-    /// P-bit clears or the translator role is lost.
-    ospf_translations: BTreeSet<(u32, u32, u32)>,
+    /// source type-7 (NSSA area ID, link-state ID, advertising router)
+    /// with the translated destination. A tracked translation is flushed
+    /// when its source disappears, the P-bit clears or the translator
+    /// role is lost. The type-5 origination pass assigns the link-state
+    /// IDs for locals and translations together (RFC 2328 Appendix E).
+    ospf_translations: BTreeMap<(u32, u32, u32), ExternalDestination>,
     /// RFC 3101 section 3.1 translator-election reachability cache: the set
     /// of OSPF router IDs the local router can reach through its
     /// regular (non-stubby, non-NSSA) v2 areas' intra-area SPF.
@@ -1224,7 +1229,7 @@ impl Default for DefaultRouter {
             ospf_v3_externals: BTreeMap::new(),
             ospf_v3_external_lsids: BTreeMap::new(),
             ospf_v3_summary_lsids: BTreeMap::new(),
-            ospf_translations: BTreeSet::new(),
+            ospf_translations: BTreeMap::new(),
             ospf_as_reachable_routers: HashSet::new(),
             ospf_v3_srv6_db_cache: BTreeMap::new(),
             ospf_vlinks: BTreeMap::new(),
@@ -8657,17 +8662,20 @@ impl DefaultRouter {
     /// first OSPFv2 area attaches.
     ///
     /// Overlapping prefixes whose masked networks coincide (e.g.
-    /// `10.0.0.0/8` and `10.0.0.0/16`) collide on one link-state ID - the
-    /// later call replaces the earlier LSA (same limitation as summary
-    /// origination; see `lr_ospf::abr`).
+    /// `10.0.0.0/8` and `10.0.0.0/16`) both originate: the RFC 2328
+    /// Appendix E remapping assigns them distinct link-state IDs (the
+    /// less-specific keeps the network address, the more-specific moves
+    /// to its broadcast address), exactly as with summary origination
+    /// (see `lr_ospf::abr`).
     pub fn ospf_redistribute(&mut self, dest: ExternalDestination) -> bool {
         let lr_core::addr::IpAddr::V4(octets) = dest.prefix.addr else {
             return false;
         };
         let mask = prefix_len_to_mask(dest.prefix.prefix_len);
         let network = u32::from_be_bytes(octets) & mask;
-        self.ospf_externals.insert(network, dest);
-        let changed = self.ospf_originate_externals(network);
+        let prefix = Prefix::new_v4(network.to_be_bytes(), dest.prefix.prefix_len);
+        self.ospf_externals.insert(prefix, dest);
+        let changed = self.ospf_originate_externals();
         if changed {
             let delta = self.ospf_on_lsdb_change();
             self.apply_runtime_delta(delta);
@@ -8678,8 +8686,10 @@ impl DefaultRouter {
     /// Stop redistributing the external destination covering `prefix`
     /// (RFC 2328 section 12.4.3, RFC 3101 section 2.4): MaxAge-flush the
     /// self-originated type-5 LSA (regular areas) and type-7 LSA (NSSAs)
-    /// from every area and flood the flush. Returns `false` when no
-    /// matching redistribution exists.
+    /// from every area and flood the flush. A surviving overlapping
+    /// destination reclaims the freed link-state ID per RFC 2328
+    /// Appendix E (the refresh reassigns and reoriginates it).
+    /// Returns `false` when no matching redistribution exists.
     pub fn ospf_unredistribute(&mut self, prefix: Prefix) -> bool {
         if matches!(prefix.addr, lr_core::addr::IpAddr::V6(_)) {
             return self.ospf_unredistribute_v3(prefix);
@@ -8689,40 +8699,11 @@ impl DefaultRouter {
             return false;
         };
         let network = u32::from_be_bytes(octets) & mask;
-        if self.ospf_externals.remove(&network).is_none() {
+        let key = Prefix::new_v4(network.to_be_bytes(), prefix.prefix_len);
+        if self.ospf_externals.remove(&key).is_none() {
             return false;
         }
-        let mut changed = false;
-        let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
-        let areas: Vec<u32> = self.ospf_areas.keys().copied().collect();
-        for area_id in areas {
-            let mut flushes = Vec::new();
-            if let Some(area) = self.ospf_areas.get(&area_id) {
-                for (key, entry) in area.lsdb.iter() {
-                    let external = key.ls_type == LsaTypeV2::AsExternalLsa as u16
-                        || key.ls_type == LsaTypeV2::NssaExternalLsa as u16;
-                    if external
-                        && key.advertising_router == self.ospf_router_id.unwrap_or(0)
-                        && key.link_state_id == network
-                    {
-                        if let Some(flush) = flush_external_lsa(&entry.lsa) {
-                            flushes.push(flush);
-                        }
-                    }
-                }
-            }
-            if let Some(area) = self.ospf_areas.get_mut(&area_id) {
-                for flush in flushes {
-                    if area.lsdb.install(flush.clone(), self.now_ms).changed() {
-                        floods.push((area_id, vec![flush]));
-                        changed = true;
-                    }
-                }
-            }
-        }
-        for (area_id, lsas) in floods {
-            self.ospf_flood(area_id, &lsas, None);
-        }
+        let changed = self.ospf_originate_externals();
         if changed {
             let delta = self.ospf_on_lsdb_change();
             self.apply_runtime_delta(delta);
@@ -8737,11 +8718,8 @@ impl DefaultRouter {
     /// every area is already up to date. Returns whether any LSDB changed.
     fn ospf_sync_externals(&mut self) -> bool {
         let mut changed = false;
-        if !self.ospf_externals.is_empty() {
-            let networks: Vec<u32> = self.ospf_externals.keys().copied().collect();
-            for network in networks {
-                changed |= self.ospf_originate_externals(network);
-            }
+        if !self.ospf_externals.is_empty() || !self.ospf_translations.is_empty() {
+            changed |= self.ospf_originate_externals();
         }
         if !self.ospf_v3_externals.is_empty() {
             let prefixes: Vec<Prefix> = self.ospf_v3_externals.keys().copied().collect();
@@ -9007,143 +8985,18 @@ impl DefaultRouter {
         changed
     }
 
-    /// Originate (or refresh) the self-originated external LSA for
-    /// `network` in every attached OSPFv2 area: a type-5 in regular
-    /// areas, an area-scoped type-7 in NSSAs (RFC 3101 section 2.4 - with the
-    /// P-bit forced clear when this border router also sources the
-    /// type-5 into its regular areas, so no other border router
-    /// translates a duplicate) and nothing in stub areas. Floods what
+    /// Originate (or refresh) the self-originated external LSAs in every
+    /// attached OSPFv2 area: a type-5 in regular areas, an area-scoped
+    /// type-7 in NSSAs (RFC 3101 section 2.4 - with the P-bit forced clear
+    /// when this border router also sources the type-5 into its regular
+    /// areas, so no other border router translates a duplicate) and
+    /// nothing in stub areas. Overlapping redistributed prefixes
+    /// (different lengths sharing one network address) receive distinct
+    /// link-state IDs via the RFC 2328 Appendix E remapping. Floods what
     /// changed. Returns whether any LSDB changed.
-    fn ospf_originate_externals(&mut self, network: u32) -> bool {
-        let Some(router_id) = self.ospf_router_id else {
-            return false; // no OSPF session yet - kept for later
-        };
-        let Some(&dest) = self.ospf_externals.get(&network) else {
-            return false;
-        };
-        // RFC 3101 section 2.4: an NSSA border router originating both the
-        // type-5 and the type-7 for one network must clear the type-7's
-        // P-bit (otherwise another border router would translate a
-        // duplicate type-5).
-        let sources_type5_too = self.ospf_is_abr()
-            && self
-                .ospf_areas
-                .values()
-                .any(|a| a.protocol == Protocol::Ospfv2 && !a.kind.is_stubby());
-        let mut changed = false;
-        let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
-        let areas: Vec<u32> = self.ospf_areas.keys().copied().collect();
-        for area_id in areas {
-            let Some(kind) = self
-                .ospf_areas
-                .get(&area_id)
-                .filter(|a| a.protocol == Protocol::Ospfv2)
-                .map(|a| a.kind)
-            else {
-                continue; // v2 bodies only
-            };
-            // NSSA: area-scoped type-7 (RFC 3101 section 2.4).
-            if kind.is_nssa() {
-                let mut nssa_dest = dest;
-                if sources_type5_too {
-                    nssa_dest.p_bit = false;
-                }
-                let prev = self.ospf_areas.get(&area_id).and_then(|area| {
-                    area.lsdb
-                        .iter()
-                        .find(|(key, _)| {
-                            key.ls_type == LsaTypeV2::NssaExternalLsa as u16
-                                && key.advertising_router == router_id
-                                && key.link_state_id == network
-                        })
-                        .map(|(_, entry)| entry.lsa.clone())
-                });
-                let desired_p = nssa_dest.p_bit && nssa_dest.forwarding_addr != 0;
-                let unchanged = prev.as_ref().is_some_and(|lsa| {
-                    (lsa.header.options & N_P_BIT != 0) == desired_p
-                        && lr_ospf::lsa::decode_as_external_body(&lsa.body).is_some_and(|body| {
-                            body.network_mask == prefix_len_to_mask(dest.prefix.prefix_len)
-                                && body.external_type2() == dest.metric_type.e_bit()
-                                && body.metric_value() == dest.metric
-                                && body.forwarding_addr == dest.forwarding_addr
-                                && body.route_tag == dest.route_tag
-                        })
-                });
-                if unchanged {
-                    continue;
-                }
-                let prev_seq = prev.as_ref().map(|lsa| lsa.header.ls_sequence_number);
-                if let Some(lsa) = originate_nssa_lsa(router_id, &nssa_dest, prev_seq) {
-                    if let Some(area) = self.ospf_areas.get_mut(&area_id) {
-                        if area.lsdb.install(lsa.clone(), self.now_ms).changed() {
-                            floods.push((area_id, vec![lsa]));
-                            changed = true;
-                        }
-                    }
-                }
-                continue;
-            }
-            // Stub areas carry no externals at all.
-            if kind.is_stub() {
-                // Stale self type-5s from a pre-conversion era are
-                // flushed so they cannot linger in the LSDB.
-                let flush = self.ospf_areas.get(&area_id).and_then(|area| {
-                    area.lsdb
-                        .iter()
-                        .find(|(key, _)| {
-                            key.ls_type == LsaTypeV2::AsExternalLsa as u16
-                                && key.advertising_router == router_id
-                                && key.link_state_id == network
-                        })
-                        .and_then(|(_, entry)| flush_external_lsa(&entry.lsa))
-                });
-                if let Some(flush) = flush {
-                    if let Some(area) = self.ospf_areas.get_mut(&area_id) {
-                        if area.lsdb.install(flush.clone(), self.now_ms).changed() {
-                            floods.push((area_id, vec![flush]));
-                            changed = true;
-                        }
-                    }
-                }
-                continue;
-            }
-            // Regular area: AS-scoped type-5.
-            let prev = self.ospf_areas.get(&area_id).and_then(|area| {
-                area.lsdb
-                    .iter()
-                    .find(|(key, _)| {
-                        key.ls_type == LsaTypeV2::AsExternalLsa as u16
-                            && key.advertising_router == router_id
-                            && key.link_state_id == network
-                    })
-                    .map(|(_, entry)| entry.lsa.clone())
-            });
-            let unchanged = prev.as_ref().is_some_and(|lsa| {
-                lr_ospf::lsa::decode_as_external_body(&lsa.body).is_some_and(|body| {
-                    body.network_mask == prefix_len_to_mask(dest.prefix.prefix_len)
-                        && body.external_type2() == dest.metric_type.e_bit()
-                        && body.metric_value() == dest.metric
-                        && body.forwarding_addr == dest.forwarding_addr
-                        && body.route_tag == dest.route_tag
-                })
-            });
-            if unchanged {
-                continue;
-            }
-            let prev_seq = prev.as_ref().map(|lsa| lsa.header.ls_sequence_number);
-            if let Some(lsa) = originate_external_lsa(router_id, &dest, prev_seq) {
-                if let Some(area) = self.ospf_areas.get_mut(&area_id) {
-                    if area.lsdb.install(lsa.clone(), self.now_ms).changed() {
-                        floods.push((area_id, vec![lsa]));
-                        changed = true;
-                    }
-                }
-            }
-        }
-        for (area_id, lsas) in floods {
-            self.ospf_flood(area_id, &lsas, None);
-        }
-        changed
+    fn ospf_originate_externals(&mut self) -> bool {
+        let changed = self.ospf_refresh_type5s();
+        self.ospf_originate_nssa_type7s() | changed
     }
 
     /// Toggle RFC 8665 SR reception: when on, every OSPF area recompute

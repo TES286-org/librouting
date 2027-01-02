@@ -1630,7 +1630,9 @@ impl DefaultRouter {
             return false;
         };
         let abr = self.ospf_is_abr();
-        let redistributed_default = self.ospf_externals.contains_key(&0);
+        let redistributed_default = self
+            .ospf_externals
+            .contains_key(&Prefix::new_v4([0, 0, 0, 0], 0));
         let mut changed = false;
         let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
         let areas: Vec<u32> = self.ospf_areas.keys().copied().collect();
@@ -1954,14 +1956,18 @@ impl DefaultRouter {
     /// the default, (b) carries the P-bit and (c) has a non-zero
     /// forwarding address (section 3.2 step (1)), the elected translator
     /// (section 3.1: highest router ID among the area's B-bit routers, Nt-bit
-    /// wins) originates a type-5 copy - same network, mask, metric type,
+    /// wins) maintains a type-5 copy - same network, mask, metric type,
     /// metric, forwarding address and tag; itself as advertising router -
     /// into every attached *regular* area (AS scope). Translations whose
     /// source disappeared, lost its P-bit or forwarding address, or whose
     /// translator role was lost are MaxAge-flushed. A locally redistributed
-    /// network with the same link-state ID suppresses translation (the
-    /// locally sourced type-5 wins, section 3.2 note) and shields its LSA from
-    /// the flush.
+    /// destination with the same prefix suppresses translation (the
+    /// locally sourced type-5 wins, section 3.2 note).
+    ///
+    /// The LSAs themselves are originated and flushed by
+    /// [`Self::ospf_refresh_type5s`], which assigns the link-state IDs for
+    /// locals and translations together so the two never collide
+    /// (RFC 2328 Appendix E).
     ///
     /// Returns whether any LSDB changed.
     pub(super) fn ospf_translate_nssa(&mut self) -> bool {
@@ -1998,10 +2004,6 @@ impl DefaultRouter {
                     {
                         continue;
                     }
-                    // Locally sourced type-5s are never supplanted.
-                    if self.ospf_externals.contains_key(&key.link_state_id) {
-                        continue;
-                    }
                     let prefix_len = lr_ospf::lsa::mask_to_prefix_len(body.network_mask);
                     let network = entry.lsa.header.link_state_id & body.network_mask;
                     let dest = ExternalDestination {
@@ -2012,75 +2014,93 @@ impl DefaultRouter {
                         route_tag: body.route_tag,
                         p_bit: false, // type-5s carry no P-bit
                     };
+                    // Locally sourced type-5s are never supplanted: a local
+                    // redistribution of the same prefix wins (section 3.2
+                    // note) and the refresh flushes the old translation.
+                    if self.ospf_externals.contains_key(&dest.prefix) {
+                        continue;
+                    }
                     desired.insert((*area_id, key.link_state_id, key.advertising_router), dest);
                 }
             }
         }
-        // Track + flush bookkeeping for previously maintained translations.
-        let stale: Vec<(u32, u32, u32)> = self
-            .ospf_translations
-            .iter()
-            .filter(|k| !desired.contains_key(*k))
-            .copied()
-            .collect();
+        self.ospf_translations = desired;
+        self.ospf_refresh_type5s()
+    }
+
+    /// Refresh every self-originated type-5 AS-external-LSA in the regular
+    /// OSPFv2 areas: the locally redistributed destinations plus the
+    /// type-7 -> type-5 translations (RFC 2328 section 12.4.3, RFC 3101
+    /// section 3.2). One RFC 2328 Appendix E assignment per area covers
+    /// the union, so a destination keeps its link-state ID across
+    /// refreshes, overlapping prefixes (different lengths sharing one
+    /// network address) receive distinct IDs, and every withdrawn or
+    /// displaced instance is MaxAge-flushed. Stub areas carry no type-5s
+    /// at all - stale self-originated ones there are flushed. Floods what
+    /// changed. Returns whether any LSDB changed.
+    pub(super) fn ospf_refresh_type5s(&mut self) -> bool {
+        let Some(router_id) = self.ospf_router_id else {
+            return false;
+        };
+        // The union of destinations this router sources type-5s for.
+        // Locals win over a translation of the same prefix (RFC 3101
+        // section 3.2 note - the suppression at desired-build time keeps
+        // the map free of overlaps; the guard covers the transient
+        // window between the two passes).
+        let mut union: Vec<ExternalDestination> = self.ospf_externals.values().copied().collect();
+        for dest in self.ospf_translations.values() {
+            if !self.ospf_externals.contains_key(&dest.prefix) {
+                union.push(*dest);
+            }
+        }
         let mut changed = false;
         let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
-        for key in stale {
-            self.ospf_translations.remove(&key);
-            // MaxAge-flush the self-originated type-5 copy of `key` from
-            // every regular area (locally sourced type-5s are shielded).
-            if self.ospf_externals.contains_key(&key.1) {
+        let areas: Vec<u32> = self.ospf_areas.keys().copied().collect();
+        for area_id in areas {
+            let Some(area) = self.ospf_areas.get(&area_id) else {
+                continue;
+            };
+            if area.protocol != Protocol::Ospfv2 {
                 continue;
             }
-            let areas: Vec<u32> = self.ospf_areas.keys().copied().collect();
-            for area_id in areas {
-                let flush = self.ospf_areas.get(&area_id).and_then(|area| {
-                    if area.kind.is_stubby() || area.protocol != Protocol::Ospfv2 {
-                        return None;
-                    }
-                    area.lsdb
-                        .iter()
-                        .find(|(k, _)| {
-                            k.ls_type == LsaTypeV2::AsExternalLsa as u16
-                                && k.advertising_router == router_id
-                                && k.link_state_id == key.1
-                        })
-                        .and_then(|(_, entry)| flush_external_lsa(&entry.lsa))
-                });
-                if let Some(flush) = flush {
-                    if let Some(area) = self.ospf_areas.get_mut(&area_id) {
-                        if area.lsdb.install(flush.clone(), self.now_ms).changed() {
-                            floods.push((area_id, vec![flush]));
-                            changed = true;
+            // Existing self-originated type-5s in this area, keyed by LS-ID.
+            let existing: BTreeMap<u32, Lsa> = area
+                .lsdb
+                .iter()
+                .filter(|(key, _)| {
+                    key.ls_type == LsaTypeV2::AsExternalLsa as u16
+                        && key.advertising_router == router_id
+                })
+                .map(|(key, entry)| (key.link_state_id, entry.lsa.clone()))
+                .collect();
+            if area.kind.is_stub() {
+                // Stale self type-5s from a pre-conversion era are
+                // flushed so they cannot linger in the LSDB.
+                for lsa in existing.values() {
+                    if let Some(flush) = flush_external_lsa(lsa) {
+                        if let Some(area) = self.ospf_areas.get_mut(&area_id) {
+                            if area.lsdb.install(flush.clone(), self.now_ms).changed() {
+                                floods.push((area_id, vec![flush]));
+                                changed = true;
+                            }
                         }
                     }
                 }
+                continue;
             }
-        }
-        // Ensure every desired translation exists (unchanged) in every
-        // regular area.
-        for (key, dest) in &desired {
-            self.ospf_translations.insert(*key);
-            let areas: Vec<u32> = self.ospf_areas.keys().copied().collect();
-            for area_id in areas {
-                if !self
-                    .ospf_areas
-                    .get(&area_id)
-                    .is_some_and(|a| !a.kind.is_stubby() && a.protocol == Protocol::Ospfv2)
-                {
+            let assigned = assign_external_lsa_ids(&union, &existing);
+            let mut used: BTreeSet<u32> = BTreeSet::new();
+            for (dest, ls_id) in &assigned {
+                let Some(ls_id) = ls_id else {
+                    // Unsolvable LS-ID collision (RFC 2328 Appendix E):
+                    // both the network and broadcast addresses are taken.
+                    // Skip origination; the flush below reclaims the
+                    // displaced instance's slot.
                     continue;
-                }
-                let prev = self.ospf_areas.get(&area_id).and_then(|area| {
-                    area.lsdb
-                        .iter()
-                        .find(|(k, _)| {
-                            k.ls_type == LsaTypeV2::AsExternalLsa as u16
-                                && k.advertising_router == router_id
-                                && k.link_state_id == key.1
-                        })
-                        .map(|(_, entry)| entry.lsa.clone())
-                });
-                let unchanged = prev.as_ref().is_some_and(|lsa| {
+                };
+                used.insert(*ls_id);
+                let prev = existing.get(ls_id);
+                let unchanged = prev.is_some_and(|lsa| {
                     lr_ospf::lsa::decode_as_external_body(&lsa.body).is_some_and(|body| {
                         body.network_mask == prefix_len_to_mask(dest.prefix.prefix_len)
                             && body.external_type2() == dest.metric_type.e_bit()
@@ -2092,12 +2112,132 @@ impl DefaultRouter {
                 if unchanged {
                     continue;
                 }
-                let prev_seq = prev.as_ref().map(|lsa| lsa.header.ls_sequence_number);
-                if let Some(lsa) = originate_external_lsa(router_id, dest, prev_seq) {
+                let prev_seq = prev.map(|lsa| lsa.header.ls_sequence_number);
+                if let Some(lsa) = originate_external_lsa_with_id(router_id, *ls_id, dest, prev_seq)
+                {
                     if let Some(area) = self.ospf_areas.get_mut(&area_id) {
                         if area.lsdb.install(lsa.clone(), self.now_ms).changed() {
                             floods.push((area_id, vec![lsa]));
                             changed = true;
+                        }
+                    }
+                }
+            }
+            // Flush the self-originated type-5s whose LS-ID left the
+            // assigned set: a withdrawn destination, or an instance
+            // displaced by the Appendix E remapping (its destination
+            // reoriginated under a different ID above).
+            for (lsid, lsa) in &existing {
+                if !used.contains(lsid) {
+                    if let Some(flush) = flush_external_lsa(lsa) {
+                        if let Some(area) = self.ospf_areas.get_mut(&area_id) {
+                            if area.lsdb.install(flush.clone(), self.now_ms).changed() {
+                                floods.push((area_id, vec![flush]));
+                                changed = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for (area_id, lsas) in floods {
+            self.ospf_flood(area_id, &lsas, None);
+        }
+        changed
+    }
+
+    /// Refresh the self-originated type-7 LSAs in every attached NSSA
+    /// (RFC 3101 section 2.4): one RFC 2328 Appendix E assignment per
+    /// area over the locally redistributed destinations - type-7s are
+    /// area-scoped and carry local redistribution only (translations are
+    /// type-5-only). The P-bit is forced clear when this border router
+    /// also sources the type-5 into its regular areas, so no other
+    /// border router translates a duplicate (section 2.4). Destinations
+    /// whose P-bit would be set without a forwarding address are not
+    /// originated at all (section 2.3). Floods what changed. Returns
+    /// whether any LSDB changed.
+    pub(super) fn ospf_originate_nssa_type7s(&mut self) -> bool {
+        let Some(router_id) = self.ospf_router_id else {
+            return false;
+        };
+        let sources_type5_too = self.ospf_is_abr()
+            && self
+                .ospf_areas
+                .values()
+                .any(|a| a.protocol == Protocol::Ospfv2 && !a.kind.is_stubby());
+        let dests: Vec<ExternalDestination> = self
+            .ospf_externals
+            .values()
+            .map(|dest| {
+                let mut d = *dest;
+                if sources_type5_too {
+                    d.p_bit = false;
+                }
+                d
+            })
+            .collect();
+        let mut changed = false;
+        let mut floods: Vec<(u32, Vec<Lsa>)> = Vec::new();
+        let areas: Vec<u32> = self.ospf_areas.keys().copied().collect();
+        for area_id in areas {
+            let Some(area) = self.ospf_areas.get(&area_id) else {
+                continue;
+            };
+            if !area.kind.is_nssa() || area.protocol != Protocol::Ospfv2 {
+                continue;
+            }
+            // Existing self-originated type-7s in this NSSA, keyed by LS-ID.
+            let existing: BTreeMap<u32, Lsa> = area
+                .lsdb
+                .iter()
+                .filter(|(key, _)| {
+                    key.ls_type == LsaTypeV2::NssaExternalLsa as u16
+                        && key.advertising_router == router_id
+                })
+                .map(|(key, entry)| (key.link_state_id, entry.lsa.clone()))
+                .collect();
+            let assigned = assign_external_lsa_ids(&dests, &existing);
+            let mut used: BTreeSet<u32> = BTreeSet::new();
+            for (dest, ls_id) in &assigned {
+                let Some(ls_id) = ls_id else {
+                    continue;
+                };
+                used.insert(*ls_id);
+                let desired_p = dest.p_bit && dest.forwarding_addr != 0;
+                let prev = existing.get(ls_id);
+                let unchanged = prev.is_some_and(|lsa| {
+                    (lsa.header.options & N_P_BIT != 0) == desired_p
+                        && lr_ospf::lsa::decode_as_external_body(&lsa.body).is_some_and(|body| {
+                            body.network_mask == prefix_len_to_mask(dest.prefix.prefix_len)
+                                && body.external_type2() == dest.metric_type.e_bit()
+                                && body.metric_value() == dest.metric
+                                && body.forwarding_addr == dest.forwarding_addr
+                                && body.route_tag == dest.route_tag
+                        })
+                });
+                if unchanged {
+                    continue;
+                }
+                let prev_seq = prev.map(|lsa| lsa.header.ls_sequence_number);
+                if let Some(lsa) = originate_nssa_lsa_with_id(router_id, *ls_id, dest, prev_seq) {
+                    if let Some(area) = self.ospf_areas.get_mut(&area_id) {
+                        if area.lsdb.install(lsa.clone(), self.now_ms).changed() {
+                            floods.push((area_id, vec![lsa]));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            // Flush the self-originated type-7s whose LS-ID left the
+            // assigned set (withdrawn destination or displacement).
+            for (lsid, lsa) in &existing {
+                if !used.contains(lsid) {
+                    if let Some(flush) = flush_nssa_lsa(lsa) {
+                        if let Some(area) = self.ospf_areas.get_mut(&area_id) {
+                            if area.lsdb.install(flush.clone(), self.now_ms).changed() {
+                                floods.push((area_id, vec![flush]));
+                                changed = true;
+                            }
                         }
                     }
                 }
