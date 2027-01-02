@@ -194,7 +194,7 @@ pub unsafe extern "C" fn lr_roa_store_apply_deltas(
                 return LrError::Null as i32;
             }
             let slice = unsafe { std::slice::from_raw_parts(deltas, len) };
-            let mut parsed = Vec::with_capacity(len);
+            let mut parsed = Vec::with_capacity(crate::prealloc(len));
             for (i, d) in slice.iter().enumerate() {
                 match d.entry.parse() {
                     Ok(entry) => parsed.push(lr_bgp::rtr::client::RoaDelta {
@@ -336,7 +336,7 @@ fn parse_entries(entries: *const lr_roa_entry_t, len: usize) -> Result<Vec<RoaEn
         return Err("NULL entries with len > 0".to_string());
     }
     let slice = unsafe { std::slice::from_raw_parts(entries, len) };
-    let mut out = Vec::with_capacity(len);
+    let mut out = Vec::with_capacity(crate::prealloc(len));
     for (i, e) in slice.iter().enumerate() {
         out.push(e.parse().map_err(|err| format!("entry {i}: {err}"))?);
     }

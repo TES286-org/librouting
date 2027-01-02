@@ -741,6 +741,8 @@ pub unsafe extern "C" fn lr_route_add_large_community(
 }
 
 /// Replace the whole LARGE_COMMUNITIES attribute from flat triples.
+/// Returns `LR_ERR_OTHER` (-6, last-error string set) when `count`'s
+/// element length overflows `usize`.
 ///
 /// # Safety
 /// `triples` must point to `count * 3` readable `u32`s when non-null.
@@ -753,17 +755,27 @@ pub unsafe extern "C" fn lr_route_set_large_communities(
     guarded(
         || {
             let Some(r) = as_route(route) else { return -1 };
-            let flat: Vec<u32> = if triples.is_null() || count == 0 {
-                Vec::new()
+            let flat: &[u32] = if triples.is_null() || count == 0 {
+                &[]
             } else {
-                unsafe { std::slice::from_raw_parts(triples, count * 3) }.to_vec()
+                // The element length is computed checked: a wrapped
+                // length is what `from_raw_parts` would trust as the
+                // buffer size.
+                let Some(n) = count.checked_mul(3) else {
+                    set_last_error(
+                        "lr_route_set_large_communities: count overflows the element count".into(),
+                    );
+                    return -6;
+                };
+                unsafe { std::slice::from_raw_parts(triples, n) }
             };
-            let cs: Vec<lr_bgp::path::communities::LargeCommunity> = flat
-                .as_chunks::<3>()
-                .0
-                .iter()
-                .map(|t| lr_bgp::path::communities::LargeCommunity::new(t[0], t[1], t[2]))
-                .collect();
+            let mut cs: Vec<lr_bgp::path::communities::LargeCommunity> =
+                Vec::with_capacity(crate::prealloc(count));
+            for t in flat.as_chunks::<3>().0 {
+                cs.push(lr_bgp::path::communities::LargeCommunity::new(
+                    t[0], t[1], t[2],
+                ));
+            }
             policy_bgp::set_large_communities(r, cs);
             0
         },
@@ -1410,7 +1422,7 @@ pub unsafe extern "C" fn lr_resolver_add_as_path_list(
                 set_last_error("null or non-UTF-8 as-path list name".to_string());
                 return -3;
             };
-            let mut list = Vec::with_capacity(count);
+            let mut list = Vec::with_capacity(crate::prealloc(count));
             if !filters.is_null() && count > 0 {
                 for f in unsafe { std::slice::from_raw_parts(filters, count) } {
                     let Some(pattern) = (unsafe { read_str(f.pattern) }) else {
@@ -1453,7 +1465,7 @@ pub unsafe extern "C" fn lr_resolver_add_community_list(
                 set_last_error("null or non-UTF-8 community list name".to_string());
                 return -3;
             };
-            let mut list = Vec::with_capacity(count);
+            let mut list = Vec::with_capacity(crate::prealloc(count));
             if !entries.is_null() && count > 0 {
                 for e in unsafe { std::slice::from_raw_parts(entries, count) } {
                     let comms: Vec<u32> = if e.communities.is_null() || e.count == 0 {

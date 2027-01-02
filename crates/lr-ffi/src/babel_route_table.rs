@@ -106,9 +106,11 @@ pub extern "C" fn lr_babel_frame_new_empty() -> lr_babel_frame_t {
 /// must not be reused. The `tlvs` array itself is borrowed (the
 /// caller owns the buffer).
 ///
-/// Returns NULL on a NULL `tlvs` pointer with non-zero `count`, or on
-/// a panic. An empty `tlvs` array produces an empty frame (same as
-/// [`lr_babel_frame_new_empty`]).
+/// Returns NULL on a NULL `tlvs` pointer with non-zero `count`, when
+/// the array contains a NULL or duplicate TLV handle (the last-error
+/// string names the offending entry; nothing is consumed in that
+/// case), or on a panic. An empty `tlvs` array produces an empty
+/// frame (same as [`lr_babel_frame_new_empty`]).
 ///
 /// # Safety
 /// `tlvs` must point to `count` readable `lr_babel_tlv_t` values.
@@ -129,15 +131,31 @@ pub unsafe extern "C" fn lr_babel_frame_new_from_tlvs(
             } else {
                 unsafe { std::slice::from_raw_parts(tlvs, count) }
             };
+            // Validate the whole array before consuming the first
+            // handle, so the ownership contract holds: on a NULL or
+            // duplicate entry nothing is consumed, and a duplicate
+            // never reaches a second `Box::from_raw` (which would
+            // free the box twice in one call).
+            let mut seen = std::collections::HashSet::with_capacity(crate::prealloc(slice.len()));
+            for &t in slice {
+                if t.is_null() {
+                    set_last_error("lr_babel_frame_new_from_tlvs: NULL TLV handle in array".into());
+                    return std::ptr::null_mut();
+                }
+                if !seen.insert(t) {
+                    set_last_error(
+                        "lr_babel_frame_new_from_tlvs: duplicate TLV handle in array".into(),
+                    );
+                    return std::ptr::null_mut();
+                }
+            }
             // `count` comes straight from C. The pre-allocation is
             // capped (a frame's TLV list is small) so a hostile count
             // cannot abort inside `Vec::with_capacity` under
             // `panic = "abort"`; the pushes grow the Vec geometrically.
-            let mut body = Vec::with_capacity(count.min(1024));
+            let mut body = Vec::with_capacity(crate::prealloc(count));
             for &t in slice {
-                let Some(b) = unbox_tlv(t) else {
-                    continue;
-                };
+                let b: Box<Tlv> = unsafe { Box::from_raw(t as *mut Tlv) };
                 body.push(*b);
             }
             box_frame(BabelFrame::new(body))
@@ -1053,6 +1071,32 @@ mod tests {
         assert!(!f.is_null());
         assert_eq!(unsafe { lr_babel_frame_tlv_count(f) }, 2);
         unsafe { lr_babel_frame_free(f) };
+    }
+
+    /// The array is validated before the first handle is consumed: a
+    /// NULL or duplicate entry answers NULL and every handle stays
+    /// valid for the caller to free.
+    #[test]
+    fn ffi_babel_frame_new_from_tlvs_rejects_null_and_duplicate_handles() {
+        let t1 = lr_babel_tlv_pad1();
+        let t2 = lr_babel_tlv_pad_n(4);
+        // NULL entry: nothing is consumed, both handles stay live.
+        let tlvs = [t1, std::ptr::null_mut()];
+        let f = unsafe { lr_babel_frame_new_from_tlvs(tlvs.as_ptr(), 2) };
+        assert!(f.is_null());
+        let err = unsafe { std::ffi::CStr::from_ptr(crate::error::lr_last_error()) };
+        assert!(!err.to_string_lossy().is_empty());
+        unsafe {
+            lr_babel_tlv_free(t1);
+            lr_babel_tlv_free(t2);
+        }
+        // Duplicate entry: nothing is consumed, so the handle stays
+        // owned by the caller and one free reclaims it.
+        let t3 = lr_babel_tlv_pad1();
+        let tlvs = [t3, t3];
+        let f = unsafe { lr_babel_frame_new_from_tlvs(tlvs.as_ptr(), 2) };
+        assert!(f.is_null());
+        unsafe { lr_babel_tlv_free(t3) };
     }
 
     /// `value_len` and `n` come straight from C, and the Babel TLV

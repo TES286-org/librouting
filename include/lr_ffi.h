@@ -6336,9 +6336,11 @@ lr_babel_frame_t lr_babel_frame_new_empty(void);
  * must not be reused. The `tlvs` array itself is borrowed (the
  * caller owns the buffer).
  *
- * Returns NULL on a NULL `tlvs` pointer with non-zero `count`, or on
- * a panic. An empty `tlvs` array produces an empty frame (same as
- * [`lr_babel_frame_new_empty`]).
+ * Returns NULL on a NULL `tlvs` pointer with non-zero `count`, when
+ * the array contains a NULL or duplicate TLV handle (the last-error
+ * string names the offending entry; nothing is consumed in that
+ * case), or on a panic. An empty `tlvs` array produces an empty
+ * frame (same as [`lr_babel_frame_new_empty`]).
  *
  * # Safety
  * `tlvs` must point to `count` readable `lr_babel_tlv_t` values.
@@ -10118,7 +10120,9 @@ int32_t lr_bgp_compute_originator_id(uint8_t existing_present,
 /**
  * True when `cluster_list` contains `local_cluster` (RFC 4456 section 10
  * loop check). `cluster_list` is a flat array of 4-byte cluster IDs;
- * `count` is the number of entries.
+ * `count` is the number of entries. A `count` whose byte length
+ * overflows `usize` answers `0` with the last-error string set (no
+ * buffer can name that many entries).
  *
  * # Safety
  * `cluster_list` must point to `count * 4` readable bytes.
@@ -10131,7 +10135,9 @@ uint8_t lr_bgp_cluster_list_has_loop(const uint8_t *cluster_list,
  * Prepend `local_cluster` to the cluster list and write the result
  * to `*out` as a flat array of 4-byte cluster IDs. The caller frees
  * the result with [`lr_bytes_free`]. `cluster_list` is the existing
- * list (NULL when empty); `count` is its entry count.
+ * list (NULL when empty); `count` is its entry count. Returns
+ * `LR_ERR_OTHER` (-6, last-error string set) when `count`'s byte
+ * length overflows `usize`.
  *
  * # Safety
  * `cluster_list` must point to `count * 4` readable bytes when
@@ -18049,6 +18055,8 @@ int32_t lr_route_add_large_community(lr_route_t route,
 
 /**
  * Replace the whole LARGE_COMMUNITIES attribute from flat triples.
+ * Returns `LR_ERR_OTHER` (-6, last-error string set) when `count`'s
+ * element length overflows `usize`.
  *
  * # Safety
  * `triples` must point to `count * 3` readable `u32`s when non-null.

@@ -449,7 +449,7 @@ pub unsafe extern "C" fn lr_bgp_large_community_encode_set(
             } else {
                 unsafe { std::slice::from_raw_parts(triples, n) }
             };
-            let mut comms = Vec::with_capacity(count);
+            let mut comms = Vec::with_capacity(crate::prealloc(count));
             for chunk in slice.as_chunks::<3>().0 {
                 comms.push(LargeCommunity::new(chunk[0], chunk[1], chunk[2]));
             }

@@ -753,7 +753,8 @@ pub unsafe extern "C" fn lr_bgp_peer_withdraw(
                 return LR_ERR_NULL;
             }
             let slice = unsafe { core::slice::from_raw_parts(prefixes, count) };
-            let mut prefixes_vec: Vec<lr_core::addr::Prefix> = Vec::with_capacity(count);
+            let mut prefixes_vec: Vec<lr_core::addr::Prefix> =
+                Vec::with_capacity(crate::prealloc(count));
             for spec in slice {
                 let Some(prefix) = spec.to_prefix() else {
                     return LrError::Other as i32;

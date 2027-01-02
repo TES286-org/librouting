@@ -806,7 +806,7 @@ pub unsafe extern "C" fn lr_bgp_cap_encode_set(
             // Borrow each capability handle (do NOT consume) and clone
             // the underlying Rust Capability so encode_set can borrow
             // them immutably.
-            let mut borrowed: Vec<Capability> = Vec::with_capacity(count);
+            let mut borrowed: Vec<Capability> = Vec::with_capacity(crate::prealloc(count));
             for (i, &h) in slice.iter().enumerate() {
                 match borrow_capability(h) {
                     Some(c) => borrowed.push(c.clone()),
