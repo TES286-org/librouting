@@ -498,3 +498,29 @@ fn spf_route_struct_field_coverage() {
     };
     assert_eq!(r.metric, 5);
 }
+
+#[test]
+fn originate_nssa_lsa_with_id_encodes_assigned_ls_id() {
+    // A remapped type-7 (RFC 2328 Appendix E) carries the assigned
+    // LS-ID in the header and the real mask in the body, so the
+    // destination reads back as `ls_id & mask` (RFC 3101 section 2.6).
+    // The P-bit stays clear so the zero forwarding address is legal
+    // (section 2.3).
+    let mut dest = ExternalDestination::new(net(0x0a000000, 16), 10, ExternalMetricType::Type2);
+    dest.p_bit = false;
+    let lsa = originate_nssa_lsa_with_id(1, 0x0a00ffff, &dest, None).unwrap();
+    assert_eq!(lsa.header.ls_type, LsaTypeV2::NssaExternalLsa as u16);
+    assert_eq!(lsa.header.link_state_id, 0x0a00ffff);
+    let body = decode_as_external_body(&lsa.body).unwrap();
+    assert_eq!(body.network_mask, 0xffff_0000);
+}
+
+#[test]
+fn originate_nssa_lsa_with_id_rejects_p_bit_without_forwarding_address() {
+    // RFC 3101 section 2.3: a P-bit type-7 with a zero forwarding
+    // address is not originated at all.
+    let mut dest = ExternalDestination::new(net(0x0a000000, 16), 10, ExternalMetricType::Type2);
+    dest.p_bit = true;
+    dest.forwarding_addr = 0;
+    assert!(originate_nssa_lsa_with_id(1, 0x0a000000, &dest, None).is_none());
+}

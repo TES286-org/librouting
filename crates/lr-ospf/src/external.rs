@@ -5,8 +5,10 @@
 //! OSPF by originating type-5 AS-external-LSAs. Unlike area-scoped LSAs,
 //! type-5s flood across the whole AS: ABRs re-flood them into every
 //! attached (non-stub) area. Their link-state ID is the external
-//! destination's network address - the same collision semantics as
-//! summary-LSAs (see [`crate::abr`]).
+//! destination's network address, with the RFC 2328 Appendix E
+//! collision-remapping applied when two destinations share the network
+//! address with different lengths - the same semantics as summary-LSAs
+//! (see [`crate::abr`] and [`assign_external_lsa_ids`]).
 //!
 //! [`external_routes`] implements section 16.4 for one area: for every type-5
 //! LSA it resolves the cost to the advertising ASBR - intra-area from the
@@ -99,7 +101,73 @@ impl ExternalDestination {
     }
 }
 
+/// Originate a type-5 AS-external-LSA with an explicit Link State ID
+/// (RFC 2328 section 12.4.3 + Appendix E).
+///
+/// `link_state_id` is the 32-bit LS-ID the caller chose via
+/// [`assign_external_lsa_ids`] (or the destination's network address when
+/// no collision is possible - see [`originate_external_lsa`]). The body's
+/// `network_mask` field still carries the destination's mask so peers can
+/// disambiguate colliding LS-IDs (the destination is `ls_id & mask`,
+/// RFC 2328 section 16.4).
+///
+/// `prev_seq` carries the sequence number of the router's current instance for
+/// this link-state ID (if any): the new LSA continues the sequence space,
+/// otherwise it starts at sequence number (RFC 2328 section 12.1.2). The
+/// returned LSA is finalized - length fixed, RFC 2328 section C.4 checksum
+/// computed.
+///
+/// Returns `None` for non-IPv4 destinations or when the sequence space is
+/// exhausted (the caller must flush the LSA and re-originate, section 12.1.2).
+pub fn originate_external_lsa_with_id(
+    router_id: u32,
+    link_state_id: u32,
+    dest: &ExternalDestination,
+    prev_seq: Option<u32>,
+) -> Option<Lsa> {
+    if !matches!(dest.prefix.addr, IpAddr::V4(_)) {
+        return None; // v2 link-state IDs are 32-bit IPv4 networks
+    }
+    let seq = next_sequence(prev_seq)?;
+    let mask = prefix_len_to_mask(dest.prefix.prefix_len);
+    let metric_word = if dest.metric_type.e_bit() {
+        0x8000_0000
+    } else {
+        0
+    } | (dest.metric & LS_INFINITY);
+    let body = encode_as_external_body(&AsExternalEntry {
+        network_mask: mask,
+        metric: metric_word,
+        forwarding_addr: dest.forwarding_addr,
+        route_tag: dest.route_tag,
+    });
+    let mut lsa = Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: 0x02,
+            ls_type: LsaTypeV2::AsExternalLsa as u16,
+            link_state_id,
+            advertising_router: router_id,
+            ls_sequence_number: seq,
+            ls_checksum: 0,
+            length: 0,
+        },
+        body,
+    };
+    lsa.finalize();
+    Some(lsa)
+}
+
 /// Originate a type-5 AS-external-LSA for `dest` (RFC 2328 section 12.4.3).
+///
+/// This entry point uses the destination's network address (network
+/// bits only) as the Link State ID. When the ASBR redistributes
+/// overlapping prefixes (different lengths sharing the same network
+/// address), the caller MUST instead compute the LS-ID via
+/// [`assign_external_lsa_ids`] and call [`originate_external_lsa_with_id`];
+/// otherwise the second LSA overwrites the first under the same
+/// `(ls_type, ls_id, advertising_router)` LSDB key (RFC 2328 section
+/// 12.1.6, Appendix E).
 ///
 /// `prev_seq` carries the sequence number of the router's current instance for
 /// this link-state ID (if any): the new LSA continues the sequence space,
@@ -117,35 +185,61 @@ pub fn originate_external_lsa(
     let IpAddr::V4(octets) = dest.prefix.addr else {
         return None; // v2 link-state IDs are 32-bit IPv4 networks
     };
-    let seq = next_sequence(prev_seq)?;
     let mask = prefix_len_to_mask(dest.prefix.prefix_len);
     let network = u32::from_be_bytes(octets) & mask;
-    let metric_word = if dest.metric_type.e_bit() {
-        0x8000_0000
-    } else {
-        0
-    } | (dest.metric & LS_INFINITY);
-    let body = encode_as_external_body(&AsExternalEntry {
-        network_mask: mask,
-        metric: metric_word,
-        forwarding_addr: dest.forwarding_addr,
-        route_tag: dest.route_tag,
-    });
-    let mut lsa = Lsa {
-        header: LsaHeader {
-            ls_age: 0,
-            options: 0x02,
-            ls_type: LsaTypeV2::AsExternalLsa as u16,
-            link_state_id: network,
-            advertising_router: router_id,
-            ls_sequence_number: seq,
-            ls_checksum: 0,
-            length: 0,
-        },
-        body,
-    };
-    lsa.finalize();
-    Some(lsa)
+    originate_external_lsa_with_id(router_id, network, dest, prev_seq)
+}
+
+/// Assign unique Link State IDs to a batch of type-5 AS-external-LSA (or
+/// area-scoped type-7) destinations, applying the RFC 2328 Appendix E
+/// collision-remapping algorithm to prefixes whose network addresses
+/// coincide with different lengths.
+///
+/// This is the external-LSA counterpart of
+/// [`crate::abr::assign_summary_lsa_ids`]: `existing_lsas` carries the
+/// router's already-installed LSAs of the same type in the target area
+/// (LS-ID -> LSA), so refreshes keep their LS-ID and a new LSA cannot
+/// silently overwrite a prior LSA that happens to share the same network
+/// address but a different mask - the LSDB key `(ls_type, ls_id,
+/// advertising_router)` would otherwise collapse the two (RFC 2328
+/// section 12.1.6, Appendix E).
+///
+/// Returns one entry per input destination (in input order):
+///
+/// - `(dest, Some(ls_id))` - originate (or refresh) the LSA under this
+///   LS-ID via [`originate_external_lsa_with_id`] (or
+///   [`crate::nssa::originate_nssa_lsa_with_id`] for type-7s). `ls_id`
+///   is `None` for non-IPv4 destinations or when the LS-ID collides
+///   unsolvably with another LSA of the same type in the area (RFC 2328
+///   Appendix E has no automatic resolution for that case). In the
+///   `None` case the caller MUST NOT install an LSA; the prior LSA, if
+///   any, stays in the LSDB until the operator fixes the configuration.
+///
+/// The caller derives its flush-set from the `Some(ls_id)` entries -
+/// every existing LS-ID *not* in that set has disappeared (or moved, if
+/// the assignment remapped it) and should be flushed or refreshed.
+pub fn assign_external_lsa_ids<'a, I>(
+    destinations: I,
+    existing_lsas: &BTreeMap<u32, Lsa>,
+) -> Vec<(ExternalDestination, Option<u32>)>
+where
+    I: IntoIterator<Item = &'a ExternalDestination>,
+{
+    let destinations: Vec<ExternalDestination> = destinations.into_iter().copied().collect();
+    // The already-installed LSAs as (LS-ID, prefix length) pairs, the
+    // body's network mask carrying the length (RFC 2328 section A.4.5).
+    let existing: Vec<(u32, u8)> = existing_lsas
+        .iter()
+        .filter_map(|(lsid, lsa)| {
+            decode_as_external_body(&lsa.body)
+                .map(|body| (*lsid, mask_to_prefix_len(body.network_mask)))
+        })
+        .collect();
+    let assigned = crate::abr::assign_appendix_e_lsa_ids(
+        &destinations.iter().map(|d| d.prefix).collect::<Vec<_>>(),
+        &existing,
+    );
+    destinations.into_iter().zip(assigned).collect()
 }
 
 /// Build the MaxAge instance that flushes a type-5 LSA from all databases
