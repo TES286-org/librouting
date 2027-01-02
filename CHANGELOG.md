@@ -832,6 +832,16 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **The bench regression gate no longer grades the smoke fixture.**
+  The runner-relative ceilings compare lr against BIRD on the same
+  run, which needs a table big enough that the table - not each
+  process's fixed start-up footprint - dominates the numbers. The
+  smoke leg replays a two-route fixture with BIRD present, so its
+  gate compared a ~20 MB daemon against a ~7 MB BIRD and failed on
+  runner noise at the 3x ceiling's edge. Runs whose settled route
+  count sits below a table floor now keep the route-count equality
+  and soft-reload checks and skip the convergence and memory ratios
+  with a printed note; full-table legs gate exactly as before.
 - **The session-handle budget is enforced, not asserted.** Session
   handles pack into the high 24 bits of a u32 TimerId, so a handle
   past `0x00ff_ffff` routes timer expiries to a foreign session. The

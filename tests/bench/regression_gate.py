@@ -20,6 +20,14 @@ fails when lr's ratio exceeds a generous ceiling:
   the table once, so a peak far beyond the converged size means the
   re-dump stopped deduplicating.
 
+The lr/BIRD ratio checks need a table big enough that the table,
+not each process's fixed overhead, dominates the numbers: on a
+small fixture (the smoke leg's two routes) both sides sit near
+their start-up footprint and the RSS ratio measures the runner, not
+the code. Runs whose settled route count sits below
+`RATIO_TABLE_FLOOR` keep the route-count and soft-reload checks and
+skip the convergence and memory ratios with a printed note.
+
 The ceilings default to values with headroom for same-run noise.
 The ratios compare two processes on one machine, so the noise is a
 few percent rather than multiples. Each ceiling can be overridden per
@@ -52,6 +60,15 @@ from compare_report import load_series, metrics
 DEFAULT_CONVERGENCE_CEILING = 3.0
 DEFAULT_RSS_CEILING = 3.0
 DEFAULT_RELOAD_CEILING = 3.0
+
+# Settled route count below which the lr/BIRD ratios compare fixed
+# process overhead instead of table behaviour: the smoke fixture
+# (two routes) and local replays sit here, where both processes are
+# within a few MB of their start-up footprint and the ratio moves
+# with the runner. Full-table legs carry six or seven digits of
+# routes. The route-count equality and soft-reload checks still
+# apply below the floor.
+RATIO_TABLE_FLOOR = 1_000
 
 
 def reload_summary(reload_dir: Path, label: str) -> dict | None:
@@ -106,9 +123,14 @@ def gate(
         print("gate skipped: needs both an lr and a bird series")
         return []
 
-    print("full table, same runner:")
     lr_routes = lr["routes_final"]
     bird_routes = bird["routes_final"]
+    counted = [n for n in (lr_routes, bird_routes) if n is not None]
+    small_table = bool(counted) and min(counted) < RATIO_TABLE_FLOOR
+    if small_table:
+        print(f"small table (fewest settled routes {min(counted)} < {RATIO_TABLE_FLOOR}):")
+    else:
+        print("full table, same runner:")
     if lr_routes is None or bird_routes is None:
         print("  routes: no measurement (skipped)")
     elif lr_routes != bird_routes:
@@ -117,15 +139,20 @@ def gate(
         )
     else:
         print(f"  routes: {lr_routes} = BIRD's {bird_routes} - ok")
-    failures += check_ratio(
-        "convergence_s", lr["convergence_s"], bird["convergence_s"], convergence_ceiling
-    )
-    failures += check_ratio(
-        "rss_peak_kb", lr["rss_peak_kb"], bird["rss_peak_kb"], rss_ceiling
-    )
-    failures += check_ratio(
-        "rss_final_kb", lr["rss_final_kb"], bird["rss_final_kb"], rss_ceiling
-    )
+    if small_table:
+        # Both processes sit near their start-up footprint: the
+        # ratios below would compare fixed overhead, not the code.
+        print("  convergence_s / rss_peak_kb / rss_final_kb: skipped (fixed overhead dominates)")
+    else:
+        failures += check_ratio(
+            "convergence_s", lr["convergence_s"], bird["convergence_s"], convergence_ceiling
+        )
+        failures += check_ratio(
+            "rss_peak_kb", lr["rss_peak_kb"], bird["rss_peak_kb"], rss_ceiling
+        )
+        failures += check_ratio(
+            "rss_final_kb", lr["rss_final_kb"], bird["rss_final_kb"], rss_ceiling
+        )
 
     if reload_dir is not None:
         reload = reload_summary(reload_dir, "lr")
