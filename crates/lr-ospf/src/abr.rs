@@ -180,17 +180,7 @@ pub fn summary_lsa_id_for(prefix: &Prefix, existing: &[(u32, u8)]) -> Option<u32
 /// overwrite a prior LSA that happens to share the same network address
 /// but a different mask.
 ///
-/// A prior instance of a destination in this batch never holds its slot
-/// against that destination. When the less-specific prefix arrives and a
-/// more-specific prior instance already occupies the network address,
-/// the less-specific prefix takes the network address and the
-/// more-specific destination is assigned its broadcast address - the
-/// RFC 2328 Appendix E "originate two LSAs at once" case. Without this,
-/// a refresh of an already-remapped LSA would find its own broadcast
-/// slot occupied, receive `None`, and drive a flush-then-reoriginate
-/// loop that never converges.
-///
-/// Returns one entry per input destination:
+/// Returns one entry per input destination (in input order):
 ///
 /// - `(dest, Some(ls_id))` - originate (or refresh) the LSA under this
 ///   LS-ID. `ls_id` is `None` for non-IPv4 destinations (v2 summary-LSAs
@@ -210,30 +200,63 @@ pub fn assign_summary_lsa_ids<'a, I>(
 where
     I: IntoIterator<Item = &'a SummaryDestination>,
 {
-    // Sort by ascending prefix length so the less-specific prefix
-    // claims the network address first (RFC 2328 Appendix E).
-    let mut sorted: Vec<&SummaryDestination> = destinations.into_iter().collect();
-    sorted.sort_by_key(|d| d.prefix.prefix_len);
-
-    // The batch's own prior instances - the (network, length) pairs it
-    // is re-deriving right now. RFC 2328 Appendix E's second case
-    // ("originate two LSAs at once"): when the less-specific prefix
-    // arrives and a more-specific prior instance already occupies the
-    // network address, the less-specific one takes the network address
-    // and the more-specific one moves to its broadcast address. A
-    // prior instance of a batch destination must therefore not hold
-    // its slot against its own refresh - otherwise a refresh of a
-    // remapped LSA finds its own broadcast slot occupied, returns
-    // `None`, and the caller's flush-then-reoriginate loop never
-    // converges.
-    let rederived: Vec<(u32, u8)> = sorted
+    let destinations: Vec<SummaryDestination> = destinations.into_iter().copied().collect();
+    // The already-installed LSAs as (LS-ID, prefix length) pairs, the
+    // body's network mask carrying the length (RFC 2328 section A.4.3).
+    let existing: Vec<(u32, u8)> = existing_lsas
         .iter()
-        .filter_map(|d| {
-            let lr_core::addr::IpAddr::V4(octets) = d.prefix.addr else {
+        .filter_map(|(lsid, lsa)| {
+            decode_summary_lsa_body(&lsa.body)
+                .map(|body| (*lsid, mask_to_prefix_len(body.network_mask)))
+        })
+        .collect();
+    let assigned = assign_appendix_e_lsa_ids(
+        &destinations.iter().map(|d| d.prefix).collect::<Vec<_>>(),
+        &existing,
+    );
+    destinations.into_iter().zip(assigned).collect()
+}
+
+/// The shared RFC 2328 Appendix E batch assignment behind
+/// [`assign_summary_lsa_ids`] and the AS-external-LSA batches: unique
+/// link-state IDs for `destinations`, given the `(LS-ID, prefix length)`
+/// pairs of the router's already-installed LSAs of the same type in the
+/// same area.
+///
+/// The destinations are processed in ascending prefix length
+/// (less-specific first) so the less-specific prefix keeps the network
+/// address and the more-specific one is remapped to its broadcast
+/// address; the output preserves the input order.
+///
+/// A prior instance of a destination in this batch never holds its slot
+/// against that destination. When the less-specific prefix arrives and a
+/// more-specific prior instance already occupies the network address,
+/// the less-specific prefix takes the network address and the
+/// more-specific destination is assigned its broadcast address - the
+/// RFC 2328 Appendix E "originate two LSAs at once" case. Without this,
+/// a refresh of an already-remapped LSA would find its own broadcast
+/// slot occupied, receive `None`, and drive a flush-then-reoriginate
+/// loop that never converges.
+///
+/// Returns one entry per input destination: `Some(ls_id)` to originate
+/// (or refresh) under, `None` for non-IPv4 destinations (the v2 LS-ID
+/// is a 32-bit IPv4 network) or when the collision is unsolvable
+/// (RFC 2328 Appendix E: both the network and broadcast addresses are
+/// taken by LSAs of different prefix lengths).
+pub(crate) fn assign_appendix_e_lsa_ids(
+    destinations: &[Prefix],
+    existing_lsas: &[(u32, u8)],
+) -> Vec<Option<u32>> {
+    // The batch's own prior instances - the (network, length) pairs it
+    // is re-deriving right now (see the doc comment above).
+    let rederived: Vec<(u32, u8)> = destinations
+        .iter()
+        .filter_map(|p| {
+            let lr_core::addr::IpAddr::V4(octets) = p.addr else {
                 return None; // v3 LS-IDs are not assigned here.
             };
-            let mask = prefix_len_to_mask(d.prefix.prefix_len);
-            Some((u32::from_be_bytes(octets) & mask, d.prefix.prefix_len))
+            let mask = prefix_len_to_mask(p.prefix_len);
+            Some((u32::from_be_bytes(octets) & mask, p.prefix_len))
         })
         .collect();
 
@@ -242,32 +265,31 @@ where
     // prior one that happens to share the same network address but a
     // different mask.
     let mut used: Vec<(u32, u8)> = Vec::new();
-    for (lsid, lsa) in existing_lsas {
-        if let Some(body) = decode_summary_lsa_body(&lsa.body) {
-            let plen = mask_to_prefix_len(body.network_mask);
-            let network = *lsid & body.network_mask;
-            if rederived.contains(&(network, plen)) {
-                // The batch re-derives this instance's LS-ID below;
-                // its current slot is not a fixed constraint.
-                continue;
-            }
-            used.push((*lsid, plen));
+    for &(lsid, plen) in existing_lsas {
+        let mask = prefix_len_to_mask(plen);
+        let network = lsid & mask;
+        if rederived.contains(&(network, plen)) {
+            // The batch re-derives this instance's LS-ID below; its
+            // current slot is not a fixed constraint.
+            continue;
         }
+        used.push((lsid, plen));
     }
 
-    let mut out: Vec<(SummaryDestination, Option<u32>)> = Vec::with_capacity(sorted.len());
-    for dest in sorted {
-        let lr_core::addr::IpAddr::V4(_) = dest.prefix.addr else {
-            // Non-IPv4 destinations are not originated as v2 summary-LSAs.
-            continue;
-        };
-        let ls_id = summary_lsa_id_for(&dest.prefix, &used);
+    // Ascending prefix length: the less-specific prefix claims the
+    // network address first (RFC 2328 Appendix E).
+    let mut order: Vec<usize> = (0..destinations.len()).collect();
+    order.sort_by_key(|&i| destinations[i].prefix_len);
+
+    let mut assigned: Vec<Option<u32>> = vec![None; destinations.len()];
+    for i in order {
+        let ls_id = summary_lsa_id_for(&destinations[i], &used);
         if let Some(id) = ls_id {
-            used.push((id, dest.prefix.prefix_len));
+            used.push((id, destinations[i].prefix_len));
         }
-        out.push((*dest, ls_id));
+        assigned[i] = ls_id;
     }
-    out
+    assigned
 }
 
 /// Originate a type-3 summary-LSA with an explicit Link State ID

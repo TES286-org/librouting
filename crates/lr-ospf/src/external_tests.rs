@@ -851,3 +851,150 @@ fn type4_leg_survives_the_e_bit_gate_on_a_local_non_asbr() {
     assert_eq!(routes[0].internal_cost, 24); // 4 to the ABR + 20 advertised
     assert_eq!(routes[0].border_router, Some(3));
 }
+
+#[test]
+fn assign_external_lsa_ids_remaps_colliding_networks() {
+    // Two redistributed destinations share the network address
+    // 10.0.0.0 with different lengths: RFC 2328 Appendix E keeps the
+    // network address on the /8 and remaps the /16 to its broadcast
+    // address, so the two LSAs occupy distinct `(ls_type, ls_id,
+    // advertising_router)` LSDB keys.
+    let destinations = vec![
+        ExternalDestination::new(net(0x0a000000, 16), 10, ExternalMetricType::Type2),
+        ExternalDestination::new(net(0x0a000000, 8), 5, ExternalMetricType::Type1),
+    ];
+    let existing: BTreeMap<u32, Lsa> = BTreeMap::new();
+    let assigned = assign_external_lsa_ids(&destinations, &existing);
+    assert_eq!(assigned.len(), 2);
+    for (dest, lsid) in &assigned {
+        match dest.prefix.prefix_len {
+            8 => assert_eq!(*lsid, Some(0x0a000000)),
+            16 => assert_eq!(*lsid, Some(0x0a00ffff)),
+            other => panic!("unexpected destination /{other}"),
+        }
+    }
+    // The remapped /16 encodes under its assigned LS-ID with the body
+    // mask carrying the real prefix length.
+    let lsa = originate_external_lsa_with_id(1, 0x0a00ffff, &destinations[0], None).unwrap();
+    assert_eq!(lsa.header.link_state_id, 0x0a00ffff);
+    let body = decode_as_external_body(&lsa.body).unwrap();
+    assert_eq!(body.network_mask, 0xffff_0000);
+}
+
+#[test]
+fn assign_external_lsa_ids_unsolvable_returns_none() {
+    // 10.0.0.0/8 already occupies the network address and
+    // 10.0.255.255/32 the broadcast address - 10.0.0.0/16 cannot be
+    // originated (RFC 2328 Appendix E: no automatic resolution).
+    let mut existing: BTreeMap<u32, Lsa> = BTreeMap::new();
+    existing.insert(
+        0x0a000000u32,
+        originate_external_lsa(
+            1,
+            &ExternalDestination::new(net(0x0a000000, 8), 5, ExternalMetricType::Type1),
+            None,
+        )
+        .unwrap(),
+    );
+    existing.insert(
+        0x0a00ffffu32,
+        originate_external_lsa_with_id(
+            1,
+            0x0a00ffff,
+            &ExternalDestination::new(net(0x0a00ffff, 32), 5, ExternalMetricType::Type1),
+            None,
+        )
+        .unwrap(),
+    );
+    let destinations = vec![ExternalDestination::new(
+        net(0x0a000000, 16),
+        10,
+        ExternalMetricType::Type2,
+    )];
+    let assigned = assign_external_lsa_ids(&destinations, &existing);
+    assert_eq!(assigned.len(), 1);
+    assert_eq!(assigned[0].1, None);
+}
+
+#[test]
+fn assign_external_lsa_ids_remapped_refresh_is_a_fixed_point() {
+    // The remapped pair refreshes in place: a prior instance must not
+    // block its own re-derivation, so both keep their LS-IDs and the
+    // assignment cannot drive a flush/reoriginate loop.
+    let mut existing: BTreeMap<u32, Lsa> = BTreeMap::new();
+    existing.insert(
+        0x0a000000u32,
+        originate_external_lsa(
+            1,
+            &ExternalDestination::new(net(0x0a000000, 8), 5, ExternalMetricType::Type1),
+            None,
+        )
+        .unwrap(),
+    );
+    existing.insert(
+        0x0a00ffffu32,
+        originate_external_lsa_with_id(
+            1,
+            0x0a00ffff,
+            &ExternalDestination::new(net(0x0a000000, 16), 10, ExternalMetricType::Type2),
+            None,
+        )
+        .unwrap(),
+    );
+    let destinations = vec![
+        ExternalDestination::new(net(0x0a000000, 8), 5, ExternalMetricType::Type1),
+        ExternalDestination::new(net(0x0a000000, 16), 10, ExternalMetricType::Type2),
+    ];
+    let assigned = assign_external_lsa_ids(&destinations, &existing);
+    for (dest, lsid) in &assigned {
+        match dest.prefix.prefix_len {
+            8 => assert_eq!(*lsid, Some(0x0a000000)),
+            16 => assert_eq!(*lsid, Some(0x0a00ffff)),
+            other => panic!("unexpected destination /{other}"),
+        }
+    }
+}
+
+#[test]
+fn assign_external_lsa_ids_arrival_of_less_specific_displaces_the_prior() {
+    // The "originate two LSAs at once" case: only the /16 exists
+    // (installed at the network address), then the /8 arrives. The /8
+    // takes the network address and the /16 moves to its broadcast
+    // address - the prior instance's slot is re-derived, not held.
+    let mut existing: BTreeMap<u32, Lsa> = BTreeMap::new();
+    existing.insert(
+        0x0a000000u32,
+        originate_external_lsa(
+            1,
+            &ExternalDestination::new(net(0x0a000000, 16), 10, ExternalMetricType::Type2),
+            None,
+        )
+        .unwrap(),
+    );
+    let destinations = vec![
+        ExternalDestination::new(net(0x0a000000, 16), 10, ExternalMetricType::Type2),
+        ExternalDestination::new(net(0x0a000000, 8), 5, ExternalMetricType::Type1),
+    ];
+    let assigned = assign_external_lsa_ids(&destinations, &existing);
+    for (dest, lsid) in &assigned {
+        match dest.prefix.prefix_len {
+            8 => assert_eq!(*lsid, Some(0x0a000000)),
+            16 => assert_eq!(*lsid, Some(0x0a00ffff)),
+            other => panic!("unexpected destination /{other}"),
+        }
+    }
+}
+
+#[test]
+fn originate_external_lsa_with_id_rejects_v6_and_exhaustion() {
+    let v6 = Prefix::new_v6([0x20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1], 64);
+    assert!(originate_external_lsa_with_id(
+        1,
+        1,
+        &ExternalDestination::new(v6, 5, ExternalMetricType::Type1),
+        None
+    )
+    .is_none());
+    let dest = ExternalDestination::new(net(1, 32), 5, ExternalMetricType::Type1);
+    assert!(originate_external_lsa_with_id(1, 1, &dest, Some(MAX_SEQUENCE_NUMBER)).is_none());
+}

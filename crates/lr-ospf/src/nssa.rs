@@ -86,7 +86,76 @@ impl NssaDefault {
     }
 }
 
+/// Originate a type-7 AS-external-LSA with an explicit Link State ID
+/// (RFC 3101 section 2.4 + RFC 2328 Appendix E).
+///
+/// `link_state_id` is the 32-bit LS-ID the caller chose via
+/// [`crate::external::assign_external_lsa_ids`] (or the destination's
+/// network address when no collision is possible - see
+/// [`originate_nssa_lsa`]). The body's `network_mask` field still
+/// carries the destination's mask so the destination reads back as
+/// `ls_id & mask` (RFC 3101 section 2.6).
+///
+/// The LSA is area-scoped: install it only into the originating NSSA's
+/// LSDB. The P-bit is taken from [`ExternalDestination::p_bit`].
+///
+/// Returns `None` for non-IPv4 destinations, when the sequence space is
+/// exhausted (section 12.1.2), or when the P-bit is set but the forwarding
+/// address is zero - section 2.3: such a type-7 is not originated at all.
+pub fn originate_nssa_lsa_with_id(
+    router_id: u32,
+    link_state_id: u32,
+    dest: &ExternalDestination,
+    prev_seq: Option<u32>,
+) -> Option<Lsa> {
+    if !matches!(dest.prefix.addr, IpAddr::V4(_)) {
+        return None; // v2 link-state IDs are 32-bit IPv4 networks
+    }
+    // section 2.3: "If the P-bit is set, the forwarding address must be
+    // non-zero" - otherwise the type-7 is not originated.
+    if dest.p_bit && dest.forwarding_addr == 0 {
+        return None;
+    }
+    let seq = next_sequence(prev_seq)?;
+    let mask = prefix_len_to_mask(dest.prefix.prefix_len);
+    let metric_word = if dest.metric_type.e_bit() {
+        0x8000_0000
+    } else {
+        0
+    } | (dest.metric & LS_INFINITY);
+    let body = encode_as_external_body(&AsExternalEntry {
+        network_mask: mask,
+        metric: metric_word,
+        forwarding_addr: dest.forwarding_addr,
+        route_tag: dest.route_tag,
+    });
+    let mut lsa = Lsa {
+        header: LsaHeader {
+            ls_age: 0,
+            options: if dest.p_bit { N_P_BIT } else { 0 },
+            ls_type: LsaTypeV2::NssaExternalLsa as u16,
+            link_state_id,
+            advertising_router: router_id,
+            ls_sequence_number: seq,
+            ls_checksum: 0,
+            length: 0,
+        },
+        body,
+    };
+    lsa.finalize();
+    Some(lsa)
+}
+
 /// Originate a type-7 AS-external-LSA for `dest` (RFC 3101 section 2.4).
+///
+/// This entry point uses the destination's network address (network
+/// bits only) as the Link State ID. When the ASBR redistributes
+/// overlapping prefixes into one NSSA (different lengths sharing the
+/// same network address), the caller MUST instead compute the LS-ID via
+/// [`crate::external::assign_external_lsa_ids`] and call
+/// [`originate_nssa_lsa_with_id`]; otherwise the second LSA overwrites
+/// the first under the same `(ls_type, ls_id, advertising_router)` LSDB
+/// key (RFC 2328 section 12.1.6, Appendix E).
 ///
 /// The LSA is area-scoped: install it only into the originating NSSA's
 /// LSDB. The P-bit is taken from [`ExternalDestination::p_bit`]. The
@@ -108,38 +177,7 @@ pub fn originate_nssa_lsa(
     };
     let mask = prefix_len_to_mask(dest.prefix.prefix_len);
     let network = u32::from_be_bytes(octets) & mask;
-    // section 2.3: "If the P-bit is set, the forwarding address must be
-    // non-zero" - otherwise the type-7 is not originated.
-    if dest.p_bit && dest.forwarding_addr == 0 {
-        return None;
-    }
-    let seq = next_sequence(prev_seq)?;
-    let metric_word = if dest.metric_type.e_bit() {
-        0x8000_0000
-    } else {
-        0
-    } | (dest.metric & LS_INFINITY);
-    let body = encode_as_external_body(&AsExternalEntry {
-        network_mask: mask,
-        metric: metric_word,
-        forwarding_addr: dest.forwarding_addr,
-        route_tag: dest.route_tag,
-    });
-    let mut lsa = Lsa {
-        header: LsaHeader {
-            ls_age: 0,
-            options: if dest.p_bit { N_P_BIT } else { 0 },
-            ls_type: LsaTypeV2::NssaExternalLsa as u16,
-            link_state_id: network,
-            advertising_router: router_id,
-            ls_sequence_number: seq,
-            ls_checksum: 0,
-            length: 0,
-        },
-        body,
-    };
-    lsa.finalize();
-    Some(lsa)
+    originate_nssa_lsa_with_id(router_id, network, dest, prev_seq)
 }
 
 /// Build the MaxAge instance that flushes a type-7 LSA from the NSSA
