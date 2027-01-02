@@ -154,6 +154,37 @@ class RegressionGateTests(unittest.TestCase):
         self.assertEqual(len(failures), 1)
         self.assertIn("rss_peak_kb", failures[0])
 
+    def test_a_small_table_skips_the_ratio_checks(self):
+        # A two-route fixture sits below the table floor: both
+        # processes are near their start-up footprint, so the lr/BIRD
+        # ratios would grade the runner. Even a 10x RSS overshoot
+        # passes; the route-count check still applies.
+        failures = self.gate.gate(
+            self.make_targets(
+                self.series(0.02, 2, 20_540),
+                self.series(4.0, 2, 6_692),
+            ),
+            None,
+            3.0,
+            3.0,
+            3.0,
+        )
+        self.assertEqual(failures, [])
+
+    def test_a_small_table_route_count_mismatch_still_fails(self):
+        failures = self.gate.gate(
+            self.make_targets(
+                self.series(0.02, 2, 20_540),
+                self.series(4.0, 3, 6_692),
+            ),
+            None,
+            3.0,
+            3.0,
+            3.0,
+        )
+        self.assertEqual(len(failures), 1)
+        self.assertIn("settled route count", failures[0])
+
     def test_a_route_count_mismatch_fails(self):
         failures = self.gate.gate(
             self.make_targets(
