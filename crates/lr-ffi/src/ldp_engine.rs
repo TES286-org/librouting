@@ -898,11 +898,14 @@ pub unsafe extern "C" fn lr_ldp_engine_shutdown_peer(
 
 // ---- Output drains ----
 
-/// Drain queued UDP datagrams. Each datagram is paired with its
-/// destination address. The returned `lr_bytes_t` carries the full
-/// list of `(dest_addr_v4_or_v6, datagram_bytes)` records as a flat
-/// sequence - use [`lr_ldp_engine_udp_drain_count`] / `_at` to
-/// enumerate them.
+/// Drain queued UDP datagrams. The returned `lr_bytes_t` carries the
+/// full list of records as one flat big-endian byte sequence, one
+/// record per datagram:
+///
+/// - 1 byte: destination family (0 = IPv4, 1 = IPv6);
+/// - 16 bytes: destination address (IPv4 zero-padded to 16);
+/// - 4 bytes: payload length;
+/// - payload bytes.
 ///
 /// # Safety
 /// `out` must point to writable memory. The caller owns the
@@ -955,13 +958,17 @@ pub unsafe extern "C" fn lr_ldp_engine_drain_tcp(
     )
 }
 
-/// Drain queued bytes for every connection (paired
-/// `(conn_id, bytes)`). The returned `lr_bytes_t` carries the flat
-/// list - use [`lr_ldp_engine_tcp_drain_count`] / `_at` to
-/// enumerate them.
+/// Drain queued bytes for every connection. The returned
+/// `lr_bytes_t` carries the flat big-endian byte sequence, one
+/// record per connection:
+///
+/// - 8 bytes: connection id;
+/// - 4 bytes: payload length;
+/// - payload bytes.
 ///
 /// # Safety
-/// `out` must point to writable memory.
+/// `out` must point to writable memory. The caller owns the
+/// `lr_bytes_t` and must free it via `lr_bytes_free`.
 #[no_mangle]
 pub unsafe extern "C" fn lr_ldp_engine_drain_tcp_all(
     e: lr_ldp_engine_t,

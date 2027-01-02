@@ -94,8 +94,10 @@ The last two lines: `reload: no network changes` appears only when
 nothing else changed, and the note is always printed. A parse or
 validation failure keeps the running configuration and reports
 `<subsystem>: <error> (keeping current config)` - the failing
-subsystem's name prefixes the line (`ldp: ...`, `ospf: ...`). Damping,
-once installed, stays installed for the process lifetime.
+subsystem's name prefixes the line (`ldp: ...`, `ospf: ...`). Damping
+follows the `[damping]` block across reloads: removing `enabled = true`
+passes the import hook through, re-imports the routes it was holding and
+stops the decay thread.
 
 `--user` / `--group` drop privileges after the listening sockets are
 bound and the auth is armed. A failed drop is fatal. `--api-socket PATH`
@@ -622,8 +624,9 @@ suppress_threshold` (a figure of merit, not a second count),
 `upper_limit` and the two decay factors tune the curve. The daemon logs
 reactivation as `prefix <prefix> reactivated (FoM decayed below reuse
 threshold)` under `damping` once the figure of merit falls back under
-the reuse threshold. Damping is installed for the process lifetime - a reload
-cannot turn it off.
+the reuse threshold. A reload that drops `enabled = true` turns damping
+off: the import hook passes through, the routes it was holding are
+re-imported and the decay thread stops.
 
 **Memory grows without bound on a full-table peer.**
 Adj-RIB-In dominates for a peer carrying a full table. Turn off

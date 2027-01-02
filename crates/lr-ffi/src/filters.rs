@@ -76,14 +76,14 @@ pub const LR_FILTER_FALLTHROUGH: i32 = 2;
 /// number of elements written; a negative return means "absent" for
 /// the accessor (evaluation continues with the attribute missing).
 ///
+const LR_ERR_NULL: i32 = LrError::Null as i32;
+const LR_ERR_OTHER: i32 = LrError::Other as i32;
+
 /// # Safety
 ///
 /// Each function pointer, when non-NULL, is invoked synchronously
 /// from `lr_filter_evaluate` with the `user_data` pointer and the
 /// route handle being evaluated. Implementations must not destroy the
-const LR_ERR_NULL: i32 = LrError::Null as i32;
-const LR_ERR_OTHER: i32 = LrError::Other as i32;
-
 /// route handle or call back into the same filter.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]

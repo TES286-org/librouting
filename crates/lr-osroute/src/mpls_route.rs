@@ -801,7 +801,7 @@ impl MplsNetlink {
         };
         let buf = self.build_request(RTM_DELROUTE, NLM_F_REQUEST | NLM_F_ACK, &placeholder)?;
         let resp = self.sendmsg_and_recv(&buf)?;
-        check_ack(&resp)
+        check_ack_delete(&resp)
     }
 
     /// Install the LSP head-end: route `prefix` via `next_hop`, pushing
@@ -860,7 +860,7 @@ impl MplsNetlink {
         buf[23] = RTN_UNICAST;
         buf[28..28 + attrs.len()].copy_from_slice(&attrs);
         let resp = self.sendmsg_and_recv(&buf)?;
-        check_ack(&resp)
+        check_ack_delete(&resp)
     }
 }
 
@@ -868,6 +868,36 @@ impl Drop for MplsNetlink {
     fn drop(&mut self) {
         unsafe { libc_close(self.fd) };
     }
+}
+
+/// The delete-path variant of [`check_ack`]: `-ESRCH` (no such
+/// route) is a success - the route is already gone, the same
+/// idempotent-delete posture as the rtnetlink and SRv6 backends.
+fn check_ack_delete(resp: &[u8]) -> Result<(), MplsRouteError> {
+    if resp.len() < 20 {
+        return Err(MplsRouteError::Kernel(format!(
+            "short ack response (len={})",
+            resp.len()
+        )));
+    }
+    let nlmsg_type = u16::from_ne_bytes([resp[4], resp[5]]);
+    if nlmsg_type != NLMSG_ERROR {
+        return Err(MplsRouteError::Kernel(format!(
+            "unexpected response type {}",
+            nlmsg_type
+        )));
+    }
+    // ESRCH: "no such process" doubles as "no such route" here.
+    const ESRCH: i32 = -3;
+    let err = i32::from_ne_bytes([resp[16], resp[17], resp[18], resp[19]]);
+    if err != 0 && err != ESRCH {
+        return Err(MplsRouteError::Kernel(format!(
+            "netlink error {} ({})",
+            err,
+            errno_str(err)
+        )));
+    }
+    Ok(())
 }
 
 fn check_ack(resp: &[u8]) -> Result<(), MplsRouteError> {

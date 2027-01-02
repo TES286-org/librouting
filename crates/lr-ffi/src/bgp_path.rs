@@ -1296,8 +1296,9 @@ pub unsafe extern "C" fn lr_bgp_path_attrs_set_label_stack(
 ///
 /// The next-hop projection mirrors `lr_bgp_next_hop_t`: `kind` is
 /// 0 (V4, 4 bytes), 1 (V6Global, 16 bytes), 2 (V4-over-V6, 16
-/// bytes), 3 (V6LinkLocal, 16 bytes), or 4 (V6GlobalLinkLocal, 32
-/// bytes - both halves concatenated).
+/// bytes), 3 (V6LinkLocal, 16 bytes), or 4 (V6GlobalLinkLocal,
+/// 16 bytes - only the global half is exposed in `addr`, the same
+/// MP_REACH projection as `lr_bgp_update_mp_reach_next_hop`).
 ///
 /// # Safety
 /// `a` must be a valid PathAttributes handle. All four out-pointers

@@ -3334,6 +3334,11 @@ typedef struct OpaqueFilter {
 typedef struct OpaqueFilter *lr_filter_t;
 
 /**
+ * # Safety
+ *
+ * Each function pointer, when non-NULL, is invoked synchronously
+ * from `lr_filter_evaluate` with the `user_data` pointer and the
+ * route handle being evaluated. Implementations must not destroy the
  * route handle or call back into the same filter.
  */
 typedef struct lr_filter_context_t {
@@ -9030,8 +9035,9 @@ int32_t lr_bgp_path_attrs_set_label_stack(lr_bgp_path_attrs_t a, lr_mpls_label_s
  *
  * The next-hop projection mirrors `lr_bgp_next_hop_t`: `kind` is
  * 0 (V4, 4 bytes), 1 (V6Global, 16 bytes), 2 (V4-over-V6, 16
- * bytes), 3 (V6LinkLocal, 16 bytes), or 4 (V6GlobalLinkLocal, 32
- * bytes - both halves concatenated).
+ * bytes), 3 (V6LinkLocal, 16 bytes), or 4 (V6GlobalLinkLocal,
+ * 16 bytes - only the global half is exposed in `addr`, the same
+ * MP_REACH projection as `lr_bgp_update_mp_reach_next_hop`).
  *
  * # Safety
  * `a` must be a valid PathAttributes handle. All four out-pointers
@@ -13022,11 +13028,14 @@ int32_t lr_ldp_engine_shutdown_peer(lr_ldp_engine_t e,
                                     uint16_t peer_label_space);
 
 /**
- * Drain queued UDP datagrams. Each datagram is paired with its
- * destination address. The returned `lr_bytes_t` carries the full
- * list of `(dest_addr_v4_or_v6, datagram_bytes)` records as a flat
- * sequence - use [`lr_ldp_engine_udp_drain_count`] / `_at` to
- * enumerate them.
+ * Drain queued UDP datagrams. The returned `lr_bytes_t` carries the
+ * full list of records as one flat big-endian byte sequence, one
+ * record per datagram:
+ *
+ * - 1 byte: destination family (0 = IPv4, 1 = IPv6);
+ * - 16 bytes: destination address (IPv4 zero-padded to 16);
+ * - 4 bytes: payload length;
+ * - payload bytes.
  *
  * # Safety
  * `out` must point to writable memory. The caller owns the
@@ -13043,13 +13052,17 @@ int32_t lr_ldp_engine_drain_udp(lr_ldp_engine_t e, struct lr_bytes_t *out);
 int32_t lr_ldp_engine_drain_tcp(lr_ldp_engine_t e, uint64_t conn, struct lr_bytes_t *out);
 
 /**
- * Drain queued bytes for every connection (paired
- * `(conn_id, bytes)`). The returned `lr_bytes_t` carries the flat
- * list - use [`lr_ldp_engine_tcp_drain_count`] / `_at` to
- * enumerate them.
+ * Drain queued bytes for every connection. The returned
+ * `lr_bytes_t` carries the flat big-endian byte sequence, one
+ * record per connection:
+ *
+ * - 8 bytes: connection id;
+ * - 4 bytes: payload length;
+ * - payload bytes.
  *
  * # Safety
- * `out` must point to writable memory.
+ * `out` must point to writable memory. The caller owns the
+ * `lr_bytes_t` and must free it via `lr_bytes_free`.
  */
 int32_t lr_ldp_engine_drain_tcp_all(lr_ldp_engine_t e, struct lr_bytes_t *out);
 
@@ -17177,8 +17190,9 @@ lr_osroute_t lr_osroute_connect_stub(void);
 /**
  * Returns the human-readable backend name compiled in (e.g.
  * `"linux-rtnetlink"`, `"freebsd-route-socket"`, `"windows-ip-helper"`,
- * `"stub"`). The pointer is valid for the lifetime of the process -
- * do not free it. Returns `NULL` only on a panic.
+ * `"stub"`). The name is copied into a per-thread buffer: the pointer
+ * is valid until the next call on the same thread and must not be
+ * freed. Returns `NULL` only on a panic.
  */
 const char *lr_osroute_platform_name(void);
 
@@ -17186,8 +17200,8 @@ const char *lr_osroute_platform_name(void);
  * Add a route: "to reach `prefix`, send via `next_hop` on `if_index`".
  * Returns 0 on success, negative on error:
  * - `LR_ERR_NULL` (-1): null handle / null prefix.
- * - `LR_ERR_INVALID_HANDLE` (-2): malformed prefix length.
- * - `LR_ERR_OTHER` (-6): backend error (see `lr_last_error`).
+ * - `LR_ERR_OTHER` (-6): malformed prefix length or backend error
+ *   (see `lr_last_error`).
  * - `LR_ERR_PANIC` (-4): panic.
  *
  * # Safety

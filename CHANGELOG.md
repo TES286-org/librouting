@@ -832,6 +832,33 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **Contract alignment across the C ABI.** `lr_rtr_client_on_pdu_raw`
+  answers the packet-feeder contract (`LR_ERR_CODEC`, -5) on a decode
+  failure, the code the crate's error table reserves for the feed
+  entry points, instead of the generic `LR_ERR_OTHER`. The two BGP
+  peer entry points whose panic fallback said `LR_ERR_NULL` now say
+  `LR_ERR_PANIC`, keeping a panic distinguishable from a NULL-handle
+  rejection. `lr_filter_context_t`'s doc comment is no longer split
+  by module constants, so the generated header carries its full
+  safety text; `lr_osroute_platform_name` documents its per-thread
+  buffer and lifetime, the route entry points document the -6 a
+  malformed prefix actually answers with, the MP_REACH next-hop
+  projection doc no longer claims a 32-byte kind-4 `addr` slot, and
+  the LDP engine drain entry points document their flat record
+  layouts instead of pointing at enumeration helpers that do not
+  exist.
+- **MPLS route deletion is idempotent.** The rtnetlink MPLS backend's
+  delete paths treat `-ESRCH` ("no such route") as success, the same
+  posture as the IP-route and SRv6 backends, so a double withdraw or
+  a mirror reconcile over an already-removed route no longer reports
+  a spurious failure. Verified against the kernel's
+  `mpls_route_del` (label-keyed deletes answer 0; IP-route encap
+  deletes answer -ESRCH when the route is gone).
+- **The RUNBOOK's damping-reload story matches the daemon.** Both
+  places claiming damping cannot be turned off by a reload now
+  describe the implemented behaviour: dropping `enabled = true`
+  passes the import hook through, re-imports the routes it was
+  holding and stops the decay thread.
 - **The session-handle budget is enforced, not asserted.** Session
   handles pack into the high 24 bits of a u32 TimerId, so a handle
   past `0x00ff_ffff` routes timer expiries to a foreign session. The
