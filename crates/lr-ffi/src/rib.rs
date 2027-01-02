@@ -975,8 +975,8 @@ pub unsafe extern "C" fn lr_route_selector_select(routes: *const lr_route_t, cou
             // Build a Vec<Route> by cloning the routes the handles
             // point at. RouteSelector::select takes &[Route], not
             // &[&Route] - cloning is the simplest correct shape.
-            let mut cloned: Vec<Route> = Vec::with_capacity(count);
-            let mut index_map: Vec<usize> = Vec::with_capacity(count);
+            let mut cloned: Vec<Route> = Vec::with_capacity(crate::prealloc(count));
+            let mut index_map: Vec<usize> = Vec::with_capacity(crate::prealloc(count));
             for (i, &h) in slice.iter().enumerate() {
                 if h.is_null() {
                     continue;
@@ -1022,8 +1022,8 @@ pub unsafe extern "C" fn lr_route_selector_select_bgp(
                 return -1;
             }
             let slice = unsafe { std::slice::from_raw_parts(routes, count) };
-            let mut cloned: Vec<Route> = Vec::with_capacity(count);
-            let mut index_map: Vec<usize> = Vec::with_capacity(count);
+            let mut cloned: Vec<Route> = Vec::with_capacity(crate::prealloc(count));
+            let mut index_map: Vec<usize> = Vec::with_capacity(crate::prealloc(count));
             for (i, &h) in slice.iter().enumerate() {
                 if h.is_null() {
                     continue;

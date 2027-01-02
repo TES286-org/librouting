@@ -883,7 +883,7 @@ pub unsafe extern "C" fn lr_mpls_label_stack_from_vec(
             // nothing is consumed, and a duplicate never reaches the
             // second `Box::from_raw` (which would free the box twice
             // in one call).
-            let mut seen = std::collections::HashSet::with_capacity(slice.len());
+            let mut seen = std::collections::HashSet::with_capacity(crate::prealloc(slice.len()));
             for &ptr in slice {
                 if ptr.is_null() {
                     set_last_error("NULL label in from_vec input".into());
@@ -894,7 +894,7 @@ pub unsafe extern "C" fn lr_mpls_label_stack_from_vec(
                     return std::ptr::null_mut();
                 }
             }
-            let mut v = Vec::with_capacity(count);
+            let mut v = Vec::with_capacity(crate::prealloc(count));
             for &ptr in slice {
                 // Reclaim the boxed Label and move it into our Vec.
                 let boxed: Box<Label> = unsafe { Box::from_raw(ptr as *mut Label) };

@@ -173,7 +173,7 @@ pub unsafe extern "C" fn lr_ospf_originate_router_lsa(
             } else {
                 unsafe { std::slice::from_raw_parts(links, count) }
             };
-            let mut rust_links = Vec::with_capacity(count);
+            let mut rust_links = Vec::with_capacity(crate::prealloc(count));
             for h in slice {
                 if (*h).is_null() {
                     set_last_error("lr_ospf_originate_router_lsa: NULL link in array".into());

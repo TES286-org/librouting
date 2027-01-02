@@ -35,7 +35,6 @@ use crate::handle::lr_bytes_t;
 
 const LR_ERR_NULL: i32 = -1;
 const LR_ERR_INVALID_HANDLE: i32 = -2;
-#[allow(dead_code)]
 const LR_ERR_OTHER: i32 = -6;
 
 // ---- Cluster-List helpers (RFC 4456 sections 8-10) ----
@@ -102,7 +101,9 @@ pub unsafe extern "C" fn lr_bgp_compute_originator_id(
 
 /// True when `cluster_list` contains `local_cluster` (RFC 4456 section 10
 /// loop check). `cluster_list` is a flat array of 4-byte cluster IDs;
-/// `count` is the number of entries.
+/// `count` is the number of entries. A `count` whose byte length
+/// overflows `usize` answers `0` with the last-error string set (no
+/// buffer can name that many entries).
 ///
 /// # Safety
 /// `cluster_list` must point to `count * 4` readable bytes.
@@ -120,9 +121,20 @@ pub unsafe extern "C" fn lr_bgp_cluster_list_has_loop(
             let bytes = if count == 0 {
                 &[][..]
             } else {
-                unsafe { core::slice::from_raw_parts(cluster_list, count * 4) }
+                // The byte length is computed checked: a wrapped length
+                // is what `from_raw_parts` would trust as the buffer
+                // size.
+                let Some(byte_len) = count.checked_mul(4) else {
+                    set_last_error(
+                        "lr_bgp_cluster_list_has_loop: cluster count overflows the byte length"
+                            .into(),
+                    );
+                    return 0;
+                };
+                unsafe { core::slice::from_raw_parts(cluster_list, byte_len) }
             };
-            let mut ids: Vec<lr_bgp::role::cluster::ClusterId> = Vec::with_capacity(count);
+            let mut ids: Vec<lr_bgp::role::cluster::ClusterId> =
+                Vec::with_capacity(crate::prealloc(count));
             for chunk in bytes.as_chunks::<4>().0 {
                 let v = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                 ids.push(lr_bgp::role::cluster::ClusterId(v));
@@ -136,7 +148,9 @@ pub unsafe extern "C" fn lr_bgp_cluster_list_has_loop(
 /// Prepend `local_cluster` to the cluster list and write the result
 /// to `*out` as a flat array of 4-byte cluster IDs. The caller frees
 /// the result with [`lr_bytes_free`]. `cluster_list` is the existing
-/// list (NULL when empty); `count` is its entry count.
+/// list (NULL when empty); `count` is its entry count. Returns
+/// `LR_ERR_OTHER` (-6, last-error string set) when `count`'s byte
+/// length overflows `usize`.
 ///
 /// # Safety
 /// `cluster_list` must point to `count * 4` readable bytes when
@@ -159,9 +173,18 @@ pub unsafe extern "C" fn lr_bgp_prepend_cluster_id(
             let bytes = if count == 0 {
                 &[][..]
             } else {
-                unsafe { core::slice::from_raw_parts(cluster_list, count * 4) }
+                // See `lr_bgp_cluster_list_has_loop` for the checked
+                // byte length.
+                let Some(byte_len) = count.checked_mul(4) else {
+                    set_last_error(
+                        "lr_bgp_prepend_cluster_id: cluster count overflows the byte length".into(),
+                    );
+                    return LR_ERR_OTHER;
+                };
+                unsafe { core::slice::from_raw_parts(cluster_list, byte_len) }
             };
-            let mut ids: Vec<lr_bgp::role::cluster::ClusterId> = Vec::with_capacity(count);
+            let mut ids: Vec<lr_bgp::role::cluster::ClusterId> =
+                Vec::with_capacity(crate::prealloc(count));
             for chunk in bytes.as_chunks::<4>().0 {
                 let v = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
                 ids.push(lr_bgp::role::cluster::ClusterId(v));

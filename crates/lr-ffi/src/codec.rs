@@ -272,7 +272,7 @@ unsafe fn collect_v4_prefixes(
         return None;
     }
     let slice = unsafe { std::slice::from_raw_parts(prefixes, n) };
-    let mut out = Vec::with_capacity(n);
+    let mut out = Vec::with_capacity(crate::prealloc(n));
     for (i, p) in slice.iter().enumerate() {
         if p.is_ipv6 != 0 {
             set_last_error(format!(
@@ -1700,7 +1700,8 @@ pub unsafe extern "C" fn lr_bgp_encode_ipv4_nlri(
                 return LR_ERR_NULL;
             }
             let slice = unsafe { core::slice::from_raw_parts(prefixes, count) };
-            let mut prefixes_vec: Vec<lr_core::addr::Prefix> = Vec::with_capacity(count);
+            let mut prefixes_vec: Vec<lr_core::addr::Prefix> =
+                Vec::with_capacity(crate::prealloc(count));
             for spec in slice {
                 let Some(p) = spec.to_prefix() else {
                     set_last_error(format!("invalid prefix length {}", spec.prefix_len));

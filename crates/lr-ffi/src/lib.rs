@@ -154,3 +154,19 @@ pub(crate) fn guarded<T>(f: impl FnOnce() -> T, fallback: T) -> T {
         }
     }
 }
+
+/// Upper bound on the Vec pre-allocation derived from a C-supplied
+/// element count. A count that arrives larger than any legitimate
+/// input must not reach `Vec::with_capacity` (or `HashSet::with_capacity`)
+/// verbatim: a capacity the allocator refuses aborts the process, and
+/// under the release profile's `panic = "abort"` no unwind barrier can
+/// turn that into the entry point's documented negative return. The
+/// bound keeps the up-front allocation small while the collection
+/// grows geometrically as the loop over the input actually pushes.
+pub(crate) const PREALLOC_ELEMENT_CAP: usize = 4096;
+
+/// The bounded pre-allocation for `count` C-supplied elements (see
+/// [`PREALLOC_ELEMENT_CAP`]).
+pub(crate) fn prealloc(count: usize) -> usize {
+    count.min(PREALLOC_ELEMENT_CAP)
+}

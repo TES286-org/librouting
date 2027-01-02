@@ -685,7 +685,7 @@ pub unsafe extern "C" fn lr_ldp_session_send_address_message(
             } else {
                 unsafe { std::slice::from_raw_parts(addrs, total) }
             };
-            let mut addresses = Vec::with_capacity(count);
+            let mut addresses = Vec::with_capacity(crate::prealloc(count));
             for i in 0..count {
                 let off = i * entry_len;
                 if is_ipv6 != 0 {
