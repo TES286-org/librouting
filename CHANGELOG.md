@@ -832,6 +832,21 @@ lives in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ### Fixed
 
+- **C-supplied counts are checked before they reach slice or
+  allocation arithmetic.** Every entry point that turns a caller
+  element count into a byte length computes it checked, so a wrapped
+  length cannot reach `slice::from_raw_parts` (the cluster-list pair
+  `count * 4` and the large-community triple `count * 3` now answer
+  their documented error with the last-error string set, matching the
+  codec-entry style). Vec/HashSet pre-allocation derived from a
+  C-supplied count is bounded - a capacity the allocator refuses
+  aborts the process, which no unwind barrier can turn into an entry
+  point negative return under the release profile `panic = "abort"`.
+  `lr_babel_frame_new_from_tlvs` validates the whole TLV handle array
+  before consuming the first entry: a NULL or duplicate handle answers
+  NULL with the offending entry named and nothing consumed, so a
+  duplicate never reaches a second `Box::from_raw` and single
+  ownership holds on every failure path.
 - **The session-handle budget is enforced, not asserted.** Session
   handles pack into the high 24 bits of a u32 TimerId, so a handle
   past `0x00ff_ffff` routes timer expiries to a foreign session. The
